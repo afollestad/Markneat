@@ -13,12 +13,21 @@ struct MarkneatApp: App {
                 WorkspaceWindow(workspace: workspace, services: .shared)
             }
         }
-        .defaultSize(width: 1100, height: 760)
+        .defaultSize(Self.defaultWindowSize)
         .defaultLaunchBehavior(.suppressed)
         .handlesExternalEvents(matching: [])
         .restorationBehavior(.disabled)
         .commands {
             MarkneatCommands(services: .shared)
         }
+    }
+
+    private static var defaultWindowSize: CGSize {
+        #if DEBUG
+        if DemoMode.current != nil {
+            return DemoMode.windowSize
+        }
+        #endif
+        return CGSize(width: 1100, height: 760)
     }
 }

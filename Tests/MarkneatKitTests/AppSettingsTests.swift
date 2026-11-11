@@ -23,7 +23,7 @@ struct AppSettingsTests {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
         let clock = Mutex(Date(timeIntervalSince1970: 1_000))
-        let store = SettingsStore(defaults: profile.settingsDefaults) { clock.withLock { $0 } }
+        let store = SettingsStore(preferences: profile.preferences) { clock.withLock { $0 } }
 
         store.update { $0.checksGrammar = true }
         clock.withLock { $0 = Date(timeIntervalSince1970: 2_000) }
@@ -33,7 +33,7 @@ struct AppSettingsTests {
         }
         store.update { $0.textSize = 18 }
 
-        let reloaded = SettingsStore(defaults: profile.settingsDefaults).settings
+        let reloaded = SettingsStore(preferences: profile.preferences).settings
         #expect(reloaded.checksGrammar)
         #expect(reloaded.textSize == 18)
         #expect(reloaded.editedAt == [.checksGrammar: Date(timeIntervalSince1970: 1_000), .textSize: Date(timeIntervalSince1970: 2_000)])

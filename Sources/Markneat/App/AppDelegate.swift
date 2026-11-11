@@ -13,6 +13,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.router.open(urls)
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        DemoMode.current?.applyAppearance()
+        #endif
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         services.router.restoreWindows()
         services.onOrphanedEdits = { [services] session in

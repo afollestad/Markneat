@@ -5,7 +5,18 @@ import MarkneatKit
 /// `AppSystem`, and a manual clock.
 @MainActor
 final class AppServices {
-    static let shared = AppServices(profile: .production, system: LiveSystem())
+    static let shared: AppServices = {
+        #if DEBUG
+        if let demo = DemoMode.current {
+            return demo.makeServices()
+        }
+        // Opened any other way, the demo copy would run as an ordinary app over storage of its own nothing cleans up.
+        if Bundle.main.bundleIdentifier == DemoMode.bundleIdentifier {
+            fatalError("Markneat Demo runs only through scripts/run.sh --demo and scripts/screenshots.sh, which name a scene.")
+        }
+        #endif
+        return AppServices(profile: .production, system: LiveSystem())
+    }()
 
     let profile: AppStorageProfile
     let system: any AppSystem
@@ -41,7 +52,7 @@ final class AppServices {
         workspaceState = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
         restoreSet = RestoreSetStore(fileURL: profile.restoreSetURL)
         recents = RecentWorkspacesStore(fileURL: profile.recentWorkspacesURL)
-        settings = SettingsStore(defaults: profile.settingsDefaults)
+        settings = SettingsStore(preferences: profile.preferences)
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
     }

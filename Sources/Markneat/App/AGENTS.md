@@ -9,4 +9,5 @@ These instructions cover `Sources/Markneat/App/`: the entry point, the app deleg
 - **Keep the window toolbar's background hidden.** Over a pane without a scroll view, macOS otherwise draws an opaque band that mismatches the content.
 - **Keep the window title visible and set it with `navigationTitle`.** It names the open file, and the scene's title names the window to VoiceOver and the Window menu.
 - **Let `WorkspaceRouter` open every window.** Keep the `WindowGroup`'s suppressed launch window, empty external-event matching, and disabled restoration, and never reintroduce SwiftUI's New Window command: each opens a second window onto a workspace.
+- **Keep demo mode (`Demo/`) debug-only and on `AppStorageProfile.demo()`.** Wrap every use outside `Demo/` in `#if DEBUG`, and never let a demo launch fall back to production storage: it would show, and could change, the developer's own workspaces.
 - **Take every shortcut-bearing command from `MenuCommand` (`MenuCatalog.swift`)**, so each key equivalent shows on exactly one menu item. Keys views need for themselves (⌘⌫, Escape, ⇧Return, the arrows) are never menu shortcuts: menus would take them from the text.

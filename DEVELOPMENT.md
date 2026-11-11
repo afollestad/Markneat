@@ -14,9 +14,10 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 |---|---|
 | `./scripts/setup.sh` | Installs tools, resolves packages, and installs the pre-commit lint hook |
 | `./scripts/build.sh [--release]` | Builds and assembles `.build/app/<debug\|release>/Markneat.app` (releases are Apple silicon only) |
-| `./scripts/run.sh [-b]` | Launches the debug app, building first with `-b` or when it's missing |
+| `./scripts/run.sh [-b] [--demo [scene]]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead |
 | `./scripts/test.sh [filter ...]` | Runs the tests; any warning fails the run |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
+| `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 
@@ -27,7 +28,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | Path | Holds |
 |---|---|
 | `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, settings, and open documents |
-| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, and their SwiftUI wrappers |
+| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
@@ -39,6 +40,19 @@ Markneat writes back every block nobody edited byte for byte, and regenerates on
 ```sh
 MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/test.sh RoundTripDirectoryTests
 ```
+
+## Demo mode and screenshots
+
+Debug builds have a demo mode for the website's screenshots: a lived-in Notes workspace with one file open, at a fixed 1280×800 window. It runs as "Markneat Demo", a copy of the debug app with its own bundle ID (`com.afollestad.markneat.shots`), over throwaway storage that every demo launch wipes. So it runs beside "Markneat Dev" and never reads or changes your settings, or your workspaces unless you open one in it with File ▸ Open.
+
+| Scene | Shows |
+|---|---|
+| `source` | `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks, a quote, a table, and a code block |
+
+- `./scripts/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
+- `./scripts/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front, ignores the pointer and keyboard, and waits for the window to stop changing. It needs a Retina display, a screen larger than the window, and Screen Recording access for your terminal. Set the system accent color to Multicolor, or controls show yours instead of Markneat's crimson, and turn off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), or the sidebar takes on your wallpaper's color.
+
+To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
 ## Debug builds
 

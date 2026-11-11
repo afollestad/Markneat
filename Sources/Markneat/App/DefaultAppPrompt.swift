@@ -7,11 +7,11 @@ enum DefaultAppPrompt {
     static let askedKey = "askedToBeDefaultMarkdownApp"
 
     static func runIfNeeded(services: AppServices) async {
-        let defaults = services.profile.settingsDefaults
-        guard !defaults.bool(forKey: askedKey) else {
+        let preferences = services.profile.preferences
+        guard !preferences.bool(forKey: askedKey) else {
             return
         }
-        defaults.set(true, forKey: askedKey)
+        preferences.set(true, forKey: askedKey)
         guard !services.system.isDefaultMarkdownApp, services.system.askToBecomeDefaultMarkdownApp() else {
             return
         }

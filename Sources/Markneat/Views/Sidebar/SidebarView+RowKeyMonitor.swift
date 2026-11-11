@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditor
 import SwiftUI
 
 /// What the selected sidebar row's keys ask for: Return renames it and ⌘⌫ moves it to the Trash, as in Finder, and →
@@ -84,15 +85,11 @@ final class SidebarRowKeyMonitorView: NSView {
         guard keyMonitor == nil else {
             return
         }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            // Local monitors run on the main thread.
-            let handled = MainActor.assumeIsolated {
-                guard let self, let key = self.key(for: event), let onKey = self.onKey else {
-                    return false
-                }
-                return onKey(key)
+        keyMonitor = LocalEventMonitors.add(matching: .keyDown) { [weak self] event in
+            guard let self, let key = self.key(for: event), let onKey = self.onKey else {
+                return false
             }
-            return handled ? nil : event
+            return onKey(key)
         }
     }
 

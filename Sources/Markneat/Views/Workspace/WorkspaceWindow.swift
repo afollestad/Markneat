@@ -34,6 +34,13 @@ struct WorkspaceWindow: View {
                 model.attach(window)
             }
         }
+        #if DEBUG
+        .background {
+            if let demo = DemoMode.current {
+                DemoWindowConfigurator(mode: demo)
+            }
+        }
+        #endif
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 640, minHeight: 420)

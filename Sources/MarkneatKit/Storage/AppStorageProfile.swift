@@ -3,11 +3,12 @@ import Foundation
 /// Where Markneat keeps everything it writes for itself. Every such path derives from this profile, so the test suites
 /// and the dev build never touch the release build's data.
 ///
-/// `@unchecked Sendable` because `UserDefaults` is documented thread-safe and the profile is immutable once made.
+/// `@unchecked Sendable` because `UserDefaults` is documented thread-safe, `MemoryPreferences` locks, and the profile is
+/// immutable once made.
 public struct AppStorageProfile: @unchecked Sendable {
     public let applicationSupportDirectory: URL
-    public let settingsDefaults: UserDefaults
-    public let settingsDefaultsSuiteName: String?
+    /// Settings and one-time flags (`SettingsStore`).
+    public let preferences: any Preferences
     /// Only ephemeral profiles may be wiped; `cleanUp()` refuses everything else.
     public let isEphemeral: Bool
 
@@ -18,38 +19,41 @@ public struct AppStorageProfile: @unchecked Sendable {
         let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.afollestad.markneat.debug"
         return AppStorageProfile(
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true),
-            settingsDefaults: .standard,
-            settingsDefaultsSuiteName: nil,
+            preferences: UserDefaults.standard,
             isEphemeral: false
         )
     }
 
-    /// A unique temporary root and defaults suite per call, so tests can run in parallel without sharing state. Pair
-    /// every call with `cleanUp()`.
+    /// A unique temporary root and preferences in memory per call, so tests can run in parallel without sharing state.
+    /// Pair every call with `cleanUp()`.
     public static func test(identifier: UUID = UUID()) -> AppStorageProfile {
         let profileID = "\(ProcessInfo.processInfo.processIdentifier)-\(identifier.uuidString.lowercased())"
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("MarkneatTests", isDirectory: true)
             .appendingPathComponent(profileID, isDirectory: true)
-        let suiteName = "com.afollestad.markneat.tests.\(profileID)"
-        guard let defaults = UserDefaults(suiteName: suiteName) else {
-            fatalError("Failed to create the test UserDefaults suite: \(suiteName)")
-        }
-        defaults.removePersistentDomain(forName: suiteName)
-        return AppStorageProfile(
-            applicationSupportDirectory: directory,
-            settingsDefaults: defaults,
-            settingsDefaultsSuiteName: suiteName,
-            isEphemeral: true
-        )
+        return AppStorageProfile(applicationSupportDirectory: directory, preferences: MemoryPreferences(), isEphemeral: true)
     }
 
-    /// Removes an ephemeral profile's directory and defaults suite. A no-op for production storage.
+    #if DEBUG
+    /// Demo mode's storage (the app's `DemoMode`): preferences in memory, and one fixed temporary root, wiped at every
+    /// demo launch rather than at quit, since `scripts/screenshots.sh` ends each launch with a signal that skips
+    /// termination.
+    public static func demo() -> AppStorageProfile {
+        let profile = AppStorageProfile(
+            applicationSupportDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("MarkneatDemo", isDirectory: true),
+            preferences: MemoryPreferences(),
+            isEphemeral: true
+        )
+        profile.cleanUp()
+        return profile
+    }
+    #endif
+
+    /// Removes an ephemeral profile's directory; its preferences live only in memory. A no-op for production storage.
     public func cleanUp() {
-        guard isEphemeral, let settingsDefaultsSuiteName else {
+        guard isEphemeral else {
             return
         }
-        settingsDefaults.removePersistentDomain(forName: settingsDefaultsSuiteName)
         try? FileManager.default.removeItem(at: applicationSupportDirectory)
     }
 

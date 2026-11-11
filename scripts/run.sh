@@ -1,15 +1,46 @@
 #!/bin/bash
 set -euo pipefail
 source "$(dirname "$0")/lib/common.sh"
+source "$repo_root/scripts/lib/demo.sh"
+
+usage() {
+  cat <<USAGE
+Usage: ./scripts/run.sh [-b|--build] [--demo [scene]]
+
+Launches the debug app, building first with -b or when it's missing.
+
+--demo opens a copy of the debug app, "Markneat Demo", in a demo scene (${demo_scenes[*]}; ${demo_scenes[0]} by default)
+over throwaway storage. It runs beside the dev build and never reads or changes its workspaces or settings.
+USAGE
+}
 
 build_first=false
-for arg in "$@"; do
-  case "$arg" in
+demo_scene=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     -b|--build)
       build_first=true
+      shift
+      ;;
+    --demo)
+      demo_scene=${demo_scenes[0]}
+      shift
+      if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+        if ! is_demo_scene "$1"; then
+          echo "error: unknown demo scene: $1 (one of: ${demo_scenes[*]})" >&2
+          exit 1
+        fi
+        demo_scene=$1
+        shift
+      fi
+      ;;
+    -h|--help)
+      usage
+      exit 0
       ;;
     *)
-      echo "usage: $0 [-b|--build]" >&2
+      echo "error: unknown argument: $1" >&2
+      usage >&2
       exit 1
       ;;
   esac
@@ -21,6 +52,12 @@ if [ "$build_first" = true ]; then
 elif [ ! -d "$app" ]; then
   echo "$app_name.app not found, building first..."
   "$repo_root/scripts/build.sh"
+fi
+
+if [ -n "$demo_scene" ]; then
+  prepare_demo_app
+  launch_demo_app "$demo_scene"
+  exit 0
 fi
 
 # Match the dev bundle's executable path rather than the process name: an installed release build runs an executable

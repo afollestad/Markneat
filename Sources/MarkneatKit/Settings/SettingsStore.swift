@@ -1,21 +1,21 @@
 import Foundation
 import Observation
 
-/// Persists `AppSettings` as one JSON value in the profile's defaults domain and publishes changes. Read settings only
-/// through it; reading the defaults directly skips the decoding fallbacks and clamping.
+/// Persists `AppSettings` as one JSON value in the profile's preferences and publishes changes. Read settings only
+/// through it; reading the preferences directly skips the decoding fallbacks and clamping.
 @MainActor
 @Observable
 public final class SettingsStore {
     public static let defaultsKey = "settings"
 
     public private(set) var settings: AppSettings
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let preferences: any Preferences
     @ObservationIgnored private let now: @Sendable () -> Date
 
-    public init(defaults: UserDefaults, now: @escaping @Sendable () -> Date = { Date() }) {
-        self.defaults = defaults
+    public init(preferences: any Preferences, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.preferences = preferences
         self.now = now
-        if let data = defaults.data(forKey: Self.defaultsKey), let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+        if let data = preferences.data(forKey: Self.defaultsKey), let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
             self.settings = settings
         } else {
             settings = AppSettings()
@@ -49,7 +49,7 @@ public final class SettingsStore {
     private func store(_ updated: AppSettings) {
         settings = updated
         if let data = try? JSONEncoder().encode(updated) {
-            defaults.set(data, forKey: Self.defaultsKey)
+            preferences.set(data, forKey: Self.defaultsKey)
         }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditor
 import SwiftUI
 
 /// The field behind an in-place rename in the sidebar. AppKit rather than a SwiftUI `TextField`, so it takes first
@@ -166,16 +167,13 @@ final class SelfFocusingTextField: NSTextField {
         guard clickMonitor == nil else {
             return
         }
-        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            // Local event monitors run on the main thread.
-            MainActor.assumeIsolated {
-                guard let self, let window = self.window, event.window === window,
-                      !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) else {
-                    return
-                }
-                window.makeFirstResponder(nil)
+        clickMonitor = LocalEventMonitors.add(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let window = self.window, event.window === window,
+                  !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) else {
+                return false
             }
-            return event
+            window.makeFirstResponder(nil)
+            return false
         }
     }
 

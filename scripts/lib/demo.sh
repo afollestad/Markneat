@@ -1,0 +1,66 @@
+# Demo launches for scripts/run.sh --demo and scripts/screenshots.sh; source it after common.sh, don't execute it.
+
+# Every `DemoScene` (Sources/Markneat/App/Demo/DemoSeed.swift), in the order screenshots.sh captures them; the first is
+# `run.sh --demo`'s default. `DemoModeTests` checks that the two lists match.
+demo_scenes=(source)
+
+# A copy of the debug app under its own bundle identifier (`DemoMode.bundleIdentifier`), so a demo keeps its window
+# frame and preferences out of the dev build's, and runs beside it.
+demo_bundle_id=com.afollestad.markneat.shots
+# `DemoMode.windowSize`, in points. screenshots.sh checks every capture against it, so a debug build too old for demo
+# mode, which opens an ordinary window, never passes for a scene.
+demo_window_size=1280x800
+demo_app="$repo_root/.build/demo/$app_name.app"
+# `AppStorageProfile.demo()`'s folder, under the app's temporary directory, which is the per-user one even when the
+# shell's TMPDIR points elsewhere. Each demo launch wipes it; its preferences live only in memory.
+demo_storage="$(getconf DARWIN_USER_TEMP_DIR)MarkneatDemo"
+demo_executable_pattern="^$(printf '%s' "$demo_app/Contents/MacOS/$app_name" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+
+is_demo_scene() {
+  local scene
+  for scene in "${demo_scenes[@]}"; do
+    if [ "$scene" = "$1" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+stop_demo_app() {
+  pkill -f "$demo_executable_pattern" 2>/dev/null || true
+  local attempt=0
+  while pgrep -f "$demo_executable_pattern" >/dev/null && [ "$attempt" -lt 50 ]; do
+    sleep 0.1
+    attempt=$((attempt + 1))
+  done
+  pkill -9 -f "$demo_executable_pattern" 2>/dev/null || true
+}
+
+# Copies the debug app to `demo_app` as "Markneat Demo" under `demo_bundle_id`, stopping a demo already running from
+# there. The copy claims no document types, so Finder never offers it to open a real file, which a demo would edit.
+# Re-identifying breaks the signature, so the copy is signed again ad hoc; a demo needs no privacy permissions.
+prepare_demo_app() {
+  stop_demo_app
+  rm -rf "$demo_app"
+  mkdir -p "$(dirname "$demo_app")" "$logs_dir"
+  ditto "$(app_path debug)" "$demo_app"
+  /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier $demo_bundle_id" \
+    -c "Set :CFBundleDisplayName Markneat Demo" \
+    -c "Set :CFBundleName Markneat Demo" \
+    -c "Delete :CFBundleDocumentTypes" \
+    "$demo_app/Contents/Info.plist"
+  if ! codesign --force --sign - "$demo_app" 2>"$logs_dir/demo-codesign.log"; then
+    cat "$logs_dir/demo-codesign.log" >&2
+    return 1
+  fi
+}
+
+# Opens a new copy of `demo_app` in scene `$1`, passing any further arguments on to the app. The window frame a previous
+# demo saved is forgotten first, so the window opens at `DemoMode.windowSize`.
+launch_demo_app() {
+  local scene=$1
+  shift
+  defaults delete "$demo_bundle_id" >/dev/null 2>&1 || true
+  open -n -a "$demo_app" --args -DemoScene "$scene" -ApplePersistenceIgnoreState YES "$@"
+}

@@ -23,7 +23,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
 - `Package.swift` is the project; there is no Xcode project. Opening the package in Xcode is fine for editing, but launch through `./scripts/run.sh`: only the bundle `scripts/build.sh` assembles has the Info.plist, icon, accent, and signing.
 - **Targets:**
     - `MarkneatKit` holds everything that is not UI and imports neither AppKit nor SwiftUI.
-    - `MarkneatEditor` is the virtualized block-list editing engine (one TextKit 1 view per visible block) and source mode, plus their SwiftUI wrappers; it holds no app state.
+    - `MarkneatEditor` is the virtualized block-list editing engine (one TextKit 1 view per visible block) and source mode, plus their SwiftUI wrappers, and `LocalEventMonitors`, which every local event monitor goes through; it holds no app state.
     - The `Markneat` executable holds the app lifecycle, view models, and views.
 - `MarkneatEditor` and `Markneat` default to main-actor isolation; mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated` (`Sources/MarkneatEditor/AGENTS.md`).
 - Pin dependencies exactly (`exact:` or `revision:`) and commit `Package.resolved`. After changing a pin, run `swift package resolve`; never edit dependency sources under `.build/`.
@@ -33,7 +33,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
 ## Build And Test
 
 - First-time setup: `./scripts/setup.sh`. It installs `xcsift` and `swiftlint`, resolves packages, and installs the pre-commit hook.
-- Build: `./scripts/build.sh [--release]`. Run: `./scripts/run.sh [-b]`. Test: `./scripts/test.sh [filter ...]`. Snapshots: `./scripts/snapshots.sh <verify|record> [filter ...]`. Accent color: `./scripts/accent-from-icon.sh`.
+- Build: `./scripts/build.sh [--release]`. Run: `./scripts/run.sh [-b]`. Test: `./scripts/test.sh [filter ...]`. Snapshots: `./scripts/snapshots.sh <verify|record> [filter ...]`. Demo: `./scripts/run.sh --demo [scene]`. Website screenshots: `./scripts/screenshots.sh [-b] [scene ...]`. Accent color: `./scripts/accent-from-icon.sh`.
 - Run ordered workflows serially, never in parallel: build-then-run, build-then-test, record-then-verify.
 - Add temporary logs early when useful; observe them yourself with `/usr/bin/log`, then remove them after confirming the fix.
 - Never commit signing certificates, API keys, passwords, or base64 secret values.
