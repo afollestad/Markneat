@@ -1,27 +1,104 @@
 import MarkneatKit
 import SwiftUI
 
-/// The root of a workspace window. A placeholder until the sidebar and editor arrive.
+/// A workspace window: the sidebar of its files, and the open file beside it. Titled with the open file's name, with
+/// the workspace's as subtitle, and the file as the window's represented URL, which gives the title its proxy icon.
 struct WorkspaceWindow: View {
-    let workspace: WorkspaceRef
+    @State private var model: WorkspaceWindowModel
 
-    var body: some View {
-        ContentUnavailableView {
-            Label("Markneat", systemImage: "number.square")
-        } description: {
-            Text("A native Markdown editor for macOS.")
-        }
-        .frame(minWidth: 640, minHeight: 420)
-        .navigationTitle(title)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+    init(workspace: WorkspaceRef, services: AppServices) {
+        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: services))
     }
 
-    private var title: String {
-        switch workspace {
-        case .internal:
-            "Notes"
-        case .folder(let location):
-            location.url.lastPathComponent
+    /// A window over a model already made, as tests render one.
+    init(model: WorkspaceWindowModel) {
+        _model = State(initialValue: model)
+    }
+
+    var body: some View {
+        presentations(
+            NavigationSplitView(columnVisibility: $model.columnVisibility) {
+                SidebarView(model: model)
+                    .navigationSplitViewColumnWidth(min: 180, ideal: 240, max: 420)
+            } detail: {
+                DocumentPane(model: model)
+            }
+        )
+        .navigationTitle(model.title)
+        .navigationSubtitle(model.openFile == nil ? "" : model.name)
+        .background {
+            WindowConfigurator(
+                representedURL: model.document?.session?.url,
+                isDocumentEdited: model.document?.session?.hasUnsavedChanges ?? false
+            ) { [model] window in
+                model.attach(window)
+            }
         }
+        .focusedSceneValue(\.workspaceWindow, model)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .frame(minWidth: 640, minHeight: 420)
+        .onAppear { model.activate() }
+        .onDisappear { Task { await model.deactivate() } }
+    }
+
+    /// Sheets, confirmations, and alerts, lifted out of `body` for the type-checker.
+    private func presentations<Content: View>(_ content: Content) -> some View {
+        content
+            .sheet(item: $model.sheet) { sheet in
+                WorkspaceNameSheet(sheet: sheet, model: model)
+            }
+            .confirmationDialog(
+                confirmationTitle,
+                isPresented: Binding(get: { model.confirmation != nil }, set: { if !$0 { model.confirmation = nil } }),
+                presenting: model.confirmation
+            ) { confirmation in
+                WorkspaceConfirmationActions(confirmation: confirmation, model: model)
+            } message: { confirmation in
+                Text(confirmationMessage(confirmation))
+            }
+            .alert(
+                model.error?.title ?? "",
+                isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }),
+                presenting: model.error
+            ) { _ in
+                Button("OK") {}
+            } message: { error in
+                Text(error.message)
+            }
+    }
+
+    private var confirmationTitle: String {
+        switch model.confirmation {
+        case .deleteICloudWorkspace(let id):
+            "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
+        case .discardUnsavedEdits(let file, _):
+            "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
+        case nil:
+            ""
+        }
+    }
+
+    private func confirmationMessage(_ confirmation: WorkspaceConfirmation) -> String {
+        switch confirmation {
+        case .deleteICloudWorkspace:
+            "Its folder and every file in it move to the Trash."
+        case .discardUnsavedEdits:
+            model.unsavedReason
+        }
+    }
+}
+
+private struct WorkspaceConfirmationActions: View {
+    let confirmation: WorkspaceConfirmation
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        switch confirmation {
+        case .deleteICloudWorkspace(let id):
+            Button("Delete", role: .destructive) { Task { await model.deleteICloudWorkspace(id) } }
+        case .discardUnsavedEdits(_, let next):
+            Button("Discard Changes", role: .destructive) { Task { await model.discardUnsavedEdits(then: next) } }
+        }
+        Button("Cancel", role: .cancel) {}
     }
 }

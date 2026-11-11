@@ -1,0 +1,86 @@
+import AppKit
+import MarkneatKit
+
+/// iCloud workspaces and opening things, from the sidebar footer and the File menu.
+extension WorkspaceWindowModel {
+    var internalID: WorkspaceID? {
+        if case .internal(let id) = workspace {
+            return id
+        }
+        return nil
+    }
+
+    var iCloudWorkspaces: [InternalWorkspace] {
+        services.workspaces.workspaces
+    }
+
+    var recentFolders: [FolderLocation] {
+        services.recents.folders
+    }
+
+    func open(_ workspace: InternalWorkspace) {
+        services.router.open(workspace)
+    }
+
+    func openRecent(_ folder: FolderLocation) {
+        services.router.open(folder)
+    }
+
+    func clearRecents() {
+        services.recents.clear()
+    }
+
+    func chooseAndOpen() async {
+        await services.router.chooseAndOpen()
+    }
+
+    /// Creates an iCloud workspace and opens it in a window of its own. Returns why it couldn't, for the sheet to show.
+    func createICloudWorkspace(named name: String) -> String? {
+        do {
+            let created = try services.workspaces.create(named: name)
+            services.router.open(created)
+            return nil
+        } catch {
+            return WorkspaceError("", error).message
+        }
+    }
+
+    /// Renames an iCloud workspace, and its folder, which every window showing it follows. Returns why it couldn't.
+    func renameICloudWorkspace(_ id: WorkspaceID, to name: String) -> String? {
+        do {
+            try services.workspaces.rename(id, to: name)
+            services.windows.model(for: .internal(id))?.rootMoved()
+            return nil
+        } catch {
+            return WorkspaceError("", error).message
+        }
+    }
+
+    /// Moves the workspace's folder to the Trash after its window lets go of its files, and opens another workspace
+    /// in place of a window that showed it.
+    func deleteICloudWorkspace(_ id: WorkspaceID) async {
+        let shown = services.windows.model(for: .internal(id))
+        if let shown {
+            await shown.closeOpenFile()
+            guard shown.openFile == nil else {
+                return
+            }
+        }
+        do {
+            try services.workspaces.delete(id)
+        } catch {
+            self.error = WorkspaceError("Couldn't Delete the Workspace", error)
+            return
+        }
+        services.workspaceState.forget(.internal(id))
+        if let shown {
+            services.router.openLastICloudWorkspace()
+            services.windows.window(of: shown)?.close()
+        }
+    }
+
+    /// Records the window this model shows in.
+    func attach(_ window: NSWindow) {
+        services.windows.attach(window, to: self)
+    }
+}

@@ -1,0 +1,275 @@
+import AppKit
+import MarkneatKit
+import Observation
+import SwiftUI
+
+/// One workspace window: its sidebar tree, what's selected, and the file open in it.
+///
+/// Paths are relative to the workspace's root, as `WorkspaceViewState` keeps them. The window shows one file at a time
+/// and holds that file's session (`DocumentSessionRegistry`) under its own `owner`, so another window selecting the same
+/// file is told this one has it. Views read this model and call its methods; it alone reaches the services.
+@MainActor
+@Observable
+final class WorkspaceWindowModel {
+    /// The workspace shown. A folder workspace whose folder moved since takes its new location as the window appears.
+    private(set) var workspace: WorkspaceRef
+    let owner = SessionOwner()
+    /// The folder shown, `nil` when a folder workspace's folder can't be found.
+    private(set) var root: URL?
+    private(set) var tree: FileTree?
+    /// Set when the root couldn't be listed, as when macOS hasn't given Markneat access to it.
+    private(set) var rootUnreadable = false
+    var expandedFolders: Set<String> = []
+    /// The sidebar's selection: a file, a folder, or nothing.
+    var selectedPath: String?
+    /// The file open in the editor, which a folder selection leaves in place.
+    var openFile: String?
+    var document: OpenDocument?
+    /// The row being renamed in place, and a count that starts each rename's field afresh.
+    var renaming: String?
+    var renameSession = 0
+    var sheet: WorkspaceSheet?
+    var confirmation: WorkspaceConfirmation?
+    var error: WorkspaceError?
+    var columnVisibility = NavigationSplitViewVisibility.all {
+        didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
+    }
+
+    @ObservationIgnored let services: AppServices
+    @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
+    @ObservationIgnored var autoNameTimer: Task<Void, Never>?
+    @ObservationIgnored var isActive = false
+    /// The open file's real path as FSEvents reports it, to tell its changes from others'.
+    @ObservationIgnored var openFileRealPath: String?
+    /// The file switch under way, which the next one waits for, and a count that lets only the latest go ahead.
+    @ObservationIgnored var switching: Task<Void, Never>?
+    @ObservationIgnored var switchGeneration = 0
+    /// Paths Markneat is renaming itself right now, so the session's move notice, which can arrive first, isn't taken
+    /// for a rename someone made in Finder.
+    @ObservationIgnored var renamingFrom: Set<String> = []
+    /// Each folder's visible rows, kept until the tree or Show All Files changes.
+    @ObservationIgnored private var childrenCache: [String: CachedRows] = [:]
+    @ObservationIgnored private var treeRevision = 0
+
+    init(workspace: WorkspaceRef, services: AppServices) {
+        self.workspace = workspace
+        self.services = services
+    }
+
+    var name: String {
+        services.name(of: workspace)
+    }
+
+    /// The window's title: the open file's name, or the workspace's.
+    var title: String {
+        openFile.map { ($0 as NSString).lastPathComponent } ?? name
+    }
+
+    var openFileURL: URL? {
+        guard let root, let openFile else {
+            return nil
+        }
+        return WorkspacePaths.url(of: openFile, in: root)
+    }
+
+    // MARK: - Lifecycle
+
+    /// Called as the window appears: records it, starts watching the folder, lists the sidebar, and opens the file the
+    /// router asked for or the one open last time. Returns the loading, for tests to wait on.
+    @discardableResult
+    func activate() -> Task<Void, Never>? {
+        guard !isActive else {
+            return nil
+        }
+        isActive = true
+        followMovedFolder()
+        services.windows.register(self)
+        services.restoreSet.windowOpened(workspace)
+        services.recents.noteOpened(workspace)
+        if case .internal(let id) = workspace {
+            services.workspaces.markUsed(id)
+        }
+        let state = services.workspaceState.state(for: workspace)
+        expandedFolders = state.expandedFolders
+        columnVisibility = state.showsSidebar ? .all : .detailOnly
+        let file = services.router.takePendingSelection(for: workspace) ?? state.selectedFile
+        return startShowingRoot(selecting: file)
+    }
+
+    /// Called as the window closes: lets any file switch finish, saves the open file, and lets it go. Edits that won't
+    /// save stay with the app, which asks about them (`AppLifecycle`).
+    func deactivate() async {
+        guard isActive else {
+            return
+        }
+        isActive = false
+        monitor?.stop()
+        monitor = nil
+        autoNameTimer?.cancel()
+        services.restoreSet.windowClosed(workspace)
+        services.windows.unregister(self)
+        await switching?.value
+        guard let document else {
+            return
+        }
+        self.document = nil
+        guard let session = document.session else {
+            document.stop()
+            return
+        }
+        await document.finishEditing()
+        if await services.sessions.release(session, by: owner) {
+            services.windows.sessionReleased(at: session.url)
+        } else {
+            services.sessions.transfer(session, from: owner, to: services.appOwner)
+            services.onOrphanedEdits?(session)
+        }
+    }
+
+    /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place.
+    func rootMoved() {
+        guard isActive else {
+            return
+        }
+        startShowingRoot(selecting: nil)
+        if let url = document?.session?.url {
+            openFileRealPath = FileTreeLister.realPath(of: url)
+        }
+    }
+
+    /// Lists the root, watches it, and reveals `file`.
+    @discardableResult
+    private func startShowingRoot(selecting file: String?) -> Task<Void, Never>? {
+        monitor?.stop()
+        monitor = nil
+        root = services.root(of: workspace)
+        guard let root else {
+            tree = nil
+            treeRevision += 1
+            return nil
+        }
+        tree = FileTree(root: root)
+        treeRevision += 1
+        monitor = services.monitorFactory(root) { [weak self] events in
+            self?.filesChanged(events)
+        }
+        return Task {
+            await loadTree()
+            if let file {
+                await reveal(file).value
+            }
+        }
+    }
+
+    /// A folder workspace whose folder moved since it was last open takes its new location, and what this Mac
+    /// remembers about it moves along.
+    private func followMovedFolder() {
+        guard case .folder(let location) = workspace, let resolved = location.resolved(), resolved.path != location.path else {
+            return
+        }
+        let moved = WorkspaceRef.folder(resolved)
+        services.workspaceState.workspaceMoved(from: workspace, to: moved)
+        services.restoreSet.workspaceMoved(from: workspace, to: moved)
+        services.recents.remove(location)
+        workspace = moved
+    }
+
+    // MARK: - Tree
+
+    /// `folder`'s rows, filtered by Show All Files.
+    func children(of folder: String) -> [FileTreeNode] {
+        // Both observable inputs are read before the cache, so a view reading rows still updates when either changes.
+        let showsAllFiles = services.settings.settings.showsAllFiles
+        guard var tree else {
+            return []
+        }
+        if let cached = childrenCache[folder], cached.revision == treeRevision, cached.showsAllFiles == showsAllFiles {
+            return cached.rows
+        }
+        tree.showsAllFiles = showsAllFiles
+        let rows = tree.children(of: folder) ?? []
+        childrenCache[folder] = CachedRows(revision: treeRevision, showsAllFiles: showsAllFiles, rows: rows)
+        return rows
+    }
+
+    /// Changes the tree, which every cached row list depends on.
+    private func updateTree(_ change: (inout FileTree) -> Void) {
+        guard var tree else {
+            return
+        }
+        change(&tree)
+        self.tree = tree
+        treeRevision += 1
+    }
+
+    func node(at path: String) -> FileTreeNode? {
+        tree?.children(of: WorkspacePaths.parent(of: path))?.first { $0.relativePath == path }
+    }
+
+    func isExpanded(_ folder: String) -> Bool {
+        expandedFolders.contains(folder)
+    }
+
+    func setExpanded(_ isExpanded: Bool, folder: String) {
+        if isExpanded {
+            expandedFolders.insert(folder)
+        } else {
+            expandedFolders.remove(folder)
+        }
+        persistExpandedFolders()
+        if isExpanded {
+            Task { await load(folder) }
+        }
+    }
+
+    func persistExpandedFolders() {
+        let expanded = expandedFolders
+        services.workspaceState.update(workspace) { $0.expandedFolders = expanded }
+    }
+
+    /// Lists the root and every expanded folder not listed yet, parents first.
+    func loadTree() async {
+        await load("")
+        for folder in expandedFolders.sorted() where tree?.isLoaded(folder) == false {
+            await load(folder)
+        }
+    }
+
+    /// Lists `folder` off the main actor, unless its parent isn't listed yet.
+    func load(_ folder: String) async {
+        guard let request = tree?.request(for: folder) else {
+            return
+        }
+        do {
+            let listing = try await FileTreeLister.listInBackground(request)
+            updateTree { $0.insert(listing) }
+            if folder.isEmpty {
+                rootUnreadable = false
+            }
+        } catch {
+            updateTree { $0.unload(folder) }
+            if folder.isEmpty {
+                rootUnreadable = true
+            }
+        }
+    }
+
+    private func filesChanged(_ events: [WorkspaceFileEvent]) {
+        if let tree {
+            for folder in tree.foldersAffected(by: events) {
+                Task { await load(folder) }
+            }
+        }
+        if let openFileRealPath, events.contains(where: { $0.path == openFileRealPath }), let session = document?.session {
+            // Writers that skip file coordination never reach the presenter.
+            Task { await session.checkDisk() }
+        }
+    }
+}
+
+/// A folder's visible rows, and what they were shaped from.
+private struct CachedRows {
+    let revision: Int
+    let showsAllFiles: Bool
+    let rows: [FileTreeNode]
+}

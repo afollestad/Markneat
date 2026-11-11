@@ -5,19 +5,19 @@ import Synchronization
 ///
 /// `Clock.sleep(for:)` measures from `now` when the sleep starts, so a test advances only after `waitForSleepers(_:)`
 /// sees the sleep registered.
-final class ManualClock: Clock, Sendable {
-    struct Instant: InstantProtocol {
-        var offset: Duration
+public final class ManualClock: Clock, Sendable {
+    public struct Instant: InstantProtocol {
+        public var offset: Duration
 
-        func advanced(by duration: Duration) -> Instant {
+        public func advanced(by duration: Duration) -> Instant {
             Instant(offset: offset + duration)
         }
 
-        func duration(to other: Instant) -> Duration {
+        public func duration(to other: Instant) -> Duration {
             other.offset - offset
         }
 
-        static func < (lhs: Instant, rhs: Instant) -> Bool {
+        public static func < (lhs: Instant, rhs: Instant) -> Bool {
             lhs.offset < rhs.offset
         }
     }
@@ -38,20 +38,22 @@ final class ManualClock: Clock, Sendable {
 
     private let state = Mutex(State())
 
-    var now: Instant {
+    public init() {}
+
+    public var now: Instant {
         state.withLock { $0.now }
     }
 
-    var minimumResolution: Duration {
+    public var minimumResolution: Duration {
         .zero
     }
 
     /// Sleeps not yet woken or cancelled.
-    var pendingSleepers: Int {
+    public var pendingSleepers: Int {
         state.withLock { $0.sleepers.count }
     }
 
-    func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+    public func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         let id = state.withLock { state in
             defer { state.nextID += 1 }
             return state.nextID
@@ -89,7 +91,7 @@ final class ManualClock: Clock, Sendable {
     }
 
     /// Moves time forward, waking every sleep that has come due.
-    func advance(by duration: Duration) {
+    public func advance(by duration: Duration) {
         let due = state.withLock { state -> [Sleeper] in
             state.now = state.now.advanced(by: duration)
             let now = state.now
@@ -101,7 +103,7 @@ final class ManualClock: Clock, Sendable {
     }
 
     /// Returns once at least `count` sleeps are pending.
-    func waitForSleepers(_ count: Int) async {
+    public func waitForSleepers(_ count: Int) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let ready = state.withLock { state in
                 guard state.sleepers.count < count else {

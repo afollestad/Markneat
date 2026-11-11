@@ -7,10 +7,17 @@ enum WelcomeTemplate {
     # Welcome to Markneat
 
     Markneat is a Markdown editor for the Mac. Your files stay plain Markdown: anything you don't change is saved \
-    exactly as it was written.
+    exactly as it was written, and every change saves on its own.
 
-    This note lives in **Notes**, a workspace Markneat keeps for you. Make more workspaces for other projects, or \
-    open any folder of Markdown files.
+    This note lives in **Notes**, an iCloud workspace Markneat keeps for you. Make more from the menu under the \
+    sidebar, or open any folder of Markdown files with ⌘O.
+
+    ## Getting around
+
+    - ⌘N makes a new file, named after its first line as you write it
+    - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
+    - ⇧⌘L opens the iCloud workspace you used last
+    - View ▸ Show All Files lists a folder's other files too
 
     ## Markdown at a glance
 

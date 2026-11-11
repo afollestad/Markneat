@@ -4,10 +4,11 @@ These instructions apply to everything under `Tests/`. `Tests/MarkneatTests/Snap
 
 - `MarkneatKitTests` covers `MarkneatKit`; `MarkneatEditorTests` covers the editing engine (unit, window-mounted, and attributed-string text dumps); `MarkneatTests` covers the app through `@testable import Markneat`, and holds every image snapshot.
 - Write tests with Swift Testing (`@Suite`, `@Test`, `#expect`), never XCTest.
+- Put helpers more than one test target needs (clocks, temporary folders, `waitUntil`) in `MarkneatTestSupport`; app tests build their services with `TestApp` (`MarkneatTests/Support/AppTestSupport.swift`).
 - Run the smallest relevant scope you can, typically `./scripts/test.sh <filter>` with a `swift test --filter` pattern such as `MarkneatKitTests.WorkspaceRefTests`.
 - When updating UI, verify whether snapshot tests need to be updated and run the relevant snapshot checks before finishing.
 - `MarkneatKitTests/Fixtures` is the corpus the parser, serializer, and edit tests share. Add an edge case as a byte-exact file under `edges/`, and refresh `gfm/` from swift-cmark's `test/` folder when bumping it.
-- **Host windows only from `@MainActor` tests inside each target's one `.serialized` window suite** (`SnapshotTests` in `MarkneatTests`). `.serialized` orders only its own suite's tests, so window tests elsewhere interleave at every `await` and flake.
+- **Host windows only from `@MainActor` tests inside each target's one `.serialized` window suite** (`SnapshotTests` in `MarkneatTests`, `EditorWindowTests` in `MarkneatEditorTests`). `.serialized` orders only its own suite's tests, so window tests elsewhere interleave at every `await` and flake.
 - **Never read a view's `@Environment` or `@FocusState` outside an installed body.** SwiftUI logs that as a runtime issue, which fails `test.sh`.
 
 ## CI-Safe Tests
@@ -16,7 +17,7 @@ Every test must pass unattended on a clean macOS machine.
 
 - **No external network.** HTTP goes through `URLProtocol` stubs.
 - **No developer or machine state.** Use temporary directories and unique, wiped `UserDefaults` suites (`AppStorageProfile.test()`), never Application Support or `.standard`. Put `NSOpenPanel`, `NSWorkspace`, `FileManager.trashItem`, and process launches behind protocols.
-- **No wall-clock timing.** Debounces and timeouts take an injected clock (`MarkneatKitTests/Support/ManualClock.swift`) or sleep; async waits are bounded (`waitUntil`), never `sleep`.
+- **No wall-clock timing.** Debounces and timeouts take an injected clock (`MarkneatTestSupport/ManualClock.swift`) or sleep; async waits are bounded (`waitUntil`), never `sleep`.
 - **Deterministic and parallel-safe.** Inject IDs, dates, and random values; give each test its own temp directory and no shared mutable globals.
 
 ## Test Value

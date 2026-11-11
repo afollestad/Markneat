@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 @MainActor
 struct DocumentSessionRegistryTests {
@@ -66,5 +67,29 @@ struct DocumentSessionRegistryTests {
         #expect(await registry.release(session, by: owner, discardingChanges: true))
         #expect(registry.sessions.isEmpty)
         #expect(try contents(of: url) == DocumentSessionTests.original)
+    }
+
+    @Test
+    func transferHandsASessionToAnotherOwner() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try folder.write(DocumentSessionTests.original, to: "Note.md")
+        let registry = DocumentSessionRegistry(clock: ManualClock())
+        let window = SessionOwner()
+        let app = SessionOwner()
+        guard case .session(let session) = registry.claim(url, by: window) else {
+            Issue.record("Expected a session")
+            return
+        }
+        await session.open()
+
+        registry.transfer(session, from: window, to: app)
+        #expect(registry.owner(of: session) == app)
+        guard case .openElsewhere(let owner) = registry.claim(url, by: window) else {
+            Issue.record("Expected the app to hold it")
+            return
+        }
+        #expect(owner == app)
+        #expect(await registry.release(session, by: app))
     }
 }

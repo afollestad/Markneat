@@ -51,15 +51,21 @@ let package = Package(
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
+        // Clocks, folders, and waits every test target shares.
+        .target(
+            name: "MarkneatTestSupport",
+            path: "Tests/MarkneatTestSupport",
+            swiftSettings: upcomingFeatures
+        ),
         .testTarget(
             name: "MarkneatKitTests",
-            dependencies: ["MarkneatKit"],
+            dependencies: ["MarkneatKit", "MarkneatTestSupport"],
             resources: [.copy("Fixtures")],
             swiftSettings: upcomingFeatures
         ),
         .testTarget(
             name: "MarkneatEditorTests",
-            dependencies: ["MarkneatEditor"],
+            dependencies: ["MarkneatEditor", "MarkneatTestSupport"],
             swiftSettings: mainActorByDefault
         ),
         .testTarget(
@@ -67,6 +73,7 @@ let package = Package(
             dependencies: [
                 "Markneat",
                 "MarkneatKit",
+                "MarkneatTestSupport",
                 .product(name: "SnapshotTesting", package: "swift-snapshot-testing")
             ],
             exclude: guidanceFiles(in: "Snapshots") + ["Snapshots/__Snapshots__"],

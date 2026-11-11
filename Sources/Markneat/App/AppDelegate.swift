@@ -1,9 +1,91 @@
 import AppKit
+import MarkneatKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var services: AppServices {
+        .shared
+    }
+
+    /// Finder, the Dock icon, and `open` hand over files and folders here; before launch finishes, they also stop the
+    /// last session's windows from reopening.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        services.router.open(urls)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        services.router.restoreWindows()
+        services.onOrphanedEdits = { [services] session in
+            Task { await services.lifecycle.resolveOrphaned(session) }
+        }
+        Task {
+            await DefaultAppPrompt.runIfNeeded(services: services)
+        }
+    }
+
     /// Markneat keeps running with no windows, like other multi-window Mac apps; the Dock icon reopens one.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows {
+            services.router.reopen()
+        }
+        return false
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        for workspace in services.workspaces.workspaces {
+            let item = NSMenuItem(title: workspace.name, action: #selector(openICloudWorkspace(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = workspace.id.rawValue
+            menu.addItem(item)
+        }
+        if !services.recents.folders.isEmpty {
+            menu.addItem(.separator())
+            for folder in services.recents.folders {
+                let item = NSMenuItem(title: folder.url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = folder.path
+                menu.addItem(item)
+            }
+        }
+        return menu
+    }
+
+    /// Saves everything first; quitting waits for that, and asks before losing edits that wouldn't save.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        services.restoreSet.beginTermination()
+        Task {
+            let shouldQuit = await services.lifecycle.prepareToQuit()
+            if !shouldQuit {
+                services.restoreSet.cancelTermination()
+            }
+            NSApp.reply(toApplicationShouldTerminate: shouldQuit)
+        }
+        return .terminateLater
+    }
+
+    /// The tab bar's "+" opens the Open panel: a new tab is a new workspace window.
+    @objc func newWindowForTab(_ sender: Any?) {
+        Task {
+            await services.router.chooseAndOpen()
+        }
+    }
+
+    @objc private func openICloudWorkspace(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let workspace = services.workspaces.workspace(WorkspaceID(rawValue: raw)) else {
+            return
+        }
+        services.router.open(workspace)
+    }
+
+    @objc private func openRecent(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String, let folder = services.recents.folders.first(where: { $0.path == path }) else {
+            return
+        }
+        services.router.open(folder)
     }
 }

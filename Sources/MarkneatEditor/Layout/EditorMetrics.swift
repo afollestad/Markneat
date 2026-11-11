@@ -13,6 +13,8 @@ public enum EditorMetrics {
     public static let listItemGap: CGFloat = 0.2
     /// The default maximum width of the readable column, in points.
     public static let readableColumnWidth: CGFloat = 720
+    /// Source mode's margin around its text, in points: horizontal, then vertical.
+    public static let sourceTextInset = CGSize(width: 24, height: 20)
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {

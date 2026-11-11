@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 @MainActor
 struct DocumentSessionTests {

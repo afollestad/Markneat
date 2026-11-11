@@ -1,0 +1,155 @@
+import MarkneatEditor
+import MarkneatKit
+import SwiftUI
+
+/// The open file, or what stands in for it: nothing open, a file another window has, or one still loading or unable to
+/// open.
+struct DocumentPane: View {
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        if let document = model.document {
+            switch document.content {
+            case .elsewhere:
+                CompactEmptyState(
+                    systemImage: "macwindow.on.rectangle",
+                    title: "Open in Another Window",
+                    message: "Another window is showing this file."
+                ) {
+                    Button("Show") { model.showOwningWindow() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .session(let session):
+                SessionPane(session: session, document: document, model: model)
+            }
+        } else {
+            CompactEmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file in the sidebar, or make a new one.") {
+                Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
+                    .disabled(model.root == nil)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct SessionPane: View {
+    let session: DocumentSession
+    let document: OpenDocument
+    let model: WorkspaceWindowModel
+    @Environment(\.appAccent) private var accent
+
+    var body: some View {
+        switch session.phase {
+        case .loading, .closed:
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed(let failure):
+            CompactEmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure)) {
+                EmptyView()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .ready:
+            let settings = model.editorSettings
+            VStack(spacing: 0) {
+                DocumentBanners(session: session, model: model)
+                SourceEditorView(
+                    controller: document.editor,
+                    isEditable: session.isEditable,
+                    fontSize: settings.textSize,
+                    checksSpelling: settings.checksSpelling,
+                    checksGrammar: settings.checksGrammar,
+                    theme: SourceTheme(accent: accent)
+                )
+            }
+        }
+    }
+
+    private func message(for failure: DocumentLoadFailure) -> String {
+        switch failure {
+        case .binary:
+            "It holds binary data, not text."
+        case .unreadable(let reason):
+            reason
+        }
+    }
+}
+
+/// What's wrong with the open file, most urgent first, each with what can be done about it.
+struct DocumentBanners: View {
+    let session: DocumentSession
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if session.hasConflict {
+                DocumentBanner(
+                    systemImage: "arrow.triangle.2.circlepath",
+                    tint: .orange,
+                    message: "This file changed on disk while you were editing it."
+                ) {
+                    Button("Keep My Version") { Task { await model.keepMyVersion() } }
+                    Button("Use Version on Disk") { Task { await model.useVersionOnDisk() } }
+                }
+            }
+            if session.isDeleted {
+                DocumentBanner(systemImage: "trash", tint: .red, message: "This file was deleted or moved to the Trash.") {
+                    Button("Restore") { Task { await model.restoreDeletedFile() } }
+                    Button("Close") { Task { await model.closeDeletedFile() } }
+                }
+            }
+            if let failure = session.saveFailure {
+                DocumentBanner(systemImage: "exclamationmark.triangle", tint: .red, message: "Couldn't save: \(failure)") {
+                    Button("Retry") { Task { await model.saveOpenFile() } }
+                }
+            }
+            if let reason = session.readOnlyReason {
+                DocumentBanner(systemImage: "lock", tint: .secondary, message: message(for: reason)) {
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private func message(for reason: ReadOnlyReason) -> String {
+        switch reason {
+        case .notWritable:
+            "Read-only: you don't have permission to change this file."
+        case .undecodable:
+            "Read-only: this file isn't valid text in any encoding Markneat reads, and saving could damage it."
+        }
+    }
+}
+
+/// One line about the open file, across the top of the editor.
+struct DocumentBanner<Actions: View>: View {
+    let systemImage: String
+    let tint: Color
+    let message: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(tint)
+                    // One width for every glyph, so every banner's message starts in the same place.
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                Text(message)
+                    .font(.callout)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    actions
+                }
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            Divider()
+        }
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+    }
+}

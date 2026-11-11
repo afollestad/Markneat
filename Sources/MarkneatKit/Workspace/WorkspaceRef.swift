@@ -45,7 +45,8 @@ public struct FolderLocation: Codable, Hashable, Sendable {
     }
 
     /// Where the folder is now: itself while its path still exists, otherwise wherever the bookmark leads, with a fresh
-    /// bookmark. `nil` when the folder can't be found.
+    /// bookmark. `nil` when the folder can't be found, or the bookmark leads into a Trash: a folder moved there was
+    /// deleted, not moved, and reopening it would edit files in the Trash.
     public func resolved() -> FolderLocation? {
         if FileManager.default.fileExists(atPath: path) {
             return self
@@ -53,7 +54,8 @@ public struct FolderLocation: Codable, Hashable, Sendable {
         var isStale = false
         guard !bookmark.isEmpty,
               let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale),
-              FileManager.default.fileExists(atPath: url.path) else {
+              FileManager.default.fileExists(atPath: url.path),
+              !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else {
             return nil
         }
         return FolderLocation(url: url)

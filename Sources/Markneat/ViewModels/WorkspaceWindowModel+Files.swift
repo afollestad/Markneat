@@ -1,0 +1,224 @@
+import Foundation
+import MarkneatKit
+
+/// The sidebar's and File menu's commands on files and folders.
+extension WorkspaceWindowModel {
+    /// How long typing in a file ⌘N made must pause before the file takes its name from its first line.
+    static let autoNameDelay = Duration.seconds(1)
+
+    /// Where ⌘N and New Folder put things: the folder selected in the sidebar, else the open file's folder, else the
+    /// workspace's root.
+    var targetFolder: String {
+        if let selectedPath, node(at: selectedPath)?.kind == .folder {
+            return selectedPath
+        }
+        if let openFile {
+            return WorkspacePaths.parent(of: openFile)
+        }
+        return ""
+    }
+
+    /// Creates `Untitled.md` in `folder`, or `targetFolder`, opens it with the caret in the editor, and names it after its first line
+    /// as it's written (`AutoNamer`), until it's renamed by hand.
+    func newFile(in folder: String? = nil) async {
+        guard let root else {
+            return
+        }
+        let folder = folder ?? targetFolder
+        let files = services.files
+        let parent = WorkspacePaths.url(of: folder, in: root)
+        do {
+            let url = try await Self.offMain { try files.createFile(in: parent) }
+            let path = Self.join(folder, url.lastPathComponent)
+            services.workspaceState.setAutoNamed(true, path, in: workspace)
+            await reveal(folder: folder)
+            selectedPath = path
+            await open(path, focusingEditor: true)
+        } catch {
+            self.error = WorkspaceError("Couldn't Create a File", error)
+        }
+    }
+
+    /// Creates `untitled folder` in `folder`, or `targetFolder`, and starts renaming it.
+    func newFolder(in folder: String? = nil) async {
+        guard let root else {
+            return
+        }
+        let folder = folder ?? targetFolder
+        let files = services.files
+        let parent = WorkspacePaths.url(of: folder, in: root)
+        do {
+            let url = try await Self.offMain { try files.createFolder(in: parent) }
+            let path = Self.join(folder, url.lastPathComponent)
+            await reveal(folder: folder)
+            selectedPath = path
+            beginRename(path)
+        } catch {
+            self.error = WorkspaceError("Couldn't Create a Folder", error)
+        }
+    }
+
+    /// Starts renaming `path` in place. Auto-naming waits: it would rename the file out from under the field.
+    func beginRename(_ path: String) {
+        autoNameTimer?.cancel()
+        renameSession += 1
+        renaming = path
+    }
+
+    /// Ends an in-place rename; `name` is `nil` when it was cancelled or left unchanged. A file renamed by hand stops
+    /// taking its name from its first line.
+    func endRename(_ path: String, to name: String?) async {
+        guard renaming == path else {
+            return
+        }
+        renaming = nil
+        guard let name else {
+            return
+        }
+        do {
+            let newPath = try await rename(path, to: name)
+            services.workspaceState.setAutoNamed(false, newPath, in: workspace)
+        } catch {
+            self.error = WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error)
+        }
+    }
+
+    /// Moves `path` to the Trash, letting go of the open file first when it's inside.
+    func moveToTrash(_ path: String) async {
+        guard let root else {
+            return
+        }
+        func holdsOpenFile() -> Bool {
+            openFile.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
+        }
+        if holdsOpenFile() {
+            await closeOpenFile()
+            guard !holdsOpenFile() else {
+                return
+            }
+        }
+        let files = services.files
+        let url = WorkspacePaths.url(of: path, in: root)
+        do {
+            try await Self.offMain { try files.moveToTrash(url) }
+            services.workspaceState.itemRemoved(path, in: workspace)
+            expandedFolders = expandedFolders.filter { $0 != path && !$0.hasPrefix(path + "/") }
+            if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
+                self.selectedPath = nil
+            }
+            await load(WorkspacePaths.parent(of: path))
+        } catch {
+            self.error = WorkspaceError("Couldn't Move “\(url.lastPathComponent)” to the Trash", error)
+        }
+    }
+
+    func revealInFinder(_ path: String) {
+        guard let root else {
+            return
+        }
+        services.system.reveal([WorkspacePaths.url(of: path, in: root)])
+    }
+
+    /// Renames `path` in place and carries everything that refers to it over; returns its new path.
+    @discardableResult
+    func rename(_ path: String, to name: String) async throws -> String {
+        guard let root else {
+            return path
+        }
+        let files = services.files
+        let url = WorkspacePaths.url(of: path, in: root)
+        renamingFrom.insert(path)
+        defer { renamingFrom.remove(path) }
+        let renamed = try await Self.offMain { try files.rename(url, to: name) }
+        let newPath = Self.join(WorkspacePaths.parent(of: path), renamed.lastPathComponent)
+        guard newPath != path else {
+            return path
+        }
+        services.workspaceState.itemMoved(from: path, to: newPath, in: workspace)
+        expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: newPath) })
+        selectedPath = selectedPath.map { Self.moved($0, from: path, to: newPath) }
+        renaming = renaming.map { Self.moved($0, from: path, to: newPath) }
+        if let openFile {
+            self.openFile = Self.moved(openFile, from: path, to: newPath)
+        }
+        await load(WorkspacePaths.parent(of: path))
+        // A renamed folder's open subfolders are listed under their new paths.
+        await loadTree()
+        return newPath
+    }
+
+    // MARK: - Auto-naming
+
+    /// Typing in an auto-named file renames it after its first line once typing pauses.
+    func documentTextChanged() {
+        guard let openFile, services.workspaceState.isAutoNamed(openFile, in: workspace) else {
+            return
+        }
+        autoNameTimer?.cancel()
+        autoNameTimer = Task { [weak self, clock = services.clock] in
+            do {
+                try await clock.sleep(for: Self.autoNameDelay)
+            } catch {
+                return
+            }
+            await self?.autoName()
+        }
+    }
+
+    /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand, and the line
+    /// suggests another name.
+    func autoName() async {
+        guard renaming == nil, let openFile, let url = openFileURL, services.workspaceState.isAutoNamed(openFile, in: workspace),
+              let document else {
+            return
+        }
+        let title = MarkdownParser.parse(SourceBuffer(Self.leadingText(of: document.editor.currentText())))
+        guard let proposed = AutoNamer.proposedURL(for: url, document: title) else {
+            return
+        }
+        do {
+            try await rename(openFile, to: proposed.lastPathComponent)
+        } catch {
+            // Naming is a convenience: a clash or a locked folder leaves the name as it was until the next pause.
+        }
+    }
+
+    /// The text up to the end of the first block or so, enough to name a file by without parsing all of it.
+    static func leadingText(of text: String, limit: Int = 4_096) -> String {
+        let prefix = text.prefix(limit)
+        guard prefix.endIndex < text.endIndex else {
+            return text
+        }
+        return String(prefix.lastIndex(of: "\n").map { prefix[...$0] } ?? prefix)
+    }
+
+    // MARK: - Helpers
+
+    /// Expands `folder` and the folders above it, listing each.
+    func reveal(folder: String) async {
+        let folders = folder.isEmpty ? [] : WorkspacePaths.ancestors(of: folder) + [folder]
+        for path in folders where !isExpanded(path) {
+            setExpanded(true, folder: path)
+        }
+        for path in [""] + folders {
+            await load(path)
+        }
+    }
+
+    static func join(_ folder: String, _ name: String) -> String {
+        folder.isEmpty ? name : folder + "/" + name
+    }
+
+    static func moved(_ path: String, from old: String, to new: String) -> String {
+        if path == old {
+            return new
+        }
+        return path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path
+    }
+
+    /// Runs file work off the main actor: coordination can wait on other processes, and copies take their time.
+    @concurrent
+    static func offMain<Result: Sendable>(_ work: @Sendable () throws -> Result) async throws -> Result {
+        try work()
+    }
+}

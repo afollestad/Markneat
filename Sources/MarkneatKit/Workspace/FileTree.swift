@@ -194,7 +194,7 @@ public enum FileTreeLister {
 
     /// The canonical path of what `url` really is, with symlinks resolved. Unlike `URL.resolvingSymlinksInPath()`, it
     /// keeps `/private`, as FSEvents reports paths.
-    static func realPath(of url: URL) -> String {
+    public static func realPath(of url: URL) -> String {
         (try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath) ?? url.standardizedFileURL.path
     }
 

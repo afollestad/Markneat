@@ -1,0 +1,83 @@
+import Foundation
+import MarkneatKit
+import MarkneatTestSupport
+
+@testable import Markneat
+
+/// Stands in for Finder, the Open panel, Launch Services, and alerts: records what the app asked for, and answers as
+/// a test sets it to.
+@MainActor
+final class FakeSystem: AppSystem {
+    var revealed: [[URL]] = []
+    var opened: [URL] = []
+    var itemsToOpen: [URL] = []
+    var isDefaultMarkdownApp = false
+    var madeDefault = false
+    var answersBecomeDefault = false
+    /// Answers for each question about a closed window's unsaved edits, in order; `false` once they run out.
+    var orphanAnswers: [Bool] = []
+    var orphanSituations: [UnsavedEditsSituation] = []
+    var answersQuitAnyway = true
+
+    func reveal(_ urls: [URL]) {
+        revealed.append(urls)
+    }
+
+    func openExternally(_ url: URL) {
+        opened.append(url)
+    }
+
+    func chooseItemsToOpen() async -> [URL] {
+        itemsToOpen
+    }
+
+    func makeDefaultMarkdownApp() async throws {
+        madeDefault = true
+    }
+
+    func askToBecomeDefaultMarkdownApp() -> Bool {
+        answersBecomeDefault
+    }
+
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {
+        orphanSituations.append(situation)
+        return orphanAnswers.isEmpty ? false : orphanAnswers.removeFirst()
+    }
+
+    func confirmQuitLosingEdits(fileNames: [String]) -> Bool {
+        answersQuitAnyway
+    }
+}
+
+/// App services over a temporary profile, a fake system, and a manual clock, with folder watching off. Pair with
+/// `cleanUp()`.
+@MainActor
+struct TestApp {
+    let profile = AppStorageProfile.test()
+    let system = FakeSystem()
+    let clock = ManualClock()
+    let services: AppServices
+    /// Every workspace the router asked SwiftUI to open a window for.
+    let opened = OpenedWindows()
+
+    init() {
+        services = AppServices(profile: profile, system: system, clock: clock, monitorFactory: { _, _ in nil })
+        services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
+    }
+
+    func cleanUp() {
+        profile.cleanUp()
+    }
+
+    /// A window model for `workspace`, activated and loaded, as a window that just appeared.
+    func window(_ workspace: WorkspaceRef) async -> WorkspaceWindowModel {
+        let model = WorkspaceWindowModel(workspace: workspace, services: services)
+        await model.activate()?.value
+        return model
+    }
+}
+
+@MainActor
+final class OpenedWindows {
+    var workspaces: [WorkspaceRef] = []
+}

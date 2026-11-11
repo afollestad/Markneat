@@ -32,9 +32,4 @@ struct SnapshotTests {
             )
         }
     }
-
-    @Test
-    func placeholderWindow() {
-        assertBothAppearances(WorkspaceWindow(workspace: .internal(.notes)), size: CGSize(width: 640, height: 420))
-    }
 }

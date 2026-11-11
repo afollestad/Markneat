@@ -27,10 +27,10 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | Path | Holds |
 |---|---|
 | `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, settings, and open documents |
-| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block) and its SwiftUI wrapper |
+| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, and their SwiftUI wrappers |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
-| `Tests` | Swift Testing suites, including the snapshot baselines |
+| `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
 
 ## Markdown round trips
 

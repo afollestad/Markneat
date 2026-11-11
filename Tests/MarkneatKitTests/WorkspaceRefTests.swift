@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 struct WorkspaceRefTests {
     @Test
@@ -55,7 +56,10 @@ struct WorkspaceRefTests {
         try FileManager.default.moveItem(at: original, to: moved)
 
         #expect(location.resolved() == FolderLocation(url: moved))
-        try FileManager.default.removeItem(at: moved)
+        let trash = try folder.folder(".Trash")
+        try FileManager.default.moveItem(at: moved, to: trash.appendingPathComponent("After"))
+        #expect(location.resolved() == nil, "A folder moved to the Trash was deleted, not moved")
+        try FileManager.default.removeItem(at: trash.appendingPathComponent("After"))
         #expect(location.resolved() == nil)
     }
 }

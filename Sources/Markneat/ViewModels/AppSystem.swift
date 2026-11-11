@@ -1,0 +1,128 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// What the app asks of macOS beyond its own files: Finder, the Open panel, links, and the default Markdown app.
+/// Tests inject a fake, so nothing reaches the real Finder, panels, or Launch Services.
+@MainActor
+protocol AppSystem: AnyObject {
+    func reveal(_ urls: [URL])
+    func openExternally(_ url: URL)
+    /// The files and folders the person picks in an Open panel, or none when they cancel.
+    func chooseItemsToOpen() async -> [URL]
+    var isDefaultMarkdownApp: Bool { get }
+    func makeDefaultMarkdownApp() async throws
+    /// Asks, once, whether Markneat should open Markdown files.
+    func askToBecomeDefaultMarkdownApp() -> Bool
+    /// Asks what to do with edits to `fileName` that couldn't be saved as its window closed: `true` does what
+    /// `situation` allows to save them (try again, keep this version, restore the file), `false` discards them.
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool
+    /// Asks whether to quit though edits to `fileNames` couldn't be saved.
+    func confirmQuitLosingEdits(fileNames: [String]) -> Bool
+}
+
+/// What stands between a closed window's edits and the disk.
+enum UnsavedEditsSituation: Equatable {
+    case saveFailed(String?)
+    /// The file changed on disk meanwhile.
+    case conflict
+    case deleted
+    /// The file can't be written any more: nothing saves it.
+    case readOnly
+
+    var explanation: String {
+        switch self {
+        case .saveFailed(let reason):
+            (reason.map { $0 + " " } ?? "") + "Try saving again, or discard them?"
+        case .conflict:
+            "The file changed on disk while you were editing it. Keep your version, or discard your changes?"
+        case .deleted:
+            "The file was deleted. Restore it with your changes, or discard them?"
+        case .readOnly:
+            "The file is read-only now, so they can't be saved."
+        }
+    }
+
+    /// The button that saves, or `nil` when nothing can.
+    var saveAction: String? {
+        switch self {
+        case .saveFailed:
+            "Try Again"
+        case .conflict:
+            "Keep My Version"
+        case .deleted:
+            "Restore"
+        case .readOnly:
+            nil
+        }
+    }
+}
+
+/// The real macOS.
+@MainActor
+final class LiveSystem: AppSystem {
+    private static let markdownType = UTType(importedAs: "net.daringfireball.markdown")
+
+    func reveal(_ urls: [URL]) {
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
+    }
+
+    func openExternally(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
+    func chooseItemsToOpen() async -> [URL] {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [Self.markdownType, .folder]
+        panel.prompt = "Open"
+        panel.message = "Choose a folder to open as a workspace, or Markdown files to open in their folders."
+        return await panel.begin() == .OK ? panel.urls : []
+    }
+
+    var isDefaultMarkdownApp: Bool {
+        NSWorkspace.shared.urlForApplication(toOpen: Self.markdownType)?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
+    }
+
+    func makeDefaultMarkdownApp() async throws {
+        try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: Self.markdownType)
+    }
+
+    func askToBecomeDefaultMarkdownApp() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Make Markneat your default Markdown app?"
+        alert.informativeText = "Markdown files you open from Finder will open in Markneat. You can change this later in Settings."
+        alert.addButton(withTitle: "Make Default")
+        alert.addButton(withTitle: "Not Now")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Changes to “\(fileName)” haven't been saved."
+        alert.informativeText = situation.explanation
+        if let action = situation.saveAction {
+            alert.addButton(withTitle: action)
+        }
+        let discard = alert.addButton(withTitle: "Discard Changes")
+        discard.hasDestructiveAction = true
+        // Shown even when nothing can save them, so they're never discarded without a word.
+        let response = alert.runModal()
+        return situation.saveAction != nil && response == .alertFirstButtonReturn
+    }
+
+    func confirmQuitLosingEdits(fileNames: [String]) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = fileNames.count == 1
+            ? "Changes to “\(fileNames[0])” couldn't be saved."
+            : "Changes to \(fileNames.count) files couldn't be saved."
+        alert.informativeText = "If you quit now, they'll be lost."
+        alert.addButton(withTitle: "Cancel")
+        let quit = alert.addButton(withTitle: "Quit Anyway")
+        quit.hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+}

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source srcset="docs/images/app-icon-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="docs/images/app-icon-light.png" alt="" width="128" height="128">
+    <img src="docs/images/app-icon-light.png" alt="" width="96" height="96">
   </picture>
 </p>
 

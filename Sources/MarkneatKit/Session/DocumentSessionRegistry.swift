@@ -86,6 +86,17 @@ public final class DocumentSessionRegistry {
         return await session.close(discardingChanges: true)
     }
 
+    /// Hands `owner`'s session to `newOwner`, as when a window closes over edits that couldn't be saved and the app keeps
+    /// them until they save or are discarded.
+    public func transfer(_ session: DocumentSession, from owner: SessionOwner, to newOwner: SessionOwner) {
+        let key = ObjectIdentifier(session)
+        guard owners[key] == owner else {
+            return
+        }
+        owners[key] = newOwner
+        claims[key, default: 0] += 1
+    }
+
     /// Saves every session's pending edits, as quitting does.
     public func flushAll() async {
         for session in sessions {

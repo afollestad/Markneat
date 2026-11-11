@@ -1,0 +1,68 @@
+import Foundation
+import MarkneatKit
+
+/// Everything the app's windows share, made once at launch. Tests build their own over a temporary profile, a fake
+/// `AppSystem`, and a manual clock.
+@MainActor
+final class AppServices {
+    static let shared = AppServices(profile: .production, system: LiveSystem())
+
+    let profile: AppStorageProfile
+    let system: any AppSystem
+    let clock: any Clock<Duration>
+    let monitorFactory: WorkspaceChangeMonitorFactory
+    let workspaces: InternalWorkspaceRegistry
+    let workspaceState: WorkspaceStateStore
+    let restoreSet: RestoreSetStore
+    let recents: RecentWorkspacesStore
+    let settings: SettingsStore
+    let sessions: DocumentSessionRegistry
+    let files: FileOperations
+    let windows = WindowDirectory()
+    private(set) lazy var router = WorkspaceRouter(services: self)
+    private(set) lazy var lifecycle = AppLifecycle(services: self)
+    /// Holds sessions whose window closed before their edits could be saved, until they save or are discarded.
+    let appOwner = SessionOwner()
+    /// Asks what to do with such a session; `AppDelegate` sets it.
+    var onOrphanedEdits: (@MainActor (DocumentSession) -> Void)?
+
+    init(
+        profile: AppStorageProfile,
+        system: any AppSystem,
+        clock: any Clock<Duration> = ContinuousClock(),
+        storage: any DocumentStorage = FileSystemDocumentStorage(),
+        monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory
+    ) {
+        self.profile = profile
+        self.system = system
+        self.clock = clock
+        self.monitorFactory = monitorFactory
+        workspaces = InternalWorkspaceRegistry(profile: profile)
+        workspaceState = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
+        restoreSet = RestoreSetStore(fileURL: profile.restoreSetURL)
+        recents = RecentWorkspacesStore(fileURL: profile.recentWorkspacesURL)
+        settings = SettingsStore(defaults: profile.settingsDefaults)
+        sessions = DocumentSessionRegistry(storage: storage, clock: clock)
+        files = FileOperations(trash: profile.trash)
+    }
+
+    /// The folder a workspace shows: an iCloud workspace's own folder, or where a folder workspace is now.
+    func root(of workspace: WorkspaceRef) -> URL? {
+        switch workspace {
+        case .internal(let id):
+            workspaces.directory(for: id)
+        case .folder(let location):
+            location.resolved()?.url
+        }
+    }
+
+    /// The name a workspace goes by in titles and menus.
+    func name(of workspace: WorkspaceRef) -> String {
+        switch workspace {
+        case .internal(let id):
+            workspaces.workspace(id)?.name ?? "iCloud Workspace"
+        case .folder(let location):
+            location.url.lastPathComponent
+        }
+    }
+}

@@ -1,0 +1,153 @@
+import MarkneatKit
+import MarkneatTestSupport
+import SwiftUI
+import Testing
+
+@testable import Markneat
+
+/// Workspace windows: the sidebar and its footer, the source editor, and what stands in for a file.
+extension SnapshotTests {
+    /// A folder workspace's sidebar and footer, with a folder open and a file Show All Files would show left out. Shown
+    /// on its own: a `NavigationSplitView`'s sidebar column renders its rows' text in the wrong appearance offscreen.
+    @Test
+    @MainActor
+    func sidebarWithFilesAndFolders() async throws {
+        let notes = try await FieldNotes()
+        defer { notes.cleanUp() }
+
+        assertBothAppearances(SidebarView(model: notes.window), size: CGSize(width: 260, height: 300))
+        await notes.window.deactivate()
+    }
+
+    /// Source mode, colored.
+    @Test
+    @MainActor
+    func sourceEditor() async throws {
+        let notes = try await FieldNotes()
+        defer { notes.cleanUp() }
+        let window = notes.window
+        await window.open("Ideas.md")
+        try await waitUntil { window.document?.isTextLoaded == true }
+
+        assertBothAppearances(DocumentPane(model: window), size: CGSize(width: 680, height: 330))
+        await window.deactivate()
+    }
+
+    @Test
+    @MainActor
+    func emptyWorkspace() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.removeItem(at: notes.appendingPathComponent("Welcome.md"))
+        let window = await app.window(.internal(.notes))
+
+        assertBothAppearances(
+            HStack(spacing: 0) {
+                SidebarView(model: window)
+                    .frame(width: 260)
+                Divider()
+                DocumentPane(model: window)
+            },
+            size: CGSize(width: 760, height: 400)
+        )
+        await window.deactivate()
+    }
+
+    @Test
+    @MainActor
+    func documentBanners() {
+        assertBothAppearances(
+            VStack(spacing: 0) {
+                DocumentBanner(
+                    systemImage: "arrow.triangle.2.circlepath",
+                    tint: .orange,
+                    message: "This file changed on disk while you were editing it."
+                ) {
+                    Button("Keep My Version") {}
+                    Button("Use Version on Disk") {}
+                }
+                DocumentBanner(systemImage: "trash", tint: .red, message: "This file was deleted or moved to the Trash.") {
+                    Button("Restore") {}
+                    Button("Close") {}
+                }
+                DocumentBanner(systemImage: "exclamationmark.triangle", tint: .red, message: "Couldn't save: The disk is full.") {
+                    Button("Retry") {}
+                }
+                DocumentBanner(systemImage: "lock", tint: .secondary, message: "Read-only: you don't have permission to change this file.") {
+                    EmptyView()
+                }
+            },
+            size: CGSize(width: 720, height: 180)
+        )
+    }
+
+    @Test
+    @MainActor
+    func fileOpenInAnotherWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        let first = await app.window(.internal(.notes))
+        await first.open("Welcome.md")
+        let second = await app.window(.folder(at: notes))
+        await second.open("Welcome.md")
+
+        assertBothAppearances(DocumentPane(model: second), size: CGSize(width: 480, height: 280))
+        await first.deactivate()
+        await second.deactivate()
+    }
+
+    @Test
+    @MainActor
+    func newICloudWorkspaceSheet() async {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+
+        assertBothAppearances(WorkspaceNameSheet(sheet: .newICloudWorkspace, model: window), size: CGSize(width: 360, height: 170))
+    }
+}
+
+/// A folder workspace named "Field Notes" with a folder, two Markdown files, and a text file, spelling off so no
+/// squiggle lands in a baseline.
+@MainActor
+private struct FieldNotes {
+    static let ideas = """
+    # Ideas
+
+    Things worth **trying** this year, in *no* particular order:
+
+    - [x] Learn to bake `sourdough`
+    - [ ] Read [The Overstory](https://example.com/overstory)
+    1. Walk the coast
+
+    > Start small, then keep going.
+
+    ```swift
+    let year = 2026
+    ```
+
+    """
+
+    let app = TestApp()
+    let folder: TemporaryFolder
+    let window: WorkspaceWindowModel
+
+    init() async throws {
+        folder = try TemporaryFolder()
+        let root = try folder.folder("Field Notes")
+        try folder.write(Self.ideas, to: "Field Notes/Ideas.md")
+        try folder.write("# Reading\n", to: "Field Notes/Reading List.md")
+        try folder.write("# 2026\n", to: "Field Notes/Journal/2026.md")
+        try folder.write("not Markdown", to: "Field Notes/cover.txt")
+        app.services.settings.update { $0.checksSpelling = false }
+        app.services.workspaceState.update(.folder(at: root)) { $0.expandedFolders = ["Journal"] }
+        window = await app.window(.folder(at: root))
+    }
+
+    func cleanUp() {
+        app.cleanUp()
+        folder.cleanUp()
+    }
+}

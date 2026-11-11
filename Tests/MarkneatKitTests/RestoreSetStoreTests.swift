@@ -25,6 +25,18 @@ struct RestoreSetStoreTests {
     }
 
     @Test
+    func replacingTheSetKeepsOnlyWhatsOpenNow() {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let docs = WorkspaceRef.folder(FolderLocation(path: "/tmp/Docs", bookmark: Data()))
+        let store = RestoreSetStore(fileURL: profile.restoreSetURL)
+        store.windowOpened(.internal(.notes))
+
+        store.replace(with: [docs, docs])
+        #expect(RestoreSetStore(fileURL: profile.restoreSetURL).windows == [docs])
+    }
+
+    @Test
     func movedFolderReplacesItsWindowInPlace() {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

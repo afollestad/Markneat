@@ -43,9 +43,28 @@ public final class RestoreSetStore {
         persist()
     }
 
+    /// Makes `windows` the set, as when launch opened what Finder handed over instead of restoring: the next launch
+    /// reopens what's open now, not what was open before.
+    public func replace(with windows: [WorkspaceRef]) {
+        var unique: [WorkspaceRef] = []
+        for workspace in windows where !unique.contains(workspace) {
+            unique.append(workspace)
+        }
+        guard unique != self.windows else {
+            return
+        }
+        self.windows = unique
+        persist()
+    }
+
     /// Stops recording window closes, so the windows quitting closes stay in the set for the next launch.
     public func beginTermination() {
         isTerminating = true
+    }
+
+    /// Records window closes again, after a quit was cancelled.
+    public func cancelTermination() {
+        isTerminating = false
     }
 
     private func persist() {

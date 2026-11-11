@@ -1,42 +1,41 @@
 import Foundation
 import Observation
-import Testing
 
 /// A folder of its own for one test, removed by `cleanUp()`.
-struct TemporaryFolder {
-    let url: URL
+public struct TemporaryFolder {
+    public let url: URL
 
-    init() throws {
+    public init() throws {
         url = FileManager.default.temporaryDirectory
             .appendingPathComponent("MarkneatKitTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 
-    func cleanUp() {
+    public func cleanUp() {
         try? FileManager.default.removeItem(at: url)
     }
 
     @discardableResult
-    func write(_ text: String, to path: String) throws -> URL {
+    public func write(_ text: String, to path: String) throws -> URL {
         let file = url.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(text.utf8).write(to: file)
         return file
     }
 
-    func folder(_ path: String) throws -> URL {
+    public func folder(_ path: String) throws -> URL {
         let folder = url.appendingPathComponent(path, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }
 }
 
-struct WaitTimedOut: Error {}
+public struct WaitTimedOut: Error {}
 
 /// Waits for an observable `condition` to hold, failing after `timeout`. For changes that arrive asynchronously, such
 /// as a file presenter's notifications; the timeout only bounds a broken test.
 @MainActor
-func waitUntil(timeout: Duration = .seconds(10), _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
+public func waitUntil(timeout: Duration = .seconds(10), _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
     if condition() {
         return
     }
@@ -58,13 +57,13 @@ func waitUntil(timeout: Duration = .seconds(10), _ condition: @escaping @MainAct
 }
 
 /// Reads a file as UTF-8 text.
-func contents(of url: URL) throws -> String {
+public func contents(of url: URL) throws -> String {
     try String(contentsOf: url, encoding: .utf8)
 }
 
 /// Writes `text` through a coordinator of its own, as another app that coordinates (TextEdit, iCloud Drive) would; file
 /// presenters hear of it.
-func coordinatedWrite(_ text: String, to url: URL) throws {
+public func coordinatedWrite(_ text: String, to url: URL) throws {
     var coordinationError: NSError?
     var writeError: (any Error)?
     NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in

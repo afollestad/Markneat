@@ -1,0 +1,157 @@
+import AppKit
+import MarkneatKit
+import SwiftUI
+
+/// Source mode: the Markdown as text, colored on screen by `SourceHighlighter`. One TextKit 1 view with non-contiguous
+/// layout, so only what's shown is laid out, whatever the file's size.
+public struct SourceEditorView: NSViewRepresentable {
+    let controller: SourceEditorController
+    let isEditable: Bool
+    let fontSize: CGFloat
+    let checksSpelling: Bool
+    let checksGrammar: Bool
+    let theme: SourceTheme
+
+    public init(
+        controller: SourceEditorController,
+        isEditable: Bool,
+        fontSize: CGFloat,
+        checksSpelling: Bool,
+        checksGrammar: Bool,
+        theme: SourceTheme
+    ) {
+        self.controller = controller
+        self.isEditable = isEditable
+        self.fontSize = fontSize
+        self.checksSpelling = checksSpelling
+        self.checksGrammar = checksGrammar
+        self.theme = theme
+    }
+
+    public func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+
+        let storage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        layoutManager.allowsNonContiguousLayout = true
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+
+        let textView = SourceTextView(frame: .zero, textContainer: container)
+        textView.minSize = .zero
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.smartInsertDeleteEnabled = false
+        textView.textContainerInset = EditorMetrics.sourceTextInset
+        textView.drawsBackground = true
+        textView.backgroundColor = .textBackgroundColor
+        textView.textColor = .labelColor
+        textView.setAccessibilityLabel("Markdown source")
+        scrollView.documentView = textView
+
+        let coordinator = context.coordinator
+        let highlighter = SourceHighlighter(textView: textView, theme: theme)
+        coordinator.highlighter = highlighter
+        textView.highlighter = highlighter
+        textView.delegate = coordinator
+        storage.delegate = coordinator
+        textView.controller = controller
+        apply(to: textView, coordinator: coordinator)
+        controller.textView = textView
+        return scrollView
+    }
+
+    public func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? SourceTextView else {
+            return
+        }
+        textView.controller = controller
+        if controller.textView !== textView {
+            controller.textView = textView
+        }
+        apply(to: textView, coordinator: context.coordinator)
+    }
+
+    public static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        if let textView = scrollView.documentView as? SourceTextView {
+            coordinator.controller.detach(textView)
+        }
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(controller: controller)
+    }
+
+    private func apply(to textView: SourceTextView, coordinator: Coordinator) {
+        coordinator.controller = controller
+        textView.isEditable = isEditable
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        if textView.font != font {
+            textView.font = font
+            textView.typingAttributes[.font] = font
+        }
+        if textView.isContinuousSpellCheckingEnabled != checksSpelling {
+            textView.isContinuousSpellCheckingEnabled = checksSpelling
+        }
+        if textView.isGrammarCheckingEnabled != checksGrammar {
+            textView.isGrammarCheckingEnabled = checksGrammar
+        }
+        coordinator.highlighter?.theme = theme
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+        var controller: SourceEditorController
+        var highlighter: SourceHighlighter?
+
+        init(controller: SourceEditorController) {
+            self.controller = controller
+        }
+
+        public func textDidChange(_ notification: Notification) {
+            controller.onTextChange?()
+        }
+
+        /// Called as edits are processed, on the main thread: TextKit edits a text view's storage there, and this
+        /// storage belongs to one. A wholesale load re-colors everything.
+        public nonisolated func textStorage(
+            _ textStorage: NSTextStorage,
+            didProcessEditing editedMask: NSTextStorageEditActions,
+            range editedRange: NSRange,
+            changeInLength delta: Int
+        ) {
+            guard editedMask.contains(.editedCharacters) else {
+                return
+            }
+            let location = editedRange.location
+            let isWholesale = editedRange.length == textStorage.length
+            MainActor.assumeIsolated {
+                if isWholesale {
+                    highlighter?.invalidateAll()
+                } else {
+                    highlighter?.invalidate(from: location)
+                }
+            }
+        }
+
+    }
+}

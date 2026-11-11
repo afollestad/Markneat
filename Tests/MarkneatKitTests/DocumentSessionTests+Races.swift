@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// Orderings between another app's write, the session hearing of it, and saves, driven step by step over in-memory
 /// files that no presenter hears about.
@@ -331,6 +332,27 @@ extension DocumentSessionTests {
         #expect(!session.hasUnsavedChanges)
         #expect(!session.isDeleted)
         #expect(storage.text(at: renamed) == "# Title\n\nMine\n")
+        await session.close()
+    }
+
+    /// An editor holding keystrokes it hasn't committed turns a change on disk into a conflict, and keeps the session
+    /// from closing, as unsaved edits do.
+    @Test
+    func uncommittedEditsAreUnsavedChanges() async throws {
+        let storage = InMemoryStorage()
+        let session = try await openInMemory(storage)
+
+        session.hasUncommittedEdits = true
+        #expect(session.hasUnsavedChanges)
+        storage.put("# Title\n\nTheirs\n", at: Self.url)
+        await session.checkDisk()
+        #expect(session.hasConflict)
+        #expect(session.reloadCount == 0)
+        #expect(await !session.close())
+
+        session.hasUncommittedEdits = false
+        await session.useTheirs()
+        #expect(!session.hasUnsavedChanges)
         await session.close()
     }
 

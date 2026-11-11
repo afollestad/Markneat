@@ -37,9 +37,17 @@ public final class DocumentSession {
     public private(set) var phase = Phase.loading
     public private(set) var document: MarkdownDocument?
     public internal(set) var readOnlyReason: ReadOnlyReason?
-    /// The document isn't what's on disk: edits await a save, or a conflict awaits a choice. The title bar marks it, and
-    /// `close()` refuses while it's set.
-    public internal(set) var hasUnsavedChanges = false
+    /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice. The
+    /// title bar marks it, and `close()` refuses while it's set.
+    public var hasUnsavedChanges: Bool {
+        hasUnsavedEdits || hasUncommittedEdits
+    }
+    /// Keystrokes an editor holds before committing them through `edit(_:)` (source mode does, to parse off the main
+    /// actor). While set, a change on disk becomes a conflict instead of a reload that would discard them, and `close()`
+    /// refuses; the editor commits them before a flush, a file switch, or quit.
+    public var hasUncommittedEdits = false
+    /// Edits in the document that aren't on disk yet, or a conflict that awaits a choice.
+    var hasUnsavedEdits = false
     /// Why the last save failed, until a save succeeds.
     public internal(set) var saveFailure: String?
     /// The file changed on disk while there were unsaved edits.
@@ -107,7 +115,7 @@ public final class DocumentSession {
         }
         change(&document)
         setDocument(document)
-        hasUnsavedChanges = true
+        hasUnsavedEdits = true
         scheduleAutosave()
     }
 
@@ -186,7 +194,7 @@ public final class DocumentSession {
             }
         }
         if version != nil {
-            hasUnsavedChanges = true
+            hasUnsavedEdits = true
         }
     }
 
@@ -210,7 +218,7 @@ public final class DocumentSession {
             document = serialized.document
             state.update { $0.document = serialized.document }
         }
-        hasUnsavedChanges = state.snapshot.savedGeneration != generation || incoming != nil
+        hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
     }
 
     // MARK: - Autosave
@@ -292,6 +300,6 @@ public final class DocumentSession {
             }
         }
         setDocument(parsed, saved: true)
-        hasUnsavedChanges = false
+        hasUnsavedEdits = false
     }
 }
