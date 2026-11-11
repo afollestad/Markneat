@@ -48,10 +48,19 @@ enum MenuCommand: CaseIterable {
     case rename
     case revealInFinder
     case moveToTrash
+    case toggleSource
     case showAllFiles
     case website
     case gitHub
     case reportIssue
+
+    /// What the item says while its toggle is on, for commands whose title names the other state.
+    var alternateTitle: String? {
+        switch self {
+        case .toggleSource: "Show Rendered"
+        default: nil
+        }
+    }
 
     var title: String {
         switch self {
@@ -65,6 +74,7 @@ enum MenuCommand: CaseIterable {
         case .rename: "Rename…"
         case .revealInFinder: "Reveal in Finder"
         case .moveToTrash: "Move to Trash"
+        case .toggleSource: "Show Source"
         case .showAllFiles: "Show All Files"
         case .website: "Markneat Website"
         case .gitHub: "Markneat on GitHub"
@@ -79,6 +89,7 @@ enum MenuCommand: CaseIterable {
         case .open: MenuShortcut("o")
         case .openLastICloudWorkspace: MenuShortcut("l", [.command, .shift])
         case .save: MenuShortcut("s")
+        case .toggleSource: MenuShortcut("/")
         default: nil
         }
     }
@@ -95,7 +106,7 @@ enum MenuCommand: CaseIterable {
     var home: MenuHome {
         switch self {
         case .about: .app
-        case .showAllFiles: .view
+        case .toggleSource, .showAllFiles: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file
         }

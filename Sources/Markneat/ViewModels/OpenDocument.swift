@@ -29,6 +29,8 @@ final class OpenDocument {
         textLoads > 0
     }
     @ObservationIgnored let editor = SourceEditorController()
+    /// The rendered view's handle, which keeps the place in the file while source mode shows instead.
+    @ObservationIgnored let renderedEditor = EditorController()
     @ObservationIgnored private let clock: any Clock<Duration>
     /// Called after each keystroke, and when the session follows its file to a new URL.
     @ObservationIgnored private let onTextChange: @MainActor () -> Void
@@ -62,7 +64,20 @@ final class OpenDocument {
         return nil
     }
 
-    /// Loads the text once the session is ready, and again on every reload; reports moves.
+    /// A new file shown in source mode, whatever the window's mode, until it's switched (`WorkspaceWindowModel`): the
+    /// rendered view can't take its first line yet.
+    var opensInSource = false
+    /// Whether source mode shows the file, so the editor needs its text. Decoding a large file into a string is skipped
+    /// while only the rendered view shows it, and done as soon as source mode does.
+    @ObservationIgnored var needsText = false {
+        didSet {
+            if needsText, let session, session.phase == .ready, session.reloadCount != loadedReloadCount {
+                loadText(from: session, reloadCount: session.reloadCount)
+            }
+        }
+    }
+
+    /// Loads the text once the session is ready and source mode needs it, and again on every reload; reports moves.
     func start() {
         guard let session, watcher == nil else {
             return
@@ -74,7 +89,7 @@ final class OpenDocument {
                 guard let self else {
                     return
                 }
-                if phase == .ready, reloadCount != loadedReloadCount {
+                if phase == .ready, reloadCount != loadedReloadCount, needsText {
                     loadText(from: session, reloadCount: reloadCount)
                 }
                 if url != lastURL {

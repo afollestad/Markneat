@@ -1,0 +1,107 @@
+import Foundation
+
+/// Generated Markdown to scroll: the same bytes every run, so results compare across commits.
+enum Fixtures {
+    /// A document of `megabytes` MB mixing every kind of block: headings, short and long paragraphs with inline styles,
+    /// nested and task lists, multi-paragraph quotes, code, tables, images, and rules.
+    static func rich(megabytes: Int) -> String {
+        let target = megabytes * 1_000_000
+        var generator = SplitMix(seed: 2_026)
+        var output = ""
+        output.reserveCapacity(target + 4_096)
+        var number = 0
+        while output.utf8.count < target {
+            output += section(number, &generator)
+            number += 1
+        }
+        return output
+    }
+
+    /// One fenced code block `megabytes` MB long, the case that has to split into segments.
+    static func codeFence(megabytes: Int) -> String {
+        let target = megabytes * 1_000_000
+        var output = "```swift\n"
+        output.reserveCapacity(target + 64)
+        var line = 0
+        while output.utf8.count < target {
+            output += "let value\(line) = compute(\(line), scale: \(line % 97)) // keep going\n"
+            line += 1
+        }
+        return output + "```\n"
+    }
+
+    private static let words = [
+        "garden", "river", "temple", "morning", "lantern", "harbor", "maple", "station", "quiet", "window", "bridge", "orchard",
+        "the", "and", "of", "a", "to", "in", "slowly", "early", "across", "under", "between", "notes", "letters", "paper"
+    ]
+
+    private static func sentence(_ generator: inout SplitMix, words count: Int) -> String {
+        var parts: [String] = []
+        for index in 0..<count {
+            var word = words[generator.next(words.count)]
+            switch generator.next(40) {
+            case 0: word = "**\(word)**"
+            case 1: word = "*\(word)*"
+            case 2: word = "`\(word)`"
+            case 3: word = "[\(word)](https://example.com/\(word))"
+            case 4: word = "~~\(word)~~"
+            default: break
+            }
+            parts.append(index == 0 ? word.capitalized : word)
+        }
+        return parts.joined(separator: " ") + "."
+    }
+
+    private static func section(_ number: Int, _ generator: inout SplitMix) -> String {
+        var blocks = ["## Section \(number): \(sentence(&generator, words: 3).dropLast())"]
+        for _ in 0..<(2 + generator.next(4)) {
+            blocks.append(sentence(&generator, words: 8 + generator.next(120)))
+        }
+        if generator.next(3) == 0 {
+            blocks.append("![A \(words[generator.next(words.count)])](images/figure-\(number % 12).png)")
+        }
+        let items = (0..<(2 + generator.next(4))).map { item in
+            // Three spaces: past the `1. ` marker, so the bullet nests inside the item.
+            let nested = generator.next(4) == 0 ? "\n   - \(sentence(&generator, words: 5))" : ""
+            return generator.next(5) == 0
+                ? "- [\(generator.next(2) == 0 ? "x" : " ")] \(sentence(&generator, words: 6))"
+                : "\(item + 1). \(sentence(&generator, words: 4 + generator.next(20)))\(nested)"
+        }
+        blocks.append(items.joined(separator: "\n"))
+        if generator.next(2) == 0 {
+            blocks.append("> \(sentence(&generator, words: 20))\n>\n> \(sentence(&generator, words: 12))")
+        }
+        if generator.next(3) == 0 {
+            let lines = (0..<(3 + generator.next(14))).map { "    let item\($0) = notes[\($0)].\(words[generator.next(words.count)])" }
+            blocks.append("```swift\nfunc section\(number)() {\n\(lines.joined(separator: "\n"))\n}\n```")
+        }
+        if generator.next(5) == 0 {
+            let rows = (0..<(2 + generator.next(5))).map { row in
+                "| \(words[generator.next(words.count)]) | \(row * 7) | \(sentence(&generator, words: 3)) |"
+            }
+            blocks.append("| Name | Count | Notes |\n| --- | ---: | --- |\n\(rows.joined(separator: "\n"))")
+        }
+        if generator.next(8) == 0 {
+            blocks.append("---")
+        }
+        return blocks.joined(separator: "\n\n") + "\n\n"
+    }
+}
+
+/// A small, fast, seeded generator, so every run produces the same fixture.
+struct SplitMix {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next(_ bound: Int) -> Int {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        value ^= value >> 31
+        return Int(value % UInt64(bound))
+    }
+}

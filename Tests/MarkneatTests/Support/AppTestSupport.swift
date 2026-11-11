@@ -69,8 +69,10 @@ struct TestApp {
         profile.cleanUp()
     }
 
-    /// A window model for `workspace`, activated and loaded, as a window that just appeared.
-    func window(_ workspace: WorkspaceRef) async -> WorkspaceWindowModel {
+    /// A window model for `workspace`, activated and loaded, as a window that just appeared. In source mode unless
+    /// `sourceMode` is false: most tests type, and only source mode loads the text to type into.
+    func window(_ workspace: WorkspaceRef, sourceMode: Bool = true) async -> WorkspaceWindowModel {
+        services.workspaceState.update(workspace) { $0.showsSource = sourceMode }
         let model = WorkspaceWindowModel(workspace: workspace, services: services)
         await model.activate()?.value
         return model

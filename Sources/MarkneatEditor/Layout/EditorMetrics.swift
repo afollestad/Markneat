@@ -1,8 +1,8 @@
 import CoreGraphics
 
-/// Spacing and column measurements for the WYSIWYG editor. Gaps are in em, multiples of the body text size, so they
-/// scale with the configured text size and line spacing. All of it is display-only and never written to the file.
-public enum EditorMetrics {
+/// Spacing and column measurements for the WYSIWYG editor. Gaps and indents are in em, multiples of the body text size,
+/// so they scale with the configured text size and line spacing. All of it is display-only and never written to the file.
+nonisolated public enum EditorMetrics {
     /// Between two paragraphs, and the default between any two blocks.
     public static let paragraphGap: CGFloat = 0.75
     /// Below a heading: tighter than `paragraphGap`, so a heading reads as part of the section it opens.
@@ -11,6 +11,22 @@ public enum EditorMetrics {
     public static let headingPrecedingGap: CGFloat = 1.1
     /// Between items of the same list, which stay visually grouped.
     public static let listItemGap: CGFloat = 0.2
+    /// Between rows of one table, which read as one grid.
+    public static let tableRowGap: CGFloat = 0
+    /// How far each quote a block sits in indents it, in em; its bar sits in that space.
+    public static let quoteIndent: CGFloat = 1.1
+    /// A quote bar's width and its distance from the indent's leading edge, in em.
+    public static let quoteBarWidth: CGFloat = 0.2
+    public static let quoteBarInset: CGFloat = 0.2
+    /// How far each list item a block sits in indents it, in em; the item's marker sits in that space.
+    public static let listIndent: CGFloat = 1.6
+    /// The space between a list marker and its item's text, in em.
+    public static let markerGap: CGFloat = 0.45
+    /// The least space beside the column, in points, when the window is narrower than the readable width.
+    public static let columnMargin: CGFloat = 32
+    /// Space above the first block and below the last, in em.
+    public static let documentTopPadding: CGFloat = 1.6
+    public static let documentBottomPadding: CGFloat = 4
     /// The default maximum width of the readable column, in points.
     public static let readableColumnWidth: CGFloat = 720
     /// Source mode's margin around its text, in points: horizontal, then vertical.
@@ -32,7 +48,7 @@ public enum EditorMetrics {
 }
 
 /// How a block participates in inter-block spacing.
-public enum BlockSpacingKind: Sendable {
+nonisolated public enum BlockSpacingKind: Sendable {
     case paragraph
     case heading
     case listItem

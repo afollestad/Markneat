@@ -53,14 +53,25 @@ private struct SessionPane: View {
             let settings = model.editorSettings
             VStack(spacing: 0) {
                 DocumentBanners(session: session, model: model)
-                SourceEditorView(
-                    controller: document.editor,
-                    isEditable: session.isEditable,
-                    fontSize: settings.textSize,
-                    checksSpelling: settings.checksSpelling,
-                    checksGrammar: settings.checksGrammar,
-                    theme: SourceTheme(accent: accent)
-                )
+                if model.isShowingSource {
+                    SourceEditorView(
+                        controller: document.editor,
+                        isEditable: session.isEditable,
+                        fontSize: settings.textSize,
+                        checksSpelling: settings.checksSpelling,
+                        checksGrammar: settings.checksGrammar,
+                        theme: SourceTheme(accent: accent)
+                    )
+                } else {
+                    MarkdownEditorView(
+                        document: session.document,
+                        generation: session.contentGeneration,
+                        theme: EditorTheme(textSize: settings.textSize, accent: accent),
+                        controller: document.renderedEditor
+                    )
+                    // A view per file: each session counts its own generations, so two files' counts can match.
+                    .id(ObjectIdentifier(document))
+                }
             }
         }
     }

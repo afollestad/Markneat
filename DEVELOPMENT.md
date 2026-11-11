@@ -18,6 +18,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/test.sh [filter ...]` | Runs the tests; any warning fails the run |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
+| `./scripts/benchmark.sh <scroll\|source> [--size MB]` | Times the rendered view or source mode over a generated document, and checks the rendered view's layout |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 
@@ -30,6 +31,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, settings, and open documents |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
+| `Sources/MarkneatBenchmarks` | The scroll and source-mode benchmarks `./scripts/benchmark.sh` runs |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
 
@@ -53,6 +55,16 @@ Debug builds have a demo mode for the website's screenshots: a lived-in Notes wo
 - `./scripts/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front, ignores the pointer and keyboard, and waits for the window to stop changing. It needs a Retina display, a screen larger than the window, and Screen Recording access for your terminal. Set the system accent color to Multicolor, or controls show yours instead of Markneat's crimson, and turn off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), or the sidebar takes on your wallpaper's color.
 
 To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
+
+## Benchmarks
+
+`./scripts/benchmark.sh scroll` opens a generated document (10 MB of mixed blocks, or `--size 1`, `--size 100`) in the rendered view, off screen, and runs it through steady scrolling, a fling, Page Down, jumps, scrolling back up, a live resize, the sidebar and an inspector opening and closing, text size changes, and appearance and accent changes, at 120 frames a second. For each scenario it reports frame times through drawing (p50, p95, p99, max), frames over 8.3 and 16.7 ms, blocks mounted and laid out per frame, and how long jumps and resizes take to settle; for the run, parse and first-paint times and memory. It also checks every frame's layout against the one before, counting blocks that moved by more than the scroll, a top block that drifted through a resize or restyle, overlapping or out-of-order blocks, gaps no block covers, blocks shown before they were measured, and blocks remounted while on screen. Every count should be zero, and the script exits 1 when one isn't; `comparedFrames` says how many frames the movement checks ran on. It drives scrolling by setting the scroll position, so trackpad momentum, rubber-banding, and dragging the scroller aren't covered.
+
+- `--fixture code` scrolls one long code block instead, the case that has to split into segments.
+- `--scenario <name>` runs one scenario; `--frames` also saves every third frame as a PNG and each scenario as a GIF.
+- `./scripts/benchmark.sh source` loads the document in source mode, jumps to the end, scrolls, and types.
+
+Reports land in `.build/benchmarks/` as JSON. Run benchmarks in release (the script does) with nothing else busy, and compare against a run of `main` on the same Mac rather than against fixed numbers.
 
 ## Debug builds
 

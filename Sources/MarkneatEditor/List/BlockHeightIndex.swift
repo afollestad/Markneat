@@ -1,0 +1,114 @@
+import Foundation
+import MarkneatKit
+
+/// Every display item's height, in a B-tree whose summaries make an item's position, the item at a position, and the
+/// document's height O(log n) at any size.
+///
+/// Heights are stored in em, as `fixed` em of gap, padding, and first line, plus `area` em² of text that wraps across
+/// the column, so an item is `pointsPerEm · fixed + pointsPerEm² · area / width` tall. A resize or text size change
+/// only sets `width` or `pointsPerEm`: every item rescales at once instead of the whole index being rebuilt on each
+/// frame, and the items on screen are then measured exactly.
+nonisolated struct BlockHeightIndex {
+    private(set) var entries: PersistentBTree<HeightEntry>
+    /// One em, in points: the body text size.
+    var pointsPerEm: Double
+    /// The column's width, in points, that wrapping text shares.
+    var width: Double
+
+    init(entries: PersistentBTree<HeightEntry>, pointsPerEm: Double, width: Double) {
+        self.entries = entries
+        self.pointsPerEm = pointsPerEm
+        self.width = max(width, 1)
+    }
+
+    /// Far below a pixel, and far above the rounding error of summing a few million heights.
+    static let edgeTolerance = 1e-6
+
+    var count: Int { entries.count }
+    var leafCount: Int { entries.summary.leaves }
+    var totalHeight: Double { height(of: entries.summary) }
+
+    func height(of summary: HeightSummary) -> Double {
+        pointsPerEm * summary.fixed + pointsPerEm * pointsPerEm * summary.area / width
+    }
+
+    /// The top of item `index`'s slot, its gap included.
+    func y(ofItem index: Int) -> Double {
+        height(of: entries.prefixSummary(upTo: index))
+    }
+
+    /// Item `index`'s slot: its gap and block.
+    func height(ofItem index: Int) -> Double {
+        height(of: entries[index].summary)
+    }
+
+    func gap(ofItem index: Int) -> Double {
+        entries[index].gap * pointsPerEm
+    }
+
+    func isMeasured(_ index: Int) -> Bool {
+        entries[index].isMeasured
+    }
+
+    /// The item whose slot holds `position`, clamped to the first or last item. A position on a slot's top edge is that
+    /// slot's, within `edgeTolerance`: `y(ofItem:)` sums the same heights in another order, so its result can land a
+    /// rounding error above the edge, and the item above would be taken for the one starting there.
+    func item(at position: Double) -> Int {
+        guard count > 0, position > 0 else {
+            return 0
+        }
+        return entries.firstIndex { height(of: $0) > position + Self.edgeTolerance }?.index ?? count - 1
+    }
+
+    /// The leaf item `index` shows (a segment of).
+    func leaf(ofItem index: Int) -> Int {
+        entries.prefixSummary(upTo: index + 1).leaves - 1
+    }
+
+    /// The first item of leaf `leaf`.
+    func firstItem(ofLeaf leaf: Int) -> Int {
+        entries.firstIndex { $0.leaves > leaf }?.index ?? max(count - 1, 0)
+    }
+
+    /// Records item `index`'s block as laid out: `blockHeight` tall, of which `firstLine` doesn't wrap. Exact at the
+    /// current `em` and `width`; another width rescales only the rest.
+    mutating func setMeasured(item index: Int, blockHeight: Double, firstLine: Double) {
+        var entry = entries[index]
+        let wrapping = max(blockHeight - firstLine, 0)
+        entry.fixed = entry.gap + (blockHeight - wrapping) / pointsPerEm
+        entry.area = wrapping * width / (pointsPerEm * pointsPerEm)
+        entry.isMeasured = true
+        entries[index] = entry
+    }
+}
+
+/// One display item's share of the list's height (`BlockHeightIndex`).
+nonisolated struct HeightEntry: BTreeElement {
+    /// Em of gap, padding, and the first line, which don't wrap.
+    var fixed: Double
+    /// Em² of text past the first line, which wraps across the column.
+    var area: Double
+    /// The gap above the item, in em: part of `fixed`, kept apart to place the item's view below it.
+    var gap: Double
+    /// Whether the height comes from laying the item out rather than from an estimate.
+    var isMeasured: Bool
+    /// Whether this is a leaf's first or only segment.
+    var startsLeaf: Bool
+
+    var summary: HeightSummary {
+        HeightSummary(fixed: fixed, area: area, items: 1, leaves: startsLeaf ? 1 : 0)
+    }
+}
+
+nonisolated struct HeightSummary: BTreeSummary {
+    var fixed: Double
+    var area: Double
+    var items: Int
+    var leaves: Int
+
+    static let zero = HeightSummary(fixed: 0, area: 0, items: 0, leaves: 0)
+
+    static func + (lhs: HeightSummary, rhs: HeightSummary) -> HeightSummary {
+        HeightSummary(fixed: lhs.fixed + rhs.fixed, area: lhs.area + rhs.area, items: lhs.items + rhs.items, leaves: lhs.leaves + rhs.leaves)
+    }
+}

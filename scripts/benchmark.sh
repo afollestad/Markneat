@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/lib/common.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: ./scripts/benchmark.sh scroll [--size MB] [--fixture rich|code] [--scenario NAME] [--frames]
+       ./scripts/benchmark.sh source [--size MB]
+
+Builds the benchmarks in release and runs one over a generated document (10 MB unless --size says otherwise), printing
+a JSON report and writing it to .build/benchmarks/.
+
+scroll drives the rendered view through steady scrolling, a fling, Page Down, jumps, scrolling back up, a live resize,
+panel toggles, text size changes, and appearance changes, timing each frame through drawing and checking its layout
+against the frame before. --fixture code scrolls one long code block instead of a mix of blocks; --scenario runs one
+scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF. It exits 1 when any layout
+artifact turns up.
+
+source loads the document in source mode, jumps to its end, scrolls, and types.
+
+Run it with nothing else busy: other work on the machine shows up as slow frames.
+USAGE
+}
+
+case "${1:-}" in
+  scroll|source)
+    ;;
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac
+
+# The build's summary goes to stderr, so stdout carries only the report.
+run_filtered benchmark-build swift build -c release --product MarkneatBenchmarks >&2
+bin=$(swift build -c release --product MarkneatBenchmarks --show-bin-path)
+"$bin/MarkneatBenchmarks" "$@" --output "$repo_root/.build/benchmarks"

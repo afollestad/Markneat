@@ -26,10 +26,26 @@ extension SnapshotTests {
         let notes = try await FieldNotes()
         defer { notes.cleanUp() }
         let window = notes.window
+        window.showsSource = true
         await window.open("Ideas.md")
         try await waitUntil { window.document?.isTextLoaded == true }
 
         assertBothAppearances(DocumentPane(model: window), size: CGSize(width: 680, height: 330))
+        await window.deactivate()
+    }
+
+    /// The rendered view: spacing between kinds of blocks, inline styles, list markers, and a quote's bar.
+    @Test
+    @MainActor
+    func renderedDocument() async throws {
+        let notes = try await FieldNotes()
+        defer { notes.cleanUp() }
+        let window = notes.window
+        window.showsSource = false
+        await window.open("Styles.md")
+        try await waitUntil { window.document?.session?.phase == .ready }
+
+        assertBothAppearances(DocumentPane(model: window), size: CGSize(width: 680, height: 720))
         await window.deactivate()
     }
 
@@ -130,6 +146,38 @@ private struct FieldNotes {
 
     """
 
+    static let styles = """
+    # Field notes
+
+    A paragraph with **bold**, *italic*, ***both***, `inline code`, ~~struck~~ text, and a \\
+    [link](https://example.com), wrapping onto a second line at this width.
+
+    ## Lists
+
+    - A bullet
+      - Nested inside it
+    - [x] A finished task
+    - [ ] One still to do
+
+    1. First
+    2. Second
+
+    > A quote's bar runs down
+    >
+    > through both of its paragraphs.
+
+    ### Code
+
+    ```swift
+    let notes = ["field", "garden"]
+    ```
+
+    | Kind | Count |
+    | --- | ---: |
+    | Notes | 12 |
+
+    """
+
     let app = TestApp()
     let folder: TemporaryFolder
     let window: WorkspaceWindowModel
@@ -138,6 +186,7 @@ private struct FieldNotes {
         folder = try TemporaryFolder()
         let root = try folder.folder("Field Notes")
         try folder.write(Self.ideas, to: "Field Notes/Ideas.md")
+        try folder.write(Self.styles, to: "Field Notes/Styles.md")
         try folder.write("# Reading\n", to: "Field Notes/Reading List.md")
         try folder.write("# 2026\n", to: "Field Notes/Journal/2026.md")
         try folder.write("not Markdown", to: "Field Notes/cover.txt")

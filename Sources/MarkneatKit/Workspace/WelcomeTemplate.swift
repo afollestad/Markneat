@@ -17,6 +17,7 @@ enum WelcomeTemplate {
     - ⌘N makes a new file, named after its first line as you write it
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
     - ⇧⌘L opens the iCloud workspace you used last
+    - ⌘/ switches between the rendered view and the Markdown source
     - View ▸ Show All Files lists a folder's other files too
 
     ## Markdown at a glance

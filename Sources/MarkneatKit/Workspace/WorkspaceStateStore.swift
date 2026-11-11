@@ -11,6 +11,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     /// it, ending auto-naming for good.
     public var autoNamedFiles: Set<String> = []
     public var showsSidebar = true
+    /// Whether the window shows its file's Markdown source rather than the rendered view.
+    public var showsSource = false
 
     public init() {}
 
@@ -20,6 +22,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         expandedFolders = (try? container.decodeIfPresent(Set<String>.self, forKey: .expandedFolders)) ?? []
         autoNamedFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .autoNamedFiles)) ?? []
         showsSidebar = (try? container.decodeIfPresent(Bool.self, forKey: .showsSidebar)) ?? true
+        showsSource = (try? container.decodeIfPresent(Bool.self, forKey: .showsSource)) ?? false
     }
 
     var isDefault: Bool {
@@ -31,6 +34,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         case expandedFolders
         case autoNamedFiles
         case showsSidebar
+        case showsSource
     }
 }
 

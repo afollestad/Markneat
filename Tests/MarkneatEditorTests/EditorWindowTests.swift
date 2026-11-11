@@ -9,7 +9,7 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct EditorWindowTests {
-    private static let accent = NSColor(srgbRed: 0.8, green: 0.13, blue: 0.21, alpha: 1)
+    static let accent = NSColor(srgbRed: 0.8, green: 0.13, blue: 0.21, alpha: 1)
 
     @Test
     func sourceEditorColorsTheLinesOnScreen() throws {

@@ -1,0 +1,353 @@
+import AppKit
+import MarkneatKit
+import SwiftUI
+import Testing
+
+@testable import MarkneatEditor
+
+/// The rendered view in a window: which blocks it mounts, where it puts them, and what stays still as heights change.
+extension EditorWindowTests {
+    static var longDocumentForSwap: MarkdownDocument { longDocument }
+
+    /// A long document of varied blocks, whose estimates are off in both directions.
+    private static let longDocument: MarkdownDocument = {
+        var parts: [String] = []
+        for section in 0..<60 {
+            parts.append("## Section \(section)")
+            let words = String(repeating: "wrapping words fill this paragraph ", count: 1 + section % 9)
+            parts.append("Paragraph \(section): \(words)with **bold** and `code`.")
+            parts.append("- one\n- two \(section)\n  - nested")
+            parts.append("> A quote that runs\n>\n> over two paragraphs.")
+            if section % 4 == 0 {
+                parts.append("```\nlet value = \(section)\nprint(value)\n```")
+            }
+        }
+        return MarkdownParser.parse(SourceBuffer(parts.joined(separator: "\n\n") + "\n"))
+    }()
+
+    private static func hostList(width: CGFloat = 520, height: CGFloat = 400) -> (NSWindow, BlockListView) {
+        let list = BlockListView(theme: EditorTheme(textSize: 14, accent: accent))
+        let window = NSWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: width, height: height),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = list
+        list.setDocument(longDocument)
+        window.layoutIfNeeded()
+        list.tile()
+        return (window, list)
+    }
+
+    private static func scroll(_ list: BlockListView, to position: CGFloat) {
+        list.contentView.scroll(to: NSPoint(x: 0, y: position))
+        list.reflectScrolledClipView(list.contentView)
+    }
+
+    /// Mounted blocks cover the visible rect, in order, without overlapping, each measured.
+    private static func expectTiled(_ list: BlockListView, sourceLocation: SourceLocation = #_sourceLocation) {
+        let visible = list.contentView.bounds
+        let blocks = list.mounted.sorted { $0.key < $1.key }
+        #expect(!blocks.isEmpty, sourceLocation: sourceLocation)
+        for (previous, next) in zip(blocks, blocks.dropFirst()) {
+            #expect(next.key == previous.key + 1, "mounted items are contiguous", sourceLocation: sourceLocation)
+            #expect(next.value.view.frame.minY >= previous.value.view.frame.maxY - 0.01, "no overlap", sourceLocation: sourceLocation)
+        }
+        #expect(blocks.allSatisfy { list.index.isMeasured($0.key) }, sourceLocation: sourceLocation)
+        if let first = blocks.first, let last = blocks.last {
+            #expect(first.value.view.frame.minY <= max(visible.minY, list.columnGeometry().top), sourceLocation: sourceLocation)
+            #expect(last.value.view.frame.maxY >= visible.maxY || last.key == list.index.count - 1, sourceLocation: sourceLocation)
+        }
+    }
+
+    @Test
+    func blockListTilesTheVisibleRect() {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.expectTiled(list)
+        Self.scroll(list, to: list.canvas.frame.height / 2)
+        Self.expectTiled(list)
+        Self.scroll(list, to: list.canvas.frame.height)
+        Self.expectTiled(list)
+    }
+
+    /// Scrolling end to end reuses a screenful of views rather than making one per block.
+    @Test
+    func blockListRecyclesItsViews() {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        var position: CGFloat = 0
+        while position < list.canvas.frame.height {
+            Self.scroll(list, to: position)
+            position += 150
+        }
+        let views = list.canvas.subviews.count
+        #expect(list.index.count > 250)
+        #expect(views < 80)
+        #expect(list.mounted.count < 40)
+        Self.scroll(list, to: 0)
+        #expect(list.canvas.subviews.count == views)
+    }
+
+    /// Scrolling up into blocks never measured changes their heights, but what's on screen moves only by the scroll.
+    @Test
+    func blockListKeepsTheVisibleBlocksStillAsHeightsChange() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height * 0.6)
+        let top = list.contentView.bounds.minY
+        let item = try #require(list.mounted.keys.filter { list.mounted[$0]!.view.frame.minY >= top }.min())
+        let before = try #require(list.mounted[item]).view.frame.minY - top
+        let unmeasuredAbove = (0..<item).filter { !list.index.isMeasured($0) }.count
+        #expect(unmeasuredAbove > 0)
+
+        Self.scroll(list, to: top - 300)
+        let after = try #require(list.mounted[item]).view.frame.minY - list.contentView.bounds.minY
+        #expect(abs(after - (before + 300)) < 0.5)
+    }
+
+    /// A narrower window rewraps every block, while the block at the top stays there.
+    @Test
+    func blockListKeepsItsPlaceThroughAResize() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height * 0.4)
+        let anchor = try #require(list.captureAnchor(list.columnGeometry()))
+
+        window.setContentSize(NSSize(width: 360, height: 400))
+        window.layoutIfNeeded()
+        list.tile()
+        let moved = try #require(list.captureAnchor(list.columnGeometry()))
+        #expect(moved.item == anchor.item)
+        #expect(abs(moved.offset - anchor.offset) < 0.5)
+        #expect(list.mounted.values.allSatisfy { $0.width <= list.columnGeometry().width })
+        Self.expectTiled(list)
+    }
+
+    /// A larger text size rescales and re-measures, with the same block at the top.
+    @Test
+    func blockListKeepsItsPlaceThroughATextSizeChange() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height * 0.5)
+        let anchor = try #require(list.captureAnchor(list.columnGeometry()))
+
+        list.setTheme(EditorTheme(textSize: 20, accent: Self.accent))
+        let moved = try #require(list.captureAnchor(list.columnGeometry()))
+        #expect(moved.item == anchor.item)
+        Self.expectTiled(list)
+        let font = list.mounted.values.first?.view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect((font?.pointSize ?? 0) >= 17)
+    }
+
+    /// A reload keeps the same leaf at the top, though every block is new.
+    @Test
+    func blockListKeepsItsPlaceThroughAReload() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height * 0.5)
+        let place = try #require(list.topPlace())
+
+        list.setDocument(Self.longDocument)
+        let reloaded = try #require(list.topPlace())
+        #expect(reloaded.leaf == place.leaf)
+        Self.expectTiled(list)
+    }
+
+    /// Clicked, the rendered view takes the keyboard: Page Down and End move through it, as in source mode.
+    @Test
+    func blockListScrollsFromTheKeyboard() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        // Straight to the block: the test process is never the active app, so a click through the window would only
+        // activate it, as a first click on any inactive window does.
+        let block = try #require(list.mounted[1]?.view)
+        block.mouseDown(with: try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: block.convert(NSPoint(x: 4, y: 4), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        )))
+        #expect(window.firstResponder === list.canvas)
+        let page = list.contentView.bounds.height
+
+        try Self.press(keyCode: 121, characters: "\u{F72D}", in: window)
+        let paged = list.contentView.bounds.minY
+        #expect(paged > page * 0.8 && paged < page)
+        try Self.press(keyCode: 49, characters: " ", in: window)
+        #expect(list.contentView.bounds.minY > paged)
+        try Self.press(keyCode: 119, characters: "\u{F72B}", in: window)
+        #expect(abs(list.contentView.bounds.maxY - list.canvas.frame.height) < 0.5)
+        Self.expectTiled(list)
+    }
+
+    /// VoiceOver reads the blocks on screen in document order, whatever order their views were reused in.
+    @Test
+    func blockListReadsInDocumentOrder() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height / 3)
+        Self.scroll(list, to: 0)
+        let children = try #require(list.canvas.accessibilityChildren() as? [NSView])
+        #expect(!children.isEmpty)
+        #expect(children.map(\.frame.minY) == children.map(\.frame.minY).sorted())
+        #expect((children.first as? NSTextView)?.string.hasPrefix("Section 0") == true)
+    }
+
+    /// A leaf jumped to with nothing above it on screen stays at the top through a resize, though the lookup that
+    /// placed it sums heights in another order than the one that finds it again.
+    @Test
+    func blockListKeepsAJumpedToLeafAtTheTop() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        for leaf in stride(from: 40, to: 400, by: 37) {
+            list.scroll(toLeaf: leaf)
+            window.setContentSize(NSSize(width: leaf.isMultiple(of: 2) ? 380 : 520, height: 400))
+            window.layoutIfNeeded()
+            list.tile()
+            #expect(list.topPlace()?.leaf == leaf)
+        }
+    }
+
+    /// Another file in the same view shows that file, though its generation count matches the last one's, and each
+    /// file's place stays with its own controller.
+    @Test
+    func renderedViewShowsTheNextFileWithTheSameGeneration() throws {
+        let model = SwappedFile()
+        let window = NSWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: SwappedFileView(model: model))
+        func settle() {
+            for _ in 0..<2 {
+                window.layoutIfNeeded()
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+            }
+        }
+        settle()
+        let host = try #require(window.contentView)
+        let list = try #require(Self.listView(in: host))
+        list.scroll(toLeaf: 40)
+        let firstPlace = try #require(list.topPlace())
+
+        model.showsSecond = true
+        settle()
+        let shown = list.mounted.min { $0.key < $1.key }?.value.view.string ?? ""
+        #expect(shown.hasPrefix("Second file"))
+        model.showsSecond = false
+        settle()
+        #expect(list.topPlace()?.leaf == firstPlace.leaf)
+    }
+
+    /// End goes all the way to the end, though the blocks there turn out much taller than estimated: the view stays at
+    /// the end as they're measured, rather than holding the block at its top still.
+    @Test
+    func blockListEndReachesTheEndOfAnUnderestimatedTail() {
+        let lines = (0..<30).map { _ in "x" }.joined(separator: "\n")
+        // Code of one-character lines: estimated at 40 characters a line, it measures many times taller.
+        let tail = Array(repeating: "```\n\(lines)\n```", count: 40)
+        let markdown = (0..<20).map { "Paragraph \($0) of a few words." }.joined(separator: "\n\n") + "\n\n" + tail.joined(separator: "\n\n") + "\n"
+        let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
+        let window = NSWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = list
+        list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
+        window.layoutIfNeeded()
+        list.tile()
+
+        list.canvas.scrollToEndOfDocument(nil)
+        #expect(abs(list.contentView.bounds.maxY - list.canvas.frame.height) < 0.5)
+        Self.expectTiled(list)
+    }
+
+    /// A scroll up from the end, however small, stays: only growth below a view at rest keeps it at the end.
+    @Test
+    func blockListLetsATinyScrollUpFromTheEndStay() {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        list.canvas.scrollToEndOfDocument(nil)
+        let end = list.contentView.bounds.minY
+        for step in 1...4 {
+            Self.scroll(list, to: end - CGFloat(step) * 0.25)
+            #expect(abs(list.contentView.bounds.minY - (end - CGFloat(step) * 0.25)) < 0.01)
+        }
+    }
+
+    /// Tab moves on from the rendered view to the next control, as from any view that doesn't take text.
+    @Test
+    func blockListPassesTabOn() throws {
+        let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 400))
+        list.frame = NSRect(x: 0, y: 30, width: 520, height: 370)
+        container.addSubview(list)
+        container.addSubview(field)
+        let window = NSWindow(
+            contentRect: container.frame.offsetBy(dx: -3000, dy: -3000),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = container
+        list.setDocument(Self.longDocument)
+        list.canvas.nextKeyView = field
+        #expect(window.makeFirstResponder(list.canvas))
+
+        try Self.press(keyCode: 48, characters: "\t", in: window)
+        #expect(window.firstResponder === field.currentEditor() || window.firstResponder === field)
+    }
+
+    private static func listView(in view: NSView) -> BlockListView? {
+        (view as? BlockListView) ?? view.subviews.lazy.compactMap(listView(in:)).first
+    }
+
+    private static func press(keyCode: UInt16, characters: String, in window: NSWindow) throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
+        ))
+        window.sendEvent(event)
+    }
+}
+
+/// Two files, each with its own controller, both at their first generation, as two freshly opened files are.
+@MainActor
+@Observable
+private final class SwappedFile {
+    /// Long, so the first file's place (leaf 40) is somewhere in it too, and opening at the top proves the place wasn't
+    /// carried over.
+    static let second = MarkdownParser.parse(SourceBuffer(
+        "# Second file\n\n" + (0..<200).map { "Paragraph \($0) of the second file." }.joined(separator: "\n\n") + "\n"
+    ))
+
+    var showsSecond = false
+    let firstController = EditorController()
+    let secondController = EditorController()
+}
+
+private struct SwappedFileView: View {
+    let model: SwappedFile
+
+    var body: some View {
+        MarkdownEditorView(
+            document: model.showsSecond ? SwappedFile.second : EditorWindowTests.longDocumentForSwap,
+            generation: 1,
+            theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
+            controller: model.showsSecond ? model.secondController : model.firstController
+        )
+    }
+}

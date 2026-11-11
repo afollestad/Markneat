@@ -51,6 +51,12 @@ let package = Package(
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
+        // `scripts/benchmark.sh`: drives the rendered view through scroll scenarios and reports frame times and artifacts.
+        .executableTarget(
+            name: "MarkneatBenchmarks",
+            dependencies: ["MarkneatKit", "MarkneatEditor"],
+            swiftSettings: mainActorByDefault
+        ),
         // Clocks, folders, and waits every test target shares.
         .target(
             name: "MarkneatTestSupport",

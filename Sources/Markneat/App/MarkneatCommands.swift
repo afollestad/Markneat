@@ -29,6 +29,11 @@ struct MarkneatCommands: Commands {
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
+            Button((window?.isShowingSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
+                Task { await window?.toggleSource() }
+            }
+            .menuShortcut(.toggleSource)
+            .disabled(window?.document == nil)
             Toggle(MenuCommand.showAllFiles.title, isOn: Binding(
                 get: { services.settings.settings.showsAllFiles },
                 set: { value in services.settings.update { $0.showsAllFiles = value } }

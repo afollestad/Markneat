@@ -70,6 +70,10 @@ public final class DocumentSession {
     @ObservationIgnored private let events: AsyncStream<SessionEvent>
     @ObservationIgnored private let continuation: AsyncStream<SessionEvent>.Continuation
     @ObservationIgnored private var generation = 0
+
+    /// Counts changes to `document`'s content: loads, reloads, and edits, but not a save's re-basing on what it wrote,
+    /// which changes nothing shown. Read it beside `document`, whose changes it follows.
+    public var contentGeneration: Int { generation }
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored var autosaveTask: Task<Void, Never>?

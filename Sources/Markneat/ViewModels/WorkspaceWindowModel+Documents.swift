@@ -51,7 +51,28 @@ extension WorkspaceWindowModel {
 
     // MARK: - Switching
 
-    /// Opens `path` in the editor, closing the file open now first.
+    /// Whether the open file shows as its Markdown source: the window's mode, or a new file waiting for its first line.
+    var isShowingSource: Bool {
+        showsSource || document?.opensInSource == true
+    }
+
+    /// Switches between the rendered view and source mode. Typing in source mode is committed first, so the rendered
+    /// view shows it.
+    func toggleSource() async {
+        guard isShowingSource else {
+            showsSource = true
+            return
+        }
+        await document?.commitPendingText()
+        document?.opensInSource = false
+        showsSource = false
+        // The text view that may have had the keyboard is going; the rendered view takes it if nothing else has it, so
+        // the scroll keys still work.
+        document?.renderedEditor.focus()
+    }
+
+    /// Opens `path` in the editor, closing the file open now first. `focusingEditor` puts the caret in it, as for a new
+    /// file; until the rendered view takes typing, that also shows this one file in source mode.
     func open(_ path: String, focusingEditor: Bool = false) async {
         await switchDocument(to: path, focusingEditor: focusingEditor)
     }
@@ -115,7 +136,9 @@ extension WorkspaceWindowModel {
         let settings = services.settings
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }
         document.editor.onGrammarChange = { value in settings.update { $0.checksGrammar = value } }
+        document.opensInSource = focusingEditor
         self.document = document
+        document.needsText = isShowingSource
         document.start()
         if focusingEditor {
             document.editor.focus()

@@ -34,6 +34,14 @@ final class WorkspaceWindowModel {
     var columnVisibility = NavigationSplitViewVisibility.all {
         didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
     }
+    /// Whether the window shows files as their Markdown source rather than rendered (View ▸ Show Source, ⌘/).
+    /// `isShowingSource` is what the open file shows.
+    var showsSource = false {
+        didSet {
+            services.workspaceState.update(workspace) { $0.showsSource = showsSource }
+            document?.needsText = isShowingSource
+        }
+    }
 
     @ObservationIgnored let services: AppServices
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
@@ -92,6 +100,7 @@ final class WorkspaceWindowModel {
         let state = services.workspaceState.state(for: workspace)
         expandedFolders = state.expandedFolders
         columnVisibility = state.showsSidebar ? .all : .detailOnly
+        showsSource = state.showsSource
         let file = services.router.takePendingSelection(for: workspace) ?? state.selectedFile
         return startShowingRoot(selecting: file)
     }

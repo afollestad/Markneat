@@ -1,0 +1,118 @@
+import AppKit
+import MarkneatKit
+import Testing
+
+@testable import MarkneatEditor
+
+/// What each block renders as: its text and the presentation its Markdown asked for.
+@MainActor
+struct BlockRendererTests {
+    private let theme = EditorTheme(textSize: 15, accent: .systemRed)
+
+    private func render(_ markdown: String, leaf position: Int = 0) -> NSAttributedString {
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        let leaf = document.leaves[position]
+        return BlockRenderer.render(leaf, segment: 0, segments: 1, in: document, theme: theme).text
+    }
+
+    private func traits(_ text: NSAttributedString, at index: Int) -> NSFontDescriptor.SymbolicTraits {
+        (text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits ?? []
+    }
+
+    @Test
+    func paragraphShowsItsInlineStylesWithoutTheirSyntax() {
+        let text = render("**bold** *italic* ***both*** `code` ~~gone~~ [link](https://example.com)\n")
+        #expect(text.string == "bold italic both code gone link")
+        #expect(traits(text, at: 0).contains(.bold))
+        #expect(traits(text, at: 5).contains(.italic))
+        #expect(traits(text, at: 12).isSuperset(of: [.bold, .italic]))
+        #expect(traits(text, at: 17).contains(.monoSpace))
+        #expect(text.attribute(.strikethroughStyle, at: 22, effectiveRange: nil) as? Int == NSUnderlineStyle.single.rawValue)
+        #expect(text.attribute(.foregroundColor, at: 27, effectiveRange: nil) as? NSColor == .systemRed)
+        #expect(!traits(text, at: 4).contains(.bold))
+    }
+
+    @Test
+    func headingTakesItsLevelsSize() {
+        let first = render("# Big\n")
+        let third = render("### Smaller\n")
+        let firstSize = (first.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+        let thirdSize = (third.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+        #expect(first.string == "Big")
+        #expect(firstSize > thirdSize)
+        #expect(thirdSize > theme.textSize)
+    }
+
+    /// A hard break is a line break in the text, and an image reads as its description until images render.
+    @Test
+    func breaksAndImages() {
+        let text = render("one\\\ntwo ![a garden](garden.png)\n")
+        #expect(text.string == "one\u{2028}two [a garden]")
+    }
+
+    /// Code keeps its text exactly, without fences, on a panel.
+    @Test
+    func codeShowsAsAPanelOfItsText() {
+        let document = MarkdownParser.parse(SourceBuffer("```swift\nlet a = 1\n  let b = 2\n```\n"))
+        let block = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme)
+        #expect(block.text.string == "let a = 1\n  let b = 2")
+        #expect(block.appearance == .panel)
+        #expect(block.topPadding > 0 && block.bottomPadding > 0)
+        #expect((block.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.isFixedPitch == true)
+    }
+
+    /// An empty block still has a line in the block's font, wherever it's laid out.
+    @Test
+    func emptyBlockHasOneLine() {
+        let document = MarkdownParser.parse(SourceBuffer("- \n"))
+        let block = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme)
+        #expect(block.text.string == BlockRenderer.emptyLine)
+        #expect(block.text.attribute(.font, at: 0, effectiveRange: nil) != nil)
+    }
+
+    /// A long code block shows as segments of `segmentLines` lines each, sharing one leaf.
+    @Test
+    func longCodeBlockSplitsIntoSegments() throws {
+        let lines = BlockRenderer.segmentLines * 2 + 10
+        let body = (0..<lines).map { "line \($0) of the long block, padded out to be long enough" }.joined(separator: "\n")
+        let document = MarkdownParser.parse(SourceBuffer("Before\n\n```\n\(body)\n```\n"))
+        let built = BlockEstimator.build(document, pointsPerEm: 15, width: 600)
+        let text = try #require(built.segmented[document.leaves[1].id])
+        #expect(text.segmentCount == 3)
+        #expect(built.index.count == 4)
+        #expect(built.index.leafCount == 2)
+        #expect([0, 1, 2, 3].map(built.index.leaf(ofItem:)) == [0, 1, 1, 1])
+        let last = BlockRenderer.render(document.leaves[1], segment: 2, segments: 3, in: document, theme: theme, rawText: text)
+        #expect(last.text.string.split(separator: "\n").count == 10)
+        #expect(last.topPadding == 0 && last.bottomPadding > 0)
+    }
+
+    /// `BlockMeasurer`'s private TextKit stack and a view on screen measure a block the same, so heights measured off the
+    /// main actor never disagree with what's shown.
+    @Test
+    func measurerAgreesWithTheViewOnScreen() {
+        let markdown = """
+        A paragraph long enough to wrap across a few lines at this width, with **bold**, *italic*, and `code` in it.
+
+        # Heading
+
+        ```
+        code
+        ```
+
+        - \n
+        """
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        let view = TextBlockView()
+        for leaf in document.leaves {
+            let block = BlockRenderer.render(leaf, segment: 0, segments: 1, in: document, theme: theme)
+            for width in [180.0, 420.0] {
+                let onScreen = view.show(block, width: width)
+                let offMain = BlockMeasurer.measure(block, width: width)
+                #expect(onScreen.height == offMain.height)
+                #expect(onScreen.firstLine == offMain.firstLine)
+                #expect(onScreen.height > 0)
+            }
+        }
+    }
+}

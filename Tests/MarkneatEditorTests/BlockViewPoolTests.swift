@@ -1,0 +1,30 @@
+import AppKit
+import Testing
+
+@testable import MarkneatEditor
+
+@MainActor
+struct BlockViewPoolTests {
+    /// A returned view comes back for the next block, emptied of the last one's text.
+    @Test
+    func reusesAndClearsViews() {
+        let pool = BlockViewPool()
+        let view = pool.dequeue()
+        let block = RenderedBlock(text: NSAttributedString(string: "Some text"), appearance: .text, topPadding: 0, bottomPadding: 0, sidePadding: 0)
+        _ = view.show(block, width: 200)
+        pool.enqueue(view)
+        #expect(view.isHidden)
+        #expect(view.string.isEmpty)
+        #expect(pool.dequeue() === view)
+        #expect(!view.isHidden)
+    }
+
+    /// Past its capacity, a pool lets views go rather than holding every one a long scroll ever made.
+    @Test
+    func keepsNoMoreThanItsCapacity() {
+        let pool = BlockViewPool()
+        let views = (0..<(BlockViewPool.capacity + 10)).map { _ in pool.dequeue() }
+        views.forEach(pool.enqueue)
+        #expect(pool.spareCount == BlockViewPool.capacity)
+    }
+}

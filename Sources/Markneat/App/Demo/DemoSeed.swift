@@ -32,6 +32,7 @@ enum DemoSeed {
         services.workspaceState.update(.internal(.notes)) { state in
             state.selectedFile = scene.shownFile
             state.expandedFolders = Set(WorkspacePaths.ancestors(of: scene.shownFile))
+            state.showsSource = scene == .source
         }
     }
 
