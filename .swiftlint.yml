@@ -23,12 +23,12 @@ disabled_rules:
 opt_in_rules:
   - force_unwrapping
 custom_rules:
-  # swift-markdown's AST types stay behind `MarkdownParser`, so the rest of the app depends only on Markneat's own
-  # document model and a parser swap (cmark-gfm's C API, say) touches one folder.
-  markdown_import:
-    name: Markdown Import
+  # cmark-gfm's C API stays behind `MarkdownParser` and `InlineParser`, so the rest of the app depends only on Markneat's
+  # own document model and never on parser node lifetimes.
+  cmark_import:
+    name: cmark Import
     included: /Sources/
     excluded: /Sources/MarkneatKit/Parse/
-    regex: ^\s*(@testable\s+|@_implementationOnly\s+|internal\s+|public\s+)?import\s+Markdown\s*$
-    message: Only Sources/MarkneatKit/Parse/ imports Markdown; use MarkneatKit's document model elsewhere.
+    regex: ^\s*(@testable\s+|@_implementationOnly\s+|internal\s+|public\s+)?import\s+cmark_gfm(_extensions)?\s*$
+    message: Only Sources/MarkneatKit/Parse/ imports cmark_gfm; use MarkneatKit's document model elsewhere.
     severity: error

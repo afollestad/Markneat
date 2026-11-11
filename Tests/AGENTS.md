@@ -6,6 +6,7 @@ These instructions apply to everything under `Tests/`. `Tests/MarkneatTests/Snap
 - Write tests with Swift Testing (`@Suite`, `@Test`, `#expect`), never XCTest.
 - Run the smallest relevant scope you can, typically `./scripts/test.sh <filter>` with a `swift test --filter` pattern such as `MarkneatKitTests.WorkspaceRefTests`.
 - When updating UI, verify whether snapshot tests need to be updated and run the relevant snapshot checks before finishing.
+- `MarkneatKitTests/Fixtures` is the corpus the parser, serializer, and edit tests share. Add an edge case as a byte-exact file under `edges/`, and refresh `gfm/` from swift-cmark's `test/` folder when bumping it.
 - **Host windows only from `@MainActor` tests inside each target's one `.serialized` window suite** (`SnapshotTests` in `MarkneatTests`). `.serialized` orders only its own suite's tests, so window tests elsewhere interleave at every `await` and flake.
 - **Never read a view's `@Environment` or `@FocusState` outside an installed body.** SwiftUI logs that as a runtime issue, which fails `test.sh`.
 

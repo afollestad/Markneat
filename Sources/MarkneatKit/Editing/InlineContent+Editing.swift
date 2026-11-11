@@ -1,0 +1,110 @@
+import Foundation
+
+extension InlineContent {
+    /// Plain text with no styling, its line breaks made hard breaks.
+    public init(plain text: String) {
+        var display = ""
+        var spans: [InlineSpan] = []
+        for line in text.components(separatedBy: "\n").enumerated() {
+            if line.offset > 0 {
+                let offset = display.utf16.count
+                display += "\u{2028}"
+                spans.append(InlineSpan(offset..<(offset + 1), .hardBreak(.backslash)))
+            }
+            display += line.element
+        }
+        self.init(text: display, spans: spans)
+    }
+
+    /// The content within `range` of `text` (UTF-16 offsets): spans clipped to it, origins kept only when wholly
+    /// inside, since an origin's source can't be cut.
+    public func slice(_ range: Range<Int>) -> InlineContent {
+        let range = range.clamped(to: 0..<length)
+        let units = Array(text.utf16)
+        let spans = spans.compactMap { span -> InlineSpan? in
+            let clipped = span.range.clamped(to: range)
+            return clipped.isEmpty ? nil : InlineSpan(shift(clipped, by: -range.lowerBound), span.style)
+        }
+        let origins = origins.compactMap { origin -> InlineOrigin? in
+            range.contains(origin.displayRange) && !origin.displayRange.isEmpty
+                ? InlineOrigin(displayRange: shift(origin.displayRange, by: -range.lowerBound), source: origin.source)
+                : nil
+        }
+        return InlineContent(text: String(decoding: units[range], as: UTF16.self), spans: spans, origins: origins)
+    }
+
+    /// This content followed by `other`. A style running up to the join and continuing past it becomes one span, and
+    /// origins under a joined span are dropped: their source closes a delimiter the joined span no longer closes.
+    public func appending(_ other: InlineContent) -> InlineContent {
+        let offset = length
+        var spans = spans
+        var joined: [Range<Int>] = []
+        for span in other.spans {
+            let moved = InlineSpan(shift(span.range, by: offset), span.style)
+            if moved.range.lowerBound == offset, span.style.joins,
+               let index = spans.firstIndex(where: { $0.range.upperBound == offset && $0.style == span.style }) {
+                spans[index].range = spans[index].range.lowerBound..<moved.range.upperBound
+                joined.append(spans[index].range)
+            } else {
+                spans.append(moved)
+            }
+        }
+        spans.sort { $0.range.lowerBound < $1.range.lowerBound }
+        let origins = (origins + other.origins.map { InlineOrigin(displayRange: shift($0.displayRange, by: offset), source: $0.source) })
+            .filter { origin in !joined.contains { $0.overlaps(origin.displayRange) } }
+        return InlineContent(text: text + other.text, spans: spans, origins: origins)
+    }
+
+    private func shift(_ range: Range<Int>, by offset: Int) -> Range<Int> {
+        (range.lowerBound + offset)..<(range.upperBound + offset)
+    }
+}
+
+private extension InlineStyle {
+    /// Styles that read as one run when two pieces meet; breaks, images, and raw source stay separate.
+    var joins: Bool {
+        switch self {
+        case .strong, .emphasis, .strikethrough, .code, .underline, .link:
+            true
+        case .image, .softBreak, .hardBreak, .raw:
+            false
+        }
+    }
+}
+
+extension LeafContent {
+    /// The length of the text the content displays (`PlainTextProjection`).
+    public var length: Int { PlainTextProjection.text(of: self).utf16.count }
+
+    /// The content within `range`. A table row is one unit and comes back whole.
+    public func slice(_ range: Range<Int>) -> LeafContent {
+        switch self {
+        case .inline(let inline):
+            return .inline(inline.slice(range))
+        case .text(let text):
+            let units = Array(text.utf16)
+            return .text(String(decoding: units[range.clamped(to: 0..<units.count)], as: UTF16.self))
+        case .cells, .none:
+            return self
+        }
+    }
+
+    /// The content as inline text: a text block's lines become hard-broken lines, a row's cells one line.
+    public var asInline: InlineContent {
+        switch self {
+        case .inline(let inline):
+            inline
+        case .text(let text):
+            InlineContent(plain: text)
+        case .cells(let cells):
+            cells.dropFirst().reduce(cells.first ?? .empty) { $0.appending(InlineContent(text: " ")).appending($1) }
+        case .none:
+            .empty
+        }
+    }
+
+    /// The content as plain text, as a code block holds it: hard breaks become line breaks.
+    public var asText: String {
+        PlainTextProjection.text(of: self).replacingOccurrences(of: "\u{2028}", with: "\n")
+    }
+}

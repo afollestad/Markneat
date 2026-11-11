@@ -1,0 +1,110 @@
+import Foundation
+
+/// A parsed Markdown document: its original bytes and the leaf blocks covering them.
+///
+/// Concatenating every leaf's trivia and body, then the epilogue, reproduces `source` exactly until something is
+/// edited; `MarkdownSerializer` relies on that to write untouched blocks byte for byte.
+public struct MarkdownDocument: Sendable {
+    public var source: SourceBuffer
+    public var leaves: PersistentBTree<Leaf>
+    /// Link reference definitions, which inline content resolves `[text][label]` links against.
+    public var references: ReferenceTable
+    /// Bytes after the last leaf, such as trailing blank lines.
+    public var epilogue: LeafText
+    /// Ordered lists an edit added items to or took items from since the last save, which saving renumbers
+    /// (`ListNumbering`); every other list keeps its numbers as written.
+    var restructuredLists: Set<UInt64> = []
+    private var nextIdentifier: UInt64
+
+    public init(
+        source: SourceBuffer,
+        leaves: PersistentBTree<Leaf>,
+        references: ReferenceTable,
+        epilogue: LeafText,
+        nextIdentifier: UInt64
+    ) {
+        self.source = source
+        self.leaves = leaves
+        self.references = references
+        self.epilogue = epilogue
+        self.nextIdentifier = nextIdentifier
+    }
+
+    /// This document re-based on `source`, keeping its identifier counter so identifiers stay unique across saves.
+    func rebased(source: SourceBuffer, leaves: PersistentBTree<Leaf>, references: ReferenceTable, epilogue: LeafText) -> MarkdownDocument {
+        MarkdownDocument(source: source, leaves: leaves, references: references, epilogue: epilogue, nextIdentifier: nextIdentifier)
+    }
+
+    /// Every identifier this document has handed out is below this one.
+    var identifierWatermark: UInt64 { nextIdentifier }
+
+    /// A new identifier for a block, quote, list, list item, or table, unique within this document.
+    public mutating func makeIdentifier() -> UInt64 {
+        defer { nextIdentifier += 1 }
+        return nextIdentifier
+    }
+
+    public mutating func makeBlockID() -> BlockID {
+        BlockID(rawValue: makeIdentifier())
+    }
+
+    /// The bytes `text` stands for.
+    public func bytes(of text: LeafText) -> ArraySlice<UInt8> {
+        switch text {
+        case .source(let range):
+            source.bytes[range]
+        case .literal(let bytes):
+            bytes[...]
+        case .automatic:
+            []
+        }
+    }
+}
+
+/// Link reference definitions by normalized label.
+public struct ReferenceTable: Sendable, Equatable {
+    public struct Definition: Sendable, Equatable {
+        public var destination: String
+        public var title: String?
+
+        public init(destination: String, title: String?) {
+            self.destination = destination
+            self.title = title
+        }
+    }
+
+    public private(set) var definitions: [String: Definition] = [:]
+    /// The source line of each definition, keyed like `definitions`, so inline parsing can append just the definitions a
+    /// block refers to.
+    public private(set) var sources: [String: String] = [:]
+
+    public init() {}
+
+    /// Records a definition unless the label is already defined: like CommonMark, the first definition wins.
+    public mutating func add(label: String, definition: Definition, source: String) {
+        let key = Self.normalize(label)
+        guard definitions[key] == nil else {
+            return
+        }
+        definitions[key] = definition
+        sources[key] = source
+    }
+
+    /// Records parsed definitions, skipping footnote labels (`[^label]`), which stay unresolved.
+    mutating func add(_ parsed: [ParsedDefinition]) {
+        for definition in parsed {
+            if let resolved = definition.definition, !definition.label.hasPrefix("^") {
+                add(label: definition.label, definition: resolved, source: String(utf8: definition.source))
+            }
+        }
+    }
+
+    public func definition(for label: String) -> Definition? {
+        definitions[Self.normalize(label)]
+    }
+
+    /// CommonMark's label matching: case-folded, with runs of whitespace treated as one space.
+    public static func normalize(_ label: String) -> String {
+        label.split(whereSeparator: \.isWhitespace).joined(separator: " ").folding(options: .caseInsensitive, locale: nil)
+    }
+}

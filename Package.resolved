@@ -1,5 +1,5 @@
 {
-  "originHash" : "26a5b97257dd5ea5f5915f743cb0eafe51ced3f2226b20021be0b9e3644eb839",
+  "originHash" : "413ebfff85ed181ed6b5a8097d1e38c23ec4cd13d157e87dbb472050ef345a28",
   "pins" : [
     {
       "identity" : "swift-cmark",
@@ -26,15 +26,6 @@
       "state" : {
         "revision" : "b23bb4493c439d3e05152bc167014235ba3d47fc",
         "version" : "2.1.2"
-      }
-    },
-    {
-      "identity" : "swift-markdown",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/swiftlang/swift-markdown.git",
-      "state" : {
-        "revision" : "25cb61d3482054b09ae76ca4f281b1bfe7fe5a43",
-        "version" : "0.9.0"
       }
     },
     {

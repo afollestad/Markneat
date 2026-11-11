@@ -26,13 +26,16 @@ let package = Package(
         .executable(name: "Markneat", targets: ["Markneat"])
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0"),
+        .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing.git", exact: "1.19.7")
     ],
     targets: [
         .target(
             name: "MarkneatKit",
-            dependencies: [.product(name: "Markdown", package: "swift-markdown")],
+            dependencies: [
+                .product(name: "cmark-gfm", package: "swift-cmark"),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark")
+            ],
             exclude: guidanceFiles(in: ""),
             swiftSettings: upcomingFeatures
         ),
@@ -51,6 +54,7 @@ let package = Package(
         .testTarget(
             name: "MarkneatKitTests",
             dependencies: ["MarkneatKit"],
+            resources: [.copy("Fixtures")],
             swiftSettings: upcomingFeatures
         ),
         .testTarget(

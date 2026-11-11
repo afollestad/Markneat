@@ -23,7 +23,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
 - `Package.swift` is the project; there is no Xcode project. Opening the package in Xcode is fine for editing, but launch through `./scripts/run.sh`: only the bundle `scripts/build.sh` assembles has the Info.plist, icon, accent, and signing.
 - **Targets:**
     - `MarkneatKit` holds everything that is not UI and imports neither AppKit nor SwiftUI.
-    - `MarkneatEditor` is the AppKit/TextKit 2 editing engine plus its SwiftUI wrapper; it holds no app state.
+    - `MarkneatEditor` is the virtualized block-list editing engine (one TextKit 1 view per visible block) plus its SwiftUI wrapper; it holds no app state.
     - The `Markneat` executable holds the app lifecycle, view models, and views.
 - `MarkneatEditor` and `Markneat` default to main-actor isolation; mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated` (`Sources/MarkneatEditor/AGENTS.md`).
 - Pin dependencies exactly (`exact:` or `revision:`) and commit `Package.resolved`. After changing a pin, run `swift package resolve`; never edit dependency sources under `.build/`.

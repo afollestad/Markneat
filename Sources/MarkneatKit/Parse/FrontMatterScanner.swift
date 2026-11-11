@@ -1,0 +1,26 @@
+import Foundation
+
+/// Finds YAML front matter: a `---` first line through the next `---` or `...` line.
+enum FrontMatterScanner {
+    /// The front matter's lines, or `nil` when the document doesn't start with closed front matter. YAML starts on the
+    /// very next line (or the closing `---` does, for empty front matter), which tells front matter from a document
+    /// that opens with a `---` divider and a blank line.
+    static func scan(_ source: SourceBuffer) -> ClosedRange<Int>? {
+        guard source.lineCount >= 2, lineContent(source, 0) == "---", !lineContent(source, 1).isEmpty else {
+            return nil
+        }
+        for line in 1..<source.lineCount where ["---", "..."].contains(lineContent(source, line)) {
+            return 0...line
+        }
+        return nil
+    }
+
+    /// A line's text without its line ending or trailing spaces.
+    static func lineContent(_ source: SourceBuffer, _ line: Int) -> String {
+        var bytes = source.bytes[source.lineRange(line)]
+        while let last = bytes.last, last == 10 || last == 13 || last == 32 || last == 9 {
+            bytes.removeLast()
+        }
+        return String(utf8: bytes)
+    }
+}

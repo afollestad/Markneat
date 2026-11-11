@@ -1,0 +1,164 @@
+import Testing
+
+@testable import MarkneatKit
+
+struct PersistentBTreeTests {
+    @Test
+    func randomOperationsMatchAnArray() {
+        var generator = SeededGenerator(seed: 0xB7EE)
+        var tree = PersistentBTree<Weight>()
+        var model: [Weight] = []
+        for step in 0..<6_000 {
+            applyRandomOperation(to: &tree, model: &model, generator: &generator)
+            if step % 500 == 0 {
+                #expect(tree.validate(), "invariants broke at step \(step)")
+            }
+        }
+        #expect(Array(tree) == model)
+        #expect(tree.summary == model.reduce(.zero) { $0 + $1.summary })
+        #expect(tree.validate())
+    }
+
+    @Test
+    func bulkBuildsAreBalancedAtEverySize() {
+        for size in [0, 1, 63, 64, 65, 2_047, 2_048, 2_049, 70_001] {
+            let tree = PersistentBTree((0..<size).map(Weight.init))
+            #expect(tree.count == size)
+            #expect(tree.validate(), "size \(size)")
+            #expect(Array(tree) == (0..<size).map(Weight.init))
+        }
+    }
+
+    @Test
+    func copiesAreIndependent() {
+        var tree = PersistentBTree((0..<5_000).map(Weight.init))
+        let snapshot = tree
+        tree.insert(Weight(-1), at: 0)
+        tree[2_500] = Weight(-2)
+        tree.remove(at: 4_000)
+        #expect(Array(snapshot) == (0..<5_000).map(Weight.init))
+        #expect(snapshot.validate())
+        #expect(tree.count == 5_000)
+    }
+
+    @Test
+    func insertingAtTheFrontOfAHugeTreeSharesAllButOnePath() {
+        var tree = PersistentBTree((0..<3_600_000).map(Weight.init))
+        let snapshot = tree
+        tree.insert(Weight(-1), at: 0)
+
+        let before = leafIdentities(of: snapshot)
+        let after = leafIdentities(of: tree)
+        // The touched leaf is copied (and may split into two); every other leaf is shared with the snapshot.
+        #expect(after.subtracting(before).count <= 2)
+        #expect(tree[0] == Weight(-1))
+        #expect(tree[1] == Weight(0))
+    }
+
+    @Test
+    func prefixSummariesAndAccumulatedSearchAgree() {
+        let values = (1...3_000).map(Weight.init)
+        let tree = PersistentBTree(values)
+        #expect(tree.prefixSummary(upTo: 0) == .zero)
+        #expect(tree.prefixSummary(upTo: 10) == Weight.Sum(value: (1...10).reduce(0, +)))
+
+        // The first position where the running total exceeds 100: 1+…+13 = 91, 1+…+14 = 105.
+        let found = tree.firstIndex { $0.value > 100 }
+        #expect(found?.index == 13)
+        #expect(found?.prefix == Weight.Sum(value: 91))
+        #expect(tree.firstIndex { $0.value > Int.max - 1 } == nil)
+    }
+
+    @Test
+    func elementsInRangeMatchSlices() {
+        let tree = PersistentBTree((0..<10_000).map(Weight.init))
+        for range in [0..<0, 0..<1, 63..<130, 4_000..<9_999, 0..<10_000] {
+            #expect(tree.elements(in: range) == (range.lowerBound..<range.upperBound).map(Weight.init))
+        }
+    }
+
+    @Test
+    func largeRemovalsAndInsertionsRebuild() {
+        var tree = PersistentBTree((0..<1_000).map(Weight.init))
+        tree.removeSubrange(100..<900)
+        #expect(Array(tree) == ((0..<100).map(Weight.init) + (900..<1_000).map(Weight.init)))
+        tree.insert(contentsOf: (5_000..<8_000).map(Weight.init), at: 50)
+        #expect(tree.count == 3_200)
+        #expect(tree[50] == Weight(5_000))
+        #expect(tree.validate())
+    }
+
+    private func applyRandomOperation(
+        to tree: inout PersistentBTree<Weight>,
+        model: inout [Weight],
+        generator: inout SeededGenerator
+    ) {
+        let value = Weight(Int.random(in: 0..<1_000, using: &generator))
+        switch Int.random(in: 0..<10, using: &generator) {
+        case 0..<5:
+            let position = Int.random(in: 0...model.count, using: &generator)
+            tree.insert(value, at: position)
+            model.insert(value, at: position)
+        case 5..<8 where !model.isEmpty:
+            let position = Int.random(in: 0..<model.count, using: &generator)
+            #expect(tree.remove(at: position) == model.remove(at: position))
+        case 8 where !model.isEmpty:
+            let position = Int.random(in: 0..<model.count, using: &generator)
+            tree[position] = value
+            model[position] = value
+        default:
+            let batch = (0..<Int.random(in: 1...40, using: &generator)).map { Weight($0) }
+            let position = Int.random(in: 0...model.count, using: &generator)
+            tree.insert(contentsOf: batch, at: position)
+            model.insert(contentsOf: batch, at: position)
+        }
+    }
+
+    private func leafIdentities(of tree: PersistentBTree<Weight>) -> Set<ObjectIdentifier> {
+        var identities: Set<ObjectIdentifier> = []
+        var stack = [tree.root]
+        while let node = stack.popLast() {
+            if node.isLeaf {
+                identities.insert(ObjectIdentifier(node))
+            } else {
+                stack.append(contentsOf: node.children)
+            }
+        }
+        return identities
+    }
+}
+
+/// A test element whose summary sums the values.
+struct Weight: BTreeElement, Equatable, CustomStringConvertible {
+    struct Sum: BTreeSummary {
+        var value: Int
+        static let zero = Sum(value: 0)
+        static func + (lhs: Sum, rhs: Sum) -> Sum { Sum(value: lhs.value + rhs.value) }
+    }
+
+    let value: Int
+
+    init(_ value: Int) {
+        self.value = value
+    }
+
+    var summary: Sum { Sum(value: value) }
+    var description: String { "\(value)" }
+}
+
+/// A deterministic generator (SplitMix64), so randomized tests replay the same operations on every run.
+struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = state
+        mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return mixed ^ (mixed >> 31)
+    }
+}

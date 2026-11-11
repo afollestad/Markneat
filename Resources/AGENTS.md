@@ -6,5 +6,6 @@ These instructions cover the app bundle inputs under `Resources/`.
 - `Info.plist` is the version source (`CFBundleShortVersionString`, `CFBundleVersion`). Read the running version from the bundle at runtime; never restate it.
 - Keep `CFBundleExecutable` equal to the SwiftPM executable product name in `Package.swift`.
 - Leave icon and accent keys out of `Info.plist`; `scripts/build.sh` merges them from actool's output.
+- Keep the Markdown extensions under `UTImportedTypeDeclarations` equal to `MarkdownFileTypes.extensions` (`Sources/MarkneatKit/IO/MarkdownFileTypes.swift`), which decides what the sidebar and search treat as Markdown.
 - Keep the minimum macOS version in step across `LSMinimumSystemVersion`, the `Package.swift` platforms, and actool's `--minimum-deployment-target` in `scripts/build.sh`.
 - Edit `AppIcon.icon` with Icon Composer. **Never hand-edit `AccentColor.colorset`;** rerun `./scripts/accent-from-icon.sh` after an icon change, which keeps the icon's crimson and solves only the lightness the contrast rules in `scripts/lib/accent-from-icon.swift` need.

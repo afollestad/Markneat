@@ -1,0 +1,274 @@
+import cmark_gfm
+import Foundation
+
+/// A leaf found by the block walk, before trivia and gaps are assigned.
+struct ParsedLeaf {
+    var kind: LeafKind
+    var containers: ContainerPath
+    /// Absolute line indices in the document's `SourceBuffer`.
+    var lines: ClosedRange<Int>
+    var summary: LeafSummary
+}
+
+/// Hands out identifiers from a range reserved for one parse chunk, so chunks parsed in parallel never collide.
+struct IdentifierAllocator {
+    private(set) var next: UInt64
+
+    init(start: UInt64) {
+        next = start
+    }
+
+    mutating func make() -> UInt64 {
+        defer { next += 1 }
+        return next
+    }
+}
+
+/// Flattens a cmark block tree into leaves, each carrying the chain of containers (quotes, list items) it sits in.
+///
+/// Every non-blank line inside a container ends up in some leaf: lines cmark dropped from its tree (reference
+/// definitions) become raw leaves (`BlockWalker+Gaps.swift`).
+struct BlockWalker {
+    let source: SourceBuffer
+    /// The absolute line index of the parsed text's first line.
+    let firstLine: Int
+    var identifiers: IdentifierAllocator
+    var leaves: [ParsedLeaf] = []
+    /// Every reference definition found, in document order.
+    var definitions: [ParsedDefinition] = []
+
+    init(source: SourceBuffer, firstLine: Int, identifiers: IdentifierAllocator) {
+        self.source = source
+        self.firstLine = firstLine
+        self.identifiers = identifiers
+    }
+
+    /// Walks the parsed tree's root.
+    mutating func walk(_ document: CMarkNode) {
+        walkChildren(document.children, path: .root, lines: firstLine...max(firstLine, absoluteLine(document.endLine)))
+    }
+
+    /// Walks `node`, which starts on line `start` and ends by line `lastLine` at the latest.
+    ///
+    /// cmark ends a fenced code block or setext heading on the line being parsed when it closes, which is the line
+    /// *after* the block whenever something else closes it, so the walk clamps every block to end before its next
+    /// sibling starts and within its parent.
+    private mutating func walk(_ node: CMarkNode, path: ContainerPath, start: Int, lastLine: Int) {
+        let span = (start: start, last: lastLine)
+        switch node.type {
+        case CMARK_NODE_BLOCK_QUOTE:
+            walkContainer(node, frame: .quote(id: identifiers.make()), path: path, span: span)
+        case CMARK_NODE_LIST:
+            walkList(node, path: path, span: span)
+        case CMARK_NODE_PARAGRAPH:
+            if isFootnoteDefinition(node) {
+                appendLeaf(.raw(.footnoteDefinition), node: node, path: path, span: span, summary: .zero)
+                measureTextLeaf()
+            } else {
+                appendLeaf(.paragraph, node: node, path: path, span: span, summary: InlineMeasure.measure(node))
+                splitLeadingDefinitions()
+            }
+        case CMARK_NODE_HEADING:
+            let style: HeadingStyle = node.isSetextHeading ? .setext : .atx(closed: headingIsClosed(node))
+            appendLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span, summary: InlineMeasure.measure(node))
+            if style == .setext {
+                trimTrailingBlankLines()
+                splitLeadingDefinitions()
+            }
+        case CMARK_NODE_CODE_BLOCK:
+            let style = codeStyle(node)
+            appendLeaf(.code(style), node: node, path: path, span: span, summary: .zero)
+            if style == .indented {
+                // cmark ends indented code on the blank lines after it, which are trivia before the next leaf.
+                trimTrailingBlankLines()
+            }
+            measureTextLeaf()
+        case CMARK_NODE_THEMATIC_BREAK:
+            appendLeaf(.thematicBreak, node: node, path: path, span: span, summary: .zero)
+            // cmark can end a divider on the blank line after it, which is trivia before the next leaf.
+            trimTrailingBlankLines()
+        case CMARK_NODE_HTML_BLOCK:
+            // cmark ends an HTML block closed by its end marker (`</pre>`, `-->`) on the line before that marker, so
+            // its lines are counted from its literal, which holds every one.
+            let literal = node.literal.utf8
+            let lineCount = max(literal.count { $0 == 10 } + (literal.last == 10 ? 0 : 1), 1)
+            let end = min(span.start + lineCount - 1, span.last)
+            leaves.append(ParsedLeaf(kind: .htmlBlock, containers: path, lines: span.start...max(end, span.start), summary: .zero))
+            measureTextLeaf()
+        default:
+            if node.typeName == "table" {
+                walkTable(node, path: path, span: span)
+            } else {
+                appendLeaf(.raw(.unsupported), node: node, path: path, span: span, summary: .zero)
+                measureTextLeaf()
+            }
+        }
+    }
+
+    /// Measures the last leaf from the text it displays, which for code, HTML, and raw blocks is its extracted content.
+    mutating func measureTextLeaf() {
+        guard var last = leaves.popLast() else {
+            return
+        }
+        let content = ContentExtractor(source: source).extract(kind: last.kind, containers: last.containers, range: source.range(ofLines: last.lines))
+        last.summary = InlineMeasure.measureText(String(utf8: content.text), countsWords: false)
+        leaves.append(last)
+    }
+
+    /// Walks the children of a container spanning `lines`, each limited to end before the next one starts, and claims
+    /// the lines between them.
+    private mutating func walkChildren(_ children: [CMarkNode], path: ContainerPath, lines: ClosedRange<Int>) {
+        let starts = children.indices.map { startLine(of: children, at: $0) }
+        var next = lines.lowerBound
+        for (index, child) in children.enumerated() {
+            let start = starts[index]
+            claimGap(next..<max(next, start), path: path, containerStart: lines.lowerBound)
+            let limit = index + 1 < children.count ? min(lines.upperBound, starts[index + 1] - 1) : lines.upperBound
+            walk(child, path: path, start: start, lastLine: max(limit, start))
+            next = max(next, start, (leaves.last?.lines.upperBound ?? start) + 1)
+        }
+        claimGap(next..<max(next, lines.upperBound + 1), path: path, containerStart: lines.lowerBound)
+    }
+
+    /// Where `children[index]` starts. When a table interrupts a paragraph, cmark-gfm's table extension turns the
+    /// paragraph's node into the table, so the table reports the paragraph's first line and the paragraph split off in
+    /// front of it reports no position at all.
+    private func startLine(of children: [CMarkNode], at index: Int) -> Int {
+        let child = children[index]
+        if child.typeName == "table" {
+            return tableHeaderLine(child)
+        }
+        if child.startLine == 0, index + 1 < children.count, children[index + 1].typeName == "table" {
+            return absoluteLine(children[index + 1].startLine)
+        }
+        return absoluteLine(child.startLine)
+    }
+
+    /// A table's header line, counted back from its last line: its rows are consecutive lines, and its end and body
+    /// rows keep accurate positions when its start doesn't (`startLine(of:at:)`).
+    private func tableHeaderLine(_ table: CMarkNode) -> Int {
+        let bodyRows = table.children.count { !$0.isTableHeaderRow }
+        return max(absoluteLine(table.endLine) - bodyRows - 1, absoluteLine(table.startLine))
+    }
+
+    private mutating func walkContainer(_ node: CMarkNode, frame: ContainerFrame, path: ContainerPath, span: (start: Int, last: Int)) {
+        let nested = path.appending(frame)
+        let before = leaves.count
+        let limit = max(min(span.last, absoluteLine(node.endLine)), span.start)
+        walkChildren(node.children, path: nested, lines: span.start...limit)
+        if leaves.count == before {
+            appendLeaf(.empty, node: node, path: nested, span: (span.start, limit), summary: .zero)
+        }
+    }
+
+    private mutating func walkList(_ list: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) {
+        let listID = identifiers.make()
+        let items = list.children
+        for (index, item) in items.enumerated() {
+            let frame = ListItemFrame(
+                itemID: identifiers.make(),
+                listID: listID,
+                marker: marker(of: item, in: list),
+                task: item.isTaskItem ? item.taskIsChecked : nil,
+                contentIndent: item.listItemContentIndent,
+                isTight: list.listIsTight,
+                opensOnOwnLine: item.firstChild.map { $0.startLine > item.startLine } ?? false
+            )
+            let start = index == 0 ? span.start : absoluteLine(item.startLine)
+            let limit = index + 1 < items.count ? min(span.last, absoluteLine(items[index + 1].startLine) - 1) : span.last
+            walkContainer(item, frame: .listItem(frame), path: path, span: (start, max(limit, start)))
+        }
+    }
+
+    /// Drops trailing lines from the last leaf that hold nothing once its containers' prefixes are stripped (blank lines,
+    /// or a lone `>` in a quote); they belong to the trivia before the next leaf.
+    mutating func trimTrailingBlankLines() {
+        guard var last = leaves.popLast() else {
+            return
+        }
+        let extractor = ContentExtractor(source: source)
+        var end = last.lines.upperBound
+        while end > last.lines.lowerBound,
+              extractor.stripContainers(source.lineRange(end), containers: last.containers, isFirstLine: false).isBlankRest {
+            end -= 1
+        }
+        last.lines = last.lines.lowerBound...end
+        leaves.append(last)
+    }
+
+    private mutating func walkTable(_ table: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) {
+        let shape = TableShape(id: identifiers.make(), alignments: table.tableAlignments)
+        for row in table.children {
+            guard row.isTableHeaderRow else {
+                let kind = LeafKind.tableRow(TableRowInfo(table: shape, role: .body))
+                appendLeaf(kind, node: row, path: path, span: (absoluteLine(row.startLine), span.last), summary: InlineMeasure.measure(row))
+                continue
+            }
+            // The header row's own position may be wrong (`tableHeaderLine(_:)`), and GFM's delimiter row
+            // (`|---|:--:|`) has no node at all; it's always the line after the header.
+            let header = span.start
+            leaves.append(ParsedLeaf(
+                kind: .tableRow(TableRowInfo(table: shape, role: .header)),
+                containers: path,
+                lines: header...header,
+                summary: InlineMeasure.measure(row)
+            ))
+            leaves.append(ParsedLeaf(
+                kind: .tableRow(TableRowInfo(table: shape, role: .delimiter)),
+                containers: path,
+                lines: (header + 1)...(header + 1),
+                summary: .zero
+            ))
+        }
+    }
+
+    private mutating func appendLeaf(_ kind: LeafKind, node: CMarkNode, path: ContainerPath, span: (start: Int, last: Int), summary: LeafSummary) {
+        // A node cmark left without a position (`startLine(of:at:)`) runs to its limit.
+        let reportedEnd = node.endLine > 0 ? absoluteLine(node.endLine) : span.last
+        let end = max(span.start, min(reportedEnd, span.last))
+        leaves.append(ParsedLeaf(kind: kind, containers: path, lines: span.start...end, summary: summary))
+    }
+
+    func absoluteLine(_ cmarkLine: Int) -> Int {
+        min(firstLine + max(min(cmarkLine, source.lineCount), 1) - 1, max(source.lineCount - 1, 0))
+    }
+
+    /// The bytes of a node's first line from its start column on.
+    func bytesFromStart(of node: CMarkNode) -> ArraySlice<UInt8> {
+        guard source.lineCount > 0 else {
+            return []
+        }
+        let range = source.lineRange(absoluteLine(node.startLine))
+        let start = min(range.lowerBound + max(node.startColumn - 1, 0), range.upperBound)
+        return source.bytes[start..<range.upperBound]
+    }
+
+    private func marker(of item: CMarkNode, in list: CMarkNode) -> ListMarker {
+        let bytes = bytesFromStart(of: item)
+        guard list.listIsOrdered else {
+            return .bullet(bytes.first ?? UInt8(ascii: "-"))
+        }
+        let digits = bytes.prefix { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }
+        let number = Int(String(utf8: digits)) ?? list.listStart
+        let delimiter: UInt8 = list.listUsesParenthesis ? UInt8(ascii: ")") : UInt8(ascii: ".")
+        return .ordered(start: list.listStart, number: number, delimiter: delimiter)
+    }
+
+    private func codeStyle(_ node: CMarkNode) -> CodeStyle {
+        guard let fence = node.fence else {
+            return .indented
+        }
+        return .fenced(character: fence.character, length: fence.length, info: node.fenceInfo)
+    }
+
+    /// Whether an ATX heading's source ends with a closing run of `#`s, which serializing an edit keeps.
+    private func headingIsClosed(_ node: CMarkNode) -> Bool {
+        let line = bytesFromStart(of: node)
+        let trimmed = line.reversed().drop { $0 == 10 || $0 == 13 || $0 == 32 || $0 == 9 }
+        guard trimmed.first == UInt8(ascii: "#") else {
+            return false
+        }
+        let afterHashes = trimmed.drop { $0 == UInt8(ascii: "#") }
+        return afterHashes.first == 32 || afterHashes.first == 9
+    }
+}

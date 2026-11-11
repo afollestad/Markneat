@@ -26,11 +26,19 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, files, and workspaces |
-| `Sources/MarkneatEditor` | The TextKit 2 editing engine and its SwiftUI wrapper |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, files, and workspaces |
+| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block) and its SwiftUI wrapper |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
 | `Tests` | Swift Testing suites, including the snapshot baselines |
+
+## Markdown round trips
+
+Markneat writes back every block nobody edited byte for byte, and regenerates only edited ones. The parser and serializer tests check that over a corpus in `Tests/MarkneatKitTests/Fixtures`: every example in the GitHub Flavored Markdown spec, a few real READMEs, and hand-written edge cases. To run the same checks over your own files, point `MARKNEAT_ROUNDTRIP_DIR` at a folder of copies:
+
+```sh
+MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/test.sh RoundTripDirectoryTests
+```
 
 ## Debug builds
 

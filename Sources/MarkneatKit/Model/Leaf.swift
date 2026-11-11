@@ -1,0 +1,98 @@
+import Foundation
+
+/// One leaf block of a document: a paragraph, heading, code block, table row, and so on, with the containers it sits
+/// in. Leaves are the editor's blocks.
+///
+/// A leaf the user hasn't changed points at its original bytes (`body` and `trivia` are `.source` ranges in the
+/// document's `SourceBuffer`) and is written back verbatim. An edited leaf holds its new content until the next save.
+public struct Leaf: Sendable, BTreeElement {
+    public let id: BlockID
+    public var kind: LeafKind
+    public var containers: ContainerPath
+    /// The bytes between the previous leaf and this one: blank lines, mostly.
+    public var trivia: LeafText
+    public var body: LeafBody
+    public var summary: LeafSummary
+
+    public init(id: BlockID, kind: LeafKind, containers: ContainerPath, trivia: LeafText, body: LeafBody, summary: LeafSummary) {
+        self.id = id
+        self.kind = kind
+        self.containers = containers
+        self.trivia = trivia
+        self.body = body
+        self.summary = summary
+    }
+
+    /// Whether saving must regenerate this leaf's bytes (or its trivia) rather than copy them. Saving re-baselines the
+    /// document on what it wrote, which makes every leaf clean again.
+    public var isDirty: Bool {
+        if case .automatic = trivia {
+            return true
+        }
+        switch body {
+        case .source:
+            return false
+        case .moved, .edited:
+            return true
+        }
+    }
+}
+
+/// Bytes that are either still in the document's original buffer or held directly.
+public enum LeafText: Sendable, Hashable {
+    case source(Range<Int>)
+    case literal([UInt8])
+    /// Not decided yet: the serializer picks the separator a new leaf needs (`TriviaPolicy`).
+    case automatic
+
+    public static let none = LeafText.literal([])
+}
+
+public enum LeafBody: Sendable {
+    /// Whole source lines, container prefixes and line endings included; `ContentExtractor` finds the content in them.
+    case source(Range<Int>)
+    /// Source lines whose content is unchanged but whose containers changed (a move, a checked task box, a renumbered
+    /// item). Saving keeps what follows each line's prefixes, which were written for `prefixedFor`, and writes the
+    /// leaf's current prefixes before it.
+    case moved(Range<Int>, prefixedFor: ContainerPath)
+    case edited(EditedBody)
+}
+
+/// Content that replaced a leaf's original bytes. A class, so a `Leaf` stays small in the B-tree.
+public final class EditedBody: Sendable {
+    public let content: LeafContent
+
+    public init(content: LeafContent) {
+        self.content = content
+    }
+}
+
+/// A leaf's editable content.
+public enum LeafContent: Sendable, Hashable {
+    /// Paragraphs and headings.
+    case inline(InlineContent)
+    /// Code, raw, HTML, and front matter blocks: their text without fences or container prefixes.
+    case text(String)
+    /// A table's header or body row.
+    case cells([InlineContent])
+    /// Thematic breaks, table delimiter rows, and empty containers.
+    case none
+}
+
+/// What a leaf contributes to its document's totals.
+public struct LeafSummary: BTreeSummary {
+    /// The leaf's display text length in UTF-16 code units, for document-wide offsets (find, accessibility).
+    public var displayLength: Int
+    public var words: Int
+
+    public init(displayLength: Int, words: Int) {
+        self.displayLength = displayLength
+        self.words = words
+    }
+
+    public static let zero = LeafSummary(displayLength: 0, words: 0)
+
+    public static func + (lhs: LeafSummary, rhs: LeafSummary) -> LeafSummary {
+        LeafSummary(displayLength: lhs.displayLength + rhs.displayLength, words: lhs.words + rhs.words)
+    }
+}

@@ -1,0 +1,186 @@
+import Foundation
+
+/// The Markdown for each inline construct.
+extension InlineSerializer {
+    func opening(_ span: InlineSpan, text: [UInt16]) -> String {
+        switch span.style {
+        case .strong(let delimiter):
+            return safe ? "<strong>" : emphasisDelimiter(delimiter, single: false, around: span.range, text: text, closing: false)
+        case .emphasis(let delimiter):
+            return safe ? "<em>" : emphasisDelimiter(delimiter, single: true, around: span.range, text: text, closing: false)
+        case .strikethrough(let delimiter):
+            return safe ? "<del>" : strikeDelimiter(delimiter, closing: false)
+        case .underline(let tag):
+            return "<\(tag)>"
+        case .link(let link):
+            switch linkForm(link, span: span, text: text) {
+            case .autolink:
+                return "<"
+            case .html:
+                var tag = "<a href=\"\(Self.attribute(link.destination))\""
+                if let title = link.title {
+                    tag += " title=\"\(Self.attribute(title))\""
+                }
+                return tag + ">"
+            case .inline, .reference:
+                return "["
+            }
+        case .code, .image, .softBreak, .hardBreak, .raw:
+            return ""
+        }
+    }
+
+    func closing(_ span: InlineSpan, text: [UInt16]) -> String {
+        switch span.style {
+        case .strong(let delimiter):
+            return safe ? "</strong>" : emphasisDelimiter(delimiter, single: false, around: span.range, text: text, closing: true)
+        case .emphasis(let delimiter):
+            return safe ? "</em>" : emphasisDelimiter(delimiter, single: true, around: span.range, text: text, closing: true)
+        case .strikethrough(let delimiter):
+            return safe ? "</del>" : strikeDelimiter(delimiter, closing: true)
+        case .underline(let tag):
+            return "</\(tag)>"
+        case .link(let link):
+            switch linkForm(link, span: span, text: text) {
+            case .autolink:
+                return ">"
+            case .html:
+                return "</a>"
+            case .reference(let label):
+                return "][\(label)]"
+            case .inline:
+                return "](" + Self.destination(link.destination) + Self.title(link.title) + ")"
+            }
+        case .code, .image, .softBreak, .hardBreak, .raw:
+            return ""
+        }
+    }
+
+    static func image(_ image: ImageSpec, safe: Bool) -> String {
+        if let source = image.htmlTag, var tag = HTMLTag(source) {
+            if let width = image.width {
+                tag.setAttribute("width", to: String(width))
+            }
+            if let height = image.height {
+                tag.setAttribute("height", to: String(height))
+            }
+            return tag.source
+        }
+        if image.width != nil || image.height != nil {
+            var tag = "<img src=\"\(attribute(image.source))\" alt=\"\(attribute(image.alt))\""
+            if let width = image.width {
+                tag += " width=\"\(width)\""
+            }
+            if let height = image.height {
+                tag += " height=\"\(height)\""
+            }
+            return tag + ">"
+        }
+        let alt = MarkdownEscaper.escapeInline(Substring(image.alt), before: nil, after: nil, safe: safe)
+        return "![" + alt + "](" + destination(image.source) + title(image.title) + ")"
+    }
+
+    /// A code span: backticks one longer than any run inside, padded when the text starts or ends with a backtick, or
+    /// with a space on both ends (which CommonMark would strip). `backticks` 0 means it was an HTML `<code>` tag.
+    static func code(_ text: String, backticks: Int) -> String {
+        guard backticks > 0 else {
+            return "<code>" + MarkdownEscaper.escapeInline(Substring(text), before: nil, after: nil, safe: false) + "</code>"
+        }
+        let longestRun = text.split(whereSeparator: { $0 != "`" }).map(\.count).max() ?? 0
+        let fence = String(repeating: "`", count: max(backticks, longestRun + 1))
+        let needsPadding = text.hasPrefix("`") || text.hasSuffix("`")
+            || (text.hasPrefix(" ") && text.hasSuffix(" ") && text.contains { $0 != " " })
+        let padding = needsPadding ? " " : ""
+        return fence + padding + text + padding + fence
+    }
+
+    // MARK: Pieces
+
+    private func emphasisDelimiter(_ delimiter: Delimiter, single: Bool, around range: Range<Int>, text: [UInt16], closing: Bool) -> String {
+        switch delimiter {
+        case .html(let tag):
+            return closing ? "</\(tag)>" : "<\(tag)>"
+        case .underscore where !isIntraword(range, text: text):
+            return single ? "_" : "__"
+        case .asterisk, .underscore, .tilde:
+            // `_` can't open or close emphasis between letters, and `*` can.
+            return single ? "*" : "**"
+        }
+    }
+
+    private func strikeDelimiter(_ delimiter: Delimiter, closing: Bool) -> String {
+        switch delimiter {
+        case .html(let tag):
+            return closing ? "</\(tag)>" : "<\(tag)>"
+        case .tilde(let count):
+            return String(repeating: "~", count: min(max(count, 1), 2))
+        case .asterisk, .underscore:
+            return "~~"
+        }
+    }
+
+    private func isIntraword(_ range: Range<Int>, text: [UInt16]) -> Bool {
+        func isWordCharacter(_ index: Int) -> Bool {
+            guard index >= 0, index < text.count, let scalar = Unicode.Scalar(text[index]) else {
+                return false
+            }
+            return CharacterSet.alphanumerics.contains(scalar)
+        }
+        return isWordCharacter(range.lowerBound - 1) || isWordCharacter(range.upperBound)
+    }
+
+    private func linkForm(_ link: LinkSpec, span: InlineSpan, text: [UInt16]) -> LinkSpec.Form {
+        switch link.form {
+        case .autolink:
+            // `<…>` only works when the text is the destination itself.
+            let shown = Self.string(text, span.range)
+            let isSelf = shown == link.destination || "mailto:" + shown == link.destination
+            return isSelf && !safe && !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) ? .autolink : .inline
+        case .reference(let label) where label.isEmpty || safe:
+            // Safe mode can't count on the label resolving where the text lands (a paste into another document).
+            return .inline
+        case .html where safe:
+            return .inline
+        default:
+            return link.form
+        }
+    }
+
+    /// A link destination, in angle brackets when it has characters a bare one can't hold.
+    static func destination(_ destination: String) -> String {
+        var depth = 0
+        var isBalanced = true
+        for character in destination {
+            if character == "(" {
+                depth += 1
+            } else if character == ")" {
+                depth -= 1
+                isBalanced = isBalanced && depth >= 0
+            }
+        }
+        let needsBrackets = destination.isEmpty || depth != 0 || !isBalanced
+            || destination.contains { $0 == " " || $0 == "<" || $0 == ">" || $0.isNewline || ($0.asciiValue.map { $0 < 32 } ?? false) }
+        guard needsBrackets else {
+            return destination.replacingOccurrences(of: "\\", with: "\\\\")
+        }
+        let escaped = destination.reduce(into: "") { result, character in
+            if character == "<" || character == ">" || character == "\\" {
+                result.append("\\")
+            }
+            result.append(character.isNewline ? " " : character)
+        }
+        return "<" + escaped + ">"
+    }
+
+    static func title(_ title: String?) -> String {
+        guard let title else {
+            return ""
+        }
+        return " \"" + title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    static func attribute(_ value: String) -> String {
+        value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+    }
+}
