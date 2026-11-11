@@ -17,3 +17,9 @@ These instructions cover `Sources/MarkneatKit/`: the document model, parsing and
 ## Editing and Saving
 
 - **Change leaves only through `DocumentEdit`'s operations** (`Editing/`). They give new leaves `.automatic` trivia, re-prefix leaves whose neighbors change (`LeafBody.moved`), and record restructured lists, which `MarkdownSerializer` relies on to copy every other leaf byte for byte and renumber only edited lists.
+
+## Files and Sessions
+
+- **Move and delete workspace items only through `Storage/CoordinatedFiles.swift`** (as `FileOperations`, `FileTrashing`, and `InternalWorkspaceRegistry` do); otherwise an open `DocumentSession` learns of the change only after the fact, and other apps' file presenters never do.
+- **Never make `Session/DocumentFilePresenter.swift` or `Session/DocumentFileAgent.swift` wait for the main actor.** A coordinated move or delete the main actor starts blocks it until every presenter responds.
+- When a change adds a feature or shortcut people would notice, describe it in `Workspace/WelcomeTemplate.swift`.

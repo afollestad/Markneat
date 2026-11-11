@@ -1,0 +1,61 @@
+import Foundation
+
+/// Naming rules shared by new files and folders, renames, workspace folders, and auto-naming.
+public enum FileNames {
+    /// `stem.pathExtension`, or the first `stem N.pathExtension` (N ≥ 2) that names nothing else in `directory`.
+    ///
+    /// `excluding` is the item being renamed: its own name never counts as taken, so renaming `trip.md` to `Trip.md`
+    /// works on a case-insensitive volume, where both names are the same file.
+    public static func unique(stem: String, pathExtension: String, in directory: URL, excluding: URL? = nil) -> URL {
+        var candidate = url(stem: stem, pathExtension: pathExtension, in: directory)
+        var counter = 2
+        while isTaken(candidate, excluding: excluding) {
+            candidate = url(stem: "\(stem) \(counter)", pathExtension: pathExtension, in: directory)
+            counter += 1
+        }
+        return candidate
+    }
+
+    /// Whether `stem` is `base` or `base N` (N ≥ 2), the names `unique` hands out for `base`. Auto-naming keeps a
+    /// file at `Trip 2.md` while its title is still "Trip", rather than flipping it between names.
+    public static func isVariant(_ stem: String, of base: String) -> Bool {
+        guard stem.hasPrefix(base) else {
+            return false
+        }
+        let rest = stem.dropFirst(base.count)
+        if rest.isEmpty {
+            return true
+        }
+        guard rest.first == " ", let number = Int(rest.dropFirst()), String(number) == rest.dropFirst() else {
+            return false
+        }
+        return number >= 2
+    }
+
+    /// Whether something already exists at `candidate`, other than `excluding` itself. Symlinks count without being
+    /// followed, so a broken one still holds its name.
+    static func isTaken(_ candidate: URL, excluding: URL?) -> Bool {
+        guard (try? FileManager.default.attributesOfItem(atPath: candidate.path)) != nil else {
+            return false
+        }
+        guard let excluding else {
+            return true
+        }
+        return !isSameItem(candidate, excluding)
+    }
+
+    private static func isSameItem(_ lhs: URL, _ rhs: URL) -> Bool {
+        // Fresh URLs: resource values are cached per URL instance, and these must describe the disk as it is now.
+        let first = try? URL(fileURLWithPath: lhs.path).resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        let second = try? URL(fileURLWithPath: rhs.path).resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        guard let first, let second else {
+            return false
+        }
+        return first.isEqual(second)
+    }
+
+    private static func url(stem: String, pathExtension: String, in directory: URL) -> URL {
+        let name = pathExtension.isEmpty ? stem : "\(stem).\(pathExtension)"
+        return directory.appendingPathComponent(name, isDirectory: pathExtension.isEmpty)
+    }
+}

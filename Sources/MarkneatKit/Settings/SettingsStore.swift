@@ -1,0 +1,55 @@
+import Foundation
+import Observation
+
+/// Persists `AppSettings` as one JSON value in the profile's defaults domain and publishes changes. Read settings only
+/// through it; reading the defaults directly skips the decoding fallbacks and clamping.
+@MainActor
+@Observable
+public final class SettingsStore {
+    public static let defaultsKey = "settings"
+
+    public private(set) var settings: AppSettings
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let now: @Sendable () -> Date
+
+    public init(defaults: UserDefaults, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.defaults = defaults
+        self.now = now
+        if let data = defaults.data(forKey: Self.defaultsKey), let settings = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            self.settings = settings
+        } else {
+            settings = AppSettings()
+        }
+    }
+
+    /// Applies a local change, stamping each field it changed with the current time.
+    public func update(_ transform: (inout AppSettings) -> Void) {
+        var copy = settings
+        transform(&copy)
+        let changed = copy.differingFields(from: settings)
+        guard !changed.isEmpty else {
+            return
+        }
+        let date = now()
+        for field in changed {
+            copy.editedAt[field] = date
+        }
+        store(copy)
+    }
+
+    /// Takes the fields another Mac edited more recently (`AppSettings.merging(_:)`), keeping their edit times.
+    public func apply(remote: AppSettings) {
+        let merged = settings.merging(remote)
+        guard merged != settings else {
+            return
+        }
+        store(merged)
+    }
+
+    private func store(_ updated: AppSettings) {
+        settings = updated
+        if let data = try? JSONEncoder().encode(updated) {
+            defaults.set(data, forKey: Self.defaultsKey)
+        }
+    }
+}

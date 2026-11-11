@@ -27,6 +27,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
     - The `Markneat` executable holds the app lifecycle, view models, and views.
 - `MarkneatEditor` and `Markneat` default to main-actor isolation; mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated` (`Sources/MarkneatEditor/AGENTS.md`).
 - Pin dependencies exactly (`exact:` or `revision:`) and commit `Package.resolved`. After changing a pin, run `swift package resolve`; never edit dependency sources under `.build/`.
+- **Derive every path Markneat writes for itself from `AppStorageProfile`** (`Sources/MarkneatKit/Storage/`), and give tests `AppStorageProfile.test()`, so neither tests nor the dev build touch release data.
 - Debug builds are `com.afollestad.markneat.debug` ("Markneat Dev"). `scripts/build.sh` rewrites that identity and signs against `Config/CodeSigning/MarkneatDebugTCC.requirements`, so change them together.
 
 ## Build And Test

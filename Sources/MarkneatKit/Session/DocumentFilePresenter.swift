@@ -1,0 +1,144 @@
+import Foundation
+import Synchronization
+
+/// What a session's file presenter and file agent read without waiting for the main actor, which may itself be
+/// blocked in a coordinated file operation that is waiting on them.
+final class SessionState: Sendable {
+    struct Values {
+        var url: URL
+        /// The latest document, `nil` until loaded.
+        var document: MarkdownDocument?
+        var encoding = TextEncoding.utf8(byteOrderMark: false)
+        /// Counts edits; `savedGeneration` is the one whose bytes are on disk.
+        var generation = 0
+        var savedGeneration = 0
+        var isReadOnly = false
+        var isDeleted = false
+        /// The deletion came from a file presenter notice, not a disk check that found no file. A move reported after
+        /// it is the deleter moving the file aside, not a rename to follow.
+        var deletionAnnounced = false
+        /// A disk check was requested and the agent hasn't started it yet; it will read the disk after anything that
+        /// happened so far, so another request now would only repeat it.
+        var checkQueued = false
+        /// The file changed on disk while there were unsaved edits; saving would overwrite that change unseen.
+        var hasConflict = false
+        /// The digest of a change on disk the agent found that the session hasn't reloaded or held as a conflict yet.
+        var unreviewedDigest: Data?
+        var isClosed = false
+
+        /// Whether a save for `mode` may write now. Recreating a deleted file is the one save a deletion allows; the
+        /// session stays deleted until it succeeds.
+        func canSave(_ mode: SaveMode) -> Bool {
+            document != nil && !isReadOnly && !hasConflict && unreviewedDigest == nil && !isClosed && (!isDeleted || mode == .recreating)
+        }
+
+        /// Marks the change with `digest` reviewed, leaving a newer one the agent found since in place.
+        mutating func clearUnreviewed(_ digest: Data) {
+            if unreviewedDigest == digest {
+                unreviewedDigest = nil
+            }
+        }
+    }
+
+    private let values: Mutex<Values>
+
+    init(url: URL) {
+        values = Mutex(Values(url: url))
+    }
+
+    var snapshot: Values {
+        values.withLock { $0 }
+    }
+
+    @discardableResult
+    func update<Result>(_ change: (inout Values) -> Result) -> Result {
+        values.withLock { change(&$0) }
+    }
+}
+
+/// What reaches a session through its one ordered stream: the presenter's notices, in the order its callbacks ran, and
+/// the agent's findings, in the order the agent produced them.
+enum SessionEvent: Sendable {
+    /// Renamed or moved; the presented URL already follows it.
+    case moved(URL)
+    case changed
+    case deleted
+    case found(AgentFinding)
+}
+
+/// A session's `NSFilePresenter`: it follows the file across renames and moves, hears about changes and deletions,
+/// and saves pending edits before another process reads the file.
+///
+/// Callbacks run on the presenter's own queue and never wait for the main actor: a coordinated move or delete started on
+/// the main actor (as `InternalWorkspaceRegistry` renames are) blocks it until every presenter has responded. State they must change
+/// right away (the URL, whether saving is allowed) goes into `SessionState`; everything else reaches the session in
+/// order through `events`.
+final class DocumentFilePresenter: NSObject, NSFilePresenter, Sendable {
+    let state: SessionState
+    let agent: DocumentFileAgent
+    let events: AsyncStream<SessionEvent>.Continuation
+    let presentedItemOperationQueue: OperationQueue
+
+    init(state: SessionState, agent: DocumentFileAgent, events: AsyncStream<SessionEvent>.Continuation) {
+        self.state = state
+        self.agent = agent
+        self.events = events
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        queue.name = "com.afollestad.markneat.document-presenter"
+        presentedItemOperationQueue = queue
+    }
+
+    var presentedItemURL: URL? {
+        state.snapshot.url
+    }
+
+    /// Follows a rename or move, except one into the Trash (how Finder deletes) or one after a deletion notice (a
+    /// deleter moving the file aside): those stop saving at once and keep the URL where the file was, which is where
+    /// `recreate()` writes it back.
+    func presentedItemDidMove(to newURL: URL) {
+        let followed = state.update { values in
+            if Self.isInTrash(newURL) || values.deletionAnnounced {
+                values.isDeleted = true
+                values.deletionAnnounced = true
+                return false
+            }
+            values.url = newURL
+            return true
+        }
+        events.yield(followed ? .moved(newURL) : .deleted)
+    }
+
+    func presentedItemDidChange() {
+        // A replacing save announces itself as a deletion, then as this change: the file is still here, so a move after
+        // it is a rename to follow.
+        state.update { $0.deletionAnnounced = false }
+        events.yield(.changed)
+    }
+
+    func accommodatePresentedItemDeletion(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        state.update { values in
+            values.isDeleted = true
+            values.deletionAnnounced = true
+        }
+        events.yield(.deleted)
+        completionHandler(nil)
+    }
+
+    /// Saves pending edits before another app reads; the agent publishes the outcome to the session itself.
+    func savePresentedItemChanges(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        Task { [agent] in
+            let (_, outcome) = await agent.save(.edits, presenter: self)
+            if case .failed(let message, _) = outcome {
+                completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
+            } else {
+                completionHandler(nil)
+            }
+        }
+    }
+
+    /// Whether `url` is inside a Trash folder: the user's, iCloud Drive's, or a volume's.
+    static func isInTrash(_ url: URL) -> Bool {
+        url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+    }
+}

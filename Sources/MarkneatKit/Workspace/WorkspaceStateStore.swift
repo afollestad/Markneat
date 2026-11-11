@@ -1,0 +1,143 @@
+import Foundation
+import Observation
+
+/// What this Mac remembers about one workspace's window. Paths are relative to the workspace's root, so they survive
+/// a workspace rename.
+public struct WorkspaceViewState: Codable, Equatable, Sendable {
+    /// The open file.
+    public var selectedFile: String?
+    public var expandedFolders: Set<String> = []
+    /// Files ⌘N created that still take their name from their first line (`AutoNamer`). Renaming one by hand removes
+    /// it, ending auto-naming for good.
+    public var autoNamedFiles: Set<String> = []
+    public var showsSidebar = true
+
+    public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        selectedFile = try? container.decodeIfPresent(String.self, forKey: .selectedFile)
+        expandedFolders = (try? container.decodeIfPresent(Set<String>.self, forKey: .expandedFolders)) ?? []
+        autoNamedFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .autoNamedFiles)) ?? []
+        showsSidebar = (try? container.decodeIfPresent(Bool.self, forKey: .showsSidebar)) ?? true
+    }
+
+    var isDefault: Bool {
+        self == WorkspaceViewState()
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case selectedFile
+        case expandedFolders
+        case autoNamedFiles
+        case showsSidebar
+    }
+}
+
+/// Persists every workspace's `WorkspaceViewState` as one JSON file, rewritten on every change.
+@MainActor
+@Observable
+public final class WorkspaceStateStore {
+    public private(set) var states: [String: WorkspaceViewState]
+    @ObservationIgnored private let file: StoredJSON<[String: WorkspaceViewState]>
+
+    public init(fileURL: URL) {
+        file = StoredJSON(url: fileURL)
+        states = file.load() ?? [:]
+    }
+
+    public func state(for workspace: WorkspaceRef) -> WorkspaceViewState {
+        states[Self.key(for: workspace)] ?? WorkspaceViewState()
+    }
+
+    public func update(_ workspace: WorkspaceRef, _ transform: (inout WorkspaceViewState) -> Void) {
+        let key = Self.key(for: workspace)
+        var state = states[key] ?? WorkspaceViewState()
+        transform(&state)
+        let stored = state.isDefault ? nil : state
+        guard stored != states[key] else {
+            return
+        }
+        states[key] = stored
+        persist()
+    }
+
+    public func isAutoNamed(_ path: String, in workspace: WorkspaceRef) -> Bool {
+        state(for: workspace).autoNamedFiles.contains(path)
+    }
+
+    public func setAutoNamed(_ isAutoNamed: Bool, _ path: String, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            if isAutoNamed {
+                state.autoNamedFiles.insert(path)
+            } else {
+                state.autoNamedFiles.remove(path)
+            }
+        }
+    }
+
+    /// Carries the selection, expansion, and auto-named marks of `path` and everything below it over to `newPath`,
+    /// after a rename or move inside the workspace.
+    public func itemMoved(from path: String, to newPath: String, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            state.selectedFile = state.selectedFile.map { Self.moved($0, from: path, to: newPath) }
+            state.expandedFolders = Set(state.expandedFolders.map { Self.moved($0, from: path, to: newPath) })
+            state.autoNamedFiles = Set(state.autoNamedFiles.map { Self.moved($0, from: path, to: newPath) })
+        }
+    }
+
+    /// Forgets `path` and everything below it, after it's deleted or moved out of the workspace.
+    public func itemRemoved(_ path: String, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            if let selected = state.selectedFile, Self.isWithin(selected, path) {
+                state.selectedFile = nil
+            }
+            state.expandedFolders = state.expandedFolders.filter { !Self.isWithin($0, path) }
+            state.autoNamedFiles = state.autoNamedFiles.filter { !Self.isWithin($0, path) }
+        }
+    }
+
+    /// Moves a folder workspace's state to its new location, after the folder itself moved.
+    public func workspaceMoved(from old: WorkspaceRef, to new: WorkspaceRef) {
+        let oldKey = Self.key(for: old)
+        let newKey = Self.key(for: new)
+        guard oldKey != newKey, let state = states[oldKey] else {
+            return
+        }
+        states[newKey] = state
+        states[oldKey] = nil
+        persist()
+    }
+
+    public func forget(_ workspace: WorkspaceRef) {
+        guard states.removeValue(forKey: Self.key(for: workspace)) != nil else {
+            return
+        }
+        persist()
+    }
+
+    static func key(for workspace: WorkspaceRef) -> String {
+        switch workspace {
+        case .internal(let id):
+            "internal:\(id.rawValue)"
+        case .folder(let location):
+            "folder:\(location.path)"
+        }
+    }
+
+    private static func isWithin(_ path: String, _ ancestor: String) -> Bool {
+        path == ancestor || path.hasPrefix(ancestor + "/")
+    }
+
+    private static func moved(_ path: String, from old: String, to new: String) -> String {
+        guard isWithin(path, old) else {
+            return path
+        }
+        return new + path.dropFirst(old.count)
+    }
+
+    private func persist() {
+        // View state is a convenience; losing a write costs a remembered selection, never a document.
+        try? file.save(states)
+    }
+}

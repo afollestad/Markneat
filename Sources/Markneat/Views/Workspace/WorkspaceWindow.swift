@@ -20,8 +20,8 @@ struct WorkspaceWindow: View {
         switch workspace {
         case .internal:
             "Notes"
-        case .folder(_, let path):
-            URL(fileURLWithPath: path).lastPathComponent
+        case .folder(let location):
+            location.url.lastPathComponent
         }
     }
 }

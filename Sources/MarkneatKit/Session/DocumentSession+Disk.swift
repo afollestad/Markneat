@@ -1,0 +1,205 @@
+import Foundation
+
+/// What a session does when its file changes, moves, or goes away underneath it.
+extension DocumentSession {
+    /// Compares the file on disk with the document and waits until the result is applied: a reload, or a conflict when
+    /// another app changed it under unsaved edits. A workspace's FSEvents monitor can call it for writers that bypass
+    /// file coordination; the presenter's own notices request checks without waiting.
+    public func checkDisk() async {
+        guard let check = requestDiskCheck() else {
+            return
+        }
+        await waitUntilApplied(await check.value)
+    }
+
+    /// Discards the change on disk and saves the open document over it. Over a file that was deleted meanwhile, it
+    /// writes the file back instead.
+    public func keepMine() async {
+        guard let version = incoming else {
+            return
+        }
+        if isDeleted {
+            return await recreate()
+        }
+        setIncoming(nil)
+        await performSave(.overwriting(version.file.stamp))
+    }
+
+    /// Discards unsaved edits and reloads the version on disk.
+    ///
+    /// Nothing needs writing: from the moment the agent found that version, saves stopped (`SessionState`), so the disk
+    /// still holds it, or a newer change that arrives as a conflict of its own.
+    public func useTheirs() async {
+        guard let version = incoming else {
+            return
+        }
+        cancelAutosave()
+        let parsed = await MarkdownParser.parseInBackground(version.file.source)
+        guard phase == .ready, incoming?.digest == version.digest else {
+            return
+        }
+        setIncoming(nil)
+        adopt(parsed, from: version.file, digest: version.digest)
+        reloadCount += 1
+    }
+
+    /// Writes a deleted file back where it was. The session stays deleted until the write is applied, so a check or
+    /// save that finds the file missing first can't undo it; a conflict over a file that's gone has nothing left to
+    /// keep, and ends.
+    public func recreate() async {
+        guard isDeleted, phase == .ready else {
+            return
+        }
+        setIncoming(nil)
+        await performSave(.recreating)
+    }
+
+    /// Applies one event from the stream, in order. Requests disk checks rather than waiting on them: a check's result
+    /// arrives on this same stream, behind the event being applied.
+    func handle(_ event: SessionEvent) async {
+        switch event {
+        case .moved(let new):
+            // A case-only rename passes through a hidden name; the move after it lands on the real one.
+            guard !new.pathComponents.contains(where: { $0.hasPrefix(CoordinatedFiles.temporaryPrefix) }) else {
+                return
+            }
+            url = new
+            if isDeleted {
+                // An earlier look at the old path found nothing; this looks at where the file went.
+                requestDiskCheck()
+            }
+        case .changed:
+            requestDiskCheck()
+        case .deleted:
+            markDeleted()
+            // The check's coordinated read waits for the deleter to finish; a delete that failed leaves the file there,
+            // and the check presents it again.
+            requestDiskCheck()
+        case .found(let finding):
+            switch finding.result {
+            case .checked(let check):
+                await receive(check, duringSave: false)
+            case .saved(let outcome):
+                await apply(outcome)
+            }
+            finishedApplying(finding.sequence)
+        }
+    }
+
+    /// Asks the agent for a check whose result arrives as an event, and returns it (its value is the finding's
+    /// sequence). A request made while an earlier one waits for the agent to start it joins that one, which reads the
+    /// disk after both were made.
+    @discardableResult
+    func requestDiskCheck() -> Task<Int, Never>? {
+        guard phase == .ready else {
+            return nil
+        }
+        let joinsQueued = state.update { values in
+            defer { values.checkQueued = true }
+            return values.checkQueued
+        }
+        if joinsQueued, let queuedCheck {
+            return queuedCheck
+        }
+        let check = Task { [agent, presenter] in await agent.checkDisk(presenter: presenter) }
+        queuedCheck = check
+        return check
+    }
+
+    private func apply(_ outcome: SaveOutcome) async {
+        switch outcome {
+        case .upToDate, .skipped:
+            break
+        case .saved(let serialized, let generation, let mode):
+            applySaved(serialized, generation: generation)
+            if mode == .recreating {
+                restoreIfDeleted()
+            }
+        case .failed(let message, _):
+            saveFailure = message
+        case .changedOnDisk(let check):
+            await receive(check, duringSave: true)
+        }
+    }
+
+    /// Acts on what a look at the disk found: reloads a change when nothing is unsaved, and otherwise holds it as a
+    /// conflict. A save only looks when it has unsaved edits, so a change it found is always a conflict.
+    private func receive(_ check: DiskCheck, duringSave: Bool) async {
+        guard phase == .ready else {
+            return
+        }
+        switch check {
+        case .missing(let checked):
+            if checked != state.snapshot.url {
+                requestDiskCheck()
+            } else if !isDeleted {
+                markDeleted()
+            }
+        case .unreadable:
+            // Usually mid-write by another app; its next change notification checks again.
+            break
+        case .unchanged(let reason):
+            restoreIfDeleted()
+            if readOnlyReason != reason {
+                readOnlyReason = reason
+                state.update { $0.isReadOnly = reason != nil }
+            }
+        case .changed(let version):
+            restoreIfDeleted()
+            if duringSave {
+                hold(version)
+            } else {
+                await reload(version)
+            }
+        }
+    }
+
+    private func reload(_ version: DiskVersion) async {
+        guard !hasUnsavedChanges else {
+            hold(version)
+            return
+        }
+        let parsed = await MarkdownParser.parseInBackground(version.file.source)
+        guard phase == .ready else {
+            return
+        }
+        // An edit made while parsing turns the reload into a conflict instead of discarding it. Saves stay stopped
+        // meanwhile, so that edit can't have overwritten the change.
+        guard !hasUnsavedChanges else {
+            hold(version)
+            return
+        }
+        setIncoming(nil)
+        adopt(parsed, from: version.file, digest: version.digest)
+        reloadCount += 1
+    }
+
+    private func hold(_ version: DiskVersion) {
+        cancelAutosave()
+        setIncoming(version)
+    }
+
+    /// A file that comes back (a `git checkout` restoring it, or another app's replacing save, which announces itself
+    /// as a deletion first) is presented again, and its pending edits autosave as before.
+    private func restoreIfDeleted() {
+        guard isDeleted else {
+            return
+        }
+        isDeleted = false
+        state.update { values in
+            values.isDeleted = false
+            values.deletionAnnounced = false
+        }
+        if hasUnsavedChanges, incoming == nil {
+            scheduleAutosave()
+        }
+    }
+
+    /// Stops saving until the file comes back or `recreate()` writes it where it was.
+    private func markDeleted() {
+        cancelAutosave()
+        isDeleted = true
+        state.update { $0.isDeleted = true }
+        url = state.snapshot.url
+    }
+}

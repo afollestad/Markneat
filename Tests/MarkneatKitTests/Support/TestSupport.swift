@@ -1,0 +1,80 @@
+import Foundation
+import Observation
+import Testing
+
+/// A folder of its own for one test, removed by `cleanUp()`.
+struct TemporaryFolder {
+    let url: URL
+
+    init() throws {
+        url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MarkneatKitTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    @discardableResult
+    func write(_ text: String, to path: String) throws -> URL {
+        let file = url.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+        return file
+    }
+
+    func folder(_ path: String) throws -> URL {
+        let folder = url.appendingPathComponent(path, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+}
+
+struct WaitTimedOut: Error {}
+
+/// Waits for an observable `condition` to hold, failing after `timeout`. For changes that arrive asynchronously, such
+/// as a file presenter's notifications; the timeout only bounds a broken test.
+@MainActor
+func waitUntil(timeout: Duration = .seconds(10), _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
+    if condition() {
+        return
+    }
+    let observation = Task { @MainActor in
+        for await met in Observations({ @MainActor in condition() }) where met {
+            return true
+        }
+        return false
+    }
+    let timer = Task {
+        try await Task.sleep(for: timeout)
+        observation.cancel()
+    }
+    let met = await observation.value
+    timer.cancel()
+    if !met {
+        throw WaitTimedOut()
+    }
+}
+
+/// Reads a file as UTF-8 text.
+func contents(of url: URL) throws -> String {
+    try String(contentsOf: url, encoding: .utf8)
+}
+
+/// Writes `text` through a coordinator of its own, as another app that coordinates (TextEdit, iCloud Drive) would; file
+/// presenters hear of it.
+func coordinatedWrite(_ text: String, to url: URL) throws {
+    var coordinationError: NSError?
+    var writeError: (any Error)?
+    NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
+        do {
+            try Data(text.utf8).write(to: target)
+        } catch {
+            writeError = error
+        }
+    }
+    if let error = coordinationError ?? writeError {
+        throw error
+    }
+}

@@ -6,27 +6,56 @@ import Testing
 struct WorkspaceRefTests {
     @Test
     func folderReferencesToTheSamePathAreEqualWhateverTheirBookmarks() {
-        let first = WorkspaceRef.folder(bookmark: Data([1, 2, 3]), path: "/tmp/notes")
-        let second = WorkspaceRef.folder(bookmark: Data([4, 5]), path: "/tmp/./notes/")
+        let first = WorkspaceRef.folder(FolderLocation(path: "/tmp/notes", bookmark: Data([1, 2, 3])))
+        let second = WorkspaceRef.folder(FolderLocation(path: "/tmp/./notes/", bookmark: Data([4, 5])))
         #expect(first == second)
         #expect(Set([first, second]).count == 1)
     }
 
     @Test
     func symlinkedFolderEqualsItsTarget() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let target = root.appendingPathComponent("target", isDirectory: true)
-        let link = root.appendingPathComponent("link")
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let target = try folder.folder("target")
+        let link = folder.url.appendingPathComponent("link")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        #expect(WorkspaceRef.folder(bookmark: Data(), path: link.path) == .folder(bookmark: Data(), path: target.path))
+        #expect(WorkspaceRef.folder(at: link) == .folder(at: target))
+        #expect(WorkspaceRef.folder(at: link) == .folder(FolderLocation(path: link.path, bookmark: Data())))
     }
 
     @Test
     func internalAndFolderReferencesNeverCollide() {
-        #expect(WorkspaceRef.internal(.notes) != .folder(bookmark: Data(), path: "notes"))
+        #expect(WorkspaceRef.internal(.notes) != .folder(FolderLocation(path: "notes", bookmark: Data())))
         #expect(WorkspaceRef.internal(.notes) == .internal(WorkspaceID(rawValue: "notes")))
+    }
+
+    @Test
+    func decodingCanonicalizesThePath() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let target = try folder.folder("target")
+        let link = folder.url.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let json = try JSONSerialization.data(withJSONObject: ["folder": ["_0": ["path": link.path, "bookmark": ""]]])
+
+        let decoded = try JSONDecoder().decode(WorkspaceRef.self, from: json)
+        #expect(decoded == .folder(at: target))
+        let encoded = try JSONEncoder().encode(decoded)
+        #expect(try JSONDecoder().decode(WorkspaceRef.self, from: encoded) == decoded)
+    }
+
+    @Test
+    func bookmarkFindsAMovedFolder() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let original = try folder.folder("Before")
+        let location = FolderLocation(url: original)
+        let moved = folder.url.appendingPathComponent("After", isDirectory: true)
+        try FileManager.default.moveItem(at: original, to: moved)
+
+        #expect(location.resolved() == FolderLocation(url: moved))
+        try FileManager.default.removeItem(at: moved)
+        #expect(location.resolved() == nil)
     }
 }

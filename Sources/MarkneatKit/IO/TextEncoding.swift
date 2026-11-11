@@ -101,4 +101,6 @@ public enum MarkdownFileError: Error, Sendable, Equatable {
     case binary
     /// The text can't be represented in the file's encoding.
     case unencodable
+    /// The file isn't the one the write expected: another writer changed or removed it since it was read.
+    case changedOnDisk
 }

@@ -6,6 +6,64 @@ public struct LoadedMarkdownFile: Sendable {
     public let encoding: TextEncoding
     /// Set when the file must open read-only; `nil` when it can be edited and saved.
     public let readOnlyReason: ReadOnlyReason?
+    /// The file's stamp as it was read, taken inside the coordinated read so no other write can slip in between.
+    public let stamp: FileStamp?
+}
+
+/// What a write expects to find, checked inside its coordinated write so no other writer or deleter can slip in between.
+public enum WriteExpectation: Hashable, Sendable {
+    /// Writes whatever is there.
+    case anything
+    /// Writes only while the file has this stamp: nobody else wrote it since it was read.
+    case stamp(FileStamp)
+    /// Writes only while there's no file, as when restoring a deleted one.
+    case missing
+
+    /// Whether a file with `stamp` (`nil` for no file) is what this expects.
+    public func holds(for stamp: FileStamp?) -> Bool {
+        switch self {
+        case .anything:
+            true
+        case .stamp(let expected):
+            stamp == expected
+        case .missing:
+            stamp == nil
+        }
+    }
+}
+
+/// When a file was last modified, its size, and which file it is. A stamp taken as Markneat reads or writes a file that
+/// still matches later means that, as far as the file system records, nobody else has written the file since.
+///
+/// The file number catches the replacing saves most editors make even where timestamps are coarse (HFS+, exFAT, some
+/// network shares) and the size happens to match; an in-place write of the same size within one tick there goes unseen.
+public struct FileStamp: Hashable, Sendable {
+    public let modified: Date?
+    public let size: Int?
+    public let fileNumber: UInt64?
+
+    public init(modified: Date?, size: Int?, fileNumber: UInt64? = nil) {
+        self.modified = modified
+        self.size = size
+        self.fileNumber = fileNumber
+    }
+
+    /// The stamp of the file at `url`, following symlinks; `nil` when there's no file, as behind a broken symlink.
+    /// Matches no file's stamp: a save expecting it compares content before writing.
+    static let unmatched = FileStamp(modified: .distantPast, size: -1)
+
+    public static func of(_ url: URL) -> FileStamp? {
+        // `attributesOfItem` describes a link itself, and a link still there after resolving is broken.
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path),
+              attributes[.type] as? FileAttributeType != .typeSymbolicLink else {
+            return nil
+        }
+        return FileStamp(
+            modified: attributes[.modificationDate] as? Date,
+            size: (attributes[.size] as? NSNumber)?.intValue,
+            fileNumber: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
+        )
+    }
 }
 
 /// Reads and writes Markdown files without disturbing what Markneat didn't change: the encoding, byte order mark, and
@@ -15,7 +73,7 @@ public struct LoadedMarkdownFile: Sendable {
 public enum MarkdownFileStore {
     /// Reads `url` through a coordinated read, which also downloads an iCloud Drive placeholder before reading it.
     public static func read(_ url: URL, filePresenter: (any NSFilePresenter)? = nil) throws -> LoadedMarkdownFile {
-        let data = try coordinatedRead(url, filePresenter: filePresenter)
+        let (data, stamp) = try coordinatedRead(url, filePresenter: filePresenter)
         let decoded = try TextDecoder.decode(data)
         let readOnlyReason: ReadOnlyReason?
         if decoded.isLossy {
@@ -25,30 +83,38 @@ public enum MarkdownFileStore {
         } else {
             readOnlyReason = nil
         }
-        return LoadedMarkdownFile(source: SourceBuffer(bytes: decoded.utf8), encoding: decoded.encoding, readOnlyReason: readOnlyReason)
+        return LoadedMarkdownFile(source: SourceBuffer(bytes: decoded.utf8), encoding: decoded.encoding, readOnlyReason: readOnlyReason, stamp: stamp)
     }
 
     /// Writes UTF-8 `text` to `url` in `encoding`.
     ///
     /// A symlink is resolved first, so the link survives and its target changes. An existing file is replaced with
     /// `replaceItemAt`, which keeps its permissions, extended attributes, and creation date; a plain atomic write would
-    /// replace them with a fresh file's.
+    /// replace them with a fresh file's. Returns the written file's stamp, taken inside the coordinated write.
+    ///
+    /// A write whose `expectation` doesn't hold throws `MarkdownFileError.changedOnDisk` without writing.
+    @discardableResult
     public static func write(
         _ text: [UInt8],
         encoding: TextEncoding,
         to url: URL,
-        filePresenter: (any NSFilePresenter)? = nil
-    ) throws {
+        filePresenter: (any NSFilePresenter)? = nil,
+        expecting expectation: WriteExpectation = .anything
+    ) throws -> FileStamp? {
         guard let data = encoding.encode(text) else {
             throw MarkdownFileError.unencodable
         }
-        let target = url.resolvingSymlinksInPath()
+        let target = writeTarget(for: url)
         let coordinator = NSFileCoordinator(filePresenter: filePresenter)
         var coordinationError: NSError?
         var writeError: (any Error)?
+        var stamp: FileStamp?
         coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordinationError) { writeURL in
             do {
-                try replaceContents(of: writeURL, with: data)
+                guard expectation.holds(for: FileStamp.of(writeURL)) else {
+                    throw MarkdownFileError.changedOnDisk
+                }
+                stamp = try replaceContents(of: writeURL, with: data)
             } catch {
                 writeError = error
             }
@@ -56,14 +122,15 @@ public enum MarkdownFileStore {
         if let error = coordinationError ?? writeError {
             throw error
         }
+        return stamp
     }
 
-    private static func coordinatedRead(_ url: URL, filePresenter: (any NSFilePresenter)?) throws -> Data {
+    private static func coordinatedRead(_ url: URL, filePresenter: (any NSFilePresenter)?) throws -> (Data, FileStamp?) {
         let coordinator = NSFileCoordinator(filePresenter: filePresenter)
         var coordinationError: NSError?
-        var result: Result<Data, any Error> = .failure(CocoaError(.fileReadUnknown))
+        var result: Result<(Data, FileStamp?), any Error> = .failure(CocoaError(.fileReadUnknown))
         coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
-            result = Result { try Data(contentsOf: readURL) }
+            result = Result { try stableContents(of: readURL) { try Data(contentsOf: $0) } }
         }
         if let coordinationError {
             throw coordinationError
@@ -71,16 +138,61 @@ public enum MarkdownFileStore {
         return try result.get()
     }
 
-    private static func replaceContents(of url: URL, with data: Data) throws {
-        let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: url.path) else {
-            try data.write(to: url, options: .atomic)
-            return
+    /// `url`'s bytes with a stamp that describes them. A coordinated read holds off only writers that coordinate too, so
+    /// the file is stamped before and after reading and read again while those differ. One still changing keeps the
+    /// stamp from before its read: any write the read may have half-seen then fails the next save's stamp check.
+    static func stableContents(of url: URL, reading read: (URL) throws -> Data) throws -> (Data, FileStamp?) {
+        var attempt: (Data, FileStamp?)
+        var tries = 0
+        repeat {
+            let before = FileStamp.of(url)
+            attempt = (try read(url), before)
+            tries += 1
+            if FileStamp.of(url) == before {
+                break
+            }
+        } while tries < 3
+        return attempt
+    }
+
+    /// Where a write to `url` lands: through every symlink, even a broken one (whose target was deleted), so writing
+    /// recreates the target and keeps the link rather than replacing the link with a plain file.
+    static func writeTarget(for url: URL) -> URL {
+        var target = url.resolvingSymlinksInPath()
+        for _ in 0..<16 {
+            guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: target.path) else {
+                break
+            }
+            target = URL(fileURLWithPath: destination, relativeTo: target.deletingLastPathComponent()).standardizedFileURL
         }
-        let scratch = try fileManager.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        return target
+    }
+
+    /// Writes `data` to a scratch file and swaps it into place, returning the stamp of what was written.
+    ///
+    /// The scratch file is stamped before the swap, which keeps its file number and modification date: a stamp that
+    /// differs afterwards means a writer that skips coordination got in right after, and the result then vouches for
+    /// nothing (`FileStamp.unmatched`), so the next save compares content first.
+    private static func replaceContents(of url: URL, with data: Data) throws -> FileStamp {
+        let fileManager = FileManager.default
+        let scratch = try fileManager.url(
+            for: .itemReplacementDirectory,
+            in: .userDomainMask,
+            appropriateFor: url.deletingLastPathComponent(),
+            create: true
+        )
         defer { try? fileManager.removeItem(at: scratch) }
         let replacement = scratch.appendingPathComponent(url.lastPathComponent)
         try data.write(to: replacement)
-        _ = try fileManager.replaceItemAt(url, withItemAt: replacement)
+        let written = FileStamp.of(replacement)
+        if fileManager.fileExists(atPath: url.path) {
+            _ = try fileManager.replaceItemAt(url, withItemAt: replacement)
+        } else {
+            try fileManager.moveItem(at: replacement, to: url)
+        }
+        guard let written, FileStamp.of(url) == written else {
+            return .unmatched
+        }
+        return written
     }
 }

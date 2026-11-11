@@ -1,0 +1,297 @@
+import Foundation
+import Observation
+
+/// Why a document couldn't be opened.
+public enum DocumentLoadFailure: Error, Equatable, Sendable {
+    /// The file holds binary data, not text.
+    case binary
+    case unreadable(String)
+}
+
+/// One open Markdown file: its document, autosave, and what happens when the file changes underneath it.
+///
+/// - Edits go through `edit(_:)`, and autosave writes them once typing pauses (`AutosavePolicy`); `flush()` saves now,
+///   for a file switch, a window close, or quit.
+/// - The session follows its file across renames and moves, including a rename of a folder above it.
+/// - A change on disk reloads the document when there are no unsaved edits, and otherwise holds the change as a
+///   conflict until `keepMine()` or `useTheirs()`; nothing saves meanwhile, so neither version is lost unseen.
+/// - A deleted file stops saving until `recreate()` writes it back; a failed save keeps its edits for `save()` to retry.
+///
+/// Every presenter notice and every result of the file agent's arrives through one ordered stream, which one loop
+/// applies in turn (`handle(_:)`); calls such as `save()` wait until their own result has been applied. The loop never
+/// waits for a result itself: it would arrive on the same stream, behind the event being applied.
+///
+/// Open it with `open()` and end it with `close()`, which flushes and stops presenting the file.
+@MainActor
+@Observable
+public final class DocumentSession {
+    public enum Phase: Equatable, Sendable {
+        case loading
+        case ready
+        case failed(DocumentLoadFailure)
+        case closed
+    }
+
+    /// Where the file is now; it changes when the file moves.
+    public internal(set) var url: URL
+    public private(set) var phase = Phase.loading
+    public private(set) var document: MarkdownDocument?
+    public internal(set) var readOnlyReason: ReadOnlyReason?
+    /// The document isn't what's on disk: edits await a save, or a conflict awaits a choice. The title bar marks it, and
+    /// `close()` refuses while it's set.
+    public internal(set) var hasUnsavedChanges = false
+    /// Why the last save failed, until a save succeeds.
+    public internal(set) var saveFailure: String?
+    /// The file changed on disk while there were unsaved edits.
+    public var hasConflict: Bool { incoming != nil }
+    /// The version on disk while in conflict. Set it only through `setIncoming(_:)`, which also stops saving.
+    private(set) var incoming: DiskVersion?
+    /// The file was deleted, or moved to the Trash, while open.
+    public internal(set) var isDeleted = false
+    /// Counts reloads from disk. Each replaces the document wholesale, so the editor drops its undo history then.
+    public internal(set) var reloadCount = 0
+
+    public var isEditable: Bool {
+        phase == .ready && document != nil && readOnlyReason == nil
+    }
+
+    @ObservationIgnored let state: SessionState
+    @ObservationIgnored let agent: DocumentFileAgent
+    @ObservationIgnored let presenter: DocumentFilePresenter
+    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored private let events: AsyncStream<SessionEvent>
+    @ObservationIgnored private let continuation: AsyncStream<SessionEvent>.Continuation
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var openTask: Task<Void, Never>?
+    @ObservationIgnored private var eventTask: Task<Void, Never>?
+    @ObservationIgnored var autosaveTask: Task<Void, Never>?
+    @ObservationIgnored var deadlineTask: Task<Void, Never>?
+    /// The sequence of the last agent finding applied, and calls waiting for theirs.
+    @ObservationIgnored private var appliedSequence = 0
+    @ObservationIgnored private var waiters: [(sequence: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    /// The latest requested disk check, which later requests join while the agent hasn't started it.
+    @ObservationIgnored var queuedCheck: Task<Int, Never>?
+
+    public init(url: URL, storage: any DocumentStorage = FileSystemDocumentStorage(), clock: any Clock<Duration> = ContinuousClock()) {
+        self.url = url
+        self.clock = clock
+        state = SessionState(url: url)
+        let (events, continuation) = AsyncStream.makeStream(of: SessionEvent.self)
+        self.events = events
+        self.continuation = continuation
+        agent = DocumentFileAgent(storage: storage, state: state, events: continuation)
+        presenter = DocumentFilePresenter(state: state, agent: agent, events: continuation)
+    }
+
+    deinit {
+        if !state.snapshot.isClosed {
+            NSFileCoordinator.removeFilePresenter(presenter)
+            continuation.finish()
+        }
+    }
+
+    /// Starts presenting the file and loads it. Calling it again waits for the first call.
+    public func open() async {
+        if let openTask {
+            return await openTask.value
+        }
+        let task = Task { await load() }
+        openTask = task
+        await task.value
+    }
+
+    /// Applies an edit and schedules an autosave. Ignored unless the document is editable.
+    public func edit(_ change: (inout MarkdownDocument) -> Void) {
+        guard isEditable, var document else {
+            return
+        }
+        change(&document)
+        setDocument(document)
+        hasUnsavedChanges = true
+        scheduleAutosave()
+    }
+
+    /// Saves now (⌘S, or Retry after a failure).
+    public func save() async {
+        await performSave(.edits)
+    }
+
+    /// Saves pending edits now rather than when the autosave timer fires.
+    public func flush() async {
+        guard hasUnsavedChanges else {
+            return
+        }
+        await performSave(.edits)
+    }
+
+    /// Saves pending edits and stops presenting the file. Returns `false`, staying open, while edits remain that couldn't
+    /// be saved, unless `discardingChanges`.
+    @discardableResult
+    public func close(discardingChanges: Bool = false) async -> Bool {
+        guard phase != .closed else {
+            return true
+        }
+        if !discardingChanges {
+            await flush()
+            guard !hasUnsavedChanges else {
+                return false
+            }
+        }
+        cancelAutosave()
+        phase = .closed
+        state.update { $0.isClosed = true }
+        NSFileCoordinator.removeFilePresenter(presenter)
+        continuation.finish()
+        eventTask?.cancel()
+        let waiting = waiters
+        waiters = []
+        waiting.forEach { $0.continuation.resume() }
+        return true
+    }
+
+    // MARK: - Saving
+
+    /// Saves for `mode` and waits until the outcome has been applied. Never call it from `handle(_:)`.
+    func performSave(_ mode: SaveMode) async {
+        cancelAutosave()
+        guard phase == .ready else {
+            return
+        }
+        let (sequence, _) = await agent.save(mode, presenter: presenter)
+        await waitUntilApplied(sequence)
+    }
+
+    /// Waits until the loop has applied the agent finding numbered `sequence`, or the session closed.
+    func waitUntilApplied(_ sequence: Int) async {
+        guard appliedSequence < sequence, phase != .closed else {
+            return
+        }
+        await withCheckedContinuation { waiters.append((sequence, $0)) }
+    }
+
+    /// Records that the finding numbered `sequence` has been applied, releasing calls waiting for it.
+    func finishedApplying(_ sequence: Int) {
+        appliedSequence = max(appliedSequence, sequence)
+        let ready = waiters.filter { $0.sequence <= appliedSequence }
+        waiters.removeAll { $0.sequence <= appliedSequence }
+        ready.forEach { $0.continuation.resume() }
+    }
+
+    func setIncoming(_ version: DiskVersion?) {
+        incoming = version
+        state.update { values in
+            values.hasConflict = version != nil
+            if let version {
+                values.clearUnreviewed(version.digest)
+            }
+        }
+        if version != nil {
+            hasUnsavedChanges = true
+        }
+    }
+
+    func setDocument(_ document: MarkdownDocument, saved: Bool = false) {
+        self.document = document
+        generation += 1
+        let generation = generation
+        state.update { values in
+            values.document = document
+            values.generation = generation
+            if saved {
+                values.savedGeneration = generation
+            }
+        }
+    }
+
+    /// Applies a saved outcome: the document, now clean, points into what was written when no edit came since.
+    func applySaved(_ serialized: SerializedDocument, generation saved: Int) {
+        saveFailure = nil
+        if saved == generation, phase == .ready {
+            document = serialized.document
+            state.update { $0.document = serialized.document }
+        }
+        hasUnsavedChanges = state.snapshot.savedGeneration != generation || incoming != nil
+    }
+
+    // MARK: - Autosave
+
+    func scheduleAutosave() {
+        let size = document?.source.bytes.count ?? 0
+        autosaveTask?.cancel()
+        autosaveTask = timer(after: AutosavePolicy.delay(forByteCount: size))
+        if deadlineTask == nil {
+            deadlineTask = timer(after: AutosavePolicy.maximumDelay(forByteCount: size))
+        }
+    }
+
+    private func timer(after delay: Duration) -> Task<Void, Never> {
+        Task { [weak self, clock] in
+            do {
+                try await clock.sleep(for: delay)
+            } catch {
+                return
+            }
+            await self?.performSave(.edits)
+        }
+    }
+
+    func cancelAutosave() {
+        autosaveTask?.cancel()
+        deadlineTask?.cancel()
+        autosaveTask = nil
+        deadlineTask = nil
+    }
+
+    // MARK: - Loading
+
+    private func load() async {
+        guard phase == .loading else {
+            return
+        }
+        NSFileCoordinator.addFilePresenter(presenter)
+        let file: LoadedMarkdownFile
+        do {
+            file = try await agent.load(presenter: presenter)
+        } catch MarkdownFileError.binary {
+            fail(.binary)
+            return
+        } catch {
+            fail(.unreadable(error.localizedDescription))
+            return
+        }
+        let parsed = await MarkdownParser.parseInBackground(file.source)
+        guard phase == .loading else {
+            return
+        }
+        adopt(parsed, from: file, digest: nil)
+        phase = .ready
+        // Started only now, so notices that arrived while loading wait in the stream until there's a document.
+        eventTask = Task { [weak self, events] in
+            for await event in events {
+                await self?.handle(event)
+            }
+        }
+    }
+
+    private func fail(_ failure: DocumentLoadFailure) {
+        guard phase == .loading else {
+            return
+        }
+        phase = .failed(failure)
+    }
+
+    /// Makes `parsed` the document, as read from `file`, with nothing unsaved. `digest` names the change on disk this
+    /// reviews; a newer one the agent has found since keeps saves stopped until it's applied too.
+    func adopt(_ parsed: MarkdownDocument, from file: LoadedMarkdownFile, digest: Data?) {
+        readOnlyReason = file.readOnlyReason
+        state.update { values in
+            values.encoding = file.encoding
+            values.isReadOnly = file.readOnlyReason != nil
+            if let digest {
+                values.clearUnreviewed(digest)
+            }
+        }
+        setDocument(parsed, saved: true)
+        hasUnsavedChanges = false
+    }
+}

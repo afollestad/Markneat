@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+struct FileOperationsTests {
+    @Test
+    func createsNumberedUntitledFilesAndFolders() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let operations = FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent(".trash")))
+
+        #expect(try operations.createFile(in: folder.url).lastPathComponent == "Untitled.md")
+        #expect(try operations.createFile(in: folder.url).lastPathComponent == "Untitled 2.md")
+        #expect(try operations.createFolder(in: folder.url).lastPathComponent == "untitled folder")
+        #expect(try operations.createFolder(in: folder.url).lastPathComponent == "untitled folder 2")
+    }
+
+    @Test
+    func renameValidatesAndKeepsMarkdownFilesMarkdown() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let operations = FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent(".trash")))
+        let note = try folder.write("x", to: "note.md")
+        try folder.write("", to: "Taken.md")
+
+        #expect(throws: FileOperationError.emptyName) { try operations.rename(note, to: "  ") }
+        #expect(throws: FileOperationError.invalidCharacter) { try operations.rename(note, to: "a/b") }
+        #expect(throws: FileOperationError.invalidCharacter) { try operations.rename(note, to: "a:b") }
+        #expect(throws: FileOperationError.hiddenName) { try operations.rename(note, to: ".secret") }
+        #expect(throws: FileOperationError.nameTaken) { try operations.rename(note, to: "taken") }
+
+        let versioned = try operations.rename(note, to: "Trip v1.2")
+        #expect(versioned.lastPathComponent == "Trip v1.2.md")
+        let caseOnly = try operations.rename(versioned, to: "TRIP v1.2.md")
+        #expect(caseOnly.lastPathComponent == "TRIP v1.2.md")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).sorted() == ["TRIP v1.2.md", "Taken.md"])
+        #expect(try contents(of: caseOnly) == "x")
+
+        let long = try operations.rename(caseOnly, to: String(repeating: "a", count: 240))
+        let shouted = try operations.rename(long, to: String(repeating: "A", count: 240))
+        #expect(shouted.lastPathComponent == String(repeating: "A", count: 240) + ".md")
+    }
+
+    @Test
+    func movesAndCopiesIntoFoldersWithoutReplacing() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let operations = FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent(".trash")))
+        let note = try folder.write("mine", to: "Note.md")
+        try folder.write("theirs", to: "Archive/Note.md")
+        let archive = folder.url.appendingPathComponent("Archive", isDirectory: true)
+
+        let copy = try operations.copy(note, into: archive)
+        #expect(copy.lastPathComponent == "Note 2.md")
+        let moved = try operations.move(note, into: archive)
+        #expect(moved.lastPathComponent == "Note 3.md")
+        #expect(try contents(of: archive.appendingPathComponent("Note.md")) == "theirs")
+        #expect(throws: FileOperationError.intoItself) { try operations.move(archive, into: archive) }
+        #expect(try operations.move(copy, into: archive) == copy)
+        let nested = try folder.folder("Archive/Inner")
+        #expect(throws: FileOperationError.intoItself) { try operations.copy(archive, into: nested) }
+    }
+
+    @Test
+    func trashGoesThroughTheInjectedTrash() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = folder.url.appendingPathComponent(".trash", isDirectory: true)
+        let note = try folder.write("x", to: "Note.md")
+
+        try FileOperations(trash: DirectoryTrash(directory: trash)).moveToTrash(note)
+        #expect(!FileManager.default.fileExists(atPath: note.path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash.path).count == 1)
+    }
+}

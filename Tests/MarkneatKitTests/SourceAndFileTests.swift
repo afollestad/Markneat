@@ -92,6 +92,59 @@ struct MarkdownFileStoreTests {
         #expect(try MarkdownFileStore.read(url).readOnlyReason == .notWritable)
     }
 
+    /// The stamp a write returns is the file's own, for a new file and a replaced one alike, so the next save's check
+    /// passes without reading the file again.
+    @Test
+    func writeReturnsTheWrittenFilesStamp() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("note.md")
+
+        let created = try MarkdownFileStore.write(Array("new\n".utf8), encoding: .utf8(byteOrderMark: false), to: url)
+        #expect(created != nil && created == FileStamp.of(url))
+        let replaced = try MarkdownFileStore.write(Array("replaced\n".utf8), encoding: .utf8(byteOrderMark: false), to: url)
+        #expect(replaced != nil && replaced == FileStamp.of(url))
+        #expect(replaced != created)
+    }
+
+    /// A writer that skips coordination finishing mid-read: the read goes again, and the stamp describes what it read.
+    @Test
+    func readTakesAStampThatDescribesWhatItRead() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("note.md")
+        try Data("part".utf8).write(to: url)
+        var reads = 0
+
+        let (data, stamp) = try MarkdownFileStore.stableContents(of: url) { url in
+            reads += 1
+            let data = try Data(contentsOf: url)
+            if reads == 1 {
+                try Data("part one and part two".utf8).write(to: url)
+            }
+            return data
+        }
+        #expect(reads == 2)
+        #expect(data == Data("part one and part two".utf8))
+        #expect(stamp == FileStamp.of(url))
+    }
+
+    /// A file that keeps changing under every read keeps the stamp from before the last one, so a later save notices.
+    @Test
+    func readOfAFileThatKeepsChangingCannotVouchForIt() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("note.md")
+        try Data("0".utf8).write(to: url)
+        var reads = 0
+
+        let (_, stamp) = try MarkdownFileStore.stableContents(of: url) { url in
+            reads += 1
+            let data = try Data(contentsOf: url)
+            try Data(String(repeating: "x", count: reads).utf8).write(to: url)
+            return data
+        }
+        #expect(reads == 3)
+        #expect(stamp != FileStamp.of(url))
+    }
+
     @Test
     func recognizesMarkdownExtensions() {
         #expect(MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: "/a/README.MD")))

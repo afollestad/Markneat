@@ -15,8 +15,8 @@ These instructions apply to everything under `Tests/`. `Tests/MarkneatTests/Snap
 Every test must pass unattended on a clean macOS machine.
 
 - **No external network.** HTTP goes through `URLProtocol` stubs.
-- **No developer or machine state.** Use temporary directories and unique, wiped `UserDefaults` suites, never Application Support or `.standard`. Put `NSOpenPanel`, `NSWorkspace`, `FileManager.trashItem`, and process launches behind protocols.
-- **No wall-clock timing.** Debounces and timeouts take an injected clock or sleep; async waits are bounded, never `sleep`.
+- **No developer or machine state.** Use temporary directories and unique, wiped `UserDefaults` suites (`AppStorageProfile.test()`), never Application Support or `.standard`. Put `NSOpenPanel`, `NSWorkspace`, `FileManager.trashItem`, and process launches behind protocols.
+- **No wall-clock timing.** Debounces and timeouts take an injected clock (`MarkneatKitTests/Support/ManualClock.swift`) or sleep; async waits are bounded (`waitUntil`), never `sleep`.
 - **Deterministic and parallel-safe.** Inject IDs, dates, and random values; give each test its own temp directory and no shared mutable globals.
 
 ## Test Value

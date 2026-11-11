@@ -26,7 +26,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, files, and workspaces |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, settings, and open documents |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block) and its SwiftUI wrapper |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
@@ -43,6 +43,19 @@ MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/test.sh RoundTripDire
 ## Debug builds
 
 Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. `./scripts/build.sh` signs them with your Apple Development certificate when you have one (`DEBUG_CODESIGN_IDENTITY=-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds.
+
+## App data
+
+Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so a debug build's is apart from a release build's:
+
+| Path | Holds |
+|---|---|
+| `Workspaces/<folder>/` | Each iCloud workspace's files, starting with "Notes", in a folder named after the workspace (made safe for the file system and unique) |
+| `workspaces.json` | The iCloud workspaces' names and which was used last |
+| `workspace-state.json` | Each workspace window's open file, expanded folders, and files still named after their first line |
+| `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
+
+Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten.
 
 ## Accent color
 
