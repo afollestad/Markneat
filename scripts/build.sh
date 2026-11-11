@@ -1,0 +1,125 @@
+#!/bin/bash
+set -euo pipefail
+source "$(dirname "$0")/lib/common.sh"
+
+usage() {
+  echo "usage: $0 [--release] [--no-xcsift]" >&2
+}
+
+# Set CODESIGN_IDENTITY (e.g. "Developer ID Application") to sign either configuration for distribution. Otherwise
+# releases sign ad hoc, and debug builds sign with DEBUG_CODESIGN_IDENTITY (`-` for ad hoc), else an Apple Development
+# identity, else ad hoc.
+configuration=debug
+build_flags=()
+for arg in "$@"; do
+  case "$arg" in
+    --release)
+      configuration=release
+      # Releases ship for Apple silicon only, whatever Mac builds them; Markneat doesn't support Intel Macs.
+      build_flags=(--arch arm64)
+      ;;
+    --no-xcsift)
+      use_xcsift=false
+      ;;
+    *)
+      usage
+      exit 1
+      ;;
+  esac
+done
+
+# `--product` keeps test-only targets and their dependencies out of the app build.
+# The `+` guards keep macOS's bash 3.2 from treating an empty array as unbound under `set -u`.
+swift_build=(swift build -c "$configuration" --product "$app_name" ${build_flags[@]+"${build_flags[@]}"})
+run_filtered build "${swift_build[@]}"
+bin_path=$("${swift_build[@]}" --show-bin-path)
+
+app=$(app_path "$configuration")
+dsyms=$(dsyms_path "$configuration")
+rm -rf "$app" "$dsyms"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin_path/$app_name" "$app/Contents/MacOS/"
+cp Resources/Info.plist "$app/Contents/"
+
+# Dependencies that declare SwiftPM resources build a `<package>_<target>.bundle` beside the binary, and `Bundle.module`
+# looks for it in the app's resources. Test targets build theirs into the same folder whenever tests build, and those
+# hold only fixtures, so they stay out, picked by target type rather than by name.
+test_bundles=$(swift package describe --type json | python3 -c '
+import json, sys
+package = json.load(sys.stdin)
+for target in package["targets"]:
+    if target["type"] == "test":
+        print(package["name"] + "_" + target["name"] + ".bundle")
+')
+find "$bin_path" -maxdepth 1 -name '*.bundle' -type d -print0 | while IFS= read -r -d '' resource_bundle; do
+  bundle_name=$(basename "$resource_bundle")
+  if printf '%s\n' "$test_bundles" | grep -qxF "$bundle_name"; then
+    continue
+  fi
+  ditto "$resource_bundle" "$app/Contents/Resources/$bundle_name"
+done
+
+# SwiftPM can't compile asset catalogs or Icon Composer documents, so actool builds Assets.car and AppIcon.icns.
+# Pass absolute paths: actool runs in a shared daemon that resolves relative ones against its own working directory.
+partial_plist=$(mktemp -t markneat-actool)
+trap 'rm -f "$partial_plist"' EXIT
+if ! actool_output=$(xcrun actool "$repo_root/Resources/Assets.xcassets" "$repo_root/Resources/AppIcon.icon" \
+  --compile "$app/Contents/Resources" \
+  --platform macosx \
+  --minimum-deployment-target 26.0 \
+  --app-icon AppIcon \
+  --accent-color AccentColor \
+  --output-partial-info-plist "$partial_plist" \
+  --output-format human-readable-text \
+  --errors --warnings 2>&1); then
+  echo "$actool_output" >&2
+  exit 1
+fi
+# Show diagnostics, but not the list of compiled files.
+echo "$actool_output" | awk '/^\/\* com.apple.actool.compilation-results \*\//{skip=1; next} /^\/\* /{skip=0} !skip && NF'
+# actool exits 0 when `--app-icon` matches nothing, leaving the app without an icon.
+if [ ! -f "$app/Contents/Resources/AppIcon.icns" ]; then
+  echo "error: actool did not produce AppIcon.icns; check Resources/AppIcon.icon" >&2
+  exit 1
+fi
+/usr/libexec/PlistBuddy -c "Merge $partial_plist" "$app/Contents/Info.plist" >/dev/null
+
+if [ "$configuration" = debug ]; then
+  # A separate identity keeps the dev build's preferences, Application Support folder, and privacy grants apart from the
+  # release build's. Config/CodeSigning/MarkneatDebugTCC.requirements names this identifier too.
+  /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier com.afollestad.markneat.debug" \
+    -c "Set :CFBundleDisplayName Markneat Dev" \
+    -c "Set :CFBundleName Markneat Dev" \
+    "$app/Contents/Info.plist"
+else
+  # Ship a stripped binary; the dSYM beside the bundle symbolicates its crash reports.
+  mkdir -p "$dsyms"
+  ditto "$bin_path/$app_name.dSYM" "$dsyms/$app_name.app.dSYM"
+  strip -rSTx "$app/Contents/MacOS/$app_name"
+fi
+
+identity=${CODESIGN_IDENTITY:--}
+if [ "$identity" != - ]; then
+  # Notarization requires the hardened runtime and a secure timestamp.
+  codesign --force --options runtime --timestamp --sign "$identity" "$app"
+elif [ "$configuration" = debug ]; then
+  # Privacy grants (Desktop, Documents, removable volumes) are tied to the designated requirement, and an ad hoc
+  # signature's changes with every rebuild. The identifier-only requirement keeps the grants matching any signer, ad hoc
+  # fallback included. The hash, not the name, picks the identity: codesign refuses a name several certificates share.
+  debug_identity=${DEBUG_CODESIGN_IDENTITY:-}
+  if [ -z "$debug_identity" ]; then
+    debug_identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: /{print $2}' | head -n 1 || true)
+  fi
+  if ! codesign --force --timestamp=none --sign "${debug_identity:--}" \
+    --requirements "$repo_root/Config/CodeSigning/MarkneatDebugTCC.requirements" "$app"; then
+    # Over SSH the login keychain is usually locked, so codesign can't reach the identity's private key.
+    if [ "${debug_identity:--}" != - ]; then
+      echo "error: signing with $debug_identity failed; set DEBUG_CODESIGN_IDENTITY=- to sign ad hoc" >&2
+    fi
+    exit 1
+  fi
+else
+  codesign --force --sign - "$app"
+fi
+echo "Built $app"

@@ -1,0 +1,34 @@
+<p align="center">
+  <picture>
+    <source srcset="docs/images/app-icon-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="docs/images/app-icon-light.png" alt="" width="128" height="128">
+  </picture>
+</p>
+
+<h1 align="center">Markneat</h1>
+
+<p align="center">A fast, native Markdown editor for macOS that shows your writing the way it reads.</p>
+
+## Features
+
+- **Write in a rendered view.** Headings, lists, quotes, links, images, tables, and code look finished while you type, and typing Markdown (`# `, `> `, `**bold**`, `[link](url)`) turns into formatting as you go.
+- **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.
+- **Work in folders.** Open any folder and browse its Markdown files in a sidebar, or keep notes in iCloud workspaces that follow you across your Macs.
+- **Handle big documents.** Large files open quickly and scroll smoothly.
+
+## Requirements
+
+A Mac with Apple silicon, running macOS 26 or later.
+
+## Build from source
+
+```sh
+./scripts/setup.sh
+./scripts/run.sh
+```
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for everything else about building and working on Markneat.
+
+## License
+
+Markneat is licensed under the GNU General Public License v3.0. See [LICENSE.md](LICENSE.md).

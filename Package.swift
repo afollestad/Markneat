@@ -1,0 +1,72 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+/// Every scoped folder carries an `AGENTS.md` plus its `CLAUDE.md` symlink. SwiftPM warns about unhandled files inside a
+/// target, so each folder that has them is listed here.
+func guidanceFiles(in folders: String...) -> [String] {
+    folders.flatMap { folder in
+        let prefix = folder.isEmpty ? "" : "\(folder)/"
+        return ["\(prefix)AGENTS.md", "\(prefix)CLAUDE.md"]
+    }
+}
+
+/// Swift 6 concurrency defaults shared by every target.
+let upcomingFeatures: [SwiftSetting] = [
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+    .enableUpcomingFeature("InferIsolatedConformances")
+]
+
+/// UI targets run on the main actor unless a declaration opts out with `nonisolated`.
+let mainActorByDefault: [SwiftSetting] = upcomingFeatures + [.defaultIsolation(MainActor.self)]
+
+let package = Package(
+    name: "Markneat",
+    platforms: [.macOS(.v26)],
+    products: [
+        .executable(name: "Markneat", targets: ["Markneat"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0"),
+        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing.git", exact: "1.19.7")
+    ],
+    targets: [
+        .target(
+            name: "MarkneatKit",
+            dependencies: [.product(name: "Markdown", package: "swift-markdown")],
+            exclude: guidanceFiles(in: ""),
+            swiftSettings: upcomingFeatures
+        ),
+        .target(
+            name: "MarkneatEditor",
+            dependencies: ["MarkneatKit"],
+            exclude: guidanceFiles(in: ""),
+            swiftSettings: mainActorByDefault
+        ),
+        .executableTarget(
+            name: "Markneat",
+            dependencies: ["MarkneatKit", "MarkneatEditor"],
+            exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
+            swiftSettings: mainActorByDefault
+        ),
+        .testTarget(
+            name: "MarkneatKitTests",
+            dependencies: ["MarkneatKit"],
+            swiftSettings: upcomingFeatures
+        ),
+        .testTarget(
+            name: "MarkneatEditorTests",
+            dependencies: ["MarkneatEditor"],
+            swiftSettings: mainActorByDefault
+        ),
+        .testTarget(
+            name: "MarkneatTests",
+            dependencies: [
+                "Markneat",
+                "MarkneatKit",
+                .product(name: "SnapshotTesting", package: "swift-snapshot-testing")
+            ],
+            exclude: guidanceFiles(in: "Snapshots") + ["Snapshots/__Snapshots__"],
+            swiftSettings: mainActorByDefault
+        )
+    ]
+)

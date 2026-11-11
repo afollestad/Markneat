@@ -1,0 +1,19 @@
+## SwiftUI View Composition
+
+These are view-layer defaults for files under `Sources/Markneat/Views/` unless a narrower `AGENTS.md` overrides them.
+
+- Prefer extracted `View` types over `some View` extension properties. When an extracted child view is used by another view, place it in the same folder with `<Parent>+<Child>.swift` naming.
+- **Every icon-only interactive control needs `.help(...)` and an `.accessibilityLabel`.** Without visible text, the tooltip is the only discoverable name for sighted users and the label the only one for VoiceOver.
+- **Define every custom color for both light and dark appearances.** Use asset-catalog colors, semantic system colors, or an explicit per-`ColorScheme` palette.
+- **Draw the accent from the `appAccent` environment value, never `Color.accentColor` or `NSColor.controlAccentColor`.** Tests run outside Markneat's bundle, where those render the system blue; snapshots pin `appAccent` to Markneat's crimson.
+- **Keep `body` off the compiler's type-check budget.** Lift long modifier groups (presentation modifiers, observers) into `func …<Content: View>(_ content: Content) -> some View` helpers, keeping chain order identical.
+
+## Render Cost
+
+- **Never use `ViewThatFits` in a window's root layout.** The root hosting view recomputes the window's minimum size on every frame of a resize, and `ViewThatFits` re-measures every candidate each time.
+- **Hoist every view-model read above a `GeometryReader`.** Its closure re-runs on each geometry change.
+- **Give list rows an `Equatable` conformance that excludes their closures**, so a parent that re-renders doesn't rebuild every row.
+
+## Focus And Keyboard
+
+- Attach modifier-key shortcuts with `.keyboardShortcut()` on buttons that stay in the window hierarchy, or register them from the scene with `.commands`. Never bury a shortcut-bearing button in a conditionally rendered branch.

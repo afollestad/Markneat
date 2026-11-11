@@ -1,0 +1,34 @@
+# Every violation is an error, wherever SwiftLint runs: scripts, the pre-commit hook, or an editor.
+strict: true
+included:
+  - Sources
+  - Tests
+  - Package.swift
+  - scripts/lib
+line_length:
+  warning: 150
+  error: 200
+type_body_length:
+  warning: 400
+  error: 600
+file_length:
+  warning: 500
+  error: 800
+# A flat `switch` over flags or modes reads as one decision; count its branches, not its cases.
+cyclomatic_complexity:
+  ignores_case_statements: true
+disabled_rules:
+  - trailing_whitespace
+  - opening_brace
+opt_in_rules:
+  - force_unwrapping
+custom_rules:
+  # swift-markdown's AST types stay behind `MarkdownParser`, so the rest of the app depends only on Markneat's own
+  # document model and a parser swap (cmark-gfm's C API, say) touches one folder.
+  markdown_import:
+    name: Markdown Import
+    included: /Sources/
+    excluded: /Sources/MarkneatKit/Parse/
+    regex: ^\s*(@testable\s+|@_implementationOnly\s+|internal\s+|public\s+)?import\s+Markdown\s*$
+    message: Only Sources/MarkneatKit/Parse/ imports Markdown; use MarkneatKit's document model elsewhere.
+    severity: error

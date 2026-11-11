@@ -1,0 +1,24 @@
+*.xcodeproj/
+*.xcworkspace/
+.build/
+.swiftpm/
+.claude/*
+!.claude/settings.json
+!.claude/skills
+!.claude/checks
+*.profraw
+__pycache__/
+.DS_Store
+xcuserdata/
+DerivedData/
+
+# Signing material and local secrets
+*.p12
+*.pfx
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.p8
+.env
+.env.*
