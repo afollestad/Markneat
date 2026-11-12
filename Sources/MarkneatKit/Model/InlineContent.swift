@@ -44,7 +44,7 @@ public enum InlineStyle: Sendable, Hashable {
     case strikethrough(Delimiter)
     /// Code text; `backticks` is the fence length the source used.
     case code(backticks: Int)
-    /// `<u>` or `<ins>`.
+    /// `<u>` or `<ins>`: the name, or the opening tag as written when it has attributes.
     case underline(tag: String)
     case link(LinkSpec)
     case image(ImageSpec)
@@ -60,7 +60,8 @@ public enum Delimiter: Sendable, Hashable {
     case underscore
     /// `~` or `~~`.
     case tilde(count: Int)
-    /// An HTML tag pair such as `<strong>` or `<em>`.
+    /// An HTML tag pair such as `<strong>` or `<em>`: the tag's name, or its opening tag as written when that has
+    /// attributes.
     case html(tag: String)
 }
 
@@ -88,11 +89,15 @@ public struct LinkSpec: Sendable, Hashable {
     public var destination: String
     public var title: String?
     public var form: Form
+    /// An HTML link's `<a …>` tag as written, so attributes beyond `href` and `title` (`name`, `target`) survive an
+    /// edit of its text.
+    public var htmlTag: String?
 
-    public init(destination: String, title: String? = nil, form: Form = .inline) {
+    public init(destination: String, title: String? = nil, form: Form = .inline, htmlTag: String? = nil) {
         self.destination = destination
         self.title = title
         self.form = form
+        self.htmlTag = htmlTag
     }
 }
 

@@ -168,12 +168,18 @@ extension WorkspaceWindowModel {
     /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand, and the line
     /// suggests another name.
     func autoName() async {
-        guard renaming == nil, let openFile, let url = openFileURL, services.workspaceState.isAutoNamed(openFile, in: workspace),
-              let document else {
+        // An input method's composition keeps its text until the person picks a candidate; committing it now would
+        // write the unconverted text. Naming waits for the next pause.
+        guard document?.renderedEditor.isComposing != true, document?.editor.isComposing != true else {
             return
         }
-        let title = MarkdownParser.parse(SourceBuffer(Self.leadingText(of: document.editor.currentText())))
-        guard let proposed = AutoNamer.proposedURL(for: url, document: title) else {
+        // The model, which both modes commit to; source mode's last keystrokes may still be on their way.
+        await document?.commitPendingText()
+        guard renaming == nil, let openFile, let url = openFileURL, services.workspaceState.isAutoNamed(openFile, in: workspace),
+              let model = document?.session?.document else {
+            return
+        }
+        guard let proposed = AutoNamer.proposedURL(for: url, document: model) else {
             return
         }
         do {
@@ -181,15 +187,6 @@ extension WorkspaceWindowModel {
         } catch {
             // Naming is a convenience: a clash or a locked folder leaves the name as it was until the next pause.
         }
-    }
-
-    /// The text up to the end of the first block or so, enough to name a file by without parsing all of it.
-    static func leadingText(of text: String, limit: Int = 4_096) -> String {
-        let prefix = text.prefix(limit)
-        guard prefix.endIndex < text.endIndex else {
-            return text
-        }
-        return String(prefix.lastIndex(of: "\n").map { prefix[...$0] } ?? prefix)
     }
 
     // MARK: - Helpers

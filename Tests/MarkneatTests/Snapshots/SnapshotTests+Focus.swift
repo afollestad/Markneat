@@ -10,7 +10,7 @@ import Testing
 /// Where the keyboard goes as the open file switches between source mode and the rendered view. Here because these
 /// host windows, which only this suite does in this target.
 extension SnapshotTests {
-    /// Leaving source mode with ⌘/ hands the keyboard to the rendered view, so Page Down and Space still work.
+    /// Leaving source mode with ⌘/ hands the keyboard to the rendered view, so typing and the scroll keys still work.
     @Test
     @MainActor
     func renderedViewTakesTheKeyboardFromSourceMode() async throws {
@@ -23,7 +23,8 @@ extension SnapshotTests {
 
         await window.toggleSource()
         let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
-        try await waitUntil { host.firstResponder === list.canvas }
+        // The caret goes to the block source mode's caret was in, which takes the keyboard.
+        try await waitUntil { (host.firstResponder as? NSView).map { $0 === list.canvas || $0.isDescendant(of: list.canvas) } == true }
         await window.deactivate()
     }
 

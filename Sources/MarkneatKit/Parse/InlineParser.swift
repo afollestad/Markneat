@@ -14,7 +14,8 @@ public enum InlineParser {
         let tree = inlineTree(content, references: references)
         // Nodes point into the tree, so it must stay alive while the builder reads them.
         return withExtendedLifetime(tree) {
-            var builder = InlineBuilder(content: content, lineStarts: contentLineStarts(content))
+            let layout = lineLayout(of: tree.root, in: content)
+            var builder = InlineBuilder(content: content, lineStarts: layout.lineStarts, breaks: layout.breaks)
             builder.build(tree.root)
             return builder.result
         }
@@ -80,11 +81,75 @@ public enum InlineParser {
         return result
     }
 
-    private static func contentLineStarts(_ content: [UInt8]) -> [Int] {
-        var starts = [0]
-        for (index, byte) in content.enumerated() where byte == 10 {
-            starts.append(index + 1)
+    /// Each line break's line ending, and where each line starts as cmark's inline parser counts lines, which its
+    /// nodes' positions are in.
+    ///
+    /// cmark gives breaks no position. Each consumes one line ending, in order, so when the content's line endings are
+    /// exactly as many as its breaks, the nth break is the nth line ending. Any others (in a code span, an HTML tag, a
+    /// link title) leave the breaks unplaced (`nil`), and the runs around them without origins. Lines: cmark counts one
+    /// at a soft break or a spaces hard break, where it also restarts its columns, and none at a backslash hard break,
+    /// or at a line ending inside a node, past which columns run on from the line before.
+    static func lineLayout(of root: CMarkNode, in content: [UInt8]) -> (breaks: [UnsafeMutablePointer<cmark_node>: Int]?, lineStarts: [Int]) {
+        let newlines = content.indices.filter { content[$0] == 10 }
+        var breaks: [CMarkNode] = []
+        collectBreaks(in: root, into: &breaks)
+        // No breaks: cmark counts no lines, and its columns run on from the start, past any line ending in a code span.
+        guard !breaks.isEmpty else {
+            return ([:], [0])
         }
-        return starts
+        guard breaks.count == newlines.count else {
+            return (nil, walkedLineStarts(of: root, in: content))
+        }
+        var placed: [UnsafeMutablePointer<cmark_node>: Int] = [:]
+        var lineStarts = [0]
+        for (node, newline) in zip(breaks, newlines) {
+            placed[node.pointer] = newline
+            let isBackslash = node.type == CMARK_NODE_LINEBREAK && newline > 0 && content[newline - 1] == UInt8(ascii: "\\")
+            if !isBackslash {
+                lineStarts.append(newline + 1)
+            }
+        }
+        return (placed, lineStarts)
+    }
+
+    /// Line starts for content whose line endings aren't all breaks, by walking its nodes in order: each break's line
+    /// ending is the first one past everything before it (a code span's own line endings come before its end).
+    private static func walkedLineStarts(of root: CMarkNode, in content: [UInt8]) -> [Int] {
+        var lineStarts = [0]
+        var cursor = 0
+        func walk(_ node: CMarkNode) {
+            for child in node.children {
+                if child.type == CMARK_NODE_SOFTBREAK || child.type == CMARK_NODE_LINEBREAK {
+                    guard let newline = content[min(cursor, content.count)...].firstIndex(of: 10) else {
+                        continue
+                    }
+                    let isBackslash = child.type == CMARK_NODE_LINEBREAK && newline > 0 && content[newline - 1] == UInt8(ascii: "\\")
+                    if !isBackslash {
+                        lineStarts.append(newline + 1)
+                    }
+                    cursor = newline + 1
+                    continue
+                }
+                walk(child)
+                // Columns are 1-based and an end column inclusive, so the line's start plus it is just past the node.
+                let line = child.endLine
+                if line >= 1, line <= lineStarts.count {
+                    cursor = max(cursor, min(lineStarts[line - 1] + child.endColumn, content.count))
+                }
+            }
+        }
+        walk(root)
+        return lineStarts
+    }
+
+    /// Every soft and hard break under `node`, in document order.
+    private static func collectBreaks(in node: CMarkNode, into breaks: inout [CMarkNode]) {
+        for child in node.children {
+            if child.type == CMARK_NODE_SOFTBREAK || child.type == CMARK_NODE_LINEBREAK {
+                breaks.append(child)
+            } else {
+                collectBreaks(in: child, into: &breaks)
+            }
+        }
     }
 }

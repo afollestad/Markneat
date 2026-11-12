@@ -5,13 +5,18 @@ enum MarkdownEscaper {
     /// Every ASCII punctuation character CommonMark lets a backslash escape.
     static let escapable = Set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
-    /// Escapes `text`'s characters that would start inline syntax. `before` and `after` are the display characters
-    /// around it, which decide whether an `_` is intraword (and so literal). `safe` escapes every punctuation mark.
-    static func escapeInline(_ text: Substring, before: Character?, after: Character?, safe: Bool) -> String {
+    /// Escapes `text`'s characters that would start inline syntax. `before` and `after` are the characters around it, as
+    /// written where known (`after` is `nil` when nothing or unknown markup follows), which decide whether an `_` is
+    /// intraword (and so literal) and a `\` text. `safe` escapes every punctuation mark.
+    /// `definable` says whether a `]:` in the text could end a link definition's label (the paragraph opens with `[` and the
+    /// text is on its first line); by default, when the text itself opens the paragraph with `[`.
+    static func escapeInline(_ text: Substring, before: Character?, after: Character?, safe: Bool, definable: Bool? = nil) -> String {
         var result = ""
         result.reserveCapacity(text.utf8.count)
         var previous = before
         var index = text.startIndex
+        // Text opening a paragraph with `[` could make a link definition of it, if a `]:` closed that bracket.
+        let definable = definable ?? (before == nil && text.first == "[")
         while index < text.endIndex {
             let character = text[index]
             let next = text.index(after: index) < text.endIndex ? text[text.index(after: index)] : after
@@ -22,7 +27,10 @@ enum MarkdownEscaper {
                 index = text.index(after: index)
                 continue
             }
-            if needsEscape(character, previous: previous, next: next, rest: text[index...], safe: safe) {
+            let escapes = safe
+                ? escapable.contains(character)
+                : needsEscape(character, previous: previous, next: next, rest: text[index...], definable: definable)
+            if escapes {
                 result.append("\\")
             }
             result.append(character)
@@ -34,20 +42,45 @@ enum MarkdownEscaper {
 
     /// Escapes the start of each line that would otherwise open a block (a heading, quote, list item, fence, thematic
     /// break, or setext underline) instead of continuing a paragraph. Leading whitespace goes too: CommonMark drops it
-    /// from paragraph lines, and four spaces on the first line would start code.
-    static func protectLineStarts(_ markdown: String) -> String {
+    /// from paragraph lines, and four spaces on the first line would start code. Lines whose indices are in `kept`
+    /// start inside a piece written whole (raw HTML, a code span), where an escape would be text, and stay as they are.
+    static func protectLineStarts(_ markdown: String, keeping kept: Set<Int> = []) -> String {
         markdown.split(separator: "\n", omittingEmptySubsequences: false).enumerated().map { index, line in
-            protectLineStart(line.drop { $0 == " " || $0 == "\t" }, isFirst: index == 0)
+            kept.contains(index) ? String(line) : protectLineStart(line.drop { $0 == " " || $0 == "\t" }, isFirst: index == 0)
         }.joined(separator: "\n")
     }
 
-    private static func needsEscape(_ character: Character, previous: Character?, next: Character?, rest: Substring, safe: Bool) -> Bool {
-        if safe {
-            return escapable.contains(character)
-        }
+    /// Whether `character`, outside safe mode, would start inline syntax where it stands.
+    private static func needsEscape(_ character: Character, previous: Character?, next: Character?, rest: Substring, definable: Bool) -> Bool {
         switch character {
-        case "\\", "`", "*", "[", "]", "<", "~":
+        case "\\":
+            // Before a letter or digit it's text (`\frac`, `\alpha`); before punctuation or a line's end it'd escape or
+            // break. Where what's written next isn't known (`after` is `nil`), it's escaped.
+            guard let next else {
+                return true
+            }
+            return next.isWhitespace || escapable.contains(next)
+        case "`", "*", "<", "~":
             return true
+        case "[":
+            // A `[` opens nothing without a `]` that's escaped where it would close a link; left alone, a footnote
+            // reference (`[^1]`) or a wiki link (`[[Page]]`) reads as written elsewhere too.
+            return false
+        case "]":
+            // Before `(` it would close an inline link, before `[` a full reference (but not before `[^`, a footnote,
+            // or `[[`, a label can't start with), and before `:` a definition (only at the paragraph's start, where
+            // `definable` says the text opens with `[`).
+            switch next {
+            case "(":
+                return true
+            case "[":
+                let label = rest.dropFirst(2).first
+                return label != "^" && label != "["
+            case ":":
+                return definable
+            default:
+                return false
+            }
         case "_":
             return !(previous?.isLetterOrDigit == true && next?.isLetterOrDigit == true)
         case "&":
@@ -69,7 +102,14 @@ enum MarkdownEscaper {
         }
         let rest = line.dropFirst()
         switch first {
-        case "#", ">":
+        case "#":
+            // Only one to six `#`s and then a space or the line's end make a heading; a tag (`#daily`) stays as it is.
+            let hashes = line.prefix { $0 == "#" }.count
+            let after = line.dropFirst(hashes).first
+            if hashes <= 6, after == nil || after == " " || after == "\t" {
+                return "\\" + line
+            }
+        case ">":
             return "\\" + line
         case "-", "+", "*":
             if rest.first == nil || rest.first == " " || rest.first == "\t" || isThematicBreak(line) || isSetextUnderline(line) {
@@ -92,7 +132,8 @@ enum MarkdownEscaper {
         default:
             let digits = line.prefix { $0.isASCII && $0.isNumber }
             let delimiter = line.dropFirst(digits.count).first
-            if (1...9).contains(digits.count), delimiter == "." || delimiter == ")" {
+            // Past the first line, only a list starting at 1 can interrupt the paragraph.
+            if (1...9).contains(digits.count), delimiter == "." || delimiter == ")", isFirst || Int(digits) == 1 {
                 let after = line.dropFirst(digits.count + 1).first
                 if after == nil || after == " " || after == "\t" {
                     return digits + "\\" + line.dropFirst(digits.count)

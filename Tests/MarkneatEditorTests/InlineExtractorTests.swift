@@ -1,0 +1,80 @@
+import AppKit
+import MarkneatKit
+import Testing
+
+@testable import MarkneatEditor
+
+/// A block's edited text back to its content: what rendering puts on the text, extraction must read back exactly.
+@MainActor
+struct InlineExtractorTests {
+    private let theme = EditorTheme(textSize: 15, accent: .systemRed)
+
+    nonisolated static let paragraphs = [
+        "Plain words.",
+        "**bold** *italic* ***both*** __under__ _score_ `code` ``two `ticks` here``",
+        "~~struck~~ <u>underlined</u> <strong>html bold</strong> <em>html em</em>",
+        "[inline](https://example.com \"Title\") <https://auto.example.com> and https://bare.example.com",
+        "A [reference][ref] link.\n\n[ref]: https://example.com/ref",
+        "Soft\nbreak, hard\\\nbreak, spaces  \nbreak, html<br>break.",
+        "An ![image](garden.png \"Garden\") and <img src=\"a.png\" width=\"40\" height=\"20\" alt=\"tagged\">.",
+        "Raw <span>html</span> and a footnote[^1].\n\n[^1]: Note.",
+        "Nested **bold with *italic* and `code` inside** done.",
+        "Escapes: \\*not italic\\*, \\[not a link\\], 3 \\< 4."
+    ]
+
+    /// Rendering and extracting gives back the content the parser made, origins included.
+    @Test(arguments: paragraphs)
+    func extractsWhatWasRendered(_ markdown: String) {
+        let document = MarkdownParser.parse(SourceBuffer(markdown + "\n"))
+        let leaf = document.leaves[0]
+        guard case .inline(let content) = LeafContentReader.content(of: leaf, in: document) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        let rendered = BlockRenderer.render(leaf, segment: 0, segments: 1, in: document, theme: theme).text
+        let extracted = InlineExtractor.inline(from: rendered)
+        #expect(extracted.text == content.text)
+        #expect(Set(extracted.spans.map(Self.describe)) == Set(content.spans.map(Self.describe)))
+        #expect(extracted.spans.count == content.spans.count)
+        #expect(extracted.origins == content.origins)
+    }
+
+    /// Typing inside a bold run makes it longer, and the run's origin, which no longer matches, goes.
+    @Test
+    func typingExtendsTheSpanAndDropsItsOrigin() throws {
+        let document = MarkdownParser.parse(SourceBuffer("a __bold__ b\n"))
+        let rendered = NSMutableAttributedString(
+            attributedString: BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme).text
+        )
+        let attributes = rendered.attributes(at: 3, effectiveRange: nil)
+        rendered.insert(NSAttributedString(string: "er", attributes: attributes), at: 6)
+        let extracted = InlineExtractor.inline(from: rendered)
+        #expect(extracted.text == "a bolder b")
+        let strong = try #require(extracted.spans.first { if case .strong = $0.style { true } else { false } })
+        #expect(strong.range == 2..<8)
+        #expect(extracted.origins.allSatisfy { !$0.displayRange.overlaps(2..<8) })
+    }
+
+    /// An empty block's placeholder never reaches the model, before or after typing into it.
+    @Test
+    func leavesThePlaceholderOut() {
+        let empty = BlockRenderer.inlineText(.empty, kind: .paragraph, theme: theme)
+        #expect(InlineExtractor.inline(from: empty).text.isEmpty)
+        let typed = NSMutableAttributedString(attributedString: empty)
+        typed.append(NSAttributedString(string: "Hi"))
+        #expect(InlineExtractor.inline(from: typed).text == "Hi")
+    }
+
+    /// A line break carrying a hard break's key is one; a bare U+2028, which a document's text can hold, is text.
+    @Test
+    func onlyMarkedLineBreaksAreHardBreaks() {
+        let text = NSMutableAttributedString(string: "one\u{2028}two\u{2028}three")
+        text.addAttribute(SemanticAttributes.spanKey(9), value: SpanToken(.hardBreak(.backslash)), range: NSRange(location: 3, length: 1))
+        let extracted = InlineExtractor.inline(from: text)
+        #expect(extracted.spans == [InlineSpan(3..<4, .hardBreak(.backslash))])
+    }
+
+    private static func describe(_ span: InlineSpan) -> String {
+        "\(span.range) \(span.style)"
+    }
+}

@@ -20,10 +20,16 @@ struct InlineSerializer {
     let context: Context
     let safe: Bool
 
+    init(content: InlineContent, context: Context, safe: Bool) {
+        self.content = Self.joiningTouchingRuns(content)
+        self.context = context
+        self.safe = safe
+    }
+
     func markdown() -> String {
         let text = Array(content.text.utf16)
         let origins = safe ? [] : usableOrigins()
-        var atoms = origins.map { Atom(range: $0.displayRange, markdown: $0.source) }
+        var atoms = origins.map { Atom(range: $0.displayRange, markdown: $0.source, unlinkedFallback: bareLinkFallback(for: $0, in: text)) }
         var wrappers: [InlineSpan] = []
         for span in content.spans where !origins.contains(where: { $0.displayRange.contains(span.range) }) {
             if let atom = atom(for: span, text: text) {
@@ -47,15 +53,21 @@ struct InlineSerializer {
             }
             return InlineSpan(range, span.style)
         }
-        var markdown = render(text: text, atoms: atoms, wrappers: wrappers)
+        let output = render(text: text, atoms: atoms, wrappers: wrappers)
+        var markdown = output.text
         switch context {
         case .paragraph:
-            // A soft break at either end would write a blank line, which ends the paragraph (and loosens a list).
-            markdown = MarkdownEscaper.protectLineStarts(markdown).trimmingCharacters(in: .newlines)
+            // A soft break at either end would write a blank line, which ends the paragraph (and loosens a list); spaces
+            // at its end mean nothing, and are left out. Only line endings are trimmed: a U+2028 there is text.
+            markdown = MarkdownEscaper.protectLineStarts(markdown, keeping: output.interiorLines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+            while let last = markdown.last, last == " " || last == "\t" || last == "\n" {
+                markdown.removeLast()
+            }
         case .heading:
-            markdown = protectClosingHashes(markdown)
+            markdown = Self.oneLine(protectClosingHashes(markdown))
         case .tableCell:
-            markdown = markdown.replacingOccurrences(of: "|", with: "\\|")
+            markdown = Self.oneLine(markdown.replacingOccurrences(of: "|", with: "\\|"))
         }
         return markdown
     }
@@ -66,16 +78,30 @@ struct InlineSerializer {
     struct Atom {
         var range: Range<Int>
         var markdown: String
+        /// For a bare URL, address, or `www.` link: what to write instead where GFM wouldn't link it as written, which
+        /// only the Markdown written before it decides (`startsBareLink(after:)`).
+        var unlinkedFallback: String?
     }
 
-    /// Origins whose source still describes their display text: no span may cross one's edge.
-    private func usableOrigins() -> [InlineOrigin] {
-        content.origins.filter { origin in
-            !origin.displayRange.isEmpty && content.spans.allSatisfy { span in
-                let range = span.range
-                return !range.overlaps(origin.displayRange) || origin.displayRange.contains(range)
-                    || (range.contains(origin.displayRange) && !span.style.isCode)
+    /// Markdown being written, and the lines that start inside an atom (raw HTML or a code span over two lines, an
+    /// origin's link): those read as part of the paragraph already, and are left as they are (`protectLineStarts`).
+    private struct Output {
+        var text = ""
+        /// The line ends written so far.
+        var lines = 0
+        var interiorLines: Set<Int> = []
+
+        mutating func write(_ piece: String, isAtom: Bool = false) {
+            if piece.contains("\n") {
+                let characters = Array(piece)
+                for (offset, character) in characters.enumerated() where character == "\n" {
+                    lines += 1
+                    if isAtom, offset < characters.count - 1 {
+                        interiorLines.insert(lines)
+                    }
+                }
             }
+            text += piece
         }
     }
 
@@ -83,11 +109,23 @@ struct InlineSerializer {
         let string = Self.string(text, span.range)
         switch span.style {
         case .softBreak:
+            // Ending a line that holds nothing (the text between two breaks deleted), it would write a blank line,
+            // which ends the paragraph.
+            if startsBlankLine(span, in: text) {
+                return Atom(range: span.range, markdown: "")
+            }
             return Atom(range: span.range, markdown: context == .paragraph ? "\n" : " ")
         case .hardBreak(let style):
-            // A break ending the text isn't one: CommonMark would show its backslash.
-            guard span.range.upperBound < text.count else {
+            // A backslash or spaces break with nothing after it but blanks isn't one: the paragraph ends there, and
+            // CommonMark would show its backslash. A `<br>` is markup of its own, and stays.
+            let isTag = if case .html = style { true } else { false }
+            if !isTag, onlyBlanks(after: span.range.upperBound, in: text) {
                 return Atom(range: span.range, markdown: "")
+            }
+            if style == .spaces, startsBlankLine(span, in: text) {
+                // Alone on its line (the text before it deleted), two spaces would make a blank line, which ends the
+                // paragraph; a backslash keeps the empty line the view shows.
+                return Atom(range: span.range, markdown: context == .paragraph ? "\\\n" : "<br>")
             }
             return Atom(range: span.range, markdown: hardBreak(style))
         case .image(let image):
@@ -96,9 +134,10 @@ struct InlineSerializer {
             return Atom(range: span.range, markdown: Self.code(string, backticks: backticks))
         case .raw:
             return Atom(range: span.range, markdown: string)
-        case .link(let link) where !safe && link.form == .autolink && "http://" + string == link.destination:
-            // A bare `www.` link: GFM links the text again as written, escapes and all would break it.
-            return Atom(range: span.range, markdown: string)
+        case .link(let link) where !safe && link.form == .autolink && string.hasPrefix("www.") && "http://" + string == link.destination:
+            // A bare `www.` link: GFM links the text again as written, escapes and all would break it. Where it wouldn't
+            // link it, it's written as an inline link.
+            return Atom(range: span.range, markdown: string, unlinkedFallback: Self.linkHoldingAnywhere(string, destination: link.destination))
         case .strong, .emphasis, .strikethrough, .underline, .link:
             return nil
         }
@@ -122,12 +161,14 @@ struct InlineSerializer {
     // MARK: Rendering
 
     /// Walks the text between every boundary, closing and reopening wrappers so their delimiters nest properly.
-    private func render(text: [UInt16], atoms: [Atom], wrappers: [InlineSpan]) -> String {
+    private func render(text: [UInt16], atoms: [Atom], wrappers: [InlineSpan]) -> Output {
         var boundaries = Set([0, text.count])
         atoms.forEach { boundaries.formUnion([$0.range.lowerBound, $0.range.upperBound]) }
         wrappers.forEach { boundaries.formUnion([$0.range.lowerBound, $0.range.upperBound]) }
         let points = boundaries.filter { $0 <= text.count }.sorted()
-        var output = ""
+        // A paragraph opening with `[` could be a link definition, whose label can run over lines, if a `]:` closed it.
+        let opensWithBracket = text.first { $0 != 0x20 && $0 != 0x09 } == UInt16(UInt8(ascii: "["))
+        var output = Output()
         var open: [InlineSpan] = []
         var atomIndex = 0
         for (start, end) in zip(points, points.dropFirst()) {
@@ -135,7 +176,7 @@ struct InlineSerializer {
             // Close from the innermost out to the first wrapper that isn't active anymore, then reopen what still is.
             if let firstEnded = open.firstIndex(where: { span in !active.contains { $0 == span } }) {
                 for span in open[firstEnded...].reversed() {
-                    output += closing(span, text: text)
+                    output.write(closing(span, text: text))
                 }
                 open.removeSubrange(firstEnded...)
             }
@@ -144,24 +185,106 @@ struct InlineSerializer {
             let starting = active.filter { span in !open.contains { $0 == span } }
                 .sorted { ($0.range.upperBound, $0.style.isLink ? 0 : 1) > ($1.range.upperBound, $1.style.isLink ? 0 : 1) }
             for span in starting {
-                output += opening(span, text: text)
+                output.write(opening(span, text: text))
                 open.append(span)
             }
             while atomIndex < atoms.count, atoms[atomIndex].range.upperBound <= start {
                 atomIndex += 1
             }
             if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound == start {
-                output += atoms[atomIndex].markdown
+                let atom = atoms[atomIndex]
+                let isLinked = atom.unlinkedFallback == nil || Self.startsBareLink(after: output.text.last)
+                output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true)
             } else if atomIndex >= atoms.count || atoms[atomIndex].range.lowerBound >= end {
                 let before = start > 0 ? Self.character(text, start - 1) : nil
-                let after = end < text.count ? Self.character(text, end) : nil
-                output += MarkdownEscaper.escapeInline(Substring(Self.string(text, start..<end)), before: before, after: after, safe: safe)
+                let after = end < text.count ? writtenStart(at: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text) : nil
+                let escaped = MarkdownEscaper.escapeInline(
+                    Substring(Self.string(text, start..<end)),
+                    before: before,
+                    after: after,
+                    safe: safe,
+                    definable: opensWithBracket
+                )
+                output.write(fitted(escaped, before: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text))
             }
         }
         for span in open.reversed() {
-            output += closing(span, text: text)
+            output.write(closing(span, text: text))
         }
         return output
+    }
+
+    /// A heading or cell is one line: a line ending inside a piece written whole (raw HTML or a tag on two lines, joined
+    /// from a paragraph) is a space there, as HTML and code read one anyway; left in, it would end the block.
+    private static func oneLine(_ markdown: String) -> String {
+        guard markdown.contains(where: isLineEnding) else {
+            return markdown
+        }
+        return String(markdown.map { isLineEnding($0) ? " " : $0 })
+    }
+
+    /// A Markdown line ending: not U+2028 and the like, which are text there.
+    static func isLineEnding(_ character: Character) -> Bool {
+        character == "\n" || character == "\r" || character == "\r\n"
+    }
+
+    /// Generated text for a run ending at `end`, fitted to what's written after it: spaces typed before a line break
+    /// would join it in the file, two of them making a soft break hard; and a `!` right before a link's `[` would make
+    /// it an image.
+    private func fitted(_ written: String, before end: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> String {
+        var written = written
+        if let atom = atoms.first, atom.range.lowerBound == end, Self.startsWithLineEnding(atom.markdown) {
+            while written.last == " " || written.last == "\t" {
+                written.removeLast()
+            }
+        }
+        // (Safe mode has escaped every `!` already.)
+        if !safe, written.last == "!", opensBracket(at: end, atoms: atoms, wrappers: wrappers, text: text) {
+            written.insert("\\", at: written.index(before: written.endIndex))
+        }
+        return written
+    }
+
+    /// The first character written at `offset`: a closing or opening delimiter there, an atom's first byte, or else the
+    /// text's own character.
+    private func writtenStart(at offset: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> Character? {
+        if let span = wrappers.first(where: { $0.range.upperBound == offset }) {
+            return closing(span, text: text).first
+        }
+        if let span = wrappers.first(where: { $0.range.lowerBound == offset }) {
+            return opening(span, text: text).first
+        }
+        if let atom = atoms.first, atom.range.lowerBound == offset {
+            // A bare link GFM wouldn't link after what's written before it is written as its fallback (`render`).
+            if let fallback = atom.unlinkedFallback, offset > 0, !Self.startsBareLink(after: Self.character(text, offset - 1)) {
+                return fallback.first
+            }
+            return atom.markdown.first
+        }
+        return Self.character(text, offset)
+    }
+
+    /// Whether what's written at `offset` starts with `[`: a link's opening, or an atom (a link's source) that does.
+    private func opensBracket(at offset: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> Bool {
+        if let atom = atoms.first, atom.range.lowerBound == offset,
+           atom.markdown.hasPrefix("[") || atom.unlinkedFallback?.hasPrefix("[") == true {
+            return true
+        }
+        return wrappers.contains { $0.range.lowerBound == offset && opening($0, text: text).hasPrefix("[") }
+    }
+
+    private static func startsWithLineEnding(_ markdown: String) -> Bool {
+        markdown.drop { $0 == " " || $0 == "\t" }.first == "\n"
+    }
+
+    /// An HTML style's opening and closing tags: `tag` is the opening tag as written when it has attributes, or else
+    /// the tag's name.
+    static func htmlTags(_ tag: String) -> (open: String, close: String) {
+        guard tag.hasPrefix("<") else {
+            return ("<\(tag)>", "</\(tag)>")
+        }
+        let name = tag.dropFirst().prefix { !$0.isWhitespace && $0 != ">" && $0 != "/" }
+        return (tag, "</\(name)>")
     }
 
     private func hardBreak(_ style: HardBreakStyle) -> String {
@@ -204,16 +327,9 @@ struct InlineSerializer {
     }
 }
 
-private extension InlineStyle {
+extension InlineStyle {
     var isLink: Bool {
         if case .link = self {
-            return true
-        }
-        return false
-    }
-
-    var isCode: Bool {
-        if case .code = self {
             return true
         }
         return false

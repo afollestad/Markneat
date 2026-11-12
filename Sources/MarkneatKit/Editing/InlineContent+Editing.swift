@@ -16,8 +16,9 @@ extension InlineContent {
         self.init(text: display, spans: spans)
     }
 
-    /// The content within `range` of `text` (UTF-16 offsets): spans clipped to it, origins kept only when wholly
-    /// inside, since an origin's source can't be cut.
+    /// The content within `range` of `text` (UTF-16 offsets): spans clipped to it, and origins kept when wholly inside.
+    /// A styled run's source can't be cut; a plain-text run that `range` cuts keeps the source of its part
+    /// (`InlineOrigin.keptEnds`), so a block split by Return keeps both halves' bytes.
     public func slice(_ range: Range<Int>) -> InlineContent {
         let range = range.clamped(to: 0..<length)
         let units = Array(text.utf16)
@@ -25,25 +26,51 @@ extension InlineContent {
             let clipped = span.range.clamped(to: range)
             return clipped.isEmpty ? nil : InlineSpan(shift(clipped, by: -range.lowerBound), span.style)
         }
-        let origins = origins.compactMap { origin -> InlineOrigin? in
-            range.contains(origin.displayRange) && !origin.displayRange.isEmpty
-                ? InlineOrigin(displayRange: shift(origin.displayRange, by: -range.lowerBound), source: origin.source)
-                : nil
+        let origins = origins.flatMap { origin -> [InlineOrigin] in
+            if range.contains(origin.displayRange), !origin.displayRange.isEmpty {
+                return [InlineOrigin(displayRange: shift(origin.displayRange, by: -range.lowerBound), source: origin.source)]
+            }
+            let part = origin.displayRange.clamped(to: range)
+            guard !part.isEmpty, !self.spans.contains(where: { $0.range.overlaps(origin.displayRange) }) else {
+                return []
+            }
+            // The run's start or its end, whichever the part holds; a middle part holds neither.
+            let ends: InlineOrigin.Ends
+            if part.lowerBound == origin.displayRange.lowerBound {
+                ends = .start
+            } else if part.upperBound == origin.displayRange.upperBound {
+                ends = .end
+            } else {
+                return []
+            }
+            let shown = String(decoding: units[origin.displayRange], as: UTF16.self)
+            let kept = String(decoding: units[part], as: UTF16.self)
+            return InlineOrigin.keptEnds(source: origin.source, shown: shown, edited: kept, ends: ends).map { end in
+                InlineOrigin(displayRange: shift(end.displayRange, by: part.lowerBound - range.lowerBound), source: end.source)
+            }
         }
         return InlineContent(text: String(decoding: units[range], as: UTF16.self), spans: spans, origins: origins)
     }
 
     /// This content followed by `other`. A style running up to the join and continuing past it becomes one span, and
     /// origins under a joined span are dropped: their source closes a delimiter the joined span no longer closes.
+    ///
+    /// Code spans meeting there join whatever their fences (written side by side, their backticks would run together),
+    /// but only where the same other styles cover both sides: joined across a link's edge, the link would have to take
+    /// in the rest of the code. The editor joins code the same way (`InlineExtractor`).
     public func appending(_ other: InlineContent) -> InlineContent {
         let offset = length
         var spans = spans
         var joined: [Range<Int>] = []
         for span in other.spans {
             let moved = InlineSpan(shift(span.range, by: offset), span.style)
-            if moved.range.lowerBound == offset, span.style.joins,
-               let index = spans.firstIndex(where: { $0.range.upperBound == offset && $0.style == span.style }) {
-                spans[index].range = spans[index].range.lowerBound..<moved.range.upperBound
+            if moved.range.lowerBound == offset,
+               let index = spans.firstIndex(where: { $0.range.upperBound == offset && joins($0.style, span.style, with: other) }) {
+                var style = span.style
+                if case .code(let left) = spans[index].style, case .code(let right) = span.style {
+                    style = .code(backticks: max(left, right))
+                }
+                spans[index] = InlineSpan(spans[index].range.lowerBound..<moved.range.upperBound, style)
                 joined.append(spans[index].range)
             } else {
                 spans.append(moved)
@@ -53,6 +80,22 @@ extension InlineContent {
         let origins = (origins + other.origins.map { InlineOrigin(displayRange: shift($0.displayRange, by: offset), source: $0.source) })
             .filter { origin in !joined.contains { $0.overlaps(origin.displayRange) } }
         return InlineContent(text: text + other.text, spans: spans, origins: origins)
+    }
+
+    /// Whether `left`, ending this content, and `right`, starting `other`, read as one run.
+    private func joins(_ left: InlineStyle, _ right: InlineStyle, with other: InlineContent) -> Bool {
+        guard case .code = left, case .code = right else {
+            return right.joins && left == right
+        }
+        func covering(_ offset: Int, in spans: [InlineSpan]) -> Set<InlineStyle> {
+            Set(spans.filter { span in
+                guard case .code = span.style else {
+                    return span.range.contains(offset)
+                }
+                return false
+            }.map(\.style))
+        }
+        return covering(length - 1, in: spans) == covering(0, in: other.spans)
     }
 
     private func shift(_ range: Range<Int>, by offset: Int) -> Range<Int> {

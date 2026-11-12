@@ -15,7 +15,32 @@ public final class BlockListView: NSScrollView {
     static let overscan: CGFloat = 400
 
     public private(set) var theme: EditorTheme
-    private(set) var document: MarkdownDocument?
+    var document: MarkdownDocument?
+    /// Whether blocks take the caret and typing: off while the file can't be saved.
+    public var isEditable = false {
+        willSet {
+            if newValue != isEditable {
+                // Re-showing its block would drop a composition.
+                commitMarkedText()
+            }
+        }
+        didSet {
+            if isEditable != oldValue {
+                if !isEditable, (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true {
+                    // The caret's block stops taking it; the keyboard stays in the document, for the scroll keys.
+                    window?.makeFirstResponder(canvas)
+                }
+                generation += 1
+                tileBlocks()
+            }
+        }
+    }
+    /// The rendered view's undo history (`EditHistory`), whose steps the controller's undo manager holds.
+    let history = EditHistory()
+    /// Where vertical caret moves aim, across blocks of different lengths, until the caret moves any other way.
+    var stickyX: CGFloat?
+    /// The caret as an edit in a block began, before its text changed: where undoing the edit puts it back.
+    var caretBeforeEdit: DocumentPosition?
     var index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: 15, width: 600)
     var segmented: [BlockID: SegmentedText] = [:]
     let canvas = BlockListCanvas()
@@ -45,6 +70,7 @@ public final class BlockListView: NSScrollView {
         verticalScroller = BlockListScroller()
         documentView = canvas
         canvas.list = self
+        history.list = self
         index.pointsPerEm = theme.pointsPerEm
     }
 
@@ -53,10 +79,29 @@ public final class BlockListView: NSScrollView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    /// Shows `document`, keeping the place of whatever leaf was at the top, as across a reload.
-    public func setDocument(_ document: MarkdownDocument?) {
-        let place = topPlace()
-        unmountAll()
+    /// Commits an input method's composition in the block that has one, as before undo, a theme change, or a mode
+    /// switch: marked text never reaches the model, so it would be lost. A reload drops it instead (`setDocument`).
+    public func commitMarkedText() {
+        for block in mounted.values where block.view.hasMarkedText() {
+            block.view.unmarkText()
+            // The input method lets go of the composition too, or it would send it again with the next key.
+            block.view.inputContext?.discardMarkedText()
+        }
+    }
+
+    /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as
+    /// across a reload: by identity, which a reload keeps for blocks that didn't change (`adoptingIdentities(from:)`), or
+    /// by position when the block is gone or changed. Another file (`keepingPlace` false) keeps neither: its blocks'
+    /// identities count from the same start, so they'd match blocks that have nothing to do with them.
+    public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true) {
+        let place = keepingPlace ? topPlace() : nil
+        let placeBlock = place.flatMap { place in self.document.map { $0.leaves[min(place.leaf, $0.leaves.count - 1)].id } }
+        let caret = keepingPlace ? caretPosition() : nil
+        let caretBlock = caret.flatMap { caret in self.document.map { $0.leaves[caret.index].id } }
+        stickyX = nil
+        // A run of typing names its block by identity, which another document's blocks can share.
+        history.breakTypingRun()
+        let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
         renderCache.removeAll()
         prefetch?.cancel()
         prefetch = nil
@@ -71,17 +116,35 @@ public final class BlockListView: NSScrollView {
             index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: theme.pointsPerEm, width: geometry.width)
             segmented = [:]
         }
+        // Only once the new document and index are in: pooling the caret's view and moving the keyboard switch the
+        // input context, which an input method answers while the main run loop turns (`release(_:)`). Views go back to
+        // the pool before the keyboard moves, dropping a composition that handing off the keyboard could commit.
+        unmountAll()
+        if hadKeyboard {
+            // The keyboard stays in the document until the caret lands again.
+            window?.makeFirstResponder(canvas)
+        }
         sizeCanvas(geometry)
         if let place {
-            scroll(toLeaf: place.leaf, offset: place.offset)
+            scroll(toLeaf: placeBlock.flatMap { leafIndex(of: $0) } ?? place.leaf, offset: place.offset)
         }
         tileBlocks()
+        if let caret {
+            restoreCaret(at: DocumentPosition(index: caretBlock.flatMap { leafIndex(of: $0) } ?? caret.index, offset: caret.offset))
+        }
+    }
+
+    /// Where block `id` is now, by looking: done once per reload, never per keystroke.
+    private func leafIndex(of id: BlockID) -> Int? {
+        document?.leaves.enumerated().first { $0.element.id == id }?.offset
     }
 
     public func setTheme(_ theme: EditorTheme) {
         guard theme != self.theme else {
             return
         }
+        // Re-showing its block would drop a composition.
+        commitMarkedText()
         let geometry = columnGeometry()
         let anchor = captureAnchor(geometry)
         self.theme = theme
@@ -114,6 +177,7 @@ public final class BlockListView: NSScrollView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         controller?.applyPendingFocus()
+        controller?.applyPendingCaret()
     }
 
     public override func tile() {
@@ -137,6 +201,11 @@ public final class BlockListView: NSScrollView {
         )
     }
 
+    /// Where the last block's slot ends, in the canvas.
+    var contentBottom: CGFloat {
+        columnGeometry().top + CGFloat(index.totalHeight)
+    }
+
     func sizeCanvas(_ geometry: ColumnGeometry) {
         let height = geometry.top + CGFloat(index.totalHeight) + (theme.pointsPerEm * EditorMetrics.documentBottomPadding).rounded()
         let size = NSSize(width: contentView.bounds.width, height: max(height, contentView.bounds.height))
@@ -146,10 +215,13 @@ public final class BlockListView: NSScrollView {
     }
 
     func unmountAll() {
-        for block in mounted.values {
-            pool.enqueue(block.view)
-        }
+        // Unmounted before any is pooled: pooling the caret's view can turn the run loop (`release(_:)`), and a tile
+        // then mustn't find views already in the pool still mounted.
+        let views = mounted.values.map(\.view)
         mounted.removeAll()
+        for view in views {
+            pool.enqueue(view)
+        }
     }
 }
 
@@ -171,18 +243,18 @@ struct Anchor {
 /// One mounted item: its view and what drawing its chrome needs.
 struct MountedBlock {
     let view: TextBlockView
-    let leaf: Int
+    var leaf: Int
     let segment: Int
     let containers: ContainerPath
     /// The view's width, which every item of the same depth shares.
     let width: CGFloat
-    let height: CGFloat
+    var height: CGFloat
     /// The `generation` the view was filled in.
     let generation: Int
     /// Per container frame: whether the previous item sits in the same one (a quote's bar runs up through the gap), and
     /// whether this item opens it (a list item's marker goes beside it).
-    let continues: [Bool]
-    let opens: [Bool]
+    var continues: [Bool]
+    var opens: [Bool]
 }
 
 /// A rendered item's identity: its leaf and segment. The cache it keys is emptied whenever `generation` changes.

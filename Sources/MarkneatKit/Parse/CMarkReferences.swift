@@ -13,21 +13,27 @@ struct ParsedDefinition: Equatable {
 
 /// Reads reference definitions with cmark's own parser, so labels, destinations, and titles match what cmark resolves
 /// links against.
+///
+/// cmark's scanners write a NUL just past the end of the text they're handed (and put the byte back after), so it gets a
+/// copy of its own with a spare NUL past the length it's told: never the caller's array, which the write would run off
+/// the end of, and which other threads may be reading.
 enum CMarkReferences {
     /// The definitions `content` (lines joined by `\n`) starts with, read the way cmark strips them from the start of a
     /// paragraph; empty when it starts with anything else.
     static func leadingDefinitions(in content: ArraySlice<UInt8>) -> [ParsedDefinition] {
         // cmark's paragraph content ends every line with its newline, and its destination scan needs one to stop at.
-        (content + [10]).withUnsafeBufferPointer { buffer in
-            guard let base = buffer.baseAddress else {
+        var bytes = Array(content) + [10, 0]
+        return bytes.withUnsafeMutableBufferPointer { storage in
+            guard let base = storage.baseAddress else {
                 return []
             }
+            let buffer = UnsafeBufferPointer(start: base, count: storage.count - 1)
             let mem = cmark_get_default_mem_allocator()
             var definitions: [ParsedDefinition] = []
             var offset = 0
             while offset < buffer.count, buffer[offset] == UInt8(ascii: "["), let refmap = cmark_reference_map_new(mem) {
                 defer { cmark_map_free(refmap) }
-                var chunk = cmark_chunk(data: UnsafeMutablePointer(mutating: base + offset), len: bufsize_t(buffer.count - offset), alloc: 0)
+                var chunk = cmark_chunk(data: base + offset, len: bufsize_t(buffer.count - offset), alloc: 0)
                 let length = Int(cmark_parse_reference_inline(mem, &chunk, refmap))
                 guard length > 0 else {
                     break
@@ -45,11 +51,12 @@ enum CMarkReferences {
 
     /// Adds the definitions in `source` to `refmap`, for an inline parse to resolve links against.
     static func add(_ source: [UInt8], to refmap: UnsafeMutablePointer<cmark_map>) {
-        source.withUnsafeBufferPointer { buffer in
-            guard let base = buffer.baseAddress else {
+        var bytes = source + [0]
+        bytes.withUnsafeMutableBufferPointer { storage in
+            guard let base = storage.baseAddress else {
                 return
             }
-            var chunk = cmark_chunk(data: UnsafeMutablePointer(mutating: base), len: bufsize_t(buffer.count), alloc: 0)
+            var chunk = cmark_chunk(data: base, len: bufsize_t(storage.count - 1), alloc: 0)
             _ = cmark_parse_reference_inline(refmap.pointee.mem, &chunk, refmap)
         }
     }

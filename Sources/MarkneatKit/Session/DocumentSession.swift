@@ -43,9 +43,35 @@ public final class DocumentSession {
         hasUnsavedEdits || hasUncommittedEdits
     }
     /// Keystrokes an editor holds before committing them through `edit(_:)` (source mode does, to parse off the main
-    /// actor). While set, a change on disk becomes a conflict instead of a reload that would discard them, and `close()`
-    /// refuses; the editor commits them before a flush, a file switch, or quit.
-    public var hasUncommittedEdits = false
+    /// actor; the rendered view does while an input method composes). While set, a change on disk becomes a conflict
+    /// instead of a reload that would discard them, and `close()` refuses; the editor commits them before a flush, a
+    /// file switch, or quit. An autosave waits for them too: a save that read back differently would replace the
+    /// blocks they're on. It goes ahead once they land, or are taken back.
+    public var hasUncommittedEdits = false {
+        didSet {
+            guard !hasUncommittedEdits else {
+                return
+            }
+            if let held = heldReparse {
+                heldReparse = nil
+                // Read back while they were pending; taken up now, unless an edit came since, whose save reads back.
+                if held.generation == generation {
+                    setDocument(held.document, saved: true)
+                    hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
+                }
+            }
+            if isAutosaveWaiting {
+                isAutosaveWaiting = false
+                // A timer came due meanwhile, the deadline perhaps: the save is due now.
+                Task { await performSave(.edits) }
+            }
+        }
+    }
+    /// A save's document, read back differently than written, that waits for uncommitted edits to land before it
+    /// replaces the blocks they're on, with the generation it was written at.
+    @ObservationIgnored private var heldReparse: (document: MarkdownDocument, generation: Int)?
+    /// An autosave came due while edits were uncommitted, and waits for them.
+    private(set) var isAutosaveWaiting = false
     /// Edits in the document that aren't on disk yet, or a conflict that awaits a choice.
     var hasUnsavedEdits = false
     /// Why the last save failed, until a save succeeds.
@@ -215,12 +241,24 @@ public final class DocumentSession {
         }
     }
 
-    /// Applies a saved outcome: the document, now clean, points into what was written when no edit came since.
+    /// Applies a saved outcome: the document, now clean, points into what was written when no edit came since. A
+    /// document parsed again from what was written may hold other blocks, so it's a new generation, which views showing
+    /// the old blocks reload for; otherwise the blocks are the same, and only where their text lives changed.
     func applySaved(_ serialized: SerializedDocument, generation saved: Int) {
         saveFailure = nil
         if saved == generation, phase == .ready {
-            document = serialized.document
-            state.update { $0.document = serialized.document }
+            if serialized.isReparsed {
+                // An input method composing (or source mode's typing) on the blocks the views show would lose them; the
+                // model takes up what the file reads back once that settles (`hasUncommittedEdits`).
+                if hasUncommittedEdits {
+                    heldReparse = (serialized.document, generation)
+                } else {
+                    setDocument(serialized.document, saved: true)
+                }
+            } else {
+                document = serialized.document
+                state.update { $0.document = serialized.document }
+            }
         }
         hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
     }
@@ -243,7 +281,17 @@ public final class DocumentSession {
             } catch {
                 return
             }
-            await self?.performSave(.edits)
+            guard let self else {
+                return
+            }
+            guard !hasUncommittedEdits else {
+                isAutosaveWaiting = true
+                // Spent: a deadline left set would never be armed again.
+                autosaveTask = nil
+                deadlineTask = nil
+                return
+            }
+            await performSave(.edits)
         }
     }
 
@@ -293,7 +341,9 @@ public final class DocumentSession {
     }
 
     /// Makes `parsed` the document, as read from `file`, with nothing unsaved. `digest` names the change on disk this
-    /// reviews; a newer one the agent has found since keeps saves stopped until it's applied too.
+    /// reviews; a newer one the agent has found since keeps saves stopped until it's applied too. A reload passes the
+    /// parse with the identities of blocks that didn't change already adopted (`adoptingIdentitiesInBackground(from:)`),
+    /// so the editor keeps its place and caret.
     func adopt(_ parsed: MarkdownDocument, from file: LoadedMarkdownFile, digest: Data?) {
         readOnlyReason = file.readOnlyReason
         state.update { values in

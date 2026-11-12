@@ -1,0 +1,298 @@
+import AppKit
+import MarkneatKit
+
+/// The keys a block hands the list (`TextBlockView.doCommand(by:)`): the ones that cross its edges, as model edits, and
+/// caret movement into the blocks around it. Any other key, or one that stays inside the block, stays with the block.
+extension BlockListView {
+    /// Handles `selector` for `view`, returning whether it did. Vertical moves keep the caret's horizontal place
+    /// (`stickyX`) from one block to the next; anything else lets it go.
+    func perform(_ selector: Selector, in view: TextBlockView) -> Bool {
+        let vertical = selector == #selector(NSResponder.moveUp(_:)) || selector == #selector(NSResponder.moveDown(_:))
+        if !vertical {
+            stickyX = nil
+        }
+        // A composition still marked in another block (its view no longer has the keyboard) lands first, rather than
+        // reaching the model raw through a split or merge that reads that block's text.
+        commitMarkedText()
+        guard let document, let item = item(of: view) else {
+            return false
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        let kind = document.leaves[leafIndex].kind
+        let selection = view.selectedRange()
+        let caret = Self.modelOffset(selection.location, in: view)
+        // The end as the view shows it, where an empty block's placeholder isn't text.
+        let length = Self.modelOffset((view.string as NSString).length, in: view)
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
+             #selector(NSResponder.insertParagraphSeparator(_:)):
+            // Code and the other text blocks take Return as a line of their own. (A `where` here would guard only the
+            // last of the three.)
+            guard Self.isInline(kind) else {
+                return false
+            }
+            split(leafIndex, replacing: selection, in: view)
+        case #selector(NSResponder.deleteBackward(_:)) where selection.length == 0 && caret == 0:
+            mergeBackward(leafIndex)
+        case #selector(NSResponder.deleteForward(_:)) where selection.length == 0 && caret == length:
+            mergeForward(leafIndex)
+        case #selector(NSResponder.insertTab(_:)) where Self.isInline(kind) && caret == 0:
+            // A tab at a paragraph's start would make it code; lists and tables take Tab for themselves.
+            break
+        case #selector(NSResponder.moveUp(_:)) where isOnFirstLine(view):
+            moveVertically(from: item, in: view, upward: true)
+        case #selector(NSResponder.moveDown(_:)) where isOnLastLine(view):
+            moveVertically(from: item, in: view, upward: false)
+        case #selector(NSResponder.moveLeft(_:)) where selection.length == 0 && caret == 0:
+            moveHorizontally(from: item, backward: true)
+        case #selector(NSResponder.moveRight(_:)) where selection.length == 0 && caret == length:
+            moveHorizontally(from: item, backward: false)
+        case #selector(NSResponder.moveToBeginningOfDocument(_:)):
+            moveToDocumentEdge(end: false)
+        case #selector(NSResponder.moveToEndOfDocument(_:)):
+            moveToDocumentEdge(end: true)
+        case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)):
+            canvas.scrollPageDown(nil)
+        case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)):
+            canvas.scrollPageUp(nil)
+        default:
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Structural edits
+
+    /// Return: the block splits at the caret (`DocumentEdit.split`), and the caret starts the new one. Selected text goes
+    /// first, in the same step, as typing over it would.
+    private func split(_ leafIndex: Int, replacing selection: NSRange, in view: TextBlockView) {
+        let start = Self.modelOffset(selection.location, in: view)
+        let end = Self.modelOffset(NSMaxRange(selection), in: view)
+        var created: Int?
+        commitStructural(touching: leafIndex) { document in
+            // The offsets are the view's.
+            reconcile([leafIndex], in: &document)
+            if end > start {
+                document.delete(from: DocumentPosition(index: leafIndex, offset: start), to: DocumentPosition(index: leafIndex, offset: end))
+            }
+            created = document.split(at: DocumentPosition(index: leafIndex, offset: start))
+        }
+        if let created {
+            placeCaret(at: DocumentPosition(index: created, offset: 0))
+        }
+    }
+
+    /// Backspace at a block's start: it joins the block before (`mergeWithPrevious`), or takes its place when that's
+    /// a divider. A table row before it stays, and so does a block too large to show whole (`segmented`), which
+    /// joined would be laid out at once; the caret moves to the block before instead. So does a block of the other
+    /// sort, text into inline or the reverse, which a join would keep only the display text of (a link's address, an
+    /// image's Markdown gone), unless it's empty, when it simply goes. Where no join can be made, an empty block
+    /// Backspace is pressed in goes too (as one made by a click below a trailing table), the caret going back before it.
+    private func mergeBackward(_ leafIndex: Int) {
+        guard let document, leafIndex > 0 else {
+            return
+        }
+        let previous = document.leaves[leafIndex - 1]
+        let otherSort = Self.isInline(previous.kind) != Self.isInline(document.leaves[leafIndex].kind) && previous.kind != .thematicBreak
+        if otherSort, !Self.isTableRow(previous.kind), segmented[previous.id] == nil, document.content(at: leafIndex - 1).length == 0 {
+            if commitStructural(touching: leafIndex - 1, { $0.delete((leafIndex - 1)..<leafIndex) }) {
+                placeCaret(at: DocumentPosition(index: leafIndex - 1, offset: 0))
+            }
+            return
+        }
+        guard !otherSort, !Self.isTableRow(previous.kind), segmented[previous.id] == nil else {
+            let item = index.firstItem(ofLeaf: leafIndex)
+            guard document.content(at: leafIndex).length == 0 else {
+                moveHorizontally(from: item, backward: true)
+                return
+            }
+            // Found first, by leaf (before this one, so its index stays as this block goes), with the caret still here
+            // for undo to put back.
+            let target = editableItem(from: item, step: -1).map { index.leaf(ofItem: $0) }
+            if commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }), let target {
+                placeCaret(at: DocumentPosition(index: target, offset: Int.max))
+            }
+            return
+        }
+        var joined: DocumentPosition?
+        commitStructural(touching: leafIndex - 1) { document in
+            reconcile([leafIndex - 1, leafIndex], in: &document)
+            joined = document.mergeWithPrevious(at: leafIndex)
+        }
+        if let joined {
+            placeCaret(at: joined)
+        }
+    }
+
+    /// Delete at a block's end: the block after joins this one, unless it's a table row, too large to show whole, or of
+    /// the other sort (text and inline), which a join would keep only the display text of; an empty one of the other
+    /// sort simply goes.
+    private func mergeForward(_ leafIndex: Int) {
+        guard let document, leafIndex + 1 < document.leaves.count else {
+            return
+        }
+        let next = document.leaves[leafIndex + 1]
+        guard !Self.isTableRow(document.leaves[leafIndex].kind), !Self.isTableRow(next.kind), segmented[next.id] == nil else {
+            return
+        }
+        if Self.isInline(next.kind) != Self.isInline(document.leaves[leafIndex].kind), next.kind != .thematicBreak {
+            if document.content(at: leafIndex + 1).length == 0 {
+                let caret = caretPosition()
+                if commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
+                    placeCaret(at: caret)
+                }
+            }
+            return
+        }
+        var joined: DocumentPosition?
+        commitStructural(touching: leafIndex) { document in
+            reconcile([leafIndex, leafIndex + 1], in: &document)
+            joined = document.mergeWithPrevious(at: leafIndex + 1)
+        }
+        if let joined {
+            placeCaret(at: joined)
+        }
+    }
+
+    private static func isTableRow(_ kind: LeafKind) -> Bool {
+        if case .tableRow = kind {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Moving between blocks
+
+    /// ↑ on a block's first line or ↓ on its last: the caret goes to the nearest block that takes typing, on its last
+    /// or first line, as near the same horizontal place as that line allows. Past the document's ends it goes to the
+    /// start or end of the block it's in, as in a text view.
+    private func moveVertically(from item: Int, in view: TextBlockView, upward: Bool) {
+        let caretX = stickyX ?? caretRect(in: view).minX
+        stickyX = caretX
+        guard let target = editableItem(from: item, step: upward ? -1 : 1), let targetView = mounted[target]?.view else {
+            let end = (view.string as NSString).length
+            view.setSelectedRange(NSRange(location: upward ? 0 : end, length: 0))
+            return
+        }
+        history.breakTypingRun()
+        let line = upward ? lastLineRect(in: targetView) : firstLineRect(in: targetView)
+        let point = targetView.convert(NSPoint(x: caretX, y: 0), from: canvas)
+        let offset = targetView.characterIndexForInsertion(at: NSPoint(x: point.x, y: line.midY))
+        window?.makeFirstResponder(targetView)
+        targetView.setSelectedRange(NSRange(location: min(offset, (targetView.string as NSString).length), length: 0))
+        targetView.scrollRangeToVisible(targetView.selectedRange())
+    }
+
+    /// ⌘↑ or ⌘↓: the caret goes to the start of the first block that takes typing, or the end of the last, and the view
+    /// to the document's start or end, past any block that doesn't.
+    private func moveToDocumentEdge(end: Bool) {
+        guard let document else {
+            return
+        }
+        let step = end ? -1 : 1
+        var leafIndex = end ? document.leaves.count - 1 : 0
+        while leafIndex >= 0, leafIndex < document.leaves.count {
+            let leaf = document.leaves[leafIndex]
+            if Self.isEditable(leaf.kind), segmented[leaf.id] == nil {
+                placeCaret(at: DocumentPosition(index: leafIndex, offset: end ? Int.max : 0))
+                break
+            }
+            leafIndex += step
+        }
+        if end {
+            canvas.scrollToEndOfDocument(nil)
+        } else {
+            canvas.scrollToBeginningOfDocument(nil)
+        }
+    }
+
+    /// ← at a block's start or → at its end: the caret goes to the end of the block before or the start of the one
+    /// after.
+    private func moveHorizontally(from item: Int, backward: Bool) {
+        guard let target = editableItem(from: item, step: backward ? -1 : 1) else {
+            return
+        }
+        history.breakTypingRun()
+        // The end as the block shows it (`placeCaret` clamps to its text), which a save may have read back shorter.
+        placeCaret(at: DocumentPosition(index: index.leaf(ofItem: target), offset: backward ? Int.max : 0))
+    }
+
+    /// The item of the nearest leaf past `item`'s in the direction of `step` that takes typing, mounted and scrolled
+    /// into view. It steps by leaf, so a segmented block's items are passed over at once.
+    private func editableItem(from item: Int, step: Int) -> Int? {
+        guard let document else {
+            return nil
+        }
+        var leafIndex = index.leaf(ofItem: item) + step
+        while leafIndex >= 0, leafIndex < document.leaves.count {
+            let leaf = document.leaves[leafIndex]
+            if Self.isEditable(leaf.kind), segmented[leaf.id] == nil {
+                let candidate = index.firstItem(ofLeaf: leafIndex)
+                reveal(candidate)
+                return mounted[candidate] == nil ? nil : candidate
+            }
+            leafIndex += step
+        }
+        return nil
+    }
+
+    /// The caret's rect in the canvas.
+    func caretRect(in view: TextBlockView) -> NSRect {
+        guard let layoutManager = view.layoutManager, let container = view.textContainer else {
+            return .zero
+        }
+        let location = view.selectedRange().location
+        let glyphs = layoutManager.numberOfGlyphs
+        var rect: NSRect
+        if glyphs == 0 {
+            rect = layoutManager.extraLineFragmentRect
+        } else if location >= (view.string as NSString).length, !layoutManager.extraLineFragmentRect.isEmpty {
+            // After a final line break, on the blank line below it.
+            rect = layoutManager.extraLineFragmentRect
+            rect.size.width = 0
+        } else if location >= (view.string as NSString).length {
+            rect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyphs - 1, length: 1), in: container)
+            rect.origin.x = rect.maxX
+        } else {
+            let glyph = layoutManager.glyphIndexForCharacter(at: location)
+            rect = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+        }
+        rect.origin.x += view.textContainerOrigin.x
+        rect.origin.y += view.textContainerOrigin.y
+        return canvas.convert(rect, from: view)
+    }
+
+    private func isOnFirstLine(_ view: TextBlockView) -> Bool {
+        lineRect(at: view.selectedRange().location, in: view).minY <= firstLineRect(in: view).minY + 0.5
+    }
+
+    private func isOnLastLine(_ view: TextBlockView) -> Bool {
+        lineRect(at: view.selectedRange().location, in: view).minY >= lastLineRect(in: view).minY - 0.5
+    }
+
+    /// The line fragment holding the caret at `location`, in the view.
+    private func lineRect(at location: Int, in view: TextBlockView) -> NSRect {
+        guard let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
+            return firstLineRect(in: view)
+        }
+        let length = (view.string as NSString).length
+        if location >= length, !layoutManager.extraLineFragmentRect.isEmpty {
+            return layoutManager.extraLineFragmentRect.offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+        }
+        let glyph = layoutManager.glyphIndexForCharacter(at: min(location, max(length - 1, 0)))
+        return layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+    }
+
+    private func firstLineRect(in view: TextBlockView) -> NSRect {
+        guard let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
+            return view.layoutManager?.extraLineFragmentRect.offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y) ?? .zero
+        }
+        return layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+            .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+    }
+
+    private func lastLineRect(in view: TextBlockView) -> NSRect {
+        lineRect(at: (view.string as NSString).length, in: view)
+    }
+}

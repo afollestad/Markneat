@@ -84,6 +84,45 @@ struct EditorWindowTests {
         #expect(controller.textView?.string == "kept and typed")
     }
 
+    /// An input method's composition lands in the text, reported as a change, when the app commits the text (a mode
+    /// switch, a flush): marked text alone is no change the app hears of.
+    @Test
+    func finishingACompositionLandsItInTheText() throws {
+        let controller = SourceEditorController()
+        controller.load("Hello")
+        let window = Self.host(controller)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        view.setSelectedRange(NSRange(location: 5, length: 0))
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        var changes = 0
+        controller.onTextChange = { changes += 1 }
+        controller.finishComposition()
+        #expect(!view.hasMarkedText())
+        #expect(controller.currentText() == "Helloか")
+        #expect(changes > 0)
+    }
+
+    /// A composition lands in the text, reported as a change, as the keyboard leaves the editor: nothing could reach it
+    /// there again, and the app's commit of the text waits while one is open.
+    @Test
+    func leavingTheEditorCommitsAComposition() throws {
+        let controller = SourceEditorController()
+        controller.load("Hello")
+        let window = Self.host(controller)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        window.makeFirstResponder(view)
+        view.setSelectedRange(NSRange(location: 5, length: 0))
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        var changes = 0
+        controller.onTextChange = { changes += 1 }
+        window.makeFirstResponder(nil)
+        #expect(!controller.isComposing)
+        #expect(controller.currentText() == "Helloか")
+        #expect(changes > 0)
+    }
+
     private static func key(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,

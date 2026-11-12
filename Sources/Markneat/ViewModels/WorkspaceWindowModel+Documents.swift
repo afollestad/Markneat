@@ -51,28 +51,50 @@ extension WorkspaceWindowModel {
 
     // MARK: - Switching
 
-    /// Whether the open file shows as its Markdown source: the window's mode, or a new file waiting for its first line.
-    var isShowingSource: Bool {
-        showsSource || document?.opensInSource == true
-    }
-
-    /// Switches between the rendered view and source mode. Typing in source mode is committed first, so the rendered
-    /// view shows it.
+    /// Switches between the rendered view and source mode, the caret going to the same place in the other. Typing in
+    /// source mode is committed first, and a composition in the rendered view, so each shows the other's last edit; the
+    /// rendered view's undo history goes, since its snapshots don't know the other mode's edits.
     func toggleSource() async {
-        guard isShowingSource else {
-            showsSource = true
+        let target = !(requestedShowsSource ?? showsSource)
+        requestedShowsSource = target
+        defer {
+            if requestedShowsSource == target {
+                requestedShowsSource = nil
+            }
+        }
+        guard let document else {
+            showsSource = target
             return
         }
-        await document?.commitPendingText()
-        document?.opensInSource = false
-        showsSource = false
-        // The text view that may have had the keyboard is going; the rendered view takes it if nothing else has it, so
-        // the scroll keys still work.
-        document?.renderedEditor.focus()
+        guard target != showsSource else {
+            return
+        }
+        if !target {
+            await document.commitPendingText()
+            // A later ⌘/ took it back while the commit landed.
+            guard requestedShowsSource == target, showsSource, self.document === document else {
+                return
+            }
+            let caret = document.renderedCaret(forSourceLocation: document.editor.selectedLocation())
+            showsSource = false
+            document.renderedEditor.resetUndo()
+            // The text view that may have had the keyboard is going; the rendered view takes it, with the caret where
+            // source mode's was, if nothing else has it.
+            document.renderedEditor.focus(at: caret)
+        } else {
+            document.renderedEditor.finishComposition()
+            let caret = document.renderedEditor.caret()
+            showsSource = true
+            document.renderedEditor.resetUndo()
+            if let caret, let location = document.sourceLocation(of: caret) {
+                document.editor.select(location)
+                document.editor.focus()
+            }
+        }
     }
 
-    /// Opens `path` in the editor, closing the file open now first. `focusingEditor` puts the caret in it, as for a new
-    /// file; until the rendered view takes typing, that also shows this one file in source mode.
+    /// Opens `path` in the editor, closing the file open now first. `focusingEditor` puts the caret at its start, as for
+    /// a new file.
     func open(_ path: String, focusingEditor: Bool = false) async {
         await switchDocument(to: path, focusingEditor: focusingEditor)
     }
@@ -110,7 +132,7 @@ extension WorkspaceWindowModel {
     private func performSwitch(to path: String?, focusingEditor: Bool) async {
         if let path, path == openFile {
             if focusingEditor {
-                document?.editor.focus()
+                focusEditor()
             }
             return
         }
@@ -136,12 +158,20 @@ extension WorkspaceWindowModel {
         let settings = services.settings
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }
         document.editor.onGrammarChange = { value in settings.update { $0.checksGrammar = value } }
-        document.opensInSource = focusingEditor
         self.document = document
-        document.needsText = isShowingSource
+        document.needsText = showsSource
         document.start()
         if focusingEditor {
-            document.editor.focus()
+            focusEditor()
+        }
+    }
+
+    /// Puts the caret at the start of the open file, in whichever mode shows it.
+    private func focusEditor() {
+        if showsSource {
+            document?.editor.focus()
+        } else {
+            document?.renderedEditor.placeCaretAtStart()
         }
     }
 
@@ -157,11 +187,16 @@ extension WorkspaceWindowModel {
             // Commits without stopping: a release that fails keeps the file open, still following its session.
             for _ in 0..<3 where !released {
                 await document.commitPendingText()
+                let generation = session.contentGeneration
                 released = await services.sessions.release(session, by: owner)
-                if !released, !session.hasUncommittedEdits {
+                // Typing that landed while it saved goes round again: source mode's, still uncommitted, or the
+                // rendered view's, already a new generation.
+                if !released, !session.hasUncommittedEdits, session.contentGeneration == generation {
                     break
                 }
             }
+            // Committing may have named the file's next pause, which mustn't fall on the next file.
+            autoNameTimer?.cancel()
             guard released else {
                 // The sidebar goes back to the file still open, so its keys act on that, not the one asked for.
                 selectedPath = openFile

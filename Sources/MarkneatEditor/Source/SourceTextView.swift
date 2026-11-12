@@ -22,6 +22,18 @@ final class SourceTextView: NSTextView {
         }
     }
 
+    /// A composition is committed as the keyboard leaves (the sidebar, a field): AppKit leaves it marked, where no key
+    /// reaches it again, and the app's commit of the text would wait on it (`SourceEditorController.isComposing`),
+    /// holding autosave until the next flush.
+    override func resignFirstResponder() -> Bool {
+        if hasMarkedText() {
+            unmarkText()
+            // The input method lets go of it too, or it would send it again with the next key.
+            inputContext?.discardMarkedText()
+        }
+        return super.resignFirstResponder()
+    }
+
     func replaceAll(with text: String) {
         history.removeAllActions()
         string = text

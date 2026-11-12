@@ -29,14 +29,35 @@ extension MarkdownDocument {
 
     public mutating func replaceContent(at index: Int, with content: LeafContent) {
         var leaf = leaves[index]
-        leaf.body = .edited(EditedBody(content: content))
+        leaf.body = .edited(EditedBody(content: content, prefixes: linePrefixes(of: leaf)))
         leaf.summary = Self.summary(of: content)
         leaves[index] = leaf
     }
 
+    /// The prefixes a paragraph's or heading's lines are written with, kept for its edited lines (read once, at the
+    /// first edit, and carried through later ones).
+    private func linePrefixes(of leaf: Leaf) -> LinePrefixes? {
+        switch leaf.kind {
+        case .paragraph, .heading:
+            break
+        default:
+            return nil
+        }
+        switch leaf.body {
+        case .source(let range):
+            return LinePrefixes.read(range, containers: leaf.containers, in: source)
+        case let .moved(range, prefixedFor):
+            return LinePrefixes.read(range, containers: prefixedFor, in: source)
+        case .edited(let body):
+            return body.prefixes
+        }
+    }
+
     /// Splits a paragraph, heading, or empty container's leaf at `position`, as Return does. In a list item, the second
-    /// half starts a new item after it, taking along the item's later leaves. Returns the new leaf's index, or `nil`
-    /// for a kind that doesn't split (code and tables insert line breaks or rows instead).
+    /// half starts a new item after it, taking along the item's later leaves; at the item's end, the new item goes
+    /// after them instead, and at its start, a new empty item goes before it. Returns the index of the leaf the caret
+    /// goes to (the second half, or the block pushed down), or `nil` for a kind that doesn't split (code and tables
+    /// insert line breaks or rows instead).
     @discardableResult
     public mutating func split(at position: DocumentPosition) -> Int? {
         let index = position.index
@@ -49,30 +70,31 @@ extension MarkdownDocument {
         }
         let content = content(at: index)
         let offset = min(max(position.offset, 0), content.length)
+        if offset == 0, content.length > 0 {
+            return pushDown(at: index)
+        }
         let right = content.slice(offset..<content.length)
         var rightKind = leaf.kind
         if case .heading = leaf.kind, right.length == 0 {
             rightKind = .paragraph
         }
-        replaceContent(at: index, with: content.slice(0..<offset))
+        // At its end, the block keeps its text as written; anywhere else it's cut.
+        if offset < content.length || content.length == 0 {
+            replaceContent(at: index, with: content.slice(0..<offset))
+        }
         if case .heading = leaf.kind, offset == 0 {
             // Return at a heading's start pushes the heading down, leaving an empty paragraph above it.
             setKind(at: index, .paragraph)
         }
         var containers = leaf.containers
+        var target = index + 1
         if case .listItem(let item) = leaf.containers.frames.last {
             let sibling = newItem(after: item, near: index, task: item.task.map { _ in false })
             containers = ContainerPath(leaf.containers.frames.dropLast() + [.listItem(sibling)])
-            var next = index + 1
-            while next < leaves.count, leaves[next].containers.frames.count >= containers.depth,
-                  leaves[next].containers.frames[containers.depth - 1].id == item.itemID {
-                setContainers(at: next, ContainerPath(containers.frames + leaves[next].containers.frames.dropFirst(containers.depth)))
-                next += 1
-            }
+            target = splitItem(item, at: index, into: containers, carrying: right.length > 0)
         }
-        let new = newLeaf(rightKind, containers: containers, content: right)
-        insertLeaves([new], at: index + 1)
-        return index + 1
+        insertLeaves([newLeaf(rightKind, containers: containers, content: right)], at: target)
+        return target
     }
 
     /// Joins the leaf at `index` onto the one before, as Backspace at a block's start does: the earlier leaf's kind
@@ -94,10 +116,33 @@ extension MarkdownDocument {
             setContainers(at: index, previous.containers)
             removeLeaves((index - 1)..<index)
             return DocumentPosition(index: index - 1, offset: 0)
+        case .paragraph where content(at: index - 1).length == 0:
+            // An empty paragraph before (the one Return at a block's start leaves, or the item Return at an item's end
+            // makes) goes, and the block stays as it was, its item's checkbox and number with it, taking back the
+            // separator it gave the paragraph.
+            let blankBytes: Set<UInt8> = [9, 10, 13, 32]
+            let isAutomatic = if case .automatic = leaves[index].trivia { true } else { false }
+            let separator = previous.trivia
+            removeLeaves((index - 1)..<index)
+            // Only now: the removal takes a separator of no lines for one that may not fit. Blank lines alone, since one
+            // with a marker or quote in it goes with the prefixes the block was rewritten for.
+            if isAutomatic, bytes(of: separator).allSatisfy(blankBytes.contains) {
+                leaves[index - 1].trivia = separator
+            }
+            return DocumentPosition(index: index - 1, offset: 0)
         default:
             let joinedLength = content(at: index - 1).length
-            replaceContent(at: index - 1, with: Self.join(content(at: index - 1), content(at: index), as: previous.kind))
+            let opened = itemOpened(at: index)
+            let opener = leaves[index].containers
+            // A block with no text (a divider, an empty item, the paragraph Return just made) joins as nothing: it goes,
+            // and the block before stays untouched, so its bytes save as they were.
+            if content(at: index).length > 0 {
+                replaceContent(at: index - 1, with: Self.join(content(at: index - 1), content(at: index), as: previous.kind))
+            }
             removeLeaves(index..<(index + 1))
+            if let opened {
+                moveRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
+            }
             return DocumentPosition(index: index - 1, offset: joinedLength)
         }
     }
@@ -287,7 +332,7 @@ extension MarkdownDocument {
     /// Lets `TriviaPolicy` pick the separator before the leaf at `index` when the one it has may not fit anymore: none
     /// at all, one ending in the marker line of an item it may no longer open, or the previous first leaf's, which
     /// would put a blank line at the top of the file.
-    private mutating func separatorMayChange(at index: Int, isNewFirst: Bool = false) {
+    mutating func separatorMayChange(at index: Int, isNewFirst: Bool = false) {
         guard leaves.indices.contains(index) else {
             return
         }

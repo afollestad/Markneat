@@ -2,15 +2,37 @@ import AppKit
 import MarkneatKit
 import SwiftUI
 
-/// The app's handle on the rendered view: it remembers the place in the document while the view is off screen, as when
-/// source mode replaces it, so coming back returns to the same block.
+/// The app's handle on the rendered view, one per open file: it carries the file's undo history and remembers its place
+/// while the view is off screen, as when source mode replaces it, so coming back returns to the same block.
 @MainActor
 public final class EditorController {
+    /// Applies an edit to the file's document wherever the app keeps it, returning the document after it, or `nil` when
+    /// it couldn't: the file stopped being editable, or its document is no longer `documentGeneration` (a reload
+    /// replaced it), so the edit's leaf indices don't fit. The rendered view edits only through this.
+    public var commit: ((_ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument?)?
+    /// Called after each edit the rendered view commits.
+    public var onEdit: (() -> Void)?
+    /// Called as an input method starts or stops composing in a block, whose marked text isn't in the document yet.
+    public var onComposingChange: ((Bool) -> Void)?
+    /// The app's generation of the document the view shows: as `MarkdownEditorView` hands one over, and as `commit`
+    /// returns the view's own edits. `commit` checks it, since an edit made against an older document's blocks would
+    /// land on other ones.
+    public var documentGeneration: Int?
+    /// The file's undo history in the rendered view, which blocks and the canvas hand Edit ▸ Undo to. `EditHistory`
+    /// groups each step itself, so it doesn't group by event.
+    public let undoManager: UndoManager = {
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        return manager
+    }()
     weak var listView: BlockListView?
+    /// A caret to place once the view shows its document, as for a new file.
+    private var pendingCaret: DocumentPosition?
     /// The leaf at the top of the last view shown, and how far into it that view was scrolled.
     private var place: (leaf: Int, offset: Double)?
-    /// The view takes the keyboard once it's in a window.
+    /// The view takes the keyboard once it's in a window, with the caret here when there is one.
     private var pendingFocus = false
+    private var pendingFocusCaret: DocumentPosition?
 
     public init() {}
 
@@ -18,13 +40,78 @@ public final class EditorController {
         listView = view
         view.controller = self
         applyPendingFocus()
+        applyPendingCaret()
     }
 
-    /// Gives the rendered view the keyboard, now or once it's on screen, as when it takes over from source mode, but only
-    /// if nothing else has it then: the sidebar keeps the keyboard it had, and a request made for a view that never
-    /// appeared doesn't take it from whatever has it by the time one does.
-    public func focus() {
+    /// Takes `generation` as the document a newly attached view shows. The undo history was made against the one the
+    /// controller last showed; when that isn't this one (a reload, or source mode's edits, landed while no view showed
+    /// the file), its snapshots don't fit, and it's forgotten.
+    func adopt(generation: Int) {
+        if documentGeneration != generation {
+            resetUndo()
+        }
+        documentGeneration = generation
+    }
+
+    /// Forgets the undo history, as after a reload or a switch from source mode, whose snapshots no longer apply.
+    public func resetUndo() {
+        undoManager.removeAllActions()
+        listView?.history.breakTypingRun()
+    }
+
+    /// Commits an input method's composition, so it isn't lost to a mode switch, a file switch, or a save before
+    /// quitting. (A reload waits for it on its own: the composition counts as an uncommitted edit, `onComposingChange`.)
+    public func finishComposition() {
+        listView?.commitMarkedText()
+    }
+
+    /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
+    /// block: what `commit` does when the document changed under the view. Undo goes, as for any document the view
+    /// didn't make: its steps, put back one range at a time, assume the blocks around them are the ones they left.
+    public func show(_ document: MarkdownDocument?, generation: Int) {
+        listView?.setDocument(document)
+        // Only now: anything committed while the view swapped was made against the old blocks, and is refused.
+        documentGeneration = generation
+        resetUndo()
+    }
+
+    /// Puts the caret at the start of the document, now or once it's on screen, giving an empty one a paragraph to type
+    /// in.
+    public func placeCaretAtStart() {
+        placeCaret(at: DocumentPosition(index: 0, offset: 0))
+    }
+
+    /// Puts the caret at `position`, now or once the view shows the document.
+    public func placeCaret(at position: DocumentPosition) {
+        pendingCaret = position
+        applyPendingCaret()
+    }
+
+    /// Whether an input method is composing in the view.
+    public var isComposing: Bool {
+        listView?.mounted.values.contains { $0.view.hasMarkedText() } ?? false
+    }
+
+    /// Where the caret is, when a block in the view has it.
+    public func caret() -> DocumentPosition? {
+        listView?.caretPosition()
+    }
+
+    func applyPendingCaret() {
+        guard let caret = pendingCaret, let view = listView, view.window != nil, view.document != nil, view.isEditable else {
+            return
+        }
+        pendingCaret = nil
+        view.ensureABlock()
+        view.placeCaretOrTakeKeyboard(at: caret)
+    }
+
+    /// Gives the rendered view the keyboard, with the caret at `caret` when there is one, now or once it's on screen, as
+    /// when it takes over from source mode, but only if nothing else has the keyboard then: the sidebar keeps it, and a
+    /// request made for a view that never appeared doesn't take it from whatever has it by the time one does.
+    public func focus(at caret: DocumentPosition? = nil) {
         pendingFocus = true
+        pendingFocusCaret = caret
         applyPendingFocus()
     }
 
@@ -46,13 +133,21 @@ public final class EditorController {
             return
         }
         pendingFocus = false
-        window.makeFirstResponder(view.canvas)
+        if let caret = pendingFocusCaret, view.isEditable, view.document != nil {
+            view.placeCaretOrTakeKeyboard(at: caret)
+        } else {
+            window.makeFirstResponder(view.canvas)
+        }
+        pendingFocusCaret = nil
     }
 
     func detach(_ view: BlockListView) {
         guard listView === view else {
             return
         }
+        // A composition still open lands in this file before the view goes: a closing window takes the view down
+        // before the app's own commit (`finishComposition`) can reach it.
+        view.commitMarkedText()
         place = view.topPlace()
         listView = nil
     }
@@ -63,25 +158,30 @@ public final class EditorController {
     }
 }
 
-/// The rendered document in SwiftUI: `BlockListView` over `document`, re-shown whenever `generation` changes.
+/// The rendered document in SwiftUI: `BlockListView` over `document`, re-shown whenever `generation` changes, except
+/// when the change is the view's own edit coming back.
 public struct MarkdownEditorView: NSViewRepresentable {
     let document: MarkdownDocument?
     /// Changes whenever `document` does; the document itself isn't compared, which would cost as much as it's large.
     let generation: Int
     let theme: EditorTheme
+    let isEditable: Bool
     let controller: EditorController
 
-    public init(document: MarkdownDocument?, generation: Int, theme: EditorTheme, controller: EditorController) {
+    public init(document: MarkdownDocument?, generation: Int, theme: EditorTheme, isEditable: Bool = false, controller: EditorController) {
         self.document = document
         self.generation = generation
         self.theme = theme
+        self.isEditable = isEditable
         self.controller = controller
     }
 
     public func makeNSView(context: Context) -> BlockListView {
         let view = BlockListView(theme: theme)
+        view.isEditable = isEditable
         view.setDocument(document)
         context.coordinator.generation = generation
+        controller.adopt(generation: generation)
         controller.attach(view)
         controller.restorePlace(in: view)
         return view
@@ -95,13 +195,25 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.controller.detach(view)
             coordinator.controller = controller
             coordinator.generation = generation
-            view.setDocument(document)
+            view.setDocument(document, keepingPlace: false)
+            controller.adopt(generation: generation)
             controller.attach(view)
             controller.restorePlace(in: view)
         } else if coordinator.generation != generation {
             coordinator.generation = generation
-            view.setDocument(document)
+            // The view's own edit, committed through `EditorController.commit`, arrives here as a new generation of
+            // the document it already shows.
+            if let document, let shown = view.document, document.leaves.isIdentical(to: shown.leaves) {
+                view.document = document
+            } else {
+                // A reload, or a save the file read back differently from; the history's steps don't fit it.
+                view.setDocument(document)
+                controller.resetUndo()
+            }
+            // Only now: anything committed while the view swapped was made against the old blocks, and is refused.
+            controller.documentGeneration = generation
         }
+        view.isEditable = isEditable
         controller.attach(view)
     }
 

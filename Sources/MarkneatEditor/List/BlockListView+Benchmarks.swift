@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatKit
 
 /// What the scroll benchmark (`Sources/MarkneatBenchmarks`) reads to time frames and catch layout artifacts. Behind an
 /// SPI, so nothing else builds on it.
@@ -37,6 +38,41 @@ public struct BlockListStatistics {
 
 @_spi(Benchmarks)
 extension BlockListView {
+    /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for the typing scenario.
+    public func beginEditing(with controller: EditorController) {
+        isEditable = true
+        controller.attach(self)
+    }
+
+    /// Puts the caret at the end of the first paragraph on screen, returning whether there was one.
+    public func placeCaretInVisibleParagraph() -> Bool {
+        guard let document else {
+            return false
+        }
+        let visible = contentView.bounds
+        let paragraph = mounted.sorted { $0.key < $1.key }.map(\.value).first { block in
+            block.view.frame.intersects(visible) && document.leaves[block.leaf].kind == .paragraph
+        }
+        guard let paragraph else {
+            return false
+        }
+        placeCaret(at: DocumentPosition(index: paragraph.leaf, offset: document.content(at: paragraph.leaf).length))
+        return window?.firstResponder is TextBlockView
+    }
+
+    /// Types `text` at the caret, as a key press does.
+    public func typeAtCaret(_ text: String) {
+        guard let view = window?.firstResponder as? TextBlockView else {
+            return
+        }
+        view.insertText(text, replacementRange: view.selectedRange())
+    }
+
+    /// Presses Return at the caret.
+    public func pressReturn() {
+        (window?.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    }
+
     public var statistics: BlockListStatistics {
         var statistics = counters
         statistics.prefetching = prefetch != nil

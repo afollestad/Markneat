@@ -61,9 +61,54 @@ public enum LeafBody: Sendable {
 /// Content that replaced a leaf's original bytes. A class, so a `Leaf` stays small in the B-tree.
 public final class EditedBody: Sendable {
     public let content: LeafContent
+    /// The container prefixes the leaf's lines were written with before it was edited, which saving writes its lines
+    /// with again while its containers stay as they were (a tab-indented nested item stays tab-indented).
+    public let prefixes: LinePrefixes?
 
-    public init(content: LeafContent) {
+    public init(content: LeafContent, prefixes: LinePrefixes? = nil) {
         self.content = content
+        self.prefixes = prefixes
+    }
+}
+
+/// The bytes before the text on a leaf's first line and on a later one (its container prefixes and the indentation
+/// before its text), as written for `containers`.
+public struct LinePrefixes: Sendable, Hashable {
+    let containers: ContainerPath
+    let first: [UInt8]
+    let continuation: [UInt8]?
+
+    /// The prefixes of the lines in `range` of `source`, written for `containers`; `nil` where a prefix splits a tab, whose
+    /// columns couldn't be kept.
+    static func read(_ range: Range<Int>, containers: ContainerPath, in source: SourceBuffer) -> LinePrefixes? {
+        let extractor = ContentExtractor(source: source)
+        var line = source.line(containing: range.lowerBound)
+        var first: [UInt8]?
+        var continuation: [UInt8]?
+        while line < source.lineCount, source.lineStarts[line] < range.upperBound, continuation == nil {
+            let lineRange = source.lineRange(line)
+            let cursor = extractor.stripContainers(lineRange, containers: containers, isFirstLine: first == nil)
+            let rest = cursor.rest
+            guard rest.padding == 0 else {
+                return nil
+            }
+            var start = rest.range.lowerBound
+            while start < rest.range.upperBound, source.bytes[start] == 32 || source.bytes[start] == 9 {
+                start += 1
+            }
+            let prefix = Array(source.bytes[lineRange.lowerBound..<start])
+            if first == nil {
+                // With no text on it (an empty item's marker), the line says nothing of where text goes.
+                guard start < rest.range.upperBound else {
+                    return nil
+                }
+                first = prefix
+            } else if !cursor.isLazy, start < rest.range.upperBound {
+                continuation = prefix
+            }
+            line += 1
+        }
+        return first.map { LinePrefixes(containers: containers, first: $0, continuation: continuation) }
     }
 }
 

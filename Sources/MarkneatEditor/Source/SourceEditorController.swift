@@ -22,6 +22,7 @@ public final class SourceEditorController {
     }
     private var pendingText: String?
     private var pendingFocus = false
+    private var pendingSelection: Int?
 
     public init() {}
 
@@ -33,10 +34,49 @@ public final class SourceEditorController {
         return pendingText ?? ""
     }
 
+    /// Whether an input method is composing in the editor: its marked text is in `currentText()` but not chosen yet.
+    /// (The view shows no other marked text: `SourceEditorView` turns off predictions and math results.)
+    public var isComposing: Bool {
+        textView?.hasMarkedText() ?? false
+    }
+
+    /// The text in the editor without an input method's composition, which isn't chosen yet: what a pause in typing
+    /// commits, leaving the composition to land once the person chooses.
+    public func committedText() -> String {
+        guard let textView, textView.hasMarkedText() else {
+            return currentText()
+        }
+        return (textView.string as NSString).replacingCharacters(in: textView.markedRange(), with: "")
+    }
+
+    /// Commits an input method's composition into the text, as the rendered view's `finishComposition()` does, so a
+    /// commit of the text (a mode switch, file switch, flush, or quit) takes it: marked text is no change the app hears
+    /// of, and once the view goes, it's gone. Only where the text must land now: a pause in typing commits around it
+    /// (`committedText()`).
+    public func finishComposition() {
+        guard let textView, textView.hasMarkedText() else {
+            return
+        }
+        textView.unmarkText()
+        // The input method lets go of it too, or it would send it again with the next key.
+        textView.inputContext?.discardMarkedText()
+    }
+
     /// Replaces the text wholesale, as when a file opens or reloads: the caret goes to the start and undo forgets
     /// everything before.
     public func load(_ text: String) {
         pendingText = text
+        applyPendingLoad()
+    }
+
+    /// The caret's location, in UTF-16 units: where it is, or where it will go once the view is on screen.
+    public func selectedLocation() -> Int {
+        pendingSelection ?? textView?.selectedRange().location ?? 0
+    }
+
+    /// Moves the caret to `location`, in UTF-16 units, now or once the view is on screen and its text loaded.
+    public func select(_ location: Int) {
+        pendingSelection = location
         applyPendingLoad()
     }
 
@@ -53,6 +93,12 @@ public final class SourceEditorController {
         if let text = pendingText {
             pendingText = nil
             textView.replaceAll(with: text)
+        }
+        if let location = pendingSelection {
+            pendingSelection = nil
+            let range = NSRange(location: min(max(location, 0), (textView.string as NSString).length), length: 0)
+            textView.setSelectedRange(range)
+            textView.scrollRangeToVisible(range)
         }
         if pendingFocus, let window = textView.window {
             pendingFocus = false

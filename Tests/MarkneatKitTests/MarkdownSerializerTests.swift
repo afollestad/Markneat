@@ -49,16 +49,204 @@ struct MarkdownSerializerTests {
         #expect(LeafRenderer.lines(kind: .paragraph, content: .inline(trailing), safe: false) == ["end"])
     }
 
+    /// Editing a block's text keeps its HTML as written: an `<a name>` anchor around nothing, which shows as its
+    /// source, and a link's attributes beyond `href`.
+    @Test
+    func editedBlocksKeepTheirHTML() throws {
+        var document = MarkdownParser.parse(SourceBuffer("## <a name=\"usage\"></a>Usage\n\nSee <a href=\"x\" target=\"_blank\">here</a>.\n"))
+        for index in 0..<2 {
+            guard case .inline(var content) = document.content(at: index) else {
+                Issue.record("leaf \(index) isn't inline")
+                return
+            }
+            content.text += "!"
+            content.origins = []
+            document.replaceContent(at: index, with: .inline(content))
+        }
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(serialized.unverified.isEmpty)
+        #expect(String(utf8: serialized.bytes) == "## <a name=\"usage\"></a>Usage!\n\nSee <a href=\"x\" target=\"_blank\">here</a>.!\n")
+
+        var styled = MarkdownParser.parse(SourceBuffer("<b class=\"warn\">important</b> and <u id=\"u\">this</u>\n"))
+        guard case .inline(var content) = styled.content(at: 0) else {
+            Issue.record("not inline")
+            return
+        }
+        content.text += "!"
+        content.origins = []
+        styled.replaceContent(at: 0, with: .inline(content))
+        #expect(String(utf8: MarkdownSerializer.serialize(styled).bytes) == "<b class=\"warn\">important</b> and <u id=\"u\">this</u>!\n")
+    }
+
+    /// A paragraph with line breaks keeps each run's source: editing its last line rewrites only that, and the other
+    /// lines' entities, escapes, and backslash break stay as written.
+    @Test
+    func editingOneLineKeepsTheOthers() throws {
+        var document = MarkdownParser.parse(SourceBuffer("Fish &amp; chips\\\nsecond *line* \\*here\\*\nthird\n"))
+        guard case .inline(var content) = document.content(at: 0) else {
+            Issue.record("not inline")
+            return
+        }
+        #expect(!content.origins.isEmpty)
+        #expect(content.spans.contains { $0.style == .hardBreak(.backslash) })
+        content.text += "!"
+        document.replaceContent(at: 0, with: .inline(content))
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "Fish &amp; chips\\\nsecond *line* \\*here\\*\nthird!\n")
+    }
+
+    /// Text added at a paragraph's end leaves the lines above it as written: a blank line made of breaks, a styled
+    /// break on a later line, a spaces break after emphasis; and a paragraph whose line endings aren't all breaks (a
+    /// link title, a code span on two lines), written afresh, keeps what it says and how its styles were written.
+    @Test(arguments: zip(
+        [
+            "foo\\\n\\\nbar\n",
+            "foo  \n\\\nbar\n",
+            "Intro line\n*first\\\nsecond*\n",
+            "See [the guide](https://x/guide\n\"Guide\") and *then*\nrun it.\n",
+            "**Phone:**  \n555-1234\n",
+            "See `a\nb` here\n_x_ [](#top) end\n",
+            "Write to hello@example.com\n",
+            "foo\t\nbar\n"
+        ],
+        [
+            "foo\\\n\\\nbar!\n",
+            "foo  \n\\\nbar!\n",
+            "Intro line\n*first\\\nsecond*!\n",
+            "See [the guide](https://x/guide \"Guide\") and *then*\nrun it.!\n",
+            "**Phone:**  \n555-1234!\n",
+            "See `a b` here\n_x_ [](#top) end!\n",
+            "Write to hello@example.com!\n",
+            "foo\t\nbar!\n"
+        ]
+    ))
+    func textAddedAtTheEndKeepsTheLinesAbove(_ source: String, _ edited: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        guard case .inline(var content) = document.content(at: 0) else {
+            Issue.record("not inline")
+            return
+        }
+        content.text += "!"
+        document.replaceContent(at: 0, with: .inline(content))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(serialized.unverified.isEmpty)
+        #expect(String(utf8: serialized.bytes) == edited)
+    }
+
+    /// A paragraph whose HTML spans two lines, joined to a heading, still makes one heading line; and a divider joined
+    /// away leaves the block before it untouched.
+    @Test
+    func joinsKeepBlocksWhole() {
+        var heading = MarkdownParser.parse(SourceBuffer("## Logo\n\n<img src=\"logo.png\"\nalt=\"Logo\"> text\n"))
+        heading.mergeWithPrevious(at: 1)
+        #expect(String(utf8: MarkdownSerializer.serialize(heading).bytes) == "## Logo<img src=\"logo.png\" alt=\"Logo\"> text\n")
+
+        var divider = MarkdownParser.parse(SourceBuffer("Fish &amp; chips\n\n---\n"))
+        divider.mergeWithPrevious(at: 1)
+        // Written afresh, the entity would come back as `&`.
+        #expect(String(utf8: MarkdownSerializer.serialize(divider).bytes) == "Fish &amp; chips\n")
+    }
+
+    /// Line breaks with nothing after them but more breaks or spaces write nothing: the paragraph ends there, and a
+    /// backslash before its end would show.
+    @Test
+    func trailingBreaksWriteNothing() {
+        var document = MarkdownParser.parse(SourceBuffer("foo\n"))
+        let breaks = [InlineSpan(3..<4, .hardBreak(.backslash)), InlineSpan(4..<5, .hardBreak(.backslash))]
+        document.replaceContent(at: 0, with: .inline(InlineContent(text: "foo\u{2028}\u{2028} ", spans: breaks)))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "foo\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A line break left at a paragraph's end by Return writes nothing, though it kept its source; and a Return at the
+    /// end of an indented code block, a line the file can't end it with, saves without reading back as another block.
+    @Test
+    func trailingLinesWriteNothing() {
+        var paragraph = MarkdownParser.parse(SourceBuffer("**Note:** see [docs][1].\\\nSecond line\n\n[1]: https://x\n"))
+        let created = paragraph.split(at: DocumentPosition(index: 0, offset: 16))
+        #expect(created == 1)
+        let split = MarkdownSerializer.serialize(paragraph)
+        #expect(!split.isReparsed)
+        #expect(String(utf8: split.bytes).hasPrefix("**Note:** see [docs][1].\n\nSecond line\n"))
+
+        var code = MarkdownParser.parse(SourceBuffer("    a\n\nAfter.\n"))
+        code.replaceContent(at: 0, with: .text("a\n"))
+        #expect(!MarkdownSerializer.serialize(code).isReparsed)
+    }
+
+    /// Return at the start of a quote's first paragraph keeps one quote: the new paragraph takes the separator before it.
+    @Test
+    func returnAtAQuotesStartKeepsOneQuote() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro\n\n> text\n"))
+        #expect(document.split(at: DocumentPosition(index: 1, offset: 0)) == 2)
+        document.replaceContent(at: 1, with: .inline(InlineContent(text: "new")))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(!serialized.isReparsed)
+        #expect(MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes)).leaves.count == 3)
+    }
+
+    /// A literal U+2028 in a heading is text, not a line ending to fold into a space.
+    @Test
+    func aLineSeparatorInAHeadingIsText() {
+        var document = MarkdownParser.parse(SourceBuffer("# a\u{2028}b c\n"))
+        guard case .inline(var content) = document.content(at: 0) else {
+            Issue.record("not inline")
+            return
+        }
+        content.text += "!"
+        content.origins = []
+        document.replaceContent(at: 0, with: .inline(content))
+        #expect(!String(utf8: MarkdownSerializer.serialize(document).bytes).contains("a b"))
+    }
+
+    /// A wrapped paragraph joined to the heading above it is written on the heading's one line.
+    @Test
+    func aWrappedParagraphJoinsAHeadingOnOneLine() {
+        var document = MarkdownParser.parse(SourceBuffer("# Heading\n\nSome *text*\nmore.\n"))
+        document.mergeWithPrevious(at: 1)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(serialized.unverified.isEmpty)
+        #expect(String(utf8: serialized.bytes) == "# HeadingSome *text* more.\n")
+    }
+
     @Test
     func emptySetextHeadingsAreWrittenAsATX() {
         #expect(LeafRenderer.lines(kind: .heading(level: 2, style: .setext), content: .inline(.empty), safe: false) == ["##"])
     }
 
+    /// A setext heading left holding only a space or a line break writes nothing above its underline, which would read
+    /// as a divider or a paragraph: it's written as an empty heading, as an empty one is.
+    @Test(arguments: [
+        InlineContent(text: " "),
+        InlineContent(text: "\u{2028}", spans: [InlineSpan(0..<1, .hardBreak(.backslash))])
+    ])
+    func blankSetextHeadingsAreWrittenAsEmpty(_ content: InlineContent) {
+        var document = MarkdownParser.parse(SourceBuffer("My Title\n--------\n\nText\n"))
+        document.replaceContent(at: 0, with: .inline(content))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(!serialized.isReparsed)
+        #expect(String(utf8: serialized.bytes) == "##\n\nText\n")
+    }
+
+    /// Checking that written text reads back tells a hard break from a soft one, wherever spaces fall around it, but
+    /// not one ending the text, which shows nothing.
+    @Test
+    func readingBackTellsHardBreaksFromSoft() {
+        let soft = InlineContent(text: "a b", spans: [InlineSpan(1..<2, .softBreak)])
+        let hard = InlineContent(text: "a\u{2028}b", spans: [InlineSpan(1..<2, .hardBreak(.backslash))])
+        let spaced = InlineContent(text: "a \u{2028} b", spans: [InlineSpan(2..<3, .hardBreak(.html("<br>")))])
+        let trailing = InlineContent(text: "ab\u{2028}", spans: [InlineSpan(2..<3, .hardBreak(.spaces))])
+        #expect(InlineSignature(soft) != InlineSignature(hard))
+        #expect(InlineSignature(hard) == InlineSignature(spaced))
+        #expect(InlineSignature(trailing) == InlineSignature(InlineContent(text: "ab")))
+    }
+
     @Test
     func newTextIsEscapedOnlyWhereItWouldBeSyntax() {
-        let text = "1. snake_case *stars* [x] & a&amp; #tag"
+        let text = "1. snake_case *stars* [x] [^1] [a](b) & a&amp; #tag"
         let lines = LeafRenderer.lines(kind: .paragraph, content: .inline(InlineContent(text: text)), safe: false)
-        #expect(lines == ["1\\. snake_case \\*stars\\* \\[x\\] & a\\&amp; #tag"])
+        // A `]` closes a link only before `(`, `[`, or `:`; brackets elsewhere (a footnote reference, a wiki link) stay.
+        #expect(lines == ["1\\. snake_case \\*stars\\* [x] [^1] [a\\](b) & a\\&amp; #tag"])
     }
 
     @Test

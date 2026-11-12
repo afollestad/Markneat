@@ -11,12 +11,22 @@ extension InlineSerializer {
         case .strikethrough(let delimiter):
             return safe ? "<del>" : strikeDelimiter(delimiter, closing: false)
         case .underline(let tag):
-            return "<\(tag)>"
+            return Self.htmlTags(tag).open
         case .link(let link):
             switch linkForm(link, span: span, text: text) {
             case .autolink:
                 return "<"
             case .html:
+                if let written = link.htmlTag, var tag = HTMLTag(written) {
+                    // The tag as written, rewritten only where the link changed.
+                    if tag.value(of: "href") != link.destination, tag.value(of: "href") != nil || !link.destination.isEmpty {
+                        tag.setAttribute("href", to: Self.attribute(link.destination))
+                    }
+                    if let title = link.title, tag.value(of: "title") != title {
+                        tag.setAttribute("title", to: Self.attribute(title))
+                    }
+                    return tag.source
+                }
                 var tag = "<a href=\"\(Self.attribute(link.destination))\""
                 if let title = link.title {
                     tag += " title=\"\(Self.attribute(title))\""
@@ -39,7 +49,7 @@ extension InlineSerializer {
         case .strikethrough(let delimiter):
             return safe ? "</del>" : strikeDelimiter(delimiter, closing: true)
         case .underline(let tag):
-            return "</\(tag)>"
+            return Self.htmlTags(tag).close
         case .link(let link):
             switch linkForm(link, span: span, text: text) {
             case .autolink:
@@ -99,7 +109,7 @@ extension InlineSerializer {
     private func emphasisDelimiter(_ delimiter: Delimiter, single: Bool, around range: Range<Int>, text: [UInt16], closing: Bool) -> String {
         switch delimiter {
         case .html(let tag):
-            return closing ? "</\(tag)>" : "<\(tag)>"
+            return closing ? Self.htmlTags(tag).close : Self.htmlTags(tag).open
         case .underscore where !isIntraword(range, text: text):
             return single ? "_" : "__"
         case .asterisk, .underscore, .tilde:
@@ -108,10 +118,19 @@ extension InlineSerializer {
         }
     }
 
+    /// Whether the character at `index` (when there's one) is a letter or digit, beside which `_` can't open or close
+    /// emphasis.
+    static func isWordCharacter(at index: Int, in text: [UInt16]) -> Bool {
+        guard index >= 0, index < text.count, let scalar = Unicode.Scalar(text[index]) else {
+            return false
+        }
+        return CharacterSet.alphanumerics.contains(scalar)
+    }
+
     private func strikeDelimiter(_ delimiter: Delimiter, closing: Bool) -> String {
         switch delimiter {
         case .html(let tag):
-            return closing ? "</\(tag)>" : "<\(tag)>"
+            return closing ? Self.htmlTags(tag).close : Self.htmlTags(tag).open
         case .tilde(let count):
             return String(repeating: "~", count: min(max(count, 1), 2))
         case .asterisk, .underscore:
@@ -120,13 +139,7 @@ extension InlineSerializer {
     }
 
     private func isIntraword(_ range: Range<Int>, text: [UInt16]) -> Bool {
-        func isWordCharacter(_ index: Int) -> Bool {
-            guard index >= 0, index < text.count, let scalar = Unicode.Scalar(text[index]) else {
-                return false
-            }
-            return CharacterSet.alphanumerics.contains(scalar)
-        }
-        return isWordCharacter(range.lowerBound - 1) || isWordCharacter(range.upperBound)
+        Self.isWordCharacter(at: range.lowerBound - 1, in: text) || Self.isWordCharacter(at: range.upperBound, in: text)
     }
 
     private func linkForm(_ link: LinkSpec, span: InlineSpan, text: [UInt16]) -> LinkSpec.Form {

@@ -6,9 +6,9 @@ import Observation
 /// The file a window has open: its session, or word that another window has it, plus the source editor showing it.
 ///
 /// Source mode commits typing to the session by re-parsing the text off the main actor, a short pause after the last
-/// keystroke. Until a commit lands the session holds `hasUncommittedEdits`, so a change on disk becomes a conflict
-/// rather than a reload that would throw the typing away; `commitPendingText()` lands it at once before a flush, file
-/// switch, close, or quit.
+/// keystroke. Until a commit lands, and while an input method composes in the rendered view, the session holds
+/// `hasUncommittedEdits`, so a change on disk becomes a conflict rather than a reload that would throw the typing away;
+/// `commitPendingText()` lands both at once before a flush, file switch, close, or quit.
 @MainActor
 @Observable
 final class OpenDocument {
@@ -38,9 +38,25 @@ final class OpenDocument {
     @ObservationIgnored private var watcher: Task<Void, Never>?
     @ObservationIgnored private var commitTimer: Task<Void, Never>?
     @ObservationIgnored private var inFlightCommit: Task<Bool, Never>?
+    /// Numbers commits, so one clears `inFlightCommit` only while it's still the one in flight.
+    @ObservationIgnored private var commitNumber = 0
     /// Counts keystrokes, so a commit knows whether more came while it parsed.
     @ObservationIgnored private var revision = 0
+    /// Source mode's typing that hasn't reached the session yet, which only a commit of the editor's text lands.
+    @ObservationIgnored private var hasPendingText = false {
+        didSet { updateUncommitted() }
+    }
+    /// An input method composing in the rendered view, whose marked text isn't in the document yet.
+    @ObservationIgnored private var isComposing = false {
+        didSet { updateUncommitted() }
+    }
     @ObservationIgnored private var loadedReloadCount: Int?
+    /// The session's `contentGeneration` the editor's text was loaded at: edits in the rendered view since make it
+    /// stale for source mode.
+    @ObservationIgnored private var loadedGeneration: Int?
+    /// The document whose source is the editor's text: what was loaded, then each commit. The caret maps between modes
+    /// through its leaves' source ranges.
+    @ObservationIgnored private var sourceBaseline: MarkdownDocument?
 
     init(
         content: Content,
@@ -55,6 +71,36 @@ final class OpenDocument {
         editor.onTextChange = { [weak self] in
             self?.textDidChange()
         }
+        if case .session(let session) = content {
+            renderedEditor.commit = { [weak session, weak renderedEditor] change in
+                guard let session, let renderedEditor, session.isEditable else {
+                    return nil
+                }
+                // The view's blocks are the document of the generation it last showed. A reload, or a save the file
+                // read back differently from, has replaced them since; the edit's leaf indices would land on other
+                // blocks, so it's refused and the view shows the document as it is.
+                guard renderedEditor.documentGeneration == session.contentGeneration else {
+                    // On the next turn, not inside the keystroke (or undo) that asked: that would recycle the view
+                    // AppKit is still editing.
+                    Task { @MainActor [weak session, weak renderedEditor] in
+                        guard let session, let renderedEditor, renderedEditor.documentGeneration != session.contentGeneration else {
+                            return
+                        }
+                        renderedEditor.show(session.document, generation: session.contentGeneration)
+                    }
+                    return nil
+                }
+                session.edit(change)
+                renderedEditor.documentGeneration = session.contentGeneration
+                return session.document
+            }
+            renderedEditor.onEdit = onTextChange
+            // An input method's composition isn't in the document yet; until it's committed, a change on disk is a
+            // conflict rather than a reload that would take it.
+            renderedEditor.onComposingChange = { [weak self] composing in
+                self?.isComposing = composing
+            }
+        }
     }
 
     var session: DocumentSession? {
@@ -64,14 +110,13 @@ final class OpenDocument {
         return nil
     }
 
-    /// A new file shown in source mode, whatever the window's mode, until it's switched (`WorkspaceWindowModel`): the
-    /// rendered view can't take its first line yet.
-    var opensInSource = false
     /// Whether source mode shows the file, so the editor needs its text. Decoding a large file into a string is skipped
-    /// while only the rendered view shows it, and done as soon as source mode does.
+    /// while only the rendered view shows it, and done as soon as source mode does, again whenever the rendered view
+    /// changed the document since.
     @ObservationIgnored var needsText = false {
         didSet {
-            if needsText, let session, session.phase == .ready, session.reloadCount != loadedReloadCount {
+            if needsText, let session, session.phase == .ready,
+               session.reloadCount != loadedReloadCount || session.contentGeneration != loadedGeneration {
                 loadText(from: session, reloadCount: session.reloadCount)
             }
         }
@@ -89,8 +134,16 @@ final class OpenDocument {
                 guard let self else {
                     return
                 }
-                if phase == .ready, reloadCount != loadedReloadCount, needsText {
-                    loadText(from: session, reloadCount: reloadCount)
+                // The rendered view forgets its undo history itself as it shows a reloaded document
+                // (`MarkdownEditorView`); a reset from here would arrive a turn late, after the next keystroke's step.
+                if phase == .ready, reloadCount != loadedReloadCount {
+                    if needsText {
+                        loadText(from: session, reloadCount: reloadCount)
+                    } else if hasPendingText {
+                        // Source typing a reload replaced (Use Theirs) can't be committed any more; it goes with the
+                        // text it was typed into, as in `finishEditing`. Source mode loads the new text when it shows.
+                        hasPendingText = false
+                    }
                 }
                 if url != lastURL {
                     lastURL = url
@@ -107,25 +160,42 @@ final class OpenDocument {
         commitTimer = nil
     }
 
-    /// Commits whatever was typed and not yet committed, and returns once the session has it.
-    func commitPendingText() async {
+    /// Commits whatever was typed and not yet committed, and returns once the session has it: source mode's text, and
+    /// either mode's composition, unless `finishingCompositions` is off (a pause in typing, which leaves a composition
+    /// to the person and commits the text around it).
+    func commitPendingText(finishingCompositions: Bool = true) async {
+        if finishingCompositions {
+            renderedEditor.finishComposition()
+            editor.finishComposition()
+        }
+        // A composition the view no longer holds (its block gone) isn't coming back.
+        isComposing = renderedEditor.isComposing
         commitTimer?.cancel()
         commitTimer = nil
-        if let inFlightCommit {
-            _ = await inFlightCommit.value
-        }
-        guard let session, session.hasUncommittedEdits else {
-            return
-        }
-        let commit = Task { await commitOnce(to: session) }
-        inFlightCommit = commit
-        let committed = await commit.value
-        if inFlightCommit == commit {
-            inFlightCommit = nil
-        }
-        // Typing that came while this one parsed; a commit that didn't land waits on a reload, which clears it.
-        if committed, session.hasUncommittedEdits, session.isEditable {
-            await commitPendingText()
+        // One commit at a time: callers that arrive while one parses wait for it, then the first of them to look
+        // starts the next, for typing that came meanwhile.
+        while true {
+            if let inFlightCommit {
+                _ = await inFlightCommit.value
+                continue
+            }
+            guard let session, hasPendingText, session.isEditable else {
+                return
+            }
+            commitNumber += 1
+            let number = commitNumber
+            let commit = Task {
+                let committed = await commitOnce(to: session)
+                if commitNumber == number {
+                    inFlightCommit = nil
+                }
+                return committed
+            }
+            inFlightCommit = commit
+            // A commit that didn't land waits on a reload, which clears the typing it was for.
+            guard await commit.value else {
+                return
+            }
         }
     }
 
@@ -141,9 +211,11 @@ final class OpenDocument {
     func finishEditing() async {
         await commitPendingText()
         stop()
-        if let session, session.hasUncommittedEdits, loadedReloadCount != session.reloadCount {
-            session.hasUncommittedEdits = false
+        if let session, hasPendingText, loadedReloadCount != session.reloadCount {
+            hasPendingText = false
         }
+        // The rendered view is going, and any composition it held with it.
+        isComposing = false
     }
 
     private func loadText(from session: DocumentSession, reloadCount: Int) {
@@ -151,12 +223,60 @@ final class OpenDocument {
             return
         }
         loadedReloadCount = reloadCount
+        loadedGeneration = session.contentGeneration
         commitTimer?.cancel()
         revision += 1
-        session.hasUncommittedEdits = false
-        // Just loaded or reloaded, so the document is its source byte for byte.
-        editor.load(String(utf8: document.source.bytes))
+        hasPendingText = false
+        let source = Self.source(of: document, unsaved: session.hasUnsavedChanges)
+        sourceBaseline = source.document
+        editor.load(source.text)
         textLoads += 1
+    }
+
+    /// The caret in the rendered view for source mode's caret at `location` (UTF-16 units into its text), through the
+    /// document the text was loaded or committed as (`MarkdownDocument.position(atSourceOffset:)`).
+    func renderedCaret(forSourceLocation location: Int) -> DocumentPosition? {
+        guard let baseline = sourceBaseline else {
+            return nil
+        }
+        let text = editor.currentText()
+        let utf16 = text.utf16
+        var index = utf16.index(utf16.startIndex, offsetBy: min(max(location, 0), utf16.count))
+        // Inside a surrogate pair there's no byte to name; the character it's part of starts before.
+        while index > utf16.startIndex, index.samePosition(in: text.unicodeScalars) == nil {
+            index = utf16.index(before: index)
+        }
+        return baseline.position(atSourceOffset: text.utf8.distance(from: text.utf8.startIndex, to: index))
+    }
+
+    /// Source mode's caret (UTF-16 units into its text) for the rendered view's caret at `caret`, through the document
+    /// the text was loaded or committed as (`MarkdownDocument.sourceOffset(of:)`).
+    func sourceLocation(of caret: DocumentPosition) -> Int? {
+        guard let byte = sourceBaseline?.sourceOffset(of: caret) else {
+            return nil
+        }
+        let text = editor.currentText()
+        let utf8 = text.utf8
+        var index = utf8.index(utf8.startIndex, offsetBy: min(max(byte, 0), utf8.count))
+        while index > utf8.startIndex, index.samePosition(in: text.unicodeScalars) == nil {
+            index = utf8.index(before: index)
+        }
+        return text.utf16.distance(from: text.utf16.startIndex, to: index)
+    }
+
+    /// The Markdown `document` stands for: its source as read, or, with edits not yet saved, written out afresh, and
+    /// the document re-based on that text (`MarkdownSerializer`), whose leaves point into it.
+    static func source(of document: MarkdownDocument, unsaved: Bool) -> (text: String, document: MarkdownDocument) {
+        guard unsaved else {
+            return (String(utf8: document.source.bytes), document)
+        }
+        let serialized = MarkdownSerializer.serialize(document, verifyingContext: false)
+        return (String(utf8: serialized.bytes), serialized.document)
+    }
+
+    /// The session holds uncommitted edits while either mode has some.
+    private func updateUncommitted() {
+        session?.hasUncommittedEdits = hasPendingText || isComposing
     }
 
     private func textDidChange() {
@@ -164,7 +284,7 @@ final class OpenDocument {
             return
         }
         revision += 1
-        session.hasUncommittedEdits = true
+        hasPendingText = true
         commitTimer?.cancel()
         commitTimer = Task { [weak self, clock] in
             do {
@@ -172,7 +292,9 @@ final class OpenDocument {
             } catch {
                 return
             }
-            await self?.commitPendingText()
+            // A composition is left to the person: finishing it would cut it short (unconverted text, its candidates
+            // gone). Its commit is a change of its own, which comes back here.
+            await self?.commitPendingText(finishingCompositions: false)
         }
         onTextChange()
     }
@@ -185,15 +307,21 @@ final class OpenDocument {
         }
         let target = revision
         let reloads = session.reloadCount
-        let text = editor.currentText()
-        let parsed = await MarkdownParser.parseInBackground(SourceBuffer(text))
+        let text = editor.committedText()
+        // Blocks the typing didn't touch keep their identities, so the rendered view keeps its place on the way back.
+        // Saves can rebase the document meanwhile, which keeps identities, so the one before the parse still serves.
+        let previous = session.document
+        let parsed = await MarkdownParser.parseInBackground(SourceBuffer(text)).adoptingIdentitiesInBackground(from: previous)
         // A reload replaced the text meanwhile; this parse is of text no longer shown.
         guard session.reloadCount == reloads, loadedReloadCount == reloads, session.isEditable else {
             return false
         }
         session.edit { $0 = parsed }
+        sourceBaseline = session.document
+        // The text is this document: the rendered view's edits since are what make it stale.
+        loadedGeneration = session.contentGeneration
         if revision == target {
-            session.hasUncommittedEdits = false
+            hasPendingText = false
         }
         return true
     }

@@ -45,14 +45,19 @@ final class ScrollBenchmark {
         return elapsed
     }
 
-    /// Runs one scenario's frames through `body`, which calls `frame(_:)` for each.
-    func scenario(_ name: String, _ body: () -> Void) -> ScenarioReport {
+    /// Forgets the frames so far, so a scenario's setup (a jump to where it starts) doesn't count as its work.
+    func startMeasuring() {
         samples = []
         mounts = []
         layouts = []
         settles = []
         artifacts = ArtifactCounts()
         comparedFrames = 0
+    }
+
+    /// Runs one scenario's frames through `body`, which calls `frame(_:)` for each.
+    func scenario(_ name: String, _ body: () -> Void) -> ScenarioReport {
+        startMeasuring()
         recorder?.begin(name)
         body()
         recorder?.end()

@@ -61,6 +61,10 @@ public struct SourceEditorView: NSViewRepresentable {
         textView.isAutomaticDataDetectionEnabled = false
         textView.isAutomaticLinkDetectionEnabled = false
         textView.smartInsertDeleteEnabled = false
+        // Predictions and math results show as marked text, which would pass for a composition: a pause's commit would
+        // wait on it, and a flush would write the suggestion into the file (`SourceEditorController.finishComposition()`).
+        textView.inlinePredictionType = .no
+        textView.mathExpressionCompletionType = .no
         textView.textContainerInset = EditorMetrics.sourceTextInset
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor

@@ -42,6 +42,9 @@ enum FrameMotion {
     case relaid
     /// Jumped elsewhere, so the two frames share nothing to compare.
     case jumped
+    /// Typed into: the edited block grows or splits and the view follows the caret, so no block's place is fixed; only
+    /// the layout itself is checked.
+    case edited
 }
 
 enum LayoutArtifacts {
@@ -96,7 +99,7 @@ enum LayoutArtifacts {
             return compared
         case .relaid:
             return compareAnchor(layout, with: previous, into: &counts)
-        case .jumped:
+        case .jumped, .edited:
             return false
         }
     }
@@ -104,7 +107,9 @@ enum LayoutArtifacts {
     /// Through a resize or restyle, the view stays as far into the block at its top as before, or at its bottom edge
     /// when the block got shorter than that, except where the view sits at either end and can't move to keep it.
     private static func compareAnchor(_ layout: BlockListLayout, with previous: BlockListLayout, into counts: inout ArtifactCounts) -> Bool {
-        guard let top = previous.items.first(where: { $0.frame.maxY > previous.visible.minY }),
+        // A block whose bottom is at the view's top (within the tolerance) is gone from view; the editor's anchor is the
+        // block after it, and that's the one to hold still.
+        guard let top = previous.items.first(where: { $0.frame.maxY > previous.visible.minY + tolerance }),
               layout.visible.minY > tolerance, layout.visible.maxY < layout.documentHeight - tolerance else {
             return false
         }

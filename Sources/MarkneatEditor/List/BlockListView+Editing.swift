@@ -1,0 +1,460 @@
+import AppKit
+import MarkneatKit
+
+/// Editing: typing, the keys that cross a block's edges, and the caret moving between blocks. Every change goes to the
+/// model as `DocumentEdit` operations through `EditorController.commit`, and the list then updates only the items the
+/// change touched (`apply(_:from:start:keeping:)`), so a keystroke costs the same in a 100 MB document as in a note.
+extension BlockListView {
+    /// Whether `kind` takes typing: inline text and text blocks do; table rows and dividers wait for their own views.
+    static func isEditable(_ kind: LeafKind) -> Bool {
+        switch kind {
+        case .paragraph, .heading, .empty, .code, .raw, .htmlBlock, .frontMatter:
+            true
+        case .tableRow, .thematicBreak:
+            false
+        }
+    }
+
+    static func isInline(_ kind: LeafKind) -> Bool {
+        switch kind {
+        case .paragraph, .heading, .empty:
+            true
+        default:
+            false
+        }
+    }
+
+    // MARK: - Typing
+
+    /// Notes the caret as an edit in `view` begins, for undo to put back.
+    func editWillBegin(in view: TextBlockView) {
+        caretBeforeEdit = caretPosition(in: view)
+    }
+
+    /// Commits what `view` now holds as its leaf's content. Marked text (an input method's composition) isn't text yet,
+    /// so nothing reaches the model, undo, or autosave until it's committed.
+    func textDidChange(in view: TextBlockView) {
+        stickyX = nil
+        guard !view.hasMarkedText(), let document, let item = item(of: view), let storage = view.textStorage else {
+            return
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        let leaf = document.leaves[leafIndex]
+        guard segmented[leaf.id] == nil else {
+            return
+        }
+        let content: LeafContent = Self.isInline(leaf.kind)
+            ? .inline(InlineExtractor.inline(from: storage))
+            : .text(InlineExtractor.text(from: storage))
+        let caret = caretBeforeEdit
+        caretBeforeEdit = nil
+        // A change that changes nothing (a composition cancelled) isn't an edit: nothing to save or undo.
+        guard !Self.same(content, document.content(at: leafIndex)) else {
+            return
+        }
+        let committed = commitEdit(touching: leafIndex, keeping: view) { document in
+            if document.leaves[leafIndex].kind == .empty, content.length > 0 {
+                document.changeKind(at: leafIndex, to: .paragraph)
+            }
+            document.replaceContent(at: leafIndex, with: content)
+        }
+        if committed != nil {
+            history.recordTyping(in: leaf.id, before: document, start: leafIndex, caret: caret)
+        }
+    }
+
+    /// Whether extracted content reads as the model's: spans in any order (a parse lists nested ones that start
+    /// together inner first, the extractor outer first), and an empty block's no content as empty text.
+    static func same(_ extracted: LeafContent, _ model: LeafContent) -> Bool {
+        switch (extracted, model) {
+        case let (.inline(lhs), .inline(rhs)):
+            return lhs.text == rhs.text && lhs.origins == rhs.origins && lhs.spans.count == rhs.spans.count
+                && Set(lhs.spans) == Set(rhs.spans)
+        case (.inline(let content), .none):
+            return content.text.isEmpty
+        case (.text(let text), .none):
+            return text.isEmpty
+        default:
+            return extracted == model
+        }
+    }
+
+    /// Tells the app whether an input method is composing in any block, which keeps a reload from taking the
+    /// composition (one block's ending, or typing elsewhere, says nothing of another's), and fits `view`'s block to its
+    /// text: a composition isn't committed, so `apply` doesn't measure it, as it grows or as it's cancelled.
+    func compositionDidChange(in view: TextBlockView) {
+        controller?.onComposingChange?(mounted.values.contains { $0.view.hasMarkedText() })
+        guard let item = item(of: view), let block = mounted[item] else {
+            return
+        }
+        let measured = view.layOut(width: block.width)
+        if abs(measured.height - block.height) > 0.25 {
+            index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
+            mounted[item]?.height = measured.height
+            tileBlocks()
+        }
+    }
+
+    /// `attributes` dressed as their span keys say, for text typed in `view`'s block.
+    func presented(_ attributes: [NSAttributedString.Key: Any], in view: TextBlockView) -> [NSAttributedString.Key: Any] {
+        guard let document, let item = item(of: view) else {
+            return attributes
+        }
+        let probe = NSMutableAttributedString(string: " ", attributes: attributes)
+        BlockRenderer.applyPresentation(to: probe, kind: document.leaves[index.leaf(ofItem: item)].kind, theme: theme)
+        return probe.attributes(at: 0, effectiveRange: nil)
+    }
+
+    /// Applies `change` to the document wherever the app keeps it (or here, with no controller), then updates the items
+    /// it touched, from leaf `start` on. `view`, the block being typed in, stays mounted with its caret.
+    @discardableResult
+    func commitEdit(touching start: Int, keeping view: TextBlockView? = nil, _ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
+        guard let old = document else {
+            return nil
+        }
+        let new: MarkdownDocument
+        if let commit = controller?.commit {
+            guard let committed = commit(change) else {
+                return nil
+            }
+            new = committed
+        } else {
+            var copy = old
+            change(&copy)
+            new = copy
+        }
+        apply(new, from: old, start: start, keeping: view)
+        controller?.onEdit?()
+        return new
+    }
+
+    /// Updates the items of the leaves `new` changed from `old`, which begin at leaf `start`: their entries in the
+    /// index, the render cache, and the mounted views, whose keys shift by however many items were added or removed.
+    func apply(_ new: MarkdownDocument, from old: MarkdownDocument, start: Int, keeping keptView: TextBlockView? = nil) {
+        let delta = new.leaves.count - old.leaves.count
+        // The leaf that ends up at `start` is shown afresh whatever its identity: an undo putting back a block that a
+        // split kept the identity of (the text of a selection deleted with it) changes its text, which `unchanged`
+        // doesn't look at.
+        var oldEnd = min(start + 1 + max(-delta, 0), old.leaves.count)
+        while oldEnd < old.leaves.count {
+            let mirrored = oldEnd + delta
+            if mirrored >= start, mirrored < new.leaves.count, Self.unchanged(old.leaves[oldEnd], new.leaves[mirrored]) {
+                break
+            }
+            oldEnd += 1
+        }
+        let newCount = max(oldEnd - start + delta, 0)
+        let anchor = captureAnchor(columnGeometry())
+        let oldItems = items(ofLeaves: start..<oldEnd, leafCount: old.leaves.count)
+        for leafIndex in start..<oldEnd {
+            forget(old.leaves[leafIndex].id)
+        }
+        var entries: [HeightEntry] = []
+        for leafIndex in start..<(start + newCount) {
+            let leaf = new.leaves[leafIndex]
+            forget(leaf.id)
+            let previous = leafIndex > 0 ? new.leaves[leafIndex - 1] : nil
+            segmented[leaf.id] = BlockEstimator.appendItems(for: leaf, after: previous, in: new, to: &entries)
+        }
+        index.replace(oldItems, with: entries)
+        let next = start + newCount
+        if next < new.leaves.count {
+            let gap = next > 0 ? BlockEstimator.gapEm(after: new.leaves[next - 1], before: new.leaves[next]) : 0
+            index.setGap(item: index.firstItem(ofLeaf: next), to: gap)
+        }
+        let released = rekeyMounted(replacing: oldItems, with: entries.count, leafDelta: delta, keeping: keptView)
+        document = new
+        // Heights a measurement in flight brings would land on items that have moved (also as `release` turns the run
+        // loop).
+        prefetch?.cancel()
+        prefetch = nil
+        release(released)
+        if let keptView, let item = item(of: keptView), let block = mounted[item] {
+            // The index holds an estimate for the block being typed in; tiling against it would move the blocks below,
+            // and the anchor, until the next keystroke measured it.
+            let measured = keptView.layOut(width: block.width)
+            index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
+            mounted[item]?.height = measured.height
+        }
+        refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
+        let shifted = anchor.map { anchor -> Anchor in
+            if anchor.item >= oldItems.upperBound {
+                return Anchor(item: anchor.item + entries.count - oldItems.count, offset: anchor.offset)
+            }
+            return anchor.item >= oldItems.lowerBound ? Anchor(item: min(anchor.item, max(index.count - 1, 0)), offset: anchor.offset) : anchor
+        }
+        tileBlocks(keeping: shifted)
+    }
+
+    /// Whether a leaf after an edit is the same block, laid out the same way: content aside, which an edit leaves alone
+    /// beyond where it changed, and which a save's re-basing changes without changing what's shown.
+    private static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
+        old.id == new.id && old.kind == new.kind && old.containers == new.containers
+    }
+
+    /// The items of `leaves`, or the empty range at the end when they start past the last leaf.
+    private func items(ofLeaves leaves: Range<Int>, leafCount: Int) -> Range<Int> {
+        let lower = leaves.lowerBound < leafCount ? index.firstItem(ofLeaf: leaves.lowerBound) : index.count
+        let upper = leaves.upperBound < leafCount ? index.firstItem(ofLeaf: leaves.upperBound) : index.count
+        return lower..<max(upper, lower)
+    }
+
+    private func forget(_ block: BlockID) {
+        for segment in 0..<(segmented[block]?.segmentCount ?? 1) {
+            renderCache[RenderKey(block: block, segment: segment)] = nil
+        }
+        segmented[block] = nil
+    }
+
+    /// The quote bars and list markers beside `item`, whose block may follow another one now.
+    private func refreshChrome(ofItem item: Int, in document: MarkdownDocument) {
+        guard let block = mounted[item] else {
+            return
+        }
+        let leaf = document.leaves[block.leaf]
+        let previous = block.leaf > 0 ? document.leaves[block.leaf - 1] : nil
+        mounted[item]?.continues = continuation(of: leaf, segment: block.segment, after: previous)
+        mounted[item]?.opens = openings(of: leaf, segment: block.segment, after: previous)
+    }
+
+    /// Mounted views after an edit replaced `range` with `count` items: those before stay, those after shift, and those
+    /// inside are returned for `release(_:)`, except the one being typed in, which keeps its storage and caret.
+    private func rekeyMounted(
+        replacing range: Range<Int>,
+        with count: Int,
+        leafDelta: Int,
+        keeping keptView: TextBlockView?
+    ) -> [TextBlockView] {
+        var rekeyed: [Int: MountedBlock] = [:]
+        var released: [TextBlockView] = []
+        for (item, block) in mounted {
+            if item < range.lowerBound {
+                rekeyed[item] = block
+            } else if item >= range.upperBound {
+                var block = block
+                block.leaf += leafDelta
+                rekeyed[item + count - range.count] = block
+            } else if block.view === keptView, item - range.lowerBound < count {
+                rekeyed[item] = block
+            } else {
+                released.append(block.view)
+            }
+        }
+        mounted = rekeyed
+        return released
+    }
+
+    /// Pools the views an edit unmounted, once the blocks, the index, and `document` are all the edit's: pooling the
+    /// caret's view and moving the keyboard switch the input context, and an input method (Japanese, Chinese) answers
+    /// that while the main run loop turns, where SwiftUI hands this view the edit's document (`updateNSView`, which
+    /// would take any other as a reload) and AppKit tiles it.
+    private func release(_ views: [TextBlockView]) {
+        for view in views {
+            let hadKeyboard = view === window?.firstResponder
+            pool.enqueue(view)
+            if hadKeyboard {
+                // The keyboard stays in the document until the caret lands again (after the view is pooled, which
+                // drops any composition rather than committing it mid-edit).
+                window?.makeFirstResponder(canvas)
+            }
+        }
+    }
+
+    /// Gives an empty document a paragraph, so the caret has a block to go to.
+    func ensureABlock() {
+        guard let document, document.leaves.isEmpty else {
+            return
+        }
+        commitEdit(touching: 0) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 0, containers: .root) }
+    }
+
+    /// A click below the last block: the caret goes to its end, or, after a block that doesn't take typing at its end
+    /// (code, a table, a divider), to a new paragraph made there.
+    func clickedBelowLastBlock() {
+        ensureABlock()
+        guard let document, let last = document.leaves.last else {
+            return
+        }
+        let lastIndex = document.leaves.count - 1
+        if Self.isInline(last.kind) {
+            placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
+            return
+        }
+        let added = commitStructural(touching: lastIndex + 1) {
+            $0.insert([(kind: .paragraph, content: .inline(.empty))], at: lastIndex + 1, containers: .root)
+        }
+        if added {
+            placeCaret(at: DocumentPosition(index: lastIndex + 1, offset: 0))
+        }
+    }
+
+    /// Puts into `document` the text the given leaves' views show, where it differs, before a structural edit that
+    /// counts in it. A save re-bases the document on what it wrote, which reads back without spaces Markdown can't hold
+    /// at a line's ends; the views keep showing them, and a caret's offset is an offset in what's shown.
+    func reconcile(_ leaves: [Int], in document: inout MarkdownDocument) {
+        for leafIndex in leaves where leafIndex >= 0 && leafIndex < document.leaves.count && leafIndex < index.leafCount {
+            let leaf = document.leaves[leafIndex]
+            guard segmented[leaf.id] == nil, let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view, view.isEditable,
+                  let storage = view.textStorage else {
+                continue
+            }
+            let shown: LeafContent = Self.isInline(leaf.kind)
+                ? .inline(InlineExtractor.inline(from: storage))
+                : .text(InlineExtractor.text(from: storage))
+            if !Self.same(shown, document.content(at: leafIndex)) {
+                document.replaceContent(at: leafIndex, with: shown)
+            }
+        }
+    }
+
+    /// Commits a structural edit (a split, a join, a new block) as an undo step of its own, recorded only once the app
+    /// took the edit. Returns whether it did.
+    @discardableResult
+    func commitStructural(touching start: Int, _ change: (inout MarkdownDocument) -> Void) -> Bool {
+        guard let document else {
+            return false
+        }
+        let snapshot = EditSnapshot(document: document, start: start, caret: caretPosition())
+        guard commitEdit(touching: start, change) != nil else {
+            return false
+        }
+        history.recordStructural(snapshot)
+        return true
+    }
+
+    // MARK: - Caret
+
+    /// The mounted item `view` shows.
+    func item(of view: TextBlockView) -> Int? {
+        mounted.first { $0.value.view === view }?.key
+    }
+
+    /// Where the caret is, as a leaf and an offset in its content, when a block has it.
+    func caretPosition() -> DocumentPosition? {
+        (window?.firstResponder as? TextBlockView).flatMap { caretPosition(in: $0) }
+    }
+
+    func caretPosition(in view: TextBlockView) -> DocumentPosition? {
+        item(of: view).map { item in
+            DocumentPosition(index: index.leaf(ofItem: item), offset: Self.modelOffset(view.selectedRange().location, in: view))
+        }
+    }
+
+    /// Puts the caret at `position`, or, when no block there takes it (a table, a divider), gives the canvas the
+    /// keyboard, so the scroll keys still work.
+    func placeCaretOrTakeKeyboard(at position: DocumentPosition) {
+        placeCaret(at: position)
+        if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
+            window?.makeFirstResponder(canvas)
+        }
+    }
+
+    /// Puts the caret in leaf `position.index` at its offset, scrolling it into view first.
+    func placeCaret(at position: DocumentPosition) {
+        // Placed, not moved up or down: the next ↑ or ↓ starts from here.
+        stickyX = nil
+        guard index.count > 0 else {
+            return
+        }
+        let item = index.firstItem(ofLeaf: min(max(position.index, 0), index.leafCount - 1))
+        reveal(item)
+        guard let view = mounted[item]?.view, view.isEditable else {
+            return
+        }
+        window?.makeFirstResponder(view)
+        select(position.offset, in: view)
+        view.scrollRangeToVisible(view.selectedRange())
+    }
+
+    /// Puts the caret `offset` into `view`'s text, or at the start of an empty block's placeholder.
+    func select(_ offset: Int, in view: TextBlockView) {
+        let length = (view.string as NSString).length
+        let isPlaceholder = view.textStorage.map { storage in
+            storage.length > 0 && storage.attribute(SemanticAttributes.placeholder, at: 0, effectiveRange: nil) != nil
+        } ?? false
+        view.setSelectedRange(NSRange(location: isPlaceholder ? 0 : min(max(offset, 0), length), length: 0))
+    }
+
+    /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view.
+    func reveal(_ item: Int) {
+        let geometry = columnGeometry()
+        let top = geometry.top + CGFloat(index.y(ofItem: item))
+        let bottom = top + CGFloat(index.height(ofItem: item))
+        let visible = contentView.bounds
+        var target = visible.minY
+        if bottom > visible.maxY {
+            target = bottom - visible.height
+        }
+        if top < target {
+            target = top
+        }
+        if target != visible.minY {
+            contentView.scroll(to: NSPoint(x: visible.minX, y: max(target, 0)))
+            reflectScrolledClipView(contentView)
+        } else if mounted[item] == nil {
+            tileBlocks()
+        }
+    }
+
+    /// A caret offset in `view` as an offset in its leaf's content: an empty block's placeholder isn't content.
+    static func modelOffset(_ offset: Int, in view: TextBlockView) -> Int {
+        guard let storage = view.textStorage, storage.length > 0,
+              storage.attribute(SemanticAttributes.placeholder, at: 0, effectiveRange: nil) != nil else {
+            return offset
+        }
+        return 0
+    }
+
+    /// The person moved the caret by clicking: the next arrow press starts from where it is, and typing starts a new
+    /// undo step.
+    func caretMovedByHand() {
+        stickyX = nil
+        history.breakTypingRun()
+    }
+
+    // MARK: - Undo
+
+    /// Edit ▸ Undo, from a block or the canvas. A composition is committed first rather than lost to the snapshot undo
+    /// puts back: into the current run of typing when it's in that run's block (so this undo takes both), or else as
+    /// a step of its own.
+    func undo() {
+        guard isEditable, let manager = controller?.undoManager else {
+            return
+        }
+        commitMarkedText()
+        manager.undo()
+    }
+
+    func redo() {
+        guard isEditable, let manager = controller?.undoManager else {
+            return
+        }
+        commitMarkedText()
+        manager.redo()
+    }
+
+    /// Whether Edit ▸ Undo or Redo can run here, titled for the step it would undo; `nil` for any other item.
+    func validateUndo(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
+        guard let manager = controller?.undoManager else {
+            return nil
+        }
+        switch item.action {
+        case #selector(TextBlockView.undo(_:)):
+            (item as? NSMenuItem)?.title = manager.undoMenuItemTitle
+            return isEditable && manager.canUndo
+        case #selector(TextBlockView.redo(_:)):
+            (item as? NSMenuItem)?.title = manager.redoMenuItemTitle
+            return isEditable && manager.canRedo
+        default:
+            return nil
+        }
+    }
+}
+
+/// What the history needs to remember about an edit: the document before it, the first leaf it touched, and the
+/// caret before it.
+struct EditSnapshot {
+    let document: MarkdownDocument
+    let start: Int
+    let caret: DocumentPosition?
+}

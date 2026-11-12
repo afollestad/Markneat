@@ -31,9 +31,12 @@ extension Writer {
             let parsedLeaves = Array(parsed.leaves)
             let actual = BlockSignature.sequence(parsedLeaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) })
             var readsBack = expected.map(\.structure) == actual.map(\.structure)
-            for (offset, signature) in expected.enumerated() where readsBack && signature.content != nil {
+            for (offset, signature) in expected.enumerated() where readsBack {
+                guard let model = signature.content else {
+                    continue
+                }
                 let content = Self.content(of: parsedLeaves[offset], in: parsed, references: references)
-                readsBack = BlockSignature.describe(content) == signature.content
+                readsBack = BlockSignature.describe(content).readsBack(as: model)
             }
             if !readsBack {
                 allReadBack = false
@@ -87,15 +90,24 @@ extension Writer {
         }
         var windows: [ClosedRange<Int>] = []
         for index in leaves.indices where rewritten[index] {
-            // The group containing the leaf, plus one group on each side.
+            // The group containing the leaf, plus one group on each side past any that are only empty paragraphs: their
+            // blank lines leave what's beyond them (a list, indented code) to meet the leaf's group.
             let group = Self.lastIndex(in: groupStarts, notAfter: index)
-            var lower = groupStarts[max(group - 1, 0)]
+            var lowerGroup = max(group - 1, 0)
+            while lowerGroup > 0, isBlankGroup(lowerGroup, starts: groupStarts) {
+                lowerGroup -= 1
+            }
+            var lower = groupStarts[lowerGroup]
             // A window can't start right after the first leaf: what follows it decides whether `---` there opens
             // front matter.
             if lower == 1 {
                 lower = 0
             }
-            let upper = group + 2 < groupStarts.count ? groupStarts[group + 2] - 1 : leaves.count - 1
+            var upperGroup = group + 1
+            while upperGroup < groupStarts.count, isBlankGroup(upperGroup, starts: groupStarts) {
+                upperGroup += 1
+            }
+            let upper = upperGroup + 1 < groupStarts.count ? groupStarts[upperGroup + 1] - 1 : leaves.count - 1
             if let last = windows.last, last.upperBound >= lower - 1 {
                 windows[windows.count - 1] = last.lowerBound...max(last.upperBound, upper)
             } else {
@@ -103,6 +115,12 @@ extension Writer {
             }
         }
         return windows
+    }
+
+    /// Whether group `group` holds only empty paragraphs, written as blank lines.
+    private func isBlankGroup(_ group: Int, starts: [Int]) -> Bool {
+        let end = group + 1 < starts.count ? starts[group + 1] : leaves.count
+        return (starts[group]..<end).allSatisfy { leaves[$0].kind == .paragraph && isBlank(leaves[$0]) }
     }
 
     /// What a leaf's top-level block is: its outermost quote or list item, its table, or itself.

@@ -5,7 +5,7 @@ import AppKit
 extension ScrollBenchmark {
     static let scenarioNames = [
         "steadyScroll", "fling", "pageDown", "jumps", "scrollBackUp", "liveResize", "panelToggles", "textSizeChanges",
-        "appearanceChanges"
+        "appearanceChanges", "typing"
     ]
 
     /// Every scenario in order, or only the one named.
@@ -19,7 +19,8 @@ extension ScrollBenchmark {
             "liveResize": liveResize,
             "panelToggles": panelToggles,
             "textSizeChanges": textSizeChanges,
-            "appearanceChanges": appearanceChanges
+            "appearanceChanges": appearanceChanges,
+            "typing": typing
         ]
         return Self.scenarioNames.filter { name == nil || $0 == name }.compactMap { scenarioName in
             bodies[scenarioName].map { scenario(scenarioName, $0) }
@@ -115,6 +116,31 @@ extension ScrollBenchmark {
             }
             settle(from: start)
         }
+    }
+
+    /// Typing at the end of a paragraph halfway down, with a Return every 20 keys: each frame is one keystroke's commit to
+    /// the model (with an undo snapshot when it starts a run of typing, as each Return does), re-measuring, and drawing.
+    /// With no paragraph there (the code fixture), it reports no frames.
+    func typing() {
+        jump(to: documentHeight * 0.5)
+        let controller = EditorController()
+        list.beginEditing(with: controller)
+        let placed = list.placeCaretInVisibleParagraph()
+        startMeasuring()
+        guard placed else {
+            return
+        }
+        let keys = Array("abcdefgh ")
+        for key in 0..<120 {
+            frame(.edited) {
+                if key % 20 == 19 {
+                    list.pressReturn()
+                } else {
+                    list.typeAtCaret(String(keys[key % keys.count]))
+                }
+            }
+        }
+        withExtendedLifetime(controller) {}
     }
 
     private func scrollBy(_ delta: CGFloat) {

@@ -11,11 +11,14 @@ enum LeafRenderer {
             let hashes = String(repeating: "#", count: min(max(level, 1), 6))
             let closing = closed ? " " + hashes : ""
             return [text.isEmpty ? hashes + closing : hashes + " " + text + closing]
-        case let (.heading(level, .setext), .inline(inline)) where inline.length == 0:
-            // An empty setext heading is just its underline, which reads as text or a divider.
-            return [String(repeating: "#", count: min(max(level, 1), 2))]
         case let (.heading(level, .setext), .inline(inline)):
-            let lines = InlineSerializer(content: inline, context: .paragraph, safe: safe).markdown().components(separatedBy: "\n")
+            let markdown = InlineSerializer(content: inline, context: .paragraph, safe: safe).markdown()
+            // A setext heading that writes nothing (empty, or only spaces and breaks) is just its underline, which reads
+            // as text or a divider.
+            guard !markdown.isEmpty else {
+                return [String(repeating: "#", count: min(max(level, 1), 2))]
+            }
+            let lines = markdown.components(separatedBy: "\n")
             let width = max(3, min(lines.first?.count ?? 0, 80))
             return lines + [String(repeating: level == 1 ? "=" : "-", count: width)]
         case let (.code(.fenced(character, length, info)), .text(text)):

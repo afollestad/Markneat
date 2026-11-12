@@ -106,7 +106,7 @@ extension BlockListView {
         let visible = contentView.bounds
         let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
         let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
-        for (item, block) in mounted where item < first || item > last {
+        for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) {
             pool.enqueue(block.view)
             mounted[item] = nil
         }
@@ -114,7 +114,38 @@ extension BlockListView {
         for item in first...last where mount(item, document, geometry) {
             changed = true
         }
+        // A block pinned off screen (the caret's) follows a new text size or editability too.
+        for (item, block) in mounted where (item < first || item > last) && block.generation != generation {
+            if mount(item, document, geometry) {
+                changed = true
+            }
+        }
         return changed
+    }
+
+    /// Puts the caret back in `position`'s block without scrolling to it, as after a reload, which keeps the place the
+    /// person was reading: a block off screen is mounted where it is, and the caret keeps it there (`isPinned`).
+    func restoreCaret(at position: DocumentPosition) {
+        guard let document, index.count > 0 else {
+            return
+        }
+        let item = index.firstItem(ofLeaf: min(max(position.index, 0), index.leafCount - 1))
+        let geometry = columnGeometry()
+        let anchor = captureAnchor(geometry)
+        if mounted[item] == nil {
+            _ = mount(item, document, geometry)
+        }
+        if let view = mounted[item]?.view, view.isEditable {
+            window?.makeFirstResponder(view)
+            select(position.offset, in: view)
+        }
+        tileBlocks(keeping: anchor)
+    }
+
+    /// A block holding the caret or an input method's composition stays mounted when it scrolls away, so the caret
+    /// and the composition survive.
+    func isPinned(_ view: TextBlockView) -> Bool {
+        view === window?.firstResponder || view.hasMarkedText()
     }
 
     /// Mounts or refreshes `item` and records its height. Returns whether that changed the item's height in the index.
@@ -140,7 +171,10 @@ extension BlockListView {
             if view.superview !== canvas {
                 canvas.addSubview(view)
             }
-            measured = view.show(rendered(leaf, segment: segment, of: text, in: document), width: width)
+            view.list = self
+            view.isInline = Self.isInline(leaf.kind)
+            let editable = isEditable && Self.isEditable(leaf.kind) && text == nil
+            measured = view.show(rendered(leaf, segment: segment, of: text, in: document), width: width, editable: editable)
             counters.mounts += 1
             counters.layouts += 1
         }
@@ -189,13 +223,13 @@ extension BlockListView {
         }
     }
 
-    private func continuation(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
+    func continuation(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
         leaf.containers.frames.indices.map { depth in
             segment > 0 || previous.map { depth < $0.containers.depth && $0.containers.frames[depth].id == leaf.containers.frames[depth].id } == true
         }
     }
 
-    private func openings(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
+    func openings(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
         let continues = continuation(of: leaf, segment: segment, after: previous)
         return continues.map { !$0 }
     }
@@ -280,9 +314,13 @@ extension BlockListView {
     /// Measures, off the main actor, the unmeasured items just past each end of the mounted range, so they're exact
     /// before they scroll into view.
     private func schedulePrefetch(_ document: MarkdownDocument, _ geometry: ColumnGeometry) {
-        guard prefetch == nil, let first = mounted.keys.min(), let last = mounted.keys.max() else {
+        guard prefetch == nil, index.count > 0 else {
             return
         }
+        // Around what's on screen, not the mounted range, which a block pinned far away (the caret's) would stretch.
+        let visible = contentView.bounds
+        let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
+        let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
         // Each direction looks only this far, so near either end of the document the other doesn't wander on to
         // measure everything.
         let reach = Self.prefetchItems * 4

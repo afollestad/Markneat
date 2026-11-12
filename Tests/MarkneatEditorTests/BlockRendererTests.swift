@@ -43,11 +43,13 @@ struct BlockRendererTests {
         #expect(thirdSize > theme.textSize)
     }
 
-    /// A hard break is a line break in the text, and an image reads as its description until images render.
+    /// A hard break is a line break in the text, and an image keeps its one character, drawn as its description until
+    /// images render, so offsets in the view are offsets in the model.
     @Test
     func breaksAndImages() {
         let text = render("one\\\ntwo ![a garden](garden.png)\n")
-        #expect(text.string == "one\u{2028}two [a garden]")
+        #expect(text.string == "one\u{2028}two \u{FFFC}")
+        #expect(text.attribute(.attachment, at: 8, effectiveRange: nil) is NSTextAttachment)
     }
 
     /// Code keeps its text exactly, without fences, on a panel.

@@ -29,7 +29,7 @@ struct MarkneatCommands: Commands {
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
-            Button((window?.isShowingSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
+            Button((window?.showsSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
                 Task { await window?.toggleSource() }
             }
             .menuShortcut(.toggleSource)

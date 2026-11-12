@@ -7,15 +7,18 @@ enum ContainerPrefixes {
         zip(lhs.frames, rhs.frames).prefix { $0.id == $1.id }.count
     }
 
-    /// The prefix of a leaf's first line, on which `path.frames[opening...]` start: those write their markers.
-    static func firstLine(_ path: ContainerPath, opening: Int) -> [UInt8] {
+    /// The prefix of a leaf's first line, on which `path.frames[opening...]` start: those write their markers. A `blank`
+    /// line (an empty item) starts its innermost item blank, which puts the item's content two columns past its marker,
+    /// not after the spaces that follow it: the marker moves right instead, so later items with their content where
+    /// this one's would be (nested with a tab, or four spaces) stay its siblings.
+    static func firstLine(_ path: ContainerPath, opening: Int, blank: Bool = false) -> [UInt8] {
         var prefix: [UInt8] = []
         for (index, frame) in path.frames.enumerated() {
             switch frame {
             case .quote:
                 prefix += Array("> ".utf8)
             case .listItem(let item) where index >= opening:
-                prefix += marker(of: item)
+                prefix += blank && index == path.frames.count - 1 && item.task == nil ? blankMarker(of: item) : marker(of: item)
             case .listItem(let item):
                 prefix += repeatElement(UInt8(ascii: " "), count: item.contentIndent)
             }
@@ -45,6 +48,18 @@ enum ContainerPrefixes {
         case .ordered(_, let number, _):
             String(number).count + 1
         }
+    }
+
+    /// An empty item's opening: its marker, with as many of its content indent's columns before it as CommonMark allows,
+    /// since nothing comes after it.
+    private static func blankMarker(of item: ListItemFrame) -> [UInt8] {
+        let before = min(max(item.contentIndent - width(of: item.marker) - 1, 0), 3)
+        return repeatElement(UInt8(ascii: " "), count: before) + Array(item.marker.description.utf8)
+    }
+
+    /// Columns `bytes` spans from a line's start, a tab reaching the next multiple of 4.
+    static func columns(_ bytes: [UInt8]) -> Int {
+        bytes.reduce(0) { column, byte in byte == 9 ? column + 4 - column % 4 : column + 1 }
     }
 
     /// An item's opening: its marker, spaces out to its content indent, and its task box. A content indent that leaves

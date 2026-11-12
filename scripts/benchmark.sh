@@ -11,9 +11,9 @@ Builds the benchmarks in release and runs one over a generated document (10 MB u
 a JSON report and writing it to .build/benchmarks/.
 
 scroll drives the rendered view through steady scrolling, a fling, Page Down, jumps, scrolling back up, a live resize,
-panel toggles, text size changes, and appearance changes, timing each frame through drawing and checking its layout
-against the frame before. --fixture code scrolls one long code block instead of a mix of blocks; --scenario runs one
-scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF. It exits 1 when any layout
+panel toggles, text size changes, appearance changes, and typing, timing each frame through drawing and checking its
+layout against the frame before. --fixture code scrolls one long code block instead of a mix of blocks; --scenario runs
+one scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF. It exits 1 when any layout
 artifact turns up.
 
 source loads the document in source mode, jumps to its end, scrolls, and types.

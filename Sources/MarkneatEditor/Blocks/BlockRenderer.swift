@@ -46,6 +46,15 @@ nonisolated enum BlockRenderer {
         rawText: SegmentedText? = nil
     ) -> RenderedBlock {
         switch leaf.kind {
+        case .empty:
+            // A container with nothing in it yet takes typing as a paragraph does.
+            return RenderedBlock(
+                text: inlineText(.empty, kind: .paragraph, theme: theme),
+                appearance: .text,
+                topPadding: 0,
+                bottomPadding: 0,
+                sidePadding: 0
+            )
         case .paragraph, .heading:
             guard case .inline(let content) = LeafContentReader.content(of: leaf, in: document) else {
                 return raw("", panel: false, theme: theme, segment: 0, segments: 1)
@@ -60,17 +69,18 @@ nonisolated enum BlockRenderer {
         case .code, .frontMatter:
             let text = rawText.map { $0.segment(segment) } ?? Self.rawText(of: leaf, in: document)
             return raw(text, panel: true, theme: theme, segment: segment, segments: segments)
-        case .raw, .htmlBlock, .tableRow, .thematicBreak, .empty:
+        case .raw, .htmlBlock, .tableRow, .thematicBreak:
             let text = rawText.map { $0.segment(segment) } ?? Self.rawText(of: leaf, in: document)
             return raw(text, panel: false, theme: theme, segment: segment, segments: segments)
         }
     }
 
-    /// The text a raw block shows: its content without fences or container prefixes, or, for kinds whose content isn't
-    /// text, its source line.
+    /// The text a raw block shows: its content without fences or container prefixes (character for character, so a
+    /// caret in it is a caret in the content; a last line ending is a blank last line), or, for kinds whose content
+    /// isn't text, its source line.
     static func rawText(of leaf: Leaf, in document: MarkdownDocument) -> String {
         if case .text(let text) = LeafContentReader.content(of: leaf, in: document) {
-            return text.hasSuffix("\n") ? String(text.dropLast()) : text
+            return text
         }
         guard leaf.kind != .empty else {
             return ""
@@ -88,7 +98,15 @@ nonisolated enum BlockRenderer {
         default:
             return nil
         }
-        guard case .source(let range) = leaf.body, range.count >= segmentThreshold else {
+        // A moved block's text is still its source, as long; an edited one is the view's own, which stays whole.
+        let range: Range<Int>
+        switch leaf.body {
+        case .source(let lines), .moved(let lines, _):
+            range = lines
+        case .edited:
+            return nil
+        }
+        guard range.count >= segmentThreshold else {
             return nil
         }
         let text = SegmentedText(rawText(of: leaf, in: document))
@@ -104,8 +122,12 @@ nonisolated enum BlockRenderer {
             .paragraphStyle: style
         ]
         let padding = panel ? (theme.pointsPerEm * 0.6).rounded() : 0
+        let string = NSMutableAttributedString(string: text.isEmpty ? emptyLine : text, attributes: attributes)
+        if text.isEmpty {
+            string.addAttribute(SemanticAttributes.placeholder, value: true, range: NSRange(location: 0, length: string.length))
+        }
         return RenderedBlock(
-            text: NSAttributedString(string: text.isEmpty ? emptyLine : text, attributes: attributes),
+            text: NSAttributedString(attributedString: string),
             appearance: panel ? .panel : .text,
             topPadding: segment == 0 ? padding : 0,
             bottomPadding: segment == segments - 1 ? padding : 0,
@@ -142,13 +164,14 @@ nonisolated final class SegmentedText: Sendable {
         boundaries.count - 1
     }
 
-    /// Segment `index`'s lines, without the line break that ends it.
+    /// Segment `index`'s lines, without the line break that ends it and starts the next; the last keeps a final line
+    /// break, which is a blank last line.
     func segment(_ index: Int) -> String {
         guard index >= 0, index < segmentCount else {
             return ""
         }
         var segment = text[boundaries[index]..<boundaries[index + 1]]
-        if segment.hasSuffix("\n") {
+        if index < segmentCount - 1, segment.hasSuffix("\n") {
             segment = segment.dropLast()
         }
         return String(segment)

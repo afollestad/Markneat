@@ -27,18 +27,32 @@ nonisolated enum BlockEstimator {
         var segmented: [BlockID: SegmentedText] = [:]
         var previous: Leaf?
         for leaf in document.leaves {
-            let gap = previous.map { gapEm(after: $0, before: leaf) } ?? 0
-            if let text = BlockRenderer.segmentedText(of: leaf, in: document) {
+            if let text = appendItems(for: leaf, after: previous, in: document, to: &entries) {
                 segmented[leaf.id] = text
-                for segment in 0..<text.segmentCount {
-                    entries.append(segmentEntry(of: leaf, segment: segment, of: text.segmentCount, gap: segment == 0 ? gap : 0))
-                }
-            } else {
-                entries.append(entry(for: leaf, gap: gap))
             }
             previous = leaf
         }
         return Built(index: BlockHeightIndex(entries: PersistentBTree(entries), pointsPerEm: pointsPerEm, width: width), segmented: segmented)
+    }
+
+    /// Appends one leaf's estimated items, after `previous`, to `entries`: one, or one per segment of a long raw block,
+    /// whose segmented text it returns. It appends rather than returning an array, which would allocate once per leaf
+    /// across a whole document's build.
+    static func appendItems(
+        for leaf: Leaf,
+        after previous: Leaf?,
+        in document: MarkdownDocument,
+        to entries: inout [HeightEntry]
+    ) -> SegmentedText? {
+        let gap = previous.map { gapEm(after: $0, before: leaf) } ?? 0
+        guard let text = BlockRenderer.segmentedText(of: leaf, in: document) else {
+            entries.append(entry(for: leaf, gap: gap))
+            return nil
+        }
+        for segment in 0..<text.segmentCount {
+            entries.append(segmentEntry(of: leaf, segment: segment, of: text.segmentCount, gap: segment == 0 ? gap : 0))
+        }
+        return text
     }
 
     /// The gap above `next`, in em, from `EditorMetrics`: none between rows of one table.

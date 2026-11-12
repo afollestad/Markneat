@@ -55,18 +55,36 @@ extension BlockWalker {
         )
         leaves.append(definitionLeaf)
         measureTextLeaf()
-        leaves.append(ParsedLeaf(kind: last.kind, containers: last.containers, lines: split...last.lines.upperBound, summary: last.summary))
+        // What follows the definitions can be a footnote definition, raw as one on its own is.
+        if last.kind == .paragraph, Self.startsFootnoteDefinition(content.text[consumed...]) {
+            leaves.append(ParsedLeaf(
+                kind: .raw(.footnoteDefinition),
+                containers: last.containers,
+                lines: split...last.lines.upperBound,
+                summary: .zero
+            ))
+            measureTextLeaf()
+        } else {
+            leaves.append(ParsedLeaf(kind: last.kind, containers: last.containers, lines: split...last.lines.upperBound, summary: last.summary))
+        }
     }
 
     /// Whether a paragraph is a footnote definition (`[^label]: text`). Footnotes aren't parsed (cmark's footnote
     /// option stays off), so without this the definition would render as an ordinary paragraph.
     func isFootnoteDefinition(_ node: CMarkNode) -> Bool {
-        let line = bytesFromStart(of: node)
-        guard line.starts(with: Array("[^".utf8)), let close = line.firstIndex(of: UInt8(ascii: "]")) else {
+        Self.startsFootnoteDefinition(bytesFromStart(of: node))
+    }
+
+    /// Whether `text` starts with a footnote definition's `[^label]:`, the label running to the first unescaped `]`.
+    static func startsFootnoteDefinition<Bytes: Collection<UInt8>>(_ text: Bytes) -> Bool where Bytes.Index == Int {
+        guard text.starts(with: Array("[^".utf8)) else {
             return false
         }
-        let afterClose = line.index(after: close)
-        return afterClose < line.endIndex && line[afterClose] == UInt8(ascii: ":")
+        var index = text.startIndex + 2
+        while index < text.endIndex, text[index] != UInt8(ascii: "]") {
+            index += text[index] == UInt8(ascii: "\\") ? 2 : 1
+        }
+        return index + 1 < text.endIndex && text[index + 1] == UInt8(ascii: ":")
     }
 
     private mutating func appendGapLeaf(lines: ClosedRange<Int>, path: ContainerPath) {

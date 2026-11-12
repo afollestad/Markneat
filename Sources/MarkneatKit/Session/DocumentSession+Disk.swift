@@ -34,7 +34,8 @@ extension DocumentSession {
             return
         }
         cancelAutosave()
-        let parsed = await MarkdownParser.parseInBackground(version.file.source)
+        let previous = document
+        let parsed = await MarkdownParser.parseInBackground(version.file.source).adoptingIdentitiesInBackground(from: previous)
         guard phase == .ready, incoming?.digest == version.digest else {
             return
         }
@@ -159,7 +160,8 @@ extension DocumentSession {
             hold(version)
             return
         }
-        let parsed = await MarkdownParser.parseInBackground(version.file.source)
+        let previous = document
+        let parsed = await MarkdownParser.parseInBackground(version.file.source).adoptingIdentitiesInBackground(from: previous)
         guard phase == .ready else {
             return
         }

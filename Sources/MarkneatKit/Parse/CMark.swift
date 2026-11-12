@@ -112,6 +112,8 @@ struct CMarkNode {
     }
 
     var firstChild: CMarkNode? { cmark_node_first_child(pointer).map(CMarkNode.init) }
+    /// A code span's opening backticks, which its reported start comes after.
+    var backtickCount: Int { Int(cmark_node_get_backtick_count(pointer)) }
 
     /// 1-based line and column (in bytes) where the node starts and ends.
     var startLine: Int { Int(cmark_node_get_start_line(pointer)) }

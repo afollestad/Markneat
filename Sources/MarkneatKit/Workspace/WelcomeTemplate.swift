@@ -15,6 +15,7 @@ enum WelcomeTemplate {
     ## Getting around
 
     - ⌘N makes a new file, named after its first line as you write it
+    - Type right in the rendered view: Return starts a new paragraph, and ⇧Return a new line in the same one
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
     - ⇧⌘L opens the iCloud workspace you used last
     - ⌘/ switches between the rendered view and the Markdown source

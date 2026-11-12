@@ -35,13 +35,16 @@ final class WorkspaceWindowModel {
         didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
     }
     /// Whether the window shows files as their Markdown source rather than rendered (View ▸ Show Source, ⌘/).
-    /// `isShowingSource` is what the open file shows.
     var showsSource = false {
         didSet {
             services.workspaceState.update(workspace) { $0.showsSource = showsSource }
-            document?.needsText = isShowingSource
+            document?.needsText = showsSource
         }
     }
+
+    /// The mode the latest ⌘/ asked for while a switch waits on source mode's commit, so a second press undoes the
+    /// first rather than repeating it.
+    @ObservationIgnored var requestedShowsSource: Bool?
 
     @ObservationIgnored let services: AppServices
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
@@ -127,6 +130,7 @@ final class WorkspaceWindowModel {
             return
         }
         await document.finishEditing()
+        autoNameTimer?.cancel()
         if await services.sessions.release(session, by: owner) {
             services.windows.sessionReleased(at: session.url)
         } else {

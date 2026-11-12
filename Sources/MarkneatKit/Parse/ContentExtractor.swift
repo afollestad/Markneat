@@ -8,6 +8,8 @@ struct ExtractedContent: Equatable {
     /// For each content line, the `SourceBuffer` offset of its first source byte. Spaces standing in for a tab that a
     /// prefix only partly consumed come before it in `text`.
     var lineOrigins: [Int]
+    /// For each content line, how many of those spaces start it: content bytes with no source byte of their own.
+    var linePaddings: [Int] = []
 }
 
 /// Extracts leaf content from source lines by matching container prefixes the way cmark does, so the text matches
@@ -127,6 +129,7 @@ struct ContentExtractor {
     ) -> ExtractedContent {
         var text: [UInt8] = []
         var origins: [Int] = []
+        var paddings: [Int] = []
         for (index, line) in lines.enumerated() {
             var cursor = stripContainers(line, containers: containers, isFirstLine: firstLineIsLeafStart && index == 0)
             body(&cursor, index)
@@ -137,8 +140,9 @@ struct ContentExtractor {
             text += repeatElement(UInt8(ascii: " "), count: rest.padding)
             text += source.bytes[rest.range]
             origins.append(rest.range.lowerBound)
+            paddings.append(rest.padding)
         }
-        return ExtractedContent(text: text, lineOrigins: origins)
+        return ExtractedContent(text: text, lineOrigins: origins, linePaddings: paddings)
     }
 
     private func linesIn(_ range: Range<Int>) -> [Range<Int>] {

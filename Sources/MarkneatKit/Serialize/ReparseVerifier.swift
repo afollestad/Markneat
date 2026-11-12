@@ -16,16 +16,17 @@ enum ReparseVerifier {
                   let text = LeafContentReader.extractedText(of: leaf, in: document) else {
                 return false
             }
-            return InlineSignature(InlineParser.parse(Array(text.utf8), references: references)) == InlineSignature(inline)
+            return InlineSignature(InlineParser.parse(Array(text.utf8), references: references)).readsBack(as: InlineSignature(inline))
         case (.tableRow, .cells(let cells)):
             let parsed = InlineParser.parseCells(Array(lines.joined().utf8), columns: cells.count, references: references)
-            return parsed.map(InlineSignature.init) == cells.map(InlineSignature.init)
+            return ContentSignature.cells(parsed.map(InlineSignature.init)).readsBack(as: .cells(cells.map(InlineSignature.init)))
         case (.code, .text(let text)):
             let document = MarkdownParser.parse(SourceBuffer(lines.joined(separator: "\n") + "\n"))
-            guard document.leaves.count == 1, let leaf = document.leaves.first, case .code = leaf.kind else {
+            guard document.leaves.count == 1, let leaf = document.leaves.first, case .code = leaf.kind,
+                  case .text(let read) = LeafContentReader.content(of: leaf, in: document) else {
                 return false
             }
-            return LeafContentReader.content(of: leaf, in: document) == .text(text)
+            return BlockSignature.withoutTrailingLineEndings(read) == BlockSignature.withoutTrailingLineEndings(text)
         default:
             return true
         }
@@ -43,9 +44,9 @@ struct BlockSignature: Equatable, CustomStringConvertible {
     }
 
     let structure: String
-    let content: String?
+    let content: ContentSignature?
 
-    var description: String { structure + " " + (content ?? "") }
+    var description: String { structure + " " + (content?.description ?? "") }
 
     /// The signatures of consecutive blocks, each marking the containers it opens relative to the one before.
     static func sequence(_ blocks: [Block]) -> [BlockSignature] {
@@ -57,16 +58,27 @@ struct BlockSignature: Equatable, CustomStringConvertible {
         }
     }
 
-    static func describe(_ content: LeafContent) -> String {
+    /// A text block's text without the line endings at its end: an indented code, HTML, or raw block can't end in a
+    /// blank line (the file reads one there as the gap after it), so a Return at its end, which the view shows as a new
+    /// line, isn't a block that reads back differently.
+    static func withoutTrailingLineEndings(_ text: String) -> Substring {
+        var trimmed = Substring(text)
+        while let last = trimmed.last, last == "\n" || last == "\r" || last == "\r\n" {
+            trimmed.removeLast()
+        }
+        return trimmed
+    }
+
+    static func describe(_ content: LeafContent) -> ContentSignature {
         switch content {
         case .inline(let inline):
-            "\(InlineSignature(inline))"
+            .inline(InlineSignature(inline))
         case .text(let text):
-            String(reflecting: text)
+            .text(String(withoutTrailingLineEndings(text)))
         case .cells(let cells):
-            cells.map { "\(InlineSignature($0))" }.joined(separator: " | ")
+            .cells(cells.map(InlineSignature.init))
         case .none:
-            ""
+            .none
         }
     }
 
@@ -143,27 +155,104 @@ struct BlockSignature: Equatable, CustomStringConvertible {
     }
 }
 
-/// What inline content says, ignoring how it was written: its text with whitespace runs collapsed, and the runs each
-/// style covers, with touching runs of one style merged (`**a****b**` says what `**ab**` does). Links showing their
-/// own destination don't count: GFM links a typed URL whether or not the model did, in whichever autolink form fits.
-struct InlineSignature: Equatable {
+/// What a block's content says (`BlockSignature.describe(_:)`), as written and as read back.
+enum ContentSignature: Equatable, CustomStringConvertible {
+    case inline(InlineSignature)
+    case cells([InlineSignature])
+    case text(String)
+    case none
+
+    var description: String {
+        switch self {
+        case .inline(let inline):
+            "\(inline)"
+        case .cells(let cells):
+            cells.map(\.description).joined(separator: " | ")
+        case .text(let text):
+            String(reflecting: text)
+        case .none:
+            ""
+        }
+    }
+
+    /// Whether content read back from a file (this) shows what the model's did, inline content as
+    /// `InlineSignature.readsBack(as:)` says.
+    func readsBack(as model: ContentSignature) -> Bool {
+        switch (self, model) {
+        case (.inline(let read), .inline(let model)):
+            read.readsBack(as: model)
+        case (.cells(let read), .cells(let model)):
+            read.count == model.count && zip(read, model).allSatisfy { $0.readsBack(as: $1) }
+        default:
+            self == model
+        }
+    }
+}
+
+/// What inline content says, ignoring how it was written: its text with whitespace runs collapsed but hard breaks
+/// kept apart from them (a soft break that the file reads as hard, or the reverse, changes the lines it shows; one at
+/// the end shows nothing, and is left out), and the runs each style covers, with touching runs of one style merged
+/// (`**a****b**` says what `**ab**` does). Links showing their own destination are kept apart (`selfLinks`), and
+/// compared one way only (`readsBack(as:)`).
+struct InlineSignature: Equatable, CustomStringConvertible {
+    /// Stands for a hard break in `text`.
+    private static let hardBreak: Character = "\u{E000}"
+
     let text: String
     let styles: [String]
+    /// The text of each link showing its own destination, sorted.
+    let selfLinks: [String]
+
+    var description: String {
+        "InlineSignature(text: \(String(reflecting: text)), styles: \(styles), selfLinks: \(selfLinks))"
+    }
+
+    /// Whether this, read back from a file, shows what `model` does: the same text and styles, and every link of the
+    /// model's that shows its own destination. The file can have more of those: GFM links a typed URL the model
+    /// doesn't link yet, in whichever autolink form fits. It mustn't have fewer, which happens where the text around a
+    /// bare URL stops GFM from linking it (a `[` still open before it, a `-` typed onto an address's end).
+    func readsBack(as model: InlineSignature) -> Bool {
+        guard text == model.text, styles == model.styles else {
+            return false
+        }
+        var available = selfLinks
+        for link in model.selfLinks {
+            guard let index = available.firstIndex(of: link) else {
+                return false
+            }
+            available.remove(at: index)
+        }
+        return true
+    }
 
     init(_ content: InlineContent) {
         let units = Array(content.text.utf16)
-        text = Self.normalize(content.text)
+        let breakUnit = Self.hardBreak.utf16.first ?? 0
+        var marked = units
+        for span in content.spans where span.range.upperBound <= units.count {
+            if case .hardBreak = span.style {
+                span.range.forEach { marked[$0] = breakUnit }
+            }
+        }
+        var words = Self.words(String(decoding: marked, as: UTF16.self))
+        while words.last == String(Self.hardBreak) {
+            words.removeLast()
+        }
+        text = words.joined(separator: " ")
         var ranges: [String: [Range<Int>]] = [:]
+        var selfLinks: [String] = []
         for span in content.spans where span.range.upperBound <= units.count {
             guard let key = Self.key(span.style) else {
                 continue
             }
             let shown = String(decoding: units[span.range], as: UTF16.self)
             if case .link(let link) = span.style, [shown, "http://" + shown, "mailto:" + shown].contains(link.destination) {
+                selfLinks.append(Self.normalize(shown))
                 continue
             }
             ranges[key, default: []].append(span.range)
         }
+        self.selfLinks = selfLinks.sorted()
         styles = ranges.flatMap { key, ranges in
             Self.merged(ranges).compactMap { range -> String? in
                 let covered = Self.normalize(String(decoding: units[range], as: UTF16.self))
@@ -186,6 +275,12 @@ struct InlineSignature: Equatable {
 
     private static func normalize(_ text: String) -> String {
         text.split(whereSeparator: { $0.isWhitespace || $0 == "\u{2028}" }).joined(separator: " ")
+    }
+
+    /// The text's words, with each hard break a word of its own whatever the spaces around it.
+    private static func words(_ text: String) -> [String] {
+        text.replacingOccurrences(of: String(hardBreak), with: " \(hardBreak) ")
+            .split(whereSeparator: { $0.isWhitespace || $0 == "\u{2028}" }).map(String.init)
     }
 
     private static func key(_ style: InlineStyle) -> String? {

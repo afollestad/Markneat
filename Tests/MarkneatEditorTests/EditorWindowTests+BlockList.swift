@@ -47,7 +47,7 @@ extension EditorWindowTests {
     }
 
     /// Mounted blocks cover the visible rect, in order, without overlapping, each measured.
-    private static func expectTiled(_ list: BlockListView, sourceLocation: SourceLocation = #_sourceLocation) {
+    static func expectTiled(_ list: BlockListView, sourceLocation: SourceLocation = #_sourceLocation) {
         let visible = list.contentView.bounds
         let blocks = list.mounted.sorted { $0.key < $1.key }
         #expect(!blocks.isEmpty, sourceLocation: sourceLocation)

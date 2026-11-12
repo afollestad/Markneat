@@ -70,6 +70,24 @@ nonisolated struct BlockHeightIndex {
         entries.firstIndex { $0.leaves > leaf }?.index ?? max(count - 1, 0)
     }
 
+    /// Replaces the items in `range` with `replacement`, as an edit replaces leaves: O(log n) for each item touched.
+    mutating func replace(_ range: Range<Int>, with replacement: [HeightEntry]) {
+        if !range.isEmpty {
+            entries.removeSubrange(range)
+        }
+        if !replacement.isEmpty {
+            entries.insert(contentsOf: replacement, at: range.lowerBound)
+        }
+    }
+
+    /// Changes the gap above item `index`, as when the block before it changed kind, keeping its block's height.
+    mutating func setGap(item index: Int, to gap: Double) {
+        var entry = entries[index]
+        entry.fixed += gap - entry.gap
+        entry.gap = gap
+        entries[index] = entry
+    }
+
     /// Records item `index`'s block as laid out: `blockHeight` tall, of which `firstLine` doesn't wrap. Exact at the
     /// current `em` and `width`; another width rescales only the rest.
     mutating func setMeasured(item index: Int, blockHeight: Double, firstLine: Double) {

@@ -32,6 +32,28 @@ struct DocumentSessionTests {
         await session.close()
     }
 
+    /// An autosave waits while an editor holds edits it hasn't committed (an input method composing), so a save can't
+    /// replace the blocks they're on, and goes ahead once they're taken back.
+    @Test
+    func autosaveWaitsForUncommittedEdits() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let clock = ManualClock()
+        let (session, url) = try await open(Self.original, in: folder, clock: clock)
+        session.edit { $0.setBody("Changed") }
+        session.hasUncommittedEdits = true
+        await clock.waitForSleepers(2)
+        clock.advance(by: .milliseconds(1_000))
+        try await waitUntil { session.isAutosaveWaiting }
+        #expect(try contents(of: url) == Self.original)
+
+        // Due already, the save goes ahead as soon as they're taken back.
+        session.hasUncommittedEdits = false
+        try await waitUntil { !session.hasUnsavedChanges }
+        #expect(try contents(of: url) == "# Title\n\nChanged\n")
+        await session.close()
+    }
+
     @Test
     func steadyTypingStillSavesAtTheMaximumDelay() async throws {
         let folder = try TemporaryFolder()

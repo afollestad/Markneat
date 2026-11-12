@@ -1,0 +1,86 @@
+import AppKit
+import MarkneatKit
+
+/// The rendered view's undo: one step per structural edit (Return, a merge), and one per run of typing in a block.
+///
+/// Steps keep whole documents rather than inverse operations: the leaves are a persistent B-tree, so a snapshot shares
+/// every node the edits after it didn't touch, and undo restores it exactly. A run of typing ends when the caret is
+/// moved by hand, when another block is typed in, or at a structural edit.
+@MainActor
+final class EditHistory {
+    weak var list: BlockListView?
+    /// The block the current run of typing is in.
+    private(set) var typingRun: BlockID?
+    /// Set while a step is put back, whose own changes aren't steps.
+    private var isRestoring = false
+
+    var undoManager: UndoManager? {
+        list?.controller?.undoManager
+    }
+
+    /// Records the document before a keystroke, once per run of typing in `block`.
+    func recordTyping(in block: BlockID, before document: MarkdownDocument, start: Int, caret: DocumentPosition?) {
+        guard typingRun != block, !isRestoring else {
+            return
+        }
+        typingRun = block
+        register(EditSnapshot(document: document, start: start, caret: caret), named: "Typing")
+    }
+
+    func recordStructural(_ snapshot: EditSnapshot) {
+        typingRun = nil
+        guard !isRestoring else {
+            return
+        }
+        register(snapshot, named: "Typing")
+    }
+
+    func breakTypingRun() {
+        typingRun = nil
+    }
+
+    /// Each step is a group of its own (the manager doesn't group by event: two edits in one turn of the run loop,
+    /// as a script or a test makes, are still two steps). Restoring a snapshot registers the document it replaces,
+    /// which the manager, mid-undo, files as the redo.
+    private func register(_ snapshot: EditSnapshot, named name: String) {
+        guard let undoManager else {
+            return
+        }
+        let grouped = !undoManager.isUndoing && !undoManager.isRedoing
+        if grouped {
+            undoManager.beginUndoGrouping()
+        }
+        undoManager.registerUndo(withTarget: self) { history in
+            history.restore(snapshot)
+        }
+        undoManager.setActionName(name)
+        if grouped {
+            undoManager.endUndoGrouping()
+        }
+    }
+
+    /// Puts `snapshot` back, registering the document it replaces as the opposite step. A composition still open is
+    /// committed first, into that document, not as a step of its own. A restore the app refuses (the file stopped
+    /// being editable, or was reloaded) registers nothing, since nothing changed.
+    private func restore(_ snapshot: EditSnapshot) {
+        guard let list else {
+            return
+        }
+        isRestoring = true
+        defer { isRestoring = false }
+        list.commitMarkedText()
+        typingRun = nil
+        guard let current = list.document else {
+            return
+        }
+        let caret = list.caretPosition()
+        let name = undoManager?.undoActionName ?? "Typing"
+        guard list.commitEdit(touching: snapshot.start, { $0 = snapshot.document }) != nil else {
+            return
+        }
+        register(EditSnapshot(document: current, start: snapshot.start, caret: caret), named: name)
+        // A step noted without a caret (the canvas had the keyboard) still leaves one, at the start of its block, so
+        // typing goes on.
+        list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? DocumentPosition(index: snapshot.start, offset: 0))
+    }
+}

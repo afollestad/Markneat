@@ -8,6 +8,9 @@ public struct SerializedDocument: Sendable {
     /// Leaves whose Markdown didn't read back as what the model holds (their content, or the blocks and containers
     /// around them), even in safe mode; written anyway, as the closest rendering available.
     public let unverified: [BlockID]
+    /// Whether `document` is the written file parsed again, because it read back differently than the model: its
+    /// blocks may not be the model's blocks, so a view showing those must reload.
+    public let isReparsed: Bool
 }
 
 /// Writes a `MarkdownDocument` back to Markdown.
@@ -17,6 +20,12 @@ public struct SerializedDocument: Sendable {
 /// get a separator from `TriviaPolicy`. Every changed leaf is then checked in context: the whole top-level blocks
 /// around it are parsed again and compared with the model (`ReparseVerifier`).
 public enum MarkdownSerializer {
+    /// An image as Markdown, as an edited block writes it: its HTML tag as written, or `![alt](destination "title")`
+    /// escaped to read back.
+    public static func markdown(of image: ImageSpec) -> String {
+        InlineSerializer.image(image, safe: false)
+    }
+
     /// Writes `document`. `verifyingContext` re-parses around every changed leaf to catch Markdown that reads back
     /// differently; text bound for the clipboard rather than a file skips it.
     public static func serialize(_ document: MarkdownDocument, verifyingContext: Bool = true) -> SerializedDocument {
@@ -44,6 +53,9 @@ struct Writer {
     var numbering: ListNumbering
     /// The last leaf written, with the kind and containers it was written with.
     var previous: Leaf?
+    /// The last leaf written that wrote more than blank lines: the items open on its last line stay open for what comes
+    /// next, through any blank lines (empty paragraphs) after it.
+    var previousText: Leaf?
 
     init(document: MarkdownDocument, verifiesContext: Bool) {
         self.document = document
@@ -120,6 +132,9 @@ struct Writer {
         }
         leaves.append(written)
         previous = written
+        if output[trivia.upperBound...].contains(where: { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 }) {
+            previousText = written
+        }
     }
 
     /// The task item frame, at or after `opening`, whose marker and box need a line of their own before a leaf of
@@ -163,12 +178,17 @@ struct Writer {
             references: references(in: source),
             epilogue: .source(epilogueStart..<output.count)
         )
-        if verifiesContext, !verifyRewrittenLeaves(references: rebased.references) {
-            // The file reads differently than the model said; from here on, the model follows the file.
+        var isReparsed = false
+        // The file reads differently than the model said, or its link definitions changed (one joined onto the block
+        // before, or edited), which changes links in blocks nobody touched: from here on, the model follows the file.
+        // Their sources, which links resolve from, not their parsed titles: cmark keeps a title it scanned past a
+        // definition's line and then rejected, which reading the definition alone doesn't, and every save would reparse.
+        if verifiesContext, !verifyRewrittenLeaves(references: rebased.references) || rebased.references.sources != document.references.sources {
             rebased = rebased.reparsedKeepingIdentities(writtenLeaves: leaves)
+            isReparsed = true
         }
         let ordered = leaves.map(\.id).filter(unverified.contains)
-        return SerializedDocument(bytes: output, document: rebased, unverified: ordered)
+        return SerializedDocument(bytes: output, document: rebased, unverified: ordered, isReparsed: isReparsed)
     }
 
     // MARK: Trivia
@@ -339,6 +359,9 @@ struct Line {
     var ending: [UInt8]
     /// A lazy continuation line, written without container prefixes as it was found.
     var isLazy = false
+    /// The prefix the line was written with before, for its containers as they still are: kept where it writes the
+    /// markers the prefix written afresh would (`Writer.emit`).
+    var prefix: [UInt8]?
 }
 
 private extension LeafKind {

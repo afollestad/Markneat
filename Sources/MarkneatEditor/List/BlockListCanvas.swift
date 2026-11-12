@@ -2,7 +2,7 @@ import AppKit
 
 /// The list's document view: it holds the mounted block views and draws their container chrome (quote bars and list
 /// markers) beside them, so a quote's bar runs unbroken through the gaps between its blocks.
-final class BlockListCanvas: NSView {
+final class BlockListCanvas: NSView, NSUserInterfaceValidations {
     weak var list: BlockListView?
     var chrome: [BlockChrome] = [] {
         didSet {
@@ -17,8 +17,32 @@ final class BlockListCanvas: NSView {
     /// The document takes the keyboard when clicked, so the scroll keys move through it.
     override var acceptsFirstResponder: Bool { true }
 
+    /// A click below the last block puts the caret there (`BlockListView.clickedBelowLastBlock()`); anywhere else the
+    /// canvas takes the keyboard, for scrolling.
     override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let list, list.isEditable, point.y > list.contentBottom {
+            list.clickedBelowLastBlock()
+            return
+        }
         window?.makeFirstResponder(self)
+    }
+
+    /// The document's undo, for Edit ▸ Undo while the canvas has the keyboard.
+    override var undoManager: UndoManager? {
+        list?.controller?.undoManager ?? super.undoManager
+    }
+
+    @objc func undo(_ sender: Any?) {
+        list?.undo()
+    }
+
+    @objc func redo(_ sender: Any?) {
+        list?.redo()
+    }
+
+    func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        list?.validateUndo(item) ?? true
     }
 
     override func keyDown(with event: NSEvent) {
