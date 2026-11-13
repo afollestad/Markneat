@@ -183,17 +183,20 @@ extension EditorWindowTests {
         Self.expectTiled(list)
     }
 
-    /// VoiceOver reads the blocks on screen in document order, whatever order their views were reused in.
+    /// VoiceOver reads every block, those far off screen with no view too, in document order.
     @Test
-    func blockListReadsInDocumentOrder() throws {
+    func blockListReadsEveryBlockInDocumentOrder() throws {
         let (window, list) = Self.hostList()
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height / 3)
         Self.scroll(list, to: 0)
-        let children = try #require(list.canvas.accessibilityChildren() as? [NSView])
-        #expect(!children.isEmpty)
-        #expect(children.map(\.frame.minY) == children.map(\.frame.minY).sorted())
-        #expect((children.first as? NSTextView)?.string.hasPrefix("Section 0") == true)
+        let document = try #require(list.document)
+        let last = document.leaves.count - 1
+        #expect(list.mounted.values.allSatisfy { $0.leaf < last })
+        let text = DocumentText(document)
+        let lastRange = NSRange(location: text.start(ofLeaf: last), length: text.text(ofLeaf: last).utf16.count)
+        #expect(list.canvas.accessibilityString(for: lastRange) == text.text(ofLeaf: last))
+        #expect((list.canvas.accessibilityValue() as? String)?.hasPrefix("Section 0") == true)
     }
 
     /// A leaf jumped to with nothing above it on screen stays at the top through a resize, though the lookup that

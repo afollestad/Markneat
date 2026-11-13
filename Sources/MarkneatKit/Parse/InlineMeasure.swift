@@ -24,15 +24,54 @@ enum InlineMeasure {
     }
 
     static func measureText(_ text: String, countsWords: Bool) -> LeafSummary {
-        LeafSummary(displayLength: text.utf16.count, words: countsWords ? countWords(in: text.utf8) : 0)
+        LeafSummary(displayLength: text.utf16.count, words: countsWords ? countWords(in: text.utf8) : 0, breaks: countBreaks(in: text))
+    }
+
+    /// Counts line feeds and U+2028s (a hard break's character), the breaks `DocumentText` numbers lines at. A 100 MB code
+    /// block's text is counted as it's parsed, so it's read eight bytes at a time; only a word holding U+2028's first
+    /// byte is read byte by byte.
+    static func countBreaks(in text: String) -> Int {
+        var text = text
+        return text.withUTF8 { bytes in
+            let ones: UInt64 = 0x0101_0101_0101_0101
+            let low: UInt64 = 0x7F7F_7F7F_7F7F_7F7F
+            // 0x80 in each byte of the result where `word`'s byte is zero, and nowhere else.
+            func zeroBytes(_ word: UInt64) -> UInt64 {
+                ~(((word & low) &+ low) | word | low)
+            }
+            var count = 0
+            var index = 0
+            while index < bytes.count {
+                if index + 8 <= bytes.count, let base = bytes.baseAddress {
+                    let word = UnsafeRawPointer(base + index).loadUnaligned(as: UInt64.self)
+                    if zeroBytes(word ^ (ones &* 0xE2)) == 0 {
+                        count += zeroBytes(word ^ (ones &* 0x0A)).nonzeroBitCount
+                        index += 8
+                        continue
+                    }
+                }
+                if bytes[index] == 0x0A {
+                    count += 1
+                } else if bytes[index] == 0xE2, index + 2 < bytes.count, bytes[index + 1] == 0x80, bytes[index + 2] == 0xA8 {
+                    count += 1
+                    index += 2
+                }
+                index += 1
+            }
+            return count
+        }
     }
 
     private static func measureInline(_ node: CMarkNode) -> LeafSummary {
         switch node.type {
         case CMARK_NODE_TEXT, CMARK_NODE_CODE:
-            return measureText(node.literal, countsWords: true)
-        case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK:
+            // cmark gives a line ending its own node, so a text node's literal holds no break to count.
+            let literal = node.literal
+            return LeafSummary(displayLength: literal.utf16.count, words: countWords(in: literal.utf8))
+        case CMARK_NODE_SOFTBREAK:
             return LeafSummary(displayLength: 1, words: 0)
+        case CMARK_NODE_LINEBREAK:
+            return LeafSummary(displayLength: 1, words: 0, breaks: 1)
         case CMARK_NODE_IMAGE:
             return LeafSummary(displayLength: 1, words: 0)
         case CMARK_NODE_HTML_INLINE:
@@ -41,7 +80,7 @@ enum InlineMeasure {
                   tag.name == "br" || tag.name == "img" else {
                 return measureText(node.literal, countsWords: false)
             }
-            return LeafSummary(displayLength: 1, words: 0)
+            return LeafSummary(displayLength: 1, words: 0, breaks: tag.name == "br" ? 1 : 0)
         default:
             if node.isBlock && node.typeName != "table_row" && node.typeName != "table_cell" {
                 return .zero

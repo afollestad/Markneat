@@ -17,7 +17,7 @@ final class MarkdownFindClient: NSObject, NSTextFinderClient {
             snapshot.withLock { $0?.document }
         }
         set {
-            let text = newValue.map(DocumentText.init)
+            let text = newValue.map { DocumentText($0) }
             snapshot.withLock { $0 = text }
         }
     }

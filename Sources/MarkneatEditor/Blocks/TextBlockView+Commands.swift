@@ -1,0 +1,88 @@
+import AppKit
+import MarkneatKit
+
+/// Format menu actions, which the list answers for the caret's block.
+extension TextBlockView {
+    func indentListItem(_ sender: Any?) {
+        list?.shiftSelectedItems(outward: false)
+    }
+
+    func outdentListItem(_ sender: Any?) {
+        list?.shiftSelectedItems(outward: true)
+    }
+
+    func moveBlockUp(_ sender: Any?) {
+        list?.moveBlock(down: false)
+    }
+
+    func moveBlockDown(_ sender: Any?) {
+        list?.moveBlock(down: true)
+    }
+
+    func exitCodeBlock(_ sender: Any?) {
+        list?.exitCodeBlock()
+    }
+
+    func formatInline(_ sender: Any?) {
+        list?.performFormatInline(sender)
+    }
+
+    func applyBlockStyle(_ sender: Any?) {
+        list?.performBlockStyle(sender)
+    }
+
+    func insertBlock(_ sender: Any?) {
+        list?.performInsert(sender)
+    }
+
+    func editLink(_ sender: Any?) {
+        list?.editLink()
+    }
+
+    func tableCommand(_ sender: Any?) {
+        list?.performTableCommand(sender)
+    }
+
+    /// AppKit's own Underline (a Touch Bar's, a service's) is Markneat's: an underline span, not a font attribute.
+    override func underline(_ sender: Any?) {
+        list?.formatInline(.underline)
+    }
+
+    /// A right-click inside the list's selection across blocks keeps it, with the canvas's menu for it (Writing Tools
+    /// across those blocks among its items), where AppKit would select the word under the pointer in this block alone.
+    override func rightMouseDown(with event: NSEvent) {
+        if !showsDocumentMenu(for: event) {
+            super.rightMouseDown(with: event)
+        }
+    }
+
+    /// Shows the canvas's menu for a right-click or Control-click inside the list's selection, returning whether it did.
+    func showsDocumentMenu(for event: NSEvent) -> Bool {
+        guard let list, list.selectionHolds(event, in: self), let menu = list.canvas.menu(for: event) else {
+            return false
+        }
+        NSMenu.popUpContextMenu(menu, with: event, for: list.canvas)
+        return true
+    }
+
+    /// The Format and Insert items lead a block's context menu, before AppKit's own (spelling, Writing Tools).
+    override func menu(for event: NSEvent) -> NSMenu? {
+        // Inside the list's selection across blocks, its menu, however AppKit asks (a Control-click may come here first).
+        if let list, list.selectionHolds(event, in: self) {
+            return list.canvas.menu(for: event)
+        }
+        let menu = super.menu(for: event) ?? NSMenu()
+        var items = list?.controller?.contextMenuItems?() ?? []
+        if tableLook != nil {
+            items.append(Self.tableMenuItem())
+        }
+        list?.addWritingToolsItems(to: menu)
+        guard !items.isEmpty else {
+            return menu
+        }
+        for (offset, item) in (items + [.separator()]).enumerated() {
+            menu.insertItem(item, at: offset)
+        }
+        return menu
+    }
+}

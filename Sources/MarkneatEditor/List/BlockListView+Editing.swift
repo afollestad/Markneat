@@ -139,6 +139,7 @@ extension BlockListView {
         guard let old = document else {
             return nil
         }
+        writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
             guard let committed = commit(change) else {

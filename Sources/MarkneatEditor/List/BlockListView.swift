@@ -21,6 +21,7 @@ public final class BlockListView: NSScrollView {
         }
         didSet {
             findClient.document = document
+            accessibilityValueDidChange()
         }
     }
     /// A selection across blocks, or in a block that can't hold one, which the canvas draws (`DocumentSelection`).
@@ -28,6 +29,7 @@ public final class BlockListView: NSScrollView {
         didSet {
             if selection != oldValue {
                 updateSelectionOverlay()
+                accessibilitySelectionDidChange()
             }
         }
     }
@@ -36,12 +38,21 @@ public final class BlockListView: NSScrollView {
         didSet {
             if blockSelection != oldValue {
                 updateSelectionOverlay()
+                accessibilitySelectionDidChange()
             }
             if (blockSelection == nil) != (oldValue == nil) {
                 controller?.onBlockSelectionChange?(blockSelection != nil)
             }
         }
     }
+    /// The document's text as its accessibility value, and a long block's text VoiceOver is reading, until the next
+    /// edit (`BlockListView+Accessibility.swift`).
+    var accessibilityValueCache: String?
+    let accessibilityTextCache = LeafTextCache()
+    /// Writing Tools over the document, which the canvas's coordinator works through (`WritingToolsSession`).
+    let writingTools = WritingToolsSession()
+    /// VoiceOver's Headings rotor, whose search this view answers.
+    lazy var headingsRotor = NSAccessibilityCustomRotor(rotorType: .heading, itemSearchDelegate: self)
     /// Find's view of the document (`MarkdownFindClient`), and the finder showing its bar above the list.
     let findClient = MarkdownFindClient()
     let textFinder = NSTextFinder()
@@ -100,6 +111,7 @@ public final class BlockListView: NSScrollView {
                 }
                 generation += 1
                 tileBlocks()
+                writingToolsEditabilityDidChange()
             }
         }
     }
@@ -161,6 +173,7 @@ public final class BlockListView: NSScrollView {
             }
         }
         index.pointsPerEm = theme.pointsPerEm
+        setUpWritingTools()
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
     }
 
@@ -192,6 +205,8 @@ public final class BlockListView: NSScrollView {
     /// by position when the block is gone or changed. Another file (`keepingPlace` false) keeps neither: its blocks'
     /// identities count from the same start, so they'd match blocks that have nothing to do with them.
     public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true) {
+        // Writing Tools' offsets are into the text this replaces.
+        writingTools.personWillEdit()
         let place = keepingPlace ? topPlace() : nil
         let placeBlock = place.flatMap { place in self.document.map { $0.leaves[min(place.leaf, $0.leaves.count - 1)].id } }
         let caret = keepingPlace ? caretPosition() : nil

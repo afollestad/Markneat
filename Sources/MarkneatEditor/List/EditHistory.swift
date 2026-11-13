@@ -144,6 +144,8 @@ extension BlockListView {
             return
         }
         commitMarkedText()
+        // A Writing Tools session under way becomes its step first, so this undoes it.
+        writingTools.personWillEdit()
         manager.undo()
     }
 
@@ -152,6 +154,7 @@ extension BlockListView {
             return
         }
         commitMarkedText()
+        writingTools.personWillEdit()
         manager.redo()
     }
 

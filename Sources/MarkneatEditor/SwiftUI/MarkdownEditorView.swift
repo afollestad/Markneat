@@ -163,6 +163,8 @@ public final class EditorController {
         // A composition still open lands in this file before the view goes: a closing window takes the view down
         // before the app's own commit (`finishComposition`) can reach it.
         view.commitMarkedText()
+        // A Writing Tools session under way becomes its undo step while the history is still this controller's.
+        view.writingTools.personWillEdit()
         place = view.topPlace()
         listView = nil
     }

@@ -129,15 +129,19 @@ public struct LeafSummary: BTreeSummary {
     /// The leaf's display text length in UTF-16 code units, for document-wide offsets (find, accessibility).
     public var displayLength: Int
     public var words: Int
+    /// The line breaks inside the leaf's display text (a code block's line feeds, a paragraph's hard breaks), so
+    /// VoiceOver's line numbers add up across the document's B-tree (`DocumentText`).
+    public var breaks: Int
 
-    public init(displayLength: Int, words: Int) {
+    public init(displayLength: Int, words: Int, breaks: Int = 0) {
         self.displayLength = displayLength
         self.words = words
+        self.breaks = breaks
     }
 
     public static let zero = LeafSummary(displayLength: 0, words: 0)
 
     public static func + (lhs: LeafSummary, rhs: LeafSummary) -> LeafSummary {
-        LeafSummary(displayLength: lhs.displayLength + rhs.displayLength, words: lhs.words + rhs.words)
+        LeafSummary(displayLength: lhs.displayLength + rhs.displayLength, words: lhs.words + rhs.words, breaks: lhs.breaks + rhs.breaks)
     }
 }

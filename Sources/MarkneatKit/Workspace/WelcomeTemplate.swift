@@ -31,6 +31,8 @@ enum WelcomeTemplate {
     row (or adds one at the end), and Format ▸ Table adds, removes, and aligns rows and columns
     - Copies paste as Markdown into plain text and as formatted text everywhere else
     - ⌘F finds in the open file, and ⌥⌘F replaces
+    - Writing Tools, in the menu when you Control-click a selection, proofread or rewrite it across paragraphs, and ⌘Z \
+    undoes it all at once
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
     - ⇧⌘L opens the iCloud workspace you used last
     - ⌘/ switches between the rendered view and the Markdown source

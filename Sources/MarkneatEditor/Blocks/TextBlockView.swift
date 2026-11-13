@@ -7,8 +7,8 @@ import MarkneatKit
 /// Typing edits its storage as any text view's, and `BlockListView` turns each change into a model edit; keys that
 /// cross a block's edges (Return, Backspace at its start, the arrows at its first or last line) go to the list instead.
 /// The built-in behaviors that would act on this block alone rather than the document are off: its own undo, the find
-/// bar, Writing Tools, text substitutions, and completion; document-wide versions replace them. VoiceOver reads each
-/// mounted block as text, in document order (`BlockListCanvas`), until a document-wide element replaces them.
+/// bar, Writing Tools, text substitutions, and completion; document-wide versions replace them. VoiceOver reads the
+/// canvas's text over the whole document instead of this view (`BlockListCanvas+Accessibility.swift`).
 final class TextBlockView: NSTextView, MarkdownEditorActions {
     private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
@@ -224,6 +224,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         if modifiers == .command, let offset = characterIndex(under: event), list?.openLink(at: offset, in: self) == true {
             return
         }
+        if modifiers == .control, showsDocumentMenu(for: event) {
+            return
+        }
         guard isEditable else {
             (list?.canvas ?? superview)?.mouseDown(with: event)
             return
@@ -333,7 +336,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        list?.validateUndo(item) ?? list?.validateEditItem(item, inBlock: true) ?? super.validateUserInterfaceItem(item)
+        if item.action == #selector(showWritingTools(_:)) {
+            return list?.offersWritingTools ?? false
+        }
+        return list?.validateUndo(item) ?? list?.validateEditItem(item, inBlock: true) ?? super.validateUserInterfaceItem(item)
     }
 
     /// One selection at a time: an edit across several would reach the model as one block's change. A caret is the
@@ -347,6 +353,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         let range = selectedRange()
         if range.length == 0 {
             selectionAnchor = range.location
+        }
+        if window?.firstResponder === self {
+            list?.accessibilitySelectionDidChange()
         }
     }
 
@@ -400,8 +409,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         list?.performFindAction(sender)
     }
 
-    /// The selection as plain text, with an image as its Markdown and a hard break as a line ending, for a drag or a
-    /// service: an image's character alone would paste as nothing, and a hard break's as a stray U+2028.
+    /// The selection as plain text, with an image as its Markdown and a hard break as a line ending, for a drag: an
+    /// image's character alone would paste as nothing, and a hard break's as a stray U+2028. (A service reads the
+    /// document's, `BlockListView.servicesText()`, alike.)
     override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard type == .string, let storage = textStorage else {
             return super.writeSelection(to: pboard, type: type)
@@ -432,69 +442,4 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     override func complete(_ sender: Any?) {}
-}
-
-/// Format menu actions, which the list answers for the caret's block.
-extension TextBlockView {
-    func indentListItem(_ sender: Any?) {
-        list?.shiftSelectedItems(outward: false)
-    }
-
-    func outdentListItem(_ sender: Any?) {
-        list?.shiftSelectedItems(outward: true)
-    }
-
-    func moveBlockUp(_ sender: Any?) {
-        list?.moveBlock(down: false)
-    }
-
-    func moveBlockDown(_ sender: Any?) {
-        list?.moveBlock(down: true)
-    }
-
-    func exitCodeBlock(_ sender: Any?) {
-        list?.exitCodeBlock()
-    }
-
-    func formatInline(_ sender: Any?) {
-        list?.performFormatInline(sender)
-    }
-
-    func applyBlockStyle(_ sender: Any?) {
-        list?.performBlockStyle(sender)
-    }
-
-    func insertBlock(_ sender: Any?) {
-        list?.performInsert(sender)
-    }
-
-    func editLink(_ sender: Any?) {
-        list?.editLink()
-    }
-
-    func tableCommand(_ sender: Any?) {
-        list?.performTableCommand(sender)
-    }
-
-    /// AppKit's own Underline (a Touch Bar's, a service's) is Markneat's: an underline span, not a font attribute.
-    override func underline(_ sender: Any?) {
-        list?.formatInline(.underline)
-    }
-
-    /// The Format and Insert items lead a block's context menu, before AppKit's own (spelling, Writing Tools).
-    override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event) ?? NSMenu()
-        var items = list?.controller?.contextMenuItems?() ?? []
-        if tableLook != nil {
-            items.append(Self.tableMenuItem())
-        }
-        guard !items.isEmpty else {
-            return menu
-        }
-        for (offset, item) in (items + [.separator()]).enumerated() {
-            menu.insertItem(item, at: offset)
-        }
-        return menu
-    }
-
 }

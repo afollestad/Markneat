@@ -17,6 +17,7 @@
 - **Edit tables in place.** Type in the cells of a table as it shows: Tab moves between cells, Return goes down a row, and Insert ▸ Table (or `| a | b |` and Return) starts one. Format ▸ Table adds and removes rows and columns and aligns them, and a table wider than the page scrolls sideways.
 - **Write code and HTML too.** Code blocks are highlighted for the common languages and scroll sideways, and HTML blocks show what they render to until you click into them.
 - **Shape lists and move blocks.** Tab and ⇧Tab nest list items, a click checks off a task, and every block has a handle to drag it anywhere, into lists and quotes too.
+- **Rewrite and listen across the whole document.** Writing Tools proofread and rewrite a selection that runs across paragraphs, leaving code and tables alone, and undo in one step; VoiceOver reads the document as one text, with a Headings rotor and actions to check tasks and edit tables.
 - **Select, copy, and find across the whole document.** Selections run across paragraphs, lists, and tables; copies paste as Markdown into plain text and as formatted text everywhere else; and Find and Replace cover every block.
 - **Make it look your way.** Settings pick a light or dark theme, the fonts for text, headings, and code, the line spacing, and how wide the column runs, and ⌘+ and ⌘− change the text size.
 - **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.

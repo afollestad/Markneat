@@ -222,7 +222,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     /// While the canvas has the keyboard (a selection across blocks, whole blocks), its menu is the Format and Insert
-    /// items and the clipboard's.
+    /// items, the clipboard's, and Writing Tools'.
     override func menu(for event: NSEvent) -> NSMenu? {
         guard list?.selection != nil || list?.blockSelection != nil else {
             return nil
@@ -237,6 +237,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        list?.addWritingToolsItems(to: menu)
         return menu
     }
 
@@ -329,16 +330,6 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         let limits = list.scrollLimits
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(position, limits.lower), limits.upper)))
         list.reflectScrolledClipView(clip)
-    }
-
-    /// The blocks on screen in document order, as VoiceOver should read them, rather than in the order views were made.
-    override func accessibilityChildren() -> [Any]? {
-        // A code block's view is its host's child, which VoiceOver reaches through the host.
-        list?.mounted.sorted { $0.key < $1.key }.map { $0.value.view.host ?? $0.value.view }
-    }
-
-    override func accessibilityRole() -> NSAccessibility.Role? {
-        .group
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -94,3 +94,103 @@ private extension InlineStyle {
         }
     }
 }
+
+/// Replacing text that can run across leaves, as text typed over a selection would: what Writing Tools and assistive
+/// apps (VoiceOver's text insertion, dictation) hand the editor as plain strings with line breaks in them.
+extension MarkdownDocument {
+    /// Replaces the text from `start` to `end` with `string`, keeping the display offsets exactly as `string` lays them
+    /// out (a break for each line feed), so a caller tracking offsets across the leaves (`DocumentText`) can go on
+    /// replacing. A U+2028 becomes a hard break.
+    ///
+    /// Where `string` has a line for each leaf the range touches (a rewrite that keeps its paragraphs), each line
+    /// replaces its own leaf's part, and the leaves keep their kinds and containers: a heading stays a heading, a list
+    /// item an item. Otherwise it goes in as typed over the selection: the ends join, the first's kind winning
+    /// (`delete(from:to:)`), and each line feed splits the block as Return does. Within one leaf, a style covering the
+    /// whole range covers the replacement too (`InlineContent.replacing`), so a corrected word stays bold. Returns where
+    /// the inserted text ends, or `nil`, leaving the document as it was, where a leaf on the way holds no inline text
+    /// (code, a table row, a divider).
+    @discardableResult
+    public mutating func replaceText(from start: DocumentPosition, to end: DocumentPosition, with string: String) -> DocumentPosition? {
+        let (start, end) = (min(start, end), max(start, end))
+        guard start.index >= 0, end.index < leaves.count, (start.index...end.index).allSatisfy(takesTypedText) else {
+            return nil
+        }
+        var edited = self
+        let lines = string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.count == end.index - start.index + 1 {
+            for (number, line) in lines.enumerated() {
+                let index = start.index + number
+                let lower = number == 0 ? start.offset : 0
+                let upper = index == end.index ? end.offset : edited.content(at: index).length
+                guard lower <= upper, edited.replaceLine(lower..<upper, ofLeaf: index, with: line) else {
+                    return nil
+                }
+            }
+            self = edited
+            return DocumentPosition(index: end.index, offset: (lines.count == 1 ? start.offset : 0) + (lines.last ?? "").utf16.count)
+        }
+        // An empty item or quote at the start is text to join onto, as typing into it would make it; left empty, the
+        // deletion would take it whole, with the break the offsets count.
+        if edited.leaves[start.index].kind == .empty {
+            edited.changeKind(at: start.index, to: .paragraph)
+        }
+        var caret = edited.delete(from: start, to: end)
+        for (number, line) in lines.enumerated() {
+            if number > 0 {
+                // The next part goes right after this one, or the text no longer reads as `string` lays it out (at a list
+                // item's end, Return puts the new item after the item's nested blocks).
+                guard let next = edited.split(at: caret), next == caret.index + 1 else {
+                    return nil
+                }
+                caret = DocumentPosition(index: next, offset: 0)
+            }
+            guard caret.index < edited.leaves.count, edited.takesTypedText(caret.index),
+                  edited.replaceLine(caret.offset..<caret.offset, ofLeaf: caret.index, with: line) else {
+                return nil
+            }
+            caret.offset += line.utf16.count
+        }
+        self = edited
+        return caret
+    }
+
+    /// Whether leaf `index` holds inline text that typing goes into, or is an empty block (an empty item or quote) that
+    /// typing makes a paragraph in its container.
+    func takesTypedText(_ index: Int) -> Bool {
+        switch leaves[index].kind {
+        case .paragraph, .heading, .empty:
+            true
+        default:
+            false
+        }
+    }
+
+    /// Replaces `range` of leaf `index`'s inline text with `line`, which holds no line feed; a U+2028 in it becomes a
+    /// hard break.
+    private mutating func replaceLine(_ range: Range<Int>, ofLeaf index: Int, with line: String) -> Bool {
+        guard !line.isEmpty || !range.isEmpty else {
+            return true
+        }
+        if leaves[index].kind == .empty {
+            changeKind(at: index, to: .paragraph)
+        }
+        guard case .inline(let inline) = content(at: index), range.lowerBound >= 0, range.upperBound <= inline.length else {
+            return false
+        }
+        var replaced = inline.replacing(range, with: line)
+        var offset = range.lowerBound
+        for unit in line.utf16 {
+            if unit == 0x2028 {
+                replaced.spans.append(InlineSpan(offset..<(offset + 1), .hardBreak(.backslash)))
+            }
+            offset += 1
+        }
+        // Stable, so spans starting together keep the order they had.
+        replaced.spans = replaced.spans.enumerated()
+            .sorted { ($0.element.range.lowerBound, $0.offset) < ($1.element.range.lowerBound, $1.offset) }
+            .map(\.element)
+        replaceContent(at: index, with: .inline(replaced))
+        settleLists(around: index)
+        return true
+    }
+}
