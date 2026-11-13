@@ -44,7 +44,7 @@ nonisolated extension BlockRenderer {
         } else {
             style.lineSpacing = (theme.pointsPerEm * EditorTheme.lineSpacing).rounded()
         }
-        for key: NSAttributedString.Key in [.backgroundColor, .strikethroughStyle, .underlineStyle, .attachment] {
+        for key: NSAttributedString.Key in [.backgroundColor, .strikethroughStyle, .underlineStyle, .attachment, .toolTip] {
             text.removeAttribute(key, range: whole)
         }
         text.addAttributes([.font: base, .foregroundColor: NSColor.labelColor, .paragraphStyle: style], range: whole)
@@ -82,8 +82,10 @@ nonisolated extension BlockRenderer {
                 text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             case .underline:
                 text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-            case .link:
+            case .link(let link):
                 text.addAttribute(.foregroundColor, value: theme.accent, range: range)
+                // Hovered, the text view shows where the link goes.
+                text.addAttribute(.toolTip, value: link.destination, range: range)
             case .image(let spec):
                 text.addAttribute(.attachment, value: imagePlaceholder(spec, font: base), range: range)
             case .raw:

@@ -122,7 +122,7 @@ extension MarkdownDocument {
 
     /// Puts the leaf at `index` in a new list item with `marker`: the next item of a list it follows (or the first of
     /// one after it) that reads as one with it, or a list of its own.
-    private mutating func makeItem(at index: Int, marker: ListMarker, task: Bool?) {
+    mutating func makeItem(at index: Int, marker: ListMarker, task: Bool?) {
         let containers = leaves[index].containers
         let depth = containers.depth
         func neighbor(_ leaf: Int) -> ListItemFrame? {

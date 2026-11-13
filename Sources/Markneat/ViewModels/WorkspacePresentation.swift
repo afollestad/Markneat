@@ -22,9 +22,13 @@ enum WorkspaceConfirmation: Identifiable, Equatable {
     case deleteICloudWorkspace(WorkspaceID)
     /// The open file has edits that couldn't be saved; switching to `then` (or closing, for `nil`) would lose them.
     case discardUnsavedEdits(file: String, then: String?)
+    /// A link whose scheme could open any app, ⌘-clicked.
+    case openLink(URL)
 
     var id: String {
         switch self {
+        case .openLink(let url):
+            "link-\(url.absoluteString)"
         case .deleteICloudWorkspace(let id):
             "delete-\(id.rawValue)"
         case .discardUnsavedEdits(let file, let then):

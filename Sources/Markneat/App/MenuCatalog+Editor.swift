@@ -1,0 +1,122 @@
+import AppKit
+import MarkneatEditor
+import MarkneatKit
+import SwiftUI
+
+/// The Format and Insert commands as the rendered view takes them: each an action down the responder chain, to
+/// whichever of the view's parts has the keyboard, with a tag naming the style or block (`EditorCommandTag`).
+extension MenuCommand {
+    var editorAction: (selector: Selector, tag: Int)? {
+        let format = #selector(MarkdownEditorActions.formatInline(_:))
+        let style = #selector(MarkdownEditorActions.applyBlockStyle(_:))
+        let insert = #selector(MarkdownEditorActions.insertBlock(_:))
+        switch self {
+        case .bold: return (format, EditorCommandTag.of(InlineFormat.bold))
+        case .italic: return (format, EditorCommandTag.of(InlineFormat.italic))
+        case .underline: return (format, EditorCommandTag.of(InlineFormat.underline))
+        case .strikethrough: return (format, EditorCommandTag.of(InlineFormat.strikethrough))
+        case .inlineCode: return (format, EditorCommandTag.of(InlineFormat.code))
+        case .paragraph: return (style, EditorCommandTag.of(BlockStyle.paragraph))
+        case .heading1, .heading2, .heading3, .heading4, .heading5, .heading6:
+            return (style, EditorCommandTag.of(BlockStyle.heading(headingLevel ?? 1)))
+        case .codeBlock: return (style, EditorCommandTag.of(BlockStyle.codeBlock))
+        case .bulletedList: return (style, EditorCommandTag.of(BlockStyle.bulletedList))
+        case .numberedList: return (style, EditorCommandTag.of(BlockStyle.numberedList))
+        case .taskList: return (style, EditorCommandTag.of(BlockStyle.taskList))
+        case .quote: return (style, EditorCommandTag.of(BlockStyle.quote))
+        case .link: return (#selector(MarkdownEditorActions.editLink(_:)), 0)
+        case .insertDivider: return (insert, EditorCommandTag.of(InsertCommand.divider))
+        case .insertCodeBlock: return (insert, EditorCommandTag.of(InsertCommand.codeBlock))
+        case .insertTaskList: return (insert, EditorCommandTag.of(InsertCommand.taskList))
+        case .insertQuote: return (insert, EditorCommandTag.of(InsertCommand.quote))
+        case .insertFrontMatter: return (insert, EditorCommandTag.of(InsertCommand.frontMatter))
+        case .indent: return (#selector(MarkdownEditorActions.indentListItem(_:)), 0)
+        case .outdent: return (#selector(MarkdownEditorActions.outdentListItem(_:)), 0)
+        case .moveBlockUp: return (#selector(MarkdownEditorActions.moveBlockUp(_:)), 0)
+        case .moveBlockDown: return (#selector(MarkdownEditorActions.moveBlockDown(_:)), 0)
+        case .exitCodeBlock: return (#selector(MarkdownEditorActions.exitCodeBlock(_:)), 0)
+        default: return nil
+        }
+    }
+
+    /// Sends the command to the rendered view; it does nothing (a beep) where it can't act.
+    @MainActor
+    func sendToEditor() {
+        guard let action = editorAction else {
+            return
+        }
+        NSApp.sendAction(action.selector, to: nil, from: CommandSender(action: action.selector, tag: action.tag))
+    }
+
+    /// The command as a context menu's item: its title, key equivalent, action, and tag.
+    @MainActor
+    func contextMenuItem(showingShortcut: Bool = true) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: editorAction?.selector, keyEquivalent: "")
+        item.tag = editorAction?.tag ?? 0
+        if showingShortcut, let shortcut {
+            item.keyEquivalent = String(shortcut.key)
+            item.keyEquivalentModifierMask = shortcut.modifierFlags
+        }
+        return item
+    }
+}
+
+extension MenuShortcut {
+    var modifierFlags: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers.contains(.command) {
+            flags.insert(.command)
+        }
+        if modifiers.contains(.shift) {
+            flags.insert(.shift)
+        }
+        if modifiers.contains(.option) {
+            flags.insert(.option)
+        }
+        if modifiers.contains(.control) {
+            flags.insert(.control)
+        }
+        return flags
+    }
+}
+
+/// The sender of a command from a SwiftUI menu or the toolbar: the rendered view reads its tag as it would a menu
+/// item's.
+final class CommandSender: NSObject, NSValidatedUserInterfaceItem {
+    let action: Selector?
+    let tag: Int
+
+    init(action: Selector, tag: Int) {
+        self.action = action
+        self.tag = tag
+    }
+}
+
+/// The Format and Insert items leading the rendered view's context menus, with the menu bar's titles and key
+/// equivalents.
+enum EditorContextMenu {
+    static let inlineCommands: [MenuCommand] = [.bold, .italic, .underline, .strikethrough, .inlineCode, .link]
+    static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
+    static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
+    static let insertCommands: [MenuCommand] = [.link, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter]
+
+    @MainActor
+    static func items() -> [NSMenuItem] {
+        let blockStyle = NSMenuItem(title: "Block Style", action: nil, keyEquivalent: "")
+        blockStyle.submenu = NSMenu(title: "Block Style")
+        for command in blockStyleCommands {
+            blockStyle.submenu?.addItem(command.contextMenuItem())
+        }
+        blockStyle.submenu?.addItem(.separator())
+        for command in listCommands {
+            blockStyle.submenu?.addItem(command.contextMenuItem())
+        }
+        let insert = NSMenuItem(title: "Insert", action: nil, keyEquivalent: "")
+        insert.submenu = NSMenu(title: "Insert")
+        // Link… shows ⌘K once, beside the styles.
+        for command in insertCommands where command != .link {
+            insert.submenu?.addItem(command.contextMenuItem())
+        }
+        return inlineCommands.map { $0.contextMenuItem() } + [.separator(), blockStyle, insert]
+    }
+}

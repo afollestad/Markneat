@@ -16,6 +16,11 @@ public final class EditorController {
     public var onComposingChange: ((Bool) -> Void)?
     /// Called as whole blocks become selected (Esc) or stop being, which Edit ▸ Duplicate acts on.
     public var onBlockSelectionChange: ((Bool) -> Void)?
+    /// Opens a link ⌘-clicked, or opened from its card, by its destination as written (`LinkTarget`).
+    public var onOpenLink: ((String) -> Void)?
+    /// The Format and Insert items a block's or the canvas's context menu shows, made afresh for each menu: the app's,
+    /// so their titles and key equivalents are the menu bar's.
+    public var contextMenuItems: (() -> [NSMenuItem])?
     /// The app's generation of the document the view shows: as `MarkdownEditorView` hands one over, and as `commit`
     /// returns the view's own edits. `commit` checks it, since an edit made against an older document's blocks would
     /// land on other ones.

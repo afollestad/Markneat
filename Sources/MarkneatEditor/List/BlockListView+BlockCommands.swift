@@ -1,0 +1,104 @@
+import AppKit
+import MarkneatKit
+
+/// Format ▸ Block Style, the list and quote commands, and Insert ▸ over the blocks the caret or selection is in
+/// (`BlockStyle`, `InsertCommand`), each an undo step of its own.
+extension BlockListView {
+    /// The leaves the block commands act on: the blocks selected whole, or those of the list's selection, or the
+    /// caret's block.
+    func commandLeaves() -> Range<Int>? {
+        commandRange().map { $0.start.index..<($0.end.index + 1) }
+    }
+
+    func applyBlockStyle(_ style: BlockStyle) {
+        // A composition lands first, as it may change the blocks the style goes on.
+        commitMarkedText()
+        guard isEditable, let leaves = commandLeaves(), let range = commandRange(), let document, document.canApply(style, to: leaves) else {
+            NSSound.beep()
+            return
+        }
+        let blocks = blockSelection
+        var styled: Range<Int>?
+        let name = Self.title(of: style)
+        let committed = commitStructural(touching: leaves.lowerBound, named: name, selection: selection, blocks: blocks, diffing: true) {
+            // The offsets are the views'.
+            reconcile(Array(leaves), in: &$0)
+            styled = $0.apply(style, to: leaves)
+        }
+        guard committed, let styled else {
+            return
+        }
+        if blocks != nil {
+            selectBlocks(BlockSelection(anchor: styled.lowerBound, focus: styled.upperBound - 1))
+        } else if styled.count == leaves.count {
+            // The same blocks, their text as it was: the selection or caret stays where it was in it.
+            let shift = styled.lowerBound - leaves.lowerBound
+            let start = DocumentPosition(index: range.start.index + shift, offset: range.start.offset)
+            let end = DocumentPosition(index: range.end.index + shift, offset: range.end.offset)
+            if start == end {
+                placeCaret(at: start)
+            } else {
+                select(anchor: start, focus: end)
+            }
+        } else {
+            let last = styled.upperBound - 1
+            select(anchor: DocumentPosition(index: styled.lowerBound, offset: 0), focus: DocumentPosition(index: last, offset: length(ofLeaf: last)))
+        }
+    }
+
+    func canApplyBlockStyle(_ style: BlockStyle) -> Bool {
+        guard isEditable, let leaves = commandLeaves(), let document else {
+            return false
+        }
+        // The menu doesn't read thousands of blocks to say so (⌘A in a large file): the command beeps if none take it.
+        return leaves.count > Self.validatedBlocks || document.canApply(style, to: leaves)
+    }
+
+    /// The most blocks a menu reads to tell whether a block command would act on them.
+    static let validatedBlocks = 1_000
+
+    /// Insert ▸ and the slash menu: the block `command` makes at the caret's block (an empty paragraph becomes it), the
+    /// caret going into it. A link is edited in its card instead.
+    func insertBlock(_ command: InsertCommand) {
+        if command == .link {
+            editLink()
+            return
+        }
+        commitMarkedText()
+        guard isEditable, let leaves = commandLeaves(), let document, document.canInsert(command, at: leaves.upperBound - 1) else {
+            NSSound.beep()
+            return
+        }
+        let leafIndex = leaves.upperBound - 1
+        var caret: DocumentPosition?
+        let committed = commitStructural(touching: command == .frontMatter ? 0 : leafIndex, named: command.title, diffing: true) {
+            reconcile([leafIndex], in: &$0)
+            caret = $0.insert(command, at: leafIndex)
+        }
+        if committed, let caret {
+            placeCaret(at: caret)
+        }
+    }
+
+    func canInsertBlock(_ command: InsertCommand) -> Bool {
+        if command == .link {
+            return linkableLeaf() != nil
+        }
+        guard isEditable, let leaves = commandLeaves(), let document else {
+            return false
+        }
+        return document.canInsert(command, at: leaves.upperBound - 1)
+    }
+
+    static func title(of style: BlockStyle) -> String {
+        switch style {
+        case .paragraph: "Paragraph"
+        case .heading(let level): "Heading \(level)"
+        case .codeBlock: "Code Block"
+        case .bulletedList: "Bulleted List"
+        case .numberedList: "Numbered List"
+        case .taskList: "Task List"
+        case .quote: "Quote"
+        }
+    }
+}

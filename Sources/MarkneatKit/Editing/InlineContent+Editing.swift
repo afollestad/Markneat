@@ -150,4 +150,25 @@ extension LeafContent {
     public var asText: String {
         PlainTextProjection.text(of: self).replacingOccurrences(of: "\u{2028}", with: "\n")
     }
+
+    /// The content as a code block or other text block takes it in: styled inline text as its Markdown, a line per line
+    /// break, so its images and links' addresses stay in the text; plain text as it reads.
+    public var asSourceText: String {
+        guard case .inline(let inline) = self, inline.spans.contains(where: { !$0.style.isBreak }) else {
+            return asText
+        }
+        let units = Array(inline.text.utf16)
+        var lines: [String] = []
+        var start = 0
+        for span in inline.spans where span.style.isBreak && span.range.lowerBound >= start {
+            lines.append(Self.markdown(of: inline.slice(start..<span.range.lowerBound)))
+            start = span.range.upperBound
+        }
+        lines.append(Self.markdown(of: inline.slice(start..<units.count)))
+        return lines.joined(separator: "\n")
+    }
+
+    private static func markdown(of line: InlineContent) -> String {
+        InlineSerializer(content: line, context: .paragraph, safe: false).markdown()
+    }
 }

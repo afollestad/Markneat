@@ -186,14 +186,23 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// a double or modified click, or a press on the selection (to drag it), stays the text view's own. A click in a
     /// block that doesn't take typing goes to the list's canvas, which selects from there.
     override func mouseDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        // ⌘-click opens a link, wherever its text is, editable or not.
+        if modifiers == .command, let offset = characterIndex(under: event), list?.openLink(at: offset, in: self) == true {
+            return
+        }
         guard isEditable else {
             (list?.canvas ?? superview)?.mouseDown(with: event)
             return
         }
         list?.caretMovedByHand()
-        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         if let list, event.clickCount == 1, modifiers.isEmpty, !isOnSelection(event) {
-            list.trackSelection(from: event, extending: event.modifierFlags.contains(.shift))
+            let extending = event.modifierFlags.contains(.shift)
+            list.trackSelection(from: event, extending: extending)
+            // A click (no drag) on a link opens its card.
+            if !extending, let offset = characterIndex(under: event) {
+                list.clickedLink(in: self, at: offset)
+            }
             return
         }
         // Not this click's to extend from, nor the next one's.
@@ -407,5 +416,38 @@ extension TextBlockView {
 
     func exitCodeBlock(_ sender: Any?) {
         list?.exitCodeBlock()
+    }
+
+    func formatInline(_ sender: Any?) {
+        list?.performFormatInline(sender)
+    }
+
+    func applyBlockStyle(_ sender: Any?) {
+        list?.performBlockStyle(sender)
+    }
+
+    func insertBlock(_ sender: Any?) {
+        list?.performInsert(sender)
+    }
+
+    func editLink(_ sender: Any?) {
+        list?.editLink()
+    }
+
+    /// AppKit's own Underline (a Touch Bar's, a service's) is Markneat's: an underline span, not a font attribute.
+    override func underline(_ sender: Any?) {
+        list?.formatInline(.underline)
+    }
+
+    /// The Format and Insert items lead a block's context menu, before AppKit's own (spelling, Writing Tools).
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard let items = list?.controller?.contextMenuItems?(), !items.isEmpty else {
+            return menu
+        }
+        for (offset, item) in (items + [.separator()]).enumerated() {
+            menu.insertItem(item, at: offset)
+        }
+        return menu
     }
 }

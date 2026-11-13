@@ -156,6 +156,8 @@ extension WorkspaceWindowModel {
             onMove: { [weak self] url in self?.openFileMoved(to: url) }
         )
         let settings = services.settings
+        document.renderedEditor.onOpenLink = { [weak self] destination in self?.openLink(destination) }
+        document.renderedEditor.contextMenuItems = { EditorContextMenu.items() }
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }
         document.editor.onGrammarChange = { value in settings.update { $0.checksGrammar = value } }
         self.document = document

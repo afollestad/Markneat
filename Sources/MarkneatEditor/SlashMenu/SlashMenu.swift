@@ -1,0 +1,91 @@
+import SwiftUI
+
+/// What the slash menu shows: the items matching what's typed after the `/`, and the one Return would choose. The
+/// keyboard stays in the paragraph being typed in, which moves the choice (↑, ↓) and chooses it (Return); a click
+/// chooses too.
+@MainActor
+@Observable
+final class SlashMenuModel {
+    struct Row: Identifiable, Equatable {
+        let id: Int
+        let title: String
+        let symbol: String
+    }
+
+    var rows: [Row] = []
+    var selected = 0
+    var onChoose: (Int) -> Void = { _ in }
+
+    func move(by step: Int) {
+        guard !rows.isEmpty else {
+            return
+        }
+        selected = (selected + step + rows.count) % rows.count
+    }
+}
+
+struct SlashMenu: View {
+    let model: SlashMenuModel
+    let accent: Color
+
+    /// The menu's size for `rows` items, which the list places it by: SwiftUI hasn't laid out new rows yet when it does.
+    static func size(rows: Int) -> CGSize {
+        CGSize(width: 240, height: min(CGFloat(rows) * 30 + 12, 260))
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(model.rows.enumerated()), id: \.element.id) { offset, row in
+                        SlashMenuRow(row: row, isSelected: offset == model.selected, accent: accent)
+                            .id(row.id)
+                            .onTapGesture {
+                                model.onChoose(offset)
+                            }
+                            .onHover { inside in
+                                if inside {
+                                    model.selected = offset
+                                }
+                            }
+                    }
+                }
+                .padding(6)
+            }
+            .onChange(of: model.selected) { _, selected in
+                if model.rows.indices.contains(selected) {
+                    proxy.scrollTo(model.rows[selected].id)
+                }
+            }
+        }
+        .frame(width: Self.size(rows: model.rows.count).width, height: Self.size(rows: model.rows.count).height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Insert")
+    }
+}
+
+private struct SlashMenuRow: View {
+    let row: SlashMenuModel.Row
+    let isSelected: Bool
+    let accent: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: row.symbol)
+                .frame(width: 18)
+                .foregroundStyle(isSelected ? .white : .secondary)
+            Text(row.title)
+                .foregroundStyle(isSelected ? .white : .primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(isSelected ? accent : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}

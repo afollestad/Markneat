@@ -18,6 +18,10 @@ enum WelcomeTemplate {
     - Type right in the rendered view: Return starts a new paragraph, and ⇧Return a new line in the same one
     - Drag or press ⌘A to select across paragraphs, lists, and tables; Esc selects whole blocks, and ⌘D duplicates them
     - Start a line with `# `, `> `, `- `, `1. `, or `[ ] ` to make a heading, quote, list, or task
+    - Type `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, or `[text](url)` and it formats as you close it; \
+    ⌘B, ⌘I, ⌘U, ⌘E, and ⇧⌘X style a selection
+    - Type `/` on an empty line for a menu of blocks to add, or use the toolbar and the Format and Insert menus
+    - ⌘K adds or edits a link, a click on one edits it, and ⌘-click opens it
     - In a list, Tab and ⇧Tab move an item in and out, and Return on an empty item ends the list
     - Drag a block by the handle beside it, or move it with ⌥⌘↑ and ⌥⌘↓
     - Type ```` ``` ```` and Return for a code block, and `---` and Return for a divider; ⌘Return leaves code

@@ -66,8 +66,9 @@ struct DocumentEditTests {
         var document = MarkdownParser.parse(SourceBuffer("Some *text*\n"))
         document.changeKind(at: 0, to: .heading(level: 2, style: .atx(closed: false)))
         #expect(written(document) == "## Some *text*\n")
+        // Code keeps the styled text's Markdown, so nothing in it (a link's address, an image) is lost.
         document.changeKind(at: 0, to: .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: "")))
-        #expect(written(document) == "```\nSome text\n```\n")
+        #expect(written(document) == "```\nSome *text*\n```\n")
     }
 
     @Test

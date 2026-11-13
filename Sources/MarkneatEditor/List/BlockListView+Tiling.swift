@@ -303,6 +303,12 @@ extension BlockListView {
         if !findMatches.isEmpty || !canvas.findHighlights.isEmpty {
             updateFindHighlights()
         }
+        if linkCard != nil {
+            positionLinkCard()
+        }
+        if slashMenu != nil {
+            positionSlashMenu()
+        }
     }
 
     /// Frames a code block's host, its text as wide as its widest line (or `contentWidth`, its widest segment's), and

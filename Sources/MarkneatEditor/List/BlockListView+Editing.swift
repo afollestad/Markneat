@@ -132,44 +132,6 @@ extension BlockListView {
         return new
     }
 
-    /// `commitEdit` for an edit that changes scattered leaves in place, adding or removing none (Replace All, and undoing
-    /// it): each of `changed` is shown afresh, and nothing between them is touched.
-    @discardableResult
-    func commitEdit(changing changed: [Int], _ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
-        guard let old = document else {
-            return nil
-        }
-        let new: MarkdownDocument
-        if let commit = controller?.commit {
-            guard let committed = commit(change) else {
-                return nil
-            }
-            new = committed
-        } else {
-            var copy = old
-            change(&copy)
-            new = copy
-        }
-        if new.leaves.count == old.leaves.count {
-            // From the last, so each run's items are where `old` put them; each pass shows one run of neighboring leaves
-            // afresh.
-            var shown = old
-            let runs = Self.runs(of: changed).filter { $0.upperBound <= new.leaves.count }
-            // Each pass after the first compares `new` with itself, which tells it no list changed.
-            for run in runs {
-                forgetListNumbers(from: old, to: new, start: run.lowerBound, oldEnd: run.upperBound, newCount: run.count)
-            }
-            for run in runs.reversed() {
-                apply(new, from: shown, start: run.lowerBound, through: run.upperBound)
-                shown = new
-            }
-        } else {
-            setDocument(new)
-        }
-        controller?.onEdit?()
-        return new
-    }
-
     /// Updates the items of the leaves `new` changed from `old`, which begin at leaf `start`: their entries in the
     /// index, the render cache, and the mounted views, whose keys shift by however many items were added or removed.
     /// The list's selection goes: its positions are `old`'s.
@@ -382,6 +344,7 @@ extension BlockListView {
         selection: DocumentSelection? = nil,
         blocks: BlockSelection? = nil,
         changing changed: [Int]? = nil,
+        diffing: Bool = false,
         _ change: (inout MarkdownDocument) -> Void
     ) -> Bool {
         guard let document else {
@@ -389,10 +352,17 @@ extension BlockListView {
         }
         var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
         snapshot.touched = changed
-        let committed = if let changed {
-            commitEdit(changing: changed, change)
+        snapshot.diffs = diffing
+        let committed: MarkdownDocument?
+        if diffing {
+            let result = commitEdit(diffing: change)
+            committed = result?.document
+            // Undoing it shows the same leaves afresh, as they stand in the document it made.
+            snapshot.span = result.map { Self.mirrored($0.span, by: $0.document.leaves.count - document.leaves.count) }
+        } else if let changed {
+            committed = commitEdit(changing: changed, change)
         } else {
-            commitEdit(touching: start, change)
+            committed = commitEdit(touching: start, change)
         }
         guard committed != nil else {
             return false

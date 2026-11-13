@@ -5,8 +5,11 @@ import MarkneatKit
 /// the empty block's placeholder, and line breaks a paste or a key brings in.
 extension TextBlockView {
     private static let lineBreaks = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}")
-    /// Span keys for breaks typed here, numbered apart from the ones a block renders with (from 0).
+    /// Span keys for breaks and styles typed here, numbered apart from the ones a block renders with (from 0).
     private static var typedSpans = 1 << 40
+    /// The characters that can close Markdown written inline (`InputRules`): its delimiters, and the space or punctuation
+    /// that closes `_x_` after it.
+    private static let closingCharacters: Set<String> = ["*", "`", "~", ")", ".", ",", "!", "?", ";", ":", "\"", "'", "”", "’"]
 
     /// Text changes only: a change of attributes alone (the Font panel, Paste Style) would show styling no semantic
     /// attribute stands for, which the model can't hold.
@@ -32,15 +35,54 @@ extension TextBlockView {
         return true
     }
 
-    /// A space typed (not composed, nor pasted) can turn the paragraph into the block the Markdown before it spells, once
-    /// the space is in the text as typed (`BlockListView.typedSpace`).
+    /// A space typed (not composed, nor pasted) can turn the paragraph into the block the Markdown before it spells, and
+    /// a delimiter can close Markdown written inline, once it's in the text as typed (`BlockListView.typedSpace`,
+    /// `typedClosingCharacter`).
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let wasComposing = hasMarkedText()
         super.insertText(string, replacementRange: replacementRange)
-        let text = (string as? String) ?? (string as? NSAttributedString)?.string
-        if !wasComposing, text == " " {
-            list?.typedSpace(in: self)
+        guard !wasComposing, let text = (string as? String) ?? (string as? NSAttributedString)?.string else {
+            return
         }
+        if text == " " {
+            list?.typedSpace(in: self)
+            // A space typed after `_x_` closes it, unless it made the paragraph another block.
+            list?.typedClosingCharacter(in: self)
+        } else if text == "/" {
+            list?.typedSlash(in: self)
+        } else if Self.closingCharacters.contains(text) {
+            list?.typedClosingCharacter(in: self)
+        }
+    }
+
+    /// Text typed at the caret takes `format`, or stops taking it (Format ▸ with nothing selected).
+    func toggleTypingStyle(_ format: InlineFormat) {
+        var attributes = typingAttributes
+        let keys = attributes.keys.filter { key in
+            SemanticAttributes.isSpanKey(key) && (attributes[key] as? SpanToken).map { format.matches($0.style) } == true
+        }
+        if keys.isEmpty {
+            Self.typedSpans += 1
+            attributes[SemanticAttributes.spanKey(Self.typedSpans)] = SpanToken(format.style)
+        } else {
+            for key in keys {
+                attributes[key] = nil
+            }
+            // Its run no longer reads as written.
+            attributes[SemanticAttributes.origin] = nil
+        }
+        typingAttributes = list?.presented(attributes, in: self) ?? attributes
+    }
+
+    /// Text typed at the caret doesn't continue `style`, as after the Markdown typed for it converted: the closing
+    /// delimiter ended it.
+    func stopTyping(_ style: InlineStyle) {
+        var attributes = typingAttributes
+        for key in attributes.keys where SemanticAttributes.isSpanKey(key) && (attributes[key] as? SpanToken)?.style == style {
+            attributes[key] = nil
+            attributes[SemanticAttributes.origin] = nil
+        }
+        typingAttributes = list?.presented(attributes, in: self) ?? attributes
     }
 
     override func didChangeText() {
@@ -66,6 +108,7 @@ extension TextBlockView {
         pendingInsertion = nil
         super.didChangeText()
         list?.textDidChange(in: self)
+        list?.slashMenuTextDidChange(in: self)
         if !isUnmarking {
             list?.compositionDidChange(in: self)
         }

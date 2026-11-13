@@ -1,0 +1,324 @@
+import Foundation
+
+/// The inline styles Format ▸, the toolbar, and their shortcuts toggle, each written new the way Markneat writes it.
+public enum InlineFormat: Int, Sendable, Hashable, CaseIterable {
+    case bold
+    case italic
+    case underline
+    case strikethrough
+    case code
+
+    /// The style a new span of this format gets.
+    public var style: InlineStyle {
+        switch self {
+        case .bold:
+            .strong(.asterisk)
+        case .italic:
+            .emphasis(.asterisk)
+        case .underline:
+            .underline(tag: "u")
+        case .strikethrough:
+            .strikethrough(.tilde(count: 2))
+        case .code:
+            .code(backticks: 1)
+        }
+    }
+
+    /// Whether `style` is this format, however it's written (`__bold__`, `<b>`).
+    public func matches(_ style: InlineStyle) -> Bool {
+        switch (self, style) {
+        case (.bold, .strong), (.italic, .emphasis), (.underline, .underline), (.strikethrough, .strikethrough), (.code, .code):
+            true
+        default:
+            false
+        }
+    }
+}
+
+extension InlineContent {
+    /// Whether every character of `range` but its line breaks, and the spaces at its ends (which `setting` leaves out),
+    /// is `format`.
+    public func has(_ format: InlineFormat, in range: Range<Int>) -> Bool {
+        let range = trimmingSpaces(range.clamped(to: 0..<length))
+        let covering = spans.filter { format.matches($0.style) }.map(\.range)
+        let breaks = Set(spans.filter(\.style.isBreak).flatMap { Array($0.range) })
+        var sawText = false
+        for offset in range where !breaks.contains(offset) {
+            sawText = true
+            guard covering.contains(where: { $0.contains(offset) }) else {
+                return false
+            }
+        }
+        return sawText
+    }
+
+    /// This content with `format` over `range` (`isOn`), or taken off it. Added, it joins the spans of the format it
+    /// touches, and leaves out spaces at the range's ends, which a delimiter can't sit beside; taken off, spans of it
+    /// around the range keep their parts outside it. Spans it makes or cuts are written new (`InlineFormat.style`), as
+    /// are the runs under them (their origins go): `__bo__ld` wouldn't read as bold, where `**bo**ld` does.
+    public func setting(_ format: InlineFormat, _ isOn: Bool, in range: Range<Int>) -> InlineContent {
+        var range = range.clamped(to: 0..<length)
+        if isOn {
+            guard let fitted = fittedRange(for: format, trimmingSpaces(range)) else {
+                return self
+            }
+            range = fitted
+        } else {
+            // Taken off part of code, an image, or raw text, it comes off the whole run, which Markdown writes as one.
+            range = widened(range) { $0.isAtomic }
+        }
+        guard !range.isEmpty else {
+            return self
+        }
+        var kept: [InlineSpan] = []
+        var touched = range
+        var added: [InlineSpan] = []
+        for span in spans where !(format == .code && isOn && !format.matches(span.style) && range.contains(span.range)) {
+            // (Code shows its text literally: the styles inside it go, which `fittedRange` let through.)
+            guard format.matches(span.style), span.range.overlaps(range) || isOn && span.range.touches(range) else {
+                kept.append(span)
+                continue
+            }
+            touched = min(touched.lowerBound, span.range.lowerBound)..<max(touched.upperBound, span.range.upperBound)
+            if !isOn {
+                added += span.range.pieces(outside: range).map { InlineSpan($0, format.style) }
+            }
+        }
+        if isOn {
+            // Joined with the code beside it, the run must still take nothing it can't.
+            if format == .code, touched != range, fittedRange(for: format, touched) == nil {
+                return self
+            }
+            added.append(InlineSpan(touched, format.style))
+        }
+        var result = self
+        result.spans = (kept + added).sorted { $0.range.lowerBound < $1.range.lowerBound }
+        result.origins = origins.filter { !$0.displayRange.overlaps(touched) }
+        return result
+    }
+
+    /// The link at `offset`: the one whose text holds it, or ends at it (a caret just after a link's last character is
+    /// still in it for ⌘K).
+    public func link(at offset: Int) -> (range: Range<Int>, link: LinkSpec)? {
+        for span in spans {
+            guard case .link(let link) = span.style else {
+                continue
+            }
+            if span.range.contains(offset) || (span.range.upperBound == offset && offset > span.range.lowerBound) {
+                return (span.range, link)
+            }
+        }
+        return nil
+    }
+
+    /// This content with `link` over `range` (written inline), any link overlapping it taken off first; `nil` only takes
+    /// links off. Code, images, and raw text it meets it takes whole, as Markdown would write it.
+    public func settingLink(_ link: LinkSpec?, in range: Range<Int>) -> InlineContent {
+        let range = widened(range.clamped(to: 0..<length)) { $0.isAtomic }
+        var result = self
+        var touched = range
+        result.spans = spans.filter { span in
+            guard case .link = span.style, span.range.overlaps(range) else {
+                return true
+            }
+            touched = min(touched.lowerBound, span.range.lowerBound)..<max(touched.upperBound, span.range.upperBound)
+            return false
+        }
+        if let link, !range.isEmpty {
+            result.spans.append(InlineSpan(range, .link(link)))
+            result.spans.sort { $0.range.lowerBound < $1.range.lowerBound }
+        }
+        result.origins = origins.filter { !$0.displayRange.overlaps(touched) }
+        return result
+    }
+
+    /// Whether toggling `format` over `range` does anything: it takes it off, or can put it on there (`fittedRange`).
+    public func canToggle(_ format: InlineFormat, in range: Range<Int>) -> Bool {
+        let trimmed = trimmingSpaces(range.clamped(to: 0..<length))
+        return !trimmed.isEmpty && (has(format, in: trimmed) || fittedRange(for: format, trimmed) != nil)
+    }
+
+    /// The range `format` goes over when asked to cover `range`, as Markdown can write it, or `nil` when it can't go there.
+    /// Code takes no image, break, raw text, or link (a link around it all is fine), and no style crossing its edges; it
+    /// takes in the styles inside it. Any other style takes whole every code span, image, raw run, and link it meets.
+    func fittedRange(for format: InlineFormat, _ range: Range<Int>) -> Range<Int>? {
+        guard format == .code else {
+            return widened(range) { $0.isAtomic || $0.isLink }
+        }
+        for span in spans where span.range.overlaps(range) && !format.matches(span.style) {
+            let inside = range.lowerBound <= span.range.lowerBound && span.range.upperBound <= range.upperBound
+            let around = span.range.lowerBound <= range.lowerBound && range.upperBound <= span.range.upperBound
+            switch span.style {
+            case .image, .softBreak, .hardBreak, .raw:
+                return nil
+            case .link where !around:
+                return nil
+            default:
+                if !inside, !around {
+                    return nil
+                }
+            }
+        }
+        return range
+    }
+
+    /// `range` grown until no span that `isWhole` holds runs across its edges.
+    private func widened(_ range: Range<Int>, isWhole: (InlineStyle) -> Bool) -> Range<Int> {
+        var result = range
+        var grew = true
+        while grew {
+            grew = false
+            for span in spans where isWhole(span.style) && span.range.overlaps(result) {
+                let union = min(result.lowerBound, span.range.lowerBound)..<max(result.upperBound, span.range.upperBound)
+                if union != result {
+                    result = union
+                    grew = true
+                }
+            }
+        }
+        return result
+    }
+
+    /// `range` without the spaces at its ends.
+    private func trimmingSpaces(_ range: Range<Int>) -> Range<Int> {
+        let units = Array(text.utf16)
+        var lower = range.lowerBound
+        var upper = range.upperBound
+        while lower < upper, Self.isSpace(units[lower]) {
+            lower += 1
+        }
+        while upper > lower, Self.isSpace(units[upper - 1]) {
+            upper -= 1
+        }
+        return lower..<upper
+    }
+
+    private static func isSpace(_ unit: UInt16) -> Bool {
+        unit == 0x20 || unit == 0x09 || unit == 0x2028 || unit == 0xA0
+    }
+}
+
+extension InlineStyle {
+    /// Code, an image, or raw text: a run Markdown writes as one piece, which no other style can start or end inside.
+    var isAtomic: Bool {
+        switch self {
+        case .code, .image, .raw:
+            true
+        default:
+            false
+        }
+    }
+
+    /// A soft or hard line break, which formatting passes over.
+    var isBreak: Bool {
+        switch self {
+        case .softBreak, .hardBreak:
+            true
+        default:
+            false
+        }
+    }
+}
+
+extension MarkdownDocument {
+    /// The parts of the leaves from `start` to `end` that hold inline text (paragraphs and headings), as leaf indices and
+    /// the ranges of their text.
+    public func inlineRanges(from start: DocumentPosition, to end: DocumentPosition) -> [(index: Int, range: Range<Int>)] {
+        let (start, end) = (min(start, end), max(start, end))
+        var result: [(index: Int, range: Range<Int>)] = []
+        guard start.index >= 0, start.index < leaves.count else {
+            return result
+        }
+        for index in start.index...min(end.index, leaves.count - 1) {
+            guard case .inline(let content) = content(at: index) else {
+                continue
+            }
+            let lower = index == start.index ? min(max(start.offset, 0), content.length) : 0
+            let upper = index == end.index ? min(max(end.offset, lower), content.length) : content.length
+            if upper > lower {
+                result.append((index, lower..<upper))
+            }
+        }
+        return result
+    }
+
+    /// Whether all the inline text from `start` to `end` is `format`: what toggling it there would take off.
+    public func has(_ format: InlineFormat, from start: DocumentPosition, to end: DocumentPosition) -> Bool {
+        let ranges = inlineRanges(from: start, to: end)
+        return !ranges.isEmpty && ranges.allSatisfy { part in
+            guard case .inline(let content) = content(at: part.index) else {
+                return false
+            }
+            return content.has(format, in: part.range) || Array(content.text.utf16)[part.range].allSatisfy { $0 == 0x2028 || $0 == 0x20 }
+        }
+    }
+
+    /// Format ▸ Bold and the like over the text from `start` to `end`: taken off where all of it has it, put on
+    /// otherwise. Only paragraphs and headings take it; code and other text blocks are left as they are. Returns the
+    /// leaves it changed.
+    @discardableResult
+    public mutating func toggle(_ format: InlineFormat, from start: DocumentPosition, to end: DocumentPosition) -> [Int] {
+        let turnsOn = !has(format, from: start, to: end)
+        var changed: [Int] = []
+        for part in inlineRanges(from: start, to: end) {
+            guard case .inline(let content) = content(at: part.index) else {
+                continue
+            }
+            let styled = content.setting(format, turnsOn, in: part.range)
+            if styled != content {
+                replaceContent(at: part.index, with: .inline(styled))
+                changed.append(part.index)
+            }
+        }
+        return changed
+    }
+
+    /// Links `range` of leaf `index`'s text to `destination`, or, `nil`, takes the links there off.
+    public mutating func setLink(_ destination: String?, in range: Range<Int>, at index: Int) {
+        guard case .inline(let content) = content(at: index) else {
+            return
+        }
+        // The title of a link the range is in, not of one that only ends where it starts.
+        let title = content.link(at: range.lowerBound).flatMap { $0.range.contains(range.lowerBound) ? $0.link.title : nil }
+        let link = destination.map { LinkSpec(destination: $0, title: title) }
+        replaceContent(at: index, with: .inline(content.settingLink(link, in: range)))
+    }
+
+    /// `text` linked to `destination`, in place of leaf `index`'s text in `range` (empty, to put it at a caret). Returns
+    /// the linked text's range.
+    @discardableResult
+    public mutating func insertLink(text: String, destination: String, replacing range: Range<Int>, in index: Int) -> Range<Int> {
+        guard case .inline(let content) = content(at: index) else {
+            return range
+        }
+        let range = range.clamped(to: 0..<content.length)
+        let linked = InlineContent(text: text, spans: [InlineSpan(0..<text.utf16.count, .link(LinkSpec(destination: destination)))])
+        let joined = content.slice(0..<range.lowerBound).appending(linked).appending(content.slice(range.upperBound..<content.length))
+        replaceContent(at: index, with: .inline(joined))
+        return range.lowerBound..<(range.lowerBound + text.utf16.count)
+    }
+}
+
+extension Range where Bound == Int {
+    /// Whether this range ends where `other` starts, or starts where it ends.
+    fileprivate func touches(_ other: Range<Int>) -> Bool {
+        upperBound == other.lowerBound || lowerBound == other.upperBound
+    }
+
+    /// Whether `other` lies within this range.
+    fileprivate func contains(_ other: Range<Int>) -> Bool {
+        lowerBound <= other.lowerBound && other.upperBound <= upperBound
+    }
+
+    /// The parts of this range before and after `other`.
+    fileprivate func pieces(outside other: Range<Int>) -> [Range<Int>] {
+        var pieces: [Range<Int>] = []
+        if lowerBound < other.lowerBound {
+            pieces.append(lowerBound..<other.lowerBound)
+        }
+        if upperBound > other.upperBound {
+            pieces.append(other.upperBound..<upperBound)
+        }
+        return pieces
+    }
+}

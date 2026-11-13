@@ -82,7 +82,9 @@ final class EditHistory {
         let selection = list.selection
         let blocks = list.blockSelection
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
-        let committed = if let touched = snapshot.touched {
+        let committed = if snapshot.diffs {
+            list.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)?.document
+        } else if let touched = snapshot.touched {
             list.commitEdit(changing: touched) { $0 = snapshot.document }
         } else {
             list.commitEdit(touching: snapshot.start) { $0 = snapshot.document }
@@ -90,10 +92,18 @@ final class EditHistory {
         guard committed != nil else {
             return
         }
-        register(
-            EditSnapshot(document: current, start: snapshot.start, caret: caret, selection: selection, blocks: blocks, touched: snapshot.touched),
-            named: name
+        var reverse = EditSnapshot(
+            document: current,
+            start: snapshot.start,
+            caret: caret,
+            selection: selection,
+            blocks: blocks,
+            touched: snapshot.touched
         )
+        reverse.diffs = snapshot.diffs
+        // The same leaves, as they stand in the document this put back.
+        reverse.span = snapshot.span.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
+        register(reverse, named: name)
         // What was selected comes back selected. A step noted without a caret (the canvas had the keyboard) still leaves
         // one, at the start of its block, so typing goes on.
         if let blocks = snapshot.blocks {
@@ -116,6 +126,12 @@ struct EditSnapshot {
     var selection: DocumentSelection?
     var blocks: BlockSelection?
     var touched: [Int]?
+    /// Whether the edit could change leaves anywhere, so putting it back finds them by comparing documents
+    /// (`BlockListView.commitEdit(diffing:)`).
+    var diffs = false
+    /// For an edit that `diffs`, the leaves putting it back shows afresh, in the document it's put back over: found once,
+    /// as the edit was made, since a save in between would make comparing the documents find every leaf changed.
+    var span: Range<Int>?
 }
 
 /// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's steps.

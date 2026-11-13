@@ -13,6 +13,9 @@ extension BlockListView {
         // A composition still marked in another block (its view no longer has the keyboard) lands first, rather than
         // reaching the model raw through a split or merge that reads that block's text.
         commitMarkedText()
+        if performSlashMenuKey(selector) {
+            return true
+        }
         guard let document, let item = item(of: view) else {
             return false
         }

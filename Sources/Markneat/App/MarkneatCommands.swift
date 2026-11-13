@@ -37,6 +37,9 @@ struct MarkneatCommands: Commands {
         CommandGroup(replacing: .textFormatting) {
             FormatCommands(window: window)
         }
+        CommandMenu("Insert") {
+            InsertCommands(window: window)
+        }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
             Button((window?.showsSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
@@ -181,33 +184,55 @@ private struct EditCommands: View {
     }
 }
 
-/// The Format items the rendered view answers so far: list items in and out a level, blocks moved past their
-/// neighbors, and the caret out of a code block. Each goes down the responder chain, so whichever of the view's parts
-/// has the keyboard answers it, and does nothing (a beep) where it can't act.
+/// The Format menu: inline styles, block styles and lists, list items in and out a level, blocks moved past their
+/// neighbors, and the caret out of a code block. Each goes to the rendered view (`MenuCommand.sendToEditor`).
 private struct FormatCommands: View {
     let window: WorkspaceWindowModel?
 
     var body: some View {
         let isRendered = window?.document?.session != nil && window?.showsSource == false
-        ForEach([MenuCommand.indent, .outdent, .moveBlockUp, .moveBlockDown, .exitCodeBlock], id: \.self) { command in
-            if command == .moveBlockUp || command == .exitCodeBlock {
-                Divider()
+        Group {
+            EditorCommandButtons(commands: [.bold, .italic, .underline, .strikethrough, .inlineCode])
+            Divider()
+            Menu("Block Style") {
+                EditorCommandButtons(commands: EditorContextMenu.blockStyleCommands)
             }
+            EditorCommandButtons(commands: EditorContextMenu.listCommands)
+            Divider()
+            EditorCommandButtons(commands: [.indent, .outdent])
+            Divider()
+            EditorCommandButtons(commands: [.moveBlockUp, .moveBlockDown])
+            Divider()
+            EditorCommandButtons(commands: [.exitCodeBlock])
+        }
+        .disabled(!isRendered)
+    }
+}
+
+/// The Insert menu: links and the blocks the rendered view makes at the caret.
+private struct InsertCommands: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        let isRendered = window?.document?.session != nil && window?.showsSource == false
+        Group {
+            EditorCommandButtons(commands: [.link])
+            Divider()
+            EditorCommandButtons(commands: [.insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter])
+        }
+        .disabled(!isRendered)
+    }
+}
+
+private struct EditorCommandButtons: View {
+    let commands: [MenuCommand]
+
+    var body: some View {
+        ForEach(commands, id: \.self) { command in
             Button(command.title) {
-                NSApp.sendAction(Self.action(of: command), to: nil, from: nil)
+                command.sendToEditor()
             }
             .menuShortcut(command)
-            .disabled(!isRendered)
-        }
-    }
-
-    private static func action(of command: MenuCommand) -> Selector {
-        switch command {
-        case .indent: #selector(MarkdownEditorActions.indentListItem(_:))
-        case .outdent: #selector(MarkdownEditorActions.outdentListItem(_:))
-        case .moveBlockUp: #selector(MarkdownEditorActions.moveBlockUp(_:))
-        case .exitCodeBlock: #selector(MarkdownEditorActions.exitCodeBlock(_:))
-        default: #selector(MarkdownEditorActions.moveBlockDown(_:))
         }
     }
 }

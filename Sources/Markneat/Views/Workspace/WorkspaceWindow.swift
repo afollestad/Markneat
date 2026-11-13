@@ -42,6 +42,9 @@ struct WorkspaceWindow: View {
         }
         #endif
         .focusedSceneValue(\.workspaceWindow, model)
+        .toolbar {
+            FormattingToolbar(model: model)
+        }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 640, minHeight: 420)
         .onAppear { model.activate() }
@@ -80,6 +83,8 @@ struct WorkspaceWindow: View {
             "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
         case .discardUnsavedEdits(let file, _):
             "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
+        case .openLink(let url):
+            "Open “\(url.absoluteString)”?"
         case nil:
             ""
         }
@@ -91,6 +96,8 @@ struct WorkspaceWindow: View {
             "Its folder and every file in it move to the Trash."
         case .discardUnsavedEdits:
             model.unsavedReason
+        case .openLink:
+            "This link opens another app."
         }
     }
 }
@@ -105,6 +112,8 @@ private struct WorkspaceConfirmationActions: View {
             Button("Delete", role: .destructive) { Task { await model.deleteICloudWorkspace(id) } }
         case .discardUnsavedEdits(_, let next):
             Button("Discard Changes", role: .destructive) { Task { await model.discardUnsavedEdits(then: next) } }
+        case .openLink(let url):
+            Button("Open") { model.confirmOpenLink(url) }
         }
         Button("Cancel", role: .cancel) {}
     }

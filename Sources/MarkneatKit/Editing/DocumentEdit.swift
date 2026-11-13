@@ -426,7 +426,7 @@ extension MarkdownDocument {
         case .paragraph, .heading:
             .inline(content.asInline)
         case .code, .raw, .htmlBlock, .frontMatter:
-            .text(content.asText)
+            .text(content.asSourceText)
         case .tableRow(let row):
             row.role == .delimiter ? .none : .cells([content.asInline] + Array(repeating: .empty, count: max(row.table.alignments.count - 1, 0)))
         case .thematicBreak, .empty:

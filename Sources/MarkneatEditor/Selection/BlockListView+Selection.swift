@@ -210,6 +210,8 @@ extension BlockListView {
 
     /// A block took the keyboard (a click, the caret placed), so the list's selection is over.
     func blockDidTakeKeyboard(_ view: TextBlockView) {
+        closeLinkCard()
+        closeSlashMenu()
         keyboardWillMove(to: view)
         // A Shift-click extends from the HTML source being edited, which stays showing for it.
         if !Self.isShiftClick(NSApp.currentEvent) {

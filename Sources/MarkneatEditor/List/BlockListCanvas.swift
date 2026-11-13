@@ -96,6 +96,8 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     override func becomeFirstResponder() -> Bool {
+        list?.closeLinkCard()
+        list?.closeSlashMenu()
         list?.keyboardWillMove(to: self)
         highlightNeedsDisplay()
         return super.becomeFirstResponder()
@@ -197,6 +199,41 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
 
     func exitCodeBlock(_ sender: Any?) {
         list?.exitCodeBlock()
+    }
+
+    func formatInline(_ sender: Any?) {
+        list?.performFormatInline(sender)
+    }
+
+    func applyBlockStyle(_ sender: Any?) {
+        list?.performBlockStyle(sender)
+    }
+
+    func insertBlock(_ sender: Any?) {
+        list?.performInsert(sender)
+    }
+
+    func editLink(_ sender: Any?) {
+        list?.editLink()
+    }
+
+    /// While the canvas has the keyboard (a selection across blocks, whole blocks), its menu is the Format and Insert
+    /// items and the clipboard's.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard list?.selection != nil || list?.blockSelection != nil else {
+            return nil
+        }
+        let menu = NSMenu()
+        for item in list?.controller?.contextMenuItems?() ?? [] {
+            menu.addItem(item)
+        }
+        if !menu.items.isEmpty {
+            menu.addItem(.separator())
+        }
+        menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        return menu
     }
 
     override func selectAll(_ sender: Any?) {

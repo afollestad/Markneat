@@ -12,6 +12,7 @@
 ## Features
 
 - **Write in a rendered view.** Headings, lists, quotes, links, images, tables, and code look finished while you type, and typing Markdown (`# `, `> `, `**bold**`, `[link](url)`) turns into formatting as you go.
+- **Format without the Markdown.** The toolbar, the Format and Insert menus, and a slash menu (`/`) style text and add blocks, and ⌘K edits links, which ⌘-click opens.
 - **Write code and HTML too.** Code blocks are highlighted for the common languages and scroll sideways, and HTML blocks show what they render to until you click into them.
 - **Shape lists and move blocks.** Tab and ⇧Tab nest list items, a click checks off a task, and every block has a handle to drag it anywhere, into lists and quotes too.
 - **Select, copy, and find across the whole document.** Selections run across paragraphs, lists, and tables; copies paste as Markdown into plain text and as formatted text everywhere else; and Find and Replace cover every block.

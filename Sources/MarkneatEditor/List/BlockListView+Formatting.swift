@@ -1,0 +1,154 @@
+import AppKit
+import MarkneatKit
+
+/// Format ▸'s inline styles over the selection, or the caret's next typing; the Markdown typed inline that converts as
+/// it closes (`InputRules`); and a URL pasted over selected text, which links it. Each is a model edit and an undo
+/// step of its own.
+extension BlockListView {
+    /// The text the formatting commands act on: the whole blocks selected, the list's selection, or the selection or
+    /// caret in the block with the keyboard.
+    func commandRange() -> (start: DocumentPosition, end: DocumentPosition)? {
+        if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
+            let last = blockSelection.range.upperBound - 1
+            return (DocumentPosition(index: blockSelection.range.lowerBound, offset: 0), DocumentPosition(index: last, offset: length(ofLeaf: last)))
+        }
+        return selectedRange()
+    }
+
+    /// Format ▸ Bold and the like: over a selection, put on, or taken off where all of it has it; at a caret, the text
+    /// typed next takes it, or stops taking it.
+    func formatInline(_ format: InlineFormat) {
+        guard isEditable, let range = commandRange() else {
+            NSSound.beep()
+            return
+        }
+        commitMarkedText()
+        guard range.start != range.end else {
+            toggleTypingFormat(format)
+            return
+        }
+        guard var trial = document else {
+            return
+        }
+        let leaves = Array(range.start.index...range.end.index)
+        // The offsets are the views'.
+        reconcile(leaves, in: &trial)
+        let changed = trial.toggle(format, from: range.start, to: range.end)
+        guard !changed.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let selection = selection
+        let blocks = blockSelection
+        let name = Self.undoName(of: format.style)
+        let committed = commitStructural(touching: range.start.index, named: name, selection: selection, blocks: blocks, changing: changed) {
+            reconcile(leaves, in: &$0)
+            $0.toggle(format, from: range.start, to: range.end)
+        }
+        guard committed else {
+            return
+        }
+        if let blocks {
+            selectBlocks(blocks)
+        } else {
+            select(anchor: selection?.anchor ?? range.start, focus: selection?.focus ?? range.end)
+        }
+    }
+
+    /// Whether Format ▸ `format` can act now: the document takes typing and something's selected or a block has the
+    /// caret.
+    func canFormat(_ format: InlineFormat) -> Bool {
+        guard isEditable, let range = commandRange() else {
+            return false
+        }
+        if range.start == range.end {
+            return format != .code && (window?.firstResponder as? TextBlockView)?.isInline == true
+        }
+        // Across blocks, the menu doesn't read them all (⌘A in a large file): the toggle beeps if nothing takes it.
+        guard range.start.index == range.end.index else {
+            return true
+        }
+        guard let document, case .inline(let content) = document.content(at: range.start.index) else {
+            return false
+        }
+        return content.canToggle(format, in: range.start.offset..<range.end.offset)
+    }
+
+    /// At a caret, the text typed next takes `format`, or, when it would have it, doesn't. Code isn't typed this way:
+    /// its run takes only text typed inside it.
+    private func toggleTypingFormat(_ format: InlineFormat) {
+        guard format != .code, let view = window?.firstResponder as? TextBlockView, view.isInline else {
+            NSSound.beep()
+            return
+        }
+        view.toggleTypingStyle(format)
+    }
+
+    // MARK: - Input rules
+
+    /// A character typed that can close Markdown written inline (`InputRules`): what it closes takes its style, as an
+    /// undo step after the typing's, which puts the Markdown typed back. The text typed next doesn't continue the style.
+    func typedClosingCharacter(in view: TextBlockView) {
+        // The view is still the caret's: a space that made the paragraph another block can have pooled it.
+        guard isEditable, !isPastingText, selection == nil, window?.firstResponder === view, let document, let item = item(of: view),
+              view.selectedRange().length == 0 else {
+            return
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        guard Self.isInline(document.leaves[leafIndex].kind), segmented[document.leaves[leafIndex].id] == nil,
+              case .inline(let content) = document.content(at: leafIndex),
+              let match = InputRules.match(content, caret: Self.modelOffset(view.selectedRange().location, in: view)) else {
+            return
+        }
+        let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: match.style)) { document in
+            document.replaceContent(at: leafIndex, with: .inline(match.content))
+        }
+        guard committed else {
+            return
+        }
+        placeCaret(at: DocumentPosition(index: leafIndex, offset: match.caret))
+        (window?.firstResponder as? TextBlockView)?.stopTyping(match.style)
+    }
+
+    static func undoName(of style: InlineStyle) -> String {
+        switch style {
+        case .strong:
+            "Bold"
+        case .emphasis:
+            "Italic"
+        case .underline:
+            "Underline"
+        case .strikethrough:
+            "Strikethrough"
+        case .code:
+            "Code"
+        case .link:
+            "Link"
+        default:
+            "Typing"
+        }
+    }
+
+    // MARK: - Pasted links
+
+    /// A web or mail address pasted over text selected in one paragraph or heading links the text to it rather than
+    /// replacing it. Returns whether it did.
+    func pasteLinkOverSelection() -> Bool {
+        guard let string = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !string.contains(where: \.isWhitespace), case .web = LinkTarget(destination: string, document: nil),
+              let range = selectedRange(), range.start.index == range.end.index, range.start.offset < range.end.offset,
+              let document, Self.isInline(document.leaves[range.start.index].kind) else {
+            return false
+        }
+        let selection = selection
+        let committed = commitStructural(touching: range.start.index, named: "Link", selection: selection, changing: [range.start.index]) {
+            // The selection's offsets are the view's.
+            reconcile([range.start.index], in: &$0)
+            $0.setLink(string, in: range.start.offset..<range.end.offset, at: range.start.index)
+        }
+        if committed {
+            select(anchor: range.start, focus: range.end)
+        }
+        return true
+    }
+}

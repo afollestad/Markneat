@@ -63,6 +63,10 @@ public final class BlockListView: NSScrollView {
     /// Set while the list scrolls code blocks itself (placing a reused host, one segment following another): those
     /// scrolls aren't the person's, and recorded, a reused host's would replace its new block's place.
     var isPlacingCode = false
+    /// The card a link is being edited in (`BlockListView+Links.swift`), and the slash menu
+    /// (`BlockListView+SlashMenu.swift`), over the blocks.
+    var linkCard: LinkCardSession?
+    var slashMenu: SlashMenuSession?
     private var findMatchesObservation: NSKeyValueObservation?
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
@@ -180,6 +184,9 @@ public final class BlockListView: NSScrollView {
         stickyX = nil
         selection = nil
         blockSelection = nil
+        // Its blocks are the document's before.
+        closeLinkCard()
+        closeSlashMenu()
         // A run of typing names its block by identity, which another document's blocks can share.
         history.breakTypingRun()
         let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true

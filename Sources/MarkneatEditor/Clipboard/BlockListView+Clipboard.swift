@@ -113,6 +113,10 @@ extension BlockListView {
             pasteOverBlocks(fragment)
             return
         }
+        // Paste and Match Style puts the address in as text.
+        if !asPlainText, pasteLinkOverSelection() {
+            return
+        }
         guard let target = selection.map({ $0.deletable(in: document) ?? ($0.start, $0.start) }) ?? selectedRange() else {
             NSSound.beep()
             return
@@ -203,6 +207,14 @@ extension BlockListView {
             return canMoveBlock(down: item.action == #selector(MarkdownEditorActions.moveBlockDown(_:)))
         case #selector(MarkdownEditorActions.exitCodeBlock(_:)):
             return codeBlockWithCaret() != nil
+        case #selector(MarkdownEditorActions.formatInline(_:)):
+            return EditorCommandTag.format(item.tag).map(canFormat) ?? false
+        case #selector(MarkdownEditorActions.applyBlockStyle(_:)):
+            return EditorCommandTag.style(item.tag).map(canApplyBlockStyle) ?? false
+        case #selector(MarkdownEditorActions.insertBlock(_:)):
+            return EditorCommandTag.insert(item.tag).map(canInsertBlock) ?? false
+        case #selector(MarkdownEditorActions.editLink(_:)):
+            return linkableLeaf() != nil
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
             return validateFindAction(item)
         default:
@@ -228,6 +240,39 @@ extension BlockListView {
     /// Format ▸ Exit Code Block: the caret leaves its code block for the paragraph after it (↓ on the last line of the
     /// last block does the same).
     func exitCodeBlock(_ sender: Any?)
+    /// Format ▸ Bold and the other inline styles: the sender's tag names the style (`EditorCommandTag`).
+    func formatInline(_ sender: Any?)
+    /// Format ▸ Block Style, the lists, and Quote: the sender's tag names the style (`EditorCommandTag`).
+    func applyBlockStyle(_ sender: Any?)
+    /// Insert ▸'s blocks: the sender's tag names the block (`EditorCommandTag`).
+    func insertBlock(_ sender: Any?)
+    /// Insert ▸ Link… (⌘K): the link at the caret or selection, or a new one, in its card.
+    func editLink(_ sender: Any?)
+}
+
+extension BlockListView {
+    /// The Format and Insert actions' tag, from a menu item or the app's own sender.
+    static func commandTag(of sender: Any?) -> Int? {
+        (sender as? NSValidatedUserInterfaceItem)?.tag
+    }
+
+    func performFormatInline(_ sender: Any?) {
+        if let format = Self.commandTag(of: sender).flatMap(EditorCommandTag.format) {
+            formatInline(format)
+        }
+    }
+
+    func performBlockStyle(_ sender: Any?) {
+        if let style = Self.commandTag(of: sender).flatMap(EditorCommandTag.style) {
+            applyBlockStyle(style)
+        }
+    }
+
+    func performInsert(_ sender: Any?) {
+        if let command = Self.commandTag(of: sender).flatMap(EditorCommandTag.insert) {
+            insertBlock(command)
+        }
+    }
 }
 
 extension String {

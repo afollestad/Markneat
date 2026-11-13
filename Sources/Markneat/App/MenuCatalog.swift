@@ -31,6 +31,7 @@ enum MenuHome: Hashable {
     case file
     case edit
     case format
+    case insert
     case view
     case help
 }
@@ -60,11 +61,34 @@ enum MenuCommand: CaseIterable {
     case findNext
     case findPrevious
     case useSelectionForFind
+    case bold
+    case italic
+    case underline
+    case strikethrough
+    case inlineCode
+    case paragraph
+    case heading1
+    case heading2
+    case heading3
+    case heading4
+    case heading5
+    case heading6
+    case codeBlock
+    case bulletedList
+    case numberedList
+    case taskList
+    case quote
     case indent
     case outdent
     case moveBlockUp
     case moveBlockDown
     case exitCodeBlock
+    case link
+    case insertDivider
+    case insertCodeBlock
+    case insertTaskList
+    case insertQuote
+    case insertFrontMatter
     case toggleSource
     case showAllFiles
     case website
@@ -99,6 +123,21 @@ enum MenuCommand: CaseIterable {
         case .findNext: "Find Next"
         case .findPrevious: "Find Previous"
         case .useSelectionForFind: "Use Selection for Find"
+        case .bold: "Bold"
+        case .italic: "Italic"
+        case .underline: "Underline"
+        case .strikethrough: "Strikethrough"
+        case .inlineCode: "Inline Code"
+        case .paragraph: "Paragraph"
+        case .heading1, .heading2, .heading3, .heading4, .heading5, .heading6: "Heading \(headingLevel ?? 1)"
+        case .codeBlock, .insertCodeBlock: "Code Block"
+        case .bulletedList: "Bulleted List"
+        case .numberedList: "Numbered List"
+        case .taskList, .insertTaskList: "Task List"
+        case .quote, .insertQuote: "Quote"
+        case .link: "Link…"
+        case .insertDivider: "Horizontal Divider"
+        case .insertFrontMatter: "Front Matter"
         case .indent: "Indent"
         case .outdent: "Outdent"
         case .moveBlockUp: "Move Block Up"
@@ -129,6 +168,19 @@ enum MenuCommand: CaseIterable {
         case .outdent: MenuShortcut("[")
         case .moveBlockUp: MenuShortcut(KeyEquivalent.upArrow.character, [.command, .option])
         case .moveBlockDown: MenuShortcut(KeyEquivalent.downArrow.character, [.command, .option])
+        case .bold: MenuShortcut("b")
+        case .italic: MenuShortcut("i")
+        case .underline: MenuShortcut("u")
+        case .strikethrough: MenuShortcut("x", [.command, .shift])
+        case .inlineCode: MenuShortcut("e")
+        case .paragraph: MenuShortcut("0", [.command, .option])
+        case .heading1, .heading2, .heading3, .heading4, .heading5, .heading6:
+            MenuShortcut(Character(String(headingLevel ?? 1)), [.command, .option])
+        case .codeBlock: MenuShortcut("c", [.command, .option])
+        case .bulletedList: MenuShortcut("8", [.command, .shift])
+        case .numberedList: MenuShortcut("7", [.command, .shift])
+        case .quote: MenuShortcut("9", [.command, .shift])
+        case .link: MenuShortcut("k")
         case .exitCodeBlock: MenuShortcut(KeyEquivalent.return.character)
         case .toggleSource: MenuShortcut("/")
         default: nil
@@ -150,7 +202,11 @@ enum MenuCommand: CaseIterable {
         case .about: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind:
             .edit
-        case .indent, .outdent, .moveBlockUp, .moveBlockDown, .exitCodeBlock: .format
+        case .bold, .italic, .underline, .strikethrough, .inlineCode, .paragraph, .heading1, .heading2, .heading3, .heading4, .heading5,
+             .heading6, .codeBlock, .bulletedList, .numberedList, .taskList, .quote, .indent, .outdent, .moveBlockUp, .moveBlockDown,
+             .exitCodeBlock:
+            .format
+        case .link, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter: .insert
         case .toggleSource, .showAllFiles: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file
@@ -170,6 +226,19 @@ enum MenuCommand: CaseIterable {
         }
     }
 
+    /// A heading command's level.
+    var headingLevel: Int? {
+        switch self {
+        case .heading1: 1
+        case .heading2: 2
+        case .heading3: 3
+        case .heading4: 4
+        case .heading5: 5
+        case .heading6: 6
+        default: nil
+        }
+    }
+
     /// Where the Help menu's commands go.
     var url: URL? {
         switch self {
@@ -184,7 +253,8 @@ enum MenuCommand: CaseIterable {
     static let systemShortcuts: Set<MenuShortcut> = [
         MenuShortcut("q"), MenuShortcut("w"), MenuShortcut("h"), MenuShortcut("h", [.command, .option]), MenuShortcut("m"),
         MenuShortcut(","), MenuShortcut("z"), MenuShortcut("z", [.command, .shift]), MenuShortcut("x"), MenuShortcut("c"),
-        MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("e"), MenuShortcut("j"), MenuShortcut(";"), MenuShortcut(":"),
+        // ⌘E (Use Selection for Find in other apps) is Inline Code's here: Find's items carry no ⌘E.
+        MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("j"), MenuShortcut(";"), MenuShortcut(":"),
         MenuShortcut("s", [.command, .control]),
         MenuShortcut("f", [.command, .control]), MenuShortcut("t", [.command, .option]), MenuShortcut("w", [.command, .option]),
         MenuShortcut("\t", [.control]), MenuShortcut("\t", [.control, .shift])
