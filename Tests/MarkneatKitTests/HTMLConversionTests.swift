@@ -127,6 +127,23 @@ struct HTMLConversionTests {
         #expect(String(utf8: fragment.markdown) == "**Bold** and *italic* and ~~gone~~\n")
     }
 
+    /// Browsers copy each run with its computed `text-align`, which says nothing about blocks: the runs stay one styled
+    /// paragraph, and a block's own alignment leaves its styles alone.
+    @Test
+    func importingIgnoresTextAlignOnRuns() throws {
+        let runs = try #require(HTMLImporter.fragment(from: """
+        <span style="text-align: start;">See </span><a href="https://example.com" style="text-align: start;">the docs</a>\
+        <span style="text-align: start;"> now.</span>
+        """))
+        #expect(String(utf8: runs.markdown) == "See [the docs](https://example.com) now.\n")
+        let centered = try #require(HTMLImporter.fragment(from: "<p style=\"font-weight:bold; text-align:center\">x</p>"))
+        #expect(String(utf8: centered.markdown) == "**x**\n")
+        let tasks = try #require(HTMLImporter.fragment(from: """
+        <ul><li style="text-align: left;"><input type="checkbox" checked> done</li><li>two</li></ul>
+        """))
+        #expect(String(utf8: tasks.markdown) == "- [x] done\n- two\n")
+    }
+
     @Test
     func importingMakesATableWithAHeader() throws {
         let fragment = try #require(HTMLImporter.fragment(from: """

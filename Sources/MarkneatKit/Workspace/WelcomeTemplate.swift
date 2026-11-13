@@ -20,6 +20,8 @@ enum WelcomeTemplate {
     - Start a line with `# `, `> `, `- `, `1. `, or `[ ] ` to make a heading, quote, list, or task
     - In a list, Tab and ⇧Tab move an item in and out, and Return on an empty item ends the list
     - Drag a block by the handle beside it, or move it with ⌥⌘↑ and ⌥⌘↓
+    - Type ```` ``` ```` and Return for a code block, and `---` and Return for a divider; ⌘Return leaves code
+    - Code scrolls sideways, and HTML shows its source when you click into it
     - Copies paste as Markdown into plain text and as formatted text everywhere else
     - ⌘F finds in the open file, and ⌥⌘F replaces
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash

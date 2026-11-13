@@ -24,7 +24,9 @@ enum LeafRenderer {
         case let (.code(.fenced(character, length, info)), .text(text)):
             let body = text.isEmpty ? [] : text.components(separatedBy: "\n")
             let fence = String(repeating: Character(UnicodeScalar(character)), count: fenceLength(character, length, body: body))
-            return [fence + info] + body + [fence]
+            // An info string starting with the fence's character would lengthen the opening fence past its closer.
+            let separator = info.first == Character(UnicodeScalar(character)) ? " " : ""
+            return [fence + separator + info] + body + [fence]
         case (.code(.indented), .text(let text)):
             return text.components(separatedBy: "\n").map { $0.isEmpty ? "" : "    " + $0 }
         case (.thematicBreak, _):

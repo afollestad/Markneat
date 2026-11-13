@@ -29,12 +29,7 @@ extension BlockListView {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
              #selector(NSResponder.insertParagraphSeparator(_:)):
-            // Code and the other text blocks take Return as a line of their own. (A `where` here would guard only the
-            // last of the three.)
-            guard Self.isInline(kind) else {
-                return false
-            }
-            split(leafIndex, replacing: selection, in: view)
+            return pressedReturn(in: leafIndex, kind: kind, selection: selection, caret: caret, view: view)
         case #selector(NSResponder.deleteBackward(_:)) where selection.length == 0 && caret == 0:
             mergeBackward(leafIndex)
         case #selector(NSResponder.deleteForward(_:)) where selection.length == 0 && caret == Self.endOffset(of: view):
@@ -61,6 +56,19 @@ extension BlockListView {
         default:
             return false
         }
+        return true
+    }
+
+    /// Return in a paragraph or heading: a fence or rule typed as its text becomes that block (`ReturnShortcut`), and
+    /// anything else splits it. Code and the other text blocks take Return as a line of their own: returns false.
+    private func pressedReturn(in leafIndex: Int, kind: LeafKind, selection: NSRange, caret: Int, view: TextBlockView) -> Bool {
+        guard Self.isInline(kind) else {
+            return false
+        }
+        if selection.length == 0, applyReturnShortcut(at: leafIndex, caret: caret) {
+            return true
+        }
+        split(leafIndex, replacing: selection, in: view)
         return true
     }
 
@@ -186,6 +194,13 @@ extension BlockListView {
         let caretX = stickyX ?? caretRect(in: view).minX
         stickyX = caretX
         guard let target = editableItem(from: item, step: upward ? -1 : 1), let targetView = mounted[target]?.view else {
+            // ↓ on the last line of the last block, when it's code (or other text that isn't a paragraph), goes on to a
+            // paragraph made after it.
+            let leafIndex = index.leaf(ofItem: item)
+            if !upward, isEditable, let document, leafIndex == document.leaves.count - 1, !Self.isInline(document.leaves[leafIndex].kind) {
+                leaveBlock(at: leafIndex)
+                return
+            }
             let end = (view.string as NSString).length
             view.setSelectedRange(NSRange(location: upward ? 0 : end, length: 0))
             return
@@ -243,6 +258,8 @@ extension BlockListView {
         while leafIndex >= 0, leafIndex < document.leaves.count {
             let leaf = document.leaves[leafIndex]
             if Self.isEditable(leaf.kind), segmented[leaf.id] == nil {
+                // Rendered HTML shows its source to take the caret.
+                revealSource(ofLeaf: leafIndex)
                 let candidate = index.firstItem(ofLeaf: leafIndex)
                 reveal(candidate)
                 return mounted[candidate] == nil ? nil : candidate

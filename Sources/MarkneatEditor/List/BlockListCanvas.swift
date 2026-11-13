@@ -195,6 +195,10 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         list?.moveBlock(down: true)
     }
 
+    func exitCodeBlock(_ sender: Any?) {
+        list?.exitCodeBlock()
+    }
+
     override func selectAll(_ sender: Any?) {
         list?.selectAll()
     }
@@ -288,7 +292,8 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
 
     /// The blocks on screen in document order, as VoiceOver should read them, rather than in the order views were made.
     override func accessibilityChildren() -> [Any]? {
-        list?.mounted.sorted { $0.key < $1.key }.map(\.value.view)
+        // A code block's view is its host's child, which VoiceOver reaches through the host.
+        list?.mounted.sorted { $0.key < $1.key }.map { $0.value.view.host ?? $0.value.view }
     }
 
     override func accessibilityRole() -> NSAccessibility.Role? {

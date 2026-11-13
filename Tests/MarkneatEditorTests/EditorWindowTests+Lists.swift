@@ -287,7 +287,7 @@ extension EditorWindowTests.Editing {
     /// The middle of the handle of leaf `leaf`'s block, shown as the pointer comes over it, in the window.
     func handle(_ leaf: Int) throws -> NSPoint {
         let view = try #require(list.mounted[list.index.firstItem(ofLeaf: leaf)]?.view)
-        list.updateHandle(at: NSPoint(x: view.frame.midX, y: view.frame.midY))
+        list.updateHandle(at: NSPoint(x: view.frameInList.midX, y: view.frameInList.midY))
         let rect = try #require(list.canvas.handle?.rect)
         return list.canvas.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
     }

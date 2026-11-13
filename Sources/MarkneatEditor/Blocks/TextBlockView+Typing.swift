@@ -59,6 +59,9 @@ extension TextBlockView {
             removeBareObjects()
             normalizeLineBreaks()
             removePlaceholderOnceTyped()
+            if rendered?.language != nil {
+                CodeHighlighting.highlight(self)
+            }
         }
         pendingInsertion = nil
         super.didChangeText()

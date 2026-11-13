@@ -30,10 +30,14 @@ nonisolated enum BlockMeasurer {
         return results
     }
 
+    /// The width code, whose lines don't wrap (`RenderedBlock.wraps`), is laid out at: wider than any line.
+    static let unwrappedWidth: CGFloat = 10_000_000
+
     static func measure(_ block: RenderedBlock, width: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
         let storage = NSTextStorage(attributedString: block.text)
         let layoutManager = NSLayoutManager()
-        let container = NSTextContainer(size: NSSize(width: max(width - 2 * block.sidePadding, 1), height: CGFloat.greatestFiniteMagnitude))
+        let textWidth = block.wraps ? max(width - 2 * block.sidePadding, 1) : unwrappedWidth
+        let container = NSTextContainer(size: NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)

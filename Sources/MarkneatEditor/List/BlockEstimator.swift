@@ -99,12 +99,22 @@ nonisolated enum BlockEstimator {
         case .raw, .htmlBlock:
             let lines = max((characters / codeCharactersPerLine).rounded(.up), 1)
             return HeightEntry(fixed: gap + lines * codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
-        case .tableRow, .thematicBreak, .empty:
+        case .tableRow, .empty:
             return HeightEntry(fixed: gap + codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+        case .thematicBreak:
+            return HeightEntry(fixed: gap + bodyLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
         }
     }
 
     private static func segmentEntry(of leaf: Leaf, segment: Int, of segments: Int, gap: Double) -> HeightEntry {
+        switch leaf.kind {
+        case .paragraph, .heading:
+            // A huge paragraph's segments are plain body text, about as long as each other.
+            let area = Double(BlockRenderer.paragraphSegmentLength) * bodyCharacterWidth * bodyLineHeight
+            return HeightEntry(fixed: gap + bodyLineHeight, area: area, gap: gap, isMeasured: false, startsLeaf: segment == 0)
+        default:
+            break
+        }
         let lines = Double(BlockRenderer.segmentLines)
         var fixed = gap + lines * codeLineHeight
         if isPanel(leaf.kind) {

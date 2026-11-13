@@ -53,12 +53,12 @@ extension EditorWindowTests {
         #expect(!blocks.isEmpty, sourceLocation: sourceLocation)
         for (previous, next) in zip(blocks, blocks.dropFirst()) {
             #expect(next.key == previous.key + 1, "mounted items are contiguous", sourceLocation: sourceLocation)
-            #expect(next.value.view.frame.minY >= previous.value.view.frame.maxY - 0.01, "no overlap", sourceLocation: sourceLocation)
+            #expect(next.value.view.frameInList.minY >= previous.value.view.frameInList.maxY - 0.01, "no overlap", sourceLocation: sourceLocation)
         }
         #expect(blocks.allSatisfy { list.index.isMeasured($0.key) }, sourceLocation: sourceLocation)
         if let first = blocks.first, let last = blocks.last {
-            #expect(first.value.view.frame.minY <= max(visible.minY, list.columnGeometry().top), sourceLocation: sourceLocation)
-            #expect(last.value.view.frame.maxY >= visible.maxY || last.key == list.index.count - 1, sourceLocation: sourceLocation)
+            #expect(first.value.view.frameInList.minY <= max(visible.minY, list.columnGeometry().top), sourceLocation: sourceLocation)
+            #expect(last.value.view.frameInList.maxY >= visible.maxY || last.key == list.index.count - 1, sourceLocation: sourceLocation)
         }
     }
 
@@ -98,13 +98,13 @@ extension EditorWindowTests {
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.6)
         let top = list.contentView.bounds.minY
-        let item = try #require(list.mounted.keys.filter { list.mounted[$0]!.view.frame.minY >= top }.min())
-        let before = try #require(list.mounted[item]).view.frame.minY - top
+        let item = try #require(list.mounted.keys.filter { list.mounted[$0]!.view.frameInList.minY >= top }.min())
+        let before = try #require(list.mounted[item]).view.frameInList.minY - top
         let unmeasuredAbove = (0..<item).filter { !list.index.isMeasured($0) }.count
         #expect(unmeasuredAbove > 0)
 
         Self.scroll(list, to: top - 300)
-        let after = try #require(list.mounted[item]).view.frame.minY - list.contentView.bounds.minY
+        let after = try #require(list.mounted[item]).view.frameInList.minY - list.contentView.bounds.minY
         #expect(abs(after - (before + 300)) < 0.5)
     }
 

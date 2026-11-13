@@ -12,6 +12,12 @@ import MarkneatKit
 final class TextBlockView: NSTextView, MarkdownEditorActions {
     private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
+    /// The scroll view a code block's text sits in, which this view lives in for good (`CodeBlockHost`); `nil` for any
+    /// other block, whose view is the canvas's own subview.
+    weak var host: CodeBlockHost?
+    /// How wide the text is laid out, padding included: the block's width, or for code, which doesn't wrap, its longest
+    /// line's, which its host scrolls across.
+    private(set) var contentWidth: CGFloat = 0
     /// Whether the block is a paragraph or heading, whose text is inline content rather than plain text: line breaks and
     /// typed styles follow it (`TextBlockView+Typing.swift`).
     var isInline = false
@@ -97,7 +103,13 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         }
         drawsBackground = block.appearance == .panel
         backgroundColor = block.appearance == .panel ? .quaternarySystemFill : .clear
+        CodeHighlighting.highlight(self)
         return layOut(width: width)
+    }
+
+    /// The block's frame in the list's canvas: its host's, for code.
+    var frameInList: NSRect {
+        host?.frame ?? frame
     }
 
     /// Lays the shown block out `width` points wide; the same calculation `BlockMeasurer` makes off the main actor.
@@ -105,9 +117,31 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         guard let rendered, let layoutManager, let textContainer else {
             return (0, 0)
         }
-        textContainer.size = NSSize(width: max(width - 2 * rendered.sidePadding, 1), height: CGFloat.greatestFiniteMagnitude)
+        let textWidth = rendered.wraps ? max(width - 2 * rendered.sidePadding, 1) : BlockMeasurer.unwrappedWidth
+        textContainer.size = NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: textContainer)
+        contentWidth = rendered.wraps ? width : ceil(layoutManager.usedRect(for: textContainer).width) + 2 * rendered.sidePadding
         return BlockMeasurer.height(of: layoutManager, in: textContainer, padding: rendered.topPadding + rendered.bottomPadding)
+    }
+
+    /// A divider's rule, across the middle of its line.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard rendered?.appearance == .divider else {
+            return
+        }
+        NSColor.separatorColor.setFill()
+        NSRect(x: 0, y: bounds.midY.rounded(.down), width: bounds.width, height: 1).fill()
+    }
+
+    /// In a code block, the caret kept in view moves the block sideways (its host is the nearest scroller) and then the
+    /// list up or down, as typing on past a long block's last visible line needs.
+    override func scrollToVisible(_ rect: NSRect) -> Bool {
+        let scrolled = super.scrollToVisible(rect)
+        guard let host else {
+            return scrolled
+        }
+        return host.scrollToVisible(host.convert(rect, from: self)) || scrolled
     }
 
     /// Lets go of the text and the drawn layer's bitmap, as the view goes back to the pool: a block's backing store is
@@ -126,6 +160,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             owner?.compositionDidChange(in: self)
         }
         rendered = nil
+        contentWidth = 0
         isInline = false
         pendingInsertion = nil
         compositionAttributes = nil
@@ -152,7 +187,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// block that doesn't take typing goes to the list's canvas, which selects from there.
     override func mouseDown(with event: NSEvent) {
         guard isEditable else {
-            superview?.mouseDown(with: event)
+            (list?.canvas ?? superview)?.mouseDown(with: event)
             return
         }
         list?.caretMovedByHand()
@@ -369,38 +404,8 @@ extension TextBlockView {
     func moveBlockDown(_ sender: Any?) {
         list?.moveBlock(down: true)
     }
-}
 
-/// Spare block views, so scrolling reuses the few a screen holds instead of making one per block.
-final class BlockViewPool {
-    /// Enough for the churn of a fast scroll; the views on screen stay mounted, not spare. Beyond it, the oldest spare
-    /// is let go.
-    static let capacity = 60
-
-    private var spare: [TextBlockView] = []
-
-    var spareCount: Int { spare.count }
-
-    func dequeue() -> TextBlockView {
-        if let view = spare.popLast() {
-            view.isHidden = false
-            return view
-        }
-        return TextBlockView()
-    }
-
-    /// Keeps `view` as a spare. A full pool lets its oldest spare go, out of the window on the next turn of the main
-    /// actor: a view pooled in this event can be the one AppKit is still handling a key in (Return splitting its
-    /// block, then scrolling far enough to pool a screenful more), which mustn't be freed mid-event.
-    func enqueue(_ view: TextBlockView) {
-        view.isHidden = true
-        view.clear()
-        spare.append(view)
-        if spare.count > Self.capacity {
-            let evicted = spare.removeFirst()
-            Task { @MainActor in
-                evicted.removeFromSuperview()
-            }
-        }
+    func exitCodeBlock(_ sender: Any?) {
+        list?.exitCodeBlock()
     }
 }

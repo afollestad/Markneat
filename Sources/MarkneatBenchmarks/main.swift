@@ -3,11 +3,12 @@ import Foundation
 @_spi(Benchmarks) import MarkneatEditor
 import MarkneatKit
 
-/// `MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code] [--scenario NAME] [--frames] [--output DIR]`,
+/// `MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph] [--scenario NAME] [--frames] [--output DIR]`,
 /// run by `scripts/benchmark.sh`. Prints a JSON report and writes it to DIR, with frames when asked for. Exits 1 when the
 /// scroll benchmark finds a layout artifact.
 struct Options {
-    static let usage = "usage: MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code] [--scenario NAME] [--frames] [--output DIR]"
+    static let usage = "usage: MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph] [--scenario NAME] [--frames] "
+        + "[--output DIR]"
 
     var command: String
     var megabytes = 10
@@ -33,7 +34,7 @@ struct Options {
                 megabytes = value
             case "--fixture":
                 let value = try remaining.popFirst().orThrow()
-                guard ["rich", "code"].contains(value) else {
+                guard ["rich", "code", "paragraph"].contains(value) else {
                     throw UsageError()
                 }
                 fixture = value
@@ -70,7 +71,11 @@ func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
     let name = "scroll-\(options.fixture)-\(options.megabytes)mb"
     // The fixture's string goes once parsed, so memory shows what a document opened from disk costs.
     let (document, parseMilliseconds) = {
-        let markdown = options.fixture == "code" ? Fixtures.codeFence(megabytes: options.megabytes) : Fixtures.rich(megabytes: options.megabytes)
+        let markdown = switch options.fixture {
+        case "code": Fixtures.codeFence(megabytes: options.megabytes)
+        case "paragraph": Fixtures.longParagraph(megabytes: options.megabytes)
+        default: Fixtures.rich(megabytes: options.megabytes)
+        }
         let source = SourceBuffer(markdown)
         let start = DispatchTime.now()
         return (MarkdownParser.parse(source), ScrollBenchmark.milliseconds(since: start))

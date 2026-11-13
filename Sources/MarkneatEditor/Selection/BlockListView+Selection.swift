@@ -14,7 +14,19 @@ extension BlockListView {
             return false
         }
         let leaf = document.leaves[leafIndex]
-        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil
+        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsRenderedHTML(leaf)
+    }
+
+    /// `position` as a selection's end in rendered HTML, which shows none of the source its offsets count in: at its
+    /// start, or else its end, as `caretLine` draws it, so what Delete or Copy takes is what's highlighted. (An offset
+    /// inside it comes from its source, shown while it was edited.) Other blocks that hold no caret keep theirs: a
+    /// table row's or a segment's are in text they show, where Find steps on from a match.
+    func snapped(_ position: DocumentPosition) -> DocumentPosition {
+        guard position.offset != 0, let document, position.index >= 0, position.index < document.leaves.count,
+              showsRenderedHTML(document.leaves[position.index]) else {
+            return position
+        }
+        return DocumentPosition(index: position.index, offset: length(ofLeaf: position.index))
     }
 
     /// The length of leaf `index`'s text, without reading it.
@@ -61,7 +73,7 @@ extension BlockListView {
     func blockTop(ofLeaf leafIndex: Int, _ geometry: ColumnGeometry) -> CGFloat {
         let item = index.firstItem(ofLeaf: leafIndex)
         if let block = mounted[item] {
-            return block.view.frame.minY
+            return block.view.frameInList.minY
         }
         return geometry.top + CGFloat(index.y(ofItem: item) + index.gap(ofItem: item))
     }
@@ -69,7 +81,7 @@ extension BlockListView {
     func blockBottom(ofLeaf leafIndex: Int, _ geometry: ColumnGeometry) -> CGFloat {
         let item = leafIndex + 1 < index.leafCount ? index.firstItem(ofLeaf: leafIndex + 1) - 1 : index.count - 1
         if let block = mounted[item] {
-            return block.view.frame.maxY
+            return block.view.frameInList.maxY
         }
         return geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item))
     }
@@ -93,7 +105,11 @@ extension BlockListView {
         let location = Self.viewLocation(position.offset, in: view)
         let line = canvas.convert(lineRect(at: location, in: view), from: view)
         // Ending at a block's start selects nothing on its first line, however far in its text starts.
-        let caretX = isEnd && position.offset == 0 ? leading : caretRect(in: view, at: location).minX
+        var caretX = isEnd && position.offset == 0 ? leading : caretRect(in: view, at: location).minX
+        if let host = view.host {
+            // In code scrolled sideways, where the caret would be past the block's edge is as far as it shows.
+            caretX = min(max(caretX, host.frame.minX), host.frame.maxX)
+        }
         return CaretLine(caretX: caretX, top: line.minY, bottom: line.maxY)
     }
 
@@ -133,7 +149,7 @@ extension BlockListView {
     // MARK: - Selecting
 
     /// Selects from `anchor` to `focus`: in the block's own text view when both are in one editable block and `natively`
-    /// allows, otherwise as the list's selection, with the canvas taking the keyboard.
+    /// allows, otherwise as the list's selection, with the canvas taking the keyboard, its ends `snapped`.
     func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true) {
         blockSelection = nil
         if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
@@ -148,7 +164,7 @@ extension BlockListView {
             view.selectionAnchor = anchorLocation
             return
         }
-        selection = DocumentSelection(anchor: anchor, focus: focus)
+        selection = DocumentSelection(anchor: snapped(anchor), focus: snapped(focus))
         collapseBlockSelections()
         if window?.firstResponder !== canvas {
             window?.makeFirstResponder(canvas)
@@ -195,6 +211,10 @@ extension BlockListView {
     /// A block took the keyboard (a click, the caret placed), so the list's selection is over.
     func blockDidTakeKeyboard(_ view: TextBlockView) {
         keyboardWillMove(to: view)
+        // A Shift-click extends from the HTML source being edited, which stays showing for it.
+        if !Self.isShiftClick(NSApp.currentEvent) {
+            concealSource(keepingStill: view)
+        }
         selection = nil
         blockSelection = nil
     }
@@ -202,7 +222,7 @@ extension BlockListView {
     /// Notes, as a Shift-click moves the keyboard to `responder`, the anchor it extends from: the list's selection's, or
     /// that of the block that had the keyboard.
     func keyboardWillMove(to responder: NSResponder) {
-        if let event = NSApp.currentEvent, event.type == .leftMouseDown, event.modifierFlags.contains(.shift) {
+        if Self.isShiftClick(NSApp.currentEvent) {
             shiftClickAnchor = selection?.anchor ?? keyboardBlock.flatMap { block in
                 item(of: block).map { DocumentPosition(index: index.leaf(ofItem: $0), offset: Self.modelOffset(block.anchorLocation, in: block)) }
             }
@@ -210,6 +230,10 @@ extension BlockListView {
         if let block = responder as? TextBlockView {
             keyboardBlock = block
         }
+    }
+
+    static func isShiftClick(_ event: NSEvent?) -> Bool {
+        event.map { $0.type == .leftMouseDown && $0.modifierFlags.contains(.shift) } ?? false
     }
 
     /// Selects the whole document: in its one block's own text view, or as the list's selection.
@@ -259,6 +283,9 @@ extension BlockListView {
         followDrag(follow)
         if let selection, selection.anchor.index == selection.focus.index {
             select(anchor: selection.anchor, focus: selection.focus)
+        }
+        if !extending, let selection, selection.isEmpty {
+            clickedWholeBlock(at: selection.anchor)
         }
     }
 

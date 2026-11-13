@@ -1,0 +1,84 @@
+import AppKit
+import MarkneatKit
+
+/// HTML blocks show what their HTML renders to (`HTMLDisplay`) until the caret goes into one, which shows its source to
+/// edit (`revealedBlock`) until the keyboard goes to another block. Rendered, a block takes no caret and no typing
+/// (`holdsCaret`), as a divider doesn't: a selection takes it whole, and find marks it whole.
+extension BlockListView {
+    /// Whether `leaf` shows what its HTML renders to: it isn't the block being edited, nor too long to show whole, and
+    /// its HTML is all the rendered view shows.
+    func showsRenderedHTML(_ leaf: Leaf) -> Bool {
+        guard leaf.kind == .htmlBlock, leaf.id != revealedBlock, segmented[leaf.id] == nil, let document else {
+            return false
+        }
+        if let known = rendersHTML[leaf.id] {
+            return known
+        }
+        let renders = BlockRenderer.rendersHTML(leaf, in: document)
+        rendersHTML[leaf.id] = renders
+        return renders
+    }
+
+    /// Shows leaf `leafIndex`'s HTML source to be edited, when it shows rendered, before the caret goes into it; the block
+    /// that showed its source before goes back to rendered.
+    func revealSource(ofLeaf leafIndex: Int) {
+        guard isEditable, let document, leafIndex >= 0, leafIndex < document.leaves.count,
+              showsRenderedHTML(document.leaves[leafIndex]) else {
+            return
+        }
+        let previous = revealedBlock
+        revealedBlock = document.leaves[leafIndex].id
+        reshow([previous, revealedBlock].compactMap(\.self), keeping: nil)
+    }
+
+    /// `view`'s block took the keyboard: the HTML block being edited, when it's another, shows rendered again. `view`'s
+    /// block stays where it is on screen, under the click that may have moved the keyboard there.
+    func concealSource(keepingStill view: TextBlockView) {
+        guard let revealed = revealedBlock, let document else {
+            return
+        }
+        if let item = item(of: view), document.leaves[index.leaf(ofItem: item)].id == revealed {
+            return
+        }
+        revealedBlock = nil
+        // Shown rendered, it's selected whole or not at all.
+        selection = selection.map { DocumentSelection(anchor: snapped($0.anchor), focus: snapped($0.focus)) }
+        reshow([revealed], keeping: view)
+    }
+
+    /// A click, with no drag, at `position` in a block that shows other than its text: a divider is selected whole, so
+    /// Delete takes it away, and rendered HTML shows its source, the caret at the end of it nearer the click.
+    func clickedWholeBlock(at position: DocumentPosition) {
+        guard let document, position.index < document.leaves.count else {
+            return
+        }
+        let leaf = document.leaves[position.index]
+        if leaf.kind == .thematicBreak {
+            selectBlocks(BlockSelection(anchor: position.index, focus: position.index))
+        } else if isEditable, showsRenderedHTML(leaf) {
+            revealSource(ofLeaf: position.index)
+            placeCaret(at: position)
+        }
+    }
+
+    /// Shows `blocks` afresh where they're mounted, holding `view`'s block still on screen (or else the top one).
+    private func reshow(_ blocks: [BlockID], keeping view: TextBlockView?) {
+        guard let document else {
+            return
+        }
+        let ids = Set(blocks)
+        for block in ids {
+            // An HTML block that renders is never split, so it has one segment.
+            renderCache[RenderKey(block: block, segment: 0)] = nil
+        }
+        for (item, block) in mounted where block.leaf < document.leaves.count && ids.contains(document.leaves[block.leaf].id) {
+            // Stale, so the next tile shows it again (`mount`).
+            mounted[item]?.generation = -1
+        }
+        let geometry = columnGeometry()
+        let held = view.flatMap { item(of: $0) }.map { item in
+            Anchor(item: item, offset: Double(visibleTop - geometry.top) - index.y(ofItem: item))
+        }
+        tileBlocks(keeping: held ?? captureAnchor(geometry))
+    }
+}

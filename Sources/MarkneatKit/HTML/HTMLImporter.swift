@@ -49,6 +49,8 @@ struct HTMLBlockBuilder {
         case cell
         /// A block inside a table cell, which a cell holds as words: a space separates what follows.
         case wordBreak
+        /// An `align` attribute or `text-align` style, the alignment before it put back as it closes (`HTMLDisplay`).
+        case alignment(previous: HTMLDisplay.Alignment)
 
         var style: InlineStyle? {
             if case .style(let style, _) = self {
@@ -96,6 +98,9 @@ struct HTMLBlockBuilder {
     var table: TableBuilder?
     /// Leaves made so far, to tell an item that got none (an empty item) from one that did.
     private var leafCount = 0
+    /// The alignment the elements open around the text say, and each leaf's, as it was made (`HTMLDisplay`).
+    var alignment = HTMLDisplay.Alignment.natural
+    private(set) var alignments: [HTMLDisplay.Alignment] = []
 
     // MARK: Tags
 
@@ -117,7 +122,10 @@ struct HTMLBlockBuilder {
             beginPre(language: nil)
             effects = [.pre]
         } else {
-            effects = openElement(tag) + styleEffects(of: tag, declarations: declarations)
+            // Opened first, which ends the block before with the alignment it had; undone last, once the element's own
+            // effects have ended its blocks with the alignment it gives them.
+            let opened = openElement(tag) + styleEffects(of: tag, declarations: declarations)
+            effects = alignmentEffects(of: tag, declarations: declarations) + opened
         }
         // A style already open adds nothing but another span over the same text.
         let open = Set(elements.flatMap(\.effects).compactMap(\.style))
@@ -328,6 +336,8 @@ struct HTMLBlockBuilder {
         case .cell:
             carryOpenStyles()
             table?.endCell(inline.finish(asCell: true) ?? .empty)
+        case .alignment(let previous):
+            alignment = previous
         }
     }
 
@@ -375,7 +385,9 @@ struct HTMLBlockBuilder {
     /// A checkbox before an item's text makes it a task item.
     private mutating func checkbox(_ tag: HTMLTag) {
         guard tag.value(of: "type")?.lowercased() == "checkbox", inline.length == 0, case .listItem(var item) = containers.last,
-              case .item(let leaves) = elements.last(where: { $0.name == "li" })?.effects.first, leaves == leafCount else {
+              // Past the alignment an aligned item opens with.
+              let opened = elements.last(where: { $0.name == "li" })?.effects.first(where: { if case .item = $0 { true } else { false } }),
+              case .item(let leaves) = opened, leaves == leafCount else {
             return
         }
         item.task = tag.attributes.contains { $0.name.lowercased() == "checked" }
@@ -449,6 +461,7 @@ struct HTMLBlockBuilder {
             isStyled = true
         }
         document.insert([(kind: kind, content: content)], at: document.leaves.count, containers: ContainerPath(containers))
+        alignments.append(alignment)
         leafCount += 1
     }
 

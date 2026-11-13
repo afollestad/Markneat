@@ -128,7 +128,7 @@ extension BlockListView {
         let edge = geometry.leading + indent(of: ContainerPath(outer))
         let width = (theme.pointsPerEm * EditorMetrics.handleWidth).rounded()
         let height = (theme.pointsPerEm * 1.25).rounded()
-        let lineMiddle = view.frame.minY + view.firstBaseline - theme.bodyFont.xHeight / 2
+        let lineMiddle = view.frameInList.minY + view.firstBaseline - theme.bodyFont.xHeight / 2
         let gap = (theme.pointsPerEm * EditorMetrics.handleGap).rounded()
         return NSRect(x: edge - gap - width, y: (lineMiddle - height / 2).rounded(), width: width, height: height)
     }

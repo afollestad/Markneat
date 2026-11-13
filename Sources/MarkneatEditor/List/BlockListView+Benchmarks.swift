@@ -51,7 +51,7 @@ extension BlockListView {
         }
         let visible = contentView.bounds
         let paragraph = mounted.sorted { $0.key < $1.key }.map(\.value).first { block in
-            block.view.frame.intersects(visible) && document.leaves[block.leaf].kind == .paragraph
+            block.view.frameInList.intersects(visible) && document.leaves[block.leaf].kind == .paragraph && block.view.isEditable
         }
         guard let paragraph else {
             return false
@@ -87,7 +87,7 @@ extension BlockListView {
             }
             return BlockListLayout.Item(
                 item: item,
-                frame: block.view.frame,
+                frame: block.view.frameInList,
                 slotTop: geometry.top + CGFloat(index.y(ofItem: item)),
                 isMeasured: index.isMeasured(item),
                 view: ObjectIdentifier(block.view)

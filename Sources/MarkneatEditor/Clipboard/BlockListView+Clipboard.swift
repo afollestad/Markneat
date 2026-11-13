@@ -201,6 +201,8 @@ extension BlockListView {
             return canShiftSelectedItems(outward: item.action == #selector(MarkdownEditorActions.outdentListItem(_:)))
         case #selector(MarkdownEditorActions.moveBlockUp(_:)), #selector(MarkdownEditorActions.moveBlockDown(_:)):
             return canMoveBlock(down: item.action == #selector(MarkdownEditorActions.moveBlockDown(_:)))
+        case #selector(MarkdownEditorActions.exitCodeBlock(_:)):
+            return codeBlockWithCaret() != nil
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
             return validateFindAction(item)
         default:
@@ -223,6 +225,9 @@ extension BlockListView {
     /// Format ▸ Move Block Up and Down: the caret's block or the selected ones, past the block beside them.
     func moveBlockUp(_ sender: Any?)
     func moveBlockDown(_ sender: Any?)
+    /// Format ▸ Exit Code Block: the caret leaves its code block for the paragraph after it (↓ on the last line of the
+    /// last block does the same).
+    func exitCodeBlock(_ sender: Any?)
 }
 
 extension String {

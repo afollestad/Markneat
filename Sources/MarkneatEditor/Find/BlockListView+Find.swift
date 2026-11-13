@@ -67,6 +67,8 @@ extension BlockListView {
         if end.index != start.index {
             end = DocumentPosition(index: start.index, offset: length(ofLeaf: start.index))
         }
+        // A match in rendered HTML shows in its source, where it can be selected as it is.
+        revealSource(ofLeaf: start.index)
         let responder = window?.firstResponder
         if responder === canvas || responder is TextBlockView {
             // Mounted first, so the match is selected in its block, which keeps the keyboard in text.
@@ -175,7 +177,16 @@ extension BlockListView {
             }
             let view = findContentView(at: match.location).0
             for rect in findRects(for: match) ?? [] {
-                rects.append(view === canvas ? rect.rectValue : canvas.convert(rect.rectValue, from: view))
+                guard view !== canvas else {
+                    rects.append(rect.rectValue)
+                    continue
+                }
+                let shown = canvas.convert(rect.rectValue, from: view)
+                // In code scrolled sideways, only what shows of the block.
+                let visible = (view as? TextBlockView)?.host.map { shown.intersection($0.frame) } ?? shown
+                if !visible.isEmpty {
+                    rects.append(visible)
+                }
             }
         }
         canvas.findHighlights = rects
@@ -189,13 +200,27 @@ extension BlockListView {
         }
         let start = DocumentText(document).start(ofLeaf: index.leaf(ofItem: item))
         let local = localRange(range, from: start, in: view)
+        // Code's colors are temporary attributes too (`CodeHighlighting`), put back once the match is drawn.
+        var colors: [(NSRange, Any)] = []
         if view.isDrawingFindIndicator {
+            var location = local.location
+            while location < NSMaxRange(local) {
+                var run = NSRange()
+                let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: location, longestEffectiveRange: &run, in: local)
+                if let color {
+                    colors.append((run, color))
+                }
+                location = max(NSMaxRange(run), location + 1)
+            }
             layoutManager.addTemporaryAttribute(.foregroundColor, value: NSColor.black, forCharacterRange: local)
         }
         let glyphs = layoutManager.glyphRange(forCharacterRange: local, actualCharacterRange: nil)
         layoutManager.drawGlyphs(forGlyphRange: glyphs, at: view.textContainerOrigin)
         if view.isDrawingFindIndicator {
             layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: local)
+            for (run, color) in colors {
+                layoutManager.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: run)
+            }
         }
     }
 

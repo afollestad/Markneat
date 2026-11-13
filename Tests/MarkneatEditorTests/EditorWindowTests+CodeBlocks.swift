@@ -1,0 +1,193 @@
+import AppKit
+import MarkneatKit
+import Testing
+
+@testable import MarkneatEditor
+
+/// Code blocks, dividers, HTML blocks, and blocks too large to show whole: Return after a fence or a rule, leaving code,
+/// code's sideways scrolling, rendered HTML showing its source to edit, and segments.
+extension EditorWindowTests {
+    @Test
+    func returnAfterAFenceMakesACodeBlock() throws {
+        let editing = Editing("Intro.\n")
+        defer { editing.close() }
+        editing.place(0, Int.max)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        editing.type("```swift")
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.document.leaves[1].kind == .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: "swift")))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.focused?.host != nil)
+        editing.type("let x = 1")
+        // Return in code is a line of its own.
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        editing.type("x")
+        #expect(editing.markdown == "Intro.\n\n```swift\nlet x = 1\nx\n```\n")
+        editing.controller.undoManager.undo()
+        editing.controller.undoManager.undo()
+        #expect(editing.document.leaves[1].kind == .paragraph)
+        #expect(editing.text(1) == "```swift")
+    }
+
+    @Test
+    func returnAfterARuleMakesADivider() {
+        let editing = Editing("Intro.\n")
+        defer { editing.close() }
+        editing.place(0, Int.max)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        editing.type("---")
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.document.leaves.map(\.kind) == [.paragraph, .thematicBreak, .paragraph])
+        #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
+        editing.type("After.")
+        #expect(editing.markdown == "Intro.\n\n---\n\nAfter.\n")
+    }
+
+    /// ⌘Return (Format ▸ Exit Code Block) and ↓ on the last line of trailing code go on to a paragraph after it.
+    @Test
+    func theCaretLeavesCodeForAParagraphAfterIt() {
+        let editing = Editing("```\na\nb\n```\n")
+        defer { editing.close() }
+        editing.place(0, 1)
+        editing.focused?.exitCodeBlock(nil)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        editing.type("after")
+        #expect(editing.markdown == "```\na\nb\n```\n\nafter\n")
+        editing.controller.undoManager.undo()
+        editing.controller.undoManager.undo()
+        #expect(editing.document.leaves.count == 1)
+        editing.place(0, 3)
+        editing.press(#selector(NSResponder.moveDown(_:)))
+        #expect(editing.document.leaves.count == 2)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+    }
+
+    /// Code's lines don't wrap: the block scrolls sideways, a mostly vertical scroll over it goes on to the list, and it
+    /// keeps its place as it's shown again.
+    @Test
+    func codeScrollsSidewaysAndPassesVerticalScrollingOn() throws {
+        let long = String(repeating: "word ", count: 60)
+        let editing = Editing("```\n\(long)\nshort\n```\n\nShort code:\n\n```\nx\n```\n")
+        defer { editing.close() }
+        let view = try #require(editing.list.mounted[0]?.view)
+        let host = try #require(view.host)
+        #expect(view.frame.width > host.frame.width)
+        #expect(host.frame.height < 80)
+        #expect(host.scrollsSideways(try Self.scrollEvent(deltaX: -40, deltaY: 0)))
+        #expect(!host.scrollsSideways(try Self.scrollEvent(deltaX: -10, deltaY: -40)))
+        // Code that fits has nowhere to go.
+        let short = try #require(editing.list.mounted[2]?.view.host)
+        #expect(!short.scrollsSideways(try Self.scrollEvent(deltaX: -40, deltaY: 0)))
+        host.scroll(toX: 60)
+        #expect(editing.list.codeScrollOffsets[editing.document.leaves[0].id] == 60)
+        editing.list.setDocument(editing.document)
+        #expect(editing.list.mounted[0]?.view.host?.contentView.bounds.minX == 60)
+    }
+
+    /// An HTML block shows what it renders to until the caret goes into it (by arrow or click), when it shows its source
+    /// to edit, and shows rendered again once the caret's gone.
+    @Test
+    func htmlShowsItsSourceWhileTheCaretIsIn() throws {
+        let editing = Editing("Intro.\n\n<p align=\"center\"><b>Hi</b> there</p>\n\nAfter.\n")
+        defer { editing.close() }
+        func shown() throws -> TextBlockView {
+            try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        }
+        #expect(try shown().string == "Hi there")
+        #expect(try !shown().isEditable)
+        #expect(!editing.list.holdsCaret(1))
+        let style = try shown().textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        #expect(style?.alignment == .center)
+        editing.place(2, 0)
+        editing.press(#selector(NSResponder.moveUp(_:)))
+        #expect(editing.caret?.index == 1)
+        #expect(try shown().string.hasPrefix("<p align"))
+        editing.press(#selector(NSResponder.moveDown(_:)))
+        #expect(editing.caret?.index == 2)
+        #expect(try shown().string == "Hi there")
+        let frame = try shown().frame
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil))
+        #expect(editing.caret?.index == 1)
+        #expect(try shown().isEditable)
+        // Inside the paragraph, after `<p align="center">`.
+        editing.place(1, 18)
+        editing.type("<i>Oh</i> ")
+        editing.place(0, 0)
+        #expect(try shown().string == "Oh Hi there")
+        #expect(editing.markdown.contains("<p align=\"center\"><i>Oh</i> <b>Hi</b>"))
+    }
+
+    /// A selection takes rendered HTML whole or not at all, however it got an end inside the source (as from a
+    /// Shift-click after editing it): Delete takes what's highlighted, never part of the source.
+    @Test
+    func aSelectionTakesRenderedHTMLWhole() {
+        let editing = Editing("Intro.\n\n<p align=\"center\">Hi</p>\n\nAfter text.\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 2, offset: 6))
+        #expect(editing.list.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1)))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        // The paragraph's rest joins the block before, as it would any block of text; the source stays whole.
+        #expect(editing.markdown.hasPrefix("Intro.\n\n<p align=\"center\">Hi</p>"))
+        #expect(!editing.markdown.contains("After"))
+    }
+
+    /// Find selects each match exactly, even in a block that holds no caret (a table row), so Find Next steps on from it;
+    /// a match in rendered HTML shows in its source.
+    @Test
+    func findSelectsMatchesExactly() throws {
+        let editing = Editing("| foo x | foo y |\n| --- | --- |\n\n<p align=\"center\">foo</p>\n")
+        defer { editing.close() }
+        let row = DocumentText(editing.document).start(ofLeaf: 0)
+        editing.list.selectFound(NSRange(location: row + 6, length: 3))
+        #expect(editing.list.findSelectedRange() == NSRange(location: row + 6, length: 3))
+        // Closing the find bar keeps the match selected.
+        editing.list.isFindBarVisible = true
+        editing.list.isFindBarVisible = false
+        #expect(editing.list.findSelectedRange() == NSRange(location: row + 6, length: 3))
+        let html = DocumentText(editing.document).start(ofLeaf: 2)
+        editing.list.selectFound(NSRange(location: html + 18, length: 3))
+        #expect(editing.list.findSelectedRange() == NSRange(location: html + 18, length: 3))
+        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 2)]?.view)
+        #expect(view.string.hasPrefix("<p align"))
+    }
+
+    /// A line starting in a right-to-left script stays at the code's leading edge, in reach.
+    @Test
+    func rightToLeftCodeStaysInReach() throws {
+        let editing = Editing("```\nשלום עולם\nabc\n```\n")
+        defer { editing.close() }
+        let view = try #require(editing.list.mounted[0]?.view)
+        let host = try #require(view.host)
+        #expect(view.contentWidth < host.frame.width)
+    }
+
+    @Test
+    func clickingADividerSelectsIt() throws {
+        let editing = Editing("A\n\n---\n\nB\n")
+        defer { editing.close() }
+        let frame = try #require(editing.list.mounted[1]?.view.frame)
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil))
+        #expect(editing.list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == "A\n\nB\n")
+    }
+
+    /// A paragraph too large to lay out whole shows as plain text in segments, which take no caret.
+    @Test
+    func aHugeParagraphShowsInSegments() throws {
+        let words = String(repeating: "lantern harbor maple ", count: 14_000)
+        let editing = Editing("Intro.\n\n\(words)\n")
+        defer { editing.close() }
+        let segments = try #require(editing.list.segmented[editing.document.leaves[1].id])
+        #expect(segments.segmentCount > 4)
+        #expect(!editing.list.holdsCaret(1))
+        // Segments end after a space: no word is cut in two.
+        #expect(segments.segment(0).hasSuffix(" "))
+        #expect((0..<segments.segmentCount).map(segments.segment).joined() == words.trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func scrollEvent(deltaX: Int32, deltaY: Int32) throws -> NSEvent {
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: deltaY, wheel2: deltaX, wheel3: 0)
+        return try #require(event.flatMap(NSEvent.init(cgEvent:)))
+    }
+}

@@ -64,6 +64,7 @@ enum MenuCommand: CaseIterable {
     case outdent
     case moveBlockUp
     case moveBlockDown
+    case exitCodeBlock
     case toggleSource
     case showAllFiles
     case website
@@ -102,6 +103,7 @@ enum MenuCommand: CaseIterable {
         case .outdent: "Outdent"
         case .moveBlockUp: "Move Block Up"
         case .moveBlockDown: "Move Block Down"
+        case .exitCodeBlock: "Exit Code Block"
         case .toggleSource: "Show Source"
         case .showAllFiles: "Show All Files"
         case .website: "Markneat Website"
@@ -127,6 +129,7 @@ enum MenuCommand: CaseIterable {
         case .outdent: MenuShortcut("[")
         case .moveBlockUp: MenuShortcut(KeyEquivalent.upArrow.character, [.command, .option])
         case .moveBlockDown: MenuShortcut(KeyEquivalent.downArrow.character, [.command, .option])
+        case .exitCodeBlock: MenuShortcut(KeyEquivalent.return.character)
         case .toggleSource: MenuShortcut("/")
         default: nil
         }
@@ -147,7 +150,7 @@ enum MenuCommand: CaseIterable {
         case .about: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind:
             .edit
-        case .indent, .outdent, .moveBlockUp, .moveBlockDown: .format
+        case .indent, .outdent, .moveBlockUp, .moveBlockDown, .exitCodeBlock: .format
         case .toggleSource, .showAllFiles: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file

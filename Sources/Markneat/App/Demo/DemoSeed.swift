@@ -5,14 +5,17 @@ import MarkneatKit
 /// The scenes `scripts/screenshots.sh` captures and `scripts/run.sh --demo` opens. `scripts/lib/demo.sh` lists them
 /// too (`demo_scenes`), and `DemoModeTests` keeps the two lists the same.
 enum DemoScene: String, CaseIterable {
+    /// `Travel/Kyoto.md` rendered: its front matter, headings, styled text, lists and task boxes, a quote, highlighted
+    /// code, a divider, and centered HTML.
+    case showcase
     /// `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks,
-    /// a quote, a table, and a code block.
+    /// a quote, a table, a code block, a divider, and HTML.
     case source
 
     /// The file the scene opens, in the Notes workspace.
     var shownFile: String {
         switch self {
-        case .source: "Travel/Kyoto.md"
+        case .showcase, .source: "Travel/Kyoto.md"
         }
     }
 }
@@ -129,10 +132,16 @@ private enum DemoNotes {
 
     ## Trains
 
-    ```text
-    Kyoto       → Arashiyama   08:12 → 08:29
-    Arashiyama  → Kyoto        16:40 → 16:57
+    ```swift
+    let trains = [("Kyoto", "Arashiyama", "08:12"), ("Arashiyama", "Kyoto", "16:40")]
+    for (from, to, time) in trains {
+        print("\\(time)  \\(from) → \\(to)") // the Sagano line is slower
+    }
     ```
+
+    ---
+
+    <p align="center"><em>See you on the <b>Philosopher's Path</b>.</em></p>
 
     """
 }

@@ -181,16 +181,16 @@ private struct EditCommands: View {
     }
 }
 
-/// The Format items the rendered view answers so far: list items in and out a level, and blocks moved past their
-/// neighbors. Each goes down the responder chain, so whichever of the view's parts has the keyboard answers it, and
-/// does nothing (a beep) where it can't act.
+/// The Format items the rendered view answers so far: list items in and out a level, blocks moved past their
+/// neighbors, and the caret out of a code block. Each goes down the responder chain, so whichever of the view's parts
+/// has the keyboard answers it, and does nothing (a beep) where it can't act.
 private struct FormatCommands: View {
     let window: WorkspaceWindowModel?
 
     var body: some View {
         let isRendered = window?.document?.session != nil && window?.showsSource == false
-        ForEach([MenuCommand.indent, .outdent, .moveBlockUp, .moveBlockDown], id: \.self) { command in
-            if command == .moveBlockUp {
+        ForEach([MenuCommand.indent, .outdent, .moveBlockUp, .moveBlockDown, .exitCodeBlock], id: \.self) { command in
+            if command == .moveBlockUp || command == .exitCodeBlock {
                 Divider()
             }
             Button(command.title) {
@@ -206,6 +206,7 @@ private struct FormatCommands: View {
         case .indent: #selector(MarkdownEditorActions.indentListItem(_:))
         case .outdent: #selector(MarkdownEditorActions.outdentListItem(_:))
         case .moveBlockUp: #selector(MarkdownEditorActions.moveBlockUp(_:))
+        case .exitCodeBlock: #selector(MarkdownEditorActions.exitCodeBlock(_:))
         default: #selector(MarkdownEditorActions.moveBlockDown(_:))
         }
     }

@@ -137,7 +137,9 @@ extension BlockListView {
         guard let document, index.count > 0 else {
             return
         }
-        let item = index.firstItem(ofLeaf: min(max(position.index, 0), index.leafCount - 1))
+        let leafIndex = min(max(position.index, 0), index.leafCount - 1)
+        revealSource(ofLeaf: leafIndex)
+        let item = index.firstItem(ofLeaf: leafIndex)
         let geometry = columnGeometry()
         let anchor = captureAnchor(geometry)
         if mounted[item] == nil {
@@ -173,18 +175,8 @@ extension BlockListView {
             measured = view.layOut(width: width)
             counters.layouts += 1
         } else {
-            let text = segmented[leaf.id]
-            segment = text == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
-            view = mounted[item]?.view ?? pool.dequeue()
-            if view.superview !== canvas {
-                canvas.addSubview(view)
-            }
-            view.list = self
-            view.isInline = Self.isInline(leaf.kind)
-            let editable = isEditable && Self.isEditable(leaf.kind) && text == nil
-            measured = view.show(rendered(leaf, segment: segment, of: text, in: document), width: width, editable: editable)
-            counters.mounts += 1
-            counters.layouts += 1
+            segment = segmented[leaf.id] == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
+            (view, measured) = show(leaf, segment: segment, in: mounted[item]?.view, width: width, document)
         }
         let previous = leafIndex > 0 ? document.leaves[leafIndex - 1] : nil
         mounted[item] = MountedBlock(
@@ -206,12 +198,50 @@ extension BlockListView {
         return changed
     }
 
+    /// Shows `leaf`'s segment `segment` in `reused` (the view mounted for its item before), or a view from the pool when
+    /// there's none or it's the other sort (code lives in a host, `CodeBlockHost`), `width` points wide.
+    private func show(
+        _ leaf: Leaf,
+        segment: Int,
+        in reused: TextBlockView?,
+        width: CGFloat,
+        _ document: MarkdownDocument
+    ) -> (TextBlockView, (height: CGFloat, firstLine: CGFloat)) {
+        let text = segmented[leaf.id]
+        let block = rendered(leaf, segment: segment, of: text, in: document)
+        var view = reused
+        if let existing = view, (existing.host == nil) != block.wraps {
+            pool.enqueue(existing)
+            view = nil
+        }
+        let shown = view ?? pool.dequeue(hosted: !block.wraps)
+        let outer: NSView = shown.host ?? shown
+        if outer.superview !== canvas {
+            canvas.addSubview(outer)
+        }
+        shown.list = self
+        shown.isInline = Self.isInline(leaf.kind)
+        let editable = isEditable && Self.isEditable(leaf.kind) && text == nil && !showsRenderedHTML(leaf)
+        let measured = shown.show(block, width: width, editable: editable)
+        counters.mounts += 1
+        counters.layouts += 1
+        return (shown, measured)
+    }
+
     func rendered(_ leaf: Leaf, segment: Int, of text: SegmentedText?, in document: MarkdownDocument) -> RenderedBlock {
         let key = RenderKey(block: leaf.id, segment: segment)
         if let cached = renderCache[key] {
             return cached
         }
-        let block = BlockRenderer.render(leaf, segment: segment, segments: text?.segmentCount ?? 1, in: document, theme: theme, rawText: text)
+        let block = BlockRenderer.render(
+            leaf,
+            segment: segment,
+            segments: text?.segmentCount ?? 1,
+            in: document,
+            theme: theme,
+            rawText: text,
+            revealsSource: leaf.id == revealedBlock
+        )
         if renderCache.count >= 4_096 {
             renderCache.removeAll(keepingCapacity: true)
         }
@@ -245,12 +275,19 @@ extension BlockListView {
     /// Frames every mounted view from the index, and hands the canvas the chrome to draw beside them.
     private func placeMounted(_ geometry: ColumnGeometry) {
         var chrome: [BlockChrome] = []
+        // A code block's segments scroll as one, as wide as the widest of them.
+        var widest: [Int: CGFloat] = [:]
+        for block in mounted.values where block.view.host != nil {
+            widest[block.leaf] = max(widest[block.leaf] ?? 0, block.view.contentWidth)
+        }
         for (item, block) in mounted {
             let slotTop = geometry.top + CGFloat(index.y(ofItem: item))
             let top = slotTop + CGFloat(index.gap(ofItem: item))
             let leading = geometry.leading + geometry.width - block.width
             let frame = NSRect(x: leading, y: top, width: block.width, height: block.height)
-            if block.view.frame != frame {
+            if let host = block.view.host {
+                place(host, at: frame, contentWidth: widest[block.leaf] ?? block.view.contentWidth, leaf: block.leaf)
+            } else if block.view.frame != frame {
                 block.view.frame = frame
             }
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
@@ -268,79 +305,21 @@ extension BlockListView {
         }
     }
 
-    /// One bar per run of a quote's blocks: each block's piece meets the next one's, and drawn apart, their rounded ends
-    /// would notch the bar at every gap.
-    static func joiningQuoteBars(_ chrome: [BlockChrome]) -> [BlockChrome] {
-        var bars: [NSRect] = []
-        var others: [BlockChrome] = []
-        for item in chrome {
-            if case .quoteBar(let rect) = item {
-                bars.append(rect)
-            } else {
-                others.append(item)
-            }
+    /// Frames a code block's host, its text as wide as its widest line (or `contentWidth`, its widest segment's), and
+    /// scrolled sideways where the block was.
+    private func place(_ host: CodeBlockHost, at frame: NSRect, contentWidth: CGFloat, leaf: Int) {
+        // A new frame scrolls a reused host back within its text, which is no scroll of the block it now shows.
+        isPlacingCode = true
+        defer { isPlacingCode = false }
+        if host.frame != frame {
+            host.frame = frame
         }
-        bars.sort { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
-        var joined: [NSRect] = []
-        for bar in bars {
-            if let last = joined.last, last.minX == bar.minX, bar.minY <= last.maxY + 0.5 {
-                joined[joined.count - 1] = last.union(bar)
-            } else {
-                joined.append(bar)
-            }
+        let inner = NSRect(x: 0, y: 0, width: max(frame.width, contentWidth), height: frame.height)
+        if host.textView.frame != inner {
+            host.textView.frame = inner
         }
-        return joined.map(BlockChrome.quoteBar) + others
-    }
-
-    private func chrome(for block: MountedBlock, slotTop: CGFloat, frame: NSRect, geometry: ColumnGeometry) -> [BlockChrome] {
-        var result: [BlockChrome] = []
-        var edge = geometry.leading
-        var listDepth = 0
-        for (depth, frameKind) in block.containers.frames.enumerated() {
-            switch frameKind {
-            case .quote:
-                let barX = edge + (theme.pointsPerEm * EditorMetrics.quoteBarInset).rounded()
-                let barTop = block.continues[depth] ? slotTop : frame.minY
-                let width = max((theme.pointsPerEm * EditorMetrics.quoteBarWidth).rounded(), 2)
-                result.append(.quoteBar(NSRect(x: barX, y: barTop, width: width, height: frame.maxY - barTop)))
-                edge += (theme.pointsPerEm * EditorMetrics.quoteIndent).rounded()
-            case .listItem(let item):
-                edge += (theme.pointsPerEm * EditorMetrics.listIndent).rounded()
-                if block.opens[depth] {
-                    let trailing = edge - (theme.pointsPerEm * EditorMetrics.markerGap).rounded()
-                    let baseline = frame.minY + block.view.firstBaseline
-                    if let checked = item.task {
-                        let box = checkboxRect(trailing: trailing, baseline: baseline)
-                        result.append(.checkbox(box, checked: checked, leaf: block.leaf, depth: depth))
-                    } else {
-                        let number = item.marker.isOrdered ? displayNumber(of: item, atDepth: depth, leaf: block.leaf) : nil
-                        result.append(.marker(Self.marker(for: item, depth: listDepth, number: number), trailing: trailing, baseline: baseline))
-                    }
-                }
-                listDepth += 1
-            }
-        }
-        return result
-    }
-
-    /// A task box ending at `trailing`, centered on the body text's x-height above `baseline`.
-    private func checkboxRect(trailing: CGFloat, baseline: CGFloat) -> NSRect {
-        let size = (theme.pointsPerEm * EditorMetrics.checkboxSize).rounded()
-        let center = baseline - theme.bodyFont.xHeight / 2
-        return NSRect(x: trailing - size, y: (center - size / 2).rounded(), width: size, height: size)
-    }
-
-    /// The marker an item shows: a bullet by depth, a task box's glyph, or an ordered item's `number` (what it shows,
-    /// `displayNumber`), or the number written when that's unknown.
-    nonisolated static func marker(for item: ListItemFrame, depth: Int, number: Int? = nil) -> String {
-        if let task = item.task {
-            return task ? "☑" : "☐"
-        }
-        switch item.marker {
-        case .bullet:
-            return ["•", "◦", "▪"][depth % 3]
-        case let .ordered(_, written, delimiter):
-            return "\(number ?? written)\(UnicodeScalar(delimiter))"
+        if let document, leaf < document.leaves.count {
+            host.scroll(toX: codeScrollOffsets[document.leaves[leaf].id] ?? 0)
         }
     }
 
@@ -379,13 +358,7 @@ extension BlockListView {
         guard !items.isEmpty else {
             return
         }
-        let requests = items.map { item in
-            let leafIndex = index.leaf(ofItem: item)
-            let leaf = document.leaves[leafIndex]
-            let text = segmented[leaf.id]
-            let segment = text == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
-            return PrefetchRequest(item: item, leaf: leaf, segment: segment, text: text, width: geometry.width - indent(of: leaf.containers))
-        }
+        let requests = items.map { prefetchRequest(for: $0, document, geometry) }
         let generation = generation
         let theme = theme
         let width = index.width
@@ -402,6 +375,20 @@ extension BlockListView {
         }
     }
 
+    private func prefetchRequest(for item: Int, _ document: MarkdownDocument, _ geometry: ColumnGeometry) -> PrefetchRequest {
+        let leafIndex = index.leaf(ofItem: item)
+        let leaf = document.leaves[leafIndex]
+        let text = segmented[leaf.id]
+        return PrefetchRequest(
+            item: item,
+            leaf: leaf,
+            segment: text == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex),
+            text: text,
+            width: geometry.width - indent(of: leaf.containers),
+            revealsSource: leaf.id == revealedBlock
+        )
+    }
+
     @concurrent
     private static func measure(_ requests: [PrefetchRequest], in document: MarkdownDocument, theme: EditorTheme) async -> [BlockMeasurer.Result] {
         var blocks: [BlockMeasurer.Request] = []
@@ -414,7 +401,8 @@ extension BlockListView {
                     segments: request.text?.segmentCount ?? 1,
                     in: document,
                     theme: theme,
-                    rawText: request.text
+                    rawText: request.text,
+                    revealsSource: request.revealsSource
                 ),
                 width: request.width
             ))
@@ -440,4 +428,5 @@ private struct PrefetchRequest: Sendable {
     let segment: Int
     let text: SegmentedText?
     let width: CGFloat
+    let revealsSource: Bool
 }

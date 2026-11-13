@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib/common.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/benchmark.sh scroll [--size MB] [--fixture rich|code] [--scenario NAME] [--frames]
+Usage: ./scripts/benchmark.sh scroll [--size MB] [--fixture rich|code|paragraph] [--scenario NAME] [--frames]
        ./scripts/benchmark.sh source [--size MB]
 
 Builds the benchmarks in release and runs one over a generated document (10 MB unless --size says otherwise), printing
@@ -12,7 +12,7 @@ a JSON report and writing it to .build/benchmarks/.
 
 scroll drives the rendered view through steady scrolling, a fling, Page Down, jumps, scrolling back up, a live resize,
 panel toggles, text size changes, appearance changes, and typing, timing each frame through drawing and checking its
-layout against the frame before. --fixture code scrolls one long code block instead of a mix of blocks; --scenario runs
+layout against the frame before. --fixture code scrolls one long code block instead of a mix of blocks, and --fixture paragraph one long paragraph; --scenario runs
 one scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF. It exits 1 when any layout
 artifact turns up.
 

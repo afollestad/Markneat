@@ -47,7 +47,7 @@ extension HTMLBlockBuilder {
     /// The most columns a pasted table keeps.
     static let maximumColumns = 256
 
-    private static func isBlockLevel(_ name: String) -> Bool {
+    static func isBlockLevel(_ name: String) -> Bool {
         blockElements.contains(name) || ["ul", "ol", "li", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"].contains(name)
     }
 

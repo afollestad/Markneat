@@ -53,6 +53,16 @@ public final class BlockListView: NSScrollView {
     var listNumbers: [UInt64: [UInt64: Int]] = [:]
     /// Set while pasted text goes into a block as typing would.
     var isPastingText = false
+    /// The HTML block showing its source to be edited rather than what it renders to (`BlockListView+HTMLBlocks.swift`).
+    var revealedBlock: BlockID?
+    /// Whether each HTML block asked about renders (`showsRenderedHTML`), until it changes.
+    var rendersHTML: [BlockID: Bool] = [:]
+    /// How far each code block is scrolled sideways, so its segments scroll as one and it's where it was when it scrolls
+    /// back into view (`codeBlockDidScroll`).
+    var codeScrollOffsets: [BlockID: CGFloat] = [:]
+    /// Set while the list scrolls code blocks itself (placing a reused host, one segment following another): those
+    /// scrolls aren't the person's, and recorded, a reused host's would replace its new block's place.
+    var isPlacingCode = false
     private var findMatchesObservation: NSKeyValueObservation?
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
@@ -175,6 +185,12 @@ public final class BlockListView: NSScrollView {
         let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
         renderCache.removeAll()
         listNumbers.removeAll()
+        rendersHTML.removeAll()
+        if !keepingPlace {
+            // Another file's blocks count identities from the same start.
+            revealedBlock = nil
+            codeScrollOffsets.removeAll()
+        }
         prefetch?.cancel()
         prefetch = nil
         generation += 1
@@ -334,8 +350,8 @@ struct MountedBlock {
     /// The view's width, which every item of the same depth shares.
     let width: CGFloat
     var height: CGFloat
-    /// The `generation` the view was filled in.
-    let generation: Int
+    /// The `generation` the view was filled in, or -1 when it's to be shown afresh (`BlockListView+HTMLBlocks.swift`).
+    var generation: Int
     /// Per container frame: whether the previous item sits in the same one (a quote's bar runs up through the gap), and
     /// whether this item opens it (a list item's marker goes beside it).
     var continues: [Bool]

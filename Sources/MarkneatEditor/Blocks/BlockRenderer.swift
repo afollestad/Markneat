@@ -12,6 +12,11 @@ nonisolated struct RenderedBlock: @unchecked Sendable {
     let bottomPadding: CGFloat
     /// Space inside the block on each side of its text, in points.
     let sidePadding: CGFloat
+    /// Whether lines wrap at the block's width. Code doesn't: its block scrolls sideways (`CodeBlockHost`).
+    var wraps = true
+    /// The language the text is highlighted as (`CodeTokenizer`): a code block's, front matter's YAML, an HTML block's
+    /// source.
+    var language: String?
 }
 
 /// How a block's frame is drawn behind its text.
@@ -20,10 +25,13 @@ nonisolated enum BlockAppearance: Sendable, Equatable {
     case text
     /// Text on a filled panel: code and front matter. A split block's segments share one continuous panel.
     case panel
+    /// A thematic break: a rule across the block, which shows no text.
+    case divider
 }
 
-/// Builds each display item's attributed text from the document. Paragraphs and headings show their inline styles;
-/// every other kind shows its text as a raw block until its own view arrives.
+/// Builds each display item's attributed text from the document. Paragraphs and headings show their inline styles, code
+/// and front matter show on a panel, dividers as a rule, and an HTML block as what it renders to (`HTMLDisplay`) unless
+/// it's being edited (`revealsSource`) or holds HTML the view doesn't render; anything else shows its source as text.
 ///
 /// Nonisolated and pure, so the off-main measurer renders exactly what the view on screen shows.
 nonisolated enum BlockRenderer {
@@ -33,6 +41,10 @@ nonisolated enum BlockRenderer {
     static let segmentLines = 400
     /// Raw blocks smaller than this, in source bytes, are never split: they hold fewer lines than one segment does.
     static let segmentThreshold = 16 * 1024
+    /// Paragraphs and headings this large, in source bytes, show as plain text split into segments of about
+    /// `paragraphSegmentLength` UTF-8 bytes: laid out whole, one would take seconds per change of width.
+    static let paragraphSegmentThreshold = 256 * 1024
+    static let paragraphSegmentLength = 16 * 1024
     /// What an empty block shows: a zero-width space, so its one line takes the block's font everywhere it's laid out.
     /// Without text there are no attributes, and each layout falls back to its own default font.
     static let emptyLine = "\u{200B}"
@@ -43,7 +55,8 @@ nonisolated enum BlockRenderer {
         segments: Int,
         in document: MarkdownDocument,
         theme: EditorTheme,
-        rawText: SegmentedText? = nil
+        rawText: SegmentedText? = nil,
+        revealsSource: Bool = false
     ) -> RenderedBlock {
         switch leaf.kind {
         case .empty:
@@ -56,6 +69,9 @@ nonisolated enum BlockRenderer {
                 sidePadding: 0
             )
         case .paragraph, .heading:
+            if let rawText {
+                return plain(rawText.segment(segment), theme: theme)
+            }
             guard case .inline(let content) = LeafContentReader.content(of: leaf, in: document) else {
                 return raw("", panel: false, theme: theme, segment: 0, segments: 1)
             }
@@ -66,13 +82,53 @@ nonisolated enum BlockRenderer {
                 bottomPadding: 0,
                 sidePadding: 0
             )
-        case .code, .frontMatter:
-            let text = rawText.map { $0.segment(segment) } ?? Self.rawText(of: leaf, in: document)
-            return raw(text, panel: true, theme: theme, segment: segment, segments: segments)
-        case .raw, .htmlBlock, .tableRow, .thematicBreak:
-            let text = rawText.map { $0.segment(segment) } ?? Self.rawText(of: leaf, in: document)
-            return raw(text, panel: false, theme: theme, segment: segment, segments: segments)
+        case .code(let style):
+            let source = text(of: leaf, segment: segment, rawText, in: document)
+            var block = raw(source, panel: true, theme: theme, segment: segment, segments: segments, wraps: false)
+            block.language = style.language
+            return block
+        case .frontMatter:
+            let source = text(of: leaf, segment: segment, rawText, in: document)
+            var block = raw(source, panel: true, theme: theme, segment: segment, segments: segments, wraps: false)
+            block.language = "yaml"
+            return block
+        case .htmlBlock:
+            let source = text(of: leaf, segment: segment, rawText, in: document)
+            if !revealsSource, rawText == nil, let display = HTMLDisplay(html: source) {
+                return RenderedBlock(text: htmlText(display, theme: theme), appearance: .text, topPadding: 0, bottomPadding: 0, sidePadding: 0)
+            }
+            var block = raw(source, panel: false, theme: theme, segment: segment, segments: segments)
+            block.language = "html"
+            return block
+        case .thematicBreak:
+            let line = NSAttributedString(string: emptyLine, attributes: [.font: theme.bodyFont])
+            return RenderedBlock(text: line, appearance: .divider, topPadding: 0, bottomPadding: 0, sidePadding: 0)
+        case .raw, .tableRow:
+            return raw(text(of: leaf, segment: segment, rawText, in: document), panel: false, theme: theme, segment: segment, segments: segments)
         }
+    }
+
+    /// Whether `leaf` shows as what its HTML renders to rather than its source, when it isn't being edited.
+    static func rendersHTML(_ leaf: Leaf, in document: MarkdownDocument) -> Bool {
+        leaf.kind == .htmlBlock && HTMLDisplay(html: rawText(of: leaf, in: document)) != nil
+    }
+
+    private static func text(of leaf: Leaf, segment: Int, _ rawText: SegmentedText?, in document: MarkdownDocument) -> String {
+        rawText.map { $0.segment(segment) } ?? Self.rawText(of: leaf, in: document)
+    }
+
+    /// A segment of a paragraph too large to show whole (`paragraphSegmentThreshold`): its display text, unstyled.
+    private static func plain(_ text: String, theme: EditorTheme) -> RenderedBlock {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = (theme.pointsPerEm * EditorTheme.lineSpacing).rounded()
+        let attributes: [NSAttributedString.Key: Any] = [.font: theme.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
+        return RenderedBlock(
+            text: NSAttributedString(string: text.isEmpty ? emptyLine : text, attributes: attributes),
+            appearance: .text,
+            topPadding: 0,
+            bottomPadding: 0,
+            sidePadding: 0
+        )
     }
 
     /// The text a raw block shows: its content without fences or container prefixes (character for character, so a
@@ -89,12 +145,16 @@ nonisolated enum BlockRenderer {
         return text.trimmingCharacters(in: .newlines)
     }
 
-    /// A long code, raw, HTML, or front matter leaf's text split into segments, or `nil` for a leaf that shows as one
-    /// block. Only leaves past `segmentThreshold` source bytes are read, so building a large document's index stays cheap.
+    /// A long code, raw, HTML, or front matter leaf's text split into segments of lines, or a huge paragraph's display
+    /// text split into segments of about `paragraphSegmentLength`; `nil` for a leaf that shows as one block. Only leaves
+    /// past a threshold of source bytes are read, so building a large document's index stays cheap.
     static func segmentedText(of leaf: Leaf, in document: MarkdownDocument) -> SegmentedText? {
+        let isParagraph: Bool
         switch leaf.kind {
         case .code, .frontMatter, .raw, .htmlBlock:
-            break
+            isParagraph = false
+        case .paragraph, .heading:
+            isParagraph = true
         default:
             return nil
         }
@@ -106,16 +166,24 @@ nonisolated enum BlockRenderer {
         case .edited:
             return nil
         }
-        guard range.count >= segmentThreshold else {
+        guard range.count >= (isParagraph ? paragraphSegmentThreshold : segmentThreshold) else {
             return nil
         }
-        let text = SegmentedText(rawText(of: leaf, in: document))
+        let text = isParagraph
+            ? SegmentedText(PlainTextProjection.text(of: LeafContentReader.content(of: leaf, in: document)), length: paragraphSegmentLength)
+            : SegmentedText(rawText(of: leaf, in: document))
         return text.segmentCount > 1 ? text : nil
     }
 
-    private static func raw(_ text: String, panel: Bool, theme: EditorTheme, segment: Int, segments: Int) -> RenderedBlock {
+    private static func raw(_ text: String, panel: Bool, theme: EditorTheme, segment: Int, segments: Int, wraps: Bool = true) -> RenderedBlock {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = (theme.pointsPerEm * 0.2).rounded()
+        if !wraps {
+            // Laid out in a container wider than any line (`BlockMeasurer.unwrappedWidth`), a line starting in a
+            // right-to-left script would align to its far edge, out of reach.
+            style.alignment = .left
+            style.baseWritingDirection = .leftToRight
+        }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: theme.codeFont,
             .foregroundColor: panel ? NSColor.labelColor : NSColor.secondaryLabelColor,
@@ -131,7 +199,8 @@ nonisolated enum BlockRenderer {
             appearance: panel ? .panel : .text,
             topPadding: segment == 0 ? padding : 0,
             bottomPadding: segment == segments - 1 ? padding : 0,
-            sidePadding: panel ? (theme.pointsPerEm * 0.8).rounded() : 0
+            sidePadding: panel ? (theme.pointsPerEm * 0.8).rounded() : 0,
+            wraps: wraps
         )
     }
 }
@@ -142,6 +211,8 @@ nonisolated final class SegmentedText: Sendable {
     private let text: String
     /// Each segment's start, then the text's end.
     private let boundaries: [String.Index]
+    /// Whether segments end at line breaks, which no segment shows (it'd be a blank last line).
+    private let breaksLines: Bool
 
     init(_ text: String) {
         self.text = text
@@ -158,6 +229,28 @@ nonisolated final class SegmentedText: Sendable {
         }
         boundaries.append(text.endIndex)
         self.boundaries = boundaries
+        breaksLines = true
+    }
+
+    /// `text` in segments of about `length` UTF-8 bytes each, each ending after a space or line break where one comes
+    /// soon after (an ASCII byte otherwise), so no word or character is cut in two between views.
+    init(_ text: String, length: Int) {
+        self.text = text
+        var boundaries = [text.startIndex]
+        let utf8 = text.utf8
+        var position = utf8.startIndex
+        while utf8.distance(from: position, to: utf8.endIndex) > length + length / 4 {
+            let target = utf8.index(position, offsetBy: length)
+            let window = utf8[target..<utf8.index(target, offsetBy: length / 4)]
+            let cut = window.firstIndex { $0 == 32 || $0 == 10 }.map { utf8.index(after: $0) }
+                ?? window.firstIndex { $0 < 0x80 }
+                ?? target
+            boundaries.append(cut)
+            position = cut
+        }
+        boundaries.append(text.endIndex)
+        self.boundaries = boundaries
+        breaksLines = false
     }
 
     var segmentCount: Int {
@@ -171,7 +264,7 @@ nonisolated final class SegmentedText: Sendable {
             return ""
         }
         var segment = text[boundaries[index]..<boundaries[index + 1]]
-        if index < segmentCount - 1, segment.hasSuffix("\n") {
+        if breaksLines, index < segmentCount - 1, segment.hasSuffix("\n") {
             segment = segment.dropLast()
         }
         return String(segment)

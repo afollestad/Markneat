@@ -2,12 +2,12 @@ import Foundation
 
 /// Generated Markdown to scroll: the same bytes every run, so results compare across commits.
 enum Fixtures {
-    /// A document of `megabytes` MB mixing every kind of block: headings, short and long paragraphs with inline styles,
-    /// nested and task lists, multi-paragraph quotes, code, tables, images, and rules.
+    /// A document of `megabytes` MB mixing every kind of block: front matter, headings, short and long paragraphs with
+    /// inline styles, nested and task lists, multi-paragraph quotes, code, tables, images, rules, and HTML.
     static func rich(megabytes: Int) -> String {
         let target = megabytes * 1_000_000
         var generator = SplitMix(seed: 2_026)
-        var output = ""
+        var output = "---\ntitle: Scroll benchmark\ntags: [fixture, generated]\n---\n\n"
         output.reserveCapacity(target + 4_096)
         var number = 0
         while output.utf8.count < target {
@@ -28,6 +28,18 @@ enum Fixtures {
             line += 1
         }
         return output + "```\n"
+    }
+
+    /// One paragraph `megabytes` MB long, the case that shows as segments of plain text.
+    static func longParagraph(megabytes: Int) -> String {
+        let target = megabytes * 1_000_000
+        var generator = SplitMix(seed: 7)
+        var output = ""
+        output.reserveCapacity(target + 4_096)
+        while output.utf8.count < target {
+            output += sentence(&generator, words: 40) + " "
+        }
+        return output + "\n"
     }
 
     private static let words = [
@@ -83,6 +95,10 @@ enum Fixtures {
         }
         if generator.next(8) == 0 {
             blocks.append("---")
+        }
+        // By number, not the generator, so the rest of the fixture stays as it was.
+        if number % 7 == 3 {
+            blocks.append("<p align=\"center\"><b>Section \(number)</b> ends <em>here</em>.</p>")
         }
         return blocks.joined(separator: "\n\n") + "\n\n"
     }

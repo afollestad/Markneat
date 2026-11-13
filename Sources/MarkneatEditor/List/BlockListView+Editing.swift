@@ -31,11 +31,11 @@ extension BlockListView {
         caretBeforeEdit = caretPosition(in: view)
     }
 
-    /// Commits what `view` now holds as its leaf's content. Marked text (an input method's composition) isn't text yet,
-    /// so nothing reaches the model, undo, or autosave until it's committed.
+    /// Commits what `view` now holds as its leaf's content: never marked text (an input method's composition), until
+    /// committed, nor a view that takes no typing, which may show other than its block's text (rendered HTML).
     func textDidChange(in view: TextBlockView) {
         stickyX = nil
-        guard !view.hasMarkedText(), let document, let item = item(of: view), let storage = view.textStorage else {
+        guard view.isEditable, !view.hasMarkedText(), let document, let item = item(of: view), let storage = view.textStorage else {
             return
         }
         let leafIndex = index.leaf(ofItem: item)
@@ -89,8 +89,10 @@ extension BlockListView {
         guard let item = item(of: view), let block = mounted[item] else {
             return
         }
+        let widthBefore = view.contentWidth
         let measured = view.layOut(width: block.width)
-        if abs(measured.height - block.height) > 0.25 {
+        // Code doesn't wrap: a composition past its edge widens it instead.
+        if abs(measured.height - block.height) > 0.25 || (view.host != nil && view.contentWidth != widthBefore) {
             index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
             mounted[item]?.height = measured.height
             tileBlocks()
@@ -267,6 +269,7 @@ extension BlockListView {
             renderCache[RenderKey(block: block, segment: segment)] = nil
         }
         segmented[block] = nil
+        rendersHTML[block] = nil
     }
 
     /// The quote bars and list markers beside `item`, whose block may follow another one now.
@@ -432,7 +435,10 @@ extension BlockListView {
         guard index.count > 0 else {
             return
         }
-        let item = index.firstItem(ofLeaf: min(max(position.index, 0), index.leafCount - 1))
+        let leafIndex = min(max(position.index, 0), index.leafCount - 1)
+        // Rendered HTML shows its source to take the caret.
+        revealSource(ofLeaf: leafIndex)
+        let item = index.firstItem(ofLeaf: leafIndex)
         reveal(item)
         guard let view = mounted[item]?.view, view.isEditable else {
             return
