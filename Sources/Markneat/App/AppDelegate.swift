@@ -15,8 +15,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         #if DEBUG
-        DemoMode.current?.applyAppearance()
+        if let demo = DemoMode.current {
+            // A demo shows the appearance it was launched for, whatever Settings say.
+            demo.applyAppearance()
+            return
+        }
         #endif
+        followThemeSetting()
+    }
+
+    /// Settings ▸ Appearance ▸ Theme, for the whole app, now and as it changes.
+    private func followThemeSetting() {
+        let theme = withObservationTracking {
+            services.settings.settings.theme
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.followThemeSetting()
+            }
+        }
+        let appearance: NSAppearance? = switch theme {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        if NSApp.appearance != appearance {
+            NSApp.appearance = appearance
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,7 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows {
+        // Settings alone is a visible window, but not one onto a workspace.
+        if !hasVisibleWindows || services.windows.models.isEmpty {
             services.router.reopen()
         }
         return false

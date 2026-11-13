@@ -11,9 +11,9 @@ nonisolated enum BlockEstimator {
         var segmented: [BlockID: SegmentedText]
     }
 
-    /// Body text's average character width and line height, in em, from the system font and `EditorTheme.lineSpacing`.
+    /// Body text's average character width and line height, in em, from the system font and `EditorTheme.defaultLineSpacing`.
     static let bodyCharacterWidth = 0.5
-    static let bodyLineHeight = 1.2 + Double(EditorTheme.lineSpacing)
+    static let bodyLineHeight = 1.2 + Double(EditorTheme.defaultLineSpacing)
     /// Monospaced code text's line height, and how many characters an average code line holds, for blocks whose lines
     /// aren't counted.
     static let codeLineHeight = Double(EditorTheme.codeScale) * 1.2 + 0.2

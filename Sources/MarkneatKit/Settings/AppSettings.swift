@@ -6,11 +6,17 @@ public enum SettingsField: String, CaseIterable, Sendable {
     case checksGrammar
     case showsAllFiles
     case textSize
+    case theme
+    case bodyFont
+    case headingFont
+    case codeFont
+    case lineSpacing
+    case columnWidth
 
-    /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size
-    /// suits a screen: a laptop and a large display rarely want the same one.
+    /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size and
+    /// column width suit a screen: a laptop and a large display rarely want the same ones.
     public var isPerMac: Bool {
-        self == .textSize
+        self == .textSize || self == .columnWidth
     }
 }
 
@@ -23,6 +29,9 @@ public enum SettingsField: String, CaseIterable, Sendable {
 public struct AppSettings: Hashable, Sendable, Codable {
     public static let textSizeRange: ClosedRange<Double> = 10...32
     public static let defaultTextSize: Double = 15
+    /// Space added below each line of body text, in em.
+    public static let lineSpacingRange: ClosedRange<Double> = 0...1
+    public static let defaultLineSpacing: Double = 0.3
 
     public var checksSpelling = true
     public var checksGrammar = false
@@ -31,6 +40,14 @@ public struct AppSettings: Hashable, Sendable, Codable {
     public var textSize = AppSettings.defaultTextSize {
         didSet { textSize = Self.clamp(textSize) }
     }
+    public var theme = AppTheme.system
+    public var bodyFont = FontChoice.system
+    public var headingFont = FontChoice.system
+    public var codeFont = FontChoice.system
+    public var lineSpacing = AppSettings.defaultLineSpacing {
+        didSet { lineSpacing = Self.clamp(lineSpacing, to: Self.lineSpacingRange, default: Self.defaultLineSpacing) }
+    }
+    public var columnWidth = ColumnWidth.readable
     public internal(set) var editedAt: [SettingsField: Date] = [:]
 
     public init() {}
@@ -42,6 +59,13 @@ public struct AppSettings: Hashable, Sendable, Codable {
         checksGrammar = (try? container.decodeIfPresent(Bool.self, forKey: .checksGrammar)) ?? defaults.checksGrammar
         showsAllFiles = (try? container.decodeIfPresent(Bool.self, forKey: .showsAllFiles)) ?? defaults.showsAllFiles
         textSize = Self.clamp((try? container.decodeIfPresent(Double.self, forKey: .textSize)) ?? defaults.textSize)
+        theme = (try? container.decodeIfPresent(AppTheme.self, forKey: .theme)) ?? defaults.theme
+        bodyFont = (try? container.decodeIfPresent(FontChoice.self, forKey: .bodyFont)) ?? defaults.bodyFont
+        headingFont = (try? container.decodeIfPresent(FontChoice.self, forKey: .headingFont)) ?? defaults.headingFont
+        codeFont = (try? container.decodeIfPresent(FontChoice.self, forKey: .codeFont)) ?? defaults.codeFont
+        let spacing = (try? container.decodeIfPresent(Double.self, forKey: .lineSpacing)) ?? defaults.lineSpacing
+        lineSpacing = Self.clamp(spacing, to: Self.lineSpacingRange, default: Self.defaultLineSpacing)
+        columnWidth = (try? container.decodeIfPresent(ColumnWidth.self, forKey: .columnWidth)) ?? defaults.columnWidth
         let stamps = (try? container.decodeIfPresent([String: Date].self, forKey: .editedAt)) ?? [:]
         // A field a newer version added is dropped rather than failing the rest.
         editedAt = Dictionary(uniqueKeysWithValues: stamps.compactMap { key, date in SettingsField(rawValue: key).map { ($0, date) } })
@@ -53,6 +77,12 @@ public struct AppSettings: Hashable, Sendable, Codable {
         try container.encode(checksGrammar, forKey: .checksGrammar)
         try container.encode(showsAllFiles, forKey: .showsAllFiles)
         try container.encode(textSize, forKey: .textSize)
+        try container.encode(theme, forKey: .theme)
+        try container.encode(bodyFont, forKey: .bodyFont)
+        try container.encode(headingFont, forKey: .headingFont)
+        try container.encode(codeFont, forKey: .codeFont)
+        try container.encode(lineSpacing, forKey: .lineSpacing)
+        try container.encode(columnWidth, forKey: .columnWidth)
         try container.encode(Dictionary(uniqueKeysWithValues: editedAt.map { ($0.key.rawValue, $0.value) }), forKey: .editedAt)
     }
 
@@ -82,6 +112,18 @@ public struct AppSettings: Hashable, Sendable, Codable {
                 showsAllFiles != other.showsAllFiles
             case .textSize:
                 textSize != other.textSize
+            case .theme:
+                theme != other.theme
+            case .bodyFont:
+                bodyFont != other.bodyFont
+            case .headingFont:
+                headingFont != other.headingFont
+            case .codeFont:
+                codeFont != other.codeFont
+            case .lineSpacing:
+                lineSpacing != other.lineSpacing
+            case .columnWidth:
+                columnWidth != other.columnWidth
             }
         }
     }
@@ -96,11 +138,27 @@ public struct AppSettings: Hashable, Sendable, Codable {
             showsAllFiles = other.showsAllFiles
         case .textSize:
             textSize = other.textSize
+        case .theme:
+            theme = other.theme
+        case .bodyFont:
+            bodyFont = other.bodyFont
+        case .headingFont:
+            headingFont = other.headingFont
+        case .codeFont:
+            codeFont = other.codeFont
+        case .lineSpacing:
+            lineSpacing = other.lineSpacing
+        case .columnWidth:
+            columnWidth = other.columnWidth
         }
     }
 
     private static func clamp(_ size: Double) -> Double {
-        size.isFinite ? min(max(size, textSizeRange.lowerBound), textSizeRange.upperBound) : defaultTextSize
+        clamp(size, to: textSizeRange, default: defaultTextSize)
+    }
+
+    private static func clamp(_ value: Double, to range: ClosedRange<Double>, default fallback: Double) -> Double {
+        value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : fallback
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -108,6 +166,12 @@ public struct AppSettings: Hashable, Sendable, Codable {
         case checksGrammar
         case showsAllFiles
         case textSize
+        case theme
+        case bodyFont
+        case headingFont
+        case codeFont
+        case lineSpacing
+        case columnWidth
         case editedAt
     }
 }

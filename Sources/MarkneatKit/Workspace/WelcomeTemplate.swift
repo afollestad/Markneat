@@ -32,6 +32,8 @@ enum WelcomeTemplate {
     - ⇧⌘L opens the iCloud workspace you used last
     - ⌘/ switches between the rendered view and the Markdown source
     - View ▸ Show All Files lists a folder's other files too
+    - ⌘, opens Settings, for the theme, fonts, line spacing, and column width; ⌘+ and ⌘− change the text size, and ⌘0 \
+    puts it back
 
     ## Markdown at a glance
 

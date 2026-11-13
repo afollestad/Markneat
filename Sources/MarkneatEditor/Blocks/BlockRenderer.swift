@@ -120,7 +120,7 @@ nonisolated enum BlockRenderer {
     /// A segment of a paragraph too large to show whole (`paragraphSegmentThreshold`): its display text, unstyled.
     private static func plain(_ text: String, theme: EditorTheme) -> RenderedBlock {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = (theme.pointsPerEm * EditorTheme.lineSpacing).rounded()
+        style.lineSpacing = (theme.pointsPerEm * theme.lineSpacing).rounded()
         let attributes: [NSAttributedString.Key: Any] = [.font: theme.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
         return RenderedBlock(
             text: NSAttributedString(string: text.isEmpty ? emptyLine : text, attributes: attributes),

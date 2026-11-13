@@ -16,6 +16,7 @@
 - **Write code and HTML too.** Code blocks are highlighted for the common languages and scroll sideways, and HTML blocks show what they render to until you click into them.
 - **Shape lists and move blocks.** Tab and ⇧Tab nest list items, a click checks off a task, and every block has a handle to drag it anywhere, into lists and quotes too.
 - **Select, copy, and find across the whole document.** Selections run across paragraphs, lists, and tables; copies paste as Markdown into plain text and as formatted text everywhere else; and Find and Replace cover every block.
+- **Make it look your way.** Settings pick a light or dark theme, the fonts for text, headings, and code, the line spacing, and how wide the column runs, and ⌘+ and ⌘− change the text size.
 - **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.
 - **Work in folders.** Open any folder and browse its Markdown files in a sidebar, or keep notes in iCloud workspaces that follow you across your Macs.
 - **Handle big documents.** Large files open quickly and scroll smoothly.

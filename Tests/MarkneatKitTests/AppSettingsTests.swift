@@ -18,6 +18,37 @@ struct AppSettingsTests {
         #expect(settings.editedAt == [.textSize: Date(timeIntervalSinceReferenceDate: 0)])
     }
 
+    /// Appearance settings decode field by field too: an unknown theme or font falls back, line spacing is clamped, and
+    /// a font family keeps its name whatever it's called.
+    @Test
+    func appearanceSettingsDecodeAndRoundTrip() throws {
+        let json = #"{"theme":"sepia","bodyFont":"family:Georgia","headingFont":"bogus","codeFont":"family:system","# +
+            #""lineSpacing":9,"columnWidth":"full"}"#
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+        #expect(settings.theme == .system)
+        #expect(settings.bodyFont == .family("Georgia"))
+        #expect(settings.headingFont == .system)
+        #expect(settings.codeFont == .family("system"))
+        #expect(settings.lineSpacing == AppSettings.lineSpacingRange.upperBound)
+        #expect(settings.columnWidth == .full)
+        let reread = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(reread == settings)
+    }
+
+    /// Column width, like text size, stays this Mac's: another Mac's edit to it doesn't apply.
+    @Test
+    func columnWidthStaysThisMacs() {
+        var local = AppSettings()
+        var remote = AppSettings()
+        remote.columnWidth = .full
+        remote.theme = .dark
+        remote.editedAt = [.columnWidth: Date(timeIntervalSince1970: 10), .theme: Date(timeIntervalSince1970: 10)]
+        local.editedAt = [:]
+        let merged = local.merging(remote)
+        #expect(merged.columnWidth == .readable)
+        #expect(merged.theme == .dark)
+    }
+
     @Test
     func storeStampsOnlyTheFieldsAChangeTouched() {
         let profile = AppStorageProfile.test()

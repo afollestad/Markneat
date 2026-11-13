@@ -66,7 +66,7 @@ private struct SessionPane: View {
                     MarkdownEditorView(
                         document: session.document,
                         generation: session.contentGeneration,
-                        theme: EditorTheme(textSize: settings.textSize, accent: accent),
+                        theme: EditorTheme(settings, accent: accent),
                         isEditable: session.isEditable,
                         controller: document.renderedEditor
                     )

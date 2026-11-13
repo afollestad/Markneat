@@ -89,6 +89,32 @@ struct BlockRendererTests {
         #expect(last.topPadding == 0 && last.bottomPadding > 0)
     }
 
+    /// Settings' fonts reach every role: New York for body text keeps its bold, headings and code keep theirs, and a
+    /// family this Mac doesn't have (chosen on another) falls back to the system's rather than another family.
+    @Test
+    func themeFontsApplyAndFallBack() {
+        let document = MarkdownParser.parse(SourceBuffer("Serif **bold** `code`\n\n# Title\n"))
+        let serif = EditorTheme(bodyFont: .newYork, headingFont: .family("Nope Sans 404"), codeFont: .family("Nope Mono 404"))
+        let body = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: serif).text
+        let heading = BlockRenderer.render(document.leaves[1], segment: 0, segments: 1, in: document, theme: serif).text
+        let systemFamily = NSFont.systemFont(ofSize: 15).familyName
+        #expect((body.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName != systemFamily)
+        #expect(traits(body, at: 6).contains(.bold))
+        #expect(traits(body, at: 11).contains(.monoSpace))
+        #expect((heading.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == systemFamily)
+        #expect(traits(heading, at: 0).contains(.bold))
+    }
+
+    /// Futura, which macOS ships, has a bold face but no bold italic: `***both***` still shows bold rather than plain.
+    @Test
+    func boldItalicFallsBackToBoldInAFamilyWithoutIt() {
+        let document = MarkdownParser.parse(SourceBuffer("***both***\n"))
+        let futura = EditorTheme(bodyFont: .family("Futura"))
+        let text = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: futura).text
+        #expect((text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == "Futura")
+        #expect(traits(text, at: 0).contains(.bold))
+    }
+
     /// `BlockMeasurer`'s private TextKit stack and a view on screen measure a block the same, so heights measured off the
     /// main actor never disagree with what's shown.
     @Test

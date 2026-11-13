@@ -285,10 +285,10 @@ public final class BlockListView: NSScrollView {
         tileBlocks()
     }
 
-    /// Where the column sits: centered, at most the readable width, inside the side margins.
+    /// Where the column sits: centered, at most the theme's column width, inside the side margins.
     func columnGeometry() -> ColumnGeometry {
         let available = contentView.bounds.width
-        let width = max(min(EditorMetrics.readableColumnWidth, available - 2 * EditorMetrics.columnMargin), 120)
+        let width = max(min(theme.columnWidth ?? .greatestFiniteMagnitude, available - 2 * EditorMetrics.columnMargin), 120)
         return ColumnGeometry(
             leading: max(((available - width) / 2).rounded(), 0),
             width: width,

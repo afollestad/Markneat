@@ -42,7 +42,7 @@ nonisolated extension BlockRenderer {
         if case .heading = kind {
             style.lineSpacing = (theme.pointsPerEm * 0.15).rounded()
         } else {
-            style.lineSpacing = (theme.pointsPerEm * EditorTheme.lineSpacing).rounded()
+            style.lineSpacing = (theme.pointsPerEm * theme.lineSpacing).rounded()
         }
         for key: NSAttributedString.Key in [.backgroundColor, .strikethroughStyle, .underlineStyle, .attachment, .toolTip] {
             text.removeAttribute(key, range: whole)
@@ -96,7 +96,7 @@ nonisolated extension BlockRenderer {
         }
         if bold || italic || code {
             let combination = (bold ? 1 : 0) | (italic ? 2 : 0) | (code ? 4 : 0)
-            let styled = fonts.variants[combination] ?? font(base: code ? monospaced(like: base) : base, bold: bold, italic: italic)
+            let styled = fonts.variants[combination] ?? font(base: code ? monospaced(like: base, theme: theme) : base, bold: bold, italic: italic)
             fonts.variants[combination] = styled
             text.addAttribute(.font, value: styled, range: range)
         }
@@ -115,19 +115,22 @@ nonisolated extension BlockRenderer {
         return upper > lower ? NSRange(location: lower, length: upper - lower) : nil
     }
 
-    private static func monospaced(like base: NSFont) -> NSFont {
-        .monospacedSystemFont(ofSize: (base.pointSize * EditorTheme.codeScale).rounded(), weight: .regular)
+    private static func monospaced(like base: NSFont, theme: EditorTheme) -> NSFont {
+        theme.codeFont(ofSize: (base.pointSize * EditorTheme.codeScale).rounded())
     }
 
+    /// `base` made bold, italic, or both. A family without the pair (Futura has no bold italic) matches its plain face
+    /// instead, so that falls back to whichever of the two the family has.
     private static func font(base: NSFont, bold: Bool, italic: Bool) -> NSFont {
-        var traits = base.fontDescriptor.symbolicTraits
-        if bold {
-            traits.insert(.bold)
+        let wanted: NSFontDescriptor.SymbolicTraits = [bold ? .bold : [], italic ? .italic : []]
+        let attempts: [NSFontDescriptor.SymbolicTraits] = bold && italic ? [wanted, .bold, .italic] : [wanted]
+        for traits in attempts {
+            let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(traits))
+            if let font = NSFont(descriptor: descriptor, size: base.pointSize), font.fontDescriptor.symbolicTraits.isSuperset(of: traits) {
+                return font
+            }
         }
-        if italic {
-            traits.insert(.italic)
-        }
-        return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(traits), size: base.pointSize) ?? base
+        return base
     }
 
     /// Images arrive with their own blocks and attachments; until then an image reads as its description, drawn as an

@@ -44,6 +44,8 @@ enum MenuHome: Hashable {
 /// view does, and would take them from the text. ⌥⌘ with an arrow moves nothing in text, so it can move blocks.
 enum MenuCommand: CaseIterable {
     case about
+    case settings
+    case makeDefaultMarkdownApp
     case newFile
     case newFolder
     case newICloudWorkspace
@@ -90,6 +92,9 @@ enum MenuCommand: CaseIterable {
     case insertQuote
     case insertFrontMatter
     case toggleSource
+    case zoomIn
+    case zoomOut
+    case actualSize
     case showAllFiles
     case website
     case gitHub
@@ -106,6 +111,8 @@ enum MenuCommand: CaseIterable {
     var title: String {
         switch self {
         case .about: "About Markneat"
+        case .settings: "Settings…"
+        case .makeDefaultMarkdownApp: "Make Markneat the Default Markdown App…"
         case .newFile: "New File"
         case .newFolder: "New Folder"
         case .newICloudWorkspace: "New iCloud Workspace…"
@@ -144,6 +151,9 @@ enum MenuCommand: CaseIterable {
         case .moveBlockDown: "Move Block Down"
         case .exitCodeBlock: "Exit Code Block"
         case .toggleSource: "Show Source"
+        case .zoomIn: "Zoom In"
+        case .zoomOut: "Zoom Out"
+        case .actualSize: "Actual Size"
         case .showAllFiles: "Show All Files"
         case .website: "Markneat Website"
         case .gitHub: "Markneat on GitHub"
@@ -183,6 +193,10 @@ enum MenuCommand: CaseIterable {
         case .link: MenuShortcut("k")
         case .exitCodeBlock: MenuShortcut(KeyEquivalent.return.character)
         case .toggleSource: MenuShortcut("/")
+        case .settings: MenuShortcut(",")
+        case .zoomIn: MenuShortcut("+")
+        case .zoomOut: MenuShortcut("-")
+        case .actualSize: MenuShortcut("0")
         default: nil
         }
     }
@@ -199,7 +213,7 @@ enum MenuCommand: CaseIterable {
 
     var home: MenuHome {
         switch self {
-        case .about: .app
+        case .about, .settings, .makeDefaultMarkdownApp: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind:
             .edit
         case .bold, .italic, .underline, .strikethrough, .inlineCode, .paragraph, .heading1, .heading2, .heading3, .heading4, .heading5,
@@ -207,7 +221,7 @@ enum MenuCommand: CaseIterable {
              .exitCodeBlock:
             .format
         case .link, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter: .insert
-        case .toggleSource, .showAllFiles: .view
+        case .toggleSource, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file
         }
@@ -252,7 +266,8 @@ enum MenuCommand: CaseIterable {
     /// Shortcuts macOS and SwiftUI's own menu items already use, which a catalog shortcut must never repeat.
     static let systemShortcuts: Set<MenuShortcut> = [
         MenuShortcut("q"), MenuShortcut("w"), MenuShortcut("h"), MenuShortcut("h", [.command, .option]), MenuShortcut("m"),
-        MenuShortcut(","), MenuShortcut("z"), MenuShortcut("z", [.command, .shift]), MenuShortcut("x"), MenuShortcut("c"),
+        // ⌘, is Settings…, Markneat's own item in place of SwiftUI's.
+        MenuShortcut("z"), MenuShortcut("z", [.command, .shift]), MenuShortcut("x"), MenuShortcut("c"),
         // ⌘E (Use Selection for Find in other apps) is Inline Code's here: Find's items carry no ⌘E.
         MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("j"), MenuShortcut(";"), MenuShortcut(":"),
         MenuShortcut("s", [.command, .control]),

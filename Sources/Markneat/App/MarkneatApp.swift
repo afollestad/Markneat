@@ -20,6 +20,16 @@ struct MarkneatApp: App {
         .commands {
             MarkneatCommands(services: .shared)
         }
+        Window("Settings", id: SettingsWindow.id) {
+            SettingsWindow(services: .shared)
+        }
+        .defaultSize(width: 760, height: 620)
+        // Opened from ⌘, or the toolbar's gear: never at launch, nor for a file Finder hands over, and not from a
+        // Window menu item of its own.
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
     }
 
     private static var defaultWindowSize: CGSize {

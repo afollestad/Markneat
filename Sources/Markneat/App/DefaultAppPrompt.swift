@@ -17,4 +17,12 @@ enum DefaultAppPrompt {
         }
         try? await services.system.makeDefaultMarkdownApp()
     }
+
+    /// Markneat ▸ Make Markneat the Default Markdown App…: asks, as the first launch did, and makes it so on a yes.
+    static func ask(services: AppServices) async {
+        guard services.system.askToBecomeDefaultMarkdownApp() else {
+            return
+        }
+        try? await services.system.makeDefaultMarkdownApp()
+    }
 }

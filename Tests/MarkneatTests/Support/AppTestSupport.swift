@@ -13,6 +13,8 @@ final class FakeSystem: AppSystem {
     var itemsToOpen: [URL] = []
     var isDefaultMarkdownApp = false
     var madeDefault = false
+    /// What making Markneat the default throws, if anything; otherwise it becomes the default.
+    var makeDefaultError: (any Error)?
     var answersBecomeDefault = false
     /// Answers for each question about a closed window's unsaved edits, in order; `false` once they run out.
     var orphanAnswers: [Bool] = []
@@ -33,6 +35,10 @@ final class FakeSystem: AppSystem {
 
     func makeDefaultMarkdownApp() async throws {
         madeDefault = true
+        if let makeDefaultError {
+            throw makeDefaultError
+        }
+        isDefaultMarkdownApp = true
     }
 
     func askToBecomeDefaultMarkdownApp() -> Bool {

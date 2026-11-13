@@ -44,6 +44,7 @@ struct WorkspaceWindow: View {
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbar {
             FormattingToolbar(model: model)
+            SettingsToolbarButton()
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 640, minHeight: 420)

@@ -22,6 +22,13 @@ struct MarkneatCommands: Commands {
         CommandGroup(replacing: .appInfo) {
             Button(MenuCommand.about.title) { AboutPanel.show() }
         }
+        CommandGroup(replacing: .appSettings) {
+            Button(MenuCommand.settings.title) { openWindow(id: SettingsWindow.id) }
+                .menuShortcut(.settings)
+            Button(MenuCommand.makeDefaultMarkdownApp.title) {
+                Task { await DefaultAppPrompt.ask(services: services) }
+            }
+        }
         CommandGroup(replacing: .newItem) {
             FileCreationCommands(services: services, window: window)
         }
@@ -47,6 +54,13 @@ struct MarkneatCommands: Commands {
             }
             .menuShortcut(.toggleSource)
             .disabled(window?.document == nil)
+            Divider()
+            Button(MenuCommand.zoomIn.title) { services.settings.update { $0.textSize += 1 } }
+                .menuShortcut(.zoomIn)
+            Button(MenuCommand.zoomOut.title) { services.settings.update { $0.textSize -= 1 } }
+                .menuShortcut(.zoomOut)
+            Button(MenuCommand.actualSize.title) { services.settings.update { $0.textSize = AppSettings.defaultTextSize } }
+                .menuShortcut(.actualSize)
             Toggle(MenuCommand.showAllFiles.title, isOn: Binding(
                 get: { services.settings.settings.showsAllFiles },
                 set: { value in services.settings.update { $0.showsAllFiles = value } }
