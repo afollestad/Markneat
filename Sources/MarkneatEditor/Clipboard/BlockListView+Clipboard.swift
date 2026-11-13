@@ -1,0 +1,219 @@
+import AppKit
+import MarkneatKit
+
+/// Copy, Cut, and Paste over whatever's selected: selected blocks, the list's selection across blocks, or a block's own
+/// selection or caret. Copies keep blocks' kinds and Markdown (`DocumentFragment`); pastes split the block they land
+/// in, one undo step each.
+extension BlockListView {
+    /// What a copy puts on the pasteboard.
+    enum Copied {
+        case fragment(DocumentFragment)
+        /// A code block's own text, which is literal.
+        case text(String)
+    }
+
+    /// What Copy would copy now, or `nil` with nothing selected.
+    func copiedContent() -> Copied? {
+        guard var document else {
+            return nil
+        }
+        if let blocks = blockSelection {
+            return .fragment(document.fragment(blocks: blocks.range))
+        }
+        let range: (start: DocumentPosition, end: DocumentPosition)?
+        if let selection {
+            range = selection.deletable(in: document)
+        } else {
+            range = selectedRange().flatMap { $0.start < $0.end ? $0 : nil }
+        }
+        guard let range else {
+            return nil
+        }
+        // The offsets are the views'.
+        reconcile([range.start.index, range.end.index], in: &document)
+        let kind = document.leaves[range.start.index].kind
+        if range.start.index == range.end.index, !Self.isInline(kind), kind.holdsText {
+            return .text(document.content(at: range.start.index).asText.utf16Slice(range.start.offset..<range.end.offset))
+        }
+        return .fragment(document.fragment(from: range.start, to: range.end))
+    }
+
+    /// Whether something's selected to copy, found without building the copy, which for ⌘A in a large file is the
+    /// whole document.
+    var hasCopyableSelection: Bool {
+        if blockSelection != nil {
+            return true
+        }
+        if let selection {
+            return !selection.isEmpty
+        }
+        return selectedRange().map { $0.start < $0.end } ?? false
+    }
+
+    func copySelection() {
+        switch copiedContent() {
+        case .fragment(let fragment):
+            PasteboardWriter.write(fragment, theme: theme, to: pasteboard)
+        case .text(let text):
+            PasteboardWriter.write(plainText: text, to: pasteboard)
+        case nil:
+            NSSound.beep()
+        }
+    }
+
+    func cutSelection() {
+        guard isEditable, hasCopyableSelection else {
+            NSSound.beep()
+            return
+        }
+        copySelection()
+        if blockSelection != nil {
+            deleteBlocks(named: "Cut")
+        } else if selection != nil {
+            deleteSelection(named: "Cut")
+        } else if let range = selectedRange() {
+            deleteRange(from: range.start, to: range.end, named: "Cut")
+        }
+    }
+
+    /// Edit ▸ Delete: the selected blocks, or the list's selection. (A block's own selection its text view deletes.)
+    func deleteSelected() {
+        if blockSelection != nil {
+            deleteBlocks(named: "Delete")
+        } else if selection != nil {
+            deleteSelection(named: "Delete")
+        }
+    }
+
+    /// Deletes from `start` to `end` as one undo step, with the caret where they were.
+    private func deleteRange(from start: DocumentPosition, to end: DocumentPosition, named name: String) {
+        var caret: DocumentPosition?
+        let committed = commitStructural(touching: start.index, named: name) { document in
+            reconcile([start.index, end.index], in: &document)
+            caret = document.delete(from: start, to: end)
+        }
+        if committed, let caret {
+            placeCaretOrTakeKeyboard(at: caret)
+        }
+    }
+
+    /// Paste: what's selected goes, and what's pasted goes in its place, as blocks that split the one they land in
+    /// (`DocumentEdit.paste`). In a code block, or as Paste and Match Style (`asPlainText`), the text goes in as typed.
+    func paste(asPlainText: Bool) {
+        guard isEditable, let document else {
+            NSSound.beep()
+            return
+        }
+        commitMarkedText()
+        if blockSelection != nil {
+            guard let fragment = PasteboardReader.fragment(from: pasteboard) else {
+                NSSound.beep()
+                return
+            }
+            pasteOverBlocks(fragment)
+            return
+        }
+        guard let target = selection.map({ $0.deletable(in: document) ?? ($0.start, $0.start) }) ?? selectedRange() else {
+            NSSound.beep()
+            return
+        }
+        let kind = document.leaves[target.start.index].kind
+        if asPlainText || (!Self.isInline(kind) && kind.holdsText) {
+            pasteText(asPlainText: asPlainText)
+            return
+        }
+        guard let fragment = PasteboardReader.fragment(from: pasteboard) else {
+            NSSound.beep()
+            return
+        }
+        var end: DocumentPosition?
+        let committed = commitStructural(touching: target.start.index, named: "Paste", selection: selection) { document in
+            reconcile([target.start.index, target.end.index], in: &document)
+            var position = target.start < target.end ? document.delete(from: target.start, to: target.end) : target.start
+            if position.index >= document.leaves.count {
+                // The deletion took the document's last blocks (a table, a divider): the paste needs one to land in.
+                document.insert([(kind: .paragraph, content: .inline(.empty))], at: document.leaves.count, containers: .root)
+                position = DocumentPosition(index: document.leaves.count - 1, offset: 0)
+            }
+            end = document.paste(fragment, at: position)
+        }
+        if committed, let end {
+            placeCaretOrTakeKeyboard(at: end)
+        }
+    }
+
+    /// The pasteboard's plain text typed in at the caret, or over the selection: line breaks as the block takes them.
+    private func pasteText(asPlainText: Bool) {
+        guard let text = PasteboardReader.plainText(from: pasteboard), !text.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        if selection != nil, replaceSelection() == nil {
+            return
+        }
+        guard let view = window?.firstResponder as? TextBlockView else {
+            NSSound.beep()
+            return
+        }
+        view.insertText(text, replacementRange: view.selectedRange())
+    }
+
+    /// Paste over selected blocks: they go, and the pasted blocks take their place, in their containers.
+    private func pasteOverBlocks(_ fragment: DocumentFragment) {
+        guard let blocks = blockSelection else {
+            return
+        }
+        let range = blocks.range
+        var end: DocumentPosition?
+        let committed = commitStructural(touching: range.lowerBound, named: "Paste", blocks: blocks) { document in
+            let containers = document.leaves[range.lowerBound].containers
+            document.delete(range)
+            // An empty paragraph where they were, which the paste fills with blocks of their own kinds.
+            document.insert([(kind: .paragraph, content: .inline(.empty))], at: range.lowerBound, containers: containers)
+            end = document.paste(fragment, at: DocumentPosition(index: range.lowerBound, offset: 0))
+        }
+        if committed, let end {
+            placeCaretOrTakeKeyboard(at: end)
+        }
+    }
+
+    /// Whether an Edit menu item can act now; `nil` for items this doesn't decide.
+    func validateEditItem(_ item: any NSValidatedUserInterfaceItem, inBlock: Bool) -> Bool? {
+        switch item.action {
+        case #selector(NSText.copy(_:)):
+            return hasCopyableSelection
+        case #selector(NSText.cut(_:)):
+            return isEditable && hasCopyableSelection
+        case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:)):
+            return isEditable && PasteboardReader.canRead(pasteboard) && (blockSelection != nil || selectedRange() != nil)
+        case #selector(NSText.delete(_:)):
+            return inBlock ? nil : isEditable && (blockSelection != nil || selection?.isEmpty == false)
+        case #selector(NSText.selectAll(_:)):
+            return document.map { !$0.leaves.isEmpty } ?? false
+        case #selector(MarkdownEditorActions.selectBlock(_:)):
+            return blockSelection == nil && selectedRange() != nil
+        case #selector(MarkdownEditorActions.duplicate(_:)):
+            return isEditable && blockSelection != nil
+        case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
+            return validateFindAction(item)
+        default:
+            return nil
+        }
+    }
+}
+
+/// Edit menu actions the rendered view answers through the responder chain, beside AppKit's own (Copy, Paste).
+@objc public protocol MarkdownEditorActions {
+    /// Edit ▸ Select Block: the blocks the caret or selection is in, selected whole (Esc does the same).
+    func selectBlock(_ sender: Any?)
+    /// Edit ▸ Duplicate: copies of the selected blocks below them.
+    func duplicate(_ sender: Any?)
+}
+
+extension String {
+    /// The text within `range`, in UTF-16 offsets.
+    fileprivate func utf16Slice(_ range: Range<Int>) -> String {
+        let units = Array(utf16)
+        return String(decoding: units[range.clamped(to: 0..<units.count)], as: UTF16.self)
+    }
+}

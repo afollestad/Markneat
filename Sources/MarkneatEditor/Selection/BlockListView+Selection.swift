@@ -1,0 +1,304 @@
+import AppKit
+import MarkneatKit
+
+/// Selecting: the list's own selection across blocks (`DocumentSelection`), which the canvas draws and holds the
+/// keyboard for, and the drag that makes one. A selection within one editable block stays that block's own.
+extension BlockListView {
+    /// How far a drag past the top or bottom of the view scrolls each tick, at most, in points.
+    static let autoscrollStep: CGFloat = 48
+
+    /// Whether leaf `index`'s block shows its text as the model holds it, so a selection can start or end anywhere in it:
+    /// an editable kind shown whole. A selection takes any other block whole.
+    func holdsCaret(_ leafIndex: Int) -> Bool {
+        guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
+            return false
+        }
+        let leaf = document.leaves[leafIndex]
+        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil
+    }
+
+    /// The length of leaf `index`'s text, without reading it.
+    func length(ofLeaf leafIndex: Int) -> Int {
+        document?.leaves[leafIndex].summary.displayLength ?? 0
+    }
+
+    /// A model offset as a location in `view`, where an empty block's placeholder is no text.
+    static func viewLocation(_ offset: Int, in view: TextBlockView) -> Int {
+        let length = (view.string as NSString).length
+        guard modelOffset(length, in: view) == length else {
+            return 0
+        }
+        return min(max(offset, 0), length)
+    }
+
+    // MARK: - Drawing
+
+    /// Hands the canvas the highlight of whatever's selected, from where the blocks are now.
+    func updateSelectionOverlay() {
+        guard index.count > 0, let document else {
+            canvas.highlight = .none
+            return
+        }
+        let geometry = columnGeometry()
+        let leading = geometry.leading
+        let trailing = geometry.leading + geometry.width
+        if let blockSelection, blockSelection.range.upperBound <= document.leaves.count {
+            let range = blockSelection.range
+            let top = blockTop(ofLeaf: range.lowerBound, geometry)
+            let bottom = blockBottom(ofLeaf: range.upperBound - 1, geometry)
+            let inset = (theme.pointsPerEm * 0.4).rounded()
+            let rect = NSRect(x: leading - inset, y: top - inset / 2, width: trailing - leading + 2 * inset, height: bottom - top + inset)
+            canvas.highlight = .blocks(rect)
+        } else if let selection, !selection.isEmpty, selection.end.index < document.leaves.count {
+            let start = caretLine(at: selection.start, isEnd: false, geometry)
+            let end = caretLine(at: selection.end, isEnd: true, geometry)
+            canvas.highlight = .text(SelectionOverlay.textRects(from: start, to: end, leading: leading, trailing: trailing))
+        } else {
+            canvas.highlight = .none
+        }
+    }
+
+    func blockTop(ofLeaf leafIndex: Int, _ geometry: ColumnGeometry) -> CGFloat {
+        let item = index.firstItem(ofLeaf: leafIndex)
+        if let block = mounted[item] {
+            return block.view.frame.minY
+        }
+        return geometry.top + CGFloat(index.y(ofItem: item) + index.gap(ofItem: item))
+    }
+
+    func blockBottom(ofLeaf leafIndex: Int, _ geometry: ColumnGeometry) -> CGFloat {
+        let item = leafIndex + 1 < index.leafCount ? index.firstItem(ofLeaf: leafIndex + 1) - 1 : index.count - 1
+        if let block = mounted[item] {
+            return block.view.frame.maxY
+        }
+        return geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item))
+    }
+
+    /// Where a selection starting (or, `isEnd`, ending) at `position` meets its line, in the canvas. A block that can't
+    /// hold a caret is one line, taken whole or not at all, as `DocumentSelection` describes; an unmounted block is far
+    /// off screen, where its edges are close enough.
+    func caretLine(at position: DocumentPosition, isEnd: Bool, _ geometry: ColumnGeometry) -> CaretLine {
+        let leading = geometry.leading
+        let trailing = geometry.leading + geometry.width
+        let top = blockTop(ofLeaf: position.index, geometry)
+        let bottom = blockBottom(ofLeaf: position.index, geometry)
+        guard holdsCaret(position.index) else {
+            let length = length(ofLeaf: position.index)
+            let isWhole = position.offset == 0 && !(isEnd && length == 0)
+            return CaretLine(caretX: isWhole ? leading : trailing, top: top, bottom: bottom)
+        }
+        guard let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
+            return position.offset == 0 ? CaretLine(caretX: leading, top: top, bottom: top) : CaretLine(caretX: trailing, top: bottom, bottom: bottom)
+        }
+        let location = Self.viewLocation(position.offset, in: view)
+        let line = canvas.convert(lineRect(at: location, in: view), from: view)
+        // Ending at a block's start selects nothing on its first line, however far in its text starts.
+        let caretX = isEnd && position.offset == 0 ? leading : caretRect(in: view, at: location).minX
+        return CaretLine(caretX: caretX, top: line.minY, bottom: line.maxY)
+    }
+
+    // MARK: - Hit testing
+
+    /// The place in the document nearest `point`, in the canvas: in a block's text where it holds a caret; at a block's
+    /// start or end for one that doesn't, whichever half `point` is in; at the end of the block before, in the gap above
+    /// a block.
+    func position(at point: NSPoint) -> DocumentPosition? {
+        guard let document, index.count > 0 else {
+            return nil
+        }
+        let geometry = columnGeometry()
+        let offsetY = Double(point.y - geometry.top)
+        let lastLeaf = document.leaves.count - 1
+        guard offsetY >= 0 else {
+            return DocumentPosition(index: 0, offset: 0)
+        }
+        guard offsetY < index.totalHeight else {
+            return DocumentPosition(index: lastLeaf, offset: length(ofLeaf: lastLeaf))
+        }
+        let item = index.item(at: offsetY)
+        let leafIndex = index.leaf(ofItem: item)
+        let isFirstItem = index.firstItem(ofLeaf: leafIndex) == item
+        if isFirstItem, leafIndex > 0, offsetY < index.y(ofItem: item) + index.gap(ofItem: item) {
+            return DocumentPosition(index: leafIndex - 1, offset: length(ofLeaf: leafIndex - 1))
+        }
+        if holdsCaret(leafIndex), let view = mounted[item]?.view {
+            let location = view.characterIndexForInsertion(at: view.convert(point, from: canvas))
+            return DocumentPosition(index: leafIndex, offset: Self.modelOffset(location, in: view))
+        }
+        let top = blockTop(ofLeaf: leafIndex, geometry)
+        let bottom = blockBottom(ofLeaf: leafIndex, geometry)
+        return DocumentPosition(index: leafIndex, offset: point.y < (top + bottom) / 2 ? 0 : length(ofLeaf: leafIndex))
+    }
+
+    // MARK: - Selecting
+
+    /// Selects from `anchor` to `focus`: in the block's own text view when both are in one editable block and `natively`
+    /// allows, otherwise as the list's selection, with the canvas taking the keyboard.
+    func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true) {
+        blockSelection = nil
+        if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
+           let view = mounted[index.firstItem(ofLeaf: anchor.index)]?.view, view.isEditable {
+            if window?.firstResponder !== view {
+                window?.makeFirstResponder(view)
+            }
+            selection = nil
+            let anchorLocation = Self.viewLocation(anchor.offset, in: view)
+            let focusLocation = Self.viewLocation(focus.offset, in: view)
+            view.setSelectedRange(NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation)))
+            view.selectionAnchor = anchorLocation
+            return
+        }
+        selection = DocumentSelection(anchor: anchor, focus: focus)
+        collapseBlockSelections()
+        if window?.firstResponder !== canvas {
+            window?.makeFirstResponder(canvas)
+        }
+    }
+
+    /// Lets go of any block's own selection, which its text view would keep drawing (dimmed) over the list's: the
+    /// selection a drag or Shift-move started with before it left the block.
+    func collapseBlockSelections() {
+        for block in mounted.values where block.view.selectedRange().length > 0 {
+            let range = block.view.selectedRange()
+            block.view.setSelectedRange(NSRange(location: range.location, length: 0))
+        }
+    }
+
+    /// Where the selection being made started: the list's anchor, or the anchor of the selection or caret in the block
+    /// with the keyboard.
+    func selectionAnchorPosition() -> DocumentPosition? {
+        if let selection {
+            return selection.anchor
+        }
+        guard let view = window?.firstResponder as? TextBlockView, let item = item(of: view) else {
+            return nil
+        }
+        return DocumentPosition(index: index.leaf(ofItem: item), offset: Self.modelOffset(view.anchorLocation, in: view))
+    }
+
+    /// The selected range of the document, or the caret's: what Copy, Find, and Paste act on.
+    func selectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
+        if let selection {
+            return (selection.start, selection.end)
+        }
+        guard let view = window?.firstResponder as? TextBlockView, let item = item(of: view) else {
+            return nil
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        let range = view.selectedRange()
+        return (
+            DocumentPosition(index: leafIndex, offset: Self.modelOffset(range.location, in: view)),
+            DocumentPosition(index: leafIndex, offset: Self.modelOffset(NSMaxRange(range), in: view))
+        )
+    }
+
+    /// A block took the keyboard (a click, the caret placed), so the list's selection is over.
+    func blockDidTakeKeyboard(_ view: TextBlockView) {
+        keyboardWillMove(to: view)
+        selection = nil
+        blockSelection = nil
+    }
+
+    /// Notes, as a Shift-click moves the keyboard to `responder`, the anchor it extends from: the list's selection's, or
+    /// that of the block that had the keyboard.
+    func keyboardWillMove(to responder: NSResponder) {
+        if let event = NSApp.currentEvent, event.type == .leftMouseDown, event.modifierFlags.contains(.shift) {
+            shiftClickAnchor = selection?.anchor ?? keyboardBlock.flatMap { block in
+                item(of: block).map { DocumentPosition(index: index.leaf(ofItem: $0), offset: Self.modelOffset(block.anchorLocation, in: block)) }
+            }
+        }
+        if let block = responder as? TextBlockView {
+            keyboardBlock = block
+        }
+    }
+
+    /// Selects the whole document: in its one block's own text view, or as the list's selection.
+    func selectAll() {
+        guard let document, !document.leaves.isEmpty else {
+            return
+        }
+        commitMarkedText()
+        let last = document.leaves.count - 1
+        select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: length(ofLeaf: last)))
+    }
+
+    // MARK: - Dragging
+
+    /// Follows a drag from a plain click at `event` until the button comes up: the caret goes where it went down, and the
+    /// selection follows the pointer, scrolling the view while it's past the top or bottom. While the drag stays in the
+    /// block it started in, the selection is that block's own; once it leaves, the list draws it, until it ends back
+    /// in one block. `extending` (a shift-click) keeps the selection's anchor and moves its other end.
+    func trackSelection(from event: NSEvent, extending: Bool) {
+        guard let window, let start = position(at: canvas.convert(event.locationInWindow, from: nil)) else {
+            return
+        }
+        commitMarkedText()
+        caretMovedByHand()
+        let anchor = extending ? shiftClickAnchor ?? selectionAnchorPosition() ?? start : start
+        // Only this click's: the keyboard moving during the drag notes another, which no later click may take.
+        defer { shiftClickAnchor = nil }
+        var natively = anchor.index == start.index
+        select(anchor: anchor, focus: start, natively: natively)
+        var point = event.locationInWindow
+        // Each event of the drag, until the button comes up: returns whether to go on.
+        let follow: (NSEvent) -> Bool = { [self] event in
+            guard event.type != .leftMouseUp else {
+                return false
+            }
+            if event.type == .periodic {
+                autoscroll(toward: canvas.convert(point, from: nil))
+            } else {
+                point = event.locationInWindow
+            }
+            if let focus = position(at: canvas.convert(point, from: nil)) {
+                natively = natively && focus.index == anchor.index
+                select(anchor: anchor, focus: focus, natively: natively)
+            }
+            return true
+        }
+        if let dragEvents {
+            dragEvents(follow)
+        } else {
+            NSEvent.startPeriodicEvents(afterDelay: 0.1, withPeriod: 0.05)
+            defer { NSEvent.stopPeriodicEvents() }
+            let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp, .periodic]
+            window.trackEvents(matching: mask, timeout: NSEvent.foreverDuration, mode: .eventTracking) { event, stop in
+                guard let event, follow(event) else {
+                    stop.pointee = true
+                    return
+                }
+            }
+        }
+        if let selection, selection.anchor.index == selection.focus.index {
+            select(anchor: selection.anchor, focus: selection.focus)
+        }
+    }
+
+    /// Scrolls toward `point` when it's above or below the view, faster the farther it is.
+    private func autoscroll(toward point: NSPoint) {
+        let visible = contentView.bounds
+        var distance: CGFloat = 0
+        if point.y < visibleTop {
+            distance = point.y - visibleTop
+        } else if point.y > visible.maxY {
+            distance = point.y - visible.maxY
+        }
+        guard distance != 0 else {
+            return
+        }
+        let step = min(max(distance / 2, -Self.autoscrollStep), Self.autoscrollStep)
+        let limits = scrollLimits
+        let target = min(max(visible.minY + (step.magnitude < 4 ? 4 * step.sign() : step), limits.lower), limits.upper)
+        guard abs(target - visible.minY) > 0.01 else {
+            return
+        }
+        contentView.scroll(to: NSPoint(x: visible.minX, y: target))
+        reflectScrolledClipView(contentView)
+    }
+}
+
+private extension CGFloat {
+    func sign() -> CGFloat {
+        self < 0 ? -1 : 1
+    }
+}

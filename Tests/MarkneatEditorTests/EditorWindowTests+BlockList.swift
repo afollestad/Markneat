@@ -164,6 +164,8 @@ extension EditorWindowTests {
         // Straight to the block: the test process is never the active app, so a click through the window would only
         // activate it, as a first click on any inactive window does.
         let block = try #require(list.mounted[1]?.view)
+        // A click: released before any drag (a test can't post the release, `BlockListView.dragEvents`).
+        list.dragEvents = { _ in }
         block.mouseDown(with: try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: block.convert(NSPoint(x: 4, y: 4), to: nil), modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1

@@ -128,9 +128,44 @@ extension BlockListView {
         return new
     }
 
+    /// `commitEdit` for an edit that changes scattered leaves in place, adding or removing none (Replace All, and undoing
+    /// it): each of `changed` is shown afresh, and nothing between them is touched.
+    @discardableResult
+    func commitEdit(changing changed: [Int], _ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
+        guard let old = document else {
+            return nil
+        }
+        let new: MarkdownDocument
+        if let commit = controller?.commit {
+            guard let committed = commit(change) else {
+                return nil
+            }
+            new = committed
+        } else {
+            var copy = old
+            change(&copy)
+            new = copy
+        }
+        if new.leaves.count == old.leaves.count {
+            // From the last, so each leaf's items are where `old` put them; each pass shows that one leaf afresh.
+            var shown = old
+            for leafIndex in Set(changed).sorted(by: >) where leafIndex < new.leaves.count {
+                apply(new, from: shown, start: leafIndex)
+                shown = new
+            }
+        } else {
+            setDocument(new)
+        }
+        controller?.onEdit?()
+        return new
+    }
+
     /// Updates the items of the leaves `new` changed from `old`, which begin at leaf `start`: their entries in the
     /// index, the render cache, and the mounted views, whose keys shift by however many items were added or removed.
+    /// The list's selection goes: its positions are `old`'s.
     func apply(_ new: MarkdownDocument, from old: MarkdownDocument, start: Int, keeping keptView: TextBlockView? = nil) {
+        selection = nil
+        blockSelection = nil
         let delta = new.leaves.count - old.leaves.count
         // The leaf that ends up at `start` is shown afresh whatever its identity: an undo putting back a block that a
         // split kept the identity of (the text of a selection deleted with it) changes its text, which `unchanged`
@@ -310,15 +345,21 @@ extension BlockListView {
     /// Commits a structural edit (a split, a join, a new block) as an undo step of its own, recorded only once the app
     /// took the edit. Returns whether it did.
     @discardableResult
-    func commitStructural(touching start: Int, _ change: (inout MarkdownDocument) -> Void) -> Bool {
+    func commitStructural(
+        touching start: Int,
+        named name: String = "Typing",
+        selection: DocumentSelection? = nil,
+        blocks: BlockSelection? = nil,
+        _ change: (inout MarkdownDocument) -> Void
+    ) -> Bool {
         guard let document else {
             return false
         }
-        let snapshot = EditSnapshot(document: document, start: start, caret: caretPosition())
+        let snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
         guard commitEdit(touching: start, change) != nil else {
             return false
         }
-        history.recordStructural(snapshot)
+        history.recordStructural(snapshot, named: name)
         return true
     }
 
@@ -380,16 +421,20 @@ extension BlockListView {
         let geometry = columnGeometry()
         let top = geometry.top + CGFloat(index.y(ofItem: item))
         let bottom = top + CGFloat(index.height(ofItem: item))
-        let visible = contentView.bounds
-        var target = visible.minY
-        if bottom > visible.maxY {
-            target = bottom - visible.height
+        // What shows is below the find bar, while it's over the top.
+        let inset = contentView.contentInsets.top
+        let shownTop = contentView.bounds.minY + inset
+        let shownHeight = contentView.bounds.height - inset
+        var target = shownTop
+        if bottom > shownTop + shownHeight {
+            target = bottom - shownHeight
         }
         if top < target {
             target = top
         }
-        if target != visible.minY {
-            contentView.scroll(to: NSPoint(x: visible.minX, y: max(target, 0)))
+        if target != shownTop {
+            let limits = scrollLimits
+            contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: min(max(target - inset, limits.lower), limits.upper)))
             reflectScrolledClipView(contentView)
         } else if mounted[item] == nil {
             tileBlocks()
@@ -449,12 +494,4 @@ extension BlockListView {
             return nil
         }
     }
-}
-
-/// What the history needs to remember about an edit: the document before it, the first leaf it touched, and the
-/// caret before it.
-struct EditSnapshot {
-    let document: MarkdownDocument
-    let start: Int
-    let caret: DocumentPosition?
 }

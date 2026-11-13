@@ -1,0 +1,124 @@
+import AppKit
+import MarkneatKit
+
+/// Block selection: Esc selects the caret's block whole, ⇧↑ and ⇧↓ extend it, ↑ and ↓ move it, Delete removes the
+/// blocks, Duplicate (⌘D) copies them below, Copy, Cut, and Paste act on them, and Return goes back to editing.
+extension BlockListView {
+    /// Esc in a block: the find bar closes first, when it's open; otherwise the block is selected whole.
+    func escape(in view: TextBlockView) {
+        if isFindBarVisible {
+            textFinder.performAction(.hideFindInterface)
+            return
+        }
+        guard let item = item(of: view) else {
+            return
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        selectBlocks(BlockSelection(anchor: leafIndex, focus: leafIndex))
+    }
+
+    /// Edit ▸ Select Block: the blocks the selection or caret is in.
+    func selectBlock() {
+        guard let range = selectedRange() else {
+            return
+        }
+        selectBlocks(BlockSelection(anchor: range.start.index, focus: range.end.index))
+    }
+
+    func selectBlocks(_ blocks: BlockSelection) {
+        guard let document, blocks.range.upperBound <= document.leaves.count else {
+            return
+        }
+        commitMarkedText()
+        selection = nil
+        blockSelection = blocks
+        collapseBlockSelections()
+        if window?.firstResponder !== canvas {
+            window?.makeFirstResponder(canvas)
+        }
+        reveal(index.firstItem(ofLeaf: blocks.focus))
+        updateSelectionOverlay()
+    }
+
+    /// Esc with the list's selection: the blocks it touches become the selection. Returns whether there was one.
+    func selectBlocksOfSelection() -> Bool {
+        guard let selection else {
+            return false
+        }
+        selectBlocks(BlockSelection(anchor: selection.start.index, focus: selection.end.index))
+        return true
+    }
+
+    /// Handles `selector` while blocks are selected. Returns whether it did.
+    func performOnBlocks(_ selector: Selector) -> Bool {
+        guard let blocks = blockSelection, let document else {
+            return false
+        }
+        let last = document.leaves.count - 1
+        switch selector {
+        case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
+            let step = selector == #selector(NSResponder.moveUp(_:)) ? -1 : 1
+            let focus = min(max(blocks.focus + step, 0), last)
+            selectBlocks(BlockSelection(anchor: focus, focus: focus))
+        case #selector(NSResponder.moveUpAndModifySelection(_:)), #selector(NSResponder.moveDownAndModifySelection(_:)):
+            let step = selector == #selector(NSResponder.moveUpAndModifySelection(_:)) ? -1 : 1
+            selectBlocks(BlockSelection(anchor: blocks.anchor, focus: min(max(blocks.focus + step, 0), last)))
+        case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteForward(_:)):
+            deleteBlocks(named: "Delete")
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertParagraphSeparator(_:)):
+            editSelectedBlocks()
+        case #selector(NSResponder.cancelOperation(_:)):
+            blockSelection = nil
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Return: back to editing, with the caret at the end of the last block selected, or the nearest block after it that
+    /// takes one.
+    func editSelectedBlocks() {
+        guard let blocks = blockSelection, let document else {
+            return
+        }
+        blockSelection = nil
+        let candidates = Array(blocks.focus..<document.leaves.count) + Array((0..<blocks.focus).reversed())
+        guard isEditable, let target = candidates.first(where: holdsCaret) else {
+            return
+        }
+        placeCaret(at: DocumentPosition(index: target, offset: target > blocks.focus ? 0 : Int.max))
+    }
+
+    /// Deletes the selected blocks as one undo step (`name`), with the caret where they were.
+    func deleteBlocks(named name: String) {
+        guard isEditable, let blocks = blockSelection else {
+            NSSound.beep()
+            return
+        }
+        let range = blocks.range
+        guard commitStructural(touching: range.lowerBound, named: name, blocks: blocks, { $0.delete(range) }) else {
+            return
+        }
+        blockSelection = nil
+        ensureABlock()
+        guard let document else {
+            return
+        }
+        let target = min(range.lowerBound, document.leaves.count - 1)
+        placeCaretOrTakeKeyboard(at: DocumentPosition(index: target, offset: range.lowerBound < document.leaves.count ? 0 : Int.max))
+    }
+
+    /// Edit ▸ Duplicate: copies of the selected blocks go below them (`DocumentEdit.duplicate`), and become the
+    /// selection.
+    func duplicateBlocks() {
+        guard isEditable, let blocks = blockSelection else {
+            NSSound.beep()
+            return
+        }
+        var copies: Range<Int>?
+        commitStructural(touching: blocks.range.lowerBound, named: "Duplicate", blocks: blocks) { copies = $0.duplicate(blocks.range) }
+        if let copies, !copies.isEmpty {
+            selectBlocks(BlockSelection(anchor: copies.lowerBound, focus: copies.upperBound - 1))
+        }
+    }
+}

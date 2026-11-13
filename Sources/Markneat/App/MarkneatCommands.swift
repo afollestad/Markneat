@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditor
 import MarkneatKit
 import SwiftUI
 
@@ -26,6 +27,9 @@ struct MarkneatCommands: Commands {
         }
         CommandGroup(after: .saveItem) {
             FileCommands(window: window)
+        }
+        CommandGroup(after: .pasteboard) {
+            EditCommands(window: window)
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
@@ -129,5 +133,53 @@ private struct FileCommands: View {
 
     private func save() async {
         await window?.saveOpenFile()
+    }
+}
+
+/// The Edit items SwiftUI's menu lacks: Paste and Match Style, the rendered view's block commands, and Find. Each goes
+/// down the responder chain as AppKit's own items do, so whichever editor has the keyboard answers it.
+private struct EditCommands: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        let hasDocument = window?.document?.session != nil
+        let isRendered = hasDocument && window?.showsSource == false
+        Button(MenuCommand.pasteAndMatchStyle.title) {
+            NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil)
+        }
+        .menuShortcut(.pasteAndMatchStyle)
+        .disabled(!hasDocument)
+        Divider()
+        Button(MenuCommand.selectBlock.title) {
+            NSApp.sendAction(#selector(MarkdownEditorActions.selectBlock(_:)), to: nil, from: nil)
+        }
+        .disabled(!isRendered)
+        .help(MenuCommand.selectBlock.viewHandledKey ?? "")
+        Button(MenuCommand.duplicate.title) {
+            NSApp.sendAction(#selector(MarkdownEditorActions.duplicate(_:)), to: nil, from: nil)
+        }
+        .menuShortcut(.duplicate)
+        .disabled(!isRendered || window?.document?.hasBlockSelection != true)
+        Divider()
+        Menu("Find") {
+            ForEach([MenuCommand.find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind], id: \.self) { command in
+                Button(command.title) {
+                    if let action = command.finderAction {
+                        NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: FinderActionSender(action))
+                    }
+                }
+                .menuShortcut(command)
+                .disabled(!hasDocument)
+            }
+        }
+    }
+}
+
+/// A Find command's sender: AppKit's find handlers read the action from the sender's tag, as from their own menu items.
+private final class FinderActionSender: NSObject {
+    @objc let tag: Int
+
+    init(_ action: NSTextFinder.Action) {
+        tag = action.rawValue
     }
 }

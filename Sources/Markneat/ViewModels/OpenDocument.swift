@@ -24,6 +24,9 @@ final class OpenDocument {
     /// How many times the editor took the session's text: on opening, then once per reload.
     private(set) var textLoads = 0
 
+    /// Whether whole blocks are selected in the rendered view, which Edit ▸ Duplicate copies.
+    private(set) var hasBlockSelection = false
+
     /// Whether the editor holds the session's text yet.
     var isTextLoaded: Bool {
         textLoads > 0
@@ -99,6 +102,9 @@ final class OpenDocument {
             // conflict rather than a reload that would take it.
             renderedEditor.onComposingChange = { [weak self] composing in
                 self?.isComposing = composing
+            }
+            renderedEditor.onBlockSelectionChange = { [weak self] selected in
+                self?.hasBlockSelection = selected
             }
         }
     }

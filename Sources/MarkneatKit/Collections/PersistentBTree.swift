@@ -129,7 +129,13 @@ public struct PersistentBTree<Element: BTreeElement>: Sendable {
     /// everything before it; `nil` when no prefix does. `predicate` must be monotonic: once true for a running total, it
     /// stays true for every larger one.
     public func firstIndex(whereAccumulated predicate: (Summary) -> Bool) -> (index: Int, prefix: Summary)? {
-        guard predicate(root.summary) else {
+        firstIndex { summary, _ in predicate(summary) }
+    }
+
+    /// `firstIndex(whereAccumulated:)` with the number of elements each running total covers, for offsets that count
+    /// something per element besides its summary (a separator after each).
+    public func firstIndex(whereAccumulated predicate: (_ total: Summary, _ count: Int) -> Bool) -> (index: Int, prefix: Summary)? {
+        guard predicate(root.summary, root.count) else {
             return nil
         }
         return root.firstIndex(whereAccumulated: predicate, prefix: .zero, offset: 0)

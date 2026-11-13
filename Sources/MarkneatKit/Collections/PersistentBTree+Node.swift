@@ -65,8 +65,9 @@ extension PersistentBTree {
             return total
         }
 
+        /// `predicate` takes the running total and how many elements it covers.
         func firstIndex(
-            whereAccumulated predicate: (Summary) -> Bool,
+            whereAccumulated predicate: (Summary, Int) -> Bool,
             prefix: Summary,
             offset: Int
         ) -> (index: Int, prefix: Summary)? {
@@ -75,7 +76,7 @@ extension PersistentBTree {
             if isLeaf {
                 for element in elements {
                     let next = running + element.summary
-                    if predicate(next) {
+                    if predicate(next, position + 1) {
                         return (position, running)
                     }
                     running = next
@@ -85,7 +86,7 @@ extension PersistentBTree {
             }
             for child in children {
                 let next = running + child.summary
-                if predicate(next) {
+                if predicate(next, position + child.count) {
                     return child.firstIndex(whereAccumulated: predicate, prefix: running, offset: position)
                 }
                 running = next

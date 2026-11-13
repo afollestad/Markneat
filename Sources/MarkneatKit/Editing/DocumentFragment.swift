@@ -9,6 +9,15 @@ import Foundation
 public struct DocumentFragment: Sendable {
     public let document: MarkdownDocument
 
+    init(document: MarkdownDocument) {
+        self.document = document
+    }
+
+    /// `markdown`'s blocks, as Markneat's own copies paste back and plain text pastes.
+    public init(markdown: String) {
+        document = MarkdownParser.parse(SourceBuffer(markdown))
+    }
+
     /// The fragment as Markdown. Each regenerated block is still checked to read back, but not the context around it:
     /// a clipboard isn't a file, and copying a long list shouldn't re-parse it.
     public var markdown: [UInt8] { MarkdownSerializer.serialize(document, verifyingContext: false).bytes }
@@ -29,11 +38,20 @@ extension MarkdownDocument {
         var relative: [ObjectIdentifier: ContainerPath] = [:]
         let fragmentLeaves = copied.enumerated().map { offset, leaf -> Leaf in
             let index = start.index + offset
-            let content = content(at: index)
-            let lower = index == start.index ? start.offset : 0
-            let upper = index == end.index ? end.offset : content.length
             var copy = leaf
             copy.trivia = .automatic
+            // A leaf between the ends is copied whole, its content never read: ⌘A in a large file copies millions.
+            guard index == start.index || index == end.index else {
+                copy.body = Self.reprefixed(leaf.body, from: leaf.containers)
+                let key = ObjectIdentifier(leaf.containers)
+                copy.containers = relative[key] ?? ContainerPath(Array(leaf.containers.frames.dropFirst(common)))
+                relative[key] = copy.containers
+                return copy
+            }
+            let content = content(at: index)
+            // Clamped: a position a view gave can lie past text the model was re-read without (a line's trailing spaces).
+            let lower = min(max(index == start.index ? start.offset : 0, 0), content.length)
+            let upper = max(min(index == end.index ? end.offset : content.length, content.length), lower)
             if start.index == end.index {
                 copy.kind = .paragraph
                 copy.body = .edited(EditedBody(content: .inline(content.slice(lower..<upper).asInline)))
@@ -97,20 +115,38 @@ extension MarkdownDocument {
         )
     }
 
-    /// Whole leaves, as block selection copies them.
+    /// Whole leaves, as block selection copies them. Containers are re-based on the leaves' innermost common one, as
+    /// for any copy, except that a list item the first leaf opens is copied with it: its marker is the block's too.
     public func fragment(blocks: Range<Int>) -> DocumentFragment {
-        let lastLength = content(at: blocks.upperBound - 1).length
-        // A one-block range would read as inline text, so it's built from the leaf itself.
-        guard blocks.count == 1 else {
-            let end = DocumentPosition(index: blocks.upperBound - 1, offset: lastLength)
-            return fragment(from: DocumentPosition(index: blocks.lowerBound, offset: 0), to: end)
+        let copied = leaves.elements(in: blocks)
+        let depth = blockCopyDepth(of: copied, at: blocks.lowerBound)
+        var relative: [ObjectIdentifier: ContainerPath] = [:]
+        let fragmentLeaves = copied.map { leaf -> Leaf in
+            var copy = leaf
+            copy.trivia = .automatic
+            copy.body = Self.reprefixed(leaf.body, from: leaf.containers)
+            let key = ObjectIdentifier(leaf.containers)
+            copy.containers = relative[key] ?? ContainerPath(Array(leaf.containers.frames.dropFirst(depth)))
+            relative[key] = copy.containers
+            return copy
         }
-        var leaf = leaves[blocks.lowerBound]
-        leaf.trivia = .automatic
-        leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
-        // An empty container's leaf is that container; without it there'd be nothing to copy.
-        leaf.containers = leaf.kind == .empty ? ContainerPath(Array(leaf.containers.frames.suffix(1))) : .root
-        return fragment(of: [leaf])
+        return fragment(of: fragmentLeaves)
+    }
+
+    /// How many outer containers a copy of whole leaves `copied` (from `start` on) leaves behind: those every leaf shares,
+    /// less the list items the first leaf opens. An empty container's leaf is that container, so it's never left behind.
+    func blockCopyDepth(of copied: [Leaf], at start: Int) -> Int {
+        guard let first = copied.first?.containers else {
+            return 0
+        }
+        var depth = copied.reduce(first.depth) { depth, leaf in
+            min(depth, ContainerPrefixes.sharedDepth(first, leaf.containers), leaf.kind == .empty ? leaf.containers.depth - 1 : .max)
+        }
+        while depth > 0, case .listItem(let item) = first.frames[depth - 1], start == 0
+            || leaves[start - 1].containers.frames.count < depth || leaves[start - 1].containers.frames[depth - 1].id != item.itemID {
+            depth -= 1
+        }
+        return max(depth, 0)
     }
 
     /// A fragment of `leaves`, sharing this document's source and references.
@@ -215,7 +251,7 @@ extension MarkdownDocument {
     }
 
     /// Inserts a fragment's blocks whole at `destination`.
-    private mutating func pasteWhole(_ fragment: DocumentFragment, at destination: PasteDestination) -> DocumentPosition {
+    mutating func pasteWhole(_ fragment: DocumentFragment, at destination: PasteDestination) -> DocumentPosition {
         let index = destination.index
         var mapper = FrameMapper(target: destination.containers, joining: destination.joining)
         var new: [Leaf] = []
@@ -230,7 +266,7 @@ extension MarkdownDocument {
 
 /// Where a paste goes when it can't join the target's text: before `index`, inside `containers`, with pasted list items
 /// joining `joining`'s list when they land right before that item.
-private struct PasteDestination {
+struct PasteDestination {
     var index: Int
     var containers: ContainerPath
     var joining: ListItemFrame?

@@ -39,4 +39,10 @@ if [ -f "$logs_dir/test.toon" ]; then
     echo "Tests emitted warnings; fix them (see warnings[] above)." >&2
     exit 1
   fi
+  # A test that started and never finished means the test process ended early, and its exit status can still be 0.
+  unreported_count=$(awk '/^ *unreported_tests: [0-9]+/ { print $2; exit }' "$logs_dir/test.toon")
+  if [ "${unreported_count:-0}" -gt 0 ]; then
+    echo "Tests started without finishing; the test process ended early (see $logs_dir/test.log)." >&2
+    exit 1
+  fi
 fi

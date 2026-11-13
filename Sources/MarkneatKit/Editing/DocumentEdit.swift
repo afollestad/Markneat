@@ -426,7 +426,7 @@ extension MarkdownDocument {
 
 extension LeafKind {
     /// Whether the kind holds text an edit can join onto, as opposed to a divider, a table row, or an empty container.
-    var holdsText: Bool {
+    public var holdsText: Bool {
         switch self {
         case .paragraph, .heading, .code, .raw, .htmlBlock, .frontMatter:
             true

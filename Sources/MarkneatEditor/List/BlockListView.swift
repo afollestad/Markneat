@@ -15,7 +15,51 @@ public final class BlockListView: NSScrollView {
     static let overscan: CGFloat = 400
 
     public private(set) var theme: EditorTheme
-    var document: MarkdownDocument?
+    var document: MarkdownDocument? {
+        willSet {
+            textFinder.noteClientStringWillChange()
+        }
+        didSet {
+            findClient.document = document
+        }
+    }
+    /// A selection across blocks, or in a block that can't hold one, which the canvas draws (`DocumentSelection`).
+    var selection: DocumentSelection? {
+        didSet {
+            if selection != oldValue {
+                updateSelectionOverlay()
+            }
+        }
+    }
+    /// Whole blocks selected (`BlockListView+BlockSelection.swift`).
+    var blockSelection: BlockSelection? {
+        didSet {
+            if blockSelection != oldValue {
+                updateSelectionOverlay()
+            }
+            if (blockSelection == nil) != (oldValue == nil) {
+                controller?.onBlockSelectionChange?(blockSelection != nil)
+            }
+        }
+    }
+    /// Find's view of the document (`MarkdownFindClient`), and the finder showing its bar above the list.
+    let findClient = MarkdownFindClient()
+    let textFinder = NSTextFinder()
+    /// Replacements Find is making in one turn of the run loop (Replace All), which undo as one step.
+    var replaceBatch: EditSnapshot?
+    /// Incremental search's matches, in find's offsets, sorted: the canvas highlights those on screen.
+    var findMatches: [NSRange] = []
+    private var findMatchesObservation: NSKeyValueObservation?
+    /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
+    /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
+    var shiftClickAnchor: DocumentPosition?
+    /// The block that has, or last had, the keyboard.
+    weak var keyboardBlock: TextBlockView?
+    /// Where Copy and Paste go: the general pasteboard, or a test's own.
+    var pasteboard = NSPasteboard.general
+    /// Where a drag's events come from, in place of the window's queue: a test's own. (A test can't post events, since
+    /// posting one stops the main run loop, which ends a test process's async main.)
+    var dragEvents: ((_ follow: (NSEvent) -> Bool) -> Void)?
     /// Whether blocks take the caret and typing: off while the file can't be saved.
     public var isEditable = false {
         willSet {
@@ -55,6 +99,8 @@ public final class BlockListView: NSScrollView {
     weak var controller: EditorController?
     /// Where the view was scrolled when the last tile finished, to tell growth below the view from a scroll.
     var lastTiledTop: CGFloat?
+    /// The clip view's top inset when the last tile finished, to tell the find bar opening from a scroll.
+    var lastInsetTop: CGFloat?
     /// Mounts and layouts so far, for the scroll benchmark (`BlockListView+Benchmarks.swift`).
     var counters = BlockListStatistics()
 
@@ -71,12 +117,31 @@ public final class BlockListView: NSScrollView {
         documentView = canvas
         canvas.list = self
         history.list = self
+        findClient.list = self
+        textFinder.client = findClient
+        textFinder.findBarContainer = self
+        textFinder.isIncrementalSearchingEnabled = true
+        // The finder dims and outlines matches only in a single text view; across blocks, the canvas draws them.
+        textFinder.incrementalSearchingShouldDimContentView = false
+        findMatchesObservation = textFinder.observe(\.incrementalMatchRanges) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.findMatchesDidChange()
+            }
+        }
         index.pointsPerEm = theme.pointsPerEm
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    /// The finder holds its client and bar container unretained, and an incremental search on a background queue can
+    /// outlive the view: it must find no client rather than a freed one.
+    isolated deinit {
+        textFinder.noteClientStringWillChange()
+        textFinder.client = nil
+        textFinder.findBarContainer = nil
     }
 
     /// Commits an input method's composition in the block that has one, as before undo, a theme change, or a mode
@@ -99,6 +164,8 @@ public final class BlockListView: NSScrollView {
         let caret = keepingPlace ? caretPosition() : nil
         let caretBlock = caret.flatMap { caret in self.document.map { $0.leaves[caret.index].id } }
         stickyX = nil
+        selection = nil
+        blockSelection = nil
         // A run of typing names its block by identity, which another document's blocks can share.
         history.breakTypingRun()
         let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
@@ -199,6 +266,19 @@ public final class BlockListView: NSScrollView {
             width: width,
             top: (theme.pointsPerEm * EditorMetrics.documentTopPadding).rounded()
         )
+    }
+
+    /// The scroll positions the view takes: from the clip view's top inset above the canvas (the find bar's height, while
+    /// it shows over the top) to the canvas's end.
+    var scrollLimits: (lower: CGFloat, upper: CGFloat) {
+        let insets = contentView.contentInsets
+        let lower = -insets.top
+        return (lower, max(canvas.frame.height - contentView.bounds.height + insets.bottom, lower))
+    }
+
+    /// The top of what shows, in the canvas: below the find bar while it shows. Anchors hold what's here still.
+    var visibleTop: CGFloat {
+        contentView.bounds.minY + contentView.contentInsets.top
     }
 
     /// Where the last block's slot ends, in the canvas.

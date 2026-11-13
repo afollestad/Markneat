@@ -9,7 +9,7 @@ import MarkneatKit
 /// The built-in behaviors that would act on this block alone rather than the document are off: its own undo, the find
 /// bar, Writing Tools, text substitutions, and completion; document-wide versions replace them. VoiceOver reads each
 /// mounted block as text, in document order (`BlockListCanvas`), until a document-wide element replaces them.
-final class TextBlockView: NSTextView {
+final class TextBlockView: NSTextView, MarkdownEditorActions {
     private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
     /// Whether the block is a paragraph or heading, whose text is inline content rather than plain text: line breaks and
@@ -21,6 +21,9 @@ final class TextBlockView: NSTextView {
     private var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
     var isUnmarking = false
+    /// The end of the selection that stays put as Shift-moves extend it: where the caret was when it began. The list
+    /// reads it to carry a selection on into other blocks from the same place (`BlockListView.extendSelection`).
+    var selectionAnchor: Int?
     /// What the composition under way carries when committed: the typing attributes where it began. AppKit gives a
     /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
     /// span the text was composed in or add one it wasn't (`TextBlockView+Typing.swift`).
@@ -110,6 +113,10 @@ final class TextBlockView: NSTextView {
     /// Lets go of the text and the drawn layer's bitmap, as the view goes back to the pool: a block's backing store is
     /// its width times its height at the screen's scale, and a pool of them would outweigh the document.
     func clear() {
+        // Pooled, it's no longer the block the keyboard left, whichever it shows next.
+        if list?.keyboardBlock === self {
+            list?.keyboardBlock = nil
+        }
         if hasMarkedText() {
             // The block is going, and its composition with it: nothing it commits is the document's.
             let owner = list
@@ -138,15 +145,65 @@ final class TextBlockView: NSTextView {
         return textContainerOrigin.y + fragment.minY + layoutManager.location(forGlyphAt: 0).y
     }
 
-    /// A click places the caret in a block that takes typing; one that doesn't goes to the list's canvas, which takes
-    /// the keyboard for scrolling.
+    /// A plain click places the caret, and a drag from it selects, across blocks too (`BlockListView.trackSelection`);
+    /// a double or modified click, or a press on the selection (to drag it), stays the text view's own. A click in a
+    /// block that doesn't take typing goes to the list's canvas, which selects from there.
     override func mouseDown(with event: NSEvent) {
         guard isEditable else {
             superview?.mouseDown(with: event)
             return
         }
         list?.caretMovedByHand()
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        if let list, event.clickCount == 1, modifiers.isEmpty, !isOnSelection(event) {
+            list.trackSelection(from: event, extending: event.modifierFlags.contains(.shift))
+            return
+        }
+        // Not this click's to extend from, nor the next one's.
+        list?.shiftClickAnchor = nil
         super.mouseDown(with: event)
+    }
+
+    /// Whether `event` is a press on this view's own selection, which drags it.
+    private func isOnSelection(_ event: NSEvent) -> Bool {
+        let range = selectedRange()
+        guard window?.firstResponder === self, range.length > 0, let layoutManager, let textContainer else {
+            return false
+        }
+        var point = convert(event.locationInWindow, from: nil)
+        point.x -= textContainerOrigin.x
+        point.y -= textContainerOrigin.y
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        var hit = false
+        layoutManager.enumerateEnclosingRects(
+            forGlyphRange: glyphs,
+            withinSelectedGlyphRange: glyphs,
+            in: textContainer
+        ) { rect, stop in
+            if rect.contains(point) {
+                hit = true
+                stop.pointee = true
+            }
+        }
+        return hit
+    }
+
+    /// The selection's anchor (`selectionAnchor`), when it's still one of its ends; otherwise its start.
+    var anchorLocation: Int {
+        let range = selectedRange()
+        if let anchor = selectionAnchor, anchor == range.location || anchor == NSMaxRange(range) {
+            return anchor
+        }
+        return range.location
+    }
+
+    /// Taking the keyboard ends the list's own selection, as a click elsewhere in a text view ends its selection.
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            list?.blockDidTakeKeyboard(self)
+        }
+        return became
     }
 
     /// A composition is committed as the keyboard leaves (a click in another block, the canvas): AppKit leaves it marked
@@ -196,16 +253,21 @@ final class TextBlockView: NSTextView {
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        list?.validateUndo(item) ?? super.validateUserInterfaceItem(item)
+        list?.validateUndo(item) ?? list?.validateEditItem(item, inBlock: true) ?? super.validateUserInterfaceItem(item)
     }
 
-    /// One selection at a time: an edit across several would reach the model as one block's change.
+    /// One selection at a time: an edit across several would reach the model as one block's change. A caret is the
+    /// anchor of whatever Shift-moves select from it.
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(Array(ranges.prefix(1)), affinity: affinity, stillSelecting: stillSelecting)
+        let range = selectedRange()
+        if range.length == 0 {
+            selectionAnchor = range.location
+        }
     }
 
-    /// Plain text only, until the document-wide paste: rich text would bring fonts and links no semantic attribute
-    /// stands for, which would look styled and save plain.
+    /// Plain text only for drags in and out (Copy and Paste go through the list, `BlockListView+Clipboard.swift`): rich
+    /// text would bring fonts and links no semantic attribute stands for, which would look styled and save plain.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
         [.string]
     }
@@ -214,8 +276,48 @@ final class TextBlockView: NSTextView {
         [.string]
     }
 
-    /// The selection as plain text, with an image as its Markdown and a hard break as a line ending, until the
-    /// document-wide copy: an image's character alone would paste as nothing, and a hard break's as a stray U+2028.
+    override func copy(_ sender: Any?) {
+        list?.copySelection()
+    }
+
+    override func cut(_ sender: Any?) {
+        list?.cutSelection()
+    }
+
+    override func paste(_ sender: Any?) {
+        list?.paste(asPlainText: false)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        list?.paste(asPlainText: true)
+    }
+
+    override func pasteAsRichText(_ sender: Any?) {
+        list?.paste(asPlainText: false)
+    }
+
+    override func selectAll(_ sender: Any?) {
+        list?.selectAll()
+    }
+
+    func selectBlock(_ sender: Any?) {
+        list?.selectBlock()
+    }
+
+    func duplicate(_ sender: Any?) {
+        list?.duplicateBlocks()
+    }
+
+    override func performTextFinderAction(_ sender: Any?) {
+        list?.performFindAction(sender)
+    }
+
+    override func performFindPanelAction(_ sender: Any?) {
+        list?.performFindAction(sender)
+    }
+
+    /// The selection as plain text, with an image as its Markdown and a hard break as a line ending, for a drag or a
+    /// service: an image's character alone would paste as nothing, and a hard break's as a stray U+2028.
     override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard type == .string, let storage = textStorage else {
             return super.writeSelection(to: pboard, type: type)
@@ -239,7 +341,11 @@ final class TextBlockView: NSTextView {
         return pboard.setString(text, forType: .string)
     }
 
-    override func cancelOperation(_ sender: Any?) {}
+    /// Esc: the find bar closes, or the block is selected whole (`BlockListView.escape(in:)`). An input method composing
+    /// takes Esc first, to cancel the composition.
+    override func cancelOperation(_ sender: Any?) {
+        list?.escape(in: self)
+    }
 
     override func complete(_ sender: Any?) {}
 }

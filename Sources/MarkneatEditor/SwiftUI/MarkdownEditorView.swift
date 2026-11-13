@@ -14,6 +14,8 @@ public final class EditorController {
     public var onEdit: (() -> Void)?
     /// Called as an input method starts or stops composing in a block, whose marked text isn't in the document yet.
     public var onComposingChange: ((Bool) -> Void)?
+    /// Called as whole blocks become selected (Esc) or stop being, which Edit ▸ Duplicate acts on.
+    public var onBlockSelectionChange: ((Bool) -> Void)?
     /// The app's generation of the document the view shows: as `MarkdownEditorView` hands one over, and as `commit`
     /// returns the view's own edits. `commit` checks it, since an edit made against an older document's blocks would
     /// land on other ones.

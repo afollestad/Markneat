@@ -7,8 +7,7 @@ extension BlockListView {
     /// Handles `selector` for `view`, returning whether it did. Vertical moves keep the caret's horizontal place
     /// (`stickyX`) from one block to the next; anything else lets it go.
     func perform(_ selector: Selector, in view: TextBlockView) -> Bool {
-        let vertical = selector == #selector(NSResponder.moveUp(_:)) || selector == #selector(NSResponder.moveDown(_:))
-        if !vertical {
+        if !Self.verticalMoves.contains(selector) {
             stickyX = nil
         }
         // A composition still marked in another block (its view no longer has the keyboard) lands first, rather than
@@ -16,6 +15,9 @@ extension BlockListView {
         commitMarkedText()
         guard let document, let item = item(of: view) else {
             return false
+        }
+        if let move = Self.selectionMove(for: selector) {
+            return extendSelection(move, in: view, item: item)
         }
         let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
@@ -60,6 +62,13 @@ extension BlockListView {
         }
         return true
     }
+
+    /// The moves that keep `stickyX`.
+    private static let verticalMoves: Set<Selector> = [
+        #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)),
+        #selector(NSResponder.moveUpAndModifySelection(_:)), #selector(NSResponder.moveDownAndModifySelection(_:)),
+        #selector(NSResponder.pageUpAndModifySelection(_:)), #selector(NSResponder.pageDownAndModifySelection(_:))
+    ]
 
     // MARK: - Structural edits
 
@@ -236,12 +245,12 @@ extension BlockListView {
         return nil
     }
 
-    /// The caret's rect in the canvas.
-    func caretRect(in view: TextBlockView) -> NSRect {
+    /// The caret's rect in the canvas, or where it would be at `location`.
+    func caretRect(in view: TextBlockView, at location: Int? = nil) -> NSRect {
         guard let layoutManager = view.layoutManager, let container = view.textContainer else {
             return .zero
         }
-        let location = view.selectedRange().location
+        let location = location ?? view.selectedRange().location
         let glyphs = layoutManager.numberOfGlyphs
         var rect: NSRect
         if glyphs == 0 {
@@ -262,16 +271,16 @@ extension BlockListView {
         return canvas.convert(rect, from: view)
     }
 
-    private func isOnFirstLine(_ view: TextBlockView) -> Bool {
-        lineRect(at: view.selectedRange().location, in: view).minY <= firstLineRect(in: view).minY + 0.5
+    func isOnFirstLine(_ view: TextBlockView, at location: Int? = nil) -> Bool {
+        lineRect(at: location ?? view.selectedRange().location, in: view).minY <= firstLineRect(in: view).minY + 0.5
     }
 
-    private func isOnLastLine(_ view: TextBlockView) -> Bool {
-        lineRect(at: view.selectedRange().location, in: view).minY >= lastLineRect(in: view).minY - 0.5
+    func isOnLastLine(_ view: TextBlockView, at location: Int? = nil) -> Bool {
+        lineRect(at: location ?? view.selectedRange().location, in: view).minY >= lastLineRect(in: view).minY - 0.5
     }
 
     /// The line fragment holding the caret at `location`, in the view.
-    private func lineRect(at location: Int, in view: TextBlockView) -> NSRect {
+    func lineRect(at location: Int, in view: TextBlockView) -> NSRect {
         guard let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
             return firstLineRect(in: view)
         }

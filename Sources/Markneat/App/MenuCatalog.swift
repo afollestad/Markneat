@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A key equivalent: the key and its modifiers.
@@ -28,6 +29,7 @@ struct MenuShortcut: Hashable {
 enum MenuHome: Hashable {
     case app
     case file
+    case edit
     case view
     case help
 }
@@ -48,6 +50,14 @@ enum MenuCommand: CaseIterable {
     case rename
     case revealInFinder
     case moveToTrash
+    case pasteAndMatchStyle
+    case selectBlock
+    case duplicate
+    case find
+    case findAndReplace
+    case findNext
+    case findPrevious
+    case useSelectionForFind
     case toggleSource
     case showAllFiles
     case website
@@ -74,6 +84,14 @@ enum MenuCommand: CaseIterable {
         case .rename: "Rename…"
         case .revealInFinder: "Reveal in Finder"
         case .moveToTrash: "Move to Trash"
+        case .pasteAndMatchStyle: "Paste and Match Style"
+        case .selectBlock: "Select Block"
+        case .duplicate: "Duplicate"
+        case .find: "Find…"
+        case .findAndReplace: "Find and Replace…"
+        case .findNext: "Find Next"
+        case .findPrevious: "Find Previous"
+        case .useSelectionForFind: "Use Selection for Find"
         case .toggleSource: "Show Source"
         case .showAllFiles: "Show All Files"
         case .website: "Markneat Website"
@@ -89,6 +107,12 @@ enum MenuCommand: CaseIterable {
         case .open: MenuShortcut("o")
         case .openLastICloudWorkspace: MenuShortcut("l", [.command, .shift])
         case .save: MenuShortcut("s")
+        case .pasteAndMatchStyle: MenuShortcut("v", [.command, .option, .shift])
+        case .duplicate: MenuShortcut("d")
+        case .find: MenuShortcut("f")
+        case .findAndReplace: MenuShortcut("f", [.command, .option])
+        case .findNext: MenuShortcut("g")
+        case .findPrevious: MenuShortcut("g", [.command, .shift])
         case .toggleSource: MenuShortcut("/")
         default: nil
         }
@@ -99,6 +123,7 @@ enum MenuCommand: CaseIterable {
         switch self {
         case .moveToTrash: "⌘⌫ in the sidebar"
         case .rename: "Return in the sidebar"
+        case .selectBlock: "Escape in the document"
         default: nil
         }
     }
@@ -106,9 +131,24 @@ enum MenuCommand: CaseIterable {
     var home: MenuHome {
         switch self {
         case .about: .app
+        case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind:
+            .edit
         case .toggleSource, .showAllFiles: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file
+        }
+    }
+
+    /// The find bar action a Find command performs (`NSTextFinder.Action`), sent as its sender's tag the way AppKit's own
+    /// Find items send it, so the rendered view and source mode's text view both answer it.
+    var finderAction: NSTextFinder.Action? {
+        switch self {
+        case .find: .showFindInterface
+        case .findAndReplace: .showReplaceInterface
+        case .findNext: .nextMatch
+        case .findPrevious: .previousMatch
+        case .useSelectionForFind: .setSearchString
+        default: nil
         }
     }
 
@@ -126,8 +166,8 @@ enum MenuCommand: CaseIterable {
     static let systemShortcuts: Set<MenuShortcut> = [
         MenuShortcut("q"), MenuShortcut("w"), MenuShortcut("h"), MenuShortcut("h", [.command, .option]), MenuShortcut("m"),
         MenuShortcut(","), MenuShortcut("z"), MenuShortcut("z", [.command, .shift]), MenuShortcut("x"), MenuShortcut("c"),
-        MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("f"), MenuShortcut("g"), MenuShortcut("g", [.command, .shift]),
-        MenuShortcut("e"), MenuShortcut("j"), MenuShortcut(";"), MenuShortcut(":"), MenuShortcut("s", [.command, .control]),
+        MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("e"), MenuShortcut("j"), MenuShortcut(";"), MenuShortcut(":"),
+        MenuShortcut("s", [.command, .control]),
         MenuShortcut("f", [.command, .control]), MenuShortcut("t", [.command, .option]), MenuShortcut("w", [.command, .option]),
         MenuShortcut("\t", [.control]), MenuShortcut("\t", [.control, .shift])
     ]

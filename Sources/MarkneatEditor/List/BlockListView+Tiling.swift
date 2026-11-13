@@ -16,15 +16,21 @@ extension BlockListView {
         isTiling = true
         defer { isTiling = false }
         let geometry = columnGeometry()
-        let anchor = explicitAnchor ?? captureAnchor(geometry)
+        // As the find bar opens or closes, the clip view's top inset changes under an unmoved scroll: what showed at the top
+        // before is what stays at the top of what shows now.
+        let inset = contentView.contentInsets.top
+        let shownTop = lastInsetTop.map { contentView.bounds.minY + $0 } ?? visibleTop
+        let anchor = explicitAnchor ?? captureAnchor(geometry, at: shownTop)
         // At the end, the view stays at the end as the blocks there are measured: holding the block at the top still
         // instead would leave the rest of a tail that measured taller than estimated below the view. Exactly at the
         // limit (where End and jumps land), or within a pixel of it and unmoved since the last tile; a scroll up that
         // small is the person moving, which mustn't be undone.
-        let limit = canvas.frame.height - contentView.bounds.height
+        let limits = scrollLimits
+        let limit = limits.upper
         let top = contentView.bounds.minY
         let unmoved = lastTiledTop.map { abs($0 - top) <= 0.01 } ?? false
-        let pinnedToEnd = explicitAnchor == nil && limit > 0
+        // Only a document longer than the view has an end apart from its top.
+        let pinnedToEnd = explicitAnchor == nil && limit > max(limits.lower, 0)
             && (abs(top - limit) <= 0.01 || (abs(top - limit) <= 0.5 && unmoved))
         if abs(index.width - Double(geometry.width)) > 0.25 {
             index.width = Double(geometry.width)
@@ -54,15 +60,17 @@ extension BlockListView {
         sizeCanvas(geometry)
         holdPlace()
         lastTiledTop = contentView.bounds.minY
+        lastInsetTop = inset
         placeMounted(geometry)
         schedulePrefetch(document, geometry)
     }
 
-    func captureAnchor(_ geometry: ColumnGeometry) -> Anchor? {
+    /// The item at the top of what shows (or at `shownTop`, in the canvas), and how far into its slot that is.
+    func captureAnchor(_ geometry: ColumnGeometry, at shownTop: CGFloat? = nil) -> Anchor? {
         guard index.count > 0 else {
             return nil
         }
-        let top = Double(contentView.bounds.minY - geometry.top)
+        let top = Double((shownTop ?? visibleTop) - geometry.top)
         let item = index.item(at: top)
         return Anchor(item: item, offset: top - index.y(ofItem: item))
     }
@@ -73,14 +81,14 @@ extension BlockListView {
             return
         }
         let offset = min(anchor.offset, index.height(ofItem: anchor.item))
-        let target = geometry.top + CGFloat(index.y(ofItem: anchor.item) + offset)
+        let target = geometry.top + CGFloat(index.y(ofItem: anchor.item) + offset) - contentView.contentInsets.top
         let current = contentView.bounds.minY
         // Unchanged is left alone, even past either end: scrolling there would cut a rubber-band bounce short.
         guard abs(target - current) > 0.01 else {
             return
         }
-        let limit = max(canvas.frame.height - contentView.bounds.height, 0)
-        let clamped = min(max(target, 0), limit)
+        let limits = scrollLimits
+        let clamped = min(max(target, limits.lower), limits.upper)
         guard abs(clamped - current) > 0.01 else {
             return
         }
@@ -92,7 +100,7 @@ extension BlockListView {
         guard (verticalScroller as? BlockListScroller)?.isTrackingKnob != true else {
             return
         }
-        let limit = max(canvas.frame.height - contentView.bounds.height, 0)
+        let limit = scrollLimits.upper
         guard abs(contentView.bounds.minY - limit) > 0.01 else {
             return
         }
@@ -248,6 +256,12 @@ extension BlockListView {
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
         }
         canvas.chrome = Self.joiningQuoteBars(chrome)
+        if selection != nil || blockSelection != nil {
+            updateSelectionOverlay()
+        }
+        if !findMatches.isEmpty || !canvas.findHighlights.isEmpty {
+            updateFindHighlights()
+        }
     }
 
     /// One bar per run of a quote's blocks: each block's piece meets the next one's, and drawn apart, their rounded ends
@@ -299,7 +313,7 @@ extension BlockListView {
         return result
     }
 
-    static func marker(for item: ListItemFrame, depth: Int) -> String {
+    nonisolated static func marker(for item: ListItemFrame, depth: Int) -> String {
         if let task = item.task {
             return task ? "☑" : "☐"
         }

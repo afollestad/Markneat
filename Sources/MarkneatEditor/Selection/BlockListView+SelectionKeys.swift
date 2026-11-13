@@ -1,0 +1,336 @@
+import AppKit
+import MarkneatKit
+
+/// The keys that act on a selection: Shift with a move extends it across blocks, and typing, Return, or Delete replace
+/// it, one undo step each, which typing after it joins.
+extension BlockListView {
+    /// How far a Shift-move takes a selection's moving end.
+    enum SelectionMove: Equatable {
+        case character(forward: Bool)
+        case word(forward: Bool)
+        case lineEdge(forward: Bool)
+        case paragraph(forward: Bool)
+        case line(forward: Bool)
+        case page(forward: Bool)
+        case document(forward: Bool)
+    }
+
+    static func selectionMove(for selector: Selector) -> SelectionMove? {
+        switch selector {
+        case #selector(NSResponder.moveRightAndModifySelection(_:)), #selector(NSResponder.moveForwardAndModifySelection(_:)):
+            .character(forward: true)
+        case #selector(NSResponder.moveLeftAndModifySelection(_:)), #selector(NSResponder.moveBackwardAndModifySelection(_:)):
+            .character(forward: false)
+        case #selector(NSResponder.moveWordRightAndModifySelection(_:)), #selector(NSResponder.moveWordForwardAndModifySelection(_:)):
+            .word(forward: true)
+        case #selector(NSResponder.moveWordLeftAndModifySelection(_:)), #selector(NSResponder.moveWordBackwardAndModifySelection(_:)):
+            .word(forward: false)
+        case #selector(NSResponder.moveToEndOfLineAndModifySelection(_:)), #selector(NSResponder.moveToRightEndOfLineAndModifySelection(_:)):
+            .lineEdge(forward: true)
+        case #selector(NSResponder.moveToBeginningOfLineAndModifySelection(_:)), #selector(NSResponder.moveToLeftEndOfLineAndModifySelection(_:)):
+            .lineEdge(forward: false)
+        case #selector(NSResponder.moveToEndOfParagraphAndModifySelection(_:)), #selector(NSResponder.moveParagraphForwardAndModifySelection(_:)):
+            .paragraph(forward: true)
+        case #selector(NSResponder.moveToBeginningOfParagraphAndModifySelection(_:)),
+             #selector(NSResponder.moveParagraphBackwardAndModifySelection(_:)):
+            .paragraph(forward: false)
+        case #selector(NSResponder.moveDownAndModifySelection(_:)):
+            .line(forward: true)
+        case #selector(NSResponder.moveUpAndModifySelection(_:)):
+            .line(forward: false)
+        case #selector(NSResponder.pageDownAndModifySelection(_:)):
+            .page(forward: true)
+        case #selector(NSResponder.pageUpAndModifySelection(_:)):
+            .page(forward: false)
+        case #selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)):
+            .document(forward: true)
+        case #selector(NSResponder.moveToBeginningOfDocumentAndModifySelection(_:)):
+            .document(forward: false)
+        default:
+            nil
+        }
+    }
+
+    // MARK: - Extending
+
+    /// A Shift-move in `view`, whose own text view extends its selection while it stays inside: one that would leave
+    /// the block makes it the list's selection, from the same anchor. Returns whether the list took it.
+    func extendSelection(_ move: SelectionMove, in view: TextBlockView, item: Int) -> Bool {
+        let range = view.selectedRange()
+        let anchorLocation = view.anchorLocation
+        let focusLocation = anchorLocation == range.location ? NSMaxRange(range) : range.location
+        let length = (view.string as NSString).length
+        let onLastLine = isOnLastLine(view, at: focusLocation)
+        let onFirstLine = isOnFirstLine(view, at: focusLocation)
+        let leaves: Bool = switch move {
+        case .character(let forward), .word(let forward), .paragraph(let forward):
+            forward ? focusLocation >= length : focusLocation == 0
+        case .line(let forward):
+            forward ? onLastLine : onFirstLine
+        case .lineEdge:
+            false
+        case .page, .document:
+            true
+        }
+        guard leaves else {
+            return false
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        let anchor = DocumentPosition(index: leafIndex, offset: Self.modelOffset(anchorLocation, in: view))
+        let focus = DocumentPosition(index: leafIndex, offset: Self.modelOffset(focusLocation, in: view))
+        if case .line = move, stickyX == nil {
+            stickyX = caretRect(in: view, at: focusLocation).minX
+        }
+        moveFocus(of: DocumentSelection(anchor: anchor, focus: focus), by: move)
+        return true
+    }
+
+    /// Moves the list's selection's focus by `move`, keeping its anchor.
+    func moveFocus(of selection: DocumentSelection, by move: SelectionMove) {
+        switch move {
+        case .line, .page:
+            break
+        default:
+            stickyX = nil
+        }
+        let focus = movedFocus(from: selection.focus, by: move)
+        select(anchor: selection.anchor, focus: focus)
+        reveal(index.firstItem(ofLeaf: focus.index))
+        updateSelectionOverlay()
+    }
+
+    /// Where `focus` goes by `move`: within its block as its text view would move a caret, and on into the next or
+    /// previous block at its edge. A block that can't hold a caret is crossed in one step, taking it whole.
+    func movedFocus(from focus: DocumentPosition, by move: SelectionMove) -> DocumentPosition {
+        guard let document, !document.leaves.isEmpty else {
+            return focus
+        }
+        let lastLeaf = document.leaves.count - 1
+        switch move {
+        case .document(let forward):
+            return forward ? DocumentPosition(index: lastLeaf, offset: length(ofLeaf: lastLeaf)) : DocumentPosition(index: 0, offset: 0)
+        case .page(let forward):
+            let geometry = columnGeometry()
+            let line = caretLine(at: focus, isEnd: false, geometry)
+            let column = stickyX ?? line.caretX
+            stickyX = column
+            let distance = max(contentView.bounds.height - theme.pointsPerEm * 1.5, theme.pointsPerEm)
+            return position(at: NSPoint(x: column, y: forward ? line.bottom + distance : line.top - distance)) ?? focus
+        case .line(let forward):
+            return movedVertically(from: focus, forward: forward)
+        case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward):
+            let focusLength = length(ofLeaf: focus.index)
+            if holdsCaret(focus.index), let view = revealedView(ofLeaf: focus.index) {
+                let location = Self.viewLocation(focus.offset, in: view)
+                let atEdge = forward ? location >= (view.string as NSString).length : location == 0
+                if !atEdge || move == .lineEdge(forward: forward) {
+                    return DocumentPosition(index: focus.index, offset: Self.modelOffset(moved(location, by: move, in: view), in: view))
+                }
+            } else if forward ? focus.offset < focusLength : focus.offset > 0 {
+                return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
+            }
+            if case .lineEdge = move {
+                return focus
+            }
+            let next = focus.index + (forward ? 1 : -1)
+            guard next >= 0, next <= lastLeaf else {
+                return focus
+            }
+            // Into a text block, its start (or end): the break between the two is what's crossed. Into one that can't
+            // hold a caret, past it: it's taken whole.
+            if holdsCaret(next) {
+                return DocumentPosition(index: next, offset: forward ? 0 : length(ofLeaf: next))
+            }
+            return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+        }
+    }
+
+    /// `location` in `view` moved by `move`, as the text view moves its caret.
+    private func moved(_ location: Int, by move: SelectionMove, in view: TextBlockView) -> Int {
+        let saved = view.selectedRange()
+        let savedAnchor = view.selectionAnchor
+        view.setSelectedRange(NSRange(location: location, length: 0))
+        let command: Selector? = switch move {
+        case .character(let forward):
+            forward ? #selector(NSResponder.moveRight(_:)) : #selector(NSResponder.moveLeft(_:))
+        case .word(let forward):
+            forward ? #selector(NSResponder.moveWordRight(_:)) : #selector(NSResponder.moveWordLeft(_:))
+        case .lineEdge(let forward):
+            forward ? #selector(NSResponder.moveToEndOfLine(_:)) : #selector(NSResponder.moveToBeginningOfLine(_:))
+        case .paragraph(let forward):
+            forward ? #selector(NSResponder.moveToEndOfParagraph(_:)) : #selector(NSResponder.moveToBeginningOfParagraph(_:))
+        case .line, .page, .document:
+            nil
+        }
+        // Straight to the text view's own move, past `TextBlockView.doCommand(by:)`, which would hand it back here.
+        if let command {
+            view.perform(command, with: nil)
+        }
+        let result = view.selectedRange().location
+        view.setSelectedRange(saved)
+        view.selectionAnchor = savedAnchor
+        return result
+    }
+
+    /// `focus` a line up or down, at the column the moves started at (`stickyX`), into the next block at its edge.
+    private func movedVertically(from focus: DocumentPosition, forward: Bool) -> DocumentPosition {
+        guard let document else {
+            return focus
+        }
+        let geometry = columnGeometry()
+        let column = stickyX ?? caretLine(at: focus, isEnd: false, geometry).caretX
+        stickyX = column
+        let focusLength = length(ofLeaf: focus.index)
+        if holdsCaret(focus.index), let view = revealedView(ofLeaf: focus.index) {
+            let location = Self.viewLocation(focus.offset, in: view)
+            if !(forward ? isOnLastLine(view, at: location) : isOnFirstLine(view, at: location)) {
+                let line = lineRect(at: location, in: view)
+                let point = NSPoint(x: view.convert(NSPoint(x: column, y: 0), from: canvas).x, y: forward ? line.maxY + 1 : line.minY - 1)
+                return DocumentPosition(index: focus.index, offset: Self.modelOffset(view.characterIndexForInsertion(at: point), in: view))
+            }
+        } else if !holdsCaret(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
+            return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
+        }
+        let next = focus.index + (forward ? 1 : -1)
+        guard next >= 0, next < document.leaves.count else {
+            return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
+        }
+        if holdsCaret(next), let view = revealedView(ofLeaf: next) {
+            let line = forward ? lineRect(at: 0, in: view) : lineRect(at: (view.string as NSString).length, in: view)
+            let point = NSPoint(x: view.convert(NSPoint(x: column, y: 0), from: canvas).x, y: line.midY)
+            return DocumentPosition(index: next, offset: Self.modelOffset(view.characterIndexForInsertion(at: point), in: view))
+        }
+        return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+    }
+
+    /// Leaf `leafIndex`'s view, mounted and scrolled into view if it wasn't.
+    func revealedView(ofLeaf leafIndex: Int) -> TextBlockView? {
+        let item = index.firstItem(ofLeaf: leafIndex)
+        if mounted[item] == nil {
+            reveal(item)
+        }
+        return mounted[item]?.view
+    }
+
+    // MARK: - The canvas's keys
+
+    /// Handles `selector` for the canvas while it holds the list's selection or selected blocks. Returns whether it did.
+    func performOnSelection(_ selector: Selector) -> Bool {
+        if blockSelection != nil {
+            return performOnBlocks(selector)
+        }
+        if selector == #selector(NSResponder.cancelOperation(_:)) {
+            return selectBlocksOfSelection()
+        }
+        guard let selection else {
+            return false
+        }
+        if let move = Self.selectionMove(for: selector) {
+            moveFocus(of: selection, by: move)
+            return true
+        }
+        // Where a click left nothing selected (a divider, a read-only block), the keys scroll as they would anyway.
+        guard !selection.isEmpty else {
+            return false
+        }
+        switch selector {
+        case _ where Self.deletions.contains(selector):
+            if isEditable {
+                deleteSelection(named: "Delete")
+            } else {
+                NSSound.beep()
+            }
+        case _ where Self.insertions.contains(selector):
+            guard isEditable, replaceSelection() != nil, let view = window?.firstResponder as? TextBlockView else {
+                NSSound.beep()
+                return true
+            }
+            view.doCommand(by: selector)
+        case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveBackward(_:)), #selector(NSResponder.moveUp(_:)),
+             #selector(NSResponder.moveWordLeft(_:)), #selector(NSResponder.moveToBeginningOfLine(_:)),
+             #selector(NSResponder.moveToBeginningOfParagraph(_:)):
+            collapse(to: selection.start)
+        case #selector(NSResponder.moveRight(_:)), #selector(NSResponder.moveForward(_:)), #selector(NSResponder.moveDown(_:)),
+             #selector(NSResponder.moveWordRight(_:)), #selector(NSResponder.moveToEndOfLine(_:)),
+             #selector(NSResponder.moveToEndOfParagraph(_:)):
+            collapse(to: selection.end)
+        default:
+            return false
+        }
+        return true
+    }
+
+    private static let deletions: Set<Selector> = [
+        #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteForward(_:)),
+        #selector(NSResponder.deleteWordBackward(_:)), #selector(NSResponder.deleteWordForward(_:)),
+        #selector(NSResponder.deleteToBeginningOfLine(_:)), #selector(NSResponder.deleteToEndOfLine(_:)),
+        #selector(NSResponder.deleteToBeginningOfParagraph(_:)), #selector(NSResponder.deleteToEndOfParagraph(_:)),
+        #selector(NSResponder.deleteBackwardByDecomposingPreviousCharacter(_:))
+    ]
+
+    private static let insertions: Set<Selector> = [
+        #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertParagraphSeparator(_:)),
+        #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), #selector(NSResponder.insertLineBreak(_:)),
+        #selector(NSResponder.insertTab(_:))
+    ]
+
+    /// The selection gives way to the caret at `position`, or, in a block that takes none, to nothing.
+    func collapse(to position: DocumentPosition) {
+        selection = nil
+        if isEditable, holdsCaret(position.index) {
+            placeCaret(at: position)
+        }
+    }
+
+    // MARK: - Replacing
+
+    /// Deletes the list's selection as one undo step (`name`), and puts the caret where it was. Returns the caret, or
+    /// `nil` when nothing could be deleted.
+    @discardableResult
+    func deleteSelection(named name: String) -> DocumentPosition? {
+        guard isEditable, let selection, let document else {
+            return nil
+        }
+        guard let range = selection.deletable(in: document) else {
+            // Only the space between blocks: nothing to delete, and the caret goes where it starts.
+            collapse(to: selection.start)
+            return caretPosition()
+        }
+        var caret: DocumentPosition?
+        let committed = commitStructural(touching: range.start.index, named: name, selection: selection) { document in
+            reconcile([range.start.index, range.end.index], in: &document)
+            caret = document.delete(from: range.start, to: range.end)
+        }
+        guard committed, let caret else {
+            return nil
+        }
+        self.selection = nil
+        ensureABlock()
+        placeCaretOrTakeKeyboard(at: caret)
+        return caretPosition()
+    }
+
+    /// Deletes the selection for what replaces it (typing, a Return, a paste), and joins whatever is typed next to the
+    /// same undo step. Returns the caret.
+    func replaceSelection() -> DocumentPosition? {
+        guard let caret = deleteSelection(named: "Typing"), let document, caret.index < document.leaves.count else {
+            return nil
+        }
+        history.continueTypingRun(in: document.leaves[caret.index].id)
+        return caret
+    }
+
+    /// Typing over the list's selection: it goes, and the key goes to the caret's block, through its input context, so
+    /// an input method composes it as anywhere else. `event` is the key that typed `text`, when a key did.
+    func typeOverSelection(_ text: String, event: NSEvent?) {
+        guard isEditable, replaceSelection() != nil, let view = window?.firstResponder as? TextBlockView else {
+            NSSound.beep()
+            return
+        }
+        if let event, event.type == .keyDown {
+            view.keyDown(with: event)
+        } else {
+            view.insertText(text, replacementRange: view.selectedRange())
+        }
+    }
+}

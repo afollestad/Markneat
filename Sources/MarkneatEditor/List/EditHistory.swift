@@ -27,16 +27,21 @@ final class EditHistory {
         register(EditSnapshot(document: document, start: start, caret: caret), named: "Typing")
     }
 
-    func recordStructural(_ snapshot: EditSnapshot) {
+    func recordStructural(_ snapshot: EditSnapshot, named name: String = "Typing") {
         typingRun = nil
         guard !isRestoring else {
             return
         }
-        register(snapshot, named: "Typing")
+        register(snapshot, named: name)
     }
 
     func breakTypingRun() {
         typingRun = nil
+    }
+
+    /// Typing in `block` from here on joins the step just recorded, as typing over a selection joins its deletion.
+    func continueTypingRun(in block: BlockID) {
+        typingRun = block
     }
 
     /// Each step is a group of its own (the manager doesn't group by event: two edits in one turn of the run loop,
@@ -74,13 +79,41 @@ final class EditHistory {
             return
         }
         let caret = list.caretPosition()
-        let name = undoManager?.undoActionName ?? "Typing"
-        guard list.commitEdit(touching: snapshot.start, { $0 = snapshot.document }) != nil else {
+        let selection = list.selection
+        let blocks = list.blockSelection
+        let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
+        let committed = if let touched = snapshot.touched {
+            list.commitEdit(changing: touched) { $0 = snapshot.document }
+        } else {
+            list.commitEdit(touching: snapshot.start) { $0 = snapshot.document }
+        }
+        guard committed != nil else {
             return
         }
-        register(EditSnapshot(document: current, start: snapshot.start, caret: caret), named: name)
-        // A step noted without a caret (the canvas had the keyboard) still leaves one, at the start of its block, so
-        // typing goes on.
-        list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? DocumentPosition(index: snapshot.start, offset: 0))
+        register(
+            EditSnapshot(document: current, start: snapshot.start, caret: caret, selection: selection, blocks: blocks, touched: snapshot.touched),
+            named: name
+        )
+        // What was selected comes back selected. A step noted without a caret (the canvas had the keyboard) still leaves
+        // one, at the start of its block, so typing goes on.
+        if let blocks = snapshot.blocks {
+            list.selectBlocks(blocks)
+        } else if let selection = snapshot.selection {
+            list.select(anchor: selection.anchor, focus: selection.focus)
+        } else {
+            list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? DocumentPosition(index: snapshot.start, offset: 0))
+        }
     }
+}
+
+/// What the history needs to remember about an edit: the document before it, the first leaf it touched, and the
+/// caret or selection before it. An edit that changed scattered leaves in place (Replace All) lists them in `touched`,
+/// so putting it back refreshes those alone.
+struct EditSnapshot {
+    let document: MarkdownDocument
+    let start: Int
+    let caret: DocumentPosition?
+    var selection: DocumentSelection?
+    var blocks: BlockSelection?
+    var touched: [Int]?
 }

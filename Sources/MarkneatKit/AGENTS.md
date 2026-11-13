@@ -17,6 +17,7 @@ These instructions cover `Sources/MarkneatKit/`: the document model, parsing and
 ## Editing and Saving
 
 - **Change leaves only through `DocumentEdit`'s operations** (`Editing/`). They give new leaves `.automatic` trivia, re-prefix leaves whose neighbors change (`LeafBody.moved`), and record restructured lists, which `MarkdownSerializer` relies on to copy every other leaf byte for byte and renumber only edited lists.
+- **When adding a `LeafKind` or `InlineStyle`, or changing what one means, update every renderer of the model:** `HTML/HTMLRenderer.swift`, `HTML/HTMLImporter.swift` where pasted HTML can express it, and `Sources/MarkneatEditor/Clipboard/RichTextRenderer.swift`; their fallbacks copy it as plain text or nothing.
 
 ## Files and Sessions
 

@@ -1,0 +1,170 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+/// The clipboard's HTML both ways: what Markneat offers other apps (`HTMLRenderer`), and what it makes of what they
+/// offer it (`HTMLImporter`).
+struct HTMLConversionTests {
+    @Test
+    func renderingNestsListsQuotesAndStyles() {
+        let document = MarkdownParser.parse(SourceBuffer("""
+        # Title
+
+        Some **bold *and* italic** text with `code` and [a link](https://example.com "Tip").
+
+        - one
+          1. nested
+        - [x] done
+
+        > Quoted
+        > line\\
+        > broken
+
+        ```swift
+        let x = 1 < 2
+        ```
+
+        ---
+
+        """))
+        #expect(HTMLRenderer.html(of: document) == """
+        <h1>Title</h1>
+        <p>Some <strong>bold <em>and</em> italic</strong> text with <code>code</code> and \
+        <a href="https://example.com" title="Tip">a link</a>.</p>
+        <ul>
+        <li>one
+        <ol>
+        <li>nested
+        </li>
+        </ol>
+        </li>
+        <li><input type="checkbox" checked disabled> done
+        </li>
+        </ul>
+        <blockquote>
+        <p>Quoted
+        line<br>
+        broken</p>
+        </blockquote>
+        <pre><code class="language-swift">let x = 1 &lt; 2
+        </code></pre>
+        <hr>
+
+        """)
+    }
+
+    @Test
+    func renderingWritesTablesWithTheirAlignments() {
+        let document = MarkdownParser.parse(SourceBuffer("| a | b |\n| :- | -: |\n| *1* | 2 |\n"))
+        #expect(HTMLRenderer.html(of: document) == """
+        <table>
+        <thead>
+        <tr><th align="left">a</th><th align="right">b</th></tr>
+        </thead>
+        <tbody>
+        <tr><td align="left"><em>1</em></td><td align="right">2</td></tr>
+        </tbody>
+        </table>
+
+        """)
+    }
+
+    /// Overlapping styles close and reopen where they cross, so the HTML nests.
+    @Test
+    func renderingNestsOverlappingStyles() {
+        let content = InlineContent(text: "abcd", spans: [InlineSpan(0..<3, .strong(.asterisk)), InlineSpan(2..<4, .emphasis(.asterisk))])
+        #expect(HTMLRenderer.inline(content) == "<strong>ab<em>c</em></strong><em>d</em>")
+    }
+
+    @Test
+    func importingReadsBlocksAndStyles() throws {
+        let fragment = try #require(HTMLImporter.fragment(from: """
+        <html><head><style>p { color: red }</style></head><body>
+        <h2>Heading</h2>
+        <p>Some <b>bold</b>,   <i>italic</i>&nbsp;and <a href="https://x.dev">linked</a> text&amp;more.<br>Next line</p>
+        <ul><li>one<li>two<ul><li>nested</li></ul></ul>
+        <ol start="3"><li><input type="checkbox" checked> task</li></ol>
+        <blockquote><p>quoted</p></blockquote>
+        <pre><code class="language-js">if (a &lt; b) {
+          go()
+        }</code></pre>
+        <hr>
+        </body></html>
+        """))
+        #expect(String(utf8: fragment.markdown) == """
+        ## Heading
+
+        Some **bold**, *italic*\u{A0}and [linked](https://x.dev) text&more.\\
+        Next line
+
+        - one
+        - two
+          - nested
+
+        3. [x] task
+
+        > quoted
+
+        ```js
+        if (a < b) {
+          go()
+        }
+        ```
+
+        ---
+
+        """)
+    }
+
+    /// Google Docs wraps a copy in a `<b>` that isn't bold, and bolds with `font-weight` instead.
+    @Test
+    func importingFollowsInlineStyles() throws {
+        let fragment = try #require(HTMLImporter.fragment(from: """
+        <b style="font-weight:normal;" id="docs-internal-guid-1"><p><span style="font-weight:700">Bold</span> and \
+        <span style="font-style:italic">italic</span> and <span style="text-decoration:line-through">gone</span></p></b>
+        """))
+        #expect(String(utf8: fragment.markdown) == "**Bold** and *italic* and ~~gone~~\n")
+    }
+
+    @Test
+    func importingMakesATableWithAHeader() throws {
+        let fragment = try #require(HTMLImporter.fragment(from: """
+        <table><tr><td>a</td><td align="right">b</td></tr><tr><td><b>1</b></td><td>2<br>3</td></tr></table>
+        """))
+        #expect(String(utf8: fragment.markdown) == "| a | b |\n| --- | --: |\n| **1** | 2 3 |\n")
+    }
+
+    /// Plain paragraphs, or a lone `<pre>` (a browser showing a text file), say nothing the plain text doesn't; that
+    /// text, read as Markdown, is the better paste.
+    @Test(arguments: ["<p>Just text</p><p>More</p>", "<pre style=\"white-space: pre-wrap\"># Heading\n\n- item</pre>", "  "])
+    func importingPlainHTMLDefersToThePlainText(html: String) {
+        #expect(HTMLImporter.fragment(from: html) == nil)
+    }
+
+    /// A code editor copies lines as `<div>`s in a `white-space: pre` block: they stay lines of code.
+    @Test
+    func importingKeepsPreformattedLines() throws {
+        let fragment = try #require(HTMLImporter.fragment(from: """
+        <div style="white-space: pre;"><div><span>func a() {</span></div><div><span>    b()</span></div><div>}</div></div><p><b>x</b></p>
+        """))
+        #expect(String(utf8: fragment.markdown).hasPrefix("```\nfunc a() {\n    b()\n}\n```\n"))
+    }
+
+    /// A page's HTML can say anything: a list numbered past what Markdown writes, elements closed as they open, tables
+    /// in tables. None of it traps or drops the text after it.
+    @Test
+    func importingSurvivesOddHTML() throws {
+        let huge = try #require(HTMLImporter.fragment(from: "<ol start=\"9223372036854775807\"><li>x</li><li>y</li></ol>"))
+        #expect(String(utf8: huge.markdown).hasPrefix("999999000. x\n999999001. y"))
+        let selfClosed = try #require(HTMLImporter.fragment(from: "<p><b>One</b></p><div/><table/><p>Two</p>"))
+        #expect(String(utf8: selfClosed.markdown).contains("Two"))
+        let nested = try #require(HTMLImporter.fragment(from: "<table><tr><td>A<table><tr><td>B</td></tr></table>C</td></tr></table>"))
+        #expect(String(utf8: nested.markdown).contains("A B C"))
+    }
+
+    @Test
+    func entitiesDecode() {
+        #expect(HTMLEntities.decode("a &lt;b&gt; &#233;&#x1F600; &bogus; & &amp;") == "a <b> é😀 &bogus; & &")
+    }
+}
