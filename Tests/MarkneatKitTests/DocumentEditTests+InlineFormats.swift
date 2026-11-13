@@ -90,9 +90,9 @@ extension DocumentEditTests {
     }
 
     /// Not yet, or not at all: a closer still being typed (`**bold*`, `_it_` until what follows it), spaces inside the
-    /// delimiters, a word or number running into them, no letter between them, an image's brackets.
+    /// delimiters, a word or number running into them, no letter between them, an image's source with a space.
     @Test(arguments: [
-        "**bold*", "_it_", "a * b *", "snake_case_", "_load_c", "2*3*", "x*y*", "2*(3+4)*", "*_*", "^_^ a ^_^", "**", "![alt](a.png)"
+        "**bold*", "_it_", "a * b *", "snake_case_", "_load_c", "2*3*", "x*y*", "2*(3+4)*", "*_*", "^_^ a ^_^", "**", "![a](b c)"
     ])
     func inputRulesLeaveOtherTextAlone(typed: String) {
         #expect(InputRules.match(InlineContent(text: typed), caret: typed.utf16.count) == nil)

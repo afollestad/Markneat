@@ -42,7 +42,7 @@ let package = Package(
         .target(
             name: "MarkneatEditor",
             dependencies: ["MarkneatKit"],
-            exclude: guidanceFiles(in: ""),
+            exclude: guidanceFiles(in: "", "Images"),
             swiftSettings: mainActorByDefault
         ),
         .executableTarget(

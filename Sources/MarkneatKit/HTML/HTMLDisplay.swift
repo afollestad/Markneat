@@ -1,11 +1,11 @@
 import Foundation
 
 /// An HTML block as the editor shows it rendered: the blocks its elements stand for, as `HTMLImporter` reads pasted HTML
-/// (headings, paragraphs, lists, quotes, and code, with their inline styles and links), each aligned as the `align`
-/// attribute or `text-align` style around it says.
+/// (headings, paragraphs, lists, quotes, and code, with their inline styles, links, and images), each aligned as the
+/// `align` attribute or `text-align` style around it says. A `<picture>` shows its `<img>`.
 ///
 /// Only HTML written entirely in tags the rendered view shows reads as one. Anything else (a comment, a `<table>`, a
-/// `<script>`, an `<img>`, a tag it doesn't know) leaves the block showing its source, so nothing in it goes unseen.
+/// `<script>`, a tag it doesn't know) leaves the block showing its source, so nothing in it goes unseen.
 public struct HTMLDisplay: Sendable {
     public enum Alignment: Sendable, Hashable {
         case natural
@@ -36,7 +36,7 @@ public struct HTMLDisplay: Sendable {
     /// The tags whose meaning the rendered view shows.
     static let renderedTags: Set<String> = [
         "p", "div", "br", "a", "strong", "b", "em", "i", "u", "ins", "s", "strike", "del", "code", "kbd", "pre",
-        "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li"
+        "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "img", "picture", "source"
     ]
 
     /// Elements whose content a browser never shows, which `HTMLTokenizer` drops: a block holding one shows as source.

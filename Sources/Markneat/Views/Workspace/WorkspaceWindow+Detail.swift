@@ -68,6 +68,8 @@ private struct SessionPane: View {
                         generation: session.contentGeneration,
                         theme: EditorTheme(settings, accent: accent),
                         isEditable: session.isEditable,
+                        imageDirectory: session.url.deletingLastPathComponent(),
+                        allowsRemoteImages: model.allowsRemoteImages,
                         controller: document.renderedEditor
                     )
                     // A view per file: each session counts its own generations, so two files' counts can match.
@@ -118,6 +120,15 @@ struct DocumentBanners: View {
             if let reason = session.readOnlyReason {
                 DocumentBanner(systemImage: "lock", tint: .secondary, message: message(for: reason)) {
                     EmptyView()
+                }
+            }
+            if model.document?.blocksRemoteImages == true, !model.showsSource, !model.allowsRemoteImages {
+                DocumentBanner(
+                    systemImage: "photo",
+                    tint: .secondary,
+                    message: "Images from the web are hidden: loading one tells its site you opened this file."
+                ) {
+                    Button("Load Images") { model.allowRemoteImages() }
                 }
             }
         }

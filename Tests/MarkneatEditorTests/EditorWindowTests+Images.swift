@@ -1,0 +1,193 @@
+import AppKit
+import MarkneatKit
+import MarkneatTestSupport
+import Testing
+
+@testable import MarkneatEditor
+
+/// Images: decoding one, its block taking its size once it loads, the handle over it, resizing it to a tag and back in
+/// one undo step, a pasted image saved beside the file, and web images held back until the document is allowed them.
+extension EditorWindowTests {
+    /// A solid PNG, `width` by `height` pixels.
+    private static func png(width: Int, height: Int) throws -> Data {
+        let rep = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(srgbRed: 0.8, green: 0.1, blue: 0.2, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return try #require(rep.representation(using: .png, properties: [:]))
+    }
+
+    /// `editing` over a fresh store, its file's folder `folder`, with `a.png` (120 by 80) arriving there once it shows,
+    /// and loaded as the list would.
+    @discardableResult
+    private static func loadImage(in editing: Editing, folder: URL) throws -> ImageStore {
+        let store = ImageStore()
+        editing.list.imageStore = store
+        editing.list.setImageSource(directory: folder, allowsRemote: false)
+        let data = try png(width: 120, height: 80)
+        try data.write(to: folder.appendingPathComponent("a.png"))
+        let key = ImageReference.file(folder.appendingPathComponent("a.png").standardizedFileURL).key
+        store.finish(key, ImageDecoder.decode(data))
+        editing.list.imageDidLoad(Notification(name: ImageStore.didLoad, userInfo: [ImageStore.keyInfo: key]))
+        return store
+    }
+
+    @Test
+    func imagesDecodeAtTheirPixelSize() throws {
+        #expect(ImageDecoder.decode(try Self.png(width: 120, height: 80))?.size == CGSize(width: 120, height: 80))
+        let svg = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20"/></svg>"#.utf8)
+        #expect(ImageDecoder.decode(svg)?.size == CGSize(width: 30, height: 20))
+        #expect(ImageDecoder.decode(Data("not an image".utf8)) == nil)
+    }
+
+    /// Shown before it can be read, an image is a placeholder a line high; loaded, its block lays out again at its
+    /// size, with no new render, and the pointer over it shows the handle.
+    @Test
+    func aLoadedImageGivesItsBlockItsSize() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("![a](a.png)\n\nAfter.\n")
+        defer { editing.close() }
+        let before = try #require(editing.list.mounted.values.first { $0.leaf == 0 }).height
+        try Self.loadImage(in: editing, folder: folder.url)
+        let block = try #require(editing.list.mounted.values.first { $0.leaf == 0 })
+        #expect(before < 40)
+        #expect(abs(block.height - 80) < 1)
+        let frame = try #require(block.view.imageFrame(atCharacter: 0))
+        #expect(frame.size == CGSize(width: 120, height: 80))
+        editing.list.updateImageTarget(at: block.view.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas))
+        #expect(editing.list.imageOverlay?.target?.source == "a.png")
+        editing.list.updateImageTarget(at: nil)
+        #expect(editing.list.imageOverlay?.target == nil)
+    }
+
+    /// A file already beside the document is measured at its size from its header, before it's loaded, so nothing on
+    /// screen moves when it arrives.
+    @Test
+    func aLocalImageTakesItsSizeBeforeItLoads() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try Self.png(width: 90, height: 60).write(to: folder.url.appendingPathComponent("b.png"))
+        let editing = Editing("![b](b.png)\n")
+        defer { editing.close() }
+        let store = ImageStore()
+        editing.list.imageStore = store
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        #expect(abs(try #require(editing.list.mounted.values.first { $0.leaf == 0 }).height - 60) < 1)
+        #expect(store.image(for: ImageReference.file(folder.url.appendingPathComponent("b.png").standardizedFileURL).key) == nil)
+    }
+
+    /// A resize writes the image as a tag; alone in its paragraph, as the HTML block a saved line of it reads back as.
+    /// Undo puts the Markdown back.
+    @Test
+    func resizingAnImageWritesATagAndUndoesInOneStep() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("![a](a.png)\n\nSee ![a](a.png) here.\n")
+        defer { editing.close() }
+        try Self.loadImage(in: editing, folder: folder.url)
+        func target(leaf: Int, offset: Int) -> ImageResizeTarget {
+            ImageResizeTarget(rect: .zero, leaf: leaf, block: editing.document.leaves[leaf].id, offset: offset, htmlImage: nil,
+                              source: "a.png", maxWidth: 400)
+        }
+        editing.list.resizeImage(target(leaf: 0, offset: 0), width: 60, height: 40)
+        editing.list.resizeImage(target(leaf: 1, offset: 4), width: 30, height: 20)
+        #expect(editing.document.leaves[0].kind == .htmlBlock)
+        #expect(editing.markdown == """
+            <img src="a.png" alt="a" width="60" height="40">
+
+            See <img src="a.png" alt="a" width="30" height="20"> here.
+
+            """)
+        let html = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0,
+                                     source: "a.png", maxWidth: 400)
+        editing.list.resizeImage(html, width: 90, height: 60)
+        #expect(editing.markdown.hasPrefix("<img src=\"a.png\" alt=\"a\" width=\"90\" height=\"60\">\n"))
+        for _ in 0..<3 {
+            editing.controller.undoManager.undo()
+        }
+        #expect(editing.markdown == "![a](a.png)\n\nSee ![a](a.png) here.\n")
+    }
+
+    /// Pasted image data (a screenshot) is saved in the file's `assets` folder and goes in at the caret.
+    @Test
+    func aPastedImageIsSavedBesideTheFile() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("Before after.\n")
+        defer { editing.close() }
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.test." + UUID().uuidString))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setData(try Self.png(width: 4, height: 4), forType: .png)
+        editing.list.pasteboard = pasteboard
+        editing.place(0, 7)
+        editing.list.paste(asPlainText: false)
+        #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets/image.png").path))
+        #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
+    }
+
+    /// A web image stays a placeholder, unloaded, and tells the controller, until the document is allowed them.
+    @Test
+    func webImagesWaitForPermission() throws {
+        var blocked = 0
+        let editing = Editing("Intro.\n")
+        defer { editing.close() }
+        let store = ImageStore()
+        editing.list.imageStore = store
+        editing.controller.onBlockedRemoteImages = { blocked += 1 }
+        editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![r](https://example.invalid/r.png)\n")))
+        #expect(blocked > 0)
+        #expect(store.entry(for: "https://example.invalid/r.png") == nil)
+    }
+
+    /// A vector image claiming an absurd size is refused rather than overflowing what's derived from it, and a large
+    /// one stays in the cache, which would let go of anything costing more than its limit as soon as it's put there.
+    @Test
+    func vectorImagesOfAnySizeAreSafe() {
+        let absurd = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="1000000000" height="1000000000"/>"#.utf8)
+        #expect(ImageDecoder.decode(absurd) == nil)
+        let large = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="6000" height="4000"><rect width="6000" height="4000"/></svg>"#.utf8)
+        let store = ImageStore()
+        store.finish("large", ImageDecoder.decode(large))
+        #expect(store.image(for: "large") != nil)
+    }
+
+    /// Code would take an image's Markdown as code: images go only into text.
+    @Test
+    func imagesStayOutOfCode() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("```\ncode\n```\n")
+        defer { editing.close() }
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.place(0, 2)
+        #expect(!editing.list.insert([.data(try Self.png(width: 4, height: 4), pathExtension: "png")]))
+        #expect(editing.markdown == "```\ncode\n```\n")
+    }
+
+    /// A source naming a device, a pipe, or a folder is never read: on the main actor, one could block forever.
+    @Test
+    func onlyOrdinaryFilesAreRead() {
+        #expect(ImageDecoder.probeSize(.file(URL(fileURLWithPath: "/dev/zero"))) == nil)
+        #expect(ImageDecoder.probeSize(.file(URL(fileURLWithPath: "/tmp", isDirectory: true))) == nil)
+    }
+
+    /// An image reached through a symlink is read from the file it points at.
+    @Test
+    func symlinkedImagesLoad() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appendingPathComponent("real.png")
+        try Self.png(width: 30, height: 20).write(to: file)
+        let link = folder.url.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        #expect(ImageDecoder.probeSize(.file(link)) == CGSize(width: 30, height: 20))
+    }
+}

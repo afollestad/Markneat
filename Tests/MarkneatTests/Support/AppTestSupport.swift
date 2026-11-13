@@ -33,6 +33,10 @@ final class FakeSystem: AppSystem {
         itemsToOpen
     }
 
+    func chooseImages() async -> [URL] {
+        []
+    }
+
     func makeDefaultMarkdownApp() async throws {
         madeDefault = true
         if let makeDefaultError {

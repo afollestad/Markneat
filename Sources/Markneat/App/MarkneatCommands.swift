@@ -230,7 +230,7 @@ private struct InsertCommands: View {
     var body: some View {
         let isRendered = window?.document?.session != nil && window?.showsSource == false
         Group {
-            EditorCommandButtons(commands: [.link])
+            EditorCommandButtons(commands: [.link, .insertImage])
             Divider()
             EditorCommandButtons(commands: [.insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter])
         }

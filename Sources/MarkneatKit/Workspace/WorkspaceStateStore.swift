@@ -10,6 +10,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     /// Files ⌘N created that still take their name from their first line (`AutoNamer`). Renaming one by hand removes
     /// it, ending auto-naming for good.
     public var autoNamedFiles: Set<String> = []
+    /// Files whose images from the web the person allowed to load.
+    public var remoteImageFiles: Set<String> = []
     public var showsSidebar = true
     /// Whether the window shows its file's Markdown source rather than the rendered view.
     public var showsSource = false
@@ -21,6 +23,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         selectedFile = try? container.decodeIfPresent(String.self, forKey: .selectedFile)
         expandedFolders = (try? container.decodeIfPresent(Set<String>.self, forKey: .expandedFolders)) ?? []
         autoNamedFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .autoNamedFiles)) ?? []
+        remoteImageFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .remoteImageFiles)) ?? []
         showsSidebar = (try? container.decodeIfPresent(Bool.self, forKey: .showsSidebar)) ?? true
         showsSource = (try? container.decodeIfPresent(Bool.self, forKey: .showsSource)) ?? false
     }
@@ -33,6 +36,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         case selectedFile
         case expandedFolders
         case autoNamedFiles
+        case remoteImageFiles
         case showsSidebar
         case showsSource
     }
@@ -80,13 +84,22 @@ public final class WorkspaceStateStore {
         }
     }
 
-    /// Carries the selection, expansion, and auto-named marks of `path` and everything below it over to `newPath`,
-    /// after a rename or move inside the workspace.
+    public func allowsRemoteImages(_ path: String, in workspace: WorkspaceRef) -> Bool {
+        state(for: workspace).remoteImageFiles.contains(path)
+    }
+
+    public func allowRemoteImages(_ path: String, in workspace: WorkspaceRef) {
+        update(workspace) { $0.remoteImageFiles.insert(path) }
+    }
+
+    /// Carries the selection, expansion, auto-named marks, and remote-image permission of `path` and everything below it
+    /// over to `newPath`, after a rename or move inside the workspace.
     public func itemMoved(from path: String, to newPath: String, in workspace: WorkspaceRef) {
         update(workspace) { state in
             state.selectedFile = state.selectedFile.map { Self.moved($0, from: path, to: newPath) }
             state.expandedFolders = Set(state.expandedFolders.map { Self.moved($0, from: path, to: newPath) })
             state.autoNamedFiles = Set(state.autoNamedFiles.map { Self.moved($0, from: path, to: newPath) })
+            state.remoteImageFiles = Set(state.remoteImageFiles.map { Self.moved($0, from: path, to: newPath) })
         }
     }
 
@@ -98,6 +111,7 @@ public final class WorkspaceStateStore {
             }
             state.expandedFolders = state.expandedFolders.filter { !Self.isWithin($0, path) }
             state.autoNamedFiles = state.autoNamedFiles.filter { !Self.isWithin($0, path) }
+            state.remoteImageFiles = state.remoteImageFiles.filter { !Self.isWithin($0, path) }
         }
     }
 

@@ -115,7 +115,7 @@ extension BlockListView {
             case .style(let style):
                 return document.canApply(style, to: menu.leaf..<(menu.leaf + 1))
             case .insert(let command):
-                return command == .link || document.canInsert(command, at: menu.leaf)
+                return command == .link || (command == .image ? canInsertImages : document.canInsert(command, at: menu.leaf))
             }
         }
         guard !items.isEmpty else {
@@ -150,7 +150,7 @@ extension BlockListView {
             switch item {
             case .style(let style):
                 caret = document.apply(style, to: leafIndex..<(leafIndex + 1)).map { DocumentPosition(index: $0.lowerBound, offset: 0) } ?? caret
-            case .insert(let command) where command != .link:
+            case .insert(let command) where command != .link && command != .image:
                 caret = document.insert(command, at: leafIndex)
             case .insert:
                 break
@@ -162,6 +162,8 @@ extension BlockListView {
         placeCaret(at: caret)
         if case .insert(.link) = item {
             editLink()
+        } else if case .insert(.image) = item {
+            chooseImagesToInsert()
         }
     }
 }
@@ -173,7 +175,7 @@ enum SlashItem: Equatable {
 
     static let all: [SlashItem] = [
         .style(.heading(1)), .style(.heading(2)), .style(.heading(3)), .style(.bulletedList), .style(.numberedList), .style(.taskList),
-        .style(.quote), .style(.codeBlock), .insert(.divider), .insert(.link), .insert(.frontMatter)
+        .style(.quote), .style(.codeBlock), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter)
     ]
 
     var title: String {
@@ -182,6 +184,8 @@ enum SlashItem: Equatable {
             BlockListView.title(of: style)
         case .insert(.link):
             "Link"
+        case .insert(.image):
+            "Image"
         case .insert(let command):
             command.title
         }

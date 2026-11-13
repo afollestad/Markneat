@@ -1,6 +1,6 @@
 import Foundation
 
-/// Moves and deletes through `NSFileCoordinator`, so file presenters follow: a `DocumentSession` whose file (or a
+/// Moves, copies, writes, and deletes through `NSFileCoordinator`, so file presenters follow: a `DocumentSession` whose file (or a
 /// folder above it) is renamed or moved keeps saving to the new place, and one whose file is deleted stops saving.
 ///
 /// Every move or delete Markneat makes of a workspace's files goes through here. Without coordination a session hears
@@ -72,6 +72,22 @@ enum CoordinatedFiles {
             }
         }
         if let error = coordinationError ?? copyError {
+            throw error
+        }
+    }
+
+    /// Writes `data` as a new file at `url`, atomically.
+    static func write(_ data: Data, to url: URL) throws {
+        var coordinationError: NSError?
+        var writeError: (any Error)?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
+            do {
+                try data.write(to: target, options: .atomic)
+            } catch {
+                writeError = error
+            }
+        }
+        if let error = coordinationError ?? writeError {
             throw error
         }
     }

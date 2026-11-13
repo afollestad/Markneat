@@ -25,17 +25,34 @@ struct HTMLDisplayTests {
         #expect(right.spans.map(\.style) == [.strong(.asterisk)])
     }
 
-    /// Anything the view wouldn't show leaves the block as its source: a comment, a script, a tag it doesn't render
-    /// (images arrive with image blocks), or no tags at all.
+    /// Anything the view wouldn't show leaves the block as its source: a comment, a script, a tag it doesn't render, or
+    /// no tags at all.
     @Test(arguments: [
         "<!-- markdownlint-disable -->",
         "<p>Hi</p><script>run()</script>",
         "<table><tr><td>a</td></tr></table>",
-        "<p align=\"center\"><img src=\"logo.png\"></p>",
         "<details><summary>More</summary>Hidden</details>",
         "just text"
     ])
     func htmlTheViewDoesntRenderShowsAsSource(html: String) {
         #expect(HTMLDisplay(html: html) == nil)
+    }
+
+    /// A README's centered logo: the `<picture>`'s `<img>` shows, sized as written, and the `<source>` for dark mode
+    /// doesn't add a second.
+    @Test
+    func centeredPictureShowsItsImage() throws {
+        let html = """
+        <p align="center"><picture><source srcset="dark.png" media="(prefers-color-scheme: dark)">\
+        <img src="light.png" alt="Logo" width="96" height="96"></picture></p>
+        """
+        let display = try #require(HTMLDisplay(html: html))
+        #expect(display.alignments == [.center])
+        guard case .inline(let content) = display.document.content(at: 0) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        #expect(content.isLoneImage)
+        #expect(content.image(at: 0) == ImageSpec(source: "light.png", alt: "Logo", width: 96, height: 96))
     }
 }

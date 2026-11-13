@@ -117,7 +117,7 @@ extension BlockListView {
         if !asPlainText, pasteLinkOverSelection() {
             return
         }
-        guard let target = selection.map({ $0.deletable(in: document) ?? ($0.start, $0.start) }) ?? selectedRange() else {
+        guard let target = pasteTarget(in: document) else {
             NSSound.beep()
             return
         }
@@ -126,12 +126,31 @@ extension BlockListView {
             pasteText(asPlainText: asPlainText)
             return
         }
+        if pasteImages() {
+            return
+        }
         guard let fragment = PasteboardReader.fragment(from: pasteboard) else {
             NSSound.beep()
             return
         }
+        pasteFragment(fragment, named: "Paste")
+    }
+
+    /// Where a paste goes: over the selection, or at the caret.
+    private func pasteTarget(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
+        selection.map { $0.deletable(in: document) ?? ($0.start, $0.start) } ?? selectedRange()
+    }
+
+    /// `fragment`'s blocks in place of the selection, or at the caret, as one undo step named `name`; the caret goes
+    /// after them. Returns whether they went in.
+    @discardableResult
+    func pasteFragment(_ fragment: DocumentFragment, named name: String) -> Bool {
+        guard let document, let target = pasteTarget(in: document) else {
+            NSSound.beep()
+            return false
+        }
         var end: DocumentPosition?
-        let committed = commitStructural(touching: target.start.index, named: "Paste", selection: selection) { document in
+        let committed = commitStructural(touching: target.start.index, named: name, selection: selection) { document in
             reconcile([target.start.index, target.end.index], in: &document)
             var position = target.start < target.end ? document.delete(from: target.start, to: target.end) : target.start
             if position.index >= document.leaves.count {
@@ -144,6 +163,7 @@ extension BlockListView {
         if committed, let end {
             placeCaretOrTakeKeyboard(at: end)
         }
+        return committed
     }
 
     /// The pasteboard's plain text typed in at the caret, or over the selection: line breaks as the block takes them.

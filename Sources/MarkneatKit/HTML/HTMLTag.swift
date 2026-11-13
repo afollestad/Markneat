@@ -31,12 +31,14 @@ public struct HTMLTag: Sendable, Hashable {
         self.source = source
     }
 
+    /// The attribute's value as a browser reads it: its entities decoded (`Q&amp;A` is `Q&A`), the way a value set
+    /// through `setAttribute(_:to:)`, escaped, reads back.
     public func value(of attribute: String) -> String? {
-        attributes.first { $0.name.caseInsensitiveCompare(attribute) == .orderedSame }?.value
+        attributes.first { $0.name.caseInsensitiveCompare(attribute) == .orderedSame }?.value.map { HTMLEntities.decode(Substring($0)) }
     }
 
-    /// Sets an attribute, keeping every other attribute's order, spelling, and quoting. A new attribute goes at the end,
-    /// double-quoted.
+    /// Sets an attribute to `value`, written as given (escape it first), keeping every other attribute's order, spelling,
+    /// and quoting. A new attribute goes at the end, double-quoted.
     public mutating func setAttribute(_ name: String, to value: String) {
         if let index = attributes.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
             attributes[index].value = value

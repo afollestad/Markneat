@@ -5,7 +5,7 @@ import MarkneatKit
 /// (`SemanticAttributes`), and the presentation derived from them. The text matches the content's character for
 /// character (an image is its `U+FFFC` with an attachment), so a caret offset in the view is an offset in the model.
 nonisolated extension BlockRenderer {
-    static func inlineText(_ content: InlineContent, kind: LeafKind, theme: EditorTheme) -> NSAttributedString {
+    static func inlineText(_ content: InlineContent, kind: LeafKind, theme: EditorTheme, images: ImageContext? = nil) -> NSAttributedString {
         let isEmpty = content.text.isEmpty
         let result = NSMutableAttributedString(string: isEmpty ? emptyLine : content.text)
         let length = result.length
@@ -28,14 +28,15 @@ nonisolated extension BlockRenderer {
             let token = OriginToken(text: text, source: origin.source, spans: inside[index])
             result.addAttribute(SemanticAttributes.origin, value: token, range: range)
         }
-        applyPresentation(to: result, kind: kind, theme: theme)
+        applyPresentation(to: result, kind: kind, theme: theme, images: images)
         // An immutable copy, as `RenderedBlock` promises the measurer's threads.
         return NSAttributedString(attributedString: result)
     }
 
     /// Fonts, colors, and decorations for every run of `text`, from its semantic attributes. Called whole when a block
-    /// renders; an edit that changes styles calls it again rather than setting presentation itself.
-    static func applyPresentation(to text: NSMutableAttributedString, kind: LeafKind, theme: EditorTheme) {
+    /// renders; an edit that changes styles calls it again rather than setting presentation itself. Images draw as
+    /// `ImageCell`s, found through `images`, or as their placeholders without it.
+    static func applyPresentation(to text: NSMutableAttributedString, kind: LeafKind, theme: EditorTheme, images: ImageContext? = nil) {
         let whole = NSRange(location: 0, length: text.length)
         let base = baseFont(for: kind, theme: theme)
         let style = NSMutableParagraphStyle()
@@ -48,7 +49,7 @@ nonisolated extension BlockRenderer {
             text.removeAttribute(key, range: whole)
         }
         text.addAttributes([.font: base, .foregroundColor: NSColor.labelColor, .paragraphStyle: style], range: whole)
-        var fonts = StyledFonts(base: base)
+        var fonts = RunPresentation(base: base, images: images)
         text.enumerateAttributes(in: whole) { attributes, range, _ in
             let styles = attributes.compactMap { key, value in SemanticAttributes.isSpanKey(key) ? (value as? SpanToken)?.style : nil }
             guard !styles.isEmpty else {
@@ -63,7 +64,7 @@ nonisolated extension BlockRenderer {
         in range: NSRange,
         of text: NSMutableAttributedString,
         theme: EditorTheme,
-        fonts: inout StyledFonts
+        fonts: inout RunPresentation
     ) {
         let base = fonts.base
         var bold = false
@@ -87,7 +88,7 @@ nonisolated extension BlockRenderer {
                 // Hovered, the text view shows where the link goes.
                 text.addAttribute(.toolTip, value: link.destination, range: range)
             case .image(let spec):
-                text.addAttribute(.attachment, value: imagePlaceholder(spec, font: base), range: range)
+                text.addAttribute(.attachment, value: ImageCell.attachment(for: spec, context: fonts.images, font: base), range: range)
             case .raw:
                 text.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
             case .softBreak, .hardBreak:
@@ -133,28 +134,14 @@ nonisolated extension BlockRenderer {
         return base
     }
 
-    /// Images arrive with their own blocks and attachments; until then an image reads as its description, drawn as an
-    /// attachment on its one character, so the text still matches the content.
-    private static func imagePlaceholder(_ spec: ImageSpec, font: NSFont) -> NSTextAttachment {
-        let alt = spec.alt.isEmpty ? (spec.source as NSString).lastPathComponent : spec.alt
-        let italic = NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.italic), size: font.pointSize) ?? font
-        let label = "[\(alt)]" as NSString
-        let size = label.size(withAttributes: [.font: italic])
-        let image = NSImage(size: NSSize(width: ceil(size.width), height: ceil(size.height)), flipped: false) { rect in
-            label.draw(in: rect, withAttributes: [.font: italic, .foregroundColor: NSColor.secondaryLabelColor])
-            return true
-        }
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0, y: italic.descender, width: image.size.width, height: image.size.height)
-        return attachment
-    }
 }
 
-/// A block's base font and the variants built from it, one per combination of bold, italic, and code. Each span and
-/// origin is its own attribute key, so runs are finer than the styles they share, and building a font from a descriptor
-/// for every run would cost more than the rest of the block's rendering.
-private nonisolated struct StyledFonts {
+/// What presenting one block's runs shares: its base font and the variants built from it, one per combination of bold,
+/// italic, and code, and where its images come from. Each span and origin is its own attribute key, so runs are finer
+/// than the styles they share, and building a font from a descriptor for every run would cost more than the rest of the
+/// block's rendering.
+private nonisolated struct RunPresentation {
     let base: NSFont
+    let images: ImageContext?
     var variants: [Int: NSFont] = [:]
 }

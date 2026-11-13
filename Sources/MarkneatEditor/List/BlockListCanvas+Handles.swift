@@ -17,13 +17,16 @@ extension BlockListCanvas {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         pointerInWindow = event.locationInWindow
-        list?.updateHandle(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        list?.updateHandle(at: point)
+        list?.updateImageTarget(at: point)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         pointerInWindow = nil
         handle = nil
+        list?.updateImageTarget(at: nil)
     }
 
     override func resetCursorRects() {

@@ -18,6 +18,14 @@ public final class EditorController {
     public var onBlockSelectionChange: ((Bool) -> Void)?
     /// Opens a link ⌘-clicked, or opened from its card, by its destination as written (`LinkTarget`).
     public var onOpenLink: ((String) -> Void)?
+    /// Told when a block shows an image from the web this document may not load yet (`allowsRemoteImages`).
+    public var onBlockedRemoteImages: (() -> Void)?
+    /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
+    public var chooseImages: (() async -> [URL])?
+    #if DEBUG
+    /// A demo screenshot's: the first image on screen shows its resize handle with no pointer over it.
+    public var showsImageHandle = false
+    #endif
     /// The Format and Insert items a block's or the canvas's context menu shows, made afresh for each menu: the app's,
     /// so their titles and key equivalents are the menu bar's.
     public var contextMenuItems: (() -> [NSMenuItem])?
@@ -173,19 +181,34 @@ public struct MarkdownEditorView: NSViewRepresentable {
     let generation: Int
     let theme: EditorTheme
     let isEditable: Bool
+    /// The file's folder, which images' relative sources resolve in.
+    let imageDirectory: URL?
+    /// Whether the person let this document load images from the web.
+    let allowsRemoteImages: Bool
     let controller: EditorController
 
-    public init(document: MarkdownDocument?, generation: Int, theme: EditorTheme, isEditable: Bool = false, controller: EditorController) {
+    public init(
+        document: MarkdownDocument?,
+        generation: Int,
+        theme: EditorTheme,
+        isEditable: Bool = false,
+        imageDirectory: URL? = nil,
+        allowsRemoteImages: Bool = false,
+        controller: EditorController
+    ) {
         self.document = document
         self.generation = generation
         self.theme = theme
         self.isEditable = isEditable
+        self.imageDirectory = imageDirectory
+        self.allowsRemoteImages = allowsRemoteImages
         self.controller = controller
     }
 
     public func makeNSView(context: Context) -> BlockListView {
         let view = BlockListView(theme: theme)
         view.isEditable = isEditable
+        view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
         view.setDocument(document)
         context.coordinator.generation = generation
         controller.adopt(generation: generation)
@@ -202,6 +225,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.controller.detach(view)
             coordinator.controller = controller
             coordinator.generation = generation
+            // The new file shows with its own folder's images, rendered once.
+            view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
             view.setDocument(document, keepingPlace: false)
             controller.adopt(generation: generation)
             controller.attach(view)
@@ -221,6 +246,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             controller.documentGeneration = generation
         }
         view.isEditable = isEditable
+        view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
         controller.attach(view)
     }
 

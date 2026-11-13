@@ -157,6 +157,13 @@ extension WorkspaceWindowModel {
         )
         let settings = services.settings
         document.renderedEditor.onOpenLink = { [weak self] destination in self?.openLink(destination) }
+        document.allowsRemoteImages = services.workspaceState.allowsRemoteImages(path, in: workspace)
+        document.renderedEditor.onBlockedRemoteImages = { [weak document] in document?.noteBlockedRemoteImages() }
+        let system = services.system
+        document.renderedEditor.chooseImages = { await system.chooseImages() }
+        #if DEBUG
+        document.renderedEditor.showsImageHandle = DemoMode.current?.scene == .editing
+        #endif
         document.renderedEditor.contextMenuItems = { EditorContextMenu.items() }
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }
         document.editor.onGrammarChange = { value in settings.update { $0.checksGrammar = value } }

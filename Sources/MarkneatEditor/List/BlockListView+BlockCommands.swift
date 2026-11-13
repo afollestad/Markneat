@@ -58,10 +58,14 @@ extension BlockListView {
     static let validatedBlocks = 1_000
 
     /// Insert ▸ and the slash menu: the block `command` makes at the caret's block (an empty paragraph becomes it), the
-    /// caret going into it. A link is edited in its card instead.
+    /// caret going into it. A link is edited in its card instead, and images are chosen in a panel.
     func insertBlock(_ command: InsertCommand) {
         if command == .link {
             editLink()
+            return
+        }
+        if command == .image {
+            chooseImagesToInsert()
             return
         }
         commitMarkedText()
@@ -83,6 +87,9 @@ extension BlockListView {
     func canInsertBlock(_ command: InsertCommand) -> Bool {
         if command == .link {
             return linkableLeaf() != nil
+        }
+        if command == .image {
+            return canInsertImages
         }
         guard isEditable, let leaves = commandLeaves(), let document else {
             return false

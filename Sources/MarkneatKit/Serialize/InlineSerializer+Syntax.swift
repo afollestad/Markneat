@@ -78,6 +78,9 @@ extension InlineSerializer {
         }
         if image.width != nil || image.height != nil {
             var tag = "<img src=\"\(attribute(image.source))\" alt=\"\(attribute(image.alt))\""
+            if let title = image.title {
+                tag += " title=\"\(attribute(title))\""
+            }
             if let width = image.width {
                 tag += " width=\"\(width)\""
             }
@@ -192,8 +195,11 @@ extension InlineSerializer {
         return " \"" + title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
+    /// `value` escaped for a double-quoted attribute. Line breaks are escaped too: a tag broken across lines may read
+    /// as something else (a resized image's, on its own line, as an HTML block that isn't one).
     static func attribute(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\r", with: "&#13;").replacingOccurrences(of: "\n", with: "&#10;")
     }
 }

@@ -25,6 +25,7 @@ extension MenuCommand {
         case .taskList: return (style, EditorCommandTag.of(BlockStyle.taskList))
         case .quote: return (style, EditorCommandTag.of(BlockStyle.quote))
         case .link: return (#selector(MarkdownEditorActions.editLink(_:)), 0)
+        case .insertImage: return (insert, EditorCommandTag.of(InsertCommand.image))
         case .insertDivider: return (insert, EditorCommandTag.of(InsertCommand.divider))
         case .insertCodeBlock: return (insert, EditorCommandTag.of(InsertCommand.codeBlock))
         case .insertTaskList: return (insert, EditorCommandTag.of(InsertCommand.taskList))
@@ -98,7 +99,9 @@ enum EditorContextMenu {
     static let inlineCommands: [MenuCommand] = [.bold, .italic, .underline, .strikethrough, .inlineCode, .link]
     static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
     static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
-    static let insertCommands: [MenuCommand] = [.link, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter]
+    static let insertCommands: [MenuCommand] = [
+        .link, .insertImage, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter
+    ]
 
     @MainActor
     static func items() -> [NSMenuItem] {

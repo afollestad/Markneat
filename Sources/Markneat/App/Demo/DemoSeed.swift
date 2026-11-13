@@ -8,6 +8,8 @@ enum DemoScene: String, CaseIterable {
     /// `Travel/Kyoto.md` rendered: its front matter, headings, styled text, lists and task boxes, a quote, highlighted
     /// code, a divider, and centered HTML.
     case showcase
+    /// `Travel/Kyoto.md` rendered, its photo showing the outline and handle that resize it.
+    case editing
     /// `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks,
     /// a quote, a table, a code block, a divider, and HTML.
     case source
@@ -15,7 +17,7 @@ enum DemoScene: String, CaseIterable {
     /// The file the scene opens, in the Notes workspace.
     var shownFile: String {
         switch self {
-        case .showcase, .source: "Travel/Kyoto.md"
+        case .showcase, .editing, .source: "Travel/Kyoto.md"
         }
     }
 }

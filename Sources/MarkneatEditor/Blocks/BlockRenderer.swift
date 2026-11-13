@@ -56,7 +56,8 @@ nonisolated enum BlockRenderer {
         in document: MarkdownDocument,
         theme: EditorTheme,
         rawText: SegmentedText? = nil,
-        revealsSource: Bool = false
+        revealsSource: Bool = false,
+        images: ImageContext? = nil
     ) -> RenderedBlock {
         switch leaf.kind {
         case .empty:
@@ -76,7 +77,7 @@ nonisolated enum BlockRenderer {
                 return raw("", panel: false, theme: theme, segment: 0, segments: 1)
             }
             return RenderedBlock(
-                text: inlineText(content, kind: leaf.kind, theme: theme),
+                text: inlineText(content, kind: leaf.kind, theme: theme, images: images),
                 appearance: .text,
                 topPadding: 0,
                 bottomPadding: 0,
@@ -95,7 +96,8 @@ nonisolated enum BlockRenderer {
         case .htmlBlock:
             let source = text(of: leaf, segment: segment, rawText, in: document)
             if !revealsSource, rawText == nil, let display = HTMLDisplay(html: source) {
-                return RenderedBlock(text: htmlText(display, theme: theme), appearance: .text, topPadding: 0, bottomPadding: 0, sidePadding: 0)
+                let text = htmlText(display, theme: theme, images: images)
+                return RenderedBlock(text: text, appearance: .text, topPadding: 0, bottomPadding: 0, sidePadding: 0)
             }
             var block = raw(source, panel: false, theme: theme, segment: segment, segments: segments)
             block.language = "html"

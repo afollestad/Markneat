@@ -3,6 +3,8 @@ import Foundation
 /// What Insert ▸ and the slash menu add.
 public enum InsertCommand: String, Sendable, CaseIterable {
     case link
+    /// Image files chosen in a panel, which the editor brings in itself.
+    case image
     case divider
     case codeBlock
     case taskList
@@ -13,6 +15,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         switch self {
         case .link:
             "Link…"
+        case .image:
+            "Image…"
         case .divider:
             "Horizontal Divider"
         case .codeBlock:
@@ -31,6 +35,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         switch self {
         case .link:
             "link"
+        case .image:
+            "photo"
         case .divider:
             "minus"
         case .codeBlock:
@@ -49,6 +55,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         switch self {
         case .link:
             ["url", "hyperlink", "web", "card"]
+        case .image:
+            ["picture", "photo", "img", "figure", "screenshot"]
         case .divider:
             ["rule", "line", "hr", "separator"]
         case .codeBlock:
@@ -71,10 +79,10 @@ extension MarkdownDocument {
     static let frontMatterOpening = "---\ntitle: "
 
     /// Whether `command` can be inserted with the caret in leaf `index`: front matter only when the document has none, a
-    /// task list nowhere in a quote, and a link never (the editor inserts its own, a card).
+    /// task list nowhere in a quote, and a link or image never (the editor inserts its own: a card, chosen files).
     public func canInsert(_ command: InsertCommand, at index: Int) -> Bool {
         switch command {
-        case .link:
+        case .link, .image:
             return false
         case .frontMatter:
             return leaves.first?.kind != .frontMatter
@@ -123,7 +131,7 @@ extension MarkdownDocument {
             } else {
                 makeListItem(at: target, style: .taskList)
             }
-        case .link, .frontMatter:
+        case .link, .image, .frontMatter:
             return nil
         }
         return DocumentPosition(index: target, offset: 0)

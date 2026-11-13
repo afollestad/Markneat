@@ -26,10 +26,21 @@ final class OpenDocument {
 
     /// Whether whole blocks are selected in the rendered view, which Edit ▸ Duplicate copies.
     private(set) var hasBlockSelection = false
+    /// Whether the rendered view has shown an image from the web it wasn't allowed to load, which a banner offers to.
+    private(set) var blocksRemoteImages = false
+    /// Whether the person let this file load images from the web: read from the workspace's state as it opens, so the
+    /// editor doesn't follow every other change to that state.
+    var allowsRemoteImages = false
 
     /// Whether the editor holds the session's text yet.
     var isTextLoaded: Bool {
         textLoads > 0
+    }
+
+    func noteBlockedRemoteImages() {
+        if !blocksRemoteImages {
+            blocksRemoteImages = true
+        }
     }
     @ObservationIgnored let editor = SourceEditorController()
     /// The rendered view's handle, which keeps the place in the file while source mode shows instead.

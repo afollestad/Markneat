@@ -23,6 +23,7 @@ final class ScrollBenchmark {
 
     init(recorder: FrameRecorder?) {
         list = BlockListView(theme: EditorTheme(textSize: 15, accent: .systemRed))
+        list.setImageSource(directory: try? Figures.folder(), allowsRemote: false)
         window = NSWindow(
             contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: Self.viewport),
             styleMask: [.borderless],

@@ -15,10 +15,32 @@ struct HTMLTokenizer {
 
     private let html: String
     private var index: String.Index
+    /// Where the tag `next()` returned last starts.
+    private var tagStart: String.Index?
 
     init(_ html: String) {
         self.html = html
         index = html.startIndex
+    }
+
+    /// `html`'s `<img>` tags with a source, outside `<pre>`, in order, each with where it's written: the images
+    /// `HTMLDisplay` shows from it, one for one (`HTMLImporter` skips those in `<pre>`).
+    static func imageTags(_ html: String) -> [(range: Range<String.Index>, tag: HTMLTag)] {
+        var tokenizer = HTMLTokenizer(html)
+        var images: [(range: Range<String.Index>, tag: HTMLTag)] = []
+        var preDepth = 0
+        while let token = tokenizer.next() {
+            guard case .tag(let tag) = token else {
+                continue
+            }
+            if tag.name == "pre" {
+                preDepth = max(preDepth + (tag.isClosing ? -1 : 1), 0)
+            } else if tag.name == "img", !tag.isClosing, preDepth == 0, tag.value(of: "src")?.isEmpty == false,
+                      let start = tokenizer.tagStart {
+                images.append((start..<tokenizer.index, tag))
+            }
+        }
+        return images
     }
 
     static func tokens(_ html: String) -> [Token] {
@@ -59,6 +81,7 @@ struct HTMLTokenizer {
                 return .text("<")
             }
             let source = String(html[index...end])
+            tagStart = index
             index = html.index(after: end)
             guard let tag = HTMLTag(source) else {
                 return .text(HTMLEntities.decode(Substring(source)))

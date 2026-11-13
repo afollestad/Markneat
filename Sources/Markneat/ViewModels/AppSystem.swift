@@ -9,6 +9,8 @@ protocol AppSystem: AnyObject {
     func openExternally(_ url: URL)
     /// The files and folders the person picks in an Open panel, or none when they cancel.
     func chooseItemsToOpen() async -> [URL]
+    /// The image files the person picks to insert, or none when they cancel.
+    func chooseImages() async -> [URL]
     var isDefaultMarkdownApp: Bool { get }
     func makeDefaultMarkdownApp() async throws
     /// Asks, once, whether Markneat should open Markdown files.
@@ -68,6 +70,17 @@ final class LiveSystem: AppSystem {
 
     func openExternally(_ url: URL) {
         NSWorkspace.shared.open(url)
+    }
+
+    func chooseImages() async -> [URL] {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Insert"
+        panel.message = "Choose images to insert. Any outside this file's folder are copied into an assets folder beside it."
+        return await panel.begin() == .OK ? panel.urls : []
     }
 
     func chooseItemsToOpen() async -> [URL] {

@@ -121,6 +121,14 @@ public final class BlockListView: NSScrollView {
     var lastInsetTop: CGFloat?
     /// Mounts and layouts so far, for the scroll benchmark (`BlockListView+Benchmarks.swift`).
     var counters = BlockListStatistics()
+    /// The open file's folder, which images' relative sources resolve in (`setImageSource`).
+    public internal(set) var imageDirectory: URL?
+    /// Where images are kept: every window's, or a test's own.
+    var imageStore = ImageStore.shared
+    /// The outline and handle over the image under the pointer, while there's one (`BlockListView+ImageResize.swift`).
+    var imageOverlay: ImageResizeOverlay?
+    /// Whether this document may load images from the web, which the person allows document by document.
+    public internal(set) var allowsRemoteImages = false
 
     public init(theme: EditorTheme) {
         self.theme = theme
@@ -147,6 +155,7 @@ public final class BlockListView: NSScrollView {
             }
         }
         index.pointsPerEm = theme.pointsPerEm
+        NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
     }
 
     @available(*, unavailable)

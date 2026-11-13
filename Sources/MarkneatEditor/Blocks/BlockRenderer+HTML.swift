@@ -5,14 +5,15 @@ import MarkneatKit
 /// styled as those kinds of block are elsewhere, aligned as the HTML says, list items with their markers, and lists and
 /// quotes indented. The view doesn't take typing while it shows this: editing shows the source (`revealsSource`).
 nonisolated extension BlockRenderer {
-    static func htmlText(_ display: HTMLDisplay, theme: EditorTheme) -> NSAttributedString {
+    static func htmlText(_ display: HTMLDisplay, theme: EditorTheme, images: ImageContext? = nil) -> NSAttributedString {
         let document = display.document
         let result = NSMutableAttributedString()
         // The number each ordered list's next item shows.
         var numbers: [UInt64: Int] = [:]
         var previous: Leaf?
         for (index, leaf) in document.leaves.enumerated() {
-            let piece = NSMutableAttributedString(attributedString: htmlPiece(document.content(at: index), kind: leaf.kind, theme: theme))
+            let shown = htmlPiece(document.content(at: index), kind: leaf.kind, theme: theme, images: images)
+            let piece = NSMutableAttributedString(attributedString: shown)
             let indent = indent(of: leaf.containers, theme: theme)
             let opened = innermostItem(openedBy: leaf, after: previous)
             if let item = opened {
@@ -51,10 +52,10 @@ nonisolated extension BlockRenderer {
     }
 
     /// One block of the HTML's text, styled as its kind: inline text, code, or an empty item's line.
-    private static func htmlPiece(_ content: LeafContent, kind: LeafKind, theme: EditorTheme) -> NSAttributedString {
+    private static func htmlPiece(_ content: LeafContent, kind: LeafKind, theme: EditorTheme, images: ImageContext?) -> NSAttributedString {
         switch content {
         case .inline(let inline):
-            return inlineText(inline, kind: kind, theme: theme)
+            return inlineText(inline, kind: kind, theme: theme, images: images)
         case .text(let text):
             let attributes: [NSAttributedString.Key: Any] = [.font: theme.codeFont, .foregroundColor: NSColor.labelColor]
             return NSAttributedString(string: text.isEmpty ? emptyLine : text, attributes: attributes)

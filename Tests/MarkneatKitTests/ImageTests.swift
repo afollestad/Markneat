@@ -1,0 +1,230 @@
+import Foundation
+import MarkneatTestSupport
+import Testing
+
+@testable import MarkneatKit
+
+/// Images in the model: where a source points, bringing a file or pasted data into a document's folder, typing
+/// `![alt](source)`, and sizing one.
+struct ImageTests {
+    private let folder = URL(fileURLWithPath: "/Users/someone/Notes", isDirectory: true)
+
+    @Test
+    func sourcesResolveAgainstTheDocumentsFolder() {
+        #expect(ImageReference(source: "images/a b.png", relativeTo: folder) == .file(URL(fileURLWithPath: "/Users/someone/Notes/images/a b.png")))
+        // As cmark hands it over, percent-encoded, with a query and fragment that name no part of the file.
+        #expect(ImageReference(source: "images/a%20b%231.png?v=2#top", relativeTo: folder)
+            == .file(URL(fileURLWithPath: "/Users/someone/Notes/images/a b#1.png")))
+        #expect(ImageReference(source: "../shared/logo.svg", relativeTo: folder) == .file(URL(fileURLWithPath: "/Users/someone/shared/logo.svg")))
+        #expect(ImageReference(source: "/tmp/shot.png", relativeTo: nil) == .file(URL(fileURLWithPath: "/tmp/shot.png")))
+        #expect(ImageReference(source: "file:///tmp/shot.png", relativeTo: nil) == .file(URL(fileURLWithPath: "/tmp/shot.png")))
+        #expect(ImageReference(source: "https://example.com/a.png", relativeTo: folder)?.isRemote == true)
+        #expect(ImageReference(source: "data:image/png;base64,iVBOR", relativeTo: nil) != nil)
+        #expect(ImageReference(source: "images/a.png", relativeTo: nil) == nil)
+        #expect(ImageReference(source: "javascript:alert(1)", relativeTo: folder) == nil)
+        #expect(ImageReference(source: "  ", relativeTo: folder) == nil)
+        // A colon after a slash is part of a path, not a scheme.
+        #expect(ImageReference(source: "shots/10:30.png", relativeTo: folder) == .file(URL(fileURLWithPath: "/Users/someone/Notes/shots/10:30.png")))
+    }
+
+    @Test
+    func importedFilesLandInAssetsUnderPlainNames() throws {
+        let root = try TemporaryFolder()
+        defer { root.cleanUp() }
+        let documents = root.url.appendingPathComponent("Notes", isDirectory: true)
+        let elsewhere = root.url.appendingPathComponent("Desktop", isDirectory: true)
+        try FileManager.default.createDirectory(at: documents.appendingPathComponent("pics"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let shot = elsewhere.appendingPathComponent("Screen Shot (1).PNG")
+        try Data([1, 2, 3]).write(to: shot)
+
+        #expect(try AssetImporter.importFile(shot, into: documents) == "assets/Screen-Shot-1.png")
+        #expect(try AssetImporter.importFile(shot, into: documents) == "assets/Screen-Shot-1-2.png")
+        #expect(try Data(contentsOf: documents.appendingPathComponent("assets/Screen-Shot-1.png")) == Data([1, 2, 3]))
+
+        // Already beside the document: pointed at, not copied.
+        let local = documents.appendingPathComponent("pics/Local One.png")
+        try Data([4]).write(to: local)
+        #expect(try AssetImporter.importFile(local, into: documents) == "pics/Local One.png")
+
+        #expect(try AssetImporter.importData(Data([5]), named: "", pathExtension: "PNG", into: documents) == "assets/image.png")
+    }
+
+    @Test
+    func typingAnImagesMarkdownMakesTheImage() throws {
+        let typed = "See ![a garden](garden.png)"
+        let match = try #require(InputRules.match(InlineContent(text: typed), caret: typed.utf16.count))
+        #expect(match.content.text == "See \u{FFFC}")
+        #expect(match.content.image(at: 4) == ImageSpec(source: "garden.png", alt: "a garden"))
+        #expect(match.caret == 5)
+
+        let bare = "![](shot.png)"
+        #expect(try #require(InputRules.match(InlineContent(text: bare), caret: bare.utf16.count)).content.isLoneImage)
+        // A link's rule still makes links, and a space in the source isn't an image yet.
+        let link = "[text](a.png)"
+        #expect(try #require(InputRules.match(InlineContent(text: link), caret: link.utf16.count)).content.image(at: 0) == nil)
+        let spaced = "![a](my shot.png)"
+        #expect(InputRules.match(InlineContent(text: spaced), caret: spaced.utf16.count) == nil)
+    }
+
+    /// A resize writes `<img>` on save, editing the tag the image was written as when it was one.
+    @Test
+    func resizingWritesAnImgTag() throws {
+        var document = MarkdownParser.parse(SourceBuffer("A ![logo](logo.png) here\n\nThen <img src=\"b.png\" alt=\"b\" class=\"x\"> too\n"))
+        guard case .inline(let first) = document.content(at: 0), case .inline(let second) = document.content(at: 1) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        document.replaceContent(at: 0, with: .inline(try #require(first.resizingImage(at: 2, width: 120, height: 60))))
+        document.replaceContent(at: 1, with: .inline(try #require(second.resizingImage(at: 5, width: 40, height: 30))))
+        let saved = String(utf8: MarkdownSerializer.serialize(document).bytes)
+        #expect(saved == """
+            A <img src="logo.png" alt="logo" width="120" height="60"> here
+
+            Then <img src="b.png" alt="b" class="x" width="40" height="30"> too
+
+            """)
+        #expect(first.resizingImage(at: 0, width: 1, height: 1) == nil)
+    }
+
+    /// An image alone in its paragraph becomes an HTML block holding its tag, as the saved line will read back, title
+    /// and all; the file then reads back as the model holds it.
+    @Test
+    func resizingALoneImageMakesAnHTMLBlock() throws {
+        var document = MarkdownParser.parse(SourceBuffer("![logo](logo.png \"The logo\")\n\nNext\n"))
+        let resized = document.resizeImage(at: 0, inLeaf: 0, width: 80, height: 40)
+        #expect(resized)
+        #expect(document.leaves[0].kind == .htmlBlock)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes)
+            == "<img src=\"logo.png\" alt=\"logo\" title=\"The logo\" width=\"80\" height=\"40\">\n\nNext\n")
+        #expect(!saved.isReparsed)
+        #expect(saved.unverified.isEmpty)
+    }
+
+    /// In an HTML block, the image counted is the one whose tag changes, and only its size.
+    @Test
+    func resizingAnImageInAnHTMLBlockEditsItsTag() {
+        let html = "<p align=\"center\"><img src=\"a.png\" class=\"x\"> <img src=\"b.png\" width=\"10\"></p>\n"
+        var document = MarkdownParser.parse(SourceBuffer(html))
+        let mismatched = document.resizeImage(number: 1, source: "a.png", inHTMLBlockAt: 0, width: 50, height: 25)
+        let resized = document.resizeImage(number: 1, source: "b.png", inHTMLBlockAt: 0, width: 50, height: 25)
+        #expect(!mismatched)
+        #expect(resized)
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes)
+            == "<p align=\"center\"><img src=\"a.png\" class=\"x\"> <img src=\"b.png\" width=\"50\" height=\"25\"></p>\n")
+    }
+
+    /// A link or style around an image alone in its paragraph stays: the image is sized inside it, and the line, starting
+    /// with its syntax, still reads as a paragraph.
+    @Test
+    func resizingAWrappedImageKeepsItsWrapper() {
+        var document = MarkdownParser.parse(SourceBuffer("[![a](c.png)](https://example.com)\n"))
+        let resized = document.resizeImage(at: 0, inLeaf: 0, width: 80, height: 40)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(resized)
+        #expect(document.leaves[0].kind == .paragraph)
+        #expect(String(utf8: saved.bytes) == "[<img src=\"c.png\" alt=\"a\" width=\"80\" height=\"40\">](https://example.com)\n")
+        #expect(!saved.isReparsed && saved.unverified.isEmpty)
+    }
+
+    /// An image alone on the first line of a longer block can't take a size there: its tag would start an HTML block
+    /// that took the caption after it as HTML.
+    @Test(arguments: [
+        ("![shot](shot.png)\nThe caption with a [link](https://x).\n", 0, false),
+        ("- ![shot](shot.png)\n  caption *here*\n", 0, false),
+        ("![a](b.png)\n===\n", 0, false),
+        ("# ![a](b.png)\n", 0, true),
+        ("See ![a](b.png)\ncaption\n", 4, true),
+        ("**![a](b.png)**\ncaption\n", 0, true),
+        ("![a](b.png)\n", 0, true)
+    ])
+    func imagesTakeASizeOnlyWhereTheirTagReadsBack(markdown: String, offset: Int, allowed: Bool) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        guard case .inline(let content) = document.content(at: 0) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        #expect(content.canResizeImage(at: offset, in: document.leaves[0].kind) == allowed)
+        let resized = document.resizeImage(at: offset, inLeaf: 0, width: 20, height: 10)
+        #expect(resized == allowed)
+        if allowed {
+            let saved = MarkdownSerializer.serialize(document)
+            #expect(!saved.isReparsed && saved.unverified.isEmpty)
+        }
+    }
+
+    /// The images an HTML block shows skip those in `<pre>`, which it doesn't, so the one resized is the one shown.
+    @Test
+    func htmlImagesInPreDontCount() {
+        var document = MarkdownParser.parse(SourceBuffer("<div><pre><img src=\"a.png\"></pre><img src=\"a.png\"></div>\n"))
+        let resized = document.resizeImage(number: 0, source: "a.png", inHTMLBlockAt: 0, width: 9, height: 9)
+        #expect(resized)
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes)
+            == "<div><pre><img src=\"a.png\"></pre><img src=\"a.png\" width=\"9\" height=\"9\"></div>\n")
+    }
+
+    /// A file beside the document whose name holds `#` or `?` is pointed at with them encoded, and resolves back to it.
+    @Test
+    func specialCharactersInALocalNameSurvive() throws {
+        let root = try TemporaryFolder()
+        defer { root.cleanUp() }
+        let file = try root.write("x", to: "pics/shot #1?.png")
+        let source = try AssetImporter.importFile(file, into: root.url)
+        #expect(source == "pics/shot %231%3F.png")
+        #expect(ImageReference(source: source, relativeTo: root.url) == .file(file.standardizedFileURL))
+    }
+
+    /// Text a tag must escape (`&`, quotes) reads back from it as written, so a resized image saves as the model holds it,
+    /// and one alone in its paragraph still points at its file.
+    @Test
+    func escapedAttributesReadBackAfterAResize() throws {
+        var inline = MarkdownParser.parse(SourceBuffer("See ![Q&A \"x\"](c.png?a=1&b=2) here\n"))
+        let resizedInline = inline.resizeImage(at: 4, inLeaf: 0, width: 20, height: 10)
+        let saved = MarkdownSerializer.serialize(inline)
+        #expect(resizedInline)
+        #expect(!saved.isReparsed && saved.unverified.isEmpty)
+        guard case .inline(let content) = MarkdownParser.parse(SourceBuffer(String(utf8: saved.bytes))).content(at: 0) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        #expect(content.image(at: 4)?.alt == "Q&A \"x\"")
+        #expect(content.image(at: 4)?.source == "c.png?a=1&b=2")
+
+        var lone = MarkdownParser.parse(SourceBuffer("![x](img/Tom&Jerry.png)\n"))
+        let resizedLone = lone.resizeImage(at: 0, inLeaf: 0, width: 20, height: 10)
+        #expect(resizedLone)
+        guard case .text(let html) = lone.content(at: 0), let display = HTMLDisplay(html: html),
+              case .inline(let shown) = display.document.content(at: 0) else {
+            Issue.record("Expected an HTML block showing the image")
+            return
+        }
+        #expect(shown.image(at: 0)?.source == "img/Tom&Jerry.png")
+    }
+
+    /// A task item's box has to start a paragraph, so an image alone in one can't become an HTML block.
+    @Test
+    func aLoneImageInATaskItemKeepsItsSize() {
+        var task = MarkdownParser.parse(SourceBuffer("- [ ] ![a](b.png)\n"))
+        let bullet = MarkdownParser.parse(SourceBuffer("- ![a](b.png)\n"))
+        #expect(task.opensTaskItem(at: 0))
+        let resized = task.resizeImage(at: 0, inLeaf: 0, width: 20, height: 10)
+        #expect(!resized)
+        guard case .inline(let content) = bullet.content(at: 0) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        #expect(content.canResizeImage(at: 0, in: .paragraph, opensTaskItem: bullet.opensTaskItem(at: 0)))
+    }
+
+    /// A title over two lines stays on the tag's one line, so the resized image still reads back as the HTML block made.
+    @Test
+    func aTitleOverTwoLinesKeepsTheTagOnOne() {
+        var document = MarkdownParser.parse(SourceBuffer("![a](a.png \"multi\nline title\")\n"))
+        let resized = document.resizeImage(at: 0, inLeaf: 0, width: 20, height: 10)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(resized)
+        #expect(String(utf8: saved.bytes) == "<img src=\"a.png\" alt=\"a\" title=\"multi&#10;line title\" width=\"20\" height=\"10\">\n")
+        #expect(!saved.isReparsed && saved.unverified.isEmpty)
+    }
+}

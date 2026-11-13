@@ -24,6 +24,16 @@ extension BlockListView {
         }
     }
 
+    /// Whether a block of `kind` can show images: inline text, and HTML rendered as what it stands for.
+    static func mayHoldImages(_ kind: LeafKind) -> Bool {
+        switch kind {
+        case .paragraph, .heading, .htmlBlock:
+            true
+        default:
+            false
+        }
+    }
+
     // MARK: - Typing
 
     /// Notes the caret as an edit in `view` begins, for undo to put back.
@@ -105,7 +115,7 @@ extension BlockListView {
             return attributes
         }
         let probe = NSMutableAttributedString(string: " ", attributes: attributes)
-        BlockRenderer.applyPresentation(to: probe, kind: document.leaves[index.leaf(ofItem: item)].kind, theme: theme)
+        BlockRenderer.applyPresentation(to: probe, kind: document.leaves[index.leaf(ofItem: item)].kind, theme: theme, images: imageContext)
         return probe.attributes(at: 0, effectiveRange: nil)
     }
 
@@ -297,14 +307,16 @@ extension BlockListView {
     }
 
     /// A click below the last block: the caret goes to its end, or, after a block that doesn't take typing at its end
-    /// (code, a table, a divider), to a new paragraph made there.
+    /// (code, a table, a divider, an image), to a new paragraph made there.
     func clickedBelowLastBlock() {
         ensureABlock()
         guard let document, let last = document.leaves.last else {
             return
         }
         let lastIndex = document.leaves.count - 1
-        if Self.isInline(last.kind) {
+        // An image alone in its paragraph shows as a block of its own, which typing after would join.
+        let isImageBlock = if case .inline(let content) = document.content(at: lastIndex) { content.isLoneImage } else { false }
+        if Self.isInline(last.kind), !isImageBlock {
             placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
             return
         }

@@ -124,6 +124,8 @@ extension BlockListView {
             "Code"
         case .link:
             "Link"
+        case .image:
+            "Image"
         default:
             "Typing"
         }

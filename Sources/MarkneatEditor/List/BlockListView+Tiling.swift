@@ -62,6 +62,7 @@ extension BlockListView {
         lastTiledTop = contentView.bounds.minY
         lastInsetTop = inset
         placeMounted(geometry)
+        refreshImageTarget()
         schedulePrefetch(document, geometry)
     }
 
@@ -223,6 +224,9 @@ extension BlockListView {
         shown.isInline = Self.isInline(leaf.kind)
         let editable = isEditable && Self.isEditable(leaf.kind) && text == nil && !showsRenderedHTML(leaf)
         let measured = shown.show(block, width: width, editable: editable)
+        if Self.mayHoldImages(leaf.kind) {
+            noteImages(in: block.text)
+        }
         counters.mounts += 1
         counters.layouts += 1
         return (shown, measured)
@@ -240,7 +244,8 @@ extension BlockListView {
             in: document,
             theme: theme,
             rawText: text,
-            revealsSource: leaf.id == revealedBlock
+            revealsSource: leaf.id == revealedBlock,
+            images: imageContext
         )
         if renderCache.count >= 4_096 {
             renderCache.removeAll(keepingCapacity: true)
@@ -367,9 +372,10 @@ extension BlockListView {
         let requests = items.map { prefetchRequest(for: $0, document, geometry) }
         let generation = generation
         let theme = theme
+        let images = imageContext
         let width = index.width
         prefetch = Task { [weak self] in
-            let results = await Self.measure(requests, in: document, theme: theme)
+            let results = await Self.measure(requests, in: document, theme: theme, images: images)
             guard let self, !Task.isCancelled else {
                 return
             }
@@ -396,7 +402,12 @@ extension BlockListView {
     }
 
     @concurrent
-    private static func measure(_ requests: [PrefetchRequest], in document: MarkdownDocument, theme: EditorTheme) async -> [BlockMeasurer.Result] {
+    private static func measure(
+        _ requests: [PrefetchRequest],
+        in document: MarkdownDocument,
+        theme: EditorTheme,
+        images: ImageContext
+    ) async -> [BlockMeasurer.Result] {
         var blocks: [BlockMeasurer.Request] = []
         for request in requests where !Task.isCancelled {
             blocks.append(BlockMeasurer.Request(
@@ -408,7 +419,8 @@ extension BlockListView {
                     in: document,
                     theme: theme,
                     rawText: request.text,
-                    revealsSource: request.revealsSource
+                    revealsSource: request.revealsSource,
+                    images: images
                 ),
                 width: request.width
             ))

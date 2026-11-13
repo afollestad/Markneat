@@ -86,6 +86,7 @@ enum MenuCommand: CaseIterable {
     case moveBlockDown
     case exitCodeBlock
     case link
+    case insertImage
     case insertDivider
     case insertCodeBlock
     case insertTaskList
@@ -143,6 +144,7 @@ enum MenuCommand: CaseIterable {
         case .taskList, .insertTaskList: "Task List"
         case .quote, .insertQuote: "Quote"
         case .link: "Link…"
+        case .insertImage: "Image…"
         case .insertDivider: "Horizontal Divider"
         case .insertFrontMatter: "Front Matter"
         case .indent: "Indent"
@@ -191,6 +193,7 @@ enum MenuCommand: CaseIterable {
         case .numberedList: MenuShortcut("7", [.command, .shift])
         case .quote: MenuShortcut("9", [.command, .shift])
         case .link: MenuShortcut("k")
+        case .insertImage: MenuShortcut("i", [.command, .shift])
         case .exitCodeBlock: MenuShortcut(KeyEquivalent.return.character)
         case .toggleSource: MenuShortcut("/")
         case .settings: MenuShortcut(",")
@@ -220,7 +223,7 @@ enum MenuCommand: CaseIterable {
              .heading6, .codeBlock, .bulletedList, .numberedList, .taskList, .quote, .indent, .outdent, .moveBlockUp, .moveBlockDown,
              .exitCodeBlock:
             .format
-        case .link, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter: .insert
+        case .link, .insertImage, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter: .insert
         case .toggleSource, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file

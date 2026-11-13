@@ -1,8 +1,8 @@
 import Foundation
 
 /// Markdown typed inline that becomes its style as the character closing it is typed: `**bold**`, `*italic*` or
-/// `_italic_`, `` `code` ``, `~~strikethrough~~`, and `[text](url)`. The delimiters go, and the text between them takes
-/// the style, as the paragraph would read once saved and opened again.
+/// `_italic_`, `` `code` ``, `~~strikethrough~~`, `[text](url)`, and `![alt](source)`, which becomes the image. The
+/// delimiters go, and the text between them takes the style, as the paragraph would read once saved and opened again.
 ///
 /// Only plain characters make a rule: a delimiter inside a span (code, a link) or written escaped (an origin covers it)
 /// is text the author meant, and so is one a word or number runs into (`snake_case_name`, `2*3*4`), or one around no
@@ -30,7 +30,7 @@ public enum InputRules {
         case Unit.underscore:
             return nil
         case Unit.closeParen:
-            return scanner.link() ?? closedUnderscore(content, units: units, caret: caret)
+            return scanner.image() ?? scanner.link() ?? closedUnderscore(content, units: units, caret: caret)
         default:
             return closedUnderscore(content, units: units, caret: caret)
         }
@@ -102,6 +102,36 @@ private struct RuleScanner {
             return nil
         }
         return converting(open: open, close: close, inner: inner, to: style)
+    }
+
+    /// `![alt](source)` closed by the `)` just typed: the syntax becomes the image's one character. The alternative text
+    /// may be empty, as it often is.
+    func image() -> InputRules.Match? {
+        let close = (caret - 1)..<caret
+        guard let parenOpen = units[..<close.lowerBound].lastIndex(of: Unit.openParen), parenOpen > 1,
+              units[parenOpen - 1] == Unit.closeBracket else {
+            return nil
+        }
+        let destination = (parenOpen + 1)..<close.lowerBound
+        guard !destination.isEmpty, !units[destination].contains(where: { Unit.isSpace($0) || $0 == Unit.closeParen }) else {
+            return nil
+        }
+        let bracketClose = parenOpen - 1
+        guard let bracketOpen = units[..<bracketClose].lastIndex(of: Unit.openBracket), bracketOpen > 0,
+              units[bracketOpen - 1] == Unit.bang, !units[(bracketOpen + 1)..<bracketClose].contains(Unit.closeBracket) else {
+            return nil
+        }
+        let syntax = (bracketOpen - 1)..<caret
+        guard isPlain(syntax), !hasHardBreak(in: syntax) else {
+            return nil
+        }
+        let spec = ImageSpec(
+            source: String(decoding: units[destination], as: UTF16.self),
+            alt: String(decoding: units[(bracketOpen + 1)..<bracketClose], as: UTF16.self)
+        )
+        let image = InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(spec))])
+        let converted = content.slice(0..<syntax.lowerBound).appending(image).appending(content.slice(syntax.upperBound..<units.count))
+        return InputRules.Match(content: converted, caret: syntax.lowerBound + 1, style: .image(spec))
     }
 
     /// `[text](url)` closed by the `)` just typed, not an image's `![…](…)`.

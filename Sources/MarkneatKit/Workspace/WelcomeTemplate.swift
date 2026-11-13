@@ -26,6 +26,7 @@ enum WelcomeTemplate {
     - Drag a block by the handle beside it, or move it with ⌥⌘↑ and ⌥⌘↓
     - Type ```` ``` ```` and Return for a code block, and `---` and Return for a divider; ⌘Return leaves code
     - Code scrolls sideways, and HTML shows its source when you click into it
+    - Paste or drop an image, or press ⇧⌘I, to add one beside your text; drag its corner to resize it
     - Copies paste as Markdown into plain text and as formatted text everywhere else
     - ⌘F finds in the open file, and ⌥⌘F replaces
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
