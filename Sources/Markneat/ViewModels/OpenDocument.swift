@@ -37,6 +37,13 @@ final class OpenDocument {
         textLoads > 0
     }
 
+    /// The file's headings, for the outline inspector, as of the last `refreshHeadings(waiting:)`.
+    private(set) var headings: [OutlineHeading] = []
+    /// The words in the rendered view's selection, while it has one, for the status bar.
+    private(set) var selectedWords: Int?
+    /// How long the outline waits after an edit before reading the headings again.
+    static let outlineDelay = Duration.milliseconds(300)
+
     func noteBlockedRemoteImages() {
         if !blocksRemoteImages {
             blocksRemoteImages = true
@@ -64,6 +71,10 @@ final class OpenDocument {
     @ObservationIgnored private var isComposing = false {
         didSet { updateUncommitted() }
     }
+    /// The selection's count, worked out once the edit or move that changed it has finished.
+    @ObservationIgnored private var countingSelection: Task<Void, Never>?
+    /// The session's `contentGeneration` the headings were read at.
+    @ObservationIgnored private var headingsGeneration: Int?
     @ObservationIgnored private var loadedReloadCount: Int?
     /// The session's `contentGeneration` the editor's text was loaded at: edits in the rendered view since make it
     /// stale for source mode.
@@ -116,6 +127,9 @@ final class OpenDocument {
             }
             renderedEditor.onBlockSelectionChange = { [weak self] selected in
                 self?.hasBlockSelection = selected
+            }
+            renderedEditor.onSelectionChange = { [weak self] in
+                self?.selectionChanged()
             }
         }
     }
@@ -171,6 +185,8 @@ final class OpenDocument {
     }
 
     func stop() {
+        countingSelection?.cancel()
+        countingSelection = nil
         watcher?.cancel()
         commitTimer?.cancel()
         watcher = nil
@@ -289,6 +305,59 @@ final class OpenDocument {
         }
         let serialized = MarkdownSerializer.serialize(document, verifyingContext: false)
         return (String(utf8: serialized.bytes), serialized.document)
+    }
+
+    /// Reads the file's headings again, off the main actor, unless they're current; `waiting` first lets typing pause, as
+    /// the outline asks again on every edit (the first read doesn't wait).
+    func refreshHeadings(waiting: Bool) async {
+        if waiting, headingsGeneration != nil {
+            do {
+                try await clock.sleep(for: Self.outlineDelay)
+            } catch {
+                return
+            }
+        }
+        guard let session, let document = session.document else {
+            return
+        }
+        let generation = session.contentGeneration
+        guard generation != headingsGeneration else {
+            return
+        }
+        let found = await DocumentOutline.headingsInBackground(of: document)
+        // An edit landed meanwhile; the outline asks again for it.
+        guard session.contentGeneration == generation, !Task.isCancelled else {
+            return
+        }
+        headingsGeneration = generation
+        if found != headings {
+            headings = found
+        }
+    }
+
+    /// Where block `id` starts in source mode's text, through the document the text was loaded or committed as.
+    func sourceLocation(ofBlock id: BlockID, near leaf: Int) -> Int? {
+        guard let baseline = sourceBaseline, let found = DocumentOutline.leaf(of: id, near: leaf, in: baseline) else {
+            return nil
+        }
+        return sourceLocation(of: DocumentPosition(index: found, offset: 0))
+    }
+
+    /// The selection moved: its count is worked out on the next turn, once, however many moves this turn made.
+    private func selectionChanged() {
+        guard countingSelection == nil else {
+            return
+        }
+        countingSelection = Task { [weak self] in
+            guard let self else {
+                return
+            }
+            countingSelection = nil
+            let words = renderedEditor.selectedWordCount()
+            if words != selectedWords {
+                selectedWords = words
+            }
+        }
     }
 
     /// The session holds uncommitted edits while either mode has some.

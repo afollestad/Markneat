@@ -333,12 +333,6 @@ extension BlockListView {
     }
 
     // MARK: - Notifications
-
-    /// Tells VoiceOver the caret or selection moved, which a hidden block view's own notice wouldn't.
-    func accessibilitySelectionDidChange() {
-        NSAccessibility.post(element: canvas, notification: .selectedTextChanged)
-    }
-
     /// Tells VoiceOver the text changed, after an edit or a new document.
     func accessibilityValueDidChange() {
         accessibilityValueCache = nil

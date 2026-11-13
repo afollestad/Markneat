@@ -11,6 +11,12 @@ protocol AppSystem: AnyObject {
     func chooseItemsToOpen() async -> [URL]
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> [URL]
+    /// Where the person saves an export, starting from `suggestedName`, or `nil` when they cancel.
+    func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL?
+    /// Runs a print operation (the print panel, or a PDF's save) as a sheet on `window`; `false` when it didn't finish.
+    func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool
+    /// Page Setup, changing `info`, as a sheet on `window`.
+    func runPageSetup(_ info: NSPrintInfo, in window: NSWindow?) async
     var isDefaultMarkdownApp: Bool { get }
     func makeDefaultMarkdownApp() async throws
     /// Asks, once, whether Markneat should open Markdown files.
@@ -83,6 +89,36 @@ final class LiveSystem: AppSystem {
         return await panel.begin() == .OK ? panel.urls : []
     }
 
+    func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = suggestedName
+        panel.canCreateDirectories = true
+        panel.prompt = "Export"
+        let response = if let window { await panel.beginSheetModal(for: window) } else { await panel.begin() }
+        return response == .OK ? panel.url : nil
+    }
+
+    func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool {
+        guard let window else {
+            return operation.run()
+        }
+        return await withCheckedContinuation { continuation in
+            PrintOperationEnd.run(operation, in: window) { continuation.resume(returning: $0) }
+        }
+    }
+
+    func runPageSetup(_ info: NSPrintInfo, in window: NSWindow?) async {
+        let layout = NSPageLayout()
+        guard let window else {
+            layout.runModal(with: info)
+            return
+        }
+        await withCheckedContinuation { continuation in
+            layout.beginSheet(using: info, on: window) { _ in continuation.resume() }
+        }
+    }
+
     func chooseItemsToOpen() async -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -137,5 +173,27 @@ final class LiveSystem: AppSystem {
         let quit = alert.addButton(withTitle: "Quit Anyway")
         quit.hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
+    }
+}
+
+/// Hears when a print operation run as a sheet ends: AppKit reports it to a selector, on an object it doesn't keep, so
+/// each keeps itself until then.
+private final class PrintOperationEnd: NSObject {
+    private let done: (Bool) -> Void
+    private var keptAlive: PrintOperationEnd?
+
+    private init(_ done: @escaping (Bool) -> Void) {
+        self.done = done
+    }
+
+    static func run(_ operation: NSPrintOperation, in window: NSWindow, done: @escaping (Bool) -> Void) {
+        let end = PrintOperationEnd(done)
+        end.keptAlive = end
+        operation.runModal(for: window, delegate: end, didRun: #selector(printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
+    }
+
+    @objc private func printOperationDidRun(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        keptAlive = nil
+        done(success)
     }
 }

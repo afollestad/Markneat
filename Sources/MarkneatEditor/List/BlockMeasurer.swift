@@ -47,6 +47,27 @@ nonisolated enum BlockMeasurer {
         return height(of: layoutManager, in: container, padding: block.topPadding + block.bottomPadding, isTableRow: block.table != nil)
     }
 
+    /// Where each of `block`'s lines ends, down from the block's top (its top padding included), laid out as `measure`
+    /// lays it out: the places a page may cut a block taller than a page (`PrintPagination`). None for a table row, whose
+    /// cells' lines don't line up.
+    static func lineBottoms(of block: RenderedBlock, width: CGFloat) -> [CGFloat] {
+        guard block.table == nil, block.appearance != .tableDelimiter else {
+            return []
+        }
+        let storage = NSTextStorage(attributedString: block.text)
+        let layoutManager = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: textWidth(of: block, in: width), height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
+        layoutManager.ensureLayout(for: container)
+        var bottoms: [CGFloat] = []
+        layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { rect, _, _, _, _ in
+            bottoms.append(block.topPadding + rect.maxY)
+        }
+        return bottoms
+    }
+
     /// How wide `block`'s text is laid out in a block `width` points wide: inside its padding; wider than any line, for
     /// code, which doesn't wrap; as wide as its columns, for a table row.
     static func textWidth(of block: RenderedBlock, in width: CGFloat) -> CGFloat {

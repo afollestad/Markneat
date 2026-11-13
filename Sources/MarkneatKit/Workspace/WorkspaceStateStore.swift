@@ -15,6 +15,13 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     public var showsSidebar = true
     /// Whether the window shows its file's Markdown source rather than the rendered view.
     public var showsSource = false
+    /// Whether the outline inspector shows beside the file.
+    public var showsOutline = false
+    /// Files opened lately, the latest first, which Quick Open lists first (`noteOpened(_:in:)`).
+    public var recentFiles: [String] = []
+
+    /// How many files `recentFiles` remembers.
+    public static let recentFileLimit = 20
 
     public init() {}
 
@@ -26,6 +33,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         remoteImageFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .remoteImageFiles)) ?? []
         showsSidebar = (try? container.decodeIfPresent(Bool.self, forKey: .showsSidebar)) ?? true
         showsSource = (try? container.decodeIfPresent(Bool.self, forKey: .showsSource)) ?? false
+        showsOutline = (try? container.decodeIfPresent(Bool.self, forKey: .showsOutline)) ?? false
+        recentFiles = (try? container.decodeIfPresent([String].self, forKey: .recentFiles)) ?? []
     }
 
     var isDefault: Bool {
@@ -39,6 +48,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         case remoteImageFiles
         case showsSidebar
         case showsSource
+        case showsOutline
+        case recentFiles
     }
 }
 
@@ -92,14 +103,28 @@ public final class WorkspaceStateStore {
         update(workspace) { $0.remoteImageFiles.insert(path) }
     }
 
-    /// Carries the selection, expansion, auto-named marks, and remote-image permission of `path` and everything below it
-    /// over to `newPath`, after a rename or move inside the workspace.
+    /// Puts `path` first among the workspace's recent files.
+    public func noteOpened(_ path: String, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            state.recentFiles.removeAll { $0 == path }
+            state.recentFiles.insert(path, at: 0)
+            if state.recentFiles.count > WorkspaceViewState.recentFileLimit {
+                state.recentFiles.removeLast(state.recentFiles.count - WorkspaceViewState.recentFileLimit)
+            }
+        }
+    }
+
+    /// Carries the selection, expansion, auto-named marks, remote-image permission, and recency of `path` and everything
+    /// below it over to `newPath`, after a rename or move inside the workspace.
     public func itemMoved(from path: String, to newPath: String, in workspace: WorkspaceRef) {
         update(workspace) { state in
             state.selectedFile = state.selectedFile.map { Self.moved($0, from: path, to: newPath) }
             state.expandedFolders = Set(state.expandedFolders.map { Self.moved($0, from: path, to: newPath) })
             state.autoNamedFiles = Set(state.autoNamedFiles.map { Self.moved($0, from: path, to: newPath) })
             state.remoteImageFiles = Set(state.remoteImageFiles.map { Self.moved($0, from: path, to: newPath) })
+            var seen: Set<String> = []
+            // A move onto a path already listed (a case-only rename) would list it twice.
+            state.recentFiles = state.recentFiles.map { Self.moved($0, from: path, to: newPath) }.filter { seen.insert($0).inserted }
         }
     }
 
@@ -112,6 +137,7 @@ public final class WorkspaceStateStore {
             state.expandedFolders = state.expandedFolders.filter { !Self.isWithin($0, path) }
             state.autoNamedFiles = state.autoNamedFiles.filter { !Self.isWithin($0, path) }
             state.remoteImageFiles = state.remoteImageFiles.filter { !Self.isWithin($0, path) }
+            state.recentFiles = state.recentFiles.filter { !Self.isWithin($0, path) }
         }
     }
 

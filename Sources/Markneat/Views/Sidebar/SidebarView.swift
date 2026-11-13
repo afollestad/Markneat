@@ -5,21 +5,46 @@ import SwiftUI
 /// The workspace's folders and Markdown files, with the iCloud workspaces and Open menus in its footer. Selection,
 /// expansion, and every file command route through `WorkspaceWindowModel`.
 struct SidebarView: View {
-    let model: WorkspaceWindowModel
+    @Bindable var model: WorkspaceWindowModel
+    @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        List(selection: Binding(get: { model.selectedPath }, set: { model.select($0) })) {
-            SidebarFolderContents(folder: "", depth: 0, model: model)
+        Group {
+            if model.searchQuery.isEmpty {
+                List(selection: Binding(get: { model.selectedPath }, set: { model.select($0) })) {
+                    SidebarFolderContents(folder: "", depth: 0, model: model)
+                }
+                .listStyle(.sidebar)
+                .contextMenu {
+                    SidebarCreateMenu(folder: "", model: model)
+                }
+                .overlay {
+                    SidebarEmptyStates(model: model)
+                }
+            } else {
+                SidebarSearchResults(model: model)
+            }
         }
-        .listStyle(.sidebar)
-        .contextMenu {
-            SidebarCreateMenu(folder: "", model: model)
-        }
-        .overlay {
-            SidebarEmptyStates(model: model)
-        }
+        // Edit ▸ Find ▸ Find in Workspace… (⇧⌘F) searches every Markdown file's text.
+        .searchable(text: $model.searchQuery, placement: .sidebar, prompt: "Search Workspace")
+        .searchFocused($isSearchFocused)
+        .onChange(of: model.wantsSearchFocus, initial: true) { takeSearchFocus() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFooter(model: model)
+        }
+    }
+
+    /// Puts the keyboard in the search field for Find in Workspace…, once the field is in the window. The editor's text
+    /// views hold it outside SwiftUI's focus, so the window takes it from them first: typing meant for the field must
+    /// never go into the document.
+    private func takeSearchFocus() {
+        guard model.wantsSearchFocus else {
+            return
+        }
+        model.hostWindow?.makeFirstResponder(nil)
+        Task {
+            isSearchFocused = true
+            model.wantsSearchFocus = false
         }
     }
 }

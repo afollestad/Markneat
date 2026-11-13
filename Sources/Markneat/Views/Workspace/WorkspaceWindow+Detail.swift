@@ -75,6 +75,7 @@ private struct SessionPane: View {
                     // A view per file: each session counts its own generations, so two files' counts can match.
                     .id(ObjectIdentifier(document))
                 }
+                DocumentStatusBar(document: document, session: session, showsSource: model.showsSource)
             }
         }
     }

@@ -22,7 +22,9 @@ public final class SourceEditorController {
     }
     private var pendingText: String?
     private var pendingFocus = false
-    private var pendingSelection: Int?
+    /// Focus asked for only if nothing else has the keyboard once the view is on screen.
+    private var pendingFocusIfFree = false
+    private var pendingSelection: NSRange?
 
     public init() {}
 
@@ -71,18 +73,25 @@ public final class SourceEditorController {
 
     /// The caret's location, in UTF-16 units: where it is, or where it will go once the view is on screen.
     public func selectedLocation() -> Int {
-        pendingSelection ?? textView?.selectedRange().location ?? 0
+        pendingSelection?.location ?? textView?.selectedRange().location ?? 0
     }
 
-    /// Moves the caret to `location`, in UTF-16 units, now or once the view is on screen and its text loaded.
-    public func select(_ location: Int) {
-        pendingSelection = location
+    /// Moves the caret to `location`, in UTF-16 units, or selects `length` units from there, scrolling it into view, now
+    /// or once the view is on screen and its text loaded.
+    public func select(_ location: Int, length: Int = 0) {
+        pendingSelection = NSRange(location: location, length: length)
         applyPendingLoad()
     }
 
     /// Makes the editor first responder, now or once it's on screen.
     public func focus() {
         pendingFocus = true
+        applyPendingLoad()
+    }
+
+    /// Makes the editor first responder, now or once it's on screen, unless something else has the keyboard by then.
+    public func focusIfFree() {
+        pendingFocusIfFree = true
         applyPendingLoad()
     }
 
@@ -94,15 +103,23 @@ public final class SourceEditorController {
             pendingText = nil
             textView.replaceAll(with: text)
         }
-        if let location = pendingSelection {
+        if let selection = pendingSelection {
             pendingSelection = nil
-            let range = NSRange(location: min(max(location, 0), (textView.string as NSString).length), length: 0)
+            let length = (textView.string as NSString).length
+            let location = min(max(selection.location, 0), length)
+            let range = NSRange(location: location, length: min(max(selection.length, 0), length - location))
             textView.setSelectedRange(range)
             textView.scrollRangeToVisible(range)
         }
         if pendingFocus, let window = textView.window {
             pendingFocus = false
             window.makeFirstResponder(textView)
+        }
+        if pendingFocusIfFree, let window = textView.window {
+            pendingFocusIfFree = false
+            if window.firstResponder == nil || window.firstResponder === window {
+                window.makeFirstResponder(textView)
+            }
         }
     }
 

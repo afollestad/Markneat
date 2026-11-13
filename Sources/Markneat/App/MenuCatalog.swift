@@ -50,11 +50,16 @@ enum MenuCommand: CaseIterable {
     case newFolder
     case newICloudWorkspace
     case open
+    case quickOpen
     case openLastICloudWorkspace
     case save
     case rename
     case revealInFinder
     case moveToTrash
+    case exportHTML
+    case exportPDF
+    case pageSetup
+    case printDocument
     case pasteAndMatchStyle
     case selectBlock
     case duplicate
@@ -63,6 +68,7 @@ enum MenuCommand: CaseIterable {
     case findNext
     case findPrevious
     case useSelectionForFind
+    case findInWorkspace
     case bold
     case italic
     case underline
@@ -94,6 +100,7 @@ enum MenuCommand: CaseIterable {
     case insertQuote
     case insertFrontMatter
     case toggleSource
+    case toggleOutline
     case zoomIn
     case zoomOut
     case actualSize
@@ -106,6 +113,7 @@ enum MenuCommand: CaseIterable {
     var alternateTitle: String? {
         switch self {
         case .toggleSource: "Show Rendered"
+        case .toggleOutline: "Hide Outline"
         default: nil
         }
     }
@@ -119,11 +127,16 @@ enum MenuCommand: CaseIterable {
         case .newFolder: "New Folder"
         case .newICloudWorkspace: "New iCloud Workspace…"
         case .open: "Open…"
+        case .quickOpen: "Quick Open…"
         case .openLastICloudWorkspace: "Open Last iCloud Workspace"
         case .save: "Save"
         case .rename: "Rename…"
         case .revealInFinder: "Reveal in Finder"
         case .moveToTrash: "Move to Trash"
+        case .exportHTML: "Export as HTML…"
+        case .exportPDF: "Export as PDF…"
+        case .pageSetup: "Page Setup…"
+        case .printDocument: "Print…"
         case .pasteAndMatchStyle: "Paste and Match Style"
         case .selectBlock: "Select Block"
         case .duplicate: "Duplicate"
@@ -132,6 +145,7 @@ enum MenuCommand: CaseIterable {
         case .findNext: "Find Next"
         case .findPrevious: "Find Previous"
         case .useSelectionForFind: "Use Selection for Find"
+        case .findInWorkspace: "Find in Workspace…"
         case .bold: "Bold"
         case .italic: "Italic"
         case .underline: "Underline"
@@ -155,6 +169,7 @@ enum MenuCommand: CaseIterable {
         case .moveBlockDown: "Move Block Down"
         case .exitCodeBlock: "Exit Code Block"
         case .toggleSource: "Show Source"
+        case .toggleOutline: "Show Outline"
         case .zoomIn: "Zoom In"
         case .zoomOut: "Zoom Out"
         case .actualSize: "Actual Size"
@@ -170,6 +185,11 @@ enum MenuCommand: CaseIterable {
         case .newFile: MenuShortcut("n")
         case .newFolder: MenuShortcut("n", [.command, .shift])
         case .open: MenuShortcut("o")
+        case .quickOpen: MenuShortcut("o", [.command, .shift])
+        case .pageSetup: MenuShortcut("p", [.command, .shift])
+        case .printDocument: MenuShortcut("p")
+        case .findInWorkspace: MenuShortcut("f", [.command, .shift])
+        case .toggleOutline: MenuShortcut("i", [.command, .option])
         case .openLastICloudWorkspace: MenuShortcut("l", [.command, .shift])
         case .save: MenuShortcut("s")
         case .pasteAndMatchStyle: MenuShortcut("v", [.command, .option, .shift])
@@ -220,14 +240,15 @@ enum MenuCommand: CaseIterable {
     var home: MenuHome {
         switch self {
         case .about, .settings, .makeDefaultMarkdownApp: .app
-        case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind:
+        case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind,
+             .findInWorkspace:
             .edit
         case .bold, .italic, .underline, .strikethrough, .inlineCode, .paragraph, .heading1, .heading2, .heading3, .heading4, .heading5,
              .heading6, .codeBlock, .bulletedList, .numberedList, .taskList, .quote, .indent, .outdent, .moveBlockUp, .moveBlockDown,
              .exitCodeBlock:
             .format
         case .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter: .insert
-        case .toggleSource, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view
+        case .toggleSource, .toggleOutline, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file
         }

@@ -28,8 +28,8 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, settings, and open documents |
-| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, HTML export, settings, and open documents |
+| `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatBenchmarks` | The scroll and source-mode benchmarks `./scripts/benchmark.sh` runs |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
@@ -81,7 +81,7 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 |---|---|
 | `Workspaces/<folder>/` | Each iCloud workspace's files, starting with "Notes", in a folder named after the workspace (made safe for the file system and unique) |
 | `workspaces.json` | The iCloud workspaces' names and which was used last |
-| `workspace-state.json` | Each workspace window's open file, expanded folders, and files still named after their first line |
+| `workspace-state.json` | Each workspace window's open file, expanded folders, files still named after their first line, whether the outline shows, and the files opened lately |
 | `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
 
 Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten.

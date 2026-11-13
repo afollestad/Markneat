@@ -22,8 +22,24 @@ struct WorkspaceWindow: View {
                     .navigationSplitViewColumnWidth(min: 180, ideal: 240, max: 420)
             } detail: {
                 DocumentPane(model: model)
+                    .inspector(isPresented: $model.showsOutline) {
+                        OutlinePane(model: model)
+                            .inspectorColumnWidth(min: 180, ideal: 230, max: 380)
+                    }
             }
         )
+        .overlay(alignment: .top) {
+            if model.showsQuickOpen {
+                ZStack(alignment: .top) {
+                    // A click anywhere else closes it.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.closeQuickOpen() }
+                    QuickOpenPanel(model: model)
+                        .padding(.top, 48)
+                }
+            }
+        }
         .navigationTitle(model.title)
         .navigationSubtitle(model.openFile == nil ? "" : model.name)
         .background {
@@ -44,6 +60,7 @@ struct WorkspaceWindow: View {
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbar {
             FormattingToolbar(model: model)
+            OutlineToolbarButton(model: model)
             SettingsToolbarButton()
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -66,6 +83,9 @@ struct WorkspaceWindow: View {
                 WorkspaceConfirmationActions(confirmation: confirmation, model: model)
             } message: { confirmation in
                 Text(confirmationMessage(confirmation))
+            }
+            .sheet(isPresented: Binding(get: { model.exportProgress != nil }, set: { if !$0 { model.cancelExport() } })) {
+                PrintProgressSheet(model: model)
             }
             .alert(
                 model.error?.title ?? "",
@@ -117,5 +137,42 @@ private struct WorkspaceConfirmationActions: View {
             Button("Open") { model.confirmOpenLink(url) }
         }
         Button("Cancel", role: .cancel) {}
+    }
+}
+
+/// Shows and hides the outline inspector.
+private struct OutlineToolbarButton: ToolbarContent {
+    let model: WorkspaceWindowModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                model.toggleOutline()
+            } label: {
+                Label("Outline", systemImage: "list.bullet.indent")
+            }
+            .help(model.showsOutline ? MenuCommand.toggleOutline.alternateTitle ?? "" : MenuCommand.toggleOutline.title)
+            .accessibilityLabel(model.showsOutline ? MenuCommand.toggleOutline.alternateTitle ?? "" : MenuCommand.toggleOutline.title)
+        }
+    }
+}
+
+/// A long document laying itself out for print or a PDF, which can be stopped.
+private struct PrintProgressSheet: View {
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Preparing Pages…")
+                .font(.headline)
+            ProgressView(value: model.exportProgress ?? 0)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.cancelExport() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
     }
 }

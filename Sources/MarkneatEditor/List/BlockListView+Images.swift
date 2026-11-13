@@ -57,7 +57,9 @@ extension BlockListView {
 
     /// An image finished loading (or failed): the mounted blocks showing it lay out again at its size.
     @objc func imageDidLoad(_ notification: Notification) {
-        guard let key = notification.userInfo?[ImageStore.keyInfo] as? String, !mounted.isEmpty else {
+        // A page laid out for print measured its images before it was paginated, and a height changing now would move
+        // its page breaks.
+        guard let key = notification.userInfo?[ImageStore.keyInfo] as? String, !mounted.isEmpty, !isPrintLayout else {
             return
         }
         let anchor = captureAnchor(columnGeometry())

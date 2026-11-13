@@ -105,6 +105,21 @@ nonisolated public final class ImageStore: Sendable {
         }
     }
 
+    /// Loads `reference` now, unless it's cached or failed for good, returning once it has: a printed page draws its
+    /// images whether anyone scrolled to them or not.
+    func loadNow(_ reference: ImageReference) async {
+        let key = reference.key
+        guard entry(for: key)?.failed != true, images.image(for: key) == nil else {
+            return
+        }
+        let decoded = await ImageDecoder.decode(reference)
+        // A download cut short by cancelling isn't a failure: recorded as one, the image would never load again.
+        guard decoded != nil || !Task.isCancelled else {
+            return
+        }
+        finish(key, decoded)
+    }
+
     /// Records a load's result and tells the lists; a test's way to load an image without waiting on one.
     func finish(_ key: String, _ decoded: DecodedImage?) {
         entries.withLock { entries in

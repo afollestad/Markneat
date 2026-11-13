@@ -16,6 +16,8 @@ public final class EditorController {
     public var onComposingChange: ((Bool) -> Void)?
     /// Called as whole blocks become selected (Esc) or stop being, which Edit ▸ Duplicate acts on.
     public var onBlockSelectionChange: ((Bool) -> Void)?
+    /// Called whenever the caret or selection moves (`selectedRange()`), which the status bar's count follows.
+    public var onSelectionChange: (() -> Void)?
     /// Opens a link ⌘-clicked, or opened from its card, by its destination as written (`LinkTarget`).
     public var onOpenLink: ((String) -> Void)?
     /// Told when a block shows an image from the web this document may not load yet (`allowsRemoteImages`).
@@ -41,8 +43,10 @@ public final class EditorController {
         return manager
     }()
     weak var listView: BlockListView?
-    /// A caret to place once the view shows its document, as for a new file.
+    /// A caret to place once the view shows its document, as for a new file, or a range to select there, as for a
+    /// workspace search's match.
     private var pendingCaret: DocumentPosition?
+    private var pendingSelection: (start: DocumentPosition, end: DocumentPosition)?
     /// The leaf at the top of the last view shown, and how far into it that view was scrolled.
     private var place: (leaf: Int, offset: Double)?
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
@@ -98,6 +102,7 @@ public final class EditorController {
 
     /// Puts the caret at `position`, now or once the view shows the document.
     public func placeCaret(at position: DocumentPosition) {
+        pendingSelection = nil
         pendingCaret = position
         applyPendingCaret()
     }
@@ -112,8 +117,78 @@ public final class EditorController {
         listView?.caretPosition()
     }
 
+    /// The selected range of the document, when there is one; `nil` for a bare caret, or no view.
+    public func selectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
+        guard let range = listView?.selectedRange(), range.start != range.end else {
+            return nil
+        }
+        return range
+    }
+
+    /// The words in the selection, when there is one (`DocumentOutline.wordCount(of:from:to:)`), in the document the view
+    /// shows.
+    public func selectedWordCount() -> Int? {
+        guard let range = selectedRange(), let document = listView?.document else {
+            return nil
+        }
+        return DocumentOutline.wordCount(of: document, from: range.start, to: range.end)
+    }
+
+    /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows
+    /// the document: a workspace search's match, in a file it has just opened. Should something else have taken the
+    /// keyboard by then (the person went back to the search field while the file loaded), it's only scrolled to: a
+    /// selection taking the keyboard there would take typing meant elsewhere, over the match.
+    public func select(from start: DocumentPosition, to end: DocumentPosition) {
+        pendingCaret = nil
+        pendingSelection = (start, end)
+        applyPendingCaret()
+    }
+
+    /// Scrolls block `id` (leaf `leaf` when the outline was read, which a later edit may have moved) to the top of the
+    /// view, putting the caret at its start: an outline entry clicked. Returns whether the block was found.
+    @discardableResult
+    public func jump(toBlock id: BlockID, near leaf: Int) -> Bool {
+        guard let view = listView, let document = view.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
+            return false
+        }
+        view.scroll(toLeaf: found)
+        if view.isEditable {
+            view.placeCaretOrTakeKeyboard(at: DocumentPosition(index: found, offset: 0))
+        } else {
+            view.window?.makeFirstResponder(view.canvas)
+        }
+        return true
+    }
+
     func applyPendingCaret() {
-        guard let caret = pendingCaret, let view = listView, view.window != nil, view.document != nil, view.isEditable else {
+        guard pendingCaret != nil || pendingSelection != nil, let view = listView, view.window != nil, let document = view.document else {
+            return
+        }
+        if let range = pendingSelection {
+            pendingSelection = nil
+            let last = document.leaves.count - 1
+            guard last >= 0 else {
+                return
+            }
+            // Within the document the view shows now, which a reload may have changed since the range was found.
+            func clamped(_ position: DocumentPosition) -> DocumentPosition {
+                let index = min(max(position.index, 0), last)
+                return DocumentPosition(index: index, offset: min(max(position.offset, 0), view.length(ofLeaf: index)))
+            }
+            let start = clamped(range.start)
+            let end = clamped(range.end)
+            if let window = view.window, let responder = window.firstResponder, responder !== window,
+               (responder as? NSView)?.isDescendant(of: view) != true {
+                view.reveal(view.index.firstItem(ofLeaf: start.index))
+                return
+            }
+            view.placeCaret(at: start)
+            view.select(anchor: start, focus: end)
+            view.reveal(view.index.firstItem(ofLeaf: end.index))
+            view.reveal(view.index.firstItem(ofLeaf: start.index))
+            return
+        }
+        guard let caret = pendingCaret, view.isEditable else {
             return
         }
         pendingCaret = nil
@@ -125,6 +200,10 @@ public final class EditorController {
     /// when it takes over from source mode, but only if nothing else has the keyboard then: the sidebar keeps it, and a
     /// request made for a view that never appeared doesn't take it from whatever has it by the time one does.
     public func focus(at caret: DocumentPosition? = nil) {
+        // A newer place for the caret than a selection still waiting for the view.
+        if caret != nil {
+            pendingSelection = nil
+        }
         pendingFocus = true
         pendingFocusCaret = caret
         applyPendingFocus()

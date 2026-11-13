@@ -234,6 +234,13 @@ extension BlockListView {
         )
     }
 
+    /// The caret or selection moved, in a block or across blocks: VoiceOver hears of it (the canvas is the text area it
+    /// reads), and so does the app, whose status bar counts what's selected.
+    func selectionDidChange() {
+        NSAccessibility.post(element: canvas, notification: .selectedTextChanged)
+        controller?.onSelectionChange?()
+    }
+
     /// A block took the keyboard (a click, the caret placed), so the list's selection is over.
     func blockDidTakeKeyboard(_ view: TextBlockView) {
         closeLinkCard()

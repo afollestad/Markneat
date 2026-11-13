@@ -1,0 +1,87 @@
+import CoreGraphics
+
+/// Where a document laid out for print breaks into pages: between blocks wherever it can, keeping each block whole, and
+/// a heading on the page of what follows it; a block taller than a page breaks between its lines.
+nonisolated enum PrintPagination {
+    /// One block as laid out: where it starts (below the gap above it, so no page starts with that space) and ends, and
+    /// whether it goes to the next page with the block after it, as a heading does.
+    struct Item: Equatable {
+        let top: CGFloat
+        let bottom: CGFloat
+        let keepsWithNext: Bool
+    }
+
+    /// The pages, as ranges of the layout's y. `lineBottoms` gives where each line of item `index` ends, down from its
+    /// top, and is asked only of items taller than a page.
+    static func pages(count: Int, item: (Int) -> Item, pageHeight: CGFloat, lineBottoms: (Int) -> [CGFloat]) -> [Range<CGFloat>] {
+        guard count > 0, pageHeight > 0 else {
+            return []
+        }
+        var pages: [Range<CGFloat>] = []
+        var pageTop = item(0).top
+        var index = 0
+        while index < count {
+            let current = item(index)
+            guard current.bottom - pageTop > pageHeight else {
+                index += 1
+                continue
+            }
+            if current.bottom - current.top <= pageHeight {
+                // It goes to the next page whole, and the headings just above it with it.
+                var cut = pageEnd(before: index, pageTop: pageTop, item: item)
+                if cut <= pageTop {
+                    // Nothing above it on this page to leave behind.
+                    cut = pageTop + pageHeight
+                }
+                // The gap above it may run past the page's end; the page ends there, and the next starts at the block.
+                pages.append(pageTop..<min(cut, pageTop + pageHeight))
+                pageTop = cut
+                // The headings that came along may not fit with it; look again.
+                continue
+            }
+            let lines = lineBottoms(index).map { current.top + $0 }
+            while current.bottom - pageTop > pageHeight {
+                let cut = pageEnd(within: index, lines: lines, pageTop: pageTop, pageHeight: pageHeight, item: item)
+                pages.append(pageTop..<min(cut, pageTop + pageHeight))
+                pageTop = cut
+            }
+            index += 1
+        }
+        let end = item(count - 1).bottom
+        if end > pageTop {
+            pages.append(pageTop..<end)
+        }
+        return pages
+    }
+
+    /// Where the page ends for item `index` to start the next one: above it, and above the headings just before it,
+    /// unless they open this page, which would leave it empty.
+    private static func pageEnd(before index: Int, pageTop: CGFloat, item: (Int) -> Item) -> CGFloat {
+        var cut = item(index).top
+        var previous = index - 1
+        while previous >= 0, item(previous).keepsWithNext {
+            let top = item(previous).top
+            guard top > pageTop else {
+                return item(index).top
+            }
+            cut = top
+            previous -= 1
+        }
+        return cut
+    }
+
+    /// Where the page starting at `pageTop` ends inside item `index`, taller than a page: after the last of its `lines`
+    /// that fits. Always below `pageTop`, so every page holds something.
+    private static func pageEnd(within index: Int, lines: [CGFloat], pageTop: CGFloat, pageHeight: CGFloat, item: (Int) -> Item) -> CGFloat {
+        let limit = pageTop + pageHeight
+        if let line = lines.last(where: { $0 > pageTop && $0 <= limit }) {
+            return line
+        }
+        if item(index).top > pageTop {
+            // Not even its first line fits below what's above it: it starts the next page.
+            return pageEnd(before: index, pageTop: pageTop, item: item)
+        }
+        // One line taller than a page is cut where the page ends.
+        return limit
+    }
+}

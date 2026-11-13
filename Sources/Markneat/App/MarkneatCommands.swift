@@ -35,6 +35,9 @@ struct MarkneatCommands: Commands {
         CommandGroup(after: .saveItem) {
             FileCommands(window: window)
         }
+        CommandGroup(replacing: .printItem) {
+            PrintCommands(window: window)
+        }
         CommandGroup(after: .pasteboard) {
             EditCommands(window: window)
         }
@@ -54,6 +57,11 @@ struct MarkneatCommands: Commands {
             }
             .menuShortcut(.toggleSource)
             .disabled(window?.document == nil)
+            Button((window?.showsOutline == true ? MenuCommand.toggleOutline.alternateTitle : nil) ?? MenuCommand.toggleOutline.title) {
+                window?.toggleOutline()
+            }
+            .menuShortcut(.toggleOutline)
+            .disabled(window == nil)
             Divider()
             Button(MenuCommand.zoomIn.title) { services.settings.update { $0.textSize += 1 } }
                 .menuShortcut(.zoomIn)
@@ -93,6 +101,9 @@ private struct FileCreationCommands: View {
         Divider()
         Button(MenuCommand.open.title) { Task { await services.router.chooseAndOpen() } }
             .menuShortcut(.open)
+        Button(MenuCommand.quickOpen.title) { window?.showQuickOpen() }
+            .menuShortcut(.quickOpen)
+            .disabled(window?.root == nil)
         Menu("Open Recent") {
             ForEach(services.recents.folders, id: \.path) { folder in
                 Button(folder.url.lastPathComponent) { services.router.open(folder) }
@@ -194,7 +205,31 @@ private struct EditCommands: View {
                 .menuShortcut(command)
                 .disabled(!hasDocument)
             }
+            Divider()
+            Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
+                .menuShortcut(.findInWorkspace)
+                .disabled(window?.root == nil)
         }
+    }
+}
+
+/// The open file exported, and printed: File ▸ Export as HTML…, Export as PDF…, Page Setup…, and Print….
+private struct PrintCommands: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        let hasDocument = window?.document?.session != nil
+        Button(MenuCommand.exportHTML.title) { Task { await window?.exportHTML() } }
+            .disabled(!hasDocument)
+        Button(MenuCommand.exportPDF.title) { Task { await window?.exportPDF() } }
+            .disabled(!hasDocument)
+        Divider()
+        Button(MenuCommand.pageSetup.title) { Task { await window?.pageSetup() } }
+            .menuShortcut(.pageSetup)
+            .disabled(window == nil)
+        Button(MenuCommand.printDocument.title) { Task { await window?.printDocument() } }
+            .menuShortcut(.printDocument)
+            .disabled(!hasDocument)
     }
 }
 

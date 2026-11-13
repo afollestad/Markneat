@@ -8,20 +8,6 @@ import Testing
 /// Images: decoding one, its block taking its size once it loads, the handle over it, resizing it to a tag and back in
 /// one undo step, a pasted image saved beside the file, and web images held back until the document is allowed them.
 extension EditorWindowTests {
-    /// A solid PNG, `width` by `height` pixels.
-    private static func png(width: Int, height: Int) throws -> Data {
-        let rep = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
-            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSColor(srgbRed: 0.8, green: 0.1, blue: 0.2, alpha: 1).setFill()
-        NSRect(x: 0, y: 0, width: width, height: height).fill()
-        NSGraphicsContext.restoreGraphicsState()
-        return try #require(rep.representation(using: .png, properties: [:]))
-    }
-
     /// `editing` over a fresh store, its file's folder `folder`, with `a.png` (120 by 80) arriving there once it shows,
     /// and loaded as the list would.
     @discardableResult

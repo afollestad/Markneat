@@ -355,7 +355,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             selectionAnchor = range.location
         }
         if window?.firstResponder === self {
-            list?.accessibilitySelectionDidChange()
+            list?.selectionDidChange()
         }
     }
 

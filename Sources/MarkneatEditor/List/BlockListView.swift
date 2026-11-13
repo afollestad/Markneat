@@ -29,7 +29,7 @@ public final class BlockListView: NSScrollView {
         didSet {
             if selection != oldValue {
                 updateSelectionOverlay()
-                accessibilitySelectionDidChange()
+                selectionDidChange()
             }
         }
     }
@@ -38,7 +38,7 @@ public final class BlockListView: NSScrollView {
         didSet {
             if blockSelection != oldValue {
                 updateSelectionOverlay()
-                accessibilitySelectionDidChange()
+                selectionDidChange()
             }
             if (blockSelection == nil) != (oldValue == nil) {
                 controller?.onBlockSelectionChange?(blockSelection != nil)
@@ -147,6 +147,9 @@ public final class BlockListView: NSScrollView {
     var imageOverlay: ImageResizeOverlay?
     /// Whether this document may load images from the web, which the person allows document by document.
     public internal(set) var allowsRemoteImages = false
+    /// Set for a list laid out on paper (`DocumentPrintView`): the column runs the view's whole width, with no space
+    /// above the first block or below the last, since the page's margins hold the document.
+    var isPrintLayout = false
 
     public init(theme: EditorTheme) {
         self.theme = theme
@@ -323,6 +326,9 @@ public final class BlockListView: NSScrollView {
     /// Where the column sits: centered, at most the theme's column width, inside the side margins.
     func columnGeometry() -> ColumnGeometry {
         let available = contentView.bounds.width
+        if isPrintLayout {
+            return ColumnGeometry(leading: 0, width: max(available, 120), top: 0)
+        }
         let width = max(min(theme.columnWidth ?? .greatestFiniteMagnitude, available - 2 * EditorMetrics.columnMargin), 120)
         return ColumnGeometry(
             leading: max(((available - width) / 2).rounded(), 0),
@@ -350,7 +356,8 @@ public final class BlockListView: NSScrollView {
     }
 
     func sizeCanvas(_ geometry: ColumnGeometry) {
-        let height = geometry.top + CGFloat(index.totalHeight) + (theme.pointsPerEm * EditorMetrics.documentBottomPadding).rounded()
+        let bottom = isPrintLayout ? 0 : (theme.pointsPerEm * EditorMetrics.documentBottomPadding).rounded()
+        let height = geometry.top + CGFloat(index.totalHeight) + bottom
         let size = NSSize(width: contentView.bounds.width, height: max(height, contentView.bounds.height))
         if canvas.frame.size != size {
             canvas.setFrameSize(size)

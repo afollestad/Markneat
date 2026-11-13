@@ -141,6 +141,7 @@ extension WorkspaceWindowModel {
         }
         openFile = path
         services.workspaceState.update(workspace) { $0.selectedFile = path }
+        services.workspaceState.noteOpened(path, in: workspace)
         let url = WorkspacePaths.url(of: path, in: root)
         openFileRealPath = FileTreeLister.realPath(of: url)
         let content: OpenDocument.Content = switch services.sessions.claim(url, by: owner) {

@@ -42,6 +42,43 @@ final class WorkspaceWindowModel {
         }
     }
 
+    /// Whether the outline inspector shows beside the file (View ▸ Show Outline, ⌥⌘I).
+    var showsOutline = false {
+        didSet { services.workspaceState.update(workspace) { $0.showsOutline = showsOutline } }
+    }
+    /// The workspace's Markdown files, once Quick Open or search first asked for them (`loadFileIndex()`).
+    var fileIndex: WorkspaceFileIndex?
+    /// Whether Quick Open shows, and what's typed in it.
+    var showsQuickOpen = false
+    var quickOpenQuery = ""
+    /// What the sidebar's search field holds; results replace the files while it holds something.
+    var searchQuery = "" {
+        didSet {
+            if searchQuery != oldValue {
+                searchQueryChanged()
+            }
+        }
+    }
+    /// Each file's matches for `searchQuery`, as they stream in, and whether more may come.
+    var searchResults: [WorkspaceSearchResult] = []
+    var isSearching = false
+    /// Set by Find in Workspace… until the sidebar's search field takes the keyboard, which the sidebar may show only
+    /// later (it was hidden).
+    var wantsSearchFocus = false
+    /// Whether Quick Open closed by opening a file, which takes the keyboard itself: the keyboard mustn't go back to the
+    /// file being left, where typing meant for the next would land unseen.
+    @ObservationIgnored var quickOpenOpenedFile = false
+    /// How far a long document's print or PDF has got laying itself out, while it does.
+    var exportProgress: Double?
+
+    /// The crawl or index update under way, the latest of a chain each waits on, and a count telling stale ones apart.
+    @ObservationIgnored var indexing: Task<Void, Never>?
+    @ObservationIgnored var indexGeneration = 0
+    @ObservationIgnored var searching: Task<Void, Never>?
+    @ObservationIgnored var exporting: Task<Void, Never>?
+    /// Quick Open's results, kept until the query, the files, or the recent files change.
+    @ObservationIgnored var quickOpenCache: (key: QuickOpenKey, results: [QuickOpenResult])?
+
     /// The mode the latest ⌘/ asked for while a switch waits on source mode's commit, so a second press undoes the
     /// first rather than repeating it.
     @ObservationIgnored var requestedShowsSource: Bool?
@@ -104,6 +141,7 @@ final class WorkspaceWindowModel {
         expandedFolders = state.expandedFolders
         columnVisibility = state.showsSidebar ? .all : .detailOnly
         showsSource = state.showsSource
+        showsOutline = state.showsOutline
         let file = services.router.takePendingSelection(for: workspace) ?? state.selectedFile
         return startShowingRoot(selecting: file)
     }
@@ -118,6 +156,9 @@ final class WorkspaceWindowModel {
         monitor?.stop()
         monitor = nil
         autoNameTimer?.cancel()
+        searching?.cancel()
+        exporting?.cancel()
+        forgetFileIndex()
         services.restoreSet.windowClosed(workspace)
         services.windows.unregister(self)
         await switching?.value
@@ -155,6 +196,9 @@ final class WorkspaceWindowModel {
     private func startShowingRoot(selecting file: String?) -> Task<Void, Never>? {
         monitor?.stop()
         monitor = nil
+        forgetFileIndex()
+        // Results found under the folder before name paths that may not be there now.
+        searchQuery = ""
         root = services.root(of: workspace)
         guard let root else {
             tree = nil
@@ -268,6 +312,7 @@ final class WorkspaceWindowModel {
     }
 
     private func filesChanged(_ events: [WorkspaceFileEvent]) {
+        updateFileIndex(for: events)
         if let tree {
             for folder in tree.foldersAffected(by: events) {
                 Task { await load(folder) }

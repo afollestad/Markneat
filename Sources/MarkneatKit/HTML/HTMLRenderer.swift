@@ -6,9 +6,10 @@ import Foundation
 /// which no Markdown renderer shows, are left out. Inline HTML the editor shows as source stays text here too, so a
 /// paste looks as the copy did.
 public enum HTMLRenderer {
-    /// The blocks of `document` as an HTML fragment.
-    public static func html(of document: MarkdownDocument) -> String {
-        var writer = HTMLBlockWriter()
+    /// The blocks of `document` as an HTML fragment, each image's source passed through `imageSource` when there is one
+    /// (export points them at copies beside the page), in images and in HTML blocks' `<img>` tags alike.
+    public static func html(of document: MarkdownDocument, imageSource: ((String) -> String)? = nil) -> String {
+        var writer = HTMLBlockWriter(imageSource: imageSource)
         for (index, leaf) in document.leaves.enumerated() {
             writer.write(leaf, content: document.content(at: index))
         }
@@ -22,8 +23,28 @@ public enum HTMLRenderer {
     }
 
     /// One block's inline content as HTML.
-    static func inline(_ content: InlineContent) -> String {
-        InlineHTMLWriter(content: content).html()
+    static func inline(_ content: InlineContent, imageSource: ((String) -> String)? = nil) -> String {
+        InlineHTMLWriter(content: content, imageSource: imageSource).html()
+    }
+
+    /// An HTML block's source with each `<img>` tag's `src` passed through `imageSource`, the rest as written.
+    static func rewritingImages(in html: String, _ imageSource: (String) -> String) -> String {
+        var output = ""
+        var written = html.startIndex
+        for (range, tag) in HTMLTokenizer.imageTags(html) {
+            guard let source = tag.value(of: "src") else {
+                continue
+            }
+            let rewritten = imageSource(source)
+            guard rewritten != source else {
+                continue
+            }
+            var edited = tag
+            edited.setAttribute("src", to: HTMLEntities.escapeAttribute(rewritten))
+            output += html[written..<range.lowerBound] + edited.source
+            written = range.upperBound
+        }
+        return output + html[written...]
     }
 }
 
@@ -37,12 +58,17 @@ private struct HTMLBlockWriter {
         case item(UInt64)
     }
 
+    let imageSource: ((String) -> String)?
     var output = ""
     private var open: [Open] = []
     private var table: UInt64?
     private var inBody = false
     /// A task item just opened, whose box goes before its first block's text.
     private var pendingTask: Bool?
+
+    init(imageSource: ((String) -> String)?) {
+        self.imageSource = imageSource
+    }
 
     mutating func write(_ leaf: Leaf, content: LeafContent) {
         let chain = Self.chain(for: leaf.containers)
@@ -143,7 +169,7 @@ private struct HTMLBlockWriter {
         switch leaf.kind {
         case .paragraph:
             writePendingTask()
-            let html = HTMLRenderer.inline(content.asInline)
+            let html = HTMLRenderer.inline(content.asInline, imageSource: imageSource)
             // A tight list's paragraphs aren't paragraphs of their own, as CommonMark renders them.
             if leaf.containers.listItem?.isTight == true, case .item = open.last {
                 output += html + "\n"
@@ -152,7 +178,7 @@ private struct HTMLBlockWriter {
             }
         case .heading(let level, _):
             writePendingTask()
-            output += "<h\(level)>" + HTMLRenderer.inline(content.asInline) + "</h\(level)>\n"
+            output += "<h\(level)>" + HTMLRenderer.inline(content.asInline, imageSource: imageSource) + "</h\(level)>\n"
         case .code(let style):
             writePendingTask()
             let language = style.language.map { " class=\"language-\(HTMLEntities.escapeAttribute($0))\"" } ?? ""
@@ -166,7 +192,7 @@ private struct HTMLBlockWriter {
         case .tableRow(let row):
             writeRow(row, content: content)
         case .htmlBlock:
-            output += content.asText + "\n"
+            output += (imageSource.map { HTMLRenderer.rewritingImages(in: content.asText, $0) } ?? content.asText) + "\n"
         case .raw(let reason):
             if reason != .referenceDefinition {
                 output += "<pre>" + HTMLEntities.escapeText(content.asText) + "</pre>\n"
@@ -199,7 +225,7 @@ private struct HTMLBlockWriter {
             case .center: " align=\"center\""
             case .right: " align=\"right\""
             }
-            html += "<\(element)\(align)>" + HTMLRenderer.inline(cell) + "</\(element)>"
+            html += "<\(element)\(align)>" + HTMLRenderer.inline(cell, imageSource: imageSource) + "</\(element)>"
         }
         output += html + (isHeader ? "</tr>\n</thead>\n" : "</tr>\n")
     }
@@ -208,6 +234,7 @@ private struct HTMLBlockWriter {
 /// Writes inline content as properly nested HTML: styles that overlap are closed and reopened where they cross.
 private struct InlineHTMLWriter {
     let content: InlineContent
+    let imageSource: ((String) -> String)?
 
     func html() -> String {
         let units = Array(content.text.utf16)
@@ -240,7 +267,7 @@ private struct InlineHTMLWriter {
             if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound <= start, atoms[atomIndex].range.upperBound >= end {
                 let atom = atoms[atomIndex]
                 if atom.range.lowerBound == start {
-                    output += atom.style.atomHTML(text: String(decoding: units[atom.range], as: UTF16.self))
+                    output += atom.style.atomHTML(text: String(decoding: units[atom.range], as: UTF16.self), imageSource: imageSource)
                 }
                 continue
             }
@@ -291,10 +318,11 @@ private extension InlineStyle {
     }
 
     /// An atom's HTML: raw source stays text, as the editor shows it.
-    func atomHTML(text: String) -> String {
+    func atomHTML(text: String, imageSource: ((String) -> String)?) -> String {
         switch self {
         case .image(let image):
-            var tag = "<img src=\"\(HTMLEntities.escapeAttribute(image.source))\" alt=\"\(HTMLEntities.escapeAttribute(image.alt))\""
+            let source = imageSource?(image.source) ?? image.source
+            var tag = "<img src=\"\(HTMLEntities.escapeAttribute(source))\" alt=\"\(HTMLEntities.escapeAttribute(image.alt))\""
             if let title = image.title {
                 tag += " title=\"\(HTMLEntities.escapeAttribute(title))\""
             }

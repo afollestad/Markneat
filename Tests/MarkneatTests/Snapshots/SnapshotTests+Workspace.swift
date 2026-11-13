@@ -128,7 +128,7 @@ extension SnapshotTests {
 /// A folder workspace named "Field Notes" with a folder, two Markdown files, and a text file, spelling off so no
 /// squiggle lands in a baseline.
 @MainActor
-private struct FieldNotes {
+struct FieldNotes {
     static let ideas = """
     # Ideas
 

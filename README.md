@@ -19,6 +19,8 @@
 - **Shape lists and move blocks.** Tab and ⇧Tab nest list items, a click checks off a task, and every block has a handle to drag it anywhere, into lists and quotes too.
 - **Rewrite and listen across the whole document.** Writing Tools proofread and rewrite a selection that runs across paragraphs, leaving code and tables alone, and undo in one step; VoiceOver reads the document as one text, with a Headings rotor and actions to check tasks and edit tables.
 - **Select, copy, and find across the whole document.** Selections run across paragraphs, lists, and tables; copies paste as Markdown into plain text and as formatted text everywhere else; and Find and Replace cover every block.
+- **Get around quickly.** Quick Open (⇧⌘O) opens a file from a few letters of its name, the sidebar searches every file in the workspace (⇧⌘F), and the outline (⌥⌘I) jumps to any heading. The bar under the file counts its words, and those you've selected.
+- **Print and share.** Print, or export a PDF, with each page titled and numbered and no block split across pages; or export a web page that looks as the file does here, light or dark, with its images in a folder beside it.
 - **Make it look your way.** Settings pick a light or dark theme, the fonts for text, headings, and code, the line spacing, and how wide the column runs, and ⌘+ and ⌘− change the text size.
 - **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.
 - **Work in folders.** Open any folder and browse its Markdown files in a sidebar, or keep notes in iCloud workspaces that follow you across your Macs.

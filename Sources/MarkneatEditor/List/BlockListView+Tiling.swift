@@ -399,7 +399,7 @@ extension BlockListView {
         }
     }
 
-    private func prefetchRequest(for item: Int, _ document: MarkdownDocument, _ geometry: ColumnGeometry) -> PrefetchRequest {
+    func prefetchRequest(for item: Int, _ document: MarkdownDocument, _ geometry: ColumnGeometry) -> PrefetchRequest {
         let leafIndex = index.leaf(ofItem: item)
         let leaf = document.leaves[leafIndex]
         let text = segmented[leaf.id]
@@ -424,21 +424,8 @@ extension BlockListView {
     ) async -> [BlockMeasurer.Result] {
         var blocks: [BlockMeasurer.Request] = []
         for request in requests where !Task.isCancelled {
-            blocks.append(BlockMeasurer.Request(
-                item: request.item,
-                block: BlockRenderer.render(
-                    request.leaf,
-                    segment: request.segment,
-                    segments: request.text?.segmentCount ?? 1,
-                    in: document,
-                    theme: theme,
-                    rawText: request.text,
-                    revealsSource: request.revealsSource,
-                    images: images,
-                    table: request.table
-                ),
-                width: request.width
-            ))
+            let block = request.render(in: document, theme: theme, images: images)
+            blocks.append(BlockMeasurer.Request(item: request.item, block: block, width: request.width))
         }
         return await BlockMeasurer.measure(blocks)
     }
@@ -455,7 +442,7 @@ extension BlockListView {
 }
 
 /// What the measurer needs to render one item off the main actor.
-private struct PrefetchRequest: Sendable {
+struct PrefetchRequest: Sendable {
     let item: Int
     let leaf: Leaf
     let segment: Int
@@ -463,4 +450,19 @@ private struct PrefetchRequest: Sendable {
     let width: CGFloat
     let revealsSource: Bool
     let table: TableLayout?
+
+    /// The item's block as its mounted view would show it, on any thread.
+    nonisolated func render(in document: MarkdownDocument, theme: EditorTheme, images: ImageContext) -> RenderedBlock {
+        BlockRenderer.render(
+            leaf,
+            segment: segment,
+            segments: text?.segmentCount ?? 1,
+            in: document,
+            theme: theme,
+            rawText: text,
+            revealsSource: revealsSource,
+            images: images,
+            table: table
+        )
+    }
 }

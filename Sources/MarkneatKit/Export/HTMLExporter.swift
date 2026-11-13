@@ -1,0 +1,143 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// A document as a web page of its own (File ▸ Export as HTML…): `HTMLRenderer`'s HTML in a page carrying the given
+/// style sheet, with the images it shows from disk copied into a folder beside it (`assetsFolderName(for:)`), so the
+/// page and its folder can go anywhere together. Images from the web stay links to the web.
+public enum HTMLExporter {
+    /// The page, and the image files it points into its folder for.
+    public struct Page: Sendable, Equatable {
+        public let html: String
+        public let assets: [Asset]
+    }
+
+    /// An image file to copy beside the page, and the name the page knows it by in its folder.
+    public struct Asset: Sendable, Hashable {
+        public let source: URL
+        public let name: String
+    }
+
+    /// Builds the page for `document` and writes it, and its images, to `destination`, off the main actor.
+    @concurrent
+    public static func export(_ document: MarkdownDocument, title: String, css: String, imagesIn directory: URL?, to destination: URL) async throws {
+        let folder = assetsFolderName(for: destination)
+        let assetsDirectory = destination.deletingLastPathComponent().appendingPathComponent(folder, isDirectory: true)
+        let page = page(of: document, title: title, css: css, imagesIn: directory, assetsFolder: folder, assetsDirectory: assetsDirectory)
+        try write(page, to: destination)
+    }
+
+    /// The folder the page's images go in, beside it: as browsers save a page, `Trip_files` for `Trip.html`.
+    public static func assetsFolderName(for destination: URL) -> String {
+        destination.deletingPathExtension().lastPathComponent + "_files"
+    }
+
+    /// `document` as a page titled `title`, its images from files on disk (resolved in `directory`, the document's
+    /// folder) pointed into `assetsFolder`, each file once, however often it shows. Given `assetsDirectory`, where
+    /// that folder is on disk, a name a different file already holds there is never reused: the document's own images
+    /// may live in it, and copying another over one would lose it.
+    public static func page(
+        of document: MarkdownDocument,
+        title: String,
+        css: String,
+        imagesIn directory: URL?,
+        assetsFolder: String,
+        assetsDirectory: URL? = nil
+    ) -> Page {
+        var assets: [Asset] = []
+        var names: [URL: String] = [:]
+        var taken: Set<String> = []
+        let body = HTMLRenderer.html(of: document) { source in
+            guard case .file(let url) = ImageReference(source: source, relativeTo: directory), isCopyableImage(url) else {
+                return source
+            }
+            let name = names[url] ?? {
+                let name = uniqueName(for: url, taken: &taken) { name in
+                    guard let assetsDirectory else {
+                        return true
+                    }
+                    let existing = assetsDirectory.appendingPathComponent(name)
+                    // Compared byte for byte only when it's an image file export could have copied there itself.
+                    return !FileManager.default.fileExists(atPath: existing.path)
+                        || existing.resolvingSymlinksInPath() == url.resolvingSymlinksInPath()
+                        || isCopyableImage(existing) && FileManager.default.contentsEqual(atPath: existing.path, andPath: url.path)
+                }
+                names[url] = name
+                assets.append(Asset(source: url, name: name))
+                return name
+            }()
+            return pathComponent(assetsFolder) + "/" + pathComponent(name)
+        }
+        let html = """
+            <!DOCTYPE html>
+            <html>
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="color-scheme" content="light dark">
+            <title>\(HTMLEntities.escapeText(title))</title>
+            <style>
+            \(css)</style>
+            </head>
+            <body>
+            <main>
+            \(body)</main>
+            </body>
+            </html>
+
+            """
+        return Page(html: html, assets: assets)
+    }
+
+    /// Writes the page to `destination` and copies its images into the folder beside it, replacing files of the same
+    /// names from an earlier export.
+    public static func write(_ page: Page, to destination: URL) throws {
+        try CoordinatedFiles.write(Data(page.html.utf8), to: destination)
+        guard !page.assets.isEmpty else {
+            return
+        }
+        let folder = destination.deletingLastPathComponent().appendingPathComponent(assetsFolderName(for: destination), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for asset in page.assets {
+            try CoordinatedFiles.write(try Data(contentsOf: asset.source.resolvingSymlinksInPath()), to: folder.appendingPathComponent(asset.name))
+        }
+    }
+
+    /// The largest image file export copies, as the rendered view shows no larger (`ImageDecoder.maxFileBytes`).
+    static let maxImageBytes = 256 * 1_024 * 1_024
+
+    /// Whether `url` is an image export may copy beside the page: past any symlinks, an ordinary file of an image type,
+    /// no larger than `maxImageBytes`. A device or a pipe would never finish reading, and any other file a document
+    /// names as an image (a key, a database) mustn't end up in a folder made for sharing.
+    static func isCopyableImage(_ url: URL) -> Bool {
+        let file = url.resolvingSymlinksInPath()
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),
+              values.isRegularFile == true, (values.fileSize ?? .max) <= maxImageBytes else {
+            return false
+        }
+        return values.contentType?.conforms(to: .image) == true
+    }
+
+    /// `url`'s file name, made unique among `taken` with a number (`photo-2.png`), ignoring case, as the file system does,
+    /// and one `isFree` accepts.
+    private static func uniqueName(for url: URL, taken: inout Set<String>, isFree: (String) -> Bool) -> String {
+        let stem = url.deletingPathExtension().lastPathComponent
+        let suffix = url.pathExtension.isEmpty ? "" : "." + url.pathExtension
+        var name = stem + suffix
+        var counter = 2
+        while taken.contains(name.lowercased()) || !isFree(name) {
+            name = "\(stem)-\(counter)\(suffix)"
+            counter += 1
+        }
+        taken.insert(name.lowercased())
+        return name
+    }
+
+    /// A path component as a URL path holds it: spaces and anything else that would end or break it percent-encoded.
+    private static func pathComponent(_ name: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        // `'` too, as an HTML block's `<img src='…'>` keeps its single quotes, and `:`, which would make the folder's name
+        // read as a URL scheme.
+        allowed.remove(charactersIn: "/?#%':")
+        return name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name
+    }
+}

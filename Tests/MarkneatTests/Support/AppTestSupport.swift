@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import UniformTypeIdentifiers
 import MarkneatKit
 import MarkneatTestSupport
 
@@ -36,6 +38,23 @@ final class FakeSystem: AppSystem {
     func chooseImages() async -> [URL] {
         []
     }
+
+    /// Where an export goes, or `nil` to cancel it, and the print operations run, which save PDFs without a panel.
+    var exportDestination: URL?
+    var printOperations: [NSPrintOperation] = []
+
+    func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL? {
+        exportDestination
+    }
+
+    func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool {
+        printOperations.append(operation)
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        return operation.printInfo.jobDisposition == .save && operation.run()
+    }
+
+    func runPageSetup(_ info: NSPrintInfo, in window: NSWindow?) async {}
 
     func makeDefaultMarkdownApp() async throws {
         madeDefault = true
