@@ -2,7 +2,8 @@ import AppKit
 import MarkneatKit
 
 /// Block selection: Esc selects the caret's block whole, ⇧↑ and ⇧↓ extend it, ↑ and ↓ move it, Delete removes the
-/// blocks, Duplicate (⌘D) copies them below, Copy, Cut, and Paste act on them, and Return goes back to editing.
+/// blocks, Duplicate (⌘D) copies them below, Copy, Cut, and Paste act on them, Tab and ⇧Tab indent and outdent the
+/// list items among them, and Return goes back to editing.
 extension BlockListView {
     /// Esc in a block: the find bar closes first, when it's open; otherwise the block is selected whole.
     func escape(in view: TextBlockView) {
@@ -67,6 +68,12 @@ extension BlockListView {
             deleteBlocks(named: "Delete")
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertParagraphSeparator(_:)):
             editSelectedBlocks()
+        case #selector(NSResponder.insertTab(_:)) where !itemStarts(in: blocks.range).isEmpty,
+             #selector(NSResponder.insertBacktab(_:)) where !itemStarts(in: blocks.range).isEmpty:
+            // Among no list items, Tab and ⇧Tab move on to the next control, as from the canvas.
+            if !shiftItems(in: blocks.range, outward: selector == #selector(NSResponder.insertBacktab(_:))) {
+                NSSound.beep()
+            }
         case #selector(NSResponder.cancelOperation(_:)):
             blockSelection = nil
         default:

@@ -12,6 +12,7 @@
 ## Features
 
 - **Write in a rendered view.** Headings, lists, quotes, links, images, tables, and code look finished while you type, and typing Markdown (`# `, `> `, `**bold**`, `[link](url)`) turns into formatting as you go.
+- **Shape lists and move blocks.** Tab and ⇧Tab nest list items, a click checks off a task, and every block has a handle to drag it anywhere, into lists and quotes too.
 - **Select, copy, and find across the whole document.** Selections run across paragraphs, lists, and tables; copies paste as Markdown into plain text and as formatted text everywhere else; and Find and Replace cover every block.
 - **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.
 - **Work in folders.** Open any folder and browse its Markdown files in a sidebar, or keep notes in iCloud workspaces that follow you across your Macs.

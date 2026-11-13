@@ -1,0 +1,299 @@
+import AppKit
+import MarkneatKit
+import Testing
+
+@testable import MarkneatEditor
+
+/// Lists and quotes in the rendered view: their keys, the Markdown typed at a paragraph's start, task boxes, the numbers
+/// ordered lists show, and moving blocks by key and by handle.
+extension EditorWindowTests {
+    @Test
+    func returnTwiceLeavesTheList() {
+        let editing = Editing("- a\n")
+        defer { editing.close() }
+        editing.place(0, 1)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.markdown == "- a\n-\n")
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.document.leaves[1].containers.isEmpty)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        editing.type("x")
+        #expect(editing.markdown == "- a\n\nx\n")
+    }
+
+    /// Mid-list, the empty paragraph left has no Markdown, and the list reads as one, until it's typed in.
+    @Test
+    func returnTwiceMidListCutsTheListOnceTyped() {
+        let editing = Editing("1. a\n2. b\n")
+        defer { editing.close() }
+        editing.place(0, 1)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.document.leaves[0].containers.listItem?.listID == editing.document.leaves[2].containers.listItem?.listID)
+        editing.type("x")
+        #expect(editing.markdown == "1. a\n\nx\n\n2. b\n")
+        #expect(editing.document.leaves[0].containers.listItem?.listID != editing.document.leaves[2].containers.listItem?.listID)
+    }
+
+    /// Backspace at an item's start takes its box first, then its marker, its text staying put; undo puts each back.
+    @Test
+    func backspaceAtAnItemsStartTakesItsMarker() {
+        let editing = Editing("- [ ] task\n- b\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == "- task\n- b\n")
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == "task\n\n- b\n")
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 0))
+        editing.controller.undoManager.undo()
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "- [ ] task\n- b\n")
+    }
+
+    @Test
+    func tabAndShiftTabMoveAnItemALevel() {
+        let editing = Editing("- a\n- b\n")
+        defer { editing.close() }
+        editing.place(1, 1)
+        editing.press(#selector(NSResponder.insertTab(_:)))
+        #expect(editing.markdown == "- a\n  - b\n")
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 1))
+        editing.press(#selector(NSResponder.insertBacktab(_:)))
+        #expect(editing.markdown == "- a\n- b\n")
+        // The list's first item has no item to go into.
+        editing.place(0, 0)
+        editing.press(#selector(NSResponder.insertTab(_:)))
+        #expect(editing.markdown == "- a\n- b\n")
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "- a\n  - b\n")
+    }
+
+    /// ⇧Tab over several nested items makes them the items after their parent, in order; Tab over a long list nests
+    /// all but its first in it; undo and redo show each step as a fresh view would.
+    @Test
+    func shiftingManyItemsMovesThemTogether() throws {
+        let editing = Editing("- P\n  - x1\n  - x2\n  - x3\n")
+        defer { editing.close() }
+        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 3))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+        #expect(editing.markdown == "- P\n- x1\n- x2\n- x3\n")
+        #expect(editing.list.blockSelection?.range == 1..<4)
+
+        let long = Editing((1...300).map { "- item \($0)" }.joined(separator: "\n") + "\n", height: 300)
+        defer { long.close() }
+        long.list.selectAll()
+        long.list.canvas.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        #expect(long.markdown.hasPrefix("- item 1\n  - item 2\n  - item 3\n"))
+        #expect(long.markdown.hasSuffix("  - item 300\n"))
+        long.controller.undoManager.undo()
+        #expect(long.markdown.hasPrefix("- item 1\n- item 2\n"))
+        long.controller.undoManager.redo()
+        #expect(long.markdown.hasSuffix("  - item 300\n"))
+    }
+
+    /// Items apart change apart: an ordered list's numbers follow in each place, as a fresh view would show them, not
+    /// only in the last place changed.
+    @Test
+    func shiftingItemsApartRenumbersEachList() {
+        let editing = Editing("1. a\n   1. x\n   2. y\n2. b\n\nPara\n\n- c\n  - z\n")
+        defer { editing.close() }
+        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 6))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+        // `b` and `c` are top-level items in the selection, so they leave their lists.
+        #expect(editing.markdown.hasPrefix("1. a\n2. x\n3. y\n\nb\n"))
+        let markers = editing.list.canvas.chrome.compactMap { chrome -> String? in
+            if case .marker(let text, _, _) = chrome, text.hasSuffix(".") {
+                return text
+            }
+            return nil
+        }
+        #expect(markers.sorted() == ["1.", "2.", "3."])
+    }
+
+    /// `# ` at a paragraph's start makes it a heading, as one undo step after the typing's, which brings back `# `.
+    @Test
+    func typedMarkdownTurnsTheParagraphIntoItsBlock() {
+        let editing = Editing("Intro\n")
+        defer { editing.close() }
+        editing.place(0, 5)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        editing.type("#")
+        editing.type(" ")
+        #expect(editing.document.leaves[1].kind == .heading(level: 1, style: .atx(closed: false)))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        editing.type("Title")
+        #expect(editing.markdown == "Intro\n\n# Title\n")
+        editing.controller.undoManager.undo()
+        editing.controller.undoManager.undo()
+        #expect(editing.document.leaves[1].kind == .paragraph)
+        #expect(editing.text(1) == "# ")
+    }
+
+    @Test(arguments: [("- ", "- item\n"), ("1. ", "1. item\n"), ("> ", "> item\n"), ("[ ] ", "- [ ] item\n")])
+    func listAndQuoteMarkdownMakesTheirBlocks(typed: String, expected: String) {
+        let editing = Editing("x\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        for character in typed {
+            editing.type(String(character))
+        }
+        editing.type("item")
+        editing.place(0, Int.max)
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == expected)
+    }
+
+    @Test
+    func clickingATaskBoxChecksIt() throws {
+        let editing = Editing("- [ ] a\n- [x] b\n")
+        defer { editing.close() }
+        let box = try #require(editing.checkbox(0))
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: box.midX, y: box.midY), to: nil))
+        #expect(editing.markdown == "- [x] a\n- [x] b\n")
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "- [ ] a\n- [x] b\n")
+    }
+
+    /// An ordered list shows its numbers as Markdown renders them, counting on from its start whatever's written.
+    @Test
+    func orderedItemsShowTheirNumbers() {
+        let editing = Editing("3. a\n1. b\n9. c\n")
+        defer { editing.close() }
+        let markers = editing.list.canvas.chrome.compactMap { chrome -> String? in
+            if case .marker(let text, _, _) = chrome {
+                return text
+            }
+            return nil
+        }
+        #expect(Set(markers) == ["3.", "4.", "5."])
+        // A new item counts on the numbers after it.
+        editing.place(0, 1)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        let renumbered = editing.list.canvas.chrome.compactMap { chrome -> String? in
+            if case .marker(let text, _, _) = chrome {
+                return text
+            }
+            return nil
+        }
+        #expect(Set(renumbered) == ["3.", "4.", "5.", "6."])
+    }
+
+    @Test
+    func optionCommandArrowsMoveTheBlock() {
+        let editing = Editing("- a\n- b\n- c\n")
+        defer { editing.close() }
+        editing.place(2, 1)
+        editing.list.moveBlock(down: false)
+        #expect(editing.markdown == "- a\n- c\n- b\n")
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 1))
+        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        editing.list.moveBlock(down: true)
+        #expect(editing.markdown == "- c\n- a\n- b\n")
+        #expect(editing.list.blockSelection?.range == 1..<2)
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "- a\n- c\n- b\n")
+    }
+
+    @Test
+    func draggingAHandleMovesTheBlock() throws {
+        let editing = Editing("First.\n\nSecond.\n\nThird.\n")
+        defer { editing.close() }
+        let handle = try editing.handle(0)
+        let below = try editing.point(2, 6)
+        try editing.drag(from: handle, through: [NSPoint(x: handle.x, y: below.y - 4), NSPoint(x: handle.x, y: below.y - 12)])
+        #expect(editing.markdown == "Second.\n\nThird.\n\nFirst.\n")
+        #expect(editing.list.blockSelection?.range == 2..<3)
+    }
+
+    /// Dragged right, past an item's edge, a block goes into it.
+    @Test
+    func draggingAHandleRightNestsTheBlock() throws {
+        let editing = Editing("- a\n\nPara\n")
+        defer { editing.close() }
+        let handle = try editing.handle(1)
+        let indent = editing.list.theme.pointsPerEm * EditorMetrics.listIndent
+        try editing.drag(from: handle, through: [NSPoint(x: handle.x + indent, y: handle.y + 1), NSPoint(x: handle.x + indent, y: handle.y + 2)])
+        #expect(editing.markdown == "- a\n\n  Para\n")
+    }
+
+    /// A reload while the handle is held (the file changed on disk) ends the drag with nothing moved: the block it took
+    /// was the old document's.
+    @Test
+    func aReloadDuringAHandleDragMovesNothing() throws {
+        let editing = Editing("A.\n\nB.\n\nC.\n\nD.\n")
+        defer { editing.close() }
+        let handle = try editing.handle(3)
+        let top = try editing.point(0, 0)
+        let mouse = { (type: NSEvent.EventType, point: NSPoint) throws -> NSEvent in
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: editing.window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        let events = try [mouse(.leftMouseDragged, NSPoint(x: handle.x, y: top.y)), mouse(.leftMouseDragged, NSPoint(x: handle.x, y: top.y + 2)),
+                          mouse(.leftMouseUp, NSPoint(x: handle.x, y: top.y + 2))]
+        editing.list.dragEvents = { follow in
+            _ = follow(events[0])
+            editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Only.\n")))
+            for event in events.dropFirst() where !follow(event) {
+                return
+            }
+        }
+        defer { editing.list.dragEvents = nil }
+        editing.list.canvas.mouseDown(with: try mouse(.leftMouseDown, handle))
+        #expect(editing.markdown == "Only.\n")
+        #expect(editing.list.canvas.draggedUnit == nil)
+    }
+
+    /// Format ▸ Indent lands an input method's composition before moving the item, rather than dropping it with the view.
+    @Test
+    func indentingKeepsAComposition() throws {
+        let editing = Editing("- a\n- b\n")
+        defer { editing.close() }
+        editing.place(1, 1)
+        let view = try #require(editing.focused)
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.indentListItem(nil)
+        #expect(editing.markdown == "- a\n  - bか\n")
+    }
+
+    @Test
+    func clickingAHandleSelectsTheBlock() throws {
+        let editing = Editing("- a\n  - b\n- c\n")
+        defer { editing.close() }
+        let handle = try editing.handle(0)
+        try editing.drag(from: handle, through: [handle])
+        #expect(editing.list.blockSelection?.range == 0..<2)
+        #expect(editing.markdown == "- a\n  - b\n- c\n")
+    }
+}
+
+extension EditorWindowTests.Editing {
+    var markdown: String {
+        String(utf8: MarkdownSerializer.serialize(document).bytes)
+    }
+
+    /// The task box beside leaf `leaf`, in the canvas.
+    func checkbox(_ leaf: Int) -> NSRect? {
+        list.canvas.chrome.lazy.compactMap { chrome -> NSRect? in
+            if case let .checkbox(rect, _, boxLeaf, _) = chrome, boxLeaf == leaf {
+                return rect
+            }
+            return nil
+        }.first
+    }
+
+    /// The middle of the handle of leaf `leaf`'s block, shown as the pointer comes over it, in the window.
+    func handle(_ leaf: Int) throws -> NSPoint {
+        let view = try #require(list.mounted[list.index.firstItem(ofLeaf: leaf)]?.view)
+        list.updateHandle(at: NSPoint(x: view.frame.midX, y: view.frame.midY))
+        let rect = try #require(list.canvas.handle?.rect)
+        return list.canvas.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+    }
+
+    /// A click at `point` in the window: a press and a release there.
+    func click(at point: NSPoint) throws {
+        try drag(from: point, through: [point])
+    }
+}

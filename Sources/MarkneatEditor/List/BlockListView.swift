@@ -49,6 +49,10 @@ public final class BlockListView: NSScrollView {
     var replaceBatch: EditSnapshot?
     /// Incremental search's matches, in find's offsets, sorted: the canvas highlights those on screen.
     var findMatches: [NSRange] = []
+    /// The numbers ordered lists show, by list and item (`displayNumber`), counted as their items are first drawn.
+    var listNumbers: [UInt64: [UInt64: Int]] = [:]
+    /// Set while pasted text goes into a block as typing would.
+    var isPastingText = false
     private var findMatchesObservation: NSKeyValueObservation?
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
@@ -170,6 +174,7 @@ public final class BlockListView: NSScrollView {
         history.breakTypingRun()
         let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
         renderCache.removeAll()
+        listNumbers.removeAll()
         prefetch?.cancel()
         prefetch = nil
         generation += 1

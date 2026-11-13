@@ -105,6 +105,11 @@ extension MarkdownDocument {
         guard index > 0 else {
             return nil
         }
+        // Lists the joined blocks stood between now meet, and may read as one.
+        defer {
+            joinAdjacentLists(at: index - 1)
+            joinAdjacentLists(at: index)
+        }
         let previous = leaves[index - 1]
         switch previous.kind {
         case .tableRow:
@@ -160,6 +165,7 @@ extension MarkdownDocument {
 
     public mutating func delete(_ range: Range<Int>) {
         removeLeaves(range)
+        joinAdjacentLists(at: range.lowerBound)
     }
 
     /// Moves leaves to before `destination` (an index from before the move). Each moved leaf's first `depth` frames
@@ -195,6 +201,11 @@ extension MarkdownDocument {
     @discardableResult
     public mutating func delete(from start: DocumentPosition, to end: DocumentPosition) -> DocumentPosition {
         let (start, end) = (min(start, end), max(start, end))
+        // Lists the deleted blocks stood between now meet, and may read as one.
+        defer {
+            joinAdjacentLists(at: start.index)
+            joinAdjacentLists(at: start.index + 1)
+        }
         let first = content(at: start.index)
         let last = content(at: end.index)
         let head = first.slice(0..<min(max(start.offset, 0), first.length))
@@ -319,7 +330,7 @@ extension MarkdownDocument {
     /// line (and so which markers it writes) and whether a list before it would swallow it, so saving rewrites its
     /// prefixes; and with no separator of its own (it was first, or followed a tight list item), it gets the one
     /// `TriviaPolicy` picks.
-    private mutating func predecessorChanged(at index: Int) {
+    mutating func predecessorChanged(at index: Int) {
         guard index < leaves.count else {
             return
         }

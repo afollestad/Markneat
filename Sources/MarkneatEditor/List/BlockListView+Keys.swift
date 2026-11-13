@@ -23,8 +23,9 @@ extension BlockListView {
         let kind = document.leaves[leafIndex].kind
         let selection = view.selectedRange()
         let caret = Self.modelOffset(selection.location, in: view)
-        // The end as the view shows it, where an empty block's placeholder isn't text.
-        let length = Self.modelOffset((view.string as NSString).length, in: view)
+        if performListKey(selector, leafIndex: leafIndex, selection: selection, caret: caret) {
+            return true
+        }
         switch selector {
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
              #selector(NSResponder.insertParagraphSeparator(_:)):
@@ -36,7 +37,7 @@ extension BlockListView {
             split(leafIndex, replacing: selection, in: view)
         case #selector(NSResponder.deleteBackward(_:)) where selection.length == 0 && caret == 0:
             mergeBackward(leafIndex)
-        case #selector(NSResponder.deleteForward(_:)) where selection.length == 0 && caret == length:
+        case #selector(NSResponder.deleteForward(_:)) where selection.length == 0 && caret == Self.endOffset(of: view):
             mergeForward(leafIndex)
         case #selector(NSResponder.insertTab(_:)) where Self.isInline(kind) && caret == 0:
             // A tab at a paragraph's start would make it code; lists and tables take Tab for themselves.
@@ -47,7 +48,7 @@ extension BlockListView {
             moveVertically(from: item, in: view, upward: false)
         case #selector(NSResponder.moveLeft(_:)) where selection.length == 0 && caret == 0:
             moveHorizontally(from: item, backward: true)
-        case #selector(NSResponder.moveRight(_:)) where selection.length == 0 && caret == length:
+        case #selector(NSResponder.moveRight(_:)) where selection.length == 0 && caret == Self.endOffset(of: view):
             moveHorizontally(from: item, backward: false)
         case #selector(NSResponder.moveToBeginningOfDocument(_:)):
             moveToDocumentEdge(end: false)
@@ -61,6 +62,12 @@ extension BlockListView {
             return false
         }
         return true
+    }
+
+    /// The end of `view`'s text as a model offset: the end as the view shows it, where an empty block's placeholder
+    /// isn't text.
+    private static func endOffset(of view: TextBlockView) -> Int {
+        modelOffset((view.string as NSString).length, in: view)
     }
 
     /// The moves that keep `stickyX`.

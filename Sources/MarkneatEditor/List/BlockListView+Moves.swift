@@ -1,0 +1,279 @@
+import AppKit
+import MarkneatKit
+
+/// Moving blocks. ⌥⌘↑ and ⌥⌘↓ (Format ▸ Move Block Up and Down) step the caret's block, or the selected ones, past the
+/// block beside them (`MarkdownDocument.step`). A block's handle, shown beside it on hover, drags it: it drops between
+/// the blocks nearest the pointer, into the containers its horizontal travel reaches (`dropParents`). A click on the
+/// handle selects the block.
+extension BlockListView {
+    /// Where a dragged block would drop: before leaf `slot`, into `parent`, with the line that shows it.
+    struct DropTarget: Equatable {
+        var slot: Int
+        var parent: [ContainerFrame]
+        var indicator: NSRect
+    }
+
+    // MARK: - Keyboard
+
+    /// What a keyboard move takes: the selected blocks, or the blocks the list's selection or the caret is in.
+    private func unitToMove() -> MoveUnit? {
+        guard let document, let range = selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
+            return nil
+        }
+        return document.moveUnit(covering: range)
+    }
+
+    func canMoveBlock(down: Bool) -> Bool {
+        guard isEditable, let document, let unit = unitToMove() else {
+            return false
+        }
+        return document.step(unit, down: down) != nil
+    }
+
+    /// ⌥⌘↑ or ⌥⌘↓: the blocks move past the one beside them, and what was selected (or the caret) goes along.
+    func moveBlock(down: Bool) {
+        guard isEditable, let document, let unit = unitToMove(), let step = document.step(unit, down: down) else {
+            NSSound.beep()
+            return
+        }
+        commitMarkedText()
+        let blocks = blockSelection
+        let selected = selection.map { ($0.anchor, $0.focus) } ?? selectedRange().map { ($0.start, $0.end) }
+        guard let landed = commitMove(unit, to: step.slot, in: step.parent) else {
+            return
+        }
+        let shift = landed.lowerBound - unit.range.lowerBound
+        if blocks != nil {
+            selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
+        } else if let (anchor, focus) = selected {
+            let anchor = DocumentPosition(index: anchor.index + shift, offset: anchor.offset)
+            let focus = DocumentPosition(index: focus.index + shift, offset: focus.offset)
+            reveal(index.firstItem(ofLeaf: focus.index))
+            select(anchor: anchor, focus: focus)
+        }
+    }
+
+    /// Commits a move as an undo step of its own, returning where the unit's leaves landed.
+    private func commitMove(_ unit: MoveUnit, to slot: Int, in parent: [ContainerFrame]) -> Range<Int>? {
+        var landed: Range<Int>?
+        // The leaf before the slot can change too (an empty item's block there settles, `move`).
+        let start = max(min(unit.range.lowerBound, slot) - 1, 0)
+        let committed = commitStructural(touching: start, named: "Move", selection: selection, blocks: blockSelection) { document in
+            landed = document.move(unit, to: slot, in: parent)
+        }
+        return committed ? landed : nil
+    }
+
+    // MARK: - Handles
+
+    /// Shows the handle of the block under `point` (in the canvas), or none. It looks only at what's on screen, so the
+    /// handle follows the pointer, and a scroll under it, without walking a long list or table: what the handle moves is
+    /// worked out once it's pressed (`trackHandle`).
+    func updateHandle(at point: NSPoint?) {
+        guard let point, isEditable, canvas.draggedUnit == nil, let document, index.count > 0 else {
+            canvas.handle = nil
+            return
+        }
+        let geometry = columnGeometry()
+        let offsetY = Double(point.y - geometry.top)
+        guard offsetY >= 0, offsetY < index.totalHeight else {
+            canvas.handle = nil
+            return
+        }
+        guard let anchor = handleAnchor(forLeaf: index.leaf(ofItem: index.item(at: offsetY)), in: document),
+              let rect = handleRect(at: anchor.leaf, outside: anchor.outer, geometry) else {
+            canvas.handle = nil
+            return
+        }
+        canvas.handle = BlockHandle(rect: rect, leaf: anchor.leaf, isHot: rect.insetBy(dx: -2, dy: -2).contains(point))
+    }
+
+    /// The leaf whose first line shows the handle for `leaf`'s block, which a press moves from (`moveUnit(at:)`): a
+    /// table's first row, or `leaf`; and the list items outside the block, past whose edge the handle sits. `nil` for a
+    /// table whose first row is off screen.
+    private func handleAnchor(forLeaf leaf: Int, in document: MarkdownDocument) -> (leaf: Int, outer: [ContainerFrame])? {
+        var first = leaf
+        func sameTable(_ above: Int) -> Bool {
+            guard case .tableRow(let row) = document.leaves[first].kind, case .tableRow(let other) = document.leaves[above].kind else {
+                return false
+            }
+            return row.table === other.table
+        }
+        while first > 0, sameTable(first - 1) {
+            guard mounted[index.firstItem(ofLeaf: first - 1)] != nil else {
+                return nil
+            }
+            first -= 1
+        }
+        let frames = document.leaves[first].containers.frames
+        let previous = first > 0 ? document.leaves[first - 1].containers.frames : []
+        // The outermost item the leaf starts moves with it, everything in that item along.
+        let opened = frames.indices.first { depth in
+            frames[depth].listItem != nil && (previous.count <= depth || previous[depth].id != frames[depth].id)
+        }
+        var outer = Array(frames.prefix(opened ?? frames.count))
+        // Left of the bars of any quotes it's in, not over them.
+        while let last = outer.last, last.listItem == nil {
+            outer.removeLast()
+        }
+        return (first, outer)
+    }
+
+    /// The handle on leaf `leaf`'s first line, left of the edge of the containers `outer` (and so of a list item's
+    /// marker).
+    private func handleRect(at leaf: Int, outside outer: [ContainerFrame], _ geometry: ColumnGeometry) -> NSRect? {
+        guard let view = mounted[index.firstItem(ofLeaf: leaf)]?.view else {
+            return nil
+        }
+        let edge = geometry.leading + indent(of: ContainerPath(outer))
+        let width = (theme.pointsPerEm * EditorMetrics.handleWidth).rounded()
+        let height = (theme.pointsPerEm * 1.25).rounded()
+        let lineMiddle = view.frame.minY + view.firstBaseline - theme.bodyFont.xHeight / 2
+        let gap = (theme.pointsPerEm * EditorMetrics.handleGap).rounded()
+        return NSRect(x: edge - gap - width, y: (lineMiddle - height / 2).rounded(), width: width, height: height)
+    }
+
+    /// Follows a press on the handle of leaf `leaf`'s block until the button comes up: a click selects the block; a drag
+    /// shows where it would drop, scrolling past the view's edges, and drops it there. A reload while the button is down
+    /// (the file changed on disk, a save read back differently) ends it with nothing moved: the block it took is the old
+    /// document's.
+    func trackHandle(from event: NSEvent, leaf: Int) {
+        guard isEditable, let document, leaf < document.leaves.count else {
+            return
+        }
+        let unit = document.moveUnit(at: leaf)
+        commitMarkedText()
+        let start = event.locationInWindow
+        var point = start
+        var target: DropTarget?
+        let pressedGeneration = generation
+        var isCurrent: Bool { generation == pressedGeneration && self.document?.leaves.count == document.leaves.count }
+        canvas.handle = nil
+        followDrag { [self] event in
+            guard event.type != .leftMouseUp, isCurrent else {
+                return false
+            }
+            if event.type == .periodic {
+                autoscroll(toward: canvas.convert(point, from: nil))
+            } else {
+                point = event.locationInWindow
+            }
+            if canvas.draggedUnit == nil {
+                guard hypot(point.x - start.x, point.y - start.y) >= 3 else {
+                    return true
+                }
+                beginDragging(unit)
+            }
+            target = dropTarget(for: unit, at: canvas.convert(point, from: nil), startX: canvas.convert(start, from: nil).x)
+            canvas.dropIndicator = target?.indicator
+            return true
+        }
+        let dragged = canvas.draggedUnit != nil
+        endDragging()
+        guard isCurrent else {
+            return
+        }
+        guard dragged else {
+            selectBlocks(BlockSelection(anchor: unit.range.lowerBound, focus: unit.range.upperBound - 1))
+            return
+        }
+        guard let target, let current = self.document, !isInPlace(unit, target, in: current),
+              let landed = commitMove(unit, to: target.slot, in: target.parent) else {
+            return
+        }
+        selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
+    }
+
+    /// Whether dropping at `target` leaves `unit` where it is, in the containers it's in.
+    private func isInPlace(_ unit: MoveUnit, _ target: DropTarget, in document: MarkdownDocument) -> Bool {
+        let own = document.leaves[unit.range.lowerBound].containers.frames.prefix(unit.depth).map(\.id)
+        return (target.slot == unit.range.lowerBound || target.slot == unit.range.upperBound) && target.parent.map(\.id) == own
+    }
+
+    private func beginDragging(_ unit: MoveUnit) {
+        canvas.draggedUnit = unit
+        for block in mounted.values where unit.range.contains(block.leaf) {
+            block.view.alphaValue = 0.4
+        }
+    }
+
+    private func endDragging() {
+        canvas.draggedUnit = nil
+        canvas.dropIndicator = nil
+        for block in mounted.values {
+            block.view.alphaValue = 1
+        }
+    }
+
+    /// Where `unit` would drop with the pointer at `point` (in the canvas), having set out from `startX`: between the
+    /// blocks nearest the pointer, outside any table, and as deep in the containers open there as the unit's own edge,
+    /// carried along by the pointer's horizontal travel, reaches.
+    func dropTarget(for unit: MoveUnit, at point: NSPoint, startX: CGFloat) -> DropTarget? {
+        guard let document, index.count > 0, document.isMovable(unit) else {
+            return nil
+        }
+        let geometry = columnGeometry()
+        let leafCount = document.leaves.count
+        var slot = nearestSlot(to: point.y, geometry, leafCount: leafCount)
+        if slot > unit.range.lowerBound, slot < unit.range.upperBound {
+            slot = slot - unit.range.lowerBound < unit.range.upperBound - slot ? unit.range.lowerBound : unit.range.upperBound
+        }
+        var parents = document.dropParents(at: slot, for: unit)
+        var distance = 1
+        // Between a table's rows, the nearest slot outside it, on the side the pointer is nearer.
+        while parents.isEmpty, distance <= leafCount {
+            for candidate in [slot - distance, slot + distance] where (0...leafCount).contains(candidate)
+                && !(candidate > unit.range.lowerBound && candidate < unit.range.upperBound) && parents.isEmpty {
+                parents = document.dropParents(at: candidate, for: unit)
+                if !parents.isEmpty {
+                    slot = candidate
+                }
+            }
+            distance += 1
+        }
+        guard !parents.isEmpty else {
+            return nil
+        }
+        let own = ContainerPath(Array(document.leaves[unit.range.lowerBound].containers.frames.prefix(unit.depth)))
+        let reach = geometry.leading + indent(of: own) + (point.x - startX) + (theme.pointsPerEm * EditorMetrics.listIndent / 2)
+        let parent = parents.last { geometry.leading + indent(of: ContainerPath($0)) <= reach } ?? parents[0]
+        let edge = geometry.leading + indent(of: ContainerPath(parent))
+        let lineY = slotY(slot, geometry, leafCount: leafCount)
+        let indicator = NSRect(x: edge, y: lineY - 1, width: geometry.leading + geometry.width - edge, height: 2)
+        return DropTarget(slot: slot, parent: parent, indicator: indicator)
+    }
+
+    /// The boundary between leaves nearest `pointY`: before a block when it's in the block's upper half, after it
+    /// otherwise.
+    private func nearestSlot(to pointY: CGFloat, _ geometry: ColumnGeometry, leafCount: Int) -> Int {
+        let offsetY = Double(pointY - geometry.top)
+        guard offsetY >= 0 else {
+            return 0
+        }
+        guard offsetY < index.totalHeight else {
+            return leafCount
+        }
+        let leaf = index.leaf(ofItem: index.item(at: offsetY))
+        return pointY < (blockTop(ofLeaf: leaf, geometry) + blockBottom(ofLeaf: leaf, geometry)) / 2 ? leaf : leaf + 1
+    }
+
+    /// The middle of the gap before leaf `slot`, where a drop there shows its line.
+    private func slotY(_ slot: Int, _ geometry: ColumnGeometry, leafCount: Int) -> CGFloat {
+        let gap = (theme.pointsPerEm * EditorMetrics.paragraphGap / 2).rounded()
+        if slot >= leafCount {
+            return blockBottom(ofLeaf: leafCount - 1, geometry) + gap
+        }
+        if slot == 0 {
+            return blockTop(ofLeaf: 0, geometry) - gap
+        }
+        return ((blockBottom(ofLeaf: slot - 1, geometry) + blockTop(ofLeaf: slot, geometry)) / 2).rounded()
+    }
+}
+
+/// A block's drag handle, shown beside it while the pointer is over it, on leaf `leaf`'s first line: `isHot` while the
+/// pointer is on the handle.
+struct BlockHandle: Equatable {
+    var rect: NSRect
+    var leaf: Int
+    var isHot: Bool
+}

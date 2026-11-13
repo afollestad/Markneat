@@ -155,6 +155,9 @@ extension BlockListView {
             NSSound.beep()
             return
         }
+        // Pasted, a space isn't typed Markdown's end (`typedSpace`).
+        isPastingText = true
+        defer { isPastingText = false }
         view.insertText(text, replacementRange: view.selectedRange())
     }
 
@@ -194,6 +197,10 @@ extension BlockListView {
             return blockSelection == nil && selectedRange() != nil
         case #selector(MarkdownEditorActions.duplicate(_:)):
             return isEditable && blockSelection != nil
+        case #selector(MarkdownEditorActions.indentListItem(_:)), #selector(MarkdownEditorActions.outdentListItem(_:)):
+            return canShiftSelectedItems(outward: item.action == #selector(MarkdownEditorActions.outdentListItem(_:)))
+        case #selector(MarkdownEditorActions.moveBlockUp(_:)), #selector(MarkdownEditorActions.moveBlockDown(_:)):
+            return canMoveBlock(down: item.action == #selector(MarkdownEditorActions.moveBlockDown(_:)))
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
             return validateFindAction(item)
         default:
@@ -202,12 +209,20 @@ extension BlockListView {
     }
 }
 
-/// Edit menu actions the rendered view answers through the responder chain, beside AppKit's own (Copy, Paste).
+/// Edit and Format menu actions the rendered view answers through the responder chain, beside AppKit's own (Copy,
+/// Paste).
 @objc public protocol MarkdownEditorActions {
     /// Edit ▸ Select Block: the blocks the caret or selection is in, selected whole (Esc does the same).
     func selectBlock(_ sender: Any?)
     /// Edit ▸ Duplicate: copies of the selected blocks below them.
     func duplicate(_ sender: Any?)
+    /// Format ▸ Indent and Outdent: the list items the caret or selection is in, a level in or out (Tab and ⇧Tab in an
+    /// item do the same).
+    func indentListItem(_ sender: Any?)
+    func outdentListItem(_ sender: Any?)
+    /// Format ▸ Move Block Up and Down: the caret's block or the selected ones, past the block beside them.
+    func moveBlockUp(_ sender: Any?)
+    func moveBlockDown(_ sender: Any?)
 }
 
 extension String {

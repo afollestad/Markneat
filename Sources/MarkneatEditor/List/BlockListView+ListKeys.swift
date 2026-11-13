@@ -1,0 +1,288 @@
+import AppKit
+import MarkneatKit
+
+/// The list and quote keys: Return in an empty item or quote paragraph leaves it, Backspace at an item's or quote's
+/// start takes its marker away, and Tab and ⇧Tab (Format ▸ Indent and Outdent) move an item in and out a level; also the
+/// Markdown typed at a paragraph's start that turns it into another block, and task boxes clicked. Each is a model edit
+/// (`DocumentEdit+ListItems.swift`, `DocumentEdit+Shortcuts.swift`) and an undo step of its own.
+extension BlockListView {
+    /// Handles a list key in `view`'s block, leaf `leafIndex`, with the view's selection and the caret's model offset.
+    /// Returns whether it did; any other key, or one that changes nothing here, goes on to the block's own keys.
+    func performListKey(_ selector: Selector, leafIndex: Int, selection: NSRange, caret: Int) -> Bool {
+        guard let document else {
+            return false
+        }
+        let kind = document.leaves[leafIndex].kind
+        let inItem = document.itemDepth(at: leafIndex) != nil
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
+             #selector(NSResponder.insertParagraphSeparator(_:)):
+            guard Self.isInline(kind), selection.length == 0 else {
+                return false
+            }
+            return restructure(at: leafIndex, from: leafIndex, caret: DocumentPosition(index: leafIndex, offset: 0)) {
+                $0.exitContainer(at: leafIndex)
+            }
+        case #selector(NSResponder.deleteBackward(_:)):
+            guard selection.length == 0, caret == 0 else {
+                return false
+            }
+            return restructure(at: leafIndex, from: leafIndex, caret: DocumentPosition(index: leafIndex, offset: 0)) {
+                $0.unwrapStart(at: leafIndex)
+            }
+        case #selector(NSResponder.insertTab(_:)) where Self.isInline(kind) && inItem,
+             #selector(NSResponder.insertBacktab(_:)) where Self.isInline(kind) && inItem:
+            if !shiftItems(in: leafIndex..<(leafIndex + 1), outward: selector == #selector(NSResponder.insertBacktab(_:))) {
+                NSSound.beep()
+            }
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Commits `edit`, made around leaf `leafIndex` and changing nothing before leaf `start`, as an undo step of its own
+    /// when it applies (a trial on a copy says), with the caret then at `caret`. Returns whether it applied.
+    private func restructure(
+        at leafIndex: Int,
+        from start: Int,
+        named name: String = "Typing",
+        caret: DocumentPosition,
+        _ edit: (inout MarkdownDocument) -> Bool
+    ) -> Bool {
+        guard isEditable, var trial = document else {
+            return false
+        }
+        // The offsets are the view's.
+        reconcile([leafIndex], in: &trial)
+        guard edit(&trial) else {
+            return false
+        }
+        let committed = commitStructural(touching: start, named: name) { document in
+            reconcile([leafIndex], in: &document)
+            _ = edit(&document)
+        }
+        if committed {
+            placeCaret(at: caret)
+        }
+        return true
+    }
+
+    // MARK: - Indenting
+
+    /// The list items `range`'s leaves are in: for each leaf, the innermost item it's in, left out when an item around
+    /// it is in the set too (it moves with that one). Their first leaves, in document order. Items are nested or apart,
+    /// and met in order, so an item around earlier ones (a leaf of its after them) replaces them at the end of the list,
+    /// and the leaves inside an item are passed over at once.
+    func itemStarts(in range: Range<Int>) -> [Int] {
+        guard let document else {
+            return []
+        }
+        var items: [Range<Int>] = []
+        var leaf = range.lowerBound
+        while leaf < min(range.upperBound, document.leaves.count) {
+            guard let depth = document.itemDepth(at: leaf) else {
+                leaf += 1
+                continue
+            }
+            let extent = document.extent(ofFrameAt: depth, around: leaf)
+            while let last = items.last, extent.lowerBound <= last.lowerBound, last.upperBound <= extent.upperBound {
+                items.removeLast()
+            }
+            items.append(extent)
+            leaf = extent.upperBound
+        }
+        return items.map(\.lowerBound)
+    }
+
+    /// Tab or ⇧Tab (Format ▸ Indent or Outdent) for the items `range`'s leaves are in, as one undo step, keeping the
+    /// caret or selection where it is. Returns whether any item moved.
+    @discardableResult
+    func shiftItems(in range: Range<Int>, outward: Bool) -> Bool {
+        // A composition lands first, rather than with the view the edit pools.
+        commitMarkedText()
+        let starts = itemStarts(in: range)
+        guard isEditable, let document, let first = starts.first else {
+            return false
+        }
+        var trial = document
+        // Neither adds nor removes leaves, so each item's first leaf stays where it was as the others move. Outdented
+        // last first, a lifted item has no later items to take along and rewrite again.
+        func shift(_ document: inout MarkdownDocument) -> Bool {
+            var moved = false
+            for start in outward ? starts.reversed() : starts {
+                let shifted = outward ? document.outdentItem(at: start) : document.indentItem(at: start)
+                moved = moved || shifted
+            }
+            return moved
+        }
+        guard shift(&trial) else {
+            return false
+        }
+        let selected = selectedRange()
+        let selection = selection
+        let blocks = blockSelection
+        // Items apart (a paragraph between them) change apart, each from its first leaf on: each is shown afresh.
+        let changed = starts.count > 1 ? Self.changedLeaves(from: document, to: trial, startingAt: starts) : nil
+        let name = outward ? "Outdent" : "Indent"
+        let committed = commitStructural(touching: first, named: name, selection: selection, blocks: blocks, changing: changed) { document in
+            _ = shift(&document)
+        }
+        guard committed else {
+            return true
+        }
+        if let blocks {
+            selectBlocks(blocks)
+        } else if let selection {
+            select(anchor: selection.anchor, focus: selection.focus)
+        } else if let selected {
+            select(anchor: selected.start, focus: selected.end)
+        }
+        return true
+    }
+
+    /// The leaves an edit changed the place of, as runs from each of `starts` (in order) to the first leaf it left as it
+    /// was: one pass, each run picking up where the one before stopped.
+    private static func changedLeaves(from old: MarkdownDocument, to new: MarkdownDocument, startingAt starts: [Int]) -> [Int] {
+        var changed: [Int] = []
+        var leaf = 0
+        for start in starts {
+            leaf = max(leaf, start)
+            while leaf < old.leaves.count, !unchanged(old.leaves[leaf], new.leaves[leaf]) {
+                changed.append(leaf)
+                leaf += 1
+            }
+        }
+        return changed
+    }
+
+    /// Format ▸ Indent or Outdent: the items of the selected blocks, the list's selection, or the caret's block.
+    func shiftSelectedItems(outward: Bool) {
+        guard let range = selectedLeaves(), shiftItems(in: range, outward: outward) else {
+            NSSound.beep()
+            return
+        }
+    }
+
+    /// The leaves selected whole, or that the list's selection or the caret is in.
+    func selectedLeaves() -> Range<Int>? {
+        if let blockSelection {
+            return blockSelection.range
+        }
+        return selectedRange().map { $0.start.index..<($0.end.index + 1) }
+    }
+
+    /// Whether Format ▸ Indent (or, `outward`, Outdent) can act now.
+    func canShiftSelectedItems(outward: Bool) -> Bool {
+        guard isEditable, let document, let range = selectedLeaves() else {
+            return false
+        }
+        let starts = itemStarts(in: range)
+        return outward ? !starts.isEmpty : starts.contains { document.canIndentItem(at: $0) }
+    }
+
+    // MARK: - Shortcuts
+
+    /// A space typed in `view`: when the paragraph's text before the caret is a block's Markdown (`BlockShortcut`), the
+    /// paragraph becomes that block, as an undo step after the typing's, which puts the text typed back.
+    func typedSpace(in view: TextBlockView) {
+        guard isEditable, !isPastingText, selection == nil, let document, let item = item(of: view) else {
+            return
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        let range = view.selectedRange()
+        guard range.length == 0, document.leaves[leafIndex].kind == .paragraph, segmented[document.leaves[leafIndex].id] == nil,
+              case .inline(let content) = document.content(at: leafIndex) else {
+            return
+        }
+        let caret = Self.modelOffset(range.location, in: view)
+        let typed = String(decoding: Array(content.text.utf16.prefix(caret)), as: UTF16.self)
+        guard let shortcut = BlockShortcut.matching(typed), document.canApply(shortcut, length: caret, at: leafIndex) else {
+            return
+        }
+        let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: shortcut)) { document in
+            document.apply(shortcut, length: caret, at: leafIndex)
+        }
+        if committed {
+            placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
+        }
+    }
+
+    private static func undoName(of shortcut: BlockShortcut) -> String {
+        switch shortcut {
+        case .heading:
+            "Heading"
+        case .quote:
+            "Quote"
+        case .bullet, .ordered:
+            "List"
+        case .task:
+            "Checklist"
+        }
+    }
+
+    // MARK: - Task boxes
+
+    /// A click on the task box of the item at `depth` in leaf `leafIndex`'s path: checked or unchecked, as an undo step of
+    /// its own. The caret stays where it was, without scrolling to it.
+    func toggleTask(atLeaf leafIndex: Int, depth: Int) {
+        guard isEditable, let document, leafIndex < document.leaves.count, depth < document.leaves[leafIndex].containers.depth,
+              let checked = document.leaves[leafIndex].containers.frames[depth].listItem?.task else {
+            return
+        }
+        commitMarkedText()
+        // AppKit gave the canvas the keyboard before the click reached it: the caret is the block's that had it.
+        let caret = caretPosition() ?? keyboardBlock.flatMap { caretPosition(in: $0) }
+        let start = document.extent(ofFrameAt: depth, around: leafIndex).lowerBound
+        let committed = commitStructural(touching: start, named: checked ? "Uncheck" : "Check") { document in
+            document.setTask(!checked, ofItemAt: depth, around: leafIndex)
+        }
+        if committed, let caret, !(window?.firstResponder is TextBlockView) {
+            restoreCaret(at: caret)
+        }
+    }
+
+    // MARK: - Numbers
+
+    /// The number an ordered item shows (`MarkdownDocument.displayNumbers`), counted once per list until an edit
+    /// changes the list (`forgetListNumbers`).
+    func displayNumber(of item: ListItemFrame, atDepth depth: Int, leaf: Int) -> Int? {
+        if let numbers = listNumbers[item.listID] {
+            return numbers[item.itemID]
+        }
+        guard let document, leaf < document.leaves.count else {
+            return nil
+        }
+        let numbers = document.displayNumbers(ofListAt: depth, around: leaf)
+        listNumbers[item.listID] = numbers
+        return numbers[item.itemID]
+    }
+
+    /// Forgets the numbers of the ordered lists an edit from `old` to `new` changed the items of: leaves `start..<oldEnd`
+    /// of `old` became `newCount` leaves from `start` in `new`. A change of content alone changes no numbers.
+    func forgetListNumbers(from old: MarkdownDocument, to new: MarkdownDocument, start: Int, oldEnd: Int, newCount: Int) {
+        guard !listNumbers.isEmpty else {
+            return
+        }
+        let oldLeaves = old.leaves.elements(in: start..<oldEnd)
+        let newLeaves = new.leaves.elements(in: start..<(start + newCount))
+        if oldLeaves.count != newLeaves.count || zip(oldLeaves, newLeaves).contains(where: { $0.containers != $1.containers }) {
+            forgetListNumbers(of: oldLeaves)
+            forgetListNumbers(of: newLeaves)
+        }
+    }
+
+    /// Forgets the numbers of the ordered lists `leaves` are in.
+    private func forgetListNumbers(of leaves: [Leaf]) {
+        guard !listNumbers.isEmpty else {
+            return
+        }
+        for leaf in leaves {
+            for frame in leaf.containers.frames {
+                if let item = frame.listItem, item.marker.isOrdered {
+                    listNumbers[item.listID] = nil
+                }
+            }
+        }
+    }
+}

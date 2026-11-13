@@ -45,7 +45,13 @@ enum TriviaPolicy {
             return false
         }
         if case .listItem(let item) = sharedItem, item.isTight {
-            return continues(previous, runningToBlankLine: previousRunsToBlankLine, into: next, opensContainer: shared < containers.depth)
+            return continues(
+                previous,
+                runningToBlankLine: previousRunsToBlankLine,
+                into: next,
+                opensContainer: shared < containers.depth,
+                closesContainer: shared < previousContainers.depth
+            )
         }
         // Elsewhere, blocks get a blank line between them; `---` needs one, or it underlines the text above.
         return true
@@ -53,8 +59,15 @@ enum TriviaPolicy {
 
     /// Whether `next`, written right after `previous`, would read as more of it: text after a paragraph, a footnote, or a
     /// table (whose rows run on to the next blank line, taking any row), anything after an HTML block that runs to a
-    /// blank line, or indented code after indented code.
-    private static func continues(_ previous: Leaf, runningToBlankLine: Bool, into next: Leaf, opensContainer: Bool) -> Bool {
+    /// blank line, or indented code after indented code. A table's rows start a table after a paragraph of their own
+    /// container, but are more of one in a container that closes there (`closesContainer`), whose lines they continue.
+    private static func continues(
+        _ previous: Leaf,
+        runningToBlankLine: Bool,
+        into next: Leaf,
+        opensContainer: Bool,
+        closesContainer: Bool
+    ) -> Bool {
         if case .tableRow = previous.kind, case .tableRow = next.kind {
             // Rows of the same table were handled before; another table's would join this one.
             return true
@@ -69,6 +82,8 @@ enum TriviaPolicy {
             switch next.kind {
             case .paragraph, .heading(_, .setext), .code(.indented), .htmlBlock, .raw, .empty:
                 return true
+            case .tableRow:
+                return closesContainer
             default:
                 return false
             }

@@ -22,6 +22,11 @@ nonisolated public enum EditorMetrics {
     public static let listIndent: CGFloat = 1.6
     /// The space between a list marker and its item's text, in em.
     public static let markerGap: CGFloat = 0.45
+    /// A task item's box, in em on a side.
+    public static let checkboxSize: CGFloat = 0.95
+    /// A block's drag handle's width, and the space between it and the block's edge (a list item's marker), in em.
+    public static let handleWidth: CGFloat = 0.75
+    public static let handleGap: CGFloat = 0.3
     /// The least space beside the column, in points, when the window is narrower than the readable width.
     public static let columnMargin: CGFloat = 32
     /// Space above the first block and below the last, in em.

@@ -131,6 +131,8 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         compositionAttributes = nil
         isEditable = false
         isSelectable = false
+        // A view a block drag dimmed shows its next block plainly.
+        alphaValue = 1
         textStorage?.setAttributedString(NSAttributedString())
         layer?.contents = nil
     }
@@ -348,6 +350,25 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     override func complete(_ sender: Any?) {}
+}
+
+/// Format menu actions, which the list answers for the caret's block.
+extension TextBlockView {
+    func indentListItem(_ sender: Any?) {
+        list?.shiftSelectedItems(outward: false)
+    }
+
+    func outdentListItem(_ sender: Any?) {
+        list?.shiftSelectedItems(outward: true)
+    }
+
+    func moveBlockUp(_ sender: Any?) {
+        list?.moveBlock(down: false)
+    }
+
+    func moveBlockDown(_ sender: Any?) {
+        list?.moveBlock(down: true)
+    }
 }
 
 /// Spare block views, so scrolling reuses the few a screen holds instead of making one per block.

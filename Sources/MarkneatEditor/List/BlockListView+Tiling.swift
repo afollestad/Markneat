@@ -259,6 +259,10 @@ extension BlockListView {
         if selection != nil || blockSelection != nil {
             updateSelectionOverlay()
         }
+        // The blocks moved under a still pointer (a scroll, an edit): the handle follows whichever is there now.
+        if canvas.handle != nil || canvas.pointerInWindow != nil {
+            updateHandle(at: canvas.pointerInWindow.map { canvas.convert($0, from: nil) })
+        }
         if !findMatches.isEmpty || !canvas.findHighlights.isEmpty {
             updateFindHighlights()
         }
@@ -305,7 +309,13 @@ extension BlockListView {
                 if block.opens[depth] {
                     let trailing = edge - (theme.pointsPerEm * EditorMetrics.markerGap).rounded()
                     let baseline = frame.minY + block.view.firstBaseline
-                    result.append(.marker(Self.marker(for: item, depth: listDepth), trailing: trailing, baseline: baseline))
+                    if let checked = item.task {
+                        let box = checkboxRect(trailing: trailing, baseline: baseline)
+                        result.append(.checkbox(box, checked: checked, leaf: block.leaf, depth: depth))
+                    } else {
+                        let number = item.marker.isOrdered ? displayNumber(of: item, atDepth: depth, leaf: block.leaf) : nil
+                        result.append(.marker(Self.marker(for: item, depth: listDepth, number: number), trailing: trailing, baseline: baseline))
+                    }
                 }
                 listDepth += 1
             }
@@ -313,15 +323,24 @@ extension BlockListView {
         return result
     }
 
-    nonisolated static func marker(for item: ListItemFrame, depth: Int) -> String {
+    /// A task box ending at `trailing`, centered on the body text's x-height above `baseline`.
+    private func checkboxRect(trailing: CGFloat, baseline: CGFloat) -> NSRect {
+        let size = (theme.pointsPerEm * EditorMetrics.checkboxSize).rounded()
+        let center = baseline - theme.bodyFont.xHeight / 2
+        return NSRect(x: trailing - size, y: (center - size / 2).rounded(), width: size, height: size)
+    }
+
+    /// The marker an item shows: a bullet by depth, a task box's glyph, or an ordered item's `number` (what it shows,
+    /// `displayNumber`), or the number written when that's unknown.
+    nonisolated static func marker(for item: ListItemFrame, depth: Int, number: Int? = nil) -> String {
         if let task = item.task {
             return task ? "☑" : "☐"
         }
         switch item.marker {
         case .bullet:
             return ["•", "◦", "▪"][depth % 3]
-        case .ordered:
-            return item.marker.description
+        case let .ordered(_, written, delimiter):
+            return "\(number ?? written)\(UnicodeScalar(delimiter))"
         }
     }
 

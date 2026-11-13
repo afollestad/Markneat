@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatKit
 
 /// The list's document view: it holds the mounted block views and draws their container chrome (quote bars and list
 /// markers) beside them, so a quote's bar runs unbroken through the gaps between its blocks, and the list's selection
@@ -31,6 +32,33 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             }
         }
     }
+    /// The handle of the block under the pointer (`BlockListView+Moves.swift`).
+    var handle: BlockHandle? {
+        didSet {
+            if handle != oldValue {
+                for rect in [oldValue?.rect, handle?.rect].compactMap(\.self) {
+                    setNeedsDisplay(rect.insetBy(dx: -2, dy: -2))
+                }
+                if handle?.rect != oldValue?.rect {
+                    window?.invalidateCursorRects(for: self)
+                }
+            }
+        }
+    }
+    /// The blocks a handle is dragging, and the line where they'd drop.
+    var draggedUnit: MoveUnit?
+    var dropIndicator: NSRect? {
+        didSet {
+            if dropIndicator != oldValue {
+                for rect in [oldValue, dropIndicator].compactMap(\.self) {
+                    setNeedsDisplay(rect.insetBy(dx: -6, dy: -6))
+                }
+            }
+        }
+    }
+    /// Where the pointer is over the canvas, in the window, so the handle follows the blocks as they scroll under it.
+    var pointerInWindow: NSPoint?
+    var hoverArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -43,6 +71,16 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let list else {
+            return
+        }
+        // The handle under the press, even with no move before it to show one (the click that made the window key).
+        list.updateHandle(at: point)
+        if let handle, handle.rect.insetBy(dx: -2, dy: -2).contains(point) {
+            list.trackHandle(from: event, leaf: handle.leaf)
+            return
+        }
+        if list.isEditable, let box = checkbox(at: point) {
+            list.toggleTask(atLeaf: box.leaf, depth: box.depth)
             return
         }
         if list.isEditable, point.y > list.contentBottom, !event.modifierFlags.contains(.shift) {
@@ -139,6 +177,22 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
 
     func duplicate(_ sender: Any?) {
         list?.duplicateBlocks()
+    }
+
+    func indentListItem(_ sender: Any?) {
+        list?.shiftSelectedItems(outward: false)
+    }
+
+    func outdentListItem(_ sender: Any?) {
+        list?.shiftSelectedItems(outward: true)
+    }
+
+    func moveBlockUp(_ sender: Any?) {
+        list?.moveBlock(down: false)
+    }
+
+    func moveBlockDown(_ sender: Any?) {
+        list?.moveBlock(down: true)
     }
 
     override func selectAll(_ sender: Any?) {
@@ -247,6 +301,10 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         }
         drawHighlight(in: dirtyRect)
         drawFindHighlights(in: dirtyRect)
+        drawHandle(in: dirtyRect)
+        if let dropIndicator, dropIndicator.insetBy(dx: -6, dy: -6).intersects(dirtyRect) {
+            drawDropIndicator(dropIndicator, accent: list.theme.accent)
+        }
         let markerFont = list.theme.bodyFont
         for item in chrome {
             switch item {
@@ -265,8 +323,47 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
                     continue
                 }
                 string.draw(at: origin, withAttributes: attributes)
+            case let .checkbox(rect, checked, _, _):
+                if rect.insetBy(dx: -2, dy: -2).intersects(dirtyRect) {
+                    drawCheckbox(rect, checked: checked, accent: list.theme.accent)
+                }
             }
         }
+    }
+}
+
+extension BlockListCanvas {
+    /// A rounded box, outlined, or filled with the accent and checked.
+    fileprivate func drawCheckbox(_ rect: NSRect, checked: Bool, accent: NSColor) {
+        let radius = (rect.width * 0.24).rounded()
+        let box = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), xRadius: radius, yRadius: radius)
+        guard checked else {
+            NSColor.secondaryLabelColor.setStroke()
+            box.lineWidth = 1.5
+            box.stroke()
+            return
+        }
+        accent.setFill()
+        box.fill()
+        let check = NSBezierPath()
+        check.move(to: NSPoint(x: rect.minX + rect.width * 0.26, y: rect.minY + rect.height * 0.52))
+        check.line(to: NSPoint(x: rect.minX + rect.width * 0.43, y: rect.minY + rect.height * 0.69))
+        check.line(to: NSPoint(x: rect.minX + rect.width * 0.75, y: rect.minY + rect.height * 0.32))
+        check.lineWidth = max(rect.width * 0.12, 1.5)
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        NSColor.white.setStroke()
+        check.stroke()
+    }
+
+    /// The task box at `point`, with a little room around it: the item it checks.
+    func checkbox(at point: NSPoint) -> (leaf: Int, depth: Int)? {
+        for item in chrome {
+            if case let .checkbox(rect, _, leaf, depth) = item, rect.insetBy(dx: -3, dy: -3).contains(point) {
+                return (leaf, depth)
+            }
+        }
+        return nil
     }
 }
 
@@ -330,4 +427,6 @@ enum BlockChrome: Equatable {
     case quoteBar(NSRect)
     /// A list marker, drawn to end at `trailing` with its baseline on the item's first line.
     case marker(String, trailing: CGFloat, baseline: CGFloat)
+    /// A task item's box, which a click checks or unchecks: the item at `depth` in leaf `leaf`'s path.
+    case checkbox(NSRect, checked: Bool, leaf: Int, depth: Int)
 }

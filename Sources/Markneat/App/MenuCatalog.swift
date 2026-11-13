@@ -30,6 +30,7 @@ enum MenuHome: Hashable {
     case app
     case file
     case edit
+    case format
     case view
     case help
 }
@@ -37,8 +38,9 @@ enum MenuHome: Hashable {
 /// Every command Markneat adds to the menu bar: its title, its shortcut, and its home menu. Menus and context menus
 /// take titles and shortcuts from here, so a shortcut is defined once and shows in exactly one menu item.
 ///
-/// Keys a focused text view or the sidebar needs for itself (⌘⌫, Escape, ⇧Return, the arrows) are never shortcuts
-/// here: menus see key equivalents before the focused view does, and would take them from the text.
+/// Keys a focused text view or the sidebar needs for itself (⌘⌫, Escape, ⇧Return, the arrows, alone or with the
+/// modifiers a text view moves and selects by) are never shortcuts here: menus see key equivalents before the focused
+/// view does, and would take them from the text. ⌥⌘ with an arrow moves nothing in text, so it can move blocks.
 enum MenuCommand: CaseIterable {
     case about
     case newFile
@@ -58,6 +60,10 @@ enum MenuCommand: CaseIterable {
     case findNext
     case findPrevious
     case useSelectionForFind
+    case indent
+    case outdent
+    case moveBlockUp
+    case moveBlockDown
     case toggleSource
     case showAllFiles
     case website
@@ -92,6 +98,10 @@ enum MenuCommand: CaseIterable {
         case .findNext: "Find Next"
         case .findPrevious: "Find Previous"
         case .useSelectionForFind: "Use Selection for Find"
+        case .indent: "Indent"
+        case .outdent: "Outdent"
+        case .moveBlockUp: "Move Block Up"
+        case .moveBlockDown: "Move Block Down"
         case .toggleSource: "Show Source"
         case .showAllFiles: "Show All Files"
         case .website: "Markneat Website"
@@ -113,6 +123,10 @@ enum MenuCommand: CaseIterable {
         case .findAndReplace: MenuShortcut("f", [.command, .option])
         case .findNext: MenuShortcut("g")
         case .findPrevious: MenuShortcut("g", [.command, .shift])
+        case .indent: MenuShortcut("]")
+        case .outdent: MenuShortcut("[")
+        case .moveBlockUp: MenuShortcut(KeyEquivalent.upArrow.character, [.command, .option])
+        case .moveBlockDown: MenuShortcut(KeyEquivalent.downArrow.character, [.command, .option])
         case .toggleSource: MenuShortcut("/")
         default: nil
         }
@@ -133,6 +147,7 @@ enum MenuCommand: CaseIterable {
         case .about: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind:
             .edit
+        case .indent, .outdent, .moveBlockUp, .moveBlockDown: .format
         case .toggleSource, .showAllFiles: .view
         case .website, .gitHub, .reportIssue: .help
         default: .file

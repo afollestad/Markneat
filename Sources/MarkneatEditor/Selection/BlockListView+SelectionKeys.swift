@@ -234,6 +234,12 @@ extension BlockListView {
             return false
         }
         switch selector {
+        case #selector(NSResponder.insertTab(_:)) where !itemStarts(in: selection.start.index..<(selection.end.index + 1)).isEmpty,
+             #selector(NSResponder.insertBacktab(_:)) where !itemStarts(in: selection.start.index..<(selection.end.index + 1)).isEmpty:
+            // In list items, Tab and ⇧Tab indent and outdent the items the selection is in, as in one item.
+            if !shiftItems(in: selection.start.index..<(selection.end.index + 1), outward: selector == #selector(NSResponder.insertBacktab(_:))) {
+                NSSound.beep()
+            }
         case _ where Self.deletions.contains(selector):
             if isEditable {
                 deleteSelection(named: "Delete")

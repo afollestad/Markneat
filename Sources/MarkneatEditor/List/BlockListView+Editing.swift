@@ -57,6 +57,8 @@ extension BlockListView {
                 document.changeKind(at: leafIndex, to: .paragraph)
             }
             document.replaceContent(at: leafIndex, with: content)
+            // Typed in, an empty paragraph Return left between two items of a list cuts the list in two.
+            document.settleLists(around: leafIndex)
         }
         if committed != nil {
             history.recordTyping(in: leaf.id, before: document, start: leafIndex, caret: caret)
@@ -147,10 +149,16 @@ extension BlockListView {
             new = copy
         }
         if new.leaves.count == old.leaves.count {
-            // From the last, so each leaf's items are where `old` put them; each pass shows that one leaf afresh.
+            // From the last, so each run's items are where `old` put them; each pass shows one run of neighboring leaves
+            // afresh.
             var shown = old
-            for leafIndex in Set(changed).sorted(by: >) where leafIndex < new.leaves.count {
-                apply(new, from: shown, start: leafIndex)
+            let runs = Self.runs(of: changed).filter { $0.upperBound <= new.leaves.count }
+            // Each pass after the first compares `new` with itself, which tells it no list changed.
+            for run in runs {
+                forgetListNumbers(from: old, to: new, start: run.lowerBound, oldEnd: run.upperBound, newCount: run.count)
+            }
+            for run in runs.reversed() {
+                apply(new, from: shown, start: run.lowerBound, through: run.upperBound)
                 shown = new
             }
         } else {
@@ -163,14 +171,20 @@ extension BlockListView {
     /// Updates the items of the leaves `new` changed from `old`, which begin at leaf `start`: their entries in the
     /// index, the render cache, and the mounted views, whose keys shift by however many items were added or removed.
     /// The list's selection goes: its positions are `old`'s.
-    func apply(_ new: MarkdownDocument, from old: MarkdownDocument, start: Int, keeping keptView: TextBlockView? = nil) {
+    func apply(
+        _ new: MarkdownDocument,
+        from old: MarkdownDocument,
+        start: Int,
+        through end: Int? = nil,
+        keeping keptView: TextBlockView? = nil
+    ) {
         selection = nil
         blockSelection = nil
         let delta = new.leaves.count - old.leaves.count
         // The leaf that ends up at `start` is shown afresh whatever its identity: an undo putting back a block that a
         // split kept the identity of (the text of a selection deleted with it) changes its text, which `unchanged`
-        // doesn't look at.
-        var oldEnd = min(start + 1 + max(-delta, 0), old.leaves.count)
+        // doesn't look at. So is every leaf before `end`, which a caller knows changed.
+        var oldEnd = max(min(start + 1 + max(-delta, 0), old.leaves.count), min(end ?? 0, old.leaves.count))
         while oldEnd < old.leaves.count {
             let mirrored = oldEnd + delta
             if mirrored >= start, mirrored < new.leaves.count, Self.unchanged(old.leaves[oldEnd], new.leaves[mirrored]) {
@@ -179,6 +193,7 @@ extension BlockListView {
             oldEnd += 1
         }
         let newCount = max(oldEnd - start + delta, 0)
+        forgetListNumbers(from: old, to: new, start: start, oldEnd: oldEnd, newCount: newCount)
         let anchor = captureAnchor(columnGeometry())
         let oldItems = items(ofLeaves: start..<oldEnd, leafCount: old.leaves.count)
         for leafIndex in start..<oldEnd {
@@ -221,9 +236,22 @@ extension BlockListView {
         tileBlocks(keeping: shifted)
     }
 
+    /// `leaves` as runs of neighbors, in order.
+    static func runs(of leaves: [Int]) -> [Range<Int>] {
+        var runs: [Range<Int>] = []
+        for leaf in Set(leaves).sorted() {
+            if let last = runs.last, last.upperBound == leaf {
+                runs[runs.count - 1] = last.lowerBound..<(leaf + 1)
+            } else {
+                runs.append(leaf..<(leaf + 1))
+            }
+        }
+        return runs
+    }
+
     /// Whether a leaf after an edit is the same block, laid out the same way: content aside, which an edit leaves alone
     /// beyond where it changed, and which a save's re-basing changes without changing what's shown.
-    private static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
+    static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
         old.id == new.id && old.kind == new.kind && old.containers == new.containers
     }
 
@@ -350,13 +378,20 @@ extension BlockListView {
         named name: String = "Typing",
         selection: DocumentSelection? = nil,
         blocks: BlockSelection? = nil,
+        changing changed: [Int]? = nil,
         _ change: (inout MarkdownDocument) -> Void
     ) -> Bool {
         guard let document else {
             return false
         }
-        let snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
-        guard commitEdit(touching: start, change) != nil else {
+        var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
+        snapshot.touched = changed
+        let committed = if let changed {
+            commitEdit(changing: changed, change)
+        } else {
+            commitEdit(touching: start, change)
+        }
+        guard committed != nil else {
             return false
         }
         history.recordStructural(snapshot, named: name)
@@ -455,43 +490,5 @@ extension BlockListView {
     func caretMovedByHand() {
         stickyX = nil
         history.breakTypingRun()
-    }
-
-    // MARK: - Undo
-
-    /// Edit ▸ Undo, from a block or the canvas. A composition is committed first rather than lost to the snapshot undo
-    /// puts back: into the current run of typing when it's in that run's block (so this undo takes both), or else as
-    /// a step of its own.
-    func undo() {
-        guard isEditable, let manager = controller?.undoManager else {
-            return
-        }
-        commitMarkedText()
-        manager.undo()
-    }
-
-    func redo() {
-        guard isEditable, let manager = controller?.undoManager else {
-            return
-        }
-        commitMarkedText()
-        manager.redo()
-    }
-
-    /// Whether Edit ▸ Undo or Redo can run here, titled for the step it would undo; `nil` for any other item.
-    func validateUndo(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
-        guard let manager = controller?.undoManager else {
-            return nil
-        }
-        switch item.action {
-        case #selector(TextBlockView.undo(_:)):
-            (item as? NSMenuItem)?.title = manager.undoMenuItemTitle
-            return isEditable && manager.canUndo
-        case #selector(TextBlockView.redo(_:)):
-            (item as? NSMenuItem)?.title = manager.redoMenuItemTitle
-            return isEditable && manager.canRedo
-        default:
-            return nil
-        }
     }
 }

@@ -1,0 +1,354 @@
+import Foundation
+
+/// List and quote structure, as the list keys change it: Tab and ⇧Tab (`indentItem`, `outdentItem`), Backspace at the
+/// start of an item or quote (`unwrapStart`), Return in an empty one (`exitContainer`), and task boxes (`setTask`).
+///
+/// Each keeps two things true that Markdown would otherwise decide differently on reading the file back: a list's items
+/// are one run of leaves (a list cut in two by a block between its items becomes two lists, `splitList`), and two lists
+/// that end up one after the other with markers Markdown reads as one list's become one (`joinAdjacentLists`).
+extension MarkdownDocument {
+    // MARK: Containers
+
+    /// The leaves of the container at `depth` in leaf `index`'s path: every leaf around it that shares that frame.
+    public func extent(ofFrameAt depth: Int, around index: Int) -> Range<Int> {
+        let id = leaves[index].containers.frames[depth].id
+        func inside(_ leaf: Int) -> Bool {
+            let frames = leaves[leaf].containers.frames
+            return frames.count > depth && frames[depth].id == id
+        }
+        var lower = index
+        while lower > 0, inside(lower - 1) {
+            lower -= 1
+        }
+        var upper = index + 1
+        while upper < leaves.count, inside(upper) {
+            upper += 1
+        }
+        return lower..<upper
+    }
+
+    /// The depth of the innermost list item the leaf at `index` is in.
+    public func itemDepth(at index: Int) -> Int? {
+        leaves[index].containers.frames.lastIndex { $0.listItem != nil }
+    }
+
+    /// Whether the leaf at `index` is its innermost container's first: the block that writes its marker.
+    public func opensInnermostContainer(at index: Int) -> Bool {
+        let frames = leaves[index].containers.frames
+        guard let last = frames.last else {
+            return false
+        }
+        let previous = index > 0 ? leaves[index - 1].containers.frames : []
+        return previous.count < frames.count || previous[frames.count - 1].id != last.id
+    }
+
+    /// Gives each leaf in `range` the containers `transform` makes of its own, one new path per distinct old one. The
+    /// leaf after them follows other containers now, which can change the separator it needs.
+    mutating func rewriteContainers(in range: Range<Int>, _ transform: ([ContainerFrame]) -> [ContainerFrame]) {
+        // The old path is kept alongside its key, so no new path can take its address while the loop runs.
+        var paths: [ObjectIdentifier: (old: ContainerPath, new: ContainerPath)] = [:]
+        var changed = false
+        for index in range {
+            let old = leaves[index].containers
+            let new = paths[ObjectIdentifier(old)]?.new ?? ContainerPath(transform(old.frames))
+            paths[ObjectIdentifier(old)] = (old, new)
+            if new != old {
+                setContainers(at: index, new)
+                changed = true
+            }
+        }
+        if changed {
+            predecessorChanged(at: range.upperBound)
+        }
+    }
+
+    /// An empty container's leaf that no longer opens its container (it joined another, or left one) is an empty
+    /// paragraph: Markdown has no empty block of its own inside a container it doesn't start.
+    mutating func settleEmptyLeaf(at index: Int) {
+        guard leaves.indices.contains(index), leaves[index].kind == .empty, !opensInnermostContainer(at: index) else {
+            return
+        }
+        setKind(at: index, .paragraph)
+        replaceContent(at: index, with: .inline(.empty))
+    }
+
+    // MARK: Indenting
+
+    /// Whether Tab can indent the item the leaf at `index` is in: it's not its list's first.
+    public func canIndentItem(at index: Int) -> Bool {
+        guard let depth = itemDepth(at: index) else {
+            return false
+        }
+        let start = extent(ofFrameAt: depth, around: index).lowerBound
+        return previousSibling(ofItemAt: depth, startingAt: start) != nil
+    }
+
+    /// Tab in a list item: the item, with everything in it, goes into the item before it, as the next item of the list
+    /// that one ends with, or the first of a new list.
+    @discardableResult
+    public mutating func indentItem(at index: Int) -> Bool {
+        guard let depth = itemDepth(at: index), let item = leaves[index].containers.frames[depth].listItem else {
+            return false
+        }
+        let range = extent(ofFrameAt: depth, around: index)
+        guard let parent = previousSibling(ofItemAt: depth, startingAt: range.lowerBound) else {
+            return false
+        }
+        // The list the item before ends with, past blocks that write nothing (an emptied paragraph after it).
+        let before = leaves[visibleLeaf(from: range.lowerBound - 1, step: -1) ?? range.lowerBound - 1].containers.frames
+        let moved: ListItemFrame
+        if before.count > depth + 1, let last = before[depth + 1].listItem {
+            moved = last.nextSibling(itemID: makeIdentifier(), task: item.task)
+        } else {
+            let marker = item.marker.startingList
+            moved = ListItemFrame(
+                itemID: makeIdentifier(),
+                listID: makeIdentifier(),
+                marker: marker,
+                task: item.task,
+                contentIndent: ContainerPrefixes.width(of: marker) + 1,
+                isTight: item.isTight
+            )
+        }
+        rewriteContainers(in: range) { frames in
+            Array(frames[..<depth]) + [.listItem(parent), .listItem(moved)] + frames[(depth + 1)...]
+        }
+        return true
+    }
+
+    /// The item before the one starting at `start` in the same list, when there is one.
+    private func previousSibling(ofItemAt depth: Int, startingAt start: Int) -> ListItemFrame? {
+        guard start > 0, let item = leaves[start].containers.frames[depth].listItem else {
+            return nil
+        }
+        let before = leaves[start - 1].containers.frames
+        guard before.count > depth, let previous = before[depth].listItem, previous.listID == item.listID else {
+            return nil
+        }
+        return previous
+    }
+
+    /// ⇧Tab in a list item: the item, with everything in it, goes up a level. Nested in another item, it becomes the
+    /// item after that one, taking along what followed it there (the rest of its list, more blocks), which is now
+    /// nested in it; at the top of its container, it leaves the list, as the blocks it holds.
+    @discardableResult
+    public mutating func outdentItem(at index: Int) -> Bool {
+        guard let depth = itemDepth(at: index), let item = leaves[index].containers.frames[depth].listItem else {
+            return false
+        }
+        let range = extent(ofFrameAt: depth, around: index)
+        let parent = depth > 0 ? leaves[range.lowerBound].containers.frames[depth - 1].listItem : nil
+        // An empty item leaving its list leaves an empty paragraph, which has no Markdown: the list around it still reads
+        // as one (`settleLists(around:)` cuts it once the paragraph is typed in).
+        let leavesNothing = parent == nil && range.count == 1 && content(at: range.lowerBound).length == 0
+        if previousSibling(ofItemAt: depth, startingAt: range.lowerBound) != nil, range.upperBound < leaves.count, !leavesNothing {
+            splitList(item.listID, atDepth: depth, from: range.upperBound)
+        }
+        if let parent {
+            let parentEnd = extent(ofFrameAt: depth - 1, around: range.lowerBound).upperBound
+            let lifted = parent.nextSibling(itemID: makeIdentifier(), task: item.task)
+            rewriteContainers(in: range.lowerBound..<parentEnd) { frames in
+                let isItem = frames.count > depth && frames[depth].id == item.itemID
+                return Array(frames[..<(depth - 1)]) + [.listItem(lifted)] + frames[(isItem ? depth + 1 : depth)...]
+            }
+        } else {
+            rewriteContainers(in: range) { frames in
+                Array(frames[..<depth]) + frames[(depth + 1)...]
+            }
+            settleEmptyLeaf(at: range.lowerBound)
+        }
+        joinAdjacentLists(at: range.upperBound)
+        return true
+    }
+
+    // MARK: Backspace and Return
+
+    /// Backspace at the start of the leaf at `index`, when it opens its innermost container: a task item's box goes;
+    /// any other item's marker goes, its blocks staying where they show, as more of the item before (or of the item
+    /// it's nested in, or of no list at all); a quote's first block leaves the quote. Returns whether it did.
+    @discardableResult
+    public mutating func unwrapStart(at index: Int) -> Bool {
+        guard opensInnermostContainer(at: index), let innermost = leaves[index].containers.frames.last else {
+            return false
+        }
+        let depth = leaves[index].containers.depth - 1
+        guard let item = innermost.listItem else {
+            rewriteContainers(in: index..<(index + 1)) { Array($0.dropLast()) }
+            settleEmptyLeaf(at: index)
+            // Out of its quote, an empty block writes nothing, and lists on either side may now read as one.
+            settleLists(around: index)
+            return true
+        }
+        let range = extent(ofFrameAt: depth, around: index)
+        if item.task != nil {
+            setTask(nil, ofItemAt: depth, around: index)
+            return true
+        }
+        if let previous = previousSibling(ofItemAt: depth, startingAt: range.lowerBound) {
+            rewriteContainers(in: range) { frames in
+                Array(frames[..<depth]) + [.listItem(previous)] + frames[(depth + 1)...]
+            }
+        } else {
+            rewriteContainers(in: range) { frames in
+                Array(frames[..<depth]) + frames[(depth + 1)...]
+            }
+        }
+        settleEmptyLeaf(at: index)
+        joinAdjacentLists(at: range.upperBound)
+        return true
+    }
+
+    /// Return in an empty block, as a second Return ends a list or quote. An empty item with nothing more in it goes up
+    /// a level: the last thing in another item becomes that item's next sibling; any other leaves its list, an empty
+    /// paragraph where it was. That paragraph has no Markdown, so the list around it still reads as one, and
+    /// stays one (`settleLists(around:)` cuts it once the paragraph has text). An empty paragraph in a quote leaves
+    /// the quote. Returns whether it did.
+    @discardableResult
+    public mutating func exitContainer(at index: Int) -> Bool {
+        let leaf = leaves[index]
+        guard leaf.kind == .empty || (leaf.kind == .paragraph && content(at: index).length == 0),
+              let innermost = leaf.containers.frames.last else {
+            return false
+        }
+        let depth = leaf.containers.depth - 1
+        guard case .quote(let quote) = innermost else {
+            guard opensInnermostContainer(at: index), extent(ofFrameAt: depth, around: index).count == 1 else {
+                return false
+            }
+            // Lifted, an item takes what follows it in its parent along, which an empty item can't hold.
+            if depth > 0, leaves[index].containers.frames[depth - 1].listItem != nil,
+               extent(ofFrameAt: depth - 1, around: index).upperBound == index + 1 {
+                return outdentItem(at: index)
+            }
+            rewriteContainers(in: index..<(index + 1)) { Array($0.dropLast()) }
+            settleEmptyLeaf(at: index)
+            // It writes nothing now: lists on either side (another kind's item left another Return) may read as one.
+            settleLists(around: index)
+            return true
+        }
+        let end = extent(ofFrameAt: depth, around: index).upperBound
+        // What's left of the quote after the block is a quote of its own, and so is any list in it that ran on from
+        // before the block, numbered on from where it was.
+        if index + 1 < end {
+            let rest = ContainerFrame.quote(id: makeIdentifier())
+            rewriteContainers(in: (index + 1)..<end) { frames in
+                var frames = frames
+                if frames[depth].id == quote {
+                    frames[depth] = rest
+                }
+                return frames
+            }
+            // Past blocks that write nothing, which don't part lists.
+            let afterIndex = visibleLeaf(from: index + 1, step: 1) ?? index + 1
+            let after = leaves[afterIndex].containers.frames
+            let before = (index > 0 ? visibleLeaf(from: index - 1, step: -1) : nil).map { leaves[$0].containers.frames } ?? []
+            for listDepth in (depth + 1)..<max(after.count, depth + 1) where listDepth < before.count {
+                if let list = after[listDepth].listItem?.listID, before[listDepth].listItem?.listID == list {
+                    splitList(list, atDepth: listDepth, from: afterIndex)
+                }
+            }
+        }
+        rewriteContainers(in: index..<(index + 1)) { Array($0.dropLast()) }
+        settleEmptyLeaf(at: index)
+        settleLists(around: index)
+        return true
+    }
+
+    // MARK: Task boxes
+
+    /// Sets the task box of the item at `depth` in leaf `index`'s path: checked, unchecked, or none. The item's
+    /// structure stays as it was, so its separators do too, except one holding the marker and box on a line of their
+    /// own (before a block other than a paragraph), which writes the new box.
+    public mutating func setTask(_ task: Bool?, ofItemAt depth: Int, around index: Int) {
+        guard var item = leaves[index].containers.frames[depth].listItem else {
+            return
+        }
+        item.task = task
+        let range = extent(ofFrameAt: depth, around: index)
+        var paths: [ObjectIdentifier: (old: ContainerPath, new: ContainerPath)] = [:]
+        for leafIndex in range {
+            var leaf = leaves[leafIndex]
+            let old = leaf.containers
+            var frames = old.frames
+            frames[depth] = .listItem(item)
+            let new = paths[ObjectIdentifier(old)]?.new ?? ContainerPath(frames)
+            paths[ObjectIdentifier(old)] = (old, new)
+            leaf.body = Self.reprefixed(leaf.body, from: old)
+            leaf.containers = new
+            leaves[leafIndex] = leaf
+        }
+        if triviaEndsInMarkerLine(at: range.lowerBound) {
+            separatorMayChange(at: range.lowerBound)
+        }
+    }
+
+    /// Whether the separator before the leaf at `index` ends in a line of nothing but container markers.
+    private func triviaEndsInMarkerLine(at index: Int) -> Bool {
+        var lines = bytes(of: leaves[index].trivia)
+        while let last = lines.last, last == 10 || last == 13 {
+            lines = lines.dropLast()
+        }
+        let lastLine = lines.split(separator: 10, omittingEmptySubsequences: false).last ?? []
+        return LineClassifier.isMarkerOnly(lastLine)
+    }
+}
+
+extension ContainerFrame {
+    /// The item, when this is a list item's frame.
+    public var listItem: ListItemFrame? {
+        if case .listItem(let item) = self {
+            return item
+        }
+        return nil
+    }
+}
+
+extension ListMarker {
+    /// The list's start, for an ordered list.
+    public var start: Int? {
+        if case .ordered(let start, _, _) = self {
+            return start
+        }
+        return nil
+    }
+
+    /// The marker of a new list's first item of this kind: the same bullet, or `1.` with the same delimiter.
+    var startingList: ListMarker {
+        if case .ordered(_, _, let delimiter) = self {
+            return .ordered(start: 1, number: 1, delimiter: delimiter)
+        }
+        return self
+    }
+
+    /// Whether an item with `other` right after one with this marker continues its list: Markdown starts a new list
+    /// at another bullet character, another delimiter, or a switch between bullets and numbers.
+    func readsAsSameList(as other: ListMarker) -> Bool {
+        switch (self, other) {
+        case let (.bullet(lhs), .bullet(rhs)):
+            lhs == rhs
+        case let (.ordered(_, _, lhs), .ordered(_, _, rhs)):
+            lhs == rhs
+        default:
+            false
+        }
+    }
+}
+
+extension ListItemFrame {
+    /// This item in list `list`, which counts from `start` (for an ordered list).
+    func relisted(_ list: UInt64, start: Int?) -> ListItemFrame {
+        var marker = marker
+        if case let .ordered(_, number, delimiter) = marker, let start {
+            marker = .ordered(start: start, number: number, delimiter: delimiter)
+        }
+        return ListItemFrame(
+            itemID: itemID,
+            listID: list,
+            marker: marker,
+            task: task,
+            contentIndent: contentIndent,
+            isTight: isTight,
+            opensOnOwnLine: opensOnOwnLine
+        )
+    }
+}

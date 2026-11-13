@@ -17,6 +17,9 @@ enum WelcomeTemplate {
     - ⌘N makes a new file, named after its first line as you write it
     - Type right in the rendered view: Return starts a new paragraph, and ⇧Return a new line in the same one
     - Drag or press ⌘A to select across paragraphs, lists, and tables; Esc selects whole blocks, and ⌘D duplicates them
+    - Start a line with `# `, `> `, `- `, `1. `, or `[ ] ` to make a heading, quote, list, or task
+    - In a list, Tab and ⇧Tab move an item in and out, and Return on an empty item ends the list
+    - Drag a block by the handle beside it, or move it with ⌥⌘↑ and ⌥⌘↓
     - Copies paste as Markdown into plain text and as formatted text everywhere else
     - ⌘F finds in the open file, and ⌥⌘F replaces
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash

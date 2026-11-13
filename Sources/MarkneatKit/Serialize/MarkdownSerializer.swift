@@ -239,8 +239,11 @@ struct Writer {
                     let itemLine = ContainerPrefixes.firstLine(ContainerPath(Array(containers.frames.prefix(opening))), opening: shared)
                     lines[index].text = Self.trimmingSpaces(itemLine)
                 }
-            } else if !LineClassifier.isBlank(text[...]), LineClassifier.isContainerOnly(text[...]),
-                      prefixesChanged || text.count(where: { $0 == UInt8(ascii: ">") }) != openQuotes {
+            } else if LineClassifier.isBlank(text[...])
+                ? openQuotes > 0
+                : LineClassifier.isContainerOnly(text[...]) && (prefixesChanged || text.count(where: { $0 == UInt8(ascii: ">") }) != openQuotes) {
+                // A blank line with no `>` would end the quotes that stay open: one written before a block that wasn't
+                // in them (a block moved in after it).
                 lines[index].text = ContainerPrefixes.blankLine(containers, depth: shared)
             }
             output += lines[index].text + lines[index].ending

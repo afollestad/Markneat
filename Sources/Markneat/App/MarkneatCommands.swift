@@ -31,6 +31,12 @@ struct MarkneatCommands: Commands {
         CommandGroup(after: .pasteboard) {
             EditCommands(window: window)
         }
+        // The Format menu macOS places after Edit, with only Markneat's items in it: no Font or Text submenus, whose
+        // styling the model can't hold.
+        TextFormattingCommands()
+        CommandGroup(replacing: .textFormatting) {
+            FormatCommands(window: window)
+        }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
             Button((window?.showsSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
@@ -171,6 +177,36 @@ private struct EditCommands: View {
                 .menuShortcut(command)
                 .disabled(!hasDocument)
             }
+        }
+    }
+}
+
+/// The Format items the rendered view answers so far: list items in and out a level, and blocks moved past their
+/// neighbors. Each goes down the responder chain, so whichever of the view's parts has the keyboard answers it, and
+/// does nothing (a beep) where it can't act.
+private struct FormatCommands: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        let isRendered = window?.document?.session != nil && window?.showsSource == false
+        ForEach([MenuCommand.indent, .outdent, .moveBlockUp, .moveBlockDown], id: \.self) { command in
+            if command == .moveBlockUp {
+                Divider()
+            }
+            Button(command.title) {
+                NSApp.sendAction(Self.action(of: command), to: nil, from: nil)
+            }
+            .menuShortcut(command)
+            .disabled(!isRendered)
+        }
+    }
+
+    private static func action(of command: MenuCommand) -> Selector {
+        switch command {
+        case .indent: #selector(MarkdownEditorActions.indentListItem(_:))
+        case .outdent: #selector(MarkdownEditorActions.outdentListItem(_:))
+        case .moveBlockUp: #selector(MarkdownEditorActions.moveBlockUp(_:))
+        default: #selector(MarkdownEditorActions.moveBlockDown(_:))
         }
     }
 }

@@ -229,7 +229,7 @@ extension BlockListView {
     /// block it started in, the selection is that block's own; once it leaves, the list draws it, until it ends back
     /// in one block. `extending` (a shift-click) keeps the selection's anchor and moves its other end.
     func trackSelection(from event: NSEvent, extending: Bool) {
-        guard let window, let start = position(at: canvas.convert(event.locationInWindow, from: nil)) else {
+        guard let start = position(at: canvas.convert(event.locationInWindow, from: nil)) else {
             return
         }
         commitMarkedText()
@@ -256,26 +256,35 @@ extension BlockListView {
             }
             return true
         }
-        if let dragEvents {
-            dragEvents(follow)
-        } else {
-            NSEvent.startPeriodicEvents(afterDelay: 0.1, withPeriod: 0.05)
-            defer { NSEvent.stopPeriodicEvents() }
-            let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp, .periodic]
-            window.trackEvents(matching: mask, timeout: NSEvent.foreverDuration, mode: .eventTracking) { event, stop in
-                guard let event, follow(event) else {
-                    stop.pointee = true
-                    return
-                }
-            }
-        }
+        followDrag(follow)
         if let selection, selection.anchor.index == selection.focus.index {
             select(anchor: selection.anchor, focus: selection.focus)
         }
     }
 
+    /// Hands `follow` each event of a drag (and a periodic tick while the button is held, for scrolling) until it
+    /// returns false: from the window's queue, or from a test's own (`dragEvents`).
+    func followDrag(_ follow: @escaping (NSEvent) -> Bool) {
+        if let dragEvents {
+            dragEvents(follow)
+            return
+        }
+        guard let window else {
+            return
+        }
+        NSEvent.startPeriodicEvents(afterDelay: 0.1, withPeriod: 0.05)
+        defer { NSEvent.stopPeriodicEvents() }
+        let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp, .periodic]
+        window.trackEvents(matching: mask, timeout: NSEvent.foreverDuration, mode: .eventTracking) { event, stop in
+            guard let event, follow(event) else {
+                stop.pointee = true
+                return
+            }
+        }
+    }
+
     /// Scrolls toward `point` when it's above or below the view, faster the farther it is.
-    private func autoscroll(toward point: NSPoint) {
+    func autoscroll(toward point: NSPoint) {
         let visible = contentView.bounds
         var distance: CGFloat = 0
         if point.y < visibleTop {

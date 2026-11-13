@@ -117,3 +117,42 @@ struct EditSnapshot {
     var blocks: BlockSelection?
     var touched: [Int]?
 }
+
+/// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's steps.
+extension BlockListView {
+    /// Edit ▸ Undo, from a block or the canvas. A composition is committed first rather than lost to the snapshot undo
+    /// puts back: into the current run of typing when it's in that run's block (so this undo takes both), or else as
+    /// a step of its own.
+    func undo() {
+        guard isEditable, let manager = controller?.undoManager else {
+            return
+        }
+        commitMarkedText()
+        manager.undo()
+    }
+
+    func redo() {
+        guard isEditable, let manager = controller?.undoManager else {
+            return
+        }
+        commitMarkedText()
+        manager.redo()
+    }
+
+    /// Whether Edit ▸ Undo or Redo can run here, titled for the step it would undo; `nil` for any other item.
+    func validateUndo(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
+        guard let manager = controller?.undoManager else {
+            return nil
+        }
+        switch item.action {
+        case #selector(TextBlockView.undo(_:)):
+            (item as? NSMenuItem)?.title = manager.undoMenuItemTitle
+            return isEditable && manager.canUndo
+        case #selector(TextBlockView.redo(_:)):
+            (item as? NSMenuItem)?.title = manager.redoMenuItemTitle
+            return isEditable && manager.canRedo
+        default:
+            return nil
+        }
+    }
+}

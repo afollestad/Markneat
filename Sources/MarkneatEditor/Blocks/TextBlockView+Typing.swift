@@ -32,6 +32,17 @@ extension TextBlockView {
         return true
     }
 
+    /// A space typed (not composed, nor pasted) can turn the paragraph into the block the Markdown before it spells, once
+    /// the space is in the text as typed (`BlockListView.typedSpace`).
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let wasComposing = hasMarkedText()
+        super.insertText(string, replacementRange: replacementRange)
+        let text = (string as? String) ?? (string as? NSAttributedString)?.string
+        if !wasComposing, text == " " {
+            list?.typedSpace(in: self)
+        }
+    }
+
     override func didChangeText() {
         // An input method's marked text isn't text yet: it's settled once committed.
         if !hasMarkedText() {
