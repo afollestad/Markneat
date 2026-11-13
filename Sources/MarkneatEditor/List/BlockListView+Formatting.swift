@@ -68,10 +68,18 @@ extension BlockListView {
         guard range.start.index == range.end.index else {
             return true
         }
-        guard let document, case .inline(let content) = document.content(at: range.start.index) else {
+        guard let document else {
             return false
         }
-        return content.canToggle(format, in: range.start.offset..<range.end.offset)
+        switch document.content(at: range.start.index) {
+        case .inline(let content):
+            return content.canToggle(format, in: range.start.offset..<range.end.offset)
+        case .cells:
+            // Each cell the selection covers, as `MarkdownDocument.toggle` takes them.
+            return document.inlineRanges(from: range.start, to: range.end).contains { $0.content.canToggle(format, in: $0.range) }
+        case .text, .none:
+            return false
+        }
     }
 
     /// At a caret, the text typed next takes `format`, or, when it would have it, doesn't. Code isn't typed this way:

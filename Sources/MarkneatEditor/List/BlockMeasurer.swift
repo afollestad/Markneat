@@ -34,19 +34,42 @@ nonisolated enum BlockMeasurer {
     static let unwrappedWidth: CGFloat = 10_000_000
 
     static func measure(_ block: RenderedBlock, width: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
+        if block.appearance == .tableDelimiter {
+            return (0, 0)
+        }
         let storage = NSTextStorage(attributedString: block.text)
         let layoutManager = NSLayoutManager()
-        let textWidth = block.wraps ? max(width - 2 * block.sidePadding, 1) : unwrappedWidth
+        let textWidth = textWidth(of: block, in: width)
         let container = NSTextContainer(size: NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
-        return height(of: layoutManager, in: container, padding: block.topPadding + block.bottomPadding)
+        return height(of: layoutManager, in: container, padding: block.topPadding + block.bottomPadding, isTableRow: block.table != nil)
     }
 
-    /// A laid-out block's height and its first line's, padding included.
-    static func height(of layoutManager: NSLayoutManager, in container: NSTextContainer, padding: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
+    /// How wide `block`'s text is laid out in a block `width` points wide: inside its padding; wider than any line, for
+    /// code, which doesn't wrap; as wide as its columns, for a table row.
+    static func textWidth(of block: RenderedBlock, in width: CGFloat) -> CGFloat {
+        if let table = block.table {
+            return table.layout.width
+        }
+        return block.wraps ? max(width - 2 * block.sidePadding, 1) : unwrappedWidth
+    }
+
+    /// A laid-out block's height and its first line's, padding included. A table row's ends with its cells: the line
+    /// after its last cell's break is no line of the row's.
+    static func height(
+        of layoutManager: NSLayoutManager,
+        in container: NSTextContainer,
+        padding: CGFloat,
+        isTableRow: Bool = false
+    ) -> (height: CGFloat, firstLine: CGFloat) {
         layoutManager.ensureLayout(for: container)
+        if isTableRow {
+            let extra = layoutManager.extraLineFragmentRect
+            let bottom = ceil(extra.isEmpty ? layoutManager.usedRect(for: container).maxY : extra.minY)
+            return (bottom, bottom)
+        }
         let used = layoutManager.usedRect(for: container).height
         let text = ceil(max(used, layoutManager.extraLineFragmentRect.height))
         let firstLine = layoutManager.numberOfGlyphs > 0 ? ceil(layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height) : text

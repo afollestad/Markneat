@@ -51,6 +51,7 @@ Debug builds have a demo mode for the website's screenshots: a lived-in Notes wo
 |---|---|
 | `showcase` | `Travel/Kyoto.md` rendered: front matter, styled text, its photo, lists and tasks, a quote, code, a divider, and HTML |
 | `editing` | `Travel/Kyoto.md` rendered, its photo showing the outline and handle that resize it |
+| `tables` | `Travel/Itinerary.md` rendered: tables aligned, styled, and wrapping in their columns |
 | `source` | `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks, a quote, a table, and a code block |
 
 - `./scripts/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
@@ -62,7 +63,7 @@ To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.s
 
 `./scripts/benchmark.sh scroll` opens a generated document (10 MB of mixed blocks, or `--size 1`, `--size 100`, with images it draws into a temporary folder, so they load as they scroll in) in the rendered view, off screen, and runs it through steady scrolling, a fling, Page Down, jumps, scrolling back up, a live resize, the sidebar and an inspector opening and closing, text size changes, appearance and accent changes, and typing halfway down (a keystroke a frame, with a Return every 20, each committed to the model, with an undo step per run of typing and per Return), at 120 frames a second. For each scenario it reports frame times through drawing (p50, p95, p99, max), frames over 8.3 and 16.7 ms, blocks mounted and laid out per frame, and how long jumps and resizes take to settle; for the run, parse and first-paint times and memory. It also checks every frame's layout against the one before, counting blocks that moved by more than the scroll, a top block that drifted through a resize or restyle, overlapping or out-of-order blocks, gaps no block covers, blocks shown before they were measured, and blocks remounted while on screen. Every count should be zero, and the script exits 1 when one isn't; `comparedFrames` says how many frames the movement checks ran on, which skip typing frames, where the edited block grows and the view follows the caret. It drives scrolling by setting the scroll position, so trackpad momentum, rubber-banding, and dragging the scroller aren't covered.
 
-- `--fixture code` scrolls one long code block instead, the case that has to split into segments, and `--fixture paragraph` one long paragraph, which shows as segments of plain text.
+- `--fixture code` scrolls one long code block instead, the case that has to split into segments, `--fixture paragraph` one long paragraph, which shows as segments of plain text, and `--fixture table` one table of 10,000 rows, each a block of its own (whatever `--size` says).
 - `--scenario <name>` runs one scenario; `--frames` also saves every third frame as a PNG and each scenario as a GIF.
 - `./scripts/benchmark.sh source` loads the document in source mode, jumps to the end, scrolls, and types.
 

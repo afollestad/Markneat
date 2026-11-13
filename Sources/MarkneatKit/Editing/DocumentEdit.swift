@@ -166,6 +166,7 @@ extension MarkdownDocument {
     public mutating func delete(_ range: Range<Int>) {
         removeLeaves(range)
         joinAdjacentLists(at: range.lowerBound)
+        repairTables(near: range.lowerBound)
     }
 
     /// Moves leaves to before `destination` (an index from before the move). Each moved leaf's first `depth` frames
@@ -212,9 +213,16 @@ extension MarkdownDocument {
         let tail = last.slice(min(max(end.offset, 0), last.length)..<last.length)
         let kind = leaves[start.index].kind
         guard start.index < end.index else {
+            if case .cells = first {
+                // A row keeps its cells: what's deleted comes out of each one it covers.
+                deleteInRow(min(max(start.offset, 0), first.length)..<min(max(end.offset, 0), first.length), at: start.index)
+                return DocumentPosition(index: start.index, offset: min(max(start.offset, 0), first.length))
+            }
             replaceContent(at: start.index, with: Self.join(head, tail, as: kind))
             return DocumentPosition(index: start.index, offset: head.length)
         }
+        // A table that loses its header with rows left over gets one back.
+        defer { repairTables(near: start.index) }
         let endKind = leaves[end.index].kind
         guard kind.holdsText, endKind.holdsText else {
             // A divider, table row, or empty container can't join text: it goes when the selection covers it whole,

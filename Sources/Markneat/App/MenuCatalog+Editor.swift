@@ -26,6 +26,7 @@ extension MenuCommand {
         case .quote: return (style, EditorCommandTag.of(BlockStyle.quote))
         case .link: return (#selector(MarkdownEditorActions.editLink(_:)), 0)
         case .insertImage: return (insert, EditorCommandTag.of(InsertCommand.image))
+        case .insertTable: return (insert, EditorCommandTag.of(InsertCommand.table))
         case .insertDivider: return (insert, EditorCommandTag.of(InsertCommand.divider))
         case .insertCodeBlock: return (insert, EditorCommandTag.of(InsertCommand.codeBlock))
         case .insertTaskList: return (insert, EditorCommandTag.of(InsertCommand.taskList))
@@ -81,6 +82,15 @@ extension MenuShortcut {
     }
 }
 
+extension TableCommand {
+    /// Sends the command to the rendered view, which beeps outside a table.
+    @MainActor
+    func sendToEditor() {
+        let action = #selector(MarkdownEditorActions.tableCommand(_:))
+        NSApp.sendAction(action, to: nil, from: CommandSender(action: action, tag: EditorCommandTag.of(self)))
+    }
+}
+
 /// The sender of a command from a SwiftUI menu or the toolbar: the rendered view reads its tag as it would a menu
 /// item's.
 final class CommandSender: NSObject, NSValidatedUserInterfaceItem {
@@ -100,7 +110,14 @@ enum EditorContextMenu {
     static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
     static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
     static let insertCommands: [MenuCommand] = [
-        .link, .insertImage, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter
+        .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter
+    ]
+    /// Format ▸ Table's commands, in groups: rows, columns, the table, and alignment. None has a shortcut.
+    static let tableCommands: [[TableCommand]] = [
+        [.addRowAbove, .addRowBelow, .deleteRow],
+        [.addColumnBefore, .addColumnAfter, .deleteColumn],
+        [.alignLeft, .alignCenter, .alignRight],
+        [.deleteTable]
     ]
 
     @MainActor

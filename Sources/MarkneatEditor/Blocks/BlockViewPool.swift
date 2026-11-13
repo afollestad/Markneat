@@ -6,8 +6,8 @@ final class BlockViewPool {
     /// Enough for the churn of a fast scroll; the views on screen stay mounted, not spare. Beyond it, the oldest spare
     /// is let go.
     static let capacity = 60
-    /// Code blocks are fewer: enough for a screenful of them.
-    static let hostCapacity = 16
+    /// Code blocks and table rows, whose hosts are fewer: enough for a screenful of a table's rows.
+    static let hostCapacity = 60
 
     private var spare: [TextBlockView] = []
     private var spareHosts: [CodeBlockHost] = []
@@ -19,6 +19,8 @@ final class BlockViewPool {
         if hosted {
             let host = spareHosts.popLast() ?? CodeBlockHost()
             host.isHidden = false
+            // A table's rows but its last show no scroller (`BlockListView.markLastTableRow`); code always does.
+            host.hasHorizontalScroller = true
             return host.textView
         }
         if let view = spare.popLast() {

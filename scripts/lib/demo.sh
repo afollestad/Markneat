@@ -2,7 +2,7 @@
 
 # Every `DemoScene` (Sources/Markneat/App/Demo/DemoSeed.swift), in the order screenshots.sh captures them; the first is
 # `run.sh --demo`'s default. `DemoModeTests` checks that the two lists match.
-demo_scenes=(showcase editing source)
+demo_scenes=(showcase editing tables source)
 
 # A copy of the debug app under its own bundle identifier (`DemoMode.bundleIdentifier`), so a demo keeps its window
 # frame and preferences out of the dev build's, and runs beside it.

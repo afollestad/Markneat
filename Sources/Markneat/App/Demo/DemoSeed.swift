@@ -10,6 +10,8 @@ enum DemoScene: String, CaseIterable {
     case showcase
     /// `Travel/Kyoto.md` rendered, its photo showing the outline and handle that resize it.
     case editing
+    /// `Travel/Itinerary.md` rendered: tables in columns of their own, aligned, styled, and wrapping.
+    case tables
     /// `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks,
     /// a quote, a table, a code block, a divider, and HTML.
     case source
@@ -18,6 +20,7 @@ enum DemoScene: String, CaseIterable {
     var shownFile: String {
         switch self {
         case .showcase, .editing, .source: "Travel/Kyoto.md"
+        case .tables: "Travel/Itinerary.md"
         }
     }
 }
@@ -54,6 +57,7 @@ private enum DemoNotes {
 
     static let files: [(path: String, text: String)] = [
         ("Travel/Kyoto.md", kyoto),
+        ("Travel/Itinerary.md", itinerary),
         ("Travel/Lisbon.md", """
         # Lisbon long weekend
 
@@ -97,6 +101,30 @@ private enum DemoNotes {
 
         """)
     ]
+
+    static let itinerary = """
+    # Japan itinerary
+
+    Two weeks, three cities, one rail pass. Times are local, and **bold** days need tickets booked ahead.
+
+    | Day | City | Plan | Stay |
+    | :-: | :--- | :--- | ---: |
+    | 1 | Tokyo | Land at Haneda, *Shibuya* crossing at night | ¥18,000 |
+    | 2 | Tokyo | **teamLab Planets**, then Tsukiji's outer market for lunch | ¥18,000 |
+    | 5 | Hakone | Ropeway over Owakudani<br>Onsen in the evening | ¥42,000 |
+    | 7 | Kyoto | Fushimi Inari before 7 a.m. | ¥21,500 |
+    | 10 | Nara | Day trip: Tōdai-ji and the deer park | — |
+    | 13 | Osaka | Dōtonbori, and `takoyaki` by the canal | ¥16,800 |
+
+    ## Trains
+
+    | From | To | Train | Time |
+    | --- | --- | --- | --: |
+    | Tokyo | Odawara | Kodama 711 | 1 h 10 m |
+    | Odawara | Kyoto | Hikari 643 | 2 h 5 m |
+    | Kyoto | Shin-Osaka | Nozomi 21 | 15 m |
+
+    """
 
     static let kyoto = """
     ---

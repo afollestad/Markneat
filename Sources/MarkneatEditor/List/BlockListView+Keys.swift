@@ -7,9 +7,7 @@ extension BlockListView {
     /// Handles `selector` for `view`, returning whether it did. Vertical moves keep the caret's horizontal place
     /// (`stickyX`) from one block to the next; anything else lets it go.
     func perform(_ selector: Selector, in view: TextBlockView) -> Bool {
-        if !Self.verticalMoves.contains(selector) {
-            stickyX = nil
-        }
+        stickyX = Self.verticalMoves.contains(selector) ? stickyX : nil
         // A composition still marked in another block (its view no longer has the keyboard) lands first, rather than
         // reaching the model raw through a split or merge that reads that block's text.
         commitMarkedText()
@@ -26,7 +24,9 @@ extension BlockListView {
         let kind = document.leaves[leafIndex].kind
         let selection = view.selectedRange()
         let caret = Self.modelOffset(selection.location, in: view)
-        if performListKey(selector, leafIndex: leafIndex, selection: selection, caret: caret) {
+        // A table's keys first: a table in a list item takes Tab and Return for its cells.
+        if performTableKey(selector, in: view, leafIndex: leafIndex)
+            || performListKey(selector, leafIndex: leafIndex, selection: selection, caret: caret) {
             return true
         }
         switch selector {
@@ -116,7 +116,8 @@ extension BlockListView {
     /// image's Markdown gone), unless it's empty, when it simply goes. Where no join can be made, an empty block
     /// Backspace is pressed in goes too (as one made by a click below a trailing table), the caret going back before it.
     private func mergeBackward(_ leafIndex: Int) {
-        guard let document, leafIndex > 0 else {
+        // A table row's cells join nothing: the row would lose them.
+        guard let document, leafIndex > 0, !Self.isTableRow(document.leaves[leafIndex].kind) else {
             return
         }
         let previous = document.leaves[leafIndex - 1]
@@ -181,13 +182,6 @@ extension BlockListView {
         }
     }
 
-    private static func isTableRow(_ kind: LeafKind) -> Bool {
-        if case .tableRow = kind {
-            return true
-        }
-        return false
-    }
-
     // MARK: - Moving between blocks
 
     /// ↑ on a block's first line or ↓ on its last: the caret goes to the nearest block that takes typing, on its last
@@ -209,8 +203,12 @@ extension BlockListView {
             return
         }
         history.breakTypingRun()
-        let line = upward ? lastLineRect(in: targetView) : firstLineRect(in: targetView)
         let point = targetView.convert(NSPoint(x: caretX, y: 0), from: canvas)
+        var line = upward ? lastLineRect(in: targetView) : firstLineRect(in: targetView)
+        // In a table row, the lines of the cell below or above the caret.
+        if targetView.tableLook != nil, let lines = targetView.cellLines(targetView.column(atX: point.x)) {
+            line = upward ? lines.last : lines.first
+        }
         let offset = targetView.characterIndexForInsertion(at: NSPoint(x: point.x, y: line.midY))
         window?.makeFirstResponder(targetView)
         targetView.setSelectedRange(NSRange(location: min(offset, (targetView.string as NSString).length), length: 0))
@@ -298,12 +296,17 @@ extension BlockListView {
         return canvas.convert(rect, from: view)
     }
 
+    /// On a table row, the first or last line of the caret's cell.
     func isOnFirstLine(_ view: TextBlockView, at location: Int? = nil) -> Bool {
-        lineRect(at: location ?? view.selectedRange().location, in: view).minY <= firstLineRect(in: view).minY + 0.5
+        let location = location ?? view.selectedRange().location
+        let first = view.cell(at: location).flatMap { view.cellLines($0.column)?.first } ?? firstLineRect(in: view)
+        return lineRect(at: location, in: view).minY <= first.minY + 0.5
     }
 
     func isOnLastLine(_ view: TextBlockView, at location: Int? = nil) -> Bool {
-        lineRect(at: location ?? view.selectedRange().location, in: view).minY >= lastLineRect(in: view).minY - 0.5
+        let location = location ?? view.selectedRange().location
+        let last = view.cell(at: location).flatMap { view.cellLines($0.column)?.last } ?? lastLineRect(in: view)
+        return lineRect(at: location, in: view).minY >= last.minY - 0.5
     }
 
     /// The line fragment holding the caret at `location`, in the view.

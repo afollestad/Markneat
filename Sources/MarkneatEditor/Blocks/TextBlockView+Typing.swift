@@ -17,6 +17,11 @@ extension TextBlockView {
         guard let replacementString else {
             return false
         }
+        // Across a table row's cells, the cells stay (`spliceCells`).
+        splicedEdit = nil
+        if !hasMarkedText(), spliceCells(affectedCharRange, with: replacementString) {
+            return false
+        }
         // A composition's later updates and its commit replace its own marked text; the caret it started at is the one
         // undo goes back to.
         if !hasMarkedText() {
@@ -33,6 +38,33 @@ extension TextBlockView {
         // A composition's commit replaces its marked text: what it inserts is the final text alone.
         pendingInsertion = NSRange(location: affectedCharRange.location, length: (replacementString as NSString).length)
         return true
+    }
+
+    /// AppKit asks this too for some edits (Make Upper Case, after `shouldChangeText(in:replacementString:)`), and makes
+    /// the edit on its answer: across a table row's cells, the cells stay, spliced once (`spliceCells`).
+    override func shouldChangeText(inRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        let ranges = affectedRanges.map(\.rangeValue)
+        guard tableLook != nil else {
+            return super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings)
+        }
+        // A change of attributes alone is refused, as `shouldChangeText(in:replacementString:)` refuses it.
+        guard let replacementStrings else {
+            return false
+        }
+        let replacement = replacementStrings.first ?? ""
+        // Asked again about the edit just spliced, whose range may no longer hold the break it moved (`STRASSE`).
+        if ranges.count == 1, let spliced = splicedEdit, spliced == (ranges[0], replacement) {
+            splicedEdit = nil
+            return false
+        }
+        splicedEdit = nil
+        guard !hasMarkedText(), ranges.contains(where: crossesCells) else {
+            return super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings)
+        }
+        if ranges.count == 1 {
+            _ = spliceCells(ranges[0], with: replacement)
+        }
+        return false
     }
 
     /// A space typed (not composed, nor pasted) can turn the paragraph into the block the Markdown before it spells, and
@@ -117,7 +149,14 @@ extension TextBlockView {
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         // A composition's first marked text begins the edit its commit lands: AppKit marks the view before it asks
         // `shouldChangeText`, which would take the change for a composition's own update and note no caret for undo.
+        var replacementRange = replacementRange
         if !hasMarkedText(), !isUnmarking {
+            // Over a selection across a table row's cells, the selected text goes first, leaving the cells: composed
+            // text goes into one cell, at the caret that leaves.
+            let replaced = replacementRange.location == NSNotFound ? self.selectedRange() : replacementRange
+            if spliceCells(replaced, with: "") {
+                replacementRange = NSRange(location: NSNotFound, length: 0)
+            }
             list?.editWillBegin(in: self)
             compositionAttributes = typingAttributes(replacing: replacementRange.location == NSNotFound ? self.selectedRange() : replacementRange)
         }
@@ -175,7 +214,7 @@ extension TextBlockView {
     /// The origin before it stays on while every span does: its run then no longer reads as it did, so saving writes
     /// that run afresh. Text that leaves a span behind leaves the origin too, or retyping what was deleted (the `y` of
     /// `` `xy` ``, outside the code now) would make the run read as it did, under spans that no longer fit its source.
-    private func typingAttributes(replacing range: NSRange) -> [NSAttributedString.Key: Any] {
+    func typingAttributes(replacing range: NSRange) -> [NSAttributedString.Key: Any] {
         var attributes = typingAttributes
         attributes[SemanticAttributes.placeholder] = nil
         attributes[.attachment] = nil
@@ -189,7 +228,8 @@ extension TextBlockView {
             }
         }
         // How the text looks follows from what it is, as everywhere else.
-        return list?.presented(attributes, in: self) ?? attributes
+        let presented = list?.presented(attributes, in: self) ?? attributes
+        return tableLook == nil ? presented : cellTypingAttributes(at: range.location, base: presented)
     }
 
     private static func extends(_ token: SpanToken, under key: NSAttributedString.Key, over range: NSRange, in storage: NSTextStorage) -> Bool {

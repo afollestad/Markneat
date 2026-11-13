@@ -167,8 +167,10 @@ extension BlockListView {
         let measured: (height: CGFloat, firstLine: CGFloat)
         let view: TextBlockView
         let segment: Int
-        if let block = mounted[item], block.generation == generation {
-            guard block.width != width else {
+        if let block = mounted[item], block.generation == generation, !needsRehosting(block.view, leaf: leafIndex, width: width) {
+            // A table row takes its table's columns as they are now (an edit to another row can widen one).
+            let refitted = refitTableRow(block.view, leaf: leafIndex, width: width)
+            guard block.width != width || refitted else {
                 return false
             }
             view = block.view
@@ -177,7 +179,7 @@ extension BlockListView {
             counters.layouts += 1
         } else {
             segment = segmented[leaf.id] == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
-            (view, measured) = show(leaf, segment: segment, in: mounted[item]?.view, width: width, document)
+            (view, measured) = show(leafIndex, segment: segment, in: mounted[item]?.view, width: width, document)
         }
         let previous = leafIndex > 0 ? document.leaves[leafIndex - 1] : nil
         mounted[item] = MountedBlock(
@@ -199,29 +201,35 @@ extension BlockListView {
         return changed
     }
 
-    /// Shows `leaf`'s segment `segment` in `reused` (the view mounted for its item before), or a view from the pool when
-    /// there's none or it's the other sort (code lives in a host, `CodeBlockHost`), `width` points wide.
+    /// Shows leaf `leafIndex`'s segment `segment` in `reused` (the view mounted for its item before), or a view from the
+    /// pool when there's none or it's the other sort (code, and the rows of a table wider than its block, live in a
+    /// host, `CodeBlockHost`), `width` points wide.
     private func show(
-        _ leaf: Leaf,
+        _ leafIndex: Int,
         segment: Int,
         in reused: TextBlockView?,
         width: CGFloat,
         _ document: MarkdownDocument
     ) -> (TextBlockView, (height: CGFloat, firstLine: CGFloat)) {
+        let leaf = document.leaves[leafIndex]
         let text = segmented[leaf.id]
-        let block = rendered(leaf, segment: segment, of: text, in: document)
+        let block = rendered(leaf, segment: segment, of: text, in: document, table: tableLayout(ofLeaf: leafIndex, width: width))
         var view = reused
-        if let existing = view, (existing.host == nil) != block.wraps {
+        let hosted = Self.isHosted(block, width: width)
+        // The caret's view keeps its sort (a table row moving into or out of a host) until it lets the keyboard go:
+        // pooling it would take the keyboard and any composition with it.
+        if let existing = view, (existing.host != nil) != hosted, !isPinned(existing) {
             pool.enqueue(existing)
             view = nil
         }
-        let shown = view ?? pool.dequeue(hosted: !block.wraps)
+        let shown = view ?? pool.dequeue(hosted: hosted)
         let outer: NSView = shown.host ?? shown
         if outer.superview !== canvas {
             canvas.addSubview(outer)
         }
         shown.list = self
-        shown.isInline = Self.isInline(leaf.kind)
+        // A table row's cells hold inline text, though the row itself isn't a paragraph.
+        shown.isInline = Self.isInline(leaf.kind) || block.table != nil
         let editable = isEditable && Self.isEditable(leaf.kind) && text == nil && !showsRenderedHTML(leaf)
         let measured = shown.show(block, width: width, editable: editable)
         if Self.mayHoldImages(leaf.kind) {
@@ -232,9 +240,10 @@ extension BlockListView {
         return (shown, measured)
     }
 
-    func rendered(_ leaf: Leaf, segment: Int, of text: SegmentedText?, in document: MarkdownDocument) -> RenderedBlock {
+    func rendered(_ leaf: Leaf, segment: Int, of text: SegmentedText?, in document: MarkdownDocument, table: TableLayout? = nil) -> RenderedBlock {
         let key = RenderKey(block: leaf.id, segment: segment)
-        if let cached = renderCache[key] {
+        // A table row rendered in columns its table no longer has is rendered again.
+        if let cached = renderCache[key], cached.table?.layout == table {
             return cached
         }
         let block = BlockRenderer.render(
@@ -245,7 +254,8 @@ extension BlockListView {
             theme: theme,
             rawText: text,
             revealsSource: leaf.id == revealedBlock,
-            images: imageContext
+            images: imageContext,
+            table: table
         )
         if renderCache.count >= 4_096 {
             renderCache.removeAll(keepingCapacity: true)
@@ -295,6 +305,7 @@ extension BlockListView {
             } else if block.view.frame != frame {
                 block.view.frame = frame
             }
+            markLastTableRow(block)
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
         }
         canvas.chrome = Self.joiningQuoteBars(chrome)
@@ -330,7 +341,8 @@ extension BlockListView {
             host.textView.frame = inner
         }
         if let document, leaf < document.leaves.count {
-            host.scroll(toX: codeScrollOffsets[document.leaves[leaf].id] ?? 0)
+            let kind = document.leaves[leaf].kind
+            host.scroll(toX: Self.tableID(of: kind).map { tableScrollOffsets[$0] ?? 0 } ?? codeScrollOffsets[document.leaves[leaf].id] ?? 0)
         }
     }
 
@@ -391,13 +403,15 @@ extension BlockListView {
         let leafIndex = index.leaf(ofItem: item)
         let leaf = document.leaves[leafIndex]
         let text = segmented[leaf.id]
+        let width = geometry.width - indent(of: leaf.containers)
         return PrefetchRequest(
             item: item,
             leaf: leaf,
             segment: text == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex),
             text: text,
-            width: geometry.width - indent(of: leaf.containers),
-            revealsSource: leaf.id == revealedBlock
+            width: width,
+            revealsSource: leaf.id == revealedBlock,
+            table: tableLayout(ofLeaf: leafIndex, width: width)
         )
     }
 
@@ -420,7 +434,8 @@ extension BlockListView {
                     theme: theme,
                     rawText: request.text,
                     revealsSource: request.revealsSource,
-                    images: images
+                    images: images,
+                    table: request.table
                 ),
                 width: request.width
             ))
@@ -447,4 +462,5 @@ private struct PrefetchRequest: Sendable {
     let text: SegmentedText?
     let width: CGFloat
     let revealsSource: Bool
+    let table: TableLayout?
 }

@@ -220,23 +220,45 @@ extension InlineStyle {
     }
 }
 
+/// Part of a leaf's inline text: a paragraph's or heading's, or (`cell`) one cell's of a table row, its `content` as
+/// read, and a range of it.
+public struct InlinePart: Sendable, Hashable {
+    public let index: Int
+    public let cell: Int?
+    public let content: InlineContent
+    public let range: Range<Int>
+}
+
 extension MarkdownDocument {
-    /// The parts of the leaves from `start` to `end` that hold inline text (paragraphs and headings), as leaf indices and
-    /// the ranges of their text.
-    public func inlineRanges(from start: DocumentPosition, to end: DocumentPosition) -> [(index: Int, range: Range<Int>)] {
+    /// The parts of the leaves from `start` to `end` that hold inline text: paragraphs, headings, and table cells. Each
+    /// leaf is read once.
+    public func inlineRanges(from start: DocumentPosition, to end: DocumentPosition) -> [InlinePart] {
         let (start, end) = (min(start, end), max(start, end))
-        var result: [(index: Int, range: Range<Int>)] = []
+        var result: [InlinePart] = []
         guard start.index >= 0, start.index < leaves.count else {
             return result
         }
         for index in start.index...min(end.index, leaves.count - 1) {
-            guard case .inline(let content) = content(at: index) else {
-                continue
-            }
+            let content = content(at: index)
             let lower = index == start.index ? min(max(start.offset, 0), content.length) : 0
             let upper = index == end.index ? min(max(end.offset, lower), content.length) : content.length
-            if upper > lower {
-                result.append((index, lower..<upper))
+            switch content {
+            case .inline(let inline):
+                if upper > lower {
+                    result.append(InlinePart(index: index, cell: nil, content: inline, range: lower..<upper))
+                }
+            case .cells(let cells):
+                var cellStart = 0
+                for (column, cell) in cells.enumerated() {
+                    let covered = (lower..<upper).clamped(to: cellStart..<(cellStart + cell.length))
+                    if !covered.isEmpty {
+                        let range = (covered.lowerBound - cellStart)..<(covered.upperBound - cellStart)
+                        result.append(InlinePart(index: index, cell: column, content: cell, range: range))
+                    }
+                    cellStart += cell.length + 1
+                }
+            case .text, .none:
+                continue
             }
         }
         return result
@@ -244,32 +266,55 @@ extension MarkdownDocument {
 
     /// Whether all the inline text from `start` to `end` is `format`: what toggling it there would take off.
     public func has(_ format: InlineFormat, from start: DocumentPosition, to end: DocumentPosition) -> Bool {
-        let ranges = inlineRanges(from: start, to: end)
-        return !ranges.isEmpty && ranges.allSatisfy { part in
-            guard case .inline(let content) = content(at: part.index) else {
-                return false
-            }
-            return content.has(format, in: part.range) || Array(content.text.utf16)[part.range].allSatisfy { $0 == 0x2028 || $0 == 0x20 }
+        Self.allHave(format, inlineRanges(from: start, to: end))
+    }
+
+    private static func allHave(_ format: InlineFormat, _ parts: [InlinePart]) -> Bool {
+        !parts.isEmpty && parts.allSatisfy { part in
+            part.content.has(format, in: part.range) || Array(part.content.text.utf16)[part.range].allSatisfy { $0 == 0x2028 || $0 == 0x20 }
         }
     }
 
     /// Format ▸ Bold and the like over the text from `start` to `end`: taken off where all of it has it, put on
-    /// otherwise. Only paragraphs and headings take it; code and other text blocks are left as they are. Returns the
-    /// leaves it changed.
+    /// otherwise. Only paragraphs, headings, and table cells take it; code and other text blocks are left as they are.
+    /// Returns the leaves it changed.
     @discardableResult
     public mutating func toggle(_ format: InlineFormat, from start: DocumentPosition, to end: DocumentPosition) -> [Int] {
-        let turnsOn = !has(format, from: start, to: end)
+        let parts = inlineRanges(from: start, to: end)
+        let turnsOn = !Self.allHave(format, parts)
         var changed: [Int] = []
-        for part in inlineRanges(from: start, to: end) {
-            guard case .inline(let content) = content(at: part.index) else {
+        var rowCells: [InlineContent]?
+        var row: Int?
+        func finishRow() {
+            if let row, let rowCells, case .cells(let cells) = content(at: row), cells != rowCells {
+                replaceContent(at: row, with: .cells(rowCells))
+                changed.append(row)
+            }
+            rowCells = nil
+        }
+        for part in parts {
+            guard let cell = part.cell else {
+                finishRow()
+                row = nil
+                let styled = part.content.setting(format, turnsOn, in: part.range)
+                if styled != part.content {
+                    replaceContent(at: part.index, with: .inline(styled))
+                    changed.append(part.index)
+                }
                 continue
             }
-            let styled = content.setting(format, turnsOn, in: part.range)
-            if styled != content {
-                replaceContent(at: part.index, with: .inline(styled))
-                changed.append(part.index)
+            if row != part.index {
+                finishRow()
+                row = part.index
+                if case .cells(let cells) = content(at: part.index) {
+                    rowCells = cells
+                }
+            }
+            if rowCells?.indices.contains(cell) == true {
+                rowCells?[cell] = part.content.setting(format, turnsOn, in: part.range)
             }
         }
+        finishRow()
         return changed
     }
 

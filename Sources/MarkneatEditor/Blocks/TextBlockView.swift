@@ -34,6 +34,18 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
     /// span the text was composed in or add one it wasn't (`TextBlockView+Typing.swift`).
     var compositionAttributes: [NSAttributedString.Key: Any]?
+    /// A table row's columns and role, as its text is laid out now (`BlockListView+Tables.swift`); `nil` for other blocks.
+    var tableLook: TableRowLook?
+    /// The edit across a table row's cells just spliced (`spliceCells`), which AppKit can ask about again.
+    var splicedEdit: (range: NSRange, replacement: String)?
+    /// Whether this is its table's last row, which draws the table's bottom edge.
+    var isLastTableRow = false {
+        didSet {
+            if isLastTableRow != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
 
     init() {
         let storage = NSTextStorage()
@@ -85,6 +97,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// `editable` block takes the caret and typing.
     func show(_ block: RenderedBlock, width: CGFloat, editable: Bool = false) -> (height: CGFloat, firstLine: CGFloat) {
         rendered = block
+        tableLook = block.table
         // Each setter does AppKit work (drag types) even when nothing changes, and most mounts change nothing. Typing
         // attributes are settled per insertion (`TextBlockView+Typing.swift`).
         if isEditable != editable {
@@ -117,21 +130,38 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         guard let rendered, let layoutManager, let textContainer else {
             return (0, 0)
         }
-        let textWidth = rendered.wraps ? max(width - 2 * rendered.sidePadding, 1) : BlockMeasurer.unwrappedWidth
-        textContainer.size = NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
+        guard rendered.appearance != .tableDelimiter else {
+            contentWidth = width
+            return (0, 0)
+        }
+        var block = rendered
+        block.table = tableLook
+        let textWidth = BlockMeasurer.textWidth(of: block, in: width)
+        if textContainer.size.width != textWidth {
+            textContainer.size = NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
+        }
         layoutManager.ensureLayout(for: textContainer)
-        contentWidth = rendered.wraps ? width : ceil(layoutManager.usedRect(for: textContainer).width) + 2 * rendered.sidePadding
-        return BlockMeasurer.height(of: layoutManager, in: textContainer, padding: rendered.topPadding + rendered.bottomPadding)
+        if let tableLook {
+            contentWidth = tableLook.layout.width
+        } else {
+            contentWidth = rendered.wraps ? width : ceil(layoutManager.usedRect(for: textContainer).width) + 2 * rendered.sidePadding
+        }
+        return BlockMeasurer.height(
+            of: layoutManager,
+            in: textContainer,
+            padding: rendered.topPadding + rendered.bottomPadding,
+            isTableRow: tableLook != nil
+        )
     }
 
-    /// A divider's rule, across the middle of its line.
+    /// A divider's rule, across the middle of its line; a table row's grid (`drawTableGrid`).
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard rendered?.appearance == .divider else {
-            return
+        if rendered?.appearance == .divider {
+            NSColor.separatorColor.setFill()
+            NSRect(x: 0, y: bounds.midY.rounded(.down), width: bounds.width, height: 1).fill()
         }
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.midY.rounded(.down), width: bounds.width, height: 1).fill()
+        drawTableGrid()
     }
 
     /// In a code block, the caret kept in view moves the block sideways (its host is the nearest scroller) and then the
@@ -164,6 +194,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         isInline = false
         pendingInsertion = nil
         compositionAttributes = nil
+        tableLook = nil
+        isLastTableRow = false
+        splicedEdit = nil
         isEditable = false
         isSelectable = false
         // A view a block drag dimmed shows its next block plainly.
@@ -213,7 +246,8 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// Whether `event` is a press on this view's own selection, which drags it.
     private func isOnSelection(_ event: NSEvent) -> Bool {
         let range = selectedRange()
-        guard window?.firstResponder === self, range.length > 0, let layoutManager, let textContainer else {
+        // Dragged, text across a table row's cells would leave its breaks behind or take them along.
+        guard window?.firstResponder === self, range.length > 0, !crossesCells(range), let layoutManager, let textContainer else {
             return false
         }
         var point = convert(event.locationInWindow, from: nil)
@@ -305,7 +339,11 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// One selection at a time: an edit across several would reach the model as one block's change. A caret is the
     /// anchor of whatever Shift-moves select from it.
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
-        super.setSelectedRanges(Array(ranges.prefix(1)), affinity: affinity, stillSelecting: stillSelecting)
+        var ranges = Array(ranges.prefix(1))
+        if tableLook != nil, let range = ranges.first?.rangeValue {
+            ranges = [NSValue(range: cellSelection(range))]
+        }
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         let range = selectedRange()
         if range.length == 0 {
             selectionAnchor = range.location
@@ -434,6 +472,10 @@ extension TextBlockView {
         list?.editLink()
     }
 
+    func tableCommand(_ sender: Any?) {
+        list?.performTableCommand(sender)
+    }
+
     /// AppKit's own Underline (a Touch Bar's, a service's) is Markneat's: an underline span, not a font attribute.
     override func underline(_ sender: Any?) {
         list?.formatInline(.underline)
@@ -442,7 +484,11 @@ extension TextBlockView {
     /// The Format and Insert items lead a block's context menu, before AppKit's own (spelling, Writing Tools).
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
-        guard let items = list?.controller?.contextMenuItems?(), !items.isEmpty else {
+        var items = list?.controller?.contextMenuItems?() ?? []
+        if tableLook != nil {
+            items.append(Self.tableMenuItem())
+        }
+        guard !items.isEmpty else {
             return menu
         }
         for (offset, item) in (items + [.separator()]).enumerated() {
@@ -450,4 +496,5 @@ extension TextBlockView {
         }
         return menu
     }
+
 }

@@ -53,8 +53,12 @@ extension BlockListView {
             return NSRange(location: 0, length: 0)
         }
         let text = DocumentText(document)
-        let start = text.offset(of: range.start)
-        return NSRange(location: start, length: text.offset(of: range.end) - start)
+        // Within its block's text as find reads it: a row selected whole can end past it, at the end its view shows.
+        func clamped(_ position: DocumentPosition) -> DocumentPosition {
+            DocumentPosition(index: position.index, offset: min(position.offset, length(ofLeaf: position.index)))
+        }
+        let start = text.offset(of: clamped(range.start))
+        return NSRange(location: start, length: text.offset(of: clamped(range.end)) - start)
     }
 
     /// Selects a match: in its block while the document has the keyboard, or as the list's selection while the find

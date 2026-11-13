@@ -19,6 +19,17 @@ struct BlockViewPoolTests {
         #expect(!view.isHidden)
     }
 
+    /// A host a table's row hid its scroller in comes back with one for the code block it shows next.
+    @Test
+    func hostsComeBackWithTheirScroller() throws {
+        let pool = BlockViewPool()
+        let host = try #require(pool.dequeue(hosted: true).host)
+        host.hasHorizontalScroller = false
+        pool.enqueue(host.textView)
+        #expect(pool.dequeue(hosted: true).host === host)
+        #expect(host.hasHorizontalScroller)
+    }
+
     /// Past its capacity, a pool lets views go rather than holding every one a long scroll ever made.
     @Test
     func keepsNoMoreThanItsCapacity() {

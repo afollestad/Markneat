@@ -1,12 +1,13 @@
 import AppKit
 import MarkneatKit
 
-/// Code blocks: made by Return after a fence typed as a paragraph (and dividers after `---`, `ReturnShortcut`), left by
-/// ⌘Return or ↓ on the last line of the last block, and scrolled sideways as one, however many segments they show in.
+/// Code blocks: made by Return after a fence typed as a paragraph (and dividers after `---`, tables after `| a |`,
+/// `ReturnShortcut`), left by ⌘Return or ↓ on the last line of the last block, and scrolled sideways as one, however
+/// many segments they show in.
 extension BlockListView {
-    /// Return at the end of a paragraph whose text is a code fence or a thematic break: the paragraph becomes that block,
-    /// as an undo step that puts the text back, and the caret goes into the code block or the paragraph after the
-    /// divider. Returns whether it did.
+    /// Return at the end of a paragraph whose text is a code fence, a thematic break, or a table row: the paragraph
+    /// becomes that block, as an undo step that puts the text back, and the caret goes into the code block, the
+    /// paragraph after the divider, or the table's first body row. Returns whether it did.
     func applyReturnShortcut(at leafIndex: Int, caret: Int) -> Bool {
         guard isEditable, var trial = document else {
             return false
@@ -18,7 +19,12 @@ extension BlockListView {
             return false
         }
         var target: Int?
-        let committed = commitStructural(touching: leafIndex, named: shortcut == .divider ? "Divider" : "Code Block") { document in
+        let name = switch shortcut {
+        case .divider: "Divider"
+        case .table: "Table"
+        case .codeFence: "Code Block"
+        }
+        let committed = commitStructural(touching: leafIndex, named: name) { document in
             reconcile([leafIndex], in: &document)
             target = document.apply(shortcut, at: leafIndex)
         }
@@ -80,6 +86,10 @@ extension BlockListView {
         }
         if !findMatches.isEmpty {
             updateFindHighlights()
+        }
+        if let table = Self.tableID(of: document.leaves[block.leaf].kind) {
+            tableDidScroll(host, table: table)
+            return
         }
         guard codeScrollOffsets[id] != offset else {
             return

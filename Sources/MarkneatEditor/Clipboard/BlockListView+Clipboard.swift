@@ -122,6 +122,10 @@ extension BlockListView {
             return
         }
         let kind = document.leaves[target.start.index].kind
+        if Self.isTableRow(kind), target.start.index == target.end.index {
+            pasteIntoCell(target, asPlainText: asPlainText)
+            return
+        }
         if asPlainText || (!Self.isInline(kind) && kind.holdsText) {
             pasteText(asPlainText: asPlainText)
             return
@@ -166,6 +170,34 @@ extension BlockListView {
         return committed
     }
 
+    /// A paste inside one table row: its text goes into the caret's cell, in place of what's selected of the row (a cell
+    /// holds one line of Markdown, so the blocks pasted become lines of it, `DocumentFragment.cellContent`).
+    private func pasteIntoCell(_ target: (start: DocumentPosition, end: DocumentPosition), asPlainText: Bool) {
+        let content: InlineContent?
+        if asPlainText {
+            // Every kind of line ending a break of the cell's line, as typed ones are, rather than text it shows as one.
+            let endings = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}\u{85}")
+            content = PasteboardReader.plainText(from: pasteboard).map { text in
+                InlineContent(plain: text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: endings).joined(separator: "\n"))
+            }
+        } else {
+            content = PasteboardReader.fragment(from: pasteboard)?.cellContent
+        }
+        guard let content, content.length > 0 else {
+            NSSound.beep()
+            return
+        }
+        let row = target.start.index
+        var end: DocumentPosition?
+        let committed = commitStructural(touching: row, named: "Paste") { document in
+            reconcile([row], in: &document)
+            end = document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: content)
+        }
+        if committed, let end {
+            placeCaret(at: end)
+        }
+    }
+
     /// The pasteboard's plain text typed in at the caret, or over the selection: line breaks as the block takes them.
     private func pasteText(asPlainText: Bool) {
         guard let text = PasteboardReader.plainText(from: pasteboard), !text.isEmpty else {
@@ -195,9 +227,14 @@ extension BlockListView {
         let committed = commitStructural(touching: range.lowerBound, named: "Paste", blocks: blocks) { document in
             let containers = document.leaves[range.lowerBound].containers
             document.delete(range)
-            // An empty paragraph where they were, which the paste fills with blocks of their own kinds.
-            document.insert([(kind: .paragraph, content: .inline(.empty))], at: range.lowerBound, containers: containers)
-            end = document.paste(fragment, at: DocumentPosition(index: range.lowerBound, offset: 0))
+            // An empty paragraph where they were, which the paste fills with blocks of their own kinds; after the table,
+            // when they were rows with more of it on both sides, which a paragraph between would cut in two.
+            var target = range.lowerBound
+            if target > 0, let rows = document.tableRows(around: target), rows.contains(target - 1) {
+                target = rows.upperBound
+            }
+            document.insert([(kind: .paragraph, content: .inline(.empty))], at: target, containers: containers)
+            end = document.paste(fragment, at: DocumentPosition(index: target, offset: 0))
         }
         if committed, let end {
             placeCaretOrTakeKeyboard(at: end)
@@ -233,6 +270,8 @@ extension BlockListView {
             return EditorCommandTag.style(item.tag).map(canApplyBlockStyle) ?? false
         case #selector(MarkdownEditorActions.insertBlock(_:)):
             return EditorCommandTag.insert(item.tag).map(canInsertBlock) ?? false
+        case #selector(MarkdownEditorActions.tableCommand(_:)):
+            return EditorCommandTag.table(item.tag).map(canApplyTableCommand) ?? false
         case #selector(MarkdownEditorActions.editLink(_:)):
             return linkableLeaf() != nil
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
@@ -268,6 +307,8 @@ extension BlockListView {
     func insertBlock(_ sender: Any?)
     /// Insert ▸ Link… (⌘K): the link at the caret or selection, or a new one, in its card.
     func editLink(_ sender: Any?)
+    /// Format ▸ Table's commands, on the table the caret is in: the sender's tag names the command (`EditorCommandTag`).
+    func tableCommand(_ sender: Any?)
 }
 
 extension BlockListView {

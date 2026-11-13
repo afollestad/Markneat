@@ -175,7 +175,7 @@ enum SlashItem: Equatable {
 
     static let all: [SlashItem] = [
         .style(.heading(1)), .style(.heading(2)), .style(.heading(3)), .style(.bulletedList), .style(.numberedList), .style(.taskList),
-        .style(.quote), .style(.codeBlock), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter)
+        .style(.quote), .style(.codeBlock), .insert(.table), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter)
     ]
 
     var title: String {

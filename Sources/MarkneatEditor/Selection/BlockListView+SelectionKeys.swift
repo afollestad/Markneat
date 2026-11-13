@@ -59,7 +59,9 @@ extension BlockListView {
         let range = view.selectedRange()
         let anchorLocation = view.anchorLocation
         let focusLocation = anchorLocation == range.location ? NSMaxRange(range) : range.location
-        let length = (view.string as NSString).length
+        // A table row's text ends before its last cell's break, where the caret can't go.
+        let textLength = (view.string as NSString).length
+        let length = view.tableLook == nil ? textLength : Self.modelOffset(textLength, in: view)
         let onLastLine = isOnLastLine(view, at: focusLocation)
         let onFirstLine = isOnFirstLine(view, at: focusLocation)
         let leaves: Bool = switch move {
@@ -120,7 +122,7 @@ extension BlockListView {
             return movedVertically(from: focus, forward: forward)
         case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward):
             let focusLength = length(ofLeaf: focus.index)
-            if holdsCaret(focus.index), let view = revealedView(ofLeaf: focus.index) {
+            if holdsSelectionEnd(focus.index), let view = revealedView(ofLeaf: focus.index) {
                 let location = Self.viewLocation(focus.offset, in: view)
                 let atEdge = forward ? location >= (view.string as NSString).length : location == 0
                 if !atEdge || move == .lineEdge(forward: forward) {
@@ -132,13 +134,13 @@ extension BlockListView {
             if case .lineEdge = move {
                 return focus
             }
-            let next = focus.index + (forward ? 1 : -1)
+            let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
             guard next >= 0, next <= lastLeaf else {
                 return focus
             }
             // Into a text block, its start (or end): the break between the two is what's crossed. Into one that can't
             // hold a caret, past it: it's taken whole.
-            if holdsCaret(next) {
+            if holdsSelectionEnd(next) {
                 return DocumentPosition(index: next, offset: forward ? 0 : length(ofLeaf: next))
             }
             return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
@@ -181,26 +183,41 @@ extension BlockListView {
         let column = stickyX ?? caretLine(at: focus, isEnd: false, geometry).caretX
         stickyX = column
         let focusLength = length(ofLeaf: focus.index)
-        if holdsCaret(focus.index), let view = revealedView(ofLeaf: focus.index) {
+        if holdsSelectionEnd(focus.index), let view = revealedView(ofLeaf: focus.index) {
             let location = Self.viewLocation(focus.offset, in: view)
             if !(forward ? isOnLastLine(view, at: location) : isOnFirstLine(view, at: location)) {
                 let line = lineRect(at: location, in: view)
                 let point = NSPoint(x: view.convert(NSPoint(x: column, y: 0), from: canvas).x, y: forward ? line.maxY + 1 : line.minY - 1)
                 return DocumentPosition(index: focus.index, offset: Self.modelOffset(view.characterIndexForInsertion(at: point), in: view))
             }
-        } else if !holdsCaret(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
+        } else if !holdsSelectionEnd(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
             return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
         }
-        let next = focus.index + (forward ? 1 : -1)
+        let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
         guard next >= 0, next < document.leaves.count else {
             return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
         }
-        if holdsCaret(next), let view = revealedView(ofLeaf: next) {
+        if holdsSelectionEnd(next), let view = revealedView(ofLeaf: next) {
             let line = forward ? lineRect(at: 0, in: view) : lineRect(at: (view.string as NSString).length, in: view)
             let point = NSPoint(x: view.convert(NSPoint(x: column, y: 0), from: canvas).x, y: line.midY)
             return DocumentPosition(index: next, offset: Self.modelOffset(view.characterIndexForInsertion(at: point), in: view))
         }
         return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+    }
+
+    /// `leafIndex`, or the leaf past it when it's a table's delimiter row, which shows nothing to end a selection on.
+    private func stepOverDelimiter(_ leafIndex: Int, forward: Bool) -> Int {
+        guard let document, document.leaves.indices.contains(leafIndex), case .tableRow(let row) = document.leaves[leafIndex].kind,
+              row.role == .delimiter else {
+            return leafIndex
+        }
+        return leafIndex + (forward ? 1 : -1)
+    }
+
+    /// Whether the list's selection can end inside leaf `leafIndex`'s text: in a block holding a caret, but not a table
+    /// row, which a selection across blocks takes whole (`rowsWhole`), so its end steps over the row.
+    private func holdsSelectionEnd(_ leafIndex: Int) -> Bool {
+        holdsCaret(leafIndex) && !(document.map { Self.isTableRow($0.leaves[leafIndex].kind) } ?? false)
     }
 
     /// Leaf `leafIndex`'s view, mounted and scrolled into view if it wasn't.

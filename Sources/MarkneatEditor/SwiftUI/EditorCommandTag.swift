@@ -23,6 +23,10 @@ public enum EditorCommandTag {
         InsertCommand.allCases.firstIndex(of: command) ?? 0
     }
 
+    public static func of(_ command: TableCommand) -> Int {
+        command.rawValue
+    }
+
     static func format(_ tag: Int) -> InlineFormat? {
         InlineFormat(rawValue: tag)
     }
@@ -42,5 +46,9 @@ public enum EditorCommandTag {
 
     static func insert(_ tag: Int) -> InsertCommand? {
         InsertCommand.allCases.indices.contains(tag) ? InsertCommand.allCases[tag] : nil
+    }
+
+    static func table(_ tag: Int) -> TableCommand? {
+        TableCommand(rawValue: tag)
     }
 }

@@ -45,6 +45,22 @@ extension EditorWindowTests {
         #expect(ImageDecoder.decode(Data("not an image".utf8)) == nil)
     }
 
+    /// An image in a table cell sizes its column once it loads, in every row of the table, rather than the placeholder
+    /// that showed before.
+    @Test
+    func anImageInATableCellSizesItsColumn() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("| Picture | Name |\n| --- | --- |\n| ![a](a.png) | Red |\n")
+        defer { editing.close() }
+        try Self.loadImage(in: editing, folder: folder.url)
+        let header = try #require(editing.list.mounted.values.first { $0.leaf == 0 }?.view.tableLook)
+        let row = try #require(editing.list.mounted.values.first { $0.leaf == 2 })
+        #expect((row.view.tableLook?.layout.columns.first ?? 0) >= 120)
+        #expect(header.layout == row.view.tableLook?.layout)
+        #expect(row.height > 80)
+    }
+
     /// Shown before it can be read, an image is a placeholder a line high; loaded, its block lays out again at its
     /// size, with no new render, and the pointer over it shows the handle.
     @Test

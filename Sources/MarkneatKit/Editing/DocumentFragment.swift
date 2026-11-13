@@ -54,7 +54,12 @@ extension MarkdownDocument {
             let upper = max(min(index == end.index ? end.offset : content.length, content.length), lower)
             if start.index == end.index {
                 copy.kind = .paragraph
-                copy.body = .edited(EditedBody(content: .inline(content.slice(lower..<upper).asInline)))
+                let inline = if case .cells(let cells) = content {
+                    Self.text(of: cells, in: lower..<upper)
+                } else {
+                    content.slice(lower..<upper).asInline
+                }
+                copy.body = .edited(EditedBody(content: .inline(inline)))
                 copy.containers = .root
                 return copy
             }

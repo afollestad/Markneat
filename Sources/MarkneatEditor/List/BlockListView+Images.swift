@@ -31,6 +31,9 @@ extension BlockListView {
         commitMarkedText()
         let anchor = captureAnchor(columnGeometry())
         renderCache.removeAll()
+        // Columns are sized from their images too.
+        tableColumnWidths.removeAll()
+        tableRowWidths.removeAll()
         prefetch?.cancel()
         prefetch = nil
         generation += 1
@@ -75,6 +78,10 @@ extension BlockListView {
             for range in ranges {
                 layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
                 layoutManager.invalidateDisplay(forCharacterRange: range)
+            }
+            if forgetTableColumns(ofRow: block) {
+                // The table's columns, sized from the image's placeholder, size again; tiling refits its rows.
+                changed = true
             }
             let measured = block.view.layOut(width: block.width)
             block.view.needsDisplay = true

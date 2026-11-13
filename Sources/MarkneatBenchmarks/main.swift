@@ -3,11 +3,11 @@ import Foundation
 @_spi(Benchmarks) import MarkneatEditor
 import MarkneatKit
 
-/// `MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph] [--scenario NAME] [--frames] [--output DIR]`,
+/// `MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] [--output DIR]`,
 /// run by `scripts/benchmark.sh`. Prints a JSON report and writes it to DIR, with frames when asked for. Exits 1 when the
 /// scroll benchmark finds a layout artifact.
 struct Options {
-    static let usage = "usage: MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph] [--scenario NAME] [--frames] "
+    static let usage = "usage: MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] "
         + "[--output DIR]"
 
     var command: String
@@ -34,7 +34,7 @@ struct Options {
                 megabytes = value
             case "--fixture":
                 let value = try remaining.popFirst().orThrow()
-                guard ["rich", "code", "paragraph"].contains(value) else {
+                guard ["rich", "code", "paragraph", "table"].contains(value) else {
                     throw UsageError()
                 }
                 fixture = value
@@ -74,6 +74,7 @@ func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
         let markdown = switch options.fixture {
         case "code": Fixtures.codeFence(megabytes: options.megabytes)
         case "paragraph": Fixtures.longParagraph(megabytes: options.megabytes)
+        case "table": Fixtures.table(rows: 10_000)
         default: Fixtures.rich(megabytes: options.megabytes)
         }
         let source = SourceBuffer(markdown)

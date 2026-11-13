@@ -217,6 +217,10 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         list?.editLink()
     }
 
+    func tableCommand(_ sender: Any?) {
+        list?.performTableCommand(sender)
+    }
+
     /// While the canvas has the keyboard (a selection across blocks, whole blocks), its menu is the Format and Insert
     /// items and the clipboard's.
     override func menu(for event: NSEvent) -> NSMenu? {

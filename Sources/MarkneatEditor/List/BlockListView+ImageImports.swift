@@ -175,8 +175,9 @@ extension TextBlockView {
         return pasteboard.types?.contains(.string) == true ? nil : []
     }
 
-    /// Whether this block takes dropped images: text that can change, in a file with a folder to bring them to.
+    /// Whether this block takes dropped images: text that can change, in a file with a folder to bring them to, and not a
+    /// table row's (whose cells take none, `BlockListView.takesImages`).
     private var takesImageDrops: Bool {
-        isEditable && isInline && list?.imageDirectory != nil
+        isEditable && isInline && tableLook == nil && list?.imageDirectory != nil
     }
 }

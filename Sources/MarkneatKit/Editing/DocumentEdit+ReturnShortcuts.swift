@@ -2,10 +2,13 @@ import Foundation
 
 /// A block's Markdown typed as a whole paragraph, which turns the paragraph into that block as Return is pressed at its
 /// end: a code fence (three or more backticks or tildes, then an info string) opens an empty code block, and a thematic
-/// break (three or more `-`, `*`, or `_`) becomes a divider with an empty paragraph after it.
+/// break (three or more `-`, `*`, or `_`) becomes a divider with an empty paragraph after it, and a table row (text
+/// between pipes, `| a | b |`) becomes a table's header, with an empty row under it.
 public enum ReturnShortcut: Equatable, Sendable {
     case codeFence(character: UInt8, length: Int, info: String)
     case divider
+    /// The header's cells, as typed.
+    case table([String])
 
     /// The shortcut `text`, a paragraph's whole text, spells.
     public static func matching(_ text: String) -> ReturnShortcut? {
@@ -27,11 +30,29 @@ public enum ReturnShortcut: Equatable, Sendable {
             }
             return .codeFence(character: first, length: length, info: info)
         }
+        if first == UInt8(ascii: "|") {
+            return tableRow(bytes)
+        }
         let rules: Set<UInt8> = [UInt8(ascii: "-"), UInt8(ascii: "*"), UInt8(ascii: "_")]
         guard rules.contains(first), bytes.allSatisfy({ $0 == first || $0 == 32 || $0 == 9 }), bytes.count(where: { $0 == first }) >= 3 else {
             return nil
         }
         return .divider
+    }
+
+    /// A line opening and closing with an unescaped pipe, with something between, as the cells cmark-gfm would read in
+    /// it (`GFMTableSplitter`), each `\|` a pipe.
+    private static func tableRow(_ bytes: [UInt8]) -> ReturnShortcut? {
+        guard bytes.count >= 3, bytes.last == UInt8(ascii: "|"), bytes[bytes.count - 2] != UInt8(ascii: "\\") else {
+            return nil
+        }
+        let cells = GFMTableSplitter.cells(in: bytes).map { range in
+            String(utf8: bytes[range]).replacingOccurrences(of: "\\|", with: "|")
+        }
+        guard !cells.allSatisfy(\.isEmpty) else {
+            return nil
+        }
+        return .table(cells)
     }
 }
 
@@ -47,7 +68,8 @@ extension MarkdownDocument {
     }
 
     /// Turns the leaf at `index` into the block `shortcut` names, in the containers it's in. Returns the leaf the caret
-    /// goes to: the new code block, or the empty paragraph made after the divider; `nil` when it doesn't apply.
+    /// goes to: the new code block, the empty paragraph made after the divider, or a new table's first body row; `nil`
+    /// when it doesn't apply.
     @discardableResult
     public mutating func apply(_ shortcut: ReturnShortcut, at index: Int) -> Int? {
         guard canApply(shortcut, at: index) else {
@@ -61,6 +83,10 @@ extension MarkdownDocument {
         case .divider:
             changeKind(at: index, to: .thematicBreak)
             return emptyParagraph(after: index) ?? insertParagraph(after: index)
+        case .table(let cells):
+            makeTable(at: index, header: cells.map { InlineContent(text: $0) }, bodyRows: 1)
+            // The caret starts the row under the header (past its delimiter).
+            return index + 2
         }
     }
 

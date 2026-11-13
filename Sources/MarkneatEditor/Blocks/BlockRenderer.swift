@@ -17,6 +17,8 @@ nonisolated struct RenderedBlock: @unchecked Sendable {
     /// The language the text is highlighted as (`CodeTokenizer`): a code block's, front matter's YAML, an HTML block's
     /// source.
     var language: String?
+    /// A table row's columns and role, which its text is laid out in and its grid drawn from.
+    var table: TableRowLook?
 }
 
 /// How a block's frame is drawn behind its text.
@@ -27,11 +29,16 @@ nonisolated enum BlockAppearance: Sendable, Equatable {
     case panel
     /// A thematic break: a rule across the block, which shows no text.
     case divider
+    /// A table's header or body row: its cells side by side, in a grid (`BlockRenderer+Tables.swift`).
+    case tableRow
+    /// A table's delimiter row, which shows nothing and takes no height: its header's look says what it said.
+    case tableDelimiter
 }
 
 /// Builds each display item's attributed text from the document. Paragraphs and headings show their inline styles, code
-/// and front matter show on a panel, dividers as a rule, and an HTML block as what it renders to (`HTMLDisplay`) unless
-/// it's being edited (`revealsSource`) or holds HTML the view doesn't render; anything else shows its source as text.
+/// and front matter show on a panel, dividers as a rule, table rows as their cells in `table`'s columns, and an HTML
+/// block as what it renders to (`HTMLDisplay`) unless it's being edited (`revealsSource`) or holds HTML the view doesn't
+/// render; anything else shows its source as text.
 ///
 /// Nonisolated and pure, so the off-main measurer renders exactly what the view on screen shows.
 nonisolated enum BlockRenderer {
@@ -57,7 +64,8 @@ nonisolated enum BlockRenderer {
         theme: EditorTheme,
         rawText: SegmentedText? = nil,
         revealsSource: Bool = false,
-        images: ImageContext? = nil
+        images: ImageContext? = nil,
+        table: TableLayout? = nil
     ) -> RenderedBlock {
         switch leaf.kind {
         case .empty:
@@ -106,7 +114,9 @@ nonisolated enum BlockRenderer {
             let line = NSAttributedString(string: emptyLine, attributes: [.font: theme.bodyFont])
             return RenderedBlock(text: line, appearance: .divider, topPadding: 0, bottomPadding: 0, sidePadding: 0)
         case .raw, .tableRow:
-            return raw(text(of: leaf, segment: segment, rawText, in: document), panel: false, theme: theme, segment: segment, segments: segments)
+            // A row with no columns to show in (as copied as rich text) shows its source.
+            return tableRow(leaf, in: document, layout: table, theme: theme, images: images)
+                ?? raw(text(of: leaf, segment: segment, rawText, in: document), panel: false, theme: theme, segment: segment, segments: segments)
         }
     }
 

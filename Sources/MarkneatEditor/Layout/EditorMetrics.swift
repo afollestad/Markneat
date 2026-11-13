@@ -13,6 +13,14 @@ nonisolated public enum EditorMetrics {
     public static let listItemGap: CGFloat = 0.2
     /// Between rows of one table, which read as one grid.
     public static let tableRowGap: CGFloat = 0
+    /// Space inside a table cell beside its text, on each side, and above and below it, in em.
+    public static let tableCellSidePadding: CGFloat = 0.6
+    public static let tableCellVerticalPadding: CGFloat = 0.35
+    /// The least width a table column's text takes, in em, however little it holds: room to click into an empty cell.
+    public static let tableNarrowestColumn: CGFloat = 3
+    /// How far, in em, a wider column narrows to fit the table in its block, its text wrapping, before the table
+    /// scrolls sideways instead.
+    public static let tableShrunkColumn: CGFloat = 5
     /// How far each quote a block sits in indents it, in em; its bar sits in that space.
     public static let quoteIndent: CGFloat = 1.1
     /// A quote bar's width and its distance from the indent's leading edge, in em.

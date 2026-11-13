@@ -5,6 +5,7 @@ public enum InsertCommand: String, Sendable, CaseIterable {
     case link
     /// Image files chosen in a panel, which the editor brings in itself.
     case image
+    case table
     case divider
     case codeBlock
     case taskList
@@ -17,6 +18,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "Link…"
         case .image:
             "Image…"
+        case .table:
+            "Table"
         case .divider:
             "Horizontal Divider"
         case .codeBlock:
@@ -37,6 +40,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "link"
         case .image:
             "photo"
+        case .table:
+            "tablecells"
         case .divider:
             "minus"
         case .codeBlock:
@@ -57,6 +62,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             ["url", "hyperlink", "web", "card"]
         case .image:
             ["picture", "photo", "img", "figure", "screenshot"]
+        case .table:
+            ["grid", "rows", "columns", "spreadsheet"]
         case .divider:
             ["rule", "line", "hr", "separator"]
         case .codeBlock:
@@ -86,7 +93,7 @@ extension MarkdownDocument {
             return false
         case .frontMatter:
             return leaves.first?.kind != .frontMatter
-        case .divider, .codeBlock, .quote:
+        case .divider, .codeBlock, .quote, .table:
             return leaves.indices.contains(index)
         case .taskList:
             // cmark-gfm finds a task box only on a line that starts with its item's marker, never after a quote's `>`.
@@ -102,8 +109,8 @@ extension MarkdownDocument {
     /// there becomes it; otherwise it goes right after that leaf (after the last row of a table), in its containers, in
     /// an empty paragraph already there or a new one.
     /// Front matter always goes first in the document. Returns where the caret goes (inside the new code block, item, or
-    /// quote; on the empty paragraph after a divider; at the end of front matter's middle line), or nil when it doesn't
-    /// apply.
+    /// quote; in a new table's first header cell; on the empty paragraph after a divider; at the end of front matter's
+    /// middle line), or nil when it doesn't apply.
     @discardableResult
     public mutating func insert(_ command: InsertCommand, at index: Int) -> DocumentPosition? {
         guard canInsert(command, at: index) else {
@@ -125,6 +132,9 @@ extension MarkdownDocument {
             settleLists(around: target)
         case .quote:
             wrapInQuote(target..<(target + 1))
+        case .table:
+            makeTable(at: target)
+            settleLists(around: target)
         case .taskList:
             if itemOpened(at: target) != nil {
                 setTask(false, ofItemAt: leaves[target].containers.depth - 1, around: target)

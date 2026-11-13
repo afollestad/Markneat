@@ -27,6 +27,8 @@ enum WelcomeTemplate {
     - Type ```` ``` ```` and Return for a code block, and `---` and Return for a divider; ⌘Return leaves code
     - Code scrolls sideways, and HTML shows its source when you click into it
     - Paste or drop an image, or press ⇧⌘I, to add one beside your text; drag its corner to resize it
+    - ⇧⌘T adds a table, as does typing `| a | b |` and Return; in one, Tab moves between cells, Return goes down a \
+    row (or adds one at the end), and Format ▸ Table adds, removes, and aligns rows and columns
     - Copies paste as Markdown into plain text and as formatted text everywhere else
     - ⌘F finds in the open file, and ⌥⌘F replaces
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash

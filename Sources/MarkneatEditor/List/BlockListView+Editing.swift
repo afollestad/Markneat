@@ -5,12 +5,15 @@ import MarkneatKit
 /// model as `DocumentEdit` operations through `EditorController.commit`, and the list then updates only the items the
 /// change touched (`apply(_:from:start:keeping:)`), so a keystroke costs the same in a 100 MB document as in a note.
 extension BlockListView {
-    /// Whether `kind` takes typing: inline text and text blocks do; table rows and dividers wait for their own views.
+    /// Whether `kind` takes typing: inline text, text blocks, and a table's header and body rows (in their cells) do;
+    /// a table's delimiter row and a divider show no text.
     static func isEditable(_ kind: LeafKind) -> Bool {
         switch kind {
         case .paragraph, .heading, .empty, .code, .raw, .htmlBlock, .frontMatter:
             true
-        case .tableRow, .thematicBreak:
+        case .tableRow(let row):
+            row.role != .delimiter
+        case .thematicBreak:
             false
         }
     }
@@ -27,7 +30,7 @@ extension BlockListView {
     /// Whether a block of `kind` can show images: inline text, and HTML rendered as what it stands for.
     static func mayHoldImages(_ kind: LeafKind) -> Bool {
         switch kind {
-        case .paragraph, .heading, .htmlBlock:
+        case .paragraph, .heading, .htmlBlock, .tableRow:
             true
         default:
             false
@@ -53,9 +56,12 @@ extension BlockListView {
         guard segmented[leaf.id] == nil else {
             return
         }
-        let content: LeafContent = Self.isInline(leaf.kind)
-            ? .inline(InlineExtractor.inline(from: storage))
-            : .text(InlineExtractor.text(from: storage))
+        guard let content = shownContent(of: view, kind: leaf.kind, storage: storage) else {
+            // A row that lost a cell's break shows its cells again, as the model has them.
+            mounted[item]?.generation = -1
+            tileBlocks()
+            return
+        }
         let caret = caretBeforeEdit
         caretBeforeEdit = nil
         // A change that changes nothing (a composition cancelled) isn't an edit: nothing to save or undo.
@@ -79,6 +85,8 @@ extension BlockListView {
     /// together inner first, the extractor outer first), and an empty block's no content as empty text.
     static func same(_ extracted: LeafContent, _ model: LeafContent) -> Bool {
         switch (extracted, model) {
+        case let (.cells(lhs), .cells(rhs)):
+            return lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { same(.inline($0), .inline($1)) }
         case let (.inline(lhs), .inline(rhs)):
             return lhs.text == rhs.text && lhs.origins == rhs.origins && lhs.spans.count == rhs.spans.count
                 && Set(lhs.spans) == Set(rhs.spans)
@@ -116,7 +124,12 @@ extension BlockListView {
         }
         let probe = NSMutableAttributedString(string: " ", attributes: attributes)
         BlockRenderer.applyPresentation(to: probe, kind: document.leaves[index.leaf(ofItem: item)].kind, theme: theme, images: imageContext)
-        return probe.attributes(at: 0, effectiveRange: nil)
+        var presented = probe.attributes(at: 0, effectiveRange: nil)
+        if view.tableLook != nil {
+            // A cell's paragraph style is its column (`TextBlockView+Tables.swift`).
+            presented[.paragraphStyle] = attributes[.paragraphStyle]
+        }
+        return presented
     }
 
     /// Applies `change` to the document wherever the app keeps it (or here, with no controller), then updates the items
@@ -173,6 +186,7 @@ extension BlockListView {
         for leafIndex in start..<oldEnd {
             forget(old.leaves[leafIndex].id)
         }
+        forgetTableColumns(old.leaves.elements(in: start..<oldEnd), changed: start..<(start + newCount), in: new)
         var entries: [HeightEntry] = []
         for leafIndex in start..<(start + newCount) {
             let leaf = new.leaves[leafIndex]
@@ -242,6 +256,7 @@ extension BlockListView {
         }
         segmented[block] = nil
         rendersHTML[block] = nil
+        tableRowWidths[block] = nil
     }
 
     /// The quote bars and list markers beside `item`, whose block may follow another one now.
@@ -335,12 +350,9 @@ extension BlockListView {
         for leafIndex in leaves where leafIndex >= 0 && leafIndex < document.leaves.count && leafIndex < index.leafCount {
             let leaf = document.leaves[leafIndex]
             guard segmented[leaf.id] == nil, let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view, view.isEditable,
-                  let storage = view.textStorage else {
+                  let storage = view.textStorage, let shown = shownContent(of: view, kind: leaf.kind, storage: storage) else {
                 continue
             }
-            let shown: LeafContent = Self.isInline(leaf.kind)
-                ? .inline(InlineExtractor.inline(from: storage))
-                : .text(InlineExtractor.text(from: storage))
             if !Self.same(shown, document.content(at: leafIndex)) {
                 document.replaceContent(at: leafIndex, with: shown)
             }
@@ -464,8 +476,12 @@ extension BlockListView {
         }
     }
 
-    /// A caret offset in `view` as an offset in its leaf's content: an empty block's placeholder isn't content.
+    /// A caret offset in `view` as an offset in its leaf's content: an empty block's placeholder isn't content, nor is a
+    /// table row's last cell's break.
     static func modelOffset(_ offset: Int, in view: TextBlockView) -> Int {
+        if view.tableLook != nil, let storage = view.textStorage {
+            return min(max(offset, 0), max(storage.length - 1, 0))
+        }
         guard let storage = view.textStorage, storage.length > 0,
               storage.attribute(SemanticAttributes.placeholder, at: 0, effectiveRange: nil) != nil else {
             return offset

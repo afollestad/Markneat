@@ -30,6 +30,19 @@ enum Fixtures {
         return output + "```\n"
     }
 
+    /// One table of `rows` rows under a paragraph, each row a block of its own in shared columns, some of whose cells
+    /// wrap.
+    static func table(rows: Int) -> String {
+        var generator = SplitMix(seed: 14)
+        var output = "Inventory, row by row.\n\n| Item | Count | Notes | Status |\n| --- | --: | --- | :-: |\n"
+        output.reserveCapacity(rows * 96)
+        for row in 0..<rows {
+            let notes = sentence(&generator, words: 2 + generator.next(generator.next(8) == 0 ? 30 : 6))
+            output += "| \(words[generator.next(words.count)]) \(row) | \(row * 7 % 1_000) | \(notes) | \(row % 3 == 0 ? "done" : "open") |\n"
+        }
+        return output + "\nAfter the table.\n"
+    }
+
     /// One paragraph `megabytes` MB long, the case that shows as segments of plain text.
     static func longParagraph(megabytes: Int) -> String {
         let target = megabytes * 1_000_000

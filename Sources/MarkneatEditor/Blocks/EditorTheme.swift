@@ -38,8 +38,10 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
         codeFontChoice = codeFont
         self.lineSpacing = lineSpacing
         self.columnWidth = columnWidth
+        let body = Self.font(bodyFont, size: textSize, weight: .regular)
         fonts = ResolvedFonts(
-            body: Self.font(bodyFont, size: textSize, weight: .regular),
+            body: body,
+            boldBody: BlockRenderer.font(base: body, bold: true, italic: false),
             code: Self.codeFont(codeFont, size: (textSize * Self.codeScale).rounded()),
             headings: Self.headingScales.enumerated().map { level, scale in
                 Self.font(headingFont, size: (textSize * scale).rounded(), weight: level < 2 ? .bold : .semibold)
@@ -64,6 +66,9 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
     var pointsPerEm: CGFloat { textSize }
 
     var bodyFont: NSFont { fonts.body }
+
+    /// A table header's.
+    var boldBodyFont: NSFont { fonts.boldBody }
 
     var codeFont: NSFont { fonts.code }
 
@@ -113,6 +118,7 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
 /// A theme's fonts. `@unchecked`: an `NSFont` is immutable, and AppKit lets any thread use one.
 nonisolated private struct ResolvedFonts: @unchecked Sendable {
     let body: NSFont
+    let boldBody: NSFont
     let code: NSFont
     /// Levels 1 through 6.
     let headings: [NSFont]

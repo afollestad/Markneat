@@ -99,7 +99,11 @@ nonisolated enum BlockEstimator {
         case .raw, .htmlBlock:
             let lines = max((characters / codeCharactersPerLine).rounded(.up), 1)
             return HeightEntry(fixed: gap + lines * codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
-        case .tableRow, .empty:
+        case .tableRow(let row):
+            // A delimiter row shows nothing; a row is a line of body text between its cells' padding.
+            let height = row.role == .delimiter ? 0 : bodyLineHeight + 2 * Double(EditorMetrics.tableCellVerticalPadding)
+            return HeightEntry(fixed: gap + height, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+        case .empty:
             return HeightEntry(fixed: gap + codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
         case .thematicBreak:
             return HeightEntry(fixed: gap + bodyLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)

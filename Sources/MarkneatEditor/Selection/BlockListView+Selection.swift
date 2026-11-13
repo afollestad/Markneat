@@ -29,6 +29,25 @@ extension BlockListView {
         return DocumentPosition(index: position.index, offset: length(ofLeaf: position.index))
     }
 
+    /// A selection's ends as the list holds it across blocks: an end in a table row takes the row whole, from its start
+    /// where the selection starts there and to its end where it ends there, as the highlight shows it and Delete and Copy
+    /// take it. (Within one row, the selection is the row's own text view's, cell text and all.)
+    func rowsWhole(anchor: DocumentPosition, focus: DocumentPosition) -> (anchor: DocumentPosition, focus: DocumentPosition) {
+        guard let document, anchor.index != focus.index else {
+            return (anchor, focus)
+        }
+        func whole(_ position: DocumentPosition, atStart: Bool) -> DocumentPosition {
+            guard position.index < document.leaves.count, Self.isTableRow(document.leaves[position.index].kind) else {
+                return position
+            }
+            // The end as the row shows it: a save can read a cell back without spaces at its ends that the view keeps.
+            let shown = mounted[index.firstItem(ofLeaf: position.index)]?.view.textStorage.map { max($0.length - 1, 0) } ?? 0
+            return DocumentPosition(index: position.index, offset: atStart ? 0 : max(length(ofLeaf: position.index), shown))
+        }
+        let forward = anchor < focus
+        return (whole(anchor, atStart: forward), whole(focus, atStart: !forward))
+    }
+
     /// The length of leaf `index`'s text, without reading it.
     func length(ofLeaf leafIndex: Int) -> Int {
         document?.leaves[leafIndex].summary.displayLength ?? 0
@@ -37,6 +56,9 @@ extension BlockListView {
     /// A model offset as a location in `view`, where an empty block's placeholder is no text.
     static func viewLocation(_ offset: Int, in view: TextBlockView) -> Int {
         let length = (view.string as NSString).length
+        if view.tableLook != nil {
+            return min(max(offset, 0), max(length - 1, 0))
+        }
         guard modelOffset(length, in: view) == length else {
             return 0
         }
@@ -62,8 +84,10 @@ extension BlockListView {
             let rect = NSRect(x: leading - inset, y: top - inset / 2, width: trailing - leading + 2 * inset, height: bottom - top + inset)
             canvas.highlight = .blocks(rect)
         } else if let selection, !selection.isEmpty, selection.end.index < document.leaves.count {
-            let start = caretLine(at: selection.start, isEnd: false, geometry)
-            let end = caretLine(at: selection.end, isEnd: true, geometry)
+            // Within one row (a match Find selects while its bar has the keyboard), the row's own text is selected.
+            let wholeRows = selection.start.index != selection.end.index
+            let start = caretLine(at: selection.start, isEnd: false, wholeRows: wholeRows, geometry)
+            let end = caretLine(at: selection.end, isEnd: true, wholeRows: wholeRows, geometry)
             canvas.highlight = .text(SelectionOverlay.textRects(from: start, to: end, leading: leading, trailing: trailing))
         } else {
             canvas.highlight = .none
@@ -88,13 +112,14 @@ extension BlockListView {
 
     /// Where a selection starting (or, `isEnd`, ending) at `position` meets its line, in the canvas. A block that can't
     /// hold a caret is one line, taken whole or not at all, as `DocumentSelection` describes; an unmounted block is far
-    /// off screen, where its edges are close enough.
-    func caretLine(at position: DocumentPosition, isEnd: Bool, _ geometry: ColumnGeometry) -> CaretLine {
+    /// off screen, where its edges are close enough. A table row is too (`wholeRows`), for a selection across blocks.
+    func caretLine(at position: DocumentPosition, isEnd: Bool, wholeRows: Bool = true, _ geometry: ColumnGeometry) -> CaretLine {
         let leading = geometry.leading
         let trailing = geometry.leading + geometry.width
         let top = blockTop(ofLeaf: position.index, geometry)
         let bottom = blockBottom(ofLeaf: position.index, geometry)
-        guard holdsCaret(position.index) else {
+        let isWholeRow = wholeRows && (document.map { Self.isTableRow($0.leaves[position.index].kind) } ?? false)
+        guard holdsCaret(position.index), !isWholeRow else {
             let length = length(ofLeaf: position.index)
             let isWhole = position.offset == 0 && !(isEnd && length == 0)
             return CaretLine(caretX: isWhole ? leading : trailing, top: top, bottom: bottom)
@@ -164,7 +189,8 @@ extension BlockListView {
             view.selectionAnchor = anchorLocation
             return
         }
-        selection = DocumentSelection(anchor: snapped(anchor), focus: snapped(focus))
+        let (anchor, focus) = rowsWhole(anchor: snapped(anchor), focus: snapped(focus))
+        selection = DocumentSelection(anchor: anchor, focus: focus)
         collapseBlockSelections()
         if window?.firstResponder !== canvas {
             window?.makeFirstResponder(canvas)

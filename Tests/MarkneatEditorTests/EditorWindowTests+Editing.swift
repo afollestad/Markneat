@@ -259,7 +259,7 @@ extension EditorWindowTests {
     /// going to the end of the nearest block before that takes typing, rather than into that block's text.
     @Test(arguments: zip(
         ["Intro.\n\n```\nlet x = 1\n```\n", "Intro.\n\n| a |\n| - |\n| b |\n"],
-        [DocumentPosition(index: 1, offset: 9), DocumentPosition(index: 0, offset: 6)]
+        [DocumentPosition(index: 1, offset: 9), DocumentPosition(index: 3, offset: 1)]
     ))
     func backspaceRemovesAnEmptyParagraphAfterAnUnjoinableBlock(_ markdown: String, _ caret: DocumentPosition) {
         let editing = Editing(markdown)

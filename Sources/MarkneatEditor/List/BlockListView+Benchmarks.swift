@@ -44,15 +44,18 @@ extension BlockListView {
         controller.attach(self)
     }
 
-    /// Puts the caret at the end of the first paragraph on screen, returning whether there was one.
+    /// Puts the caret at the end of the first paragraph on screen (with none, of the first table row's last cell),
+    /// returning whether there was one.
     public func placeCaretInVisibleParagraph() -> Bool {
         guard let document else {
             return false
         }
         let visible = contentView.bounds
-        let paragraph = mounted.sorted { $0.key < $1.key }.map(\.value).first { block in
-            block.view.frameInList.intersects(visible) && document.leaves[block.leaf].kind == .paragraph && block.view.isEditable
+        let shown = mounted.sorted { $0.key < $1.key }.map(\.value).filter { block in
+            block.view.frameInList.intersects(visible) && block.view.isEditable
         }
+        // A table's row, its last cell's end, where a table fills the view.
+        let paragraph = shown.first { document.leaves[$0.leaf].kind == .paragraph } ?? shown.first { $0.view.tableLook != nil }
         guard let paragraph else {
             return false
         }

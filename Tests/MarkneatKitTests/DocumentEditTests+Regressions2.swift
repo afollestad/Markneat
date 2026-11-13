@@ -42,9 +42,10 @@ extension DocumentEditTests {
     @Test(arguments: ["Para\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", "| abc | def |\n| --- | --- |\n"])
     func aSaveThatCantMatchTheModelReportsItAndFollowsTheFile(markdown: String) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
-        // Taking a table's delimiter row away leaves rows Markdown can't read as a table.
+        // Taking a table's delimiter row away leaves rows Markdown can't read as a table. (`delete` would put it back,
+        // `repairTables`, so it's taken away below that.)
         let delimiter = document.leaves.indices.first { document.leaves[$0].kind.name == "tableRow" } ?? 0
-        document.delete((delimiter + 1)..<(delimiter + 2))
+        document.removeLeaves((delimiter + 1)..<(delimiter + 2))
         let serialized = MarkdownSerializer.serialize(document)
         #expect(!serialized.unverified.isEmpty)
         #expect(DocumentSignature(serialized.document) == DocumentSignature(MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))

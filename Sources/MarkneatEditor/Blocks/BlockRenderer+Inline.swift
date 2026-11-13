@@ -5,8 +5,15 @@ import MarkneatKit
 /// (`SemanticAttributes`), and the presentation derived from them. The text matches the content's character for
 /// character (an image is its `U+FFFC` with an attachment), so a caret offset in the view is an offset in the model.
 nonisolated extension BlockRenderer {
-    static func inlineText(_ content: InlineContent, kind: LeafKind, theme: EditorTheme, images: ImageContext? = nil) -> NSAttributedString {
-        let isEmpty = content.text.isEmpty
+    /// A table cell (`showsPlaceholder` false) shows nothing when empty: its line is its cell's break's.
+    static func inlineText(
+        _ content: InlineContent,
+        kind: LeafKind,
+        theme: EditorTheme,
+        images: ImageContext? = nil,
+        showsPlaceholder: Bool = true
+    ) -> NSAttributedString {
+        let isEmpty = content.text.isEmpty && showsPlaceholder
         let result = NSMutableAttributedString(string: isEmpty ? emptyLine : content.text)
         let length = result.length
         if isEmpty {
@@ -104,10 +111,14 @@ nonisolated extension BlockRenderer {
     }
 
     static func baseFont(for kind: LeafKind, theme: EditorTheme) -> NSFont {
-        if case .heading(let level, _) = kind {
-            return theme.headingFont(level: level)
+        switch kind {
+        case .heading(let level, _):
+            theme.headingFont(level: level)
+        case .tableRow(let row) where row.role == .header:
+            theme.boldBodyFont
+        default:
+            theme.bodyFont
         }
-        return theme.bodyFont
     }
 
     private static func clamped(_ range: Range<Int>, to length: Int) -> NSRange? {
@@ -122,7 +133,7 @@ nonisolated extension BlockRenderer {
 
     /// `base` made bold, italic, or both. A family without the pair (Futura has no bold italic) matches its plain face
     /// instead, so that falls back to whichever of the two the family has.
-    private static func font(base: NSFont, bold: Bool, italic: Bool) -> NSFont {
+    static func font(base: NSFont, bold: Bool, italic: Bool) -> NSFont {
         let wanted: NSFontDescriptor.SymbolicTraits = [bold ? .bold : [], italic ? .italic : []]
         let attempts: [NSFontDescriptor.SymbolicTraits] = bold && italic ? [wanted, .bold, .italic] : [wanted]
         for traits in attempts {

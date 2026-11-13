@@ -199,7 +199,7 @@ private struct EditCommands: View {
 }
 
 /// The Format menu: inline styles, block styles and lists, list items in and out a level, blocks moved past their
-/// neighbors, and the caret out of a code block. Each goes to the rendered view (`MenuCommand.sendToEditor`).
+/// neighbors, the caret out of a code block, and a table's rows, columns, and alignment. Each goes to the rendered view (`MenuCommand.sendToEditor`).
 private struct FormatCommands: View {
     let window: WorkspaceWindowModel?
 
@@ -218,6 +218,18 @@ private struct FormatCommands: View {
             EditorCommandButtons(commands: [.moveBlockUp, .moveBlockDown])
             Divider()
             EditorCommandButtons(commands: [.exitCodeBlock])
+            Menu("Table") {
+                ForEach(EditorContextMenu.tableCommands.indices, id: \.self) { group in
+                    if group > 0 {
+                        Divider()
+                    }
+                    ForEach(EditorContextMenu.tableCommands[group], id: \.self) { command in
+                        Button(command.title) {
+                            command.sendToEditor()
+                        }
+                    }
+                }
+            }
         }
         .disabled(!isRendered)
     }
@@ -232,7 +244,7 @@ private struct InsertCommands: View {
         Group {
             EditorCommandButtons(commands: [.link, .insertImage])
             Divider()
-            EditorCommandButtons(commands: [.insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter])
+            EditorCommandButtons(commands: [.insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter])
         }
         .disabled(!isRendered)
     }
