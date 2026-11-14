@@ -157,13 +157,46 @@ extension MarkdownReferences {
     }
 
     /// Each `<img src>` and `<a href>` with a value.
+    ///
+    /// Every `<img …>` or `<a …>`-shaped run, wherever it is: not `HTMLTokenizer`, which skips past what a browser
+    /// wouldn't show (a comment, `<style>`, `<script>`), so a `<style>` merely mentioned in a code span would hide every
+    /// tag after it. One that's only a look-alike, inside a comment or code, the re-parse check turns away.
     static func htmlDestinations(in text: String) -> [Candidate] {
-        HTMLTokenizer.tags(text).compactMap { range, tag in
-            guard !tag.isClosing, let attribute = linkAttribute(of: tag), let value = tag.value(of: attribute), !value.isEmpty else {
+        var found: [Candidate] = []
+        var searchStart = text.startIndex
+        while let open = text[searchStart...].firstIndex(of: "<") {
+            searchStart = text.index(after: open)
+            guard let end = tagEnd(in: text, after: open),
+                  let tag = HTMLTag(String(text[open...end])), !tag.isClosing, let attribute = linkAttribute(of: tag),
+                  let value = tag.value(of: attribute), !value.isEmpty else {
+                continue
+            }
+            found.append(Candidate(range: open..<text.index(after: end), destination: value, syntax: .html(tag, attribute: attribute)))
+            searchStart = text.index(after: end)
+        }
+        return found
+    }
+
+    /// The `>` closing a tag that opens at `open`, past any quoted attribute value; `nil` if another `<` comes first.
+    private static func tagEnd(in text: String, after open: String.Index) -> String.Index? {
+        var quote: Character?
+        var position = text.index(after: open)
+        while position < text.endIndex {
+            let character = text[position]
+            if let current = quote {
+                if character == current {
+                    quote = nil
+                }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == ">" {
+                return position
+            } else if character == "<" {
                 return nil
             }
-            return Candidate(range: range, destination: value, syntax: .html(tag, attribute: attribute))
+            position = text.index(after: position)
         }
+        return nil
     }
 
     /// A Markdown destination as read: backslash escapes and character references decoded.

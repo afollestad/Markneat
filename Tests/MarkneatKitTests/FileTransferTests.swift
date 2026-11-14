@@ -288,10 +288,9 @@ struct FileTransferTests {
         #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == expected)
     }
 
-    /// A reference the scan can't see (an `<img>` after `<style>` mentioned in code) is read back from the result and
-    /// reported, rather than left pointing at the wrong image without a word.
+    /// An `<img>` after a `<style>` merely mentioned in code is still found and rewritten.
     @Test
-    func aReferenceTheScanMissesIsReported() throws {
+    func aTagAfterAStyleMentionedInCodeIsRewritten() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         let markdown = "Set `<style>` first.\n\n<img src=\"assets/p.png\"> inline.\n"
@@ -302,8 +301,8 @@ struct FileTransferTests {
 
         let outcome = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false))
 
-        #expect(outcome.unrewritten == [outcome.destination])
-        #expect(try contents(of: outcome.destination) == markdown)
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(try contents(of: outcome.destination) == markdown.replacingOccurrences(of: "assets/p.png", with: "assets/p-2.png"))
     }
 
     /// A note that is a symbolic link moves as the link; the note it leads to is never rewritten.
