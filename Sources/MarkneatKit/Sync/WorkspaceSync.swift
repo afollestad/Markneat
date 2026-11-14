@@ -39,8 +39,10 @@ public final class WorkspaceSync {
     static let localChangeDelay: Duration = .seconds(2)
 
     @ObservationIgnored var monitor: (any WorkspaceChangeMonitor)?
-    /// Workspaces changed here since they were last compared, and whether settings or the registry changed.
+    /// Workspaces changed here since they were last compared.
     @ObservationIgnored var dirtyWorkspaces: Set<WorkspaceID> = []
+    /// Whether comparing what changed here queued anything since a sync last began (`queueLocal`).
+    @ObservationIgnored var localChangesQueued = false
     @ObservationIgnored var scheduledSync: Task<Void, Never>?
     /// Zone deletions of the fetch under way, judged together once it finishes.
     @ObservationIgnored var heldZoneDeletions: [(SyncZone, SyncZoneDeletionReason)] = []
@@ -351,6 +353,8 @@ public final class WorkspaceSync {
         }
         let attempt = connection
         status = .syncing
+        // This sync sends whatever was queued so far.
+        localChangesQueued = false
         guard await fetch(into: store, attempt: attempt) else {
             return
         }

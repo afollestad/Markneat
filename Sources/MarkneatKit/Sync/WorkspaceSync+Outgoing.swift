@@ -29,6 +29,15 @@ extension WorkspaceSync {
         scheduleLocalSync()
     }
 
+    /// Queues changes made here, so the sync that follows them knows it has something to send (`syncLocalChanges`).
+    func queueLocal(_ changes: [SyncPendingChange]) {
+        guard !changes.isEmpty else {
+            return
+        }
+        localChangesQueued = true
+        transport.enqueue(changes)
+    }
+
     func settingsChanged() {
         reconcileSettings()
         scheduleLocalSync()
@@ -98,7 +107,7 @@ extension WorkspaceSync {
             changes.append(.saveZone(.library))
         }
         changes.append(.save(.tombstone(id)))
-        transport.enqueue(changes)
+        queueLocal(changes)
         store.save()
     }
 
@@ -117,7 +126,7 @@ extension WorkspaceSync {
             changes.append(.saveZone(.library))
         }
         changes.append(.save(.settings))
-        transport.enqueue(changes)
+        queueLocal(changes)
     }
 
     /// Queues the workspace's name when it never synced or was renamed here. Its entry holds the name this Mac last
@@ -138,7 +147,7 @@ extension WorkspaceSync {
             changes.append(.saveZone(.workspace(id)))
         }
         changes.append(.save(recordID))
-        transport.enqueue(changes)
+        queueLocal(changes)
     }
 
     /// Lists the workspace's folder and queues what differs from what was last synced. A sync that applied another Mac's
@@ -241,7 +250,7 @@ extension WorkspaceSync {
             store.notePending(id, fingerprint: nil, at: edited)
             changes.append(.delete(id))
         }
-        transport.enqueue(changes)
+        queueLocal(changes)
     }
 
     // MARK: - Building records

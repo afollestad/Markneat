@@ -91,10 +91,8 @@ extension WorkspaceSync {
         guard let store, syncsWorkspaces else {
             return
         }
-        let state = store.state
-        for id in state.tombstones.sorted(by: { $0.rawValue < $1.rawValue }) {
-            guard registry.workspace(id) != nil, !store.hasBases(in: .workspace(id)), !state.detached.contains(id),
-                  !state.awaitingConfirmation.contains(id), !removing.contains(id), !hasUnsavedEdits(in: id) else {
+        for id in store.state.tombstones.sorted(by: { $0.rawValue < $1.rawValue }) {
+            guard waitsToSettle(id), !hasUnsavedEdits(in: id) else {
                 continue
             }
             if isUntouched(id) {
@@ -124,6 +122,16 @@ extension WorkspaceSync {
                 scheduleLocalSync()
             }
         }
+    }
+
+    /// Whether `id`, deleted elsewhere, is here and never synced, so `settleTombstonedHere` has it to settle.
+    func waitsToSettle(_ id: WorkspaceID) -> Bool {
+        guard let store else {
+            return false
+        }
+        let state = store.state
+        return state.tombstones.contains(id) && registry.workspace(id) != nil && !store.hasBases(in: .workspace(id))
+            && !state.detached.contains(id) && !state.awaitingConfirmation.contains(id) && !removing.contains(id)
     }
 
     /// Whether a file at the workspace's top, where an untouched one holds its Welcome note, has edits not yet saved.

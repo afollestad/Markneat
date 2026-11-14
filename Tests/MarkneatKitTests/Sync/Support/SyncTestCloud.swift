@@ -162,8 +162,9 @@ final class SyncTestTransport: SyncTransport {
     let staging: URL
     private(set) var pending: [SyncPendingChange] = []
     private var seen = 0
-    /// How often sync asked to fetch over from the start.
+    /// How often sync asked to fetch over from the start, and to fetch at all.
     private(set) var resets = 0
+    private(set) var fetches = 0
     /// Runs while a batch is out, after the server took it and before its results are reported.
     var whileSending: (() -> Void)?
     /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
@@ -248,6 +249,7 @@ final class SyncTestTransport: SyncTransport {
 
     /// As `CKSyncEngine` does, a fetch from no state is whole: it returns what exists, and no deletion of a zone or record.
     func fetchChanges() async {
+        fetches += 1
         guard !failsFetch else {
             delegate?.transportFetchFailed("Offline", lostChanges: false)
             return

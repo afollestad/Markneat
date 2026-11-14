@@ -24,14 +24,29 @@ extension WorkspaceSync {
         }
     }
 
-    /// Compares what changed here since the last time, then syncs.
+    /// Compares what changed here since the last time, then syncs, unless all it found were sync's own writes of another
+    /// Mac's changes, which need no fetch (`needsLocalSync`).
     func syncLocalChanges() async {
         let dirty = dirtyWorkspaces
         dirtyWorkspaces = []
         for id in dirty.sorted(by: { $0.rawValue < $1.rawValue }) {
             await reconcile(id)
         }
+        guard needsLocalSync else {
+            return
+        }
         await syncNow()
+    }
+
+    /// Whether a change here calls for a sync: something was queued; no connection is open, which a sync tries again;
+    /// or something waits on one, as a change held for unsaved edits (the save may be what changed), a deletion that
+    /// needs a fetch first, or a workspace deleted elsewhere this Mac never synced (`settleTombstonedHere`).
+    var needsLocalSync: Bool {
+        guard let store else {
+            return true
+        }
+        return localChangesQueued || !held.isEmpty || store.state.pending.values.contains(where: \.isDeletion)
+            || store.state.tombstones.contains(where: waitsToSettle)
     }
 
     /// FSEvents saw changes under the workspaces' folder: the workspaces they're in are compared once changes pause.

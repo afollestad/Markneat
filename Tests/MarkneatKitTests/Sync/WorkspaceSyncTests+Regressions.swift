@@ -198,9 +198,12 @@ extension WorkspaceSyncTests {
         await macC.sync()
         #expect(macC.registry.workspace(.notes) != nil, "Edits not yet saved wait")
 
+        // Saved: FSEvents' compare finds nothing to send in a workspace waiting to settle, but it settles.
         try macC.write("My own welcome\n", WelcomeTemplate.fileName)
         macC.host.unsaved = []
-        await macC.sync()
+        macC.sync.dirtyWorkspaces.insert(.notes)
+        await macC.sync.syncLocalChanges()
+        #expect(macC.sync.store?.state.tombstones.contains(.notes) == false, "Settled by the sync the save led to")
         await macC.sync()
 
         #expect(macC.registry.workspace(.notes) != nil)
@@ -441,6 +444,39 @@ extension WorkspaceSyncTests {
 
         let staged = macB.profile.syncDirectory.appendingPathComponent("Staging/Incoming")
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: staged.path)) ?? []).isEmpty)
+    }
+
+    @Test
+    func syncsOwnWritesNeedNoFetchButAnEditDoes() async throws {
+        try macA.write("one\n", "Note.md")
+        await syncBoth()
+        let fetches = macB.transport.fetches
+
+        // B's write of A's note is seen by FSEvents and compared: nothing to send, so nothing to fetch.
+        macB.sync.dirtyWorkspaces.insert(.notes)
+        await macB.sync.syncLocalChanges()
+        #expect(macB.transport.fetches == fetches)
+
+        try macB.write("two\n", "Note.md")
+        macB.sync.dirtyWorkspaces.insert(.notes)
+        await macB.sync.syncLocalChanges()
+        #expect(macB.transport.fetches == fetches + 1)
+        #expect(cloud.files(in: .notes)["Note.md"] == "two\n")
+    }
+
+    @Test
+    func anEditAfterAFailedConnectionConnectsAgain() async throws {
+        cloud.accountFailure = URLError(.notConnectedToInternet)
+        await macA.restart()
+        #expect(macA.sync.store == nil)
+
+        cloud.accountFailure = nil
+        try macA.write("offline\n", "Offline.md")
+        macA.sync.dirtyWorkspaces.insert(.notes)
+        await macA.sync.syncLocalChanges()
+
+        #expect(macA.sync.store != nil)
+        #expect(cloud.files(in: .notes)["Offline.md"] == "offline\n")
     }
 
     @Test

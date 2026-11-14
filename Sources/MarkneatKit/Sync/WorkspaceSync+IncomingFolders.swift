@@ -67,7 +67,9 @@ extension WorkspaceSync {
         let going = id < other ? other : id
         store.setEntry(going, nil)
         store.notePending(going, fingerprint: nil, at: now())
-        transport.enqueue([.delete(going)])
+        // A deletion goes out only after a fetch begun since, so another sync follows for it.
+        queueLocal([.delete(going)])
+        scheduleLocalSync()
         if going == id {
             store.setBase(id, agreed)
             return false
