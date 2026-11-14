@@ -255,6 +255,15 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A copy's progress shows about once per percent, however many files report it.
+    @Test
+    func progressIsReportedAboutOncePerPercent() {
+        let throttle = ProgressThrottle()
+        let admitted = (1...10_000).map { Double($0) / 10_000 }.filter(throttle.admits)
+        #expect(admitted.count <= 101)
+        #expect(admitted.last == 1)
+    }
+
     // MARK: - Helpers
 
     /// The Notes workspace's folder, with `files` written into it.

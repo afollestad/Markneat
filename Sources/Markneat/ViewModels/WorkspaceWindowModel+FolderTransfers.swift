@@ -12,6 +12,26 @@ struct FolderTransferProgress: Equatable {
     /// The folder or workspace being copied.
     let name: String
     var fraction: Double = 0
+    /// Tells this transfer's progress reports from an earlier one's, which may arrive late.
+    let id = UUID()
+}
+
+/// Lets a copy's progress through about once per percent, from whatever thread reports it: a report per file would
+/// queue thousands of main-actor updates for a large import.
+nonisolated final class ProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var reported = -1.0
+
+    /// Whether `fraction` moved far enough since the last one let through (or finishes) to show.
+    func admits(_ fraction: Double) -> Bool {
+        lock.withLock {
+            guard fraction >= 1 || fraction - reported >= 0.01 else {
+                return false
+            }
+            reported = fraction
+            return true
+        }
+    }
 }
 
 /// File ▸ Import Folder into iCloud Workspace… and Export Workspace…, which copy a folder's notes into a new iCloud
@@ -63,12 +83,18 @@ extension WorkspaceWindowModel {
     /// Copies `source` to `destination`, which mustn't exist yet, showing `progress`; on success runs `finish`.
     private func run(_ progress: FolderTransferProgress, from source: URL, to destination: URL, finish: @escaping @MainActor () -> Void) {
         folderTransfer = progress
+        let throttle = ProgressThrottle()
         folderTransferTask = Task { [weak self] in
             do {
                 let inventory = try await FolderCopier.inventory(of: source)
                 try await FolderCopier.copy(inventory, from: source, into: destination) { fraction in
+                    guard throttle.admits(fraction) else {
+                        return
+                    }
                     Task { @MainActor in
-                        self?.folderTransfer?.fraction = fraction
+                        if self?.folderTransfer?.id == progress.id {
+                            self?.folderTransfer?.fraction = fraction
+                        }
                     }
                 }
                 self?.folderTransfer = nil
