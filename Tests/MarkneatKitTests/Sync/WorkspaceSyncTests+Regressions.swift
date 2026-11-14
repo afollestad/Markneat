@@ -374,6 +374,28 @@ extension WorkspaceSyncTests {
         #expect(macB.read("C.md", in: work.id) == "from C\n")
     }
 
+    @Test(arguments: [false, true])
+    func aZoneDeletionStillOwedIsDroppedWhenItsTombstoneIsWithdrawn(seenByAWholeFetch: Bool) async throws {
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("x\n", "X.md", in: work.id)
+        await syncBoth()
+
+        // A deletes Work; its tombstone goes, and the zone's deletion waits for the next send.
+        try macA.registry.delete(work.id)
+        macA.transport.sendBatch()
+        #expect(cloud.record(.tombstone(work.id)) != nil)
+        #expect(cloud.zones.contains(.workspace(work.id)), "Sent with the tombstone's batch only")
+        // Another Mac withdraws the deletion before A sends the zone's.
+        _ = cloud.delete(.tombstone(work.id))
+        if seenByAWholeFetch {
+            macA.sync.requestRefetch()
+        }
+        await macA.sync()
+
+        #expect(cloud.zones.contains(.workspace(work.id)), "Not deleted without its tombstone")
+        #expect(macA.registry.workspace(work.id) != nil, "Withdrawn, it comes back here too")
+    }
+
     @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")

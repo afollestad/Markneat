@@ -39,9 +39,11 @@ extension WorkspaceSync {
         }
         var deleted = fetched.deleted
         if fetched.isWhole {
-            // A whole fetch reports no deletions: a tombstone known here and missing from it was withdrawn.
+            // A whole fetch reports no deletions: a tombstone known here, or this Mac's own whose zone it still owes the
+            // deletion of, missing from it was withdrawn.
             let present = Set(fetched.changed.map(\.id))
-            deleted += store.state.tombstones.map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
+            let owed = store.state.outgoingZoneDeletions.filter { store.base(.tombstone($0)) != nil }
+            deleted += store.state.tombstones.union(owed).map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
         }
         for id in deleted {
             store.removeBase(id)
@@ -55,10 +57,16 @@ extension WorkspaceSync {
 
     /// Another Mac withdrew a workspace's deletion and syncs it again: a confirmation still asked here is moot, and what
     /// this Mac knew of its old zone goes, so it merges with the new one by content. A whole fetch brings that zone whole
-    /// after the library; an incremental one may not bring it all, so everything is fetched again.
+    /// after the library; an incremental one may not bring it all, so everything is fetched again. A deletion of the zone
+    /// this Mac still owes would delete it without a tombstone, so it's dropped.
     private func tombstoneWithdrawn(_ workspace: WorkspaceID, inWholeFetch isWhole: Bool) {
         guard let store else {
             return
+        }
+        if store.state.outgoingZoneDeletions.contains(workspace) {
+            store.update { $0.outgoingZoneDeletions.remove(workspace) }
+            transport.cancelPending(in: .workspace(workspace))
+            requestRefetch()
         }
         if store.state.awaitingConfirmation.contains(workspace) {
             store.forget(.workspace(workspace))
