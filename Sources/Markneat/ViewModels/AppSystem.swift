@@ -212,8 +212,11 @@ final class LiveSystem: AppSystem {
         alert.messageText = "Restart to Update?"
         alert.informativeText = "Markneat \(version) is downloaded and verified. Markneat saves your changes, quits, installs it, and "
             + "opens again. You can also install it later from Settings ▸ Updates."
-        alert.addButton(withTitle: "Install & Relaunch")
-        alert.addButton(withTitle: "Later")
+        let install = alert.addButton(withTitle: "Install & Relaunch")
+        let later = alert.addButton(withTitle: "Later")
+        // It can appear unasked, at launch or as a download ends, while someone is typing: a stray Return mustn't quit.
+        install.keyEquivalent = ""
+        later.keyEquivalent = "\u{1b}"
         return alert.runModal() == .alertFirstButtonReturn
     }
 }
