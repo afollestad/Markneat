@@ -4,8 +4,8 @@ import Foundation
 /// The fields each record type carries as its payload, and the schema version they're written at.
 ///
 /// Field names are permanent: another Mac running an older Markneat reads them. Bump `schemaVersion` whenever a payload
-/// gains or renames a key, so an older Mac holds the zone back (`SyncBaseStore.State.deferred`) instead of writing it
-/// back without the field.
+/// gains or renames a key, or a synced setting gains a value, so an older Mac holds the zone or the settings back
+/// (`SyncBaseStore.State.deferred`) instead of writing it back without the field, or with the value's default.
 enum SyncPayloads {
     static let schemaVersion = 1
 
