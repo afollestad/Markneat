@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// The check schedule, which failures it reports, and downloading, staging, and restoring an update, over stubs. The
 /// time limit bounds `ScheduleGate`'s waits, so a broken schedule fails rather than hangs.
@@ -142,6 +143,30 @@ struct AppUpdateManagerTests {
         #expect(updates.downloadState == .failed(AppUpdateFailure(message: "This build of Markneat can't download updates.")))
     }
 
+    /// Cancelled once the download is done but before staging, which removes downloads, the download still goes.
+    @Test
+    func aDownloadCancelledBeforeStagingRemovesItsFile() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let downloader = ParkedDownloader(folder: folder.url)
+        let updates = AppUpdateManager(
+            releaseClient: StubReleaseClient([feed("0.2.0")]),
+            currentVersion: "0.1.0",
+            downloader: downloader,
+            stager: StubStager(),
+            installer: StubInstaller()
+        )
+        let download = Task { await updates.downloadLatestUpdate() }
+        for await _ in downloader.started {
+            break
+        }
+
+        updates.cancelDownload()
+
+        #expect(await download.value == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
+    }
+
     @Test
     func anUpdateStagedByAnEarlierLaunchIsRestored() async {
         let stager = StubStager()
@@ -196,6 +221,30 @@ private final class StubStager: AppUpdateStaging {
 
     func loadValidatedStagedUpdate() async throws -> StagedAppUpdate? {
         restored.withLock { $0 }
+    }
+}
+
+/// Writes a download into a folder of its own under `folder`, says so on `started`, then parks until cancelled and
+/// returns it anyway, as a download that finished just as it was cancelled would.
+private final class ParkedDownloader: AppUpdateDownloading {
+    let started: AsyncStream<Void>
+    private let startedContinuation: AsyncStream<Void>.Continuation
+    private let folder: URL
+
+    init(folder: URL) {
+        self.folder = folder
+        (started, startedContinuation) = AsyncStream.makeStream()
+    }
+
+    func download(release: AppUpdateRelease, progress: @escaping @Sendable (Double) async -> Void) async throws -> URL {
+        let zip = folder.appendingPathComponent(UUID().uuidString).appendingPathComponent("Markneat.app.zip")
+        try FileManager.default.createDirectory(at: zip.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("zip".utf8).write(to: zip)
+        startedContinuation.yield()
+        let (parked, _) = AsyncStream<Void>.makeStream()
+        // Ends when the download's task is cancelled.
+        for await _ in parked {}
+        return zip
     }
 }
 

@@ -72,11 +72,15 @@ struct AppUpdateStagingTests {
         let fixture = try StagingFixture()
         defer { fixture.cleanUp() }
         let target = try fixture.target(folder: "repo/.build/app/release")
-        let built = try fixture.makeApp(in: "Built", version: "0.2.0")
+        let zip = try fixture.download(extracting: try fixture.makeApp(in: "Built", version: "0.2.0"))
 
-        let message = await failure { try await fixture.stage(target, "0.2.0", extracting: built) }
+        let message = await failure {
+            _ = try await fixture.stager(target).stageDownloadedUpdate(release: fixture.update("0.2.0"), downloadedZIPURL: zip)
+        }
 
         #expect(message.contains("development build"), "\(message)")
+        // Refused before anything else, the download still goes.
+        #expect(!FileManager.default.fileExists(atPath: zip.deletingLastPathComponent().path))
     }
 
     /// The install helper relaunches before it cleans up, so an update no newer than the running app was installed.

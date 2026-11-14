@@ -24,6 +24,8 @@ public struct DefaultAppUpdateStager: AppUpdateStaging {
 
     @concurrent
     public func stageDownloadedUpdate(release: AppUpdateRelease, downloadedZIPURL: URL) async throws -> StagedAppUpdate {
+        // The download's folder goes however staging ends, first check included.
+        defer { try? FileManager.default.removeItem(at: downloadedZIPURL.deletingLastPathComponent()) }
         if let problem = target.installLocationProblem() {
             throw AppUpdateFailure(message: problem)
         }
@@ -31,10 +33,7 @@ public struct DefaultAppUpdateStager: AppUpdateStaging {
             .appendingPathComponent("Working", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: working, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(at: working)
-            try? FileManager.default.removeItem(at: downloadedZIPURL.deletingLastPathComponent())
-        }
+        defer { try? FileManager.default.removeItem(at: working) }
         try await runRequired("/usr/bin/ditto", ["-x", "-k", downloadedZIPURL.path, working.path], "The update archive couldn't be extracted.")
         let extracted = working.appendingPathComponent(AppUpdateTarget.appName, isDirectory: true)
         try await validate(extracted, release: release)

@@ -271,14 +271,20 @@ private extension AppUpdateManager {
                     self?.downloadState = .downloading(release, progress: progress)
                 }
             }
-            try Task.checkCancellation()
-            await MainActor.run {
-                guard self?.activeDownloadID == downloadID else {
-                    return
+            do {
+                try Task.checkCancellation()
+                await MainActor.run {
+                    guard self?.activeDownloadID == downloadID else {
+                        return
+                    }
+                    self?.downloadState = .staging(release)
                 }
-                self?.downloadState = .staging(release)
+                try Task.checkCancellation()
+            } catch {
+                // Cancelled between downloading and staging, which would otherwise remove the download.
+                try? FileManager.default.removeItem(at: downloadedZIPURL.deletingLastPathComponent())
+                throw error
             }
-            try Task.checkCancellation()
             return try await stager.stageDownloadedUpdate(
                 release: release,
                 downloadedZIPURL: downloadedZIPURL
