@@ -25,6 +25,12 @@ struct TransferPlan {
     private var created: [URL] = []
     /// Outside copies that failed after a folder went, whose references stay as written.
     private var failedCopies: Set<URL> = []
+    /// For a folder, each destination its notes write that leads inside it (or to the folder itself, `""`), as written,
+    /// to its path from the folder: taken before the move, since afterwards the old paths lead nowhere. Keyed by the
+    /// destination, not the file it resolves to, because resolving a path with `..` consults the disk, so the same
+    /// destination resolves differently once the folder is gone; and a path written in another case
+    /// (`../trip/B.md` in `Trip`) only matches the folder through the disk.
+    private var withinItem: [String: String] = [:]
     private var failedDocuments: Set<URL> = []
 
     init(item: URL, destination: URL, isFolder: Bool, request: AssetAwareMover.Request) {
@@ -37,11 +43,14 @@ struct TransferPlan {
     /// Plans where `document`'s images go. A single file carries only images really inside its folder: one reached
     /// through a symbolic link to somewhere else is referenced where it is.
     mutating func add(_ document: TravellingDocument) {
+        if isFolder {
+            noteFolderReferences(of: document)
+        }
         for source in document.imageSources.sorted() {
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), HTMLExporter.isCopyableImage(image) else {
                 continue
             }
-            if isFolder, AssetAwareMover.isInside(image, item) {
+            if isFolder, withinItem[source] != nil {
                 continue
             }
             if !isFolder, AssetAwareMover.isReallyInside(image, document.originDirectory) {
@@ -139,12 +148,10 @@ struct TransferPlan {
         let target: URL
         if let landing = carried[file] {
             target = landing
-        } else if isFolder, file.path == item.path {
-            // A link to the moved folder itself, through its old name, needs its new one.
-            target = self.destination
-        } else if isFolder, AssetAwareMover.isInside(file, item) {
-            // Inside a moved folder, a path that climbs out of it and back in through its old name needs its new one.
-            target = self.destination.appendingPathComponent(AssetAwareMover.relativePath(of: file, from: item))
+        } else if isFolder, let inside = withinItem[destination] {
+            // Inside a moved folder, or the folder itself: a path that climbs out and back in through its old name needs
+            // its new one.
+            target = inside.isEmpty ? self.destination : self.destination.appendingPathComponent(inside)
         } else if file.path == document.origin.standardizedFileURL.path {
             target = document.landing
         } else if let copy = outsideCopies[Placement(image: file, directory: document.landingDirectory)] {
@@ -204,6 +211,34 @@ struct TransferPlan {
                 // Coordinated, as every delete in a workspace is: another app may already be presenting the copy.
                 try? CoordinatedFiles.delete(url) { try FileManager.default.removeItem(at: $0) }
             }
+        }
+    }
+
+    /// Records where `document`'s references inside the moved folder lead (`withinItem`), every one the scan or the
+    /// parse finds.
+    private mutating func noteFolderReferences(of document: TravellingDocument) {
+        let folder = URL(fileURLWithPath: item.canonicalFilePath).pathComponents
+        let folderIdentity = (try? item.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
+        let destinations = Set(MarkdownReferences.candidates(in: String(utf8: document.source)).map(\.destination))
+            .union(MarkdownReferences.destinationCounts(in: document.parsed).keys)
+        for destination in destinations {
+            guard withinItem[destination] == nil, let file = AssetAwareMover.localFile(destination, in: document.originDirectory) else {
+                continue
+            }
+            let components = URL(fileURLWithPath: file.canonicalFilePath).pathComponents
+            let prefix = Array(components.prefix(folder.count))
+            guard prefix.count == folder.count, zip(prefix, folder).allSatisfy({ $0.caseInsensitiveCompare($1) == .orderedSame }) else {
+                continue
+            }
+            // Spelled in another case, it's the same folder only on a volume that ignores case: the disk says.
+            if prefix != folder {
+                let candidate = URL(fileURLWithPath: NSString.path(withComponents: prefix))
+                let identity = (try? candidate.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
+                guard let identity, let folderIdentity, identity.isEqual(folderIdentity) else {
+                    continue
+                }
+            }
+            withinItem[destination] = components.dropFirst(folder.count).joined(separator: "/")
         }
     }
 

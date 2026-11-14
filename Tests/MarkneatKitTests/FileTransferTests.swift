@@ -315,7 +315,8 @@ struct FileTransferTests {
     func aLinkToTheMovedFolderItselfFollowsItsNewName() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
-        try workspace.write("[up](../Trip)\n", to: "Trip/A.md")
+        try workspace.write("[up](../Trip) [b](../trip/B.md)\n", to: "Trip/A.md")
+        try workspace.write("b", to: "Trip/B.md")
         let archive = try workspace.folder("Archive")
         _ = try workspace.folder("Archive/Trip")
 
@@ -324,7 +325,8 @@ struct FileTransferTests {
         )
 
         #expect(outcome.destination.lastPathComponent == "Trip 2")
-        #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == "[up](.)\n")
+        // A path into it written in another case climbs back through its new name too.
+        #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == "[up](.) [b](B.md)\n")
     }
 
     /// A transfer that fails after copying images removes its copies and the folders it made for them, but keeps a
