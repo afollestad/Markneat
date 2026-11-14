@@ -123,6 +123,27 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A sidebar hidden mid-drag drops nothing where its border last showed.
+    @Test
+    func hidingTheSidebarMidDragDropsNothing() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: ["Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        let drag = Self.drag(window)
+
+        Self.start(drag, "Welcome.md")
+        Self.point(drag, at: "Archive")
+        #expect(drag.candidate?.target == "Archive")
+        window.columnVisibility = .detailOnly
+        drag.sourceEnded("Welcome.md")
+        await drag.dropping?.value
+
+        #expect(drag.isIdle)
+        #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Welcome.md").path))
+        await window.deactivate()
+    }
+
     /// Move To lists the folders the sidebar shows, never the item's own or anything inside it, and the other
     /// workspaces; a move there takes the open file out of this window.
     @Test

@@ -43,6 +43,8 @@ final class SidebarDragController {
     @ObservationIgnored private var pendingMonitorLocation: CGPoint?
     @ObservationIgnored private var geometryMissToken: UUID?
     @ObservationIgnored private var springLoad: (target: String, task: Task<Void, Never>)?
+    /// The move or copy the last drop started, which tests wait on.
+    @ObservationIgnored private(set) var dropping: Task<Void, Never>?
 
     /// `initialDrag` starts a drag at a pointer for a snapshot, which can't move a mouse.
     init(model: WorkspaceWindowModel, system: SidebarDragSystem, initialDrag: (source: String, pointer: CGPoint)? = nil) {
@@ -318,11 +320,12 @@ final class SidebarDragController {
         }
         session.freeze(candidate, copying: system.isOptionPressed())
         clear()
-        guard let target = session.frozenCandidate?.target else {
+        // A sidebar hidden mid-drag (⌃⌘S) took its rows away; the border it last showed is no place to drop.
+        guard model.columnVisibility != .detailOnly, let target = session.frozenCandidate?.target else {
             return
         }
         let model = model
-        Task { await model.transfer(session.source, into: target, copying: session.copies) }
+        dropping = Task { await model.transfer(session.source, into: target, copying: session.copies) }
     }
 
     private func clear() {
