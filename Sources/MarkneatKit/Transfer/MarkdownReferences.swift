@@ -112,17 +112,24 @@ public enum MarkdownReferences {
         return targets.keys.sorted().filter { after[$0, default: 0] > produced[$0, default: 0] }
     }
 
-    /// How often `document` reads each destination: its links, images, and reference definitions, the `<img src>` and
-    /// `<a href>` of its HTML blocks, and the links in footnotes, kept as raw text here but links where they're shown.
+    /// How often `document` reads each destination: its links, images, and reference definitions, the file references
+    /// of its HTML blocks' tags and of tags shown as written inline, and the links in footnotes, kept as raw text here
+    /// but links where they're shown.
     static func destinationCounts(in document: MarkdownDocument) -> [String: Int] {
         var counts: [String: Int] = [:]
         func collect(_ content: InlineContent) {
+            let text = Array(content.text.utf16)
             for span in content.spans {
                 switch span.style {
                 case .link(let link):
                     counts[link.destination, default: 0] += 1
                 case .image(let image):
                     counts[image.source, default: 0] += 1
+                case .raw where span.range.upperBound <= text.count:
+                    // An inline tag shown as written (`<video src>`, `<audio src>`) still names its file.
+                    for candidate in htmlDestinations(in: String(decoding: text[span.range], as: UTF16.self)) {
+                        counts[candidate.destination, default: 0] += 1
+                    }
                 default:
                     break
                 }
@@ -288,10 +295,11 @@ public enum MarkdownReferences {
         return sources
     }
 
-    /// The attribute naming a file in a tag of this kind.
+    /// The attribute naming a file in a tag of this kind: a link's `href`, and the `src` of whatever shows a file
+    /// (an image, a video or its poster frame's alternatives, audio, an embed).
     static func linkAttribute(of tag: HTMLTag) -> String? {
         switch tag.name {
-        case "img": "src"
+        case "img", "video", "audio", "source", "embed": "src"
         case "a": "href"
         default: nil
         }

@@ -68,6 +68,19 @@ struct FileTransferTests {
         #expect(result.isChanged)
     }
 
+    /// A video's or audio's source in an HTML block is a file reference like an image's; one written inline in a
+    /// paragraph, kept there as literal text, isn't rewritten but is reported.
+    @Test
+    func rewritesVideoAndAudioSources() {
+        let markdown = "<video controls>\n  <source src=\"clip.mp4\" type=\"video/mp4\">\n</video>\n\n"
+            + "<audio src='talk.m4a'>\n</audio>\n\nInline: <audio src=\"aside.m4a\"></audio>\n"
+        let mapping = ["clip.mp4": "../clip.mp4", "talk.m4a": "../talk.m4a", "aside.m4a": "../aside.m4a"]
+        let result = rewritten(markdown, mapping)
+        #expect(result.skipped == ["aside.m4a"])
+        #expect(String(utf8: result.bytes) == markdown.replacingOccurrences(of: "\"clip.mp4\"", with: "\"../clip.mp4\"")
+            .replacingOccurrences(of: "'talk.m4a'", with: "'../talk.m4a'"))
+    }
+
     /// A destination on the line after its `](` or `]:`, as CommonMark allows, is rewritten in place.
     @Test
     func rewritesDestinationsOnTheNextLine() {
