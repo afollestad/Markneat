@@ -282,6 +282,36 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func twoFilesRenamedToOneNameAtOnceSettle() async throws {
+        try macA.write("from a\n", "a.md")
+        try macA.write("from b\n", "b.md")
+        await syncBoth()
+        let folderA = macA.folder()
+        let folderB = macB.folder()
+        try FileManager.default.moveItem(at: folderA.appendingPathComponent("a.md"), to: folderA.appendingPathComponent("c.md"))
+        try FileManager.default.moveItem(at: folderB.appendingPathComponent("b.md"), to: folderB.appendingPathComponent("c.md"))
+
+        // Each Mac sends before fetching the other's rename, and their syncs keep interleaving.
+        for mac in [macA, macB] {
+            await mac.sync.reconcile(.notes)
+            await mac.transport.sendChanges()
+        }
+        for _ in 0..<5 {
+            await macA.transport.fetchChanges()
+            await macB.transport.fetchChanges()
+            await macA.transport.sendChanges()
+            await macB.transport.sendChanges()
+        }
+        let settled = cloud.sequence
+        await syncBoth()
+
+        #expect(cloud.sequence == settled, "Nothing more changes once settled")
+        #expect(Set(cloud.files(in: .notes).keys) == ["Welcome.md", "c.md", "c 2.md"])
+        #expect(macA.files() == macB.files())
+        #expect(Set(macA.files().values) == [WelcomeTemplate.markdown, "from a\n", "from b\n"])
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")
