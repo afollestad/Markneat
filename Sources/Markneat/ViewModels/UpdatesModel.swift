@@ -139,7 +139,8 @@ extension AppUpdateManager {
                     helper.hold { try DefaultAppUpdateInstaller.launchWithZsh(script, arguments) }
                 },
                 terminate: { Task { @MainActor in NSApplication.shared.terminate(nil) } }
-            )
+            ),
+            installLocationProblem: { target.installLocationProblem() }
         )
         #endif
     }

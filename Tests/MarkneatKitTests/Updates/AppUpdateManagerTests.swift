@@ -167,6 +167,28 @@ struct AppUpdateManagerTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
     }
 
+    /// A copy that couldn't be replaced where it runs says why before downloading anything.
+    @Test
+    func aCopyThatCantBeReplacedDownloadsNothing() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let problem = "Move Markneat into Applications before installing updates."
+        let updates = AppUpdateManager(
+            releaseClient: StubReleaseClient([feed("0.2.0")]),
+            currentVersion: "0.1.0",
+            downloader: ParkedDownloader(folder: folder.url),
+            stager: StubStager(),
+            installer: StubInstaller(),
+            installLocationProblem: { problem }
+        )
+        #expect(updates.installLocationProblem == problem)
+
+        #expect(await updates.downloadLatestUpdate() == nil)
+
+        #expect(updates.downloadState == .failed(AppUpdateFailure(message: problem)))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
+    }
+
     @Test
     func anUpdateStagedByAnEarlierLaunchIsRestored() async {
         let stager = StubStager()

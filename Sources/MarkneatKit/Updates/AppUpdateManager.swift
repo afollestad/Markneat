@@ -53,6 +53,7 @@ public final class AppUpdateManager {
     private let downloader: (any AppUpdateDownloading)?
     private let stager: (any AppUpdateStaging)?
     private let installer: (any AppUpdateInstalling)?
+    @ObservationIgnored private let locationProblem: @Sendable () -> String?
     private let scheduleTiming: AppUpdateScheduleTiming
     private var didStartAutomaticChecks = false
     private var automaticScheduleTask: Task<Void, Never>?
@@ -75,13 +76,15 @@ public final class AppUpdateManager {
     /// once the app has asked.
     public var restartPrompt: StagedAppUpdate?
 
-    /// `downloader`, `stager`, and `installer` are `nil` in a build that only checks.
+    /// `downloader`, `stager`, and `installer` are `nil` in a build that only checks. `installLocationProblem` says why
+    /// the running copy can't be replaced, if it can't (`AppUpdateTarget.installLocationProblem`).
     public init(
         releaseClient: any AppUpdateReleaseClient,
         currentVersion: String?,
         downloader: (any AppUpdateDownloading)? = nil,
         stager: (any AppUpdateStaging)? = nil,
         installer: (any AppUpdateInstalling)? = nil,
+        installLocationProblem: @escaping @Sendable () -> String? = { nil },
         scheduleTiming: AppUpdateScheduleTiming = .live
     ) {
         currentVersionText = currentVersion
@@ -89,6 +92,7 @@ public final class AppUpdateManager {
         self.downloader = downloader
         self.stager = stager
         self.installer = installer
+        locationProblem = installLocationProblem
         self.scheduleTiming = scheduleTiming
         self.currentVersion = currentVersion.flatMap(AppUpdateVersion.init)
     }
@@ -117,6 +121,12 @@ public final class AppUpdateManager {
     /// Whether this build can download and install an update, rather than only check for one.
     public var canInstall: Bool {
         downloader != nil && stager != nil && installer != nil
+    }
+
+    /// Why an update couldn't replace the running copy where it is now (a disk image, a folder this user can't write
+    /// to, a development build), or `nil` when it could. Asked afresh each time, as the copy can be moved.
+    public var installLocationProblem: String? {
+        locationProblem()
     }
 
     /// Whether the gear shows a badge, and which.
@@ -179,6 +189,11 @@ public final class AppUpdateManager {
         guard let downloader,
               let stager else {
             downloadState = .failed(AppUpdateFailure(message: "This build of Markneat can't download updates."))
+            return nil
+        }
+        // Staging would refuse it too, but only once it had downloaded.
+        if let problem = locationProblem() {
+            downloadState = .failed(AppUpdateFailure(message: problem))
             return nil
         }
 

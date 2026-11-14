@@ -24,6 +24,22 @@ struct UpdatesModelTests {
         #expect(settings.page == .updates)
     }
 
+    /// Updates offers Download only where an update could install; elsewhere it says why not.
+    @Test
+    func theActionRowSaysWhyAnUpdateCantInstall() async {
+        let problem = "Markneat's folder isn't writable, so the update can't replace it."
+        let blocked = AppUpdateStubs.manager(AppUpdateStubs.newer, installLocationProblem: problem)
+        let checkOnly = AppUpdateStubs.checkOnlyManager(AppUpdateStubs.newer)
+        let installable = AppUpdateStubs.manager(AppUpdateStubs.newer)
+        for manager in [blocked, checkOnly, installable] {
+            await manager.forceCheck()
+        }
+
+        #expect(UpdateAction(blocked) == .cannotInstall(problem))
+        #expect(UpdateAction(checkOnly) == .cannotInstall("Development builds check for updates but don't install them."))
+        #expect(UpdateAction(installable) == .download(version: "1.1.0"))
+    }
+
     @Test
     func checkForUpdatesShowsUpdatesAndChecks() async throws {
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer))

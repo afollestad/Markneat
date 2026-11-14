@@ -52,7 +52,8 @@ enum AppUpdateStubs {
         _ lookup: AppUpdateReleaseLookupResult = .unavailable(.noRelease),
         holdsDownload: Bool = false,
         stager: StubUpdateStager = StubUpdateStager(),
-        installer: StubUpdateInstaller = StubUpdateInstaller()
+        installer: StubUpdateInstaller = StubUpdateInstaller(),
+        installLocationProblem: String? = nil
     ) -> AppUpdateManager {
         AppUpdateManager(
             releaseClient: FixedReleaseClient(lookup: lookup),
@@ -60,10 +61,18 @@ enum AppUpdateStubs {
             downloader: StubUpdateDownloader(holds: holdsDownload),
             stager: stager,
             installer: installer,
+            installLocationProblem: { installLocationProblem },
             scheduleTiming: AppUpdateScheduleTiming(automaticCheckInterval: .seconds(21_600), now: { Date(timeIntervalSince1970: 0) }, sleep: { _ in
                 try await Task.sleep(for: .seconds(86_400 * 365))
             })
         )
+    }
+}
+
+extension AppUpdateStubs {
+    /// A manager as a debug build has one: it checks, answering with `lookup`, and can't download or install.
+    static func checkOnlyManager(_ lookup: AppUpdateReleaseLookupResult) -> AppUpdateManager {
+        AppUpdateManager(releaseClient: FixedReleaseClient(lookup: lookup), currentVersion: "1.0.0")
     }
 }
 

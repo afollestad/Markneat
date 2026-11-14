@@ -109,8 +109,9 @@ enum UpdateAction: Equatable {
     case progress(String, fraction: Double?, cancellable: Bool)
     case install(version: String)
     case failed(String)
-    /// An update is out, but this build (a debug one) only checks.
-    case checkOnly
+    /// An update is out, but can't be installed here: this build only checks, or this copy can't be replaced where it
+    /// is.
+    case cannotInstall(String)
 
     init?(_ updates: AppUpdateManager) {
         switch updates.downloadState {
@@ -130,7 +131,13 @@ enum UpdateAction: Equatable {
             guard case .updateAvailable(let release, _) = updates.status else {
                 return nil
             }
-            self = updates.canInstall ? .download(version: release.version.description) : .checkOnly
+            if !updates.canInstall {
+                self = .cannotInstall("Development builds check for updates but don't install them.")
+            } else if let problem = updates.installLocationProblem {
+                self = .cannotInstall(problem)
+            } else {
+                self = .download(version: release.version.description)
+            }
         }
     }
 }
@@ -175,9 +182,10 @@ private struct UpdateActionView: View {
                     Task { await updates.retry() }
                 }
             }
-        case .checkOnly:
-            Text("Development builds check for updates but don't install them.")
+        case .cannotInstall(let reason):
+            Text(reason)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

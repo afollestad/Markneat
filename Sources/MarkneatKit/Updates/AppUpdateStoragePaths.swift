@@ -24,7 +24,7 @@ public struct AppUpdateTarget: Sendable {
 
     /// Why an update can't replace the running app, or `nil` when it can: an app outside a bundle, one macOS
     /// translocated off a disk image, a development build, or a folder this user can't write to.
-    func installLocationProblem(fileManager: FileManager = .default) -> String? {
+    public func installLocationProblem(fileManager: FileManager = .default) -> String? {
         let url = bundleURL.standardizedFileURL
         guard url.pathExtension == "app" else {
             return "Markneat isn't running from an app bundle."
