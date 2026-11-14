@@ -147,7 +147,8 @@ final class SourceHighlighter {
     /// before `end`, read straight from the text a chunk at a time: a large file's way down to its end is mostly this.
     /// Lines end where `NSString.lineRange(for:)` ends them.
     private static func lineStart(holding run: (characters: [UInt16], length: Int), from start: Int, before end: Int, in text: NSString) -> Int? {
-        let chunk = 65_536
+        // No larger than what's to read: a line or two, as often as not (an edit re-reads the line above it).
+        let chunk = min(65_536, max(end - start, 0))
         var buffer = [UInt16](repeating: 0, count: chunk)
         var lineStart = start
         var runCharacter: UInt16 = 0
