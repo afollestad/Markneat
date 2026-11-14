@@ -164,6 +164,9 @@ final class WorkspaceWindowModel {
         searching?.cancel()
         exporting?.cancel()
         await stopFolderTransfer()
+        // A move under way finishes, its links rewritten, before the window lets go; ones queued behind it see the
+        // window inactive and don't start.
+        await transferring?.value
         forgetFileIndex()
         services.restoreSet.windowClosed(workspace)
         services.windows.unregister(self)

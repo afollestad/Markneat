@@ -293,6 +293,29 @@ extension WorkspaceWindowModelTests {
         #expect(left.isEmpty || left == ["Notes"])
     }
 
+    /// Closing the window waits for a move under way to finish.
+    @Test
+    func closingWaitsForAMoveUnderWay() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        let finished = Flag()
+        let clock = app.clock
+        window.transferring = Task {
+            try? await clock.sleep(for: .seconds(1))
+            finished.isSet = true
+        }
+        await clock.waitForSleepers(1)
+        let closing = Task { await window.deactivate() }
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+        #expect(!finished.isSet)
+        clock.advance(by: .seconds(1))
+        await closing.value
+        #expect(finished.isSet)
+    }
+
     /// A copy's progress shows about once per percent, however many files report it.
     @Test
     func progressIsReportedAboutOncePerPercent() {
@@ -352,4 +375,9 @@ extension WorkspaceWindowModelTests {
         let list = CGRect(x: 0, y: 0, width: 260, height: 2_000)
         return SidebarDragGeometry(rows: rows, list: list, visible: list)
     }
+}
+
+@MainActor
+private final class Flag {
+    var isSet = false
 }
