@@ -83,13 +83,21 @@ struct ICloudSyncModelTests {
     }
 
     @Test
-    func openingICloudSettingsAndTheBackupGoThroughTheSystem() {
+    func openingICloudSettingsAndTheBackupGoThroughTheSystem() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
-        let model = model(app, sync: WorkspaceSync.stubbed(for: app))
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        #expect(model.backupDirectory == nil)
+        model.start()
+        try await waitUntil { sync.isStarted && sync.status != .off && sync.status != .syncing }
 
         model.openICloudSettings()
+        model.showBackup()
 
         #expect(app.system.opened == [ICloudSyncModel.iCloudSettingsURL].compactMap { $0 })
+        let backup = try #require(model.backupDirectory)
+        #expect(app.system.revealed == [[backup]])
+        #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("Workspaces/Notes").path))
     }
 }

@@ -45,6 +45,30 @@ extension WorkspaceSyncTests {
         #expect(macB.settings.settings.theme == .system)
     }
 
+    @Test
+    func turningSyncOnFetchesEverythingAgain() async {
+        await syncBoth()
+        let resets = macA.transport.resets
+
+        await macA.sync.optionsChanged()
+
+        #expect(macA.transport.resets == resets + 1)
+    }
+
+    @Test
+    func turningSyncOnBeforeConnectingFetchesEverythingOnceConnected() async {
+        cloud.account = nil
+        await macA.restart()
+        #expect(macA.sync.status == .signedOut)
+
+        await macA.sync.optionsChanged()
+        cloud.account = "account-a"
+        await macA.sync.syncNow()
+
+        #expect(macA.transport.resets == 1)
+        #expect(isUpToDate(macA))
+    }
+
     // MARK: - Accounts
 
     @Test
