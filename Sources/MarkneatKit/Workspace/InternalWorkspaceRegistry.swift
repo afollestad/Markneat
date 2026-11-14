@@ -187,7 +187,7 @@ public final class InternalWorkspaceRegistry {
         }
     }
 
-    static let importPrefix = ".importing-"
+    nonisolated static let importPrefix = ".importing-"
 
     private func removeAbandonedImports() {
         let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []

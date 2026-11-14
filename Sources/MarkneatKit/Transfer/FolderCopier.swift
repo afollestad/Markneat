@@ -3,10 +3,16 @@ import Foundation
 /// Copies a folder's notes into another folder, file by file, for File ▸ Import Folder into iCloud Workspace… and
 /// Export Workspace…, reporting how far it's got and stopping when its task is cancelled.
 ///
-/// What the sidebar never shows stays behind: hidden files and folders (`.git`, `.obsidian`, `.DS_Store`) and
-/// `node_modules`. So do symbolic links, which could lead anywhere, out of the folder or back up it. A package (an app,
-/// a bundle) is copied whole, as the one file Finder shows.
+/// Tools' and the system's own files stay behind (`toolFolders`, and hidden files such as `.DS_Store`), but a hidden
+/// folder of notes or their images comes along: some wikis keep pictures in `.attachments`, which notes still show.
+/// Symbolic links stay too, as they could lead anywhere, out of the folder or back up it. A package (an app, a bundle)
+/// is copied whole, as the one file Finder shows.
 public enum FolderCopier {
+    /// Folders of tools' or the system's own files, never the person's notes.
+    static let toolFolders: Set<String> = [
+        ".git", ".obsidian", ".trash", ".Trash", ".Trashes", ".Spotlight-V100", ".fseventsd", ".TemporaryItems",
+        ".DocumentRevisions-V100", "node_modules"
+    ]
 
     /// Lists what copying `folder` takes.
     @concurrent
@@ -25,7 +31,7 @@ public enum FolderCopier {
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            options: [.skipsPackageDescendants]
         ) else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: folder])
         }
@@ -43,12 +49,16 @@ public enum FolderCopier {
                 continue
             }
             let path = AssetAwareMover.relativePath(of: URL(fileURLWithPath: url.canonicalFilePath), from: base)
+            let name = url.lastPathComponent
             if values.isDirectory == true, values.isPackage != true {
-                if url.lastPathComponent == "node_modules" {
+                // An import's own staging folder (`InternalWorkspaceRegistry.newImportFolder()`) is Markneat's, not a note's.
+                if toolFolders.contains(name) || name.hasPrefix(InternalWorkspaceRegistry.importPrefix) {
                     enumerator.skipDescendants()
                 } else {
                     folders.append(path)
                 }
+            } else if name.hasPrefix(".") {
+                continue
             } else if values.isRegularFile == true || values.isPackage == true {
                 let size = values.fileSize ?? 0
                 files.append(FolderInventory.File(path: path, size: size))

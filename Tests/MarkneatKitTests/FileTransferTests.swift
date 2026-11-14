@@ -328,7 +328,7 @@ struct FileTransferTests {
     // MARK: - Copying folders in and out
 
     @Test
-    func copiesAFoldersNotesButNotHiddenFilesToolsOrLinks() async throws {
+    func copiesAFoldersNotesButNotToolsFilesOrLinks() async throws {
         let folder = try TemporaryFolder()
         let destination = try TemporaryFolder()
         defer {
@@ -339,12 +339,16 @@ struct FileTransferTests {
         try folder.write("b", to: "Sub/B.txt")
         try folder.write("{}", to: ".obsidian/app.json")
         try folder.write("x", to: "node_modules/pkg/index.js")
+        try folder.write("[core]", to: ".git/config")
+        try folder.write("", to: ".DS_Store")
+        try folder.write("png", to: ".attachments/p.png")
         _ = try folder.folder("Empty")
         try FileManager.default.createSymbolicLink(atPath: folder.url.appendingPathComponent("Link.md").path, withDestinationPath: "/etc/hosts")
 
         let inventory = try await FolderCopier.inventory(of: folder.url)
-        #expect(Set(inventory.files.map(\.path)) == ["A.md", "Sub/B.txt"])
-        #expect(Set(inventory.folders) == ["Sub", "Empty"])
+        // A hidden folder of images comes along; tools' folders and hidden files don't.
+        #expect(Set(inventory.files.map(\.path)) == ["A.md", "Sub/B.txt", ".attachments/p.png"])
+        #expect(Set(inventory.folders) == ["Sub", "Empty", ".attachments"])
 
         let progress = ProgressLog()
         let copy = destination.url.appendingPathComponent("Copy")
