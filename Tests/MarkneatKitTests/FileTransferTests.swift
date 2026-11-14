@@ -313,6 +313,33 @@ struct FileTransferTests {
         #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == "[up](.)\n")
     }
 
+    /// A transfer that fails after copying images removes its copies and the folders it made for them, but keeps a
+    /// folder that something else put a file in meanwhile.
+    @Test
+    func aFailedTransferRemovesOnlyWhatItMade() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let note = try workspace.write("![p](assets/p.png)\n", to: "Notes/Trip.md")
+        try Self.image(at: "Notes/assets/p.png", in: workspace)
+        let archive = try workspace.folder("Archive")
+        // A folder Markneat can't take the note out of: the images copy, then the move fails.
+        let notes = workspace.url.appendingPathComponent("Notes")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: notes.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: notes.path) }
+
+        #expect(throws: (any Error).self) {
+            try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false))
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: archive.path).isEmpty)
+
+        let kept = try workspace.folder("Made/Kept")
+        try workspace.write("pasted", to: "Made/Kept/other.png")
+        let copy = try workspace.write("copy", to: "Made/copy.png")
+        TransferPlan.removeCreated([workspace.url.appendingPathComponent("Made"), kept, copy])
+        #expect(try contents(of: kept.appendingPathComponent("other.png")) == "pasted")
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+    }
+
     // MARK: - Copying folders in and out
 
     @Test

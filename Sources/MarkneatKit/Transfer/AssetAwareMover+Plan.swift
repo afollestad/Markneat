@@ -81,9 +81,7 @@ struct TransferPlan {
                 try CoordinatedFiles.copy(item, to: destination)
             }
         } catch {
-            for url in created.reversed() {
-                try? FileManager.default.removeItem(at: url)
-            }
+            Self.removeCreated(created)
             throw error
         }
         if isFolder {
@@ -192,6 +190,20 @@ struct TransferPlan {
         }
         planned.insert(candidate.standardizedFileURL.path.lowercased())
         return candidate
+    }
+
+    /// Removes what a failed transfer made, newest first: its image copies, and its folders only once they're empty,
+    /// so a file something else put in one meanwhile (an image pasted there, another window's transfer) stays.
+    static func removeCreated(_ created: [URL]) {
+        for url in created.reversed() {
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                if (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            } else {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
     }
 
     /// Copies `image` to `landing`, making the folders it needs; records what it made, so a failure can remove it.
