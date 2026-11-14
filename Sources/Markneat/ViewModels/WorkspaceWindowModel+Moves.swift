@@ -60,40 +60,24 @@ extension WorkspaceWindowModel {
         return iCloud + folders.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    /// Moves or copies `path` to `destination`.
-    func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
-        switch destination {
-        case .folder(let folder):
-            await transfer(path, into: folder, copying: copying)
-        case .workspace(let other):
-            guard let otherRoot = services.root(of: other) else {
-                return
-            }
-            await transfer(path, intoFolderAt: otherRoot, of: other, copying: copying)
-        }
-    }
-
     /// Moves or copies `path` into `folder` of this workspace, as a drop does.
     func transfer(_ path: String, into folder: String, copying: Bool) async {
-        guard let root else {
-            return
-        }
-        await transfer(path, intoFolderAt: WorkspacePaths.url(of: folder, in: root), of: workspace, copying: copying)
+        await transfer(path, to: .folder(folder), copying: copying)
     }
 
-    /// One transfer at a time, each after the one before: a second planned while the first runs would read paths and
-    /// images the first is changing.
-    private func transfer(_ path: String, intoFolderAt folder: URL, of target: WorkspaceRef, copying: Bool) async {
+    /// Moves or copies `path` to `destination`, one transfer at a time, each after the one before: a second planned
+    /// while the first runs would read paths and images the first is changing.
+    func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
         let previous = transferring
         let task = Task {
             await previous?.value
-            await performTransfer(path, intoFolderAt: folder, of: target, copying: copying)
+            await performTransfer(path, to: destination, copying: copying)
         }
         transferring = task
         await task.value
     }
 
-    private func performTransfer(_ path: String, intoFolderAt folder: URL, of target: WorkspaceRef, copying: Bool) async {
+    private func performTransfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
         // A file switch under way may be about to open the item; it settles first, so what's open is what's checked.
         while let latest = switching {
             await latest.value
@@ -108,6 +92,10 @@ extension WorkspaceWindowModel {
         // (the folder watcher can list the old folder first), and a field committing then would rename a file that's gone.
         if !copying, let renaming, renaming == path || renaming.hasPrefix(path + "/") {
             self.renaming = nil
+        }
+        // Where it goes is worked out now, after the wait: a workspace renamed meanwhile has moved its folder.
+        guard let (folder, target) = resolved(destination, in: root) else {
+            return
         }
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
@@ -140,14 +128,30 @@ extension WorkspaceWindowModel {
         } else if !copying {
             await left(path)
         }
-        if !outcome.unrewritten.isEmpty {
-            let names = outcome.unrewritten.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
-            self.error = WorkspaceError(
-                "Some Links Weren't Updated",
-                message: "Links or images in \(names) still point where they did before: Markneat couldn't rewrite them safely, "
-                    + "as when they're inside a footnote. Check them in their new place."
-            )
+        reportUnrewritten(outcome.unrewritten)
+    }
+
+    /// The folder `destination` names now, and the workspace it's in; `nil` for a workspace that's gone.
+    private func resolved(_ destination: TransferDestination.Place, in root: URL) -> (URL, WorkspaceRef)? {
+        switch destination {
+        case .folder(let path):
+            (WorkspacePaths.url(of: path, in: root), workspace)
+        case .workspace(let other):
+            services.root(of: other).map { ($0, other) }
         }
+    }
+
+    /// Says which files that went still have references pointing where they did before.
+    private func reportUnrewritten(_ unrewritten: [URL]) {
+        guard !unrewritten.isEmpty else {
+            return
+        }
+        let names = unrewritten.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
+        error = WorkspaceError(
+            "Some Links Weren't Updated",
+            message: "Links or images in \(names) still point where they did before: Markneat couldn't rewrite them safely, "
+                + "as when they're inside a footnote. Check them in their new place."
+        )
     }
 
     /// Saves the open file if it's `path` or inside it, so what goes is what's shown; closes it instead when it's

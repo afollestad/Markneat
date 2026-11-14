@@ -48,6 +48,13 @@ public enum AssetAwareMover {
     public static func transfer(_ request: Request) throws -> Outcome {
         let item = request.item.standardizedFileURL
         let folder = request.folder.standardizedFileURL
+        // A folder deleted (or a workspace renamed) since the transfer was asked for is never made again: whatever
+        // landed there would be outside every workspace.
+        var isDirectory: ObjCBool = false
+        // Past a symbolic link, as a folder linked into the workspace takes drops like any.
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSURLErrorKey: folder, NSFilePathErrorKey: folder.path])
+        }
         if request.mode == .move, item.deletingLastPathComponent().canonicalFilePath == folder.canonicalFilePath {
             return Outcome(destination: request.item, unrewritten: [])
         }

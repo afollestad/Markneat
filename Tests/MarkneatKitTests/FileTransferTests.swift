@@ -156,6 +156,29 @@ struct FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: trips.appendingPathComponent("assets/b.png").path))
     }
 
+    /// A destination that's gone isn't made again: the transfer fails and nothing moves.
+    @Test
+    func refusesADestinationThatIsGone() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let note = try workspace.write("![p](assets/p.png)\n", to: "Notes/Trip.md")
+        try Self.image(at: "Notes/assets/p.png", in: workspace)
+        let gone = workspace.url.appendingPathComponent("Gone/Deeper")
+
+        #expect(throws: CocoaError.self) {
+            try AssetAwareMover.transfer(.init(item: note, folder: gone, mode: .move, crossesWorkspaces: false))
+        }
+        #expect(!FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Gone").path))
+        #expect(FileManager.default.fileExists(atPath: note.path))
+
+        // A folder linked in from elsewhere still takes it.
+        let linked = workspace.url.appendingPathComponent("Linked")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: try workspace.folder("Elsewhere"))
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: linked, mode: .move, crossesWorkspaces: false))
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Elsewhere/Trip.md").path))
+        #expect(outcome.unrewritten.isEmpty)
+    }
+
     @Test
     func refusesAFolderIntoItselfAndLeavesAMoveInPlaceAlone() throws {
         let workspace = try TemporaryFolder()
