@@ -195,7 +195,7 @@ extension WorkspaceSync {
             return
         }
         transport.cancelPending(in: zone)
-        held = held.filter { $0.key.zone != zone }
+        dropHeld(in: zone)
         if state.tombstones.contains(id) {
             if !state.awaitingConfirmation.contains(id) {
                 store.update { $0.awaitingConfirmation.append(id) }

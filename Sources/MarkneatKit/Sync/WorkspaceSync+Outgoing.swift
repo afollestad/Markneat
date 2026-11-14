@@ -75,7 +75,7 @@ extension WorkspaceSync {
             return
         }
         let zone = SyncZone.workspace(id)
-        held = held.filter { $0.key.zone != zone }
+        dropHeld(in: zone)
         transport.cancelPending(in: zone)
         let state = store.state
         if state.tombstones.contains(id) || state.awaitingConfirmation.contains(id) || state.detached.contains(id) {

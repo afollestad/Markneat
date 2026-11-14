@@ -257,7 +257,7 @@ extension WorkspaceSync {
             return
         }
         guard let incoming = content.data() else {
-            held[id] = nil
+            dropHeld(id)
             refetchAfterFailure()
             return
         }
@@ -274,7 +274,7 @@ extension WorkspaceSync {
             hold(record)
             return
         }
-        held[id] = nil
+        dropHeld(id, keeping: content)
         if case .file(let staged) = content {
             try? FileManager.default.removeItem(at: staged)
         }
@@ -289,6 +289,20 @@ extension WorkspaceSync {
             try? FileManager.default.removeItem(at: previous)
         }
         held[record.id] = record
+    }
+
+    /// Forgets what waited to apply for `id`, and its downloaded copy unless that's `keeping`, which nothing else removes.
+    func dropHeld(_ id: SyncRecordID, keeping: SyncContent? = nil) {
+        if case .file(let staged)? = held[id]?.content, keeping != .file(staged) {
+            try? FileManager.default.removeItem(at: staged)
+        }
+        held[id] = nil
+    }
+
+    func dropHeld(in zone: SyncZone) {
+        for id in held.keys where id.zone == zone {
+            dropHeld(id)
+        }
     }
 
     /// What applying one file needs, passed between its steps.
@@ -407,7 +421,7 @@ extension WorkspaceSync {
         let base = store.base(id)
         store.removeBase(id)
         store.clearPending(id)
-        held[id] = nil
+        dropHeld(id)
         guard let entry = store.entry(id) else {
             return
         }
@@ -447,7 +461,7 @@ extension WorkspaceSync {
     func retryHeld() {
         for (id, record) in held.sorted(by: { $0.key < $1.key }) {
             guard case .workspace(let workspace) = id.zone, isSyncable(workspace), let root = registry.directory(for: workspace) else {
-                held[id] = nil
+                dropHeld(id)
                 continue
             }
             appliedGeneration[id.zone, default: 0] += 1

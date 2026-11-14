@@ -426,6 +426,24 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aHeldLargeFileDroppedWithItsWorkspaceLeavesNothingStaged() async throws {
+        let work = try macA.registry.create(named: "Work")
+        let text = String(repeating: "A long line of a long note.\n", count: 30_000)
+        try macA.write(text, "Long.md", in: work.id)
+        await syncBoth()
+        let open = macB.folder(work.id).appendingPathComponent("Long.md").standardizedFileURL.path
+        macB.host.unsaved = [open]
+        try macA.write(text + "more\n", "Long.md", in: work.id)
+        await macA.sync()
+        await macB.sync()
+
+        try macB.registry.delete(work.id)
+
+        let staged = macB.profile.syncDirectory.appendingPathComponent("Staging/Incoming")
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: staged.path)) ?? []).isEmpty)
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")
