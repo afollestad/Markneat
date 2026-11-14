@@ -118,8 +118,11 @@ struct CloudKitFetchAssembly {
     func finish() -> Outcome {
         let lost = failed || !zones.isEmpty
         let complete = !lost && named.isSubset(of: delivered)
+        // The library first: its tombstones say which workspaces' zones apply, and a whole fetch's zones otherwise come in
+        // whatever order they finished.
+        let ordered = completed.filter { $0.zone == .library } + completed.filter { $0.zone != .library }
         return Outcome(
-            zones: complete ? completed : [],
+            zones: complete ? ordered : [],
             state: state,
             wasWhole: isWhole && complete,
             lostChanges: lost || (isWhole && !complete)

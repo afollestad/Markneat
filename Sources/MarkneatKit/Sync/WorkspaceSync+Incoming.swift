@@ -46,19 +46,29 @@ extension WorkspaceSync {
         for id in deleted {
             store.removeBase(id)
             if let workspace = id.tombstonedWorkspace {
-                // Withdrawn on another Mac, which syncs the workspace again: a confirmation still asked here is moot, and
-                // what this Mac knew of its old zone goes, so it merges with the new one by content.
-                if store.state.awaitingConfirmation.contains(workspace) {
-                    store.forget(.workspace(workspace))
-                    requestRefetch()
-                }
-                store.update { state in
-                    state.tombstones.remove(workspace)
-                    state.awaitingConfirmation.removeAll { $0 == workspace }
-                }
+                tombstoneWithdrawn(workspace, inWholeFetch: fetched.isWhole)
             } else if id == .settings {
                 reconcileSettings()
             }
+        }
+    }
+
+    /// Another Mac withdrew a workspace's deletion and syncs it again: a confirmation still asked here is moot, and what
+    /// this Mac knew of its old zone goes, so it merges with the new one by content. A whole fetch brings that zone whole
+    /// after the library; an incremental one may not bring it all, so everything is fetched again.
+    private func tombstoneWithdrawn(_ workspace: WorkspaceID, inWholeFetch isWhole: Bool) {
+        guard let store else {
+            return
+        }
+        if store.state.awaitingConfirmation.contains(workspace) {
+            store.forget(.workspace(workspace))
+            if !isWhole {
+                requestRefetch()
+            }
+        }
+        store.update { state in
+            state.tombstones.remove(workspace)
+            state.awaitingConfirmation.removeAll { $0 == workspace }
         }
     }
 

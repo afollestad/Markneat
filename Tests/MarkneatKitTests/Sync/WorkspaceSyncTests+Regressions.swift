@@ -348,6 +348,33 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aWithdrawnDeletionStillAskedAboutSettlesInOneWholeFetch() async throws {
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("x\n", "X.md", in: work.id)
+        await syncBoth()
+        try macA.registry.delete(work.id)
+        await macA.sync()
+        await macA.sync()
+        await macB.sync()
+        #expect(macB.sync.awaitingConfirmation == [work.id])
+
+        // Mac C brings the workspace back: its folder never synced, and holds a note, so the deletion is withdrawn.
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        _ = try macC.registry.adoptSynced(work.id, name: "Work")
+        try macC.write("from C\n", "C.md", in: work.id)
+        await macC.start()
+        await macC.sync()
+        await macC.sync()
+        macB.sync.requestRefetch()
+        await macB.sync()
+
+        #expect(macB.sync.awaitingConfirmation.isEmpty)
+        #expect(isUpToDate(macB), "Nothing left to fetch again")
+        #expect(macB.read("C.md", in: work.id) == "from C\n")
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")

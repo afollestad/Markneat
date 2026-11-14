@@ -161,6 +161,20 @@ struct CloudKitFetchAssemblyTests {
     }
 
     @Test
+    func aWholeFetchDeliversTheLibraryFirst() {
+        var fetch = CloudKitFetchAssembly(isWhole: true)
+        fetch.name(second)
+        fetch.name(.library)
+        fetch.begin(second)
+        _ = fetch.finish(second, failed: false)
+        fetch.begin(.library)
+        _ = fetch.finish(.library, failed: false)
+        let outcome = fetch.finish()
+
+        #expect(outcome.zones.map(\.zone) == [.library, second])
+    }
+
+    @Test
     func aWholeFetchMissingAZoneIsntWhole() {
         var fetch = CloudKitFetchAssembly(isWhole: true)
         fetch.name(first)

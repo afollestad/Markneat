@@ -100,7 +100,9 @@ extension WorkspaceSync {
                 Task {
                     // The window lets go of its files first, saving them, which can make it touched after all; and sync
                     // may have stopped, or connected to another account, meanwhile.
-                    let stillSettling = { self.store === store && self.syncsWorkspaces && self.isUntouched(id) }
+                    let stillSettling = {
+                        self.store === store && self.syncsWorkspaces && store.state.tombstones.contains(id) && self.isUntouched(id)
+                    }
                     guard await remove(id, ifStill: stillSettling) else {
                         return
                     }
