@@ -1,8 +1,9 @@
 import Foundation
 
-/// A workspace's Markdown files, as Quick Open lists them and workspace search reads them: every one below the root,
-/// except inside dotfile folders and `node_modules`, which hold tools' files rather than notes. Symlinked folders aren't
-/// followed, so a link back up the tree can't make the crawl endless.
+/// A workspace's Markdown files, as Quick Open lists them and workspace search reads them, and its folders, as Move To
+/// and Copy To offer them: every one below the root, except inside dotfile folders and `node_modules`, which hold
+/// tools' files rather than notes. Symlinked folders aren't followed, so a link back up the tree can't make the crawl
+/// endless.
 ///
 /// It's crawled off the main actor (`crawl(_:)`), then kept current from the FSEvents the window already watches
 /// (`updated(for:)`), which relists only what changed.
@@ -12,12 +13,16 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
     let rootRealPath: String
     /// Paths below the root, such as `Trips/Japan.md`, in Finder's order.
     public private(set) var files: [String]
+    /// Folders below the root, such as `Trips/2026`, in the sidebar's order (`inTreeOrder`); symlinked ones, which the
+    /// crawl doesn't follow, aren't among them.
+    public private(set) var folders: [String]
 
-    /// Every Markdown file below `root`.
+    /// Every Markdown file and folder below `root`.
     @concurrent
     public static func crawl(_ root: URL) async -> WorkspaceFileIndex {
         let real = FileTreeLister.realPath(of: root)
-        return WorkspaceFileIndex(root: root, rootRealPath: real, files: Self.sorted(files(below: URL(fileURLWithPath: real), prefix: "")))
+        let found = items(below: URL(fileURLWithPath: real), prefix: "")
+        return WorkspaceFileIndex(root: root, rootRealPath: real, files: Self.sorted(found.files), folders: found.folders.sorted(by: inTreeOrder))
     }
 
     /// The index after `events`: files created, removed, or renamed come and go, a folder that appeared is crawled, and
@@ -28,6 +33,7 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
             return await Self.crawl(root)
         }
         var files = Set(self.files)
+        var folders = Set(self.folders)
         var changed = false
         for event in events where event.changesListing {
             guard let relative = relativePath(of: event.path), !relative.isEmpty, !Self.isSkipped(relative) else {
@@ -35,16 +41,21 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
             }
             var isDirectory: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: event.path, isDirectory: &isDirectory)
-            if !exists || isDirectory.boolValue {
+            let isPackage = isDirectory.boolValue
+                && (try? URL(fileURLWithPath: event.path).resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+            if !exists || (isDirectory.boolValue && !isPackage) {
                 // Gone, or a folder: whatever was listed below it goes, and a folder's contents come back from a crawl.
                 let below = relative + "/"
                 let removed = files.filter { $0 == relative || $0.hasPrefix(below) }
+                let removedFolders = folders.filter { $0 == relative || $0.hasPrefix(below) }
                 files.subtract(removed)
-                changed = changed || !removed.isEmpty
+                folders.subtract(removedFolders)
+                changed = changed || !removed.isEmpty || !removedFolders.isEmpty
                 if exists {
-                    let found = Self.files(below: URL(fileURLWithPath: event.path), prefix: below)
-                    files.formUnion(found)
-                    changed = changed || !found.isEmpty
+                    let found = Self.items(below: URL(fileURLWithPath: event.path), prefix: below)
+                    files.formUnion(found.files)
+                    folders.formUnion(found.folders)
+                    changed = folders.insert(relative).inserted || !found.files.isEmpty || !found.folders.isEmpty || changed
                 }
             } else if Self.isMarkdownFile(at: URL(fileURLWithPath: event.path)) {
                 changed = files.insert(relative).inserted || changed
@@ -55,7 +66,25 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
         guard changed else {
             return self
         }
-        return WorkspaceFileIndex(root: root, rootRealPath: rootRealPath, files: Self.sorted(Array(files)))
+        return WorkspaceFileIndex(
+            root: root,
+            rootRealPath: rootRealPath,
+            files: Self.sorted(Array(files)),
+            folders: folders.sorted(by: Self.inTreeOrder)
+        )
+    }
+
+    /// Whether `lhs` comes before `rhs` as the sidebar lists folders: name by name in Finder's order, each folder just
+    /// before what's inside it.
+    public static func inTreeOrder(_ lhs: String, _ rhs: String) -> Bool {
+        let left = lhs.split(separator: "/")
+        let right = rhs.split(separator: "/")
+        for (leftName, rightName) in zip(left, right) where leftName != rightName {
+            // Names Finder's order ties (on a volume that tells case apart) still need an order, or sorting has none.
+            let order = leftName.localizedStandardCompare(rightName)
+            return order == .orderedSame ? leftName < rightName : order == .orderedAscending
+        }
+        return left.count < right.count
     }
 
     /// Whether a path below the root is one the index leaves out: inside a dotfile or `node_modules` folder, or a
@@ -72,18 +101,19 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
         return realPath.hasPrefix(prefix) ? String(realPath.dropFirst(prefix.count)) : nil
     }
 
-    /// The Markdown files below `folder`, named from the root by `prefix`.
-    private static func files(below folder: URL, prefix: String) -> [String] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
+    /// The Markdown files and folders below `folder`, named from the root by `prefix`.
+    private static func items(below folder: URL, prefix: String) -> (files: [String], folders: [String]) {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: keys,
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else {
-            return []
+            return ([], [])
         }
         let base = folder.standardizedFileURL.pathComponents.count
         var found: [String] = []
+        var folders: [String] = []
         var visited = 0
         for case let url as URL in enumerator {
             // A window that closed, or moved to another folder, stops its crawl.
@@ -92,17 +122,23 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
                 break
             }
             let values = try? url.resourceValues(forKeys: Set(keys))
+            func path() -> String {
+                prefix + url.standardizedFileURL.pathComponents.dropFirst(base).joined(separator: "/")
+            }
             if values?.isDirectory == true {
                 if url.lastPathComponent == "node_modules" {
                     enumerator.skipDescendants()
+                } else if values?.isPackage != true {
+                    // A package, such as an app, is a file to the sidebar, which offers nothing inside it.
+                    folders.append(path())
                 }
                 continue
             }
             if values?.isSymbolicLink == true ? isMarkdownFile(at: url) : MarkdownFileTypes.isMarkdown(url) {
-                found.append(prefix + url.standardizedFileURL.pathComponents.dropFirst(base).joined(separator: "/"))
+                found.append(path())
             }
         }
-        return found
+        return (found, folders)
     }
 
     /// Whether `url` is a Markdown file, following a symlink to what it names: a broken link, or one to a folder, isn't.

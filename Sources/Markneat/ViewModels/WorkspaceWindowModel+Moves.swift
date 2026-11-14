@@ -18,16 +18,24 @@ struct TransferDestination: Identifiable, Hashable {
     }
 }
 
+/// Every folder Move To and Copy To can offer, kept for as long as what it was made from stays the same.
+struct FolderDestinationCache {
+    let listed: [String]
+    let indexed: [String]
+    let destinations: [TransferDestination]
+}
+
 /// Moving and copying sidebar items, by dragging them (`SidebarDragController`) or through Move To and Copy To, into
 /// folders of this workspace or into other workspaces (`AssetAwareMover`).
 extension WorkspaceWindowModel {
-    /// This workspace's folders the sidebar has listed, its top level first and the rest by path, for Move To and Copy
-    /// To on `path`: never the item or anything inside it, and for a move, not the folder it's in.
+    /// This workspace's folders, its top level first and the rest as the sidebar lists them, for Move To and Copy To on
+    /// `path`: never the item or anything inside it, and for a move, not the folder it's in. Every folder the index
+    /// found, and any the sidebar lists that it doesn't (inside a symbolic link, or made a moment ago).
     func folderDestinations(for path: String, copying: Bool) -> [TransferDestination] {
-        var folders: [String] = [""]
+        var listed: [String] = [""]
         func collect(in folder: String) {
             for node in children(of: folder) where node.kind == .folder && node.isExpandable {
-                folders.append(node.relativePath)
+                listed.append(node.relativePath)
                 if tree?.isLoaded(node.relativePath) == true {
                     collect(in: node.relativePath)
                 }
@@ -35,12 +43,29 @@ extension WorkspaceWindowModel {
         }
         collect(in: "")
         let parent = WorkspacePaths.parent(of: path)
-        return folders
-            .filter { $0 != path && !$0.hasPrefix(path + "/") && (copying || $0 != parent) }
-            .map { folder in
-                let title = folder.isEmpty ? "Top Level" : folder.split(separator: "/").joined(separator: " › ")
-                return TransferDestination(place: .folder(folder), title: title)
+        return allFolderDestinations(listed: listed, indexed: fileIndex?.folders ?? []).filter { destination in
+            guard case .folder(let folder) = destination.place else {
+                return false
             }
+            return folder != path && !folder.hasPrefix(path + "/") && (copying || folder != parent)
+        }
+    }
+
+    /// Every folder, listed or indexed, as a destination; kept until either changes, since every row's menu asks.
+    private func allFolderDestinations(listed: [String], indexed: [String]) -> [TransferDestination] {
+        if let cache = folderDestinationCache, cache.listed == listed, cache.indexed == indexed {
+            return cache.destinations
+        }
+        var seen = Set(indexed)
+        var folders = indexed
+        for folder in listed where seen.insert(folder).inserted {
+            folders.append(folder)
+        }
+        let destinations = folders.sorted(by: WorkspaceFileIndex.inTreeOrder).map { folder in
+            TransferDestination(place: .folder(folder), title: folder.isEmpty ? "Top Level" : folder.split(separator: "/").joined(separator: " › "))
+        }
+        folderDestinationCache = FolderDestinationCache(listed: listed, indexed: indexed, destinations: destinations)
+        return destinations
     }
 
     /// Every other iCloud workspace, and every folder workspace open in another window, by name. A folder workspace

@@ -46,7 +46,8 @@ final class WorkspaceWindowModel {
     var showsOutline = false {
         didSet { services.workspaceState.update(workspace) { $0.showsOutline = showsOutline } }
     }
-    /// The workspace's Markdown files, once Quick Open or search first asked for them (`loadFileIndex()`).
+    /// The workspace's Markdown files and folders, for Quick Open, search, and Move To, crawled once the sidebar first
+    /// lists (`loadFileIndex()`).
     var fileIndex: WorkspaceFileIndex?
     /// Whether Quick Open shows, and what's typed in it.
     var showsQuickOpen = false
@@ -76,6 +77,7 @@ final class WorkspaceWindowModel {
     /// The crawl or index update under way, the latest of a chain each waits on, and a count telling stale ones apart.
     @ObservationIgnored var indexing: Task<Void, Never>?
     @ObservationIgnored var indexGeneration = 0
+    @ObservationIgnored var folderDestinationCache: FolderDestinationCache?
     @ObservationIgnored var searching: Task<Void, Never>?
     @ObservationIgnored var exporting: Task<Void, Never>?
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
@@ -221,6 +223,10 @@ final class WorkspaceWindowModel {
         }
         return Task {
             await loadTree()
+            // After the sidebar's first listing, which the crawl would only slow.
+            if isActive {
+                loadFileIndex()
+            }
             if let file {
                 await reveal(file).value
             }

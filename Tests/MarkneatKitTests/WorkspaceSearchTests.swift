@@ -41,13 +41,16 @@ struct WorkspaceSearchTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let paths = [
-            "b.md", "A.markdown", "notes.txt", ".hidden.md", ".git/x.md", "node_modules/pkg/README.md", "Trips/Japan.md", "Trips/.obsidian/y.md"
+            "b.md", "A.markdown", "notes.txt", ".hidden.md", ".git/x.md", "node_modules/pkg/README.md", "Trips/Japan.md", "Trips/.obsidian/y.md",
+            "Trips 2/x.txt", "Trips/2026/Kyoto/x.txt", "Tool.app/Contents/x.txt"
         ]
         for path in paths {
             try folder.write("", to: path)
         }
         let index = await WorkspaceFileIndex.crawl(folder.url)
         #expect(index.files == ["A.markdown", "b.md", "Trips/Japan.md"])
+        // Each folder just before what's in it, as the sidebar lists them; an app is a file there.
+        #expect(index.folders == ["Trips", "Trips/2026", "Trips/2026/Kyoto", "Trips 2"])
     }
 
     /// FSEvents' changes come and go from the index without a crawl: files, and folders with what's in them.
@@ -71,6 +74,7 @@ struct WorkspaceSearchTests {
             WorkspaceFileEvent(path: real + "/.git/HEAD.md", flags: [.created])
         ])
         #expect(index.files == ["b.md", "New/x.md"])
+        #expect(index.folders == ["New"])
         // A dropped event crawls everything again.
         try folder.write("", to: "c.md")
         index = await index.updated(for: [WorkspaceFileEvent(path: real, flags: [.mustRescan])])

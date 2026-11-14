@@ -176,7 +176,21 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
-    /// Move To lists the folders the sidebar shows, never the item's own or anything inside it, and the other
+    /// Move To offers folders the sidebar never listed, inside folders never opened.
+    @Test
+    func moveToOffersFoldersNeverListed() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try Self.notes(in: app, files: ["Trip/Days/Kyoto/One.md": "1\n", "Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        _ = await window.fileIndexSettled()
+
+        #expect(window.folderDestinations(for: "Archive/Log.md", copying: false).map(\.title)
+            == ["Top Level", "Trip", "Trip › Days", "Trip › Days › Kyoto"])
+        await window.deactivate()
+    }
+
+    /// Move To lists the workspace's folders, never the item's own or anything inside it, and the other
     /// workspaces; a move there takes the open file out of this window.
     @Test
     func moveToListsFoldersAndSendsFilesToOtherWorkspaces() async throws {
