@@ -201,7 +201,8 @@ struct TransferPlan {
                     try? FileManager.default.removeItem(at: url)
                 }
             } else {
-                try? FileManager.default.removeItem(at: url)
+                // Coordinated, as every delete in a workspace is: another app may already be presenting the copy.
+                try? CoordinatedFiles.delete(url) { try FileManager.default.removeItem(at: $0) }
             }
         }
     }
