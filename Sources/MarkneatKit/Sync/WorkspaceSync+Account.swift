@@ -1,0 +1,176 @@
+import Foundation
+
+/// The iCloud account sync runs as: which one this Mac last synced with, the copy taken before an account first syncs
+/// here, and what a new account or a reset of the account's data does.
+extension WorkspaceSync {
+    /// Syncs through the signed-in iCloud account, or `nil` in a build that can't use iCloud (`SyncAvailability`), such
+    /// as an ad hoc one, where `CKContainer` would trap, or in an ephemeral profile, which must never reach iCloud.
+    public static func iCloud(
+        profile: AppStorageProfile,
+        registry: InternalWorkspaceRegistry,
+        settings: SettingsStore,
+        host: any WorkspaceSyncHost,
+        macName: @autoclosure () -> String
+    ) -> WorkspaceSync? {
+        guard !profile.isEphemeral, SyncAvailability.isEntitled else {
+            return nil
+        }
+        return WorkspaceSync(
+            registry: registry,
+            settings: settings,
+            host: host,
+            transport: CloudKitSyncTransport(stagingDirectory: profile.syncDirectory.appendingPathComponent("Staging", isDirectory: true)),
+            directory: profile.syncDirectory,
+            trash: profile.trash,
+            macName: macName(),
+            monitorFactory: FSEventsWorkspaceMonitor.factory
+        )
+    }
+
+    /// After another account signed in: merges this Mac's workspaces into it, or sets them aside for its own.
+    public func resolveAccountChange(_ choice: AccountChoice) async {
+        guard status == .accountChanged else {
+            return
+        }
+        await connect(choosing: choice)
+    }
+
+    /// The copy the last account to sync here took before its first sync, for Show Backup in Finder; `nil` when there's
+    /// none.
+    public var backupDirectory: URL? {
+        guard let folder = lastAccountFolder() else {
+            return nil
+        }
+        let backup = directory.appendingPathComponent(folder, isDirectory: true)
+            .appendingPathComponent(SyncBaseStore.backupFolderName, isDirectory: true)
+        return FileManager.default.fileExists(atPath: backup.path) ? backup : nil
+    }
+
+    private var accountMarker: URL {
+        directory.appendingPathComponent("account")
+    }
+
+    func lastAccountFolder() -> String? {
+        (try? String(contentsOf: accountMarker, encoding: .utf8)).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    func rememberAccountFolder(_ folder: String) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? Data(folder.utf8).write(to: accountMarker, options: .atomic)
+    }
+
+    /// Copies every workspace's folder and the list of them into `folder`, replacing an older copy, before an account's
+    /// first sync here merges anything into them: a safety net should a merge go wrong. Best effort, off the main actor,
+    /// since sync shouldn't wait on a copy that can't be made; on APFS each file is a clone, so it's quick.
+    func backUp(into folder: URL) async {
+        let sources = [registry.directory, registry.directory.deletingLastPathComponent().appendingPathComponent("workspaces.json")]
+        await Self.copy(sources, into: folder)
+    }
+
+    @concurrent
+    private static func copy(_ sources: [URL], into folder: URL) async {
+        let files = FileManager.default
+        try? files.removeItem(at: folder)
+        guard (try? files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) != nil else {
+            return
+        }
+        for source in sources where files.fileExists(atPath: source.path) {
+            try? files.copyItem(at: source, to: folder.appendingPathComponent(source.lastPathComponent))
+        }
+    }
+
+    /// Starting fresh with a new account: every workspace here goes to the Trash, after the backup its first sync took,
+    /// except Notes, whose files do, so there's always one to open. The new account's then come down as they are.
+    func setAsideForNewAccount() async {
+        // So no window the removals below reopen is onto one about to go.
+        registry.markUsed(.notes)
+        for workspace in registry.workspaces where workspace.id != .notes {
+            await remove(workspace.id)
+        }
+        if let notes = registry.directory(for: .notes) {
+            // Its open document couldn't be saved: Notes stays as it is, and merges.
+            guard await host?.releaseWorkspace(.notes) ?? true else {
+                return
+            }
+            let files = FileManager.default
+            let children = (try? files.contentsOfDirectory(at: notes, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            for child in children {
+                try? trash.trash(child)
+            }
+        } else {
+            _ = try? registry.adoptSynced(.notes, name: InternalWorkspaceRegistry.defaultName)
+        }
+    }
+
+    /// Moves a workspace to the Trash for sync, once the windows showing it let go and `condition` still holds; `false`
+    /// when one couldn't, the condition no longer holds, or it's the last workspace, which stays.
+    @discardableResult
+    func remove(_ id: WorkspaceID, ifStill condition: (() -> Bool)? = nil) async -> Bool {
+        removing.insert(id)
+        defer { removing.remove(id) }
+        guard await host?.releaseWorkspace(id) ?? true, condition?() ?? true else {
+            return false
+        }
+        do {
+            try registry.removeSynced(id)
+        } catch {
+            return false
+        }
+        host?.workspaceRemoved(id)
+        return true
+    }
+
+    /// Turns sync off after the account's data for Markneat was deleted or reset: the SDK requires dropping what was
+    /// cached and never sending it back on its own. The workspaces are the person's files, so they stay.
+    func stopAfterServerReset(_ reason: SyncStopReason) {
+        // The transport isn't reset here, which would hand what's queued to a new engine for it to send; stopping ends
+        // the engine, queue and all, and turning sync on again starts from no state.
+        store?.reset()
+        store = nil
+        halt()
+        status = .stopped(reason)
+        onStop?(reason)
+    }
+
+    // MARK: - Staging
+
+    /// Where assets wait: copies of files being sent, and files fetched, before they move into place.
+    var stagingDirectory: URL {
+        directory.appendingPathComponent("Staging", isDirectory: true)
+    }
+
+    /// A copy of `url` to send as an asset, which can't change under the upload; on APFS a clone.
+    func stage(_ url: URL) -> URL? {
+        let folder = stagingDirectory.appendingPathComponent("Outgoing", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let copy = folder.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.copyItem(at: url, to: copy)
+            return copy
+        } catch {
+            return nil
+        }
+    }
+
+    /// Removes the staged copy `id` went out with.
+    func removeStaged(for id: SyncRecordID) {
+        if let staged = sent[id]?.staged {
+            try? FileManager.default.removeItem(at: staged)
+        }
+        sent[id]?.staged = nil
+    }
+
+    func removeAllStaged() {
+        for record in sent.values {
+            if let staged = record.staged {
+                try? FileManager.default.removeItem(at: staged)
+            }
+        }
+        sent = [:]
+    }
+
+    /// Clears what a previous connection left staged, sent or fetched.
+    func removeStaging() {
+        try? FileManager.default.removeItem(at: stagingDirectory)
+    }
+}

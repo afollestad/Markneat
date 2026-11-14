@@ -88,6 +88,12 @@ public struct AppStorageProfile: @unchecked Sendable {
         applicationSupportDirectory.appendingPathComponent("Updates", isDirectory: true)
     }
 
+    /// What iCloud sync keeps on this Mac: per account, what each record last synced as, and the backup taken before
+    /// its first sync (`WorkspaceSync`).
+    public var syncDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent("Sync", isDirectory: true)
+    }
+
     /// Where deletions go: the real Trash for production, and a folder of the profile's own for ephemeral profiles,
     /// whose deletions would otherwise fill the developer's Trash.
     public var trash: any FileTrashing {

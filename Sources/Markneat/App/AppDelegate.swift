@@ -45,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         services.router.restoreWindows()
+        if services.iCloud.isAvailable {
+            // CloudKit pushes another Mac's changes; they're silent, so this asks the person nothing.
+            NSApp.registerForRemoteNotifications()
+        }
+        services.iCloud.start()
         services.onOrphanedEdits = { [services] session in
             Task { await services.lifecycle.resolveOrphaned(session) }
         }
@@ -53,6 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // After the default-app question, so a launch never stacks two alerts.
             await services.updates.start()
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        services.iCloud.setActive(true)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        services.iCloud.flush()
     }
 
     /// Markneat keeps running with no windows, like other multi-window Mac apps; the Dock icon reopens one.

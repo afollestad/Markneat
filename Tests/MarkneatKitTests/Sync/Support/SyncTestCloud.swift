@@ -1,0 +1,315 @@
+import Foundation
+
+@testable import MarkneatKit
+
+/// An in-memory iCloud private database shared by the test Macs: records carry change tags, saves that expected an
+/// older tag conflict, a save into a missing zone fails, and every change gets a sequence number fetches read from.
+@MainActor
+final class SyncTestCloud {
+    var account: String? = "account-a"
+    /// What reading the account throws, as when iCloud can't be reached.
+    var accountFailure: (any Error)?
+    private(set) var zones: Set<SyncZone> = []
+    private(set) var records: [SyncRecordID: SyncRecord] = [:]
+
+    struct ZoneDeletion {
+        let sequence: Int
+        let zone: SyncZone
+        let reason: SyncZoneDeletionReason
+    }
+
+    /// Each record change by sequence, and each zone deletion with its reason.
+    private(set) var recordLog: [(sequence: Int, id: SyncRecordID)] = []
+    private(set) var zoneLog: [ZoneDeletion] = []
+    private(set) var sequence = 0
+    /// The server's clock, which is also the true time each test Mac's clock is offset from. Reading it moves it on a
+    /// little, as time passes between any two steps.
+    private var time = Date(timeIntervalSince1970: 1_000_000)
+    /// The largest content a save accepts, in bytes; larger ones are refused as too large.
+    var contentLimit: Int?
+
+    func now() -> Date {
+        time += 0.001
+        return time
+    }
+
+    func tick(_ seconds: TimeInterval = 1) {
+        time += seconds
+    }
+
+    func record(_ id: SyncRecordID) -> SyncRecord? {
+        records[id]
+    }
+
+    /// Stores a record as another Mac with any Markneat might have, bypassing every check.
+    func plant(_ record: SyncRecord) {
+        zones.insert(record.id.zone)
+        sequence += 1
+        var stored = record
+        stored.systemFields = Data("tag-\(sequence)".utf8)
+        stored.serverModifiedAt = now()
+        records[record.id] = stored
+        recordLog.append((sequence, record.id))
+    }
+
+    func save(_ record: SyncRecord) -> SyncSendResult {
+        var content = record.content
+        if case .file(let url) = content {
+            // The staged copy goes once the send ends; the server keeps the bytes.
+            content = (try? Data(contentsOf: url)).map(SyncContent.inline)
+        }
+        if let contentLimit, let data = content?.data(), data.count > contentLimit {
+            return .tooLarge(record.id)
+        }
+        guard zones.contains(record.id.zone) else {
+            return .zoneMissing(record.id)
+        }
+        if let existing = records[record.id] {
+            guard record.systemFields == existing.systemFields else {
+                return .conflict(record.id, server: existing)
+            }
+        } else if record.systemFields != nil {
+            return .missingOnServer(record.id)
+        }
+        sequence += 1
+        var saved = record
+        saved.content = content
+        saved.systemFields = Data("tag-\(sequence)".utf8)
+        saved.serverModifiedAt = now()
+        records[record.id] = saved
+        recordLog.append((sequence, record.id))
+        return .saved(saved)
+    }
+
+    func delete(_ id: SyncRecordID) -> SyncSendResult {
+        records[id] = nil
+        sequence += 1
+        recordLog.append((sequence, id))
+        return .deleted(id)
+    }
+
+    func saveZone(_ zone: SyncZone) -> SyncSendResult {
+        zones.insert(zone)
+        return .zoneSaved(zone)
+    }
+
+    func deleteZone(_ zone: SyncZone, reason: SyncZoneDeletionReason = .deleted) -> SyncSendResult {
+        zones.remove(zone)
+        records = records.filter { $0.key.zone != zone }
+        sequence += 1
+        zoneLog.append(ZoneDeletion(sequence: sequence, zone: zone, reason: reason))
+        return .zoneDeleted(zone)
+    }
+
+    /// Everything the database holds for the account signed in, to sign back in to later (`restore`).
+    struct Snapshot {
+        let account: String?
+        let zones: Set<SyncZone>
+        let records: [SyncRecordID: SyncRecord]
+        let recordLog: [(sequence: Int, id: SyncRecordID)]
+        let zoneLog: [ZoneDeletion]
+    }
+
+    func snapshot() -> Snapshot {
+        Snapshot(account: account, zones: zones, records: records, recordLog: recordLog, zoneLog: zoneLog)
+    }
+
+    /// Signs back in to the account `snapshot` was taken of, as it was then.
+    func restore(_ snapshot: Snapshot) {
+        account = snapshot.account
+        zones = snapshot.zones
+        records = snapshot.records
+        recordLog = snapshot.recordLog
+        zoneLog = snapshot.zoneLog
+    }
+
+    /// Signs in as another account, whose database is empty: nothing of the last one's is visible, deleted or not.
+    func signIn(as account: String) {
+        self.account = account
+        zones = []
+        records = [:]
+        recordLog = []
+        zoneLog = []
+    }
+
+    /// What deleting Markneat's data in System Settings, or resetting encrypted data, does.
+    func wipe(reason: SyncZoneDeletionReason) {
+        for zone in zones {
+            _ = deleteZone(zone, reason: reason)
+        }
+    }
+
+    /// The files a workspace's zone holds, by path, as text.
+    func files(in workspace: WorkspaceID) -> [String: String] {
+        var files: [String: String] = [:]
+        for (id, record) in records where id.zone == .workspace(workspace) && record.type == .file {
+            if let file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload), let data = record.content?.data() {
+                files[file.path] = String(bytes: data, encoding: .utf8)
+            }
+        }
+        return files
+    }
+}
+
+/// One Mac's connection to `SyncTestCloud`, sending and fetching only when a test says so. Fetched content larger than
+/// a record carries arrives as a staged file, as an asset does.
+@MainActor
+final class SyncTestTransport: SyncTransport {
+    weak var delegate: (any SyncTransportDelegate)?
+    let cloud: SyncTestCloud
+    let staging: URL
+    private(set) var pending: [SyncPendingChange] = []
+    private var seen = 0
+    /// How often sync asked to fetch over from the start.
+    private(set) var resets = 0
+    /// Runs while a batch is out, after the server took it and before its results are reported.
+    var whileSending: (() -> Void)?
+    /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
+    var failsFetch = false
+
+    init(cloud: SyncTestCloud, staging: URL) {
+        self.cloud = cloud
+        self.staging = staging
+    }
+
+    func accountID() async throws -> String? {
+        if let failure = cloud.accountFailure {
+            throw failure
+        }
+        return cloud.account
+    }
+
+    /// As `CKSyncEngine` does, starts from the persisted state alone: a queue that wasn't persisted is gone.
+    func start(with state: Data?) {
+        seen = state.flatMap { String(bytes: $0, encoding: .utf8) }.flatMap(Int.init) ?? 0
+        pending = []
+    }
+
+    func stop() {
+        pending = []
+    }
+
+    func enqueue(_ changes: [SyncPendingChange]) {
+        for change in changes {
+            pending.removeAll { $0 == change || $0.isOpposite(of: change) }
+            pending.append(change)
+        }
+    }
+
+    func cancelPending(in zone: SyncZone) {
+        pending.removeAll { $0.zone == zone }
+    }
+
+    /// Sends until nothing more is ready, as `CKSyncEngine` keeps sending what its delegate queues in response.
+    func sendChanges() async {
+        for _ in 0..<10 where !pending.isEmpty {
+            guard sendBatch() else {
+                return
+            }
+        }
+    }
+
+    /// Sends what's ready, in the order queued, as one of `CKSyncEngine`'s batches; `false` when nothing was ready.
+    @discardableResult
+    func sendBatch() -> Bool {
+        let ready = pending.filter { delegate?.shouldSend($0) ?? false }
+        guard !ready.isEmpty else {
+            return false
+        }
+        let batch = ready.enumerated()
+            .sorted { ($0.element.sendOrder, $0.offset) < ($1.element.sendOrder, $1.offset) }
+            .map(\.element)
+        pending.removeAll { batch.contains($0) }
+        var results: [SyncSendResult] = []
+        defer {
+            delegate?.transport(didSend: results)
+        }
+        for change in batch {
+            switch change {
+            case .saveZone(let zone):
+                results.append(cloud.saveZone(zone))
+            case .save(let id):
+                if let record = delegate?.record(for: id) {
+                    results.append(cloud.save(record))
+                }
+            case .delete(let id):
+                results.append(cloud.delete(id))
+            case .deleteZone(let zone):
+                results.append(cloud.deleteZone(zone))
+            }
+        }
+        whileSending?()
+        return true
+    }
+
+    /// As `CKSyncEngine` does, a fetch from no state is whole: it returns what exists, and no deletion of a zone or record.
+    func fetchChanges() async {
+        guard !failsFetch else {
+            delegate?.transportFetchFailed("Offline", lostChanges: false)
+            return
+        }
+        let isWhole = seen == 0
+        for entry in cloud.zoneLog where !isWhole && entry.sequence > seen && !cloud.zones.contains(entry.zone) {
+            delegate?.transport(didDeleteZone: entry.zone, reason: entry.reason)
+        }
+        var changed: [SyncZone: Set<SyncRecordID>] = [:]
+        if isWhole {
+            for zone in cloud.zones {
+                changed[zone] = []
+            }
+        }
+        for entry in cloud.recordLog where entry.sequence > seen && cloud.zones.contains(entry.id.zone) {
+            if !isWhole || cloud.record(entry.id) != nil {
+                changed[entry.id.zone, default: []].insert(entry.id)
+            }
+        }
+        for (zone, ids) in changed.sorted(by: { $0.key.name < $1.key.name }) {
+            let sorted = ids.sorted()
+            delegate?.transport(didFetch: SyncFetchedZone(
+                zone: zone,
+                changed: sorted.compactMap { cloud.record($0).map(staged) },
+                deleted: sorted.filter { cloud.record($0) == nil },
+                isWhole: isWhole
+            ))
+        }
+        seen = cloud.sequence
+        delegate?.transport(didUpdateState: Data(String(seen).utf8))
+        delegate?.transportDidFinishFetching(wasWhole: isWhole)
+    }
+
+    func resetState() {
+        seen = 0
+        resets += 1
+    }
+
+    /// The record as a fetch delivers it: content too large to travel inline comes as a file of its own.
+    private func staged(_ record: SyncRecord) -> SyncRecord {
+        guard case .inline(let data) = record.content, data.count > WorkspaceSync.inlineLimit else {
+            return record
+        }
+        try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let file = staging.appendingPathComponent(UUID().uuidString)
+        try? data.write(to: file)
+        var copy = record
+        copy.content = .file(file)
+        return copy
+    }
+}
+
+private extension SyncPendingChange {
+    /// Zones exist before their records are saved, and go only after.
+    var sendOrder: Int {
+        switch self {
+        case .saveZone: 0
+        case .save, .delete: 1
+        case .deleteZone: 2
+        }
+    }
+
+    func isOpposite(of other: SyncPendingChange) -> Bool {
+        switch (self, other) {
+        case (.save(let saved), .delete(let deleted)), (.delete(let deleted), .save(let saved)): saved == deleted
+        default: false
+        }
+    }
+}

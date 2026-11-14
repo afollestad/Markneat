@@ -11,6 +11,8 @@ public final class SettingsStore {
     public private(set) var settings: AppSettings
     @ObservationIgnored private let preferences: any Preferences
     @ObservationIgnored private let now: @Sendable () -> Date
+    /// Told of each change made here, for settings sync to send (`WorkspaceSync`); never of one `apply(remote:)` takes.
+    @ObservationIgnored var onLocalChange: (() -> Void)?
 
     public init(preferences: any Preferences, now: @escaping @Sendable () -> Date = { Date() }) {
         self.preferences = preferences
@@ -35,6 +37,7 @@ public final class SettingsStore {
             copy.editedAt[field] = date
         }
         store(copy)
+        onLocalChange?()
     }
 
     /// Takes the fields another Mac edited more recently (`AppSettings.merging(_:)`), keeping their edit times.

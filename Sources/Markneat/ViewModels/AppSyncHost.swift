@@ -1,0 +1,37 @@
+import Foundation
+import MarkneatKit
+
+/// What iCloud sync asks of the app's windows and documents (`WorkspaceSyncHost`).
+@MainActor
+final class AppSyncHost: WorkspaceSyncHost {
+    private unowned let services: AppServices
+
+    init(services: AppServices) {
+        self.services = services
+    }
+
+    func hasUnsavedEdits(at url: URL) -> Bool {
+        services.sessions.session(for: url)?.hasUnsavedChanges ?? false
+    }
+
+    /// Closes the open document of the window showing the workspace, as deleting it here does.
+    func releaseWorkspace(_ id: WorkspaceID) async -> Bool {
+        guard let shown = services.windows.model(for: .internal(id)) else {
+            return true
+        }
+        await shown.closeOpenFile()
+        return shown.openFile == nil
+    }
+
+    func workspaceRemoved(_ id: WorkspaceID) {
+        services.workspaceState.forget(.internal(id))
+        if let shown = services.windows.model(for: .internal(id)) {
+            services.router.openLastICloudWorkspace()
+            services.windows.window(of: shown)?.close()
+        }
+    }
+
+    func workspaceRenamed(_ id: WorkspaceID) {
+        services.windows.model(for: .internal(id))?.rootMoved()
+    }
+}

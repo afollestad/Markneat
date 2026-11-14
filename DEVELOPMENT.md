@@ -15,7 +15,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/setup.sh` | Installs tools, resolves packages, and installs the pre-commit lint hook |
 | `./scripts/build.sh [--release]` | Builds and assembles `.build/app/<debug\|release>/Markneat.app` (releases are Apple silicon only) |
 | `./scripts/run.sh [-b] [--demo [scene]]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead |
-| `./scripts/test.sh [filter ...]` | Runs the tests; any warning fails the run |
+| `./scripts/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
 | `./scripts/benchmark.sh <scroll\|source> [--size MB]` | Times the rendered view or source mode over a generated document, checks the rendered view's layout, and checks both against Markneat's performance targets |
@@ -28,11 +28,12 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, moving files with their links, HTML export, settings, open documents, and the updater |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, moving files with their links, HTML export, settings, open documents, iCloud sync, and the updater |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatBenchmarks` | The scroll and source-mode benchmarks `./scripts/benchmark.sh` runs |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
+| `Config` | The debug build's signing requirement, and the iCloud entitlements `./scripts/build.sh` signs with |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
 
 ## Markdown round trips
@@ -102,7 +103,21 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 
 ## Debug builds
 
-Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one (`DEBUG_CODESIGN_IDENTITY=-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds.
+Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one (`DEBUG_CODESIGN_IDENTITY=-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+
+## iCloud
+
+iCloud workspaces and settings sync through CloudKit, in the private database of the container `iCloud.com.afollestad.markneat`, with every field end-to-end encrypted. CloudKit needs an entitlement only a provisioning profile grants, so set these up once in the [Apple Developer portal](https://developer.apple.com/account/resources):
+
+1. Under Identifiers, register the iCloud container `iCloud.com.afollestad.markneat`.
+2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications.
+3. Under Devices, add this Mac (its Provisioning UDID is in System Information ▸ Hardware).
+4. Make a macOS App Development profile for `com.afollestad.markneat.debug` with your Apple Development certificate and this Mac, and download it into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or point `DEBUG_PROVISIONING_PROFILE` at it).
+5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring.
+
+`./scripts/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an entitlement its profile doesn't grant. A debug build syncs with CloudKit's Development environment, a release with Production.
+
+The schema forms in Development as Markneat Dev saves records. Before releasing a version that adds a record type or field, deploy the schema to Production in the [CloudKit Console](https://icloud.developer.apple.com/) (Schema ▸ Deploy Schema Changes): Production never drops a field, so names stay fixed once deployed.
 
 ## App data
 
@@ -115,6 +130,7 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | `workspace-state.json` | Each workspace window's open file, expanded folders, files still named after their first line, whether the outline shows, and the files opened lately |
 | `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
+| `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
 
 Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten.
 

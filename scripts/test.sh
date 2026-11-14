@@ -29,6 +29,11 @@ if command -v caffeinate >/dev/null 2>&1; then
   keep_awake=(caffeinate -d -i)
 fi
 
+# The scripts' own Python tests run with a full test run, not a filtered one.
+if [ ${#filters[@]} -eq 0 ]; then
+  python3 -I scripts/lib/provisioning_profile_tests.py
+fi
+
 run_filtered test ${keep_awake[@]+"${keep_awake[@]}"} swift test ${filters[@]+"${filters[@]}"}
 
 # Any warning fails the run, compiler warnings and runtime issues alike. The gate reads xcsift's `warnings` count, so it

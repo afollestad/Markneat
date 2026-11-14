@@ -9,6 +9,7 @@ import Observation
 final class SettingsModel {
     var page = SettingsPage.appearance
     @ObservationIgnored let updates: UpdatesModel
+    @ObservationIgnored let iCloud: ICloudSyncModel
     private(set) var isDefaultMarkdownApp: Bool
     /// While macOS is making Markneat the default, so Make Default can't ask twice.
     private(set) var isMakingDefault = false
@@ -17,10 +18,12 @@ final class SettingsModel {
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private let system: any AppSystem
 
-    init(services: AppServices) {
+    /// `iCloud` stands in for the app's iCloud sync, for a test.
+    init(services: AppServices, iCloud: ICloudSyncModel? = nil) {
         store = services.settings
         system = services.system
         updates = services.updates
+        self.iCloud = iCloud ?? services.iCloud
         isDefaultMarkdownApp = services.system.isDefaultMarkdownApp
     }
 
@@ -48,6 +51,11 @@ final class SettingsModel {
         if updates.manager.badgeState != .none {
             page = .updates
         }
+    }
+
+    /// The sidebar's sync glyph: Settings opens on iCloud.
+    func show(_ page: SettingsPage) {
+        self.page = page
     }
 
     /// Markneat ▸ Check for Updates…: Updates, checking.
@@ -82,6 +90,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case appearance
     case editing
     case general
+    case iCloud
     case updates
 
     var id: Self { self }
@@ -91,6 +100,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .editing: "Editing"
         case .general: "General"
+        case .iCloud: "iCloud"
         case .updates: "Updates"
         }
     }
@@ -100,6 +110,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush"
         case .editing: "pencil"
         case .general: "gearshape"
+        case .iCloud: "icloud"
         case .updates: "arrow.down.circle"
         }
     }
@@ -109,6 +120,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "How documents look: the theme, fonts, text size, spacing, and column width."
         case .editing: "Spelling and grammar checks as you type."
         case .general: "Which app opens Markdown files."
+        case .iCloud: "Your iCloud workspaces and settings on every Mac you sign in to."
         case .updates: "New versions of Markneat, downloaded and verified before they install."
         }
     }

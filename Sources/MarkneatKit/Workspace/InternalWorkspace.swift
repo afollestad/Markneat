@@ -24,3 +24,10 @@ public enum WorkspaceRegistryError: Error, Equatable, Sendable {
     case lastWorkspace
     case notFound
 }
+
+/// A change the person made to the iCloud workspaces on this Mac (`InternalWorkspaceRegistry.onLocalChange`).
+enum WorkspaceRegistryChange: Equatable, Sendable {
+    case created(WorkspaceID)
+    case renamed(WorkspaceID)
+    case deleted(WorkspaceID)
+}

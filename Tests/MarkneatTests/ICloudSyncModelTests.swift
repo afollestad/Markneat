@@ -1,0 +1,95 @@
+import Foundation
+import MarkneatTestSupport
+import Testing
+
+@testable import Markneat
+@testable import MarkneatKit
+
+/// iCloud sync as Settings drives it: its toggles start and stop it, it turns them off when it stops itself, and what
+/// waits for the person shows.
+@MainActor
+struct ICloudSyncModelTests {
+    func model(_ app: TestApp, sync: WorkspaceSync, expiry: Date? = nil) -> ICloudSyncModel {
+        ICloudSyncModel(
+            sync: sync,
+            settings: app.services.settings,
+            registry: app.services.workspaces,
+            system: app.system,
+            profileExpiry: expiry,
+            now: { Date(timeIntervalSince1970: 1_000_000) }
+        )
+    }
+
+    @Test
+    func aTestProfileNeverSyncs() {
+        let app = TestApp()
+        defer { app.cleanUp() }
+
+        #expect(!app.services.iCloud.isAvailable)
+        #expect(app.services.iCloud.status == .unavailable)
+    }
+
+    @Test
+    func theTogglesStartAndStopSync() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+
+        model.start()
+        try await waitUntil { sync.isStarted && sync.status != .off }
+        model.setSyncsWorkspaces(false)
+        #expect(sync.isStarted, "Settings still sync")
+        model.setSyncsSettings(false)
+        #expect(!sync.isStarted)
+        #expect(sync.status == .off)
+
+        model.setSyncsSettings(true)
+        try await waitUntil { sync.isStarted }
+        #expect(!app.services.settings.settings.syncsWorkspaces)
+    }
+
+    @Test
+    func syncStoppingItselfTurnsTheTogglesOff() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        model.start()
+        try await waitUntil { sync.isStarted && sync.status != .off }
+
+        sync.stopAfterServerReset(.dataDeleted)
+
+        #expect(!model.isOn)
+        #expect(model.status == .stopped(.dataDeleted))
+        #expect(model.needsAttention)
+    }
+
+    @Test
+    func whatWaitsForThePersonShowsByName() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let work = try app.services.workspaces.create(named: "Work")
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync, expiry: Date(timeIntervalSince1970: 1_000_000 + 7 * 24 * 60 * 60))
+
+        sync.awaitingConfirmation = [work.id]
+        sync.detachedWorkspaces = [.notes]
+
+        #expect(model.deletionsAwaitingConfirmation.map(\.name) == ["Work"])
+        #expect(model.detachedWorkspaceNames == ["Notes"])
+        #expect(model.needsAttention)
+        #expect(model.profileExpiryWarning != nil, "A week left is inside the warning")
+    }
+
+    @Test
+    func openingICloudSettingsAndTheBackupGoThroughTheSystem() {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let model = model(app, sync: WorkspaceSync.stubbed(for: app))
+
+        model.openICloudSettings()
+
+        #expect(app.system.opened == [ICloudSyncModel.iCloudSettingsURL].compactMap { $0 })
+    }
+}

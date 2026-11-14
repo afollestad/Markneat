@@ -13,6 +13,7 @@ struct SidebarFooter: View {
             HStack(spacing: 8) {
                 SidebarWorkspacesMenu(model: model)
                 Spacer(minLength: 8)
+                SidebarSyncStatus(model: model)
                 SidebarOpenMenu(model: model)
             }
             .padding(.horizontal, 12)
@@ -83,5 +84,55 @@ struct SidebarOpenMenu: View {
         .fixedSize()
         .help("Open a folder or Markdown files")
         .accessibilityLabel("Open")
+    }
+}
+
+/// Where iCloud sync stands, in an iCloud workspace's window while sync is on or wants something; a click opens
+/// Settings ▸ iCloud.
+struct SidebarSyncStatus: View {
+    let model: WorkspaceWindowModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let sync = model.services.iCloud
+        if model.internalID != nil, sync.isAvailable, sync.isOn || sync.needsAttention {
+            let description = Self.description(of: sync)
+            Button {
+                model.services.settingsWindow.show(.iCloud)
+                openWindow(id: SettingsWindow.id)
+            } label: {
+                Image(systemName: Self.symbol(for: sync))
+            }
+            .buttonStyle(.borderless)
+            .help(description)
+            .accessibilityLabel("iCloud Sync")
+            .accessibilityValue(description)
+        }
+    }
+
+    static func symbol(for sync: ICloudSyncModel) -> String {
+        if sync.needsAttention {
+            return "exclamationmark.icloud"
+        }
+        switch sync.status {
+        case .syncing: return "arrow.triangle.2.circlepath.icloud"
+        case .upToDate: return "checkmark.icloud"
+        default: return "icloud.slash"
+        }
+    }
+
+    static func description(of sync: ICloudSyncModel) -> String {
+        if !sync.deletionsAwaitingConfirmation.isEmpty {
+            return "A workspace was deleted on another Mac; open Settings to choose what happens here"
+        }
+        switch sync.status {
+        case .syncing: return "Syncing with iCloud"
+        case .upToDate: return "Up to date with iCloud"
+        case .signedOut: return "Sign in to iCloud to sync"
+        case .accountChanged: return "Paused: a different iCloud account is signed in"
+        case .stopped: return "iCloud sync turned off; open Settings for why"
+        case .failed: return "iCloud sync needs attention; open Settings for details"
+        case .off, .unavailable: return "iCloud sync is off"
+        }
     }
 }

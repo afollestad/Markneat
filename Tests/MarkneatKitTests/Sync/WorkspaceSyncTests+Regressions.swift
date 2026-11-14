@@ -1,0 +1,249 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+import MarkneatTestSupport
+
+/// What once lost content or never settled between two Macs.
+extension WorkspaceSyncTests {
+    @Test
+    func aRenameThatChangesOnlyCaseSettles() async throws {
+        try macA.write("text\n", "note.md")
+        try macA.write("inner\n", "ideas/x.md")
+        await syncBoth()
+
+        let folder = macA.folder()
+        try FileManager.default.moveItem(at: folder.appendingPathComponent("note.md"), to: folder.appendingPathComponent("tmp.md"))
+        try FileManager.default.moveItem(at: folder.appendingPathComponent("tmp.md"), to: folder.appendingPathComponent("Note.md"))
+        try FileManager.default.moveItem(at: folder.appendingPathComponent("ideas"), to: folder.appendingPathComponent("tmp"))
+        try FileManager.default.moveItem(at: folder.appendingPathComponent("tmp"), to: folder.appendingPathComponent("Ideas"))
+        for _ in 0..<3 {
+            await syncBoth()
+        }
+
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Note.md": "text\n", "Ideas/x.md": "inner\n"]
+        #expect(macA.files() == expected)
+        #expect(macB.files() == expected)
+        #expect(cloud.files(in: .notes) == expected)
+    }
+
+    @Test
+    func anEditThatCantBeWrittenHereIsntSentBackOverTheOthers() async throws {
+        let url = try macB.write("v1\n", "Locked.md")
+        await syncBoth()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+
+        try macA.write("v2\n", "Locked.md")
+        await macA.sync()
+        await macB.sync()
+        await macB.sync()
+        await macA.sync()
+
+        #expect(macB.read("Locked.md") == "v1\n")
+        #expect(cloud.files(in: .notes)["Locked.md"] == "v2\n")
+        #expect(macA.read("Locked.md") == "v2\n")
+
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path)
+        await macB.sync()
+        #expect(macB.read("Locked.md") == "v2\n", "Applied once it can be written")
+    }
+
+    @Test
+    func aConflictCopyOfALongNameFitsTheFileSystem() async throws {
+        let stem = String(repeating: "長", count: 80)
+        try macA.write("draft\n", "\(stem).md")
+        await syncBoth()
+
+        try macA.write("A\n", "\(stem).md")
+        try macB.write("B\n", "\(stem).md")
+        await syncBoth()
+        await syncBoth()
+
+        let copies = macB.files().filter { $0.key.contains("(Conflict from Mac A)") }
+        #expect(copies.values.sorted() == ["A\n"])
+        #expect(macB.read("\(stem).md") == "B\n")
+        #expect(macA.files() == macB.files())
+    }
+
+    @Test
+    func comingBackToAnEarlierAccountDeletesNothingThere() async throws {
+        try macB.write("keep\n", "Keep.md")
+        await syncBoth()
+        let first = cloud.snapshot()
+
+        cloud.signIn(as: "account-b")
+        await macB.restart()
+        await macB.sync.resolveAccountChange(.startFresh)
+
+        cloud.restore(first)
+        await macB.restart()
+        await macB.sync.resolveAccountChange(.merge)
+        await macB.sync()
+
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Keep.md": "keep\n"]
+        #expect(cloud.files(in: .notes) == expected, "Set aside under the other account, not deleted from this one")
+        #expect(macB.files() == expected, "Merging brings them back")
+    }
+
+    @Test
+    func aDeletionWaitsForAFetchThatSucceeds() async throws {
+        try macA.write("v1\n", "File.md")
+        await syncBoth()
+
+        // B deletes it offline while A's edit reaches iCloud; B's fetch fails, so it never sees the edit.
+        macB.transport.failsFetch = true
+        try FileManager.default.removeItem(at: macB.folder().appendingPathComponent("File.md"))
+        try macA.write("v2 edited\n", "File.md")
+        await macA.sync()
+        await macB.sync()
+        #expect(cloud.files(in: .notes)["File.md"] == "v2 edited\n", "Offline, the deletion waits for a fetch that succeeds")
+
+        macB.transport.failsFetch = false
+        await macB.sync()
+        await macA.sync()
+        #expect(macB.read("File.md") == "v2 edited\n", "The edit wins over the deletion")
+        #expect(macA.read("File.md") == "v2 edited\n")
+        #expect(macA.trashed.isEmpty)
+    }
+
+    @Test
+    func aFolderBothMacsMadeSettlesOnOneRecord() async throws {
+        for mac in [macA, macB] {
+            try FileManager.default.createDirectory(at: mac.folder().appendingPathComponent("Ideas"), withIntermediateDirectories: true)
+        }
+        await macA.sync()
+        await macB.sync()
+        await syncBoth()
+        await syncBoth()
+        let sequence = cloud.sequence
+        await syncBoth()
+
+        #expect(macA.folders() == ["Ideas"])
+        #expect(macB.folders() == ["Ideas"])
+        #expect(cloud.records.values.filter { $0.type == .folder }.count == 1)
+        #expect(cloud.sequence == sequence, "Nothing more changes once settled")
+        #expect(macA.trashed.isEmpty && macB.trashed.isEmpty)
+    }
+
+    @Test
+    func aFileDeletedInAFolderRenamedAtOnceStaysDeleted() async throws {
+        try macA.write("a\n", "Folder/A.md")
+        try macA.write("b\n", "Folder/B.md")
+        await syncBoth()
+
+        try FileManager.default.removeItem(at: macA.folder().appendingPathComponent("Folder/B.md"))
+        try FileManager.default.moveItem(at: macA.folder().appendingPathComponent("Folder"), to: macA.folder().appendingPathComponent("Renamed"))
+        await syncBoth()
+        await syncBoth()
+
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Renamed/A.md": "a\n"]
+        #expect(macA.files() == expected)
+        #expect(macB.files() == expected)
+    }
+
+    @Test
+    func aNewMacsUntouchedNotesGoesWhereNotesWasDeleted() async throws {
+        let work = try macA.registry.create(named: "Work")
+        await syncBoth()
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        await macC.start()
+        await macC.sync()
+        try await waitUntil { macC.registry.workspace(.notes) == nil }
+
+        #expect(macC.registry.workspaces.map(\.id) == [work.id])
+        #expect(macC.trashed == ["Notes"])
+        #expect(!cloud.zones.contains(.workspace(.notes)))
+    }
+
+    @Test
+    func aNewMacsNotesWithNotesInItSyncsAgainWhereNotesWasDeleted() async throws {
+        _ = try macA.registry.create(named: "Work")
+        await syncBoth()
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        try macC.write("written before syncing\n", "Mine.md")
+        await macC.start()
+        await macC.sync()
+        await macC.sync()
+        await macA.sync()
+
+        #expect(cloud.files(in: .notes)["Mine.md"] == "written before syncing\n")
+        #expect(macA.registry.workspace(.notes) != nil, "Withdrawn, the deletion no longer holds anywhere")
+        #expect(macA.read("Mine.md") == "written before syncing\n")
+    }
+
+    @Test
+    func aNewMacsNotesBeingEditedStaysWhereNotesWasDeleted() async throws {
+        _ = try macA.registry.create(named: "Work")
+        await syncBoth()
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        let welcome = macC.folder().appendingPathComponent(WelcomeTemplate.fileName)
+        macC.host.unsaved = [welcome.standardizedFileURL.path]
+        await macC.start()
+        await macC.sync()
+        #expect(macC.registry.workspace(.notes) != nil, "Edits not yet saved wait")
+
+        try macC.write("My own welcome\n", WelcomeTemplate.fileName)
+        macC.host.unsaved = []
+        await macC.sync()
+        await macC.sync()
+
+        #expect(macC.registry.workspace(.notes) != nil)
+        #expect(macC.trashed.isEmpty)
+        #expect(cloud.files(in: .notes)[WelcomeTemplate.fileName] == "My own welcome\n", "Edited, it syncs again")
+    }
+
+    @Test
+    func aDeletionWithdrawnElsewhereIsSeenByAWholeFetch() async throws {
+        _ = try macA.registry.create(named: "Work")
+        await syncBoth()
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        await macC.start()
+        await macC.sync()
+        try await waitUntil { macC.registry.workspace(.notes) == nil }
+
+        let macD = SyncTestMac(cloud: cloud, name: "Mac D")
+        defer { macD.cleanUp() }
+        try macD.write("from D\n", "D.md")
+        await macD.start()
+        await macD.sync()
+        await macD.sync()
+        macC.sync.requestRefetch()
+        await macC.sync()
+        try macC.write("from C\n", "C.md")
+        await macC.sync()
+
+        #expect(cloud.files(in: .notes)["C.md"] == "from C\n", "Notes syncs from C again")
+        #expect(macC.read("D.md") == "from D\n")
+    }
+
+    @Test
+    func theConflictStemKeepsItsSuffixAndFits() {
+        let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
+        let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")
+
+        #expect(stem.hasSuffix(" (Conflict from Al's Mac-Studio- 2)"))
+        #expect(stem.utf8.count + ".md".utf8.count + 4 <= 255)
+        #expect(emoji.utf8.count + ".md".utf8.count + 4 <= 255)
+        #expect(WorkspaceSync.conflictStem("Note", from: " ", pathExtension: "md") == "Note (Conflict from Another Mac)")
+    }
+}

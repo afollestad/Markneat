@@ -70,6 +70,8 @@ private struct SettingsDetail: View {
                     EditingSettingsPage(model: model)
                 case .general:
                     GeneralSettingsPage(model: model)
+                case .iCloud:
+                    ICloudSettingsPage(model: model.iCloud)
                 case .updates:
                     UpdatesSettingsPage(model: model)
                 }

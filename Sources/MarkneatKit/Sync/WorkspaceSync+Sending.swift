@@ -1,0 +1,200 @@
+import Foundation
+
+/// This Mac's queued changes as they go out, and what the server said about each.
+extension WorkspaceSync {
+    func handleSent(_ results: [SyncSendResult]) {
+        guard let store else {
+            return
+        }
+        var conflicts: [SyncZone: [SyncRecord]] = [:]
+        for result in results {
+            if let id = result.recordID {
+                if case .tooLarge = result {
+                    refusedAsTooLarge(id)
+                }
+                removeStaged(for: id)
+                if case .failed = result {
+                    failedSends.insert(id)
+                } else {
+                    failedSends.remove(id)
+                }
+                switch result {
+                case .saved:
+                    break
+                default:
+                    sent[id] = nil
+                }
+            }
+            if case .conflict(let id, let server) = result, id.tombstonedWorkspace == nil {
+                conflicts[id.zone, default: []].append(server)
+            } else {
+                handle(result, in: store)
+            }
+        }
+        // Another Mac saved first: its version applies as a fetched one would, merging with this Mac's, and whatever
+        // still differs here goes out again over it (`queueIfDiffering`).
+        var fetchesAgain = false
+        for (zone, records) in conflicts.sorted(by: { $0.key.name < $1.key.name }) {
+            // A large file's server version can come without its asset; the next fetch brings it whole.
+            let complete = records.filter { $0.type != .file || $0.content != nil }
+            fetchesAgain = fetchesAgain || complete.count < records.count
+            apply(SyncFetchedZone(zone: zone, changed: complete, deleted: []))
+        }
+        if fetchesAgain {
+            Task { await self.syncNow() }
+        }
+        store.save()
+        publishChoices()
+    }
+
+    /// What one result means for what's agreed, but for a conflict over a record, which `handleSent` merges.
+    private func handle(_ result: SyncSendResult, in store: SyncBaseStore) {
+        switch result {
+        case .saved(let record):
+            saved(record)
+        case .deleted(let id):
+            store.removeBase(id)
+            store.clearPending(id)
+        case .zoneSaved(let zone):
+            failingZones.remove(zone)
+        case .zoneSaveFailed(let zone, let message):
+            reportFailure(message)
+            failingZones.insert(zone)
+        case .zoneDeleted(let zone):
+            store.forget(zone)
+            if let workspace = zone.workspace {
+                store.update { $0.outgoingZoneDeletions.remove(workspace) }
+            }
+        case .conflict(let id, let server):
+            // The server holds a tombstone for it already: as good as saved.
+            store.setBase(id, .init(systemFields: server.systemFields))
+            tombstoneSaved(id)
+        case .zoneMissing(let id):
+            zoneMissing(for: id)
+        case .missingOnServer(let id):
+            store.update { $0.bases[id.description]?.systemFields = nil }
+            transport.enqueue([.save(id)])
+        case .tooLarge:
+            break
+        case .failed(_, let message):
+            reportFailure(message)
+        }
+    }
+
+    /// Takes `record` as agreed, measuring the clock skew from it, and its change as sent unless this Mac's copy differs
+    /// from it still, as when it was edited while the save was out.
+    private func saved(_ record: SyncRecord) {
+        guard let store else {
+            return
+        }
+        let id = record.id
+        let outgoing = sent.removeValue(forKey: id)
+        if let server = record.serverModifiedAt {
+            store.update { $0.clockSkew = self.now().timeIntervalSince(server) }
+        }
+        if id.tombstonedWorkspace != nil {
+            store.setBase(id, .init(systemFields: record.systemFields))
+            tombstoneSaved(id)
+            return
+        }
+        if let workspace = id.zone.workspace, !isSyncable(workspace) {
+            // Saved as the workspace was deleted or set aside here: nothing of it is kept.
+            return
+        }
+        var base = Self.agreedBase(of: record)
+        base.systemFields = record.systemFields
+        store.setBase(id, base)
+        if record.type == .file {
+            store.setBaseContent(outgoing?.baseContent, for: id)
+        }
+        switch record.type {
+        case .settings:
+            reconcileSettings()
+        case .workspace:
+            if let workspace = id.zone.workspace, registry.workspace(workspace)?.name != base.name {
+                transport.enqueue([.save(id)])
+            } else {
+                store.clearPending(id)
+            }
+        case .folder, .file:
+            queueIfDiffering(id)
+        case .tombstone:
+            break
+        }
+    }
+
+    /// What a record says, as a base: what the Mac that sent it held.
+    static func agreedBase(of record: SyncRecord) -> SyncBaseStore.Base {
+        switch record.type {
+        case .file:
+            let file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)
+            return .init(path: file?.path, digest: file?.digest)
+        case .folder:
+            return .init(path: SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload)?.path)
+        case .workspace:
+            return .init(name: SyncPayloads.decode(SyncPayloads.Workspace.self, from: record.payload)?.name)
+        case .settings:
+            return .init(digest: SyncDigest.of(record.payload))
+        case .tombstone:
+            return .init()
+        }
+    }
+
+    /// A saved tombstone lets its zone be deleted, and that deletion is kept in the state until it's done.
+    func tombstoneSaved(_ id: SyncRecordID) {
+        guard let store, let workspace = id.tombstonedWorkspace, store.state.outgoingTombstones.contains(workspace) else {
+            return
+        }
+        store.update { state in
+            state.outgoingTombstones.remove(workspace)
+            state.outgoingZoneDeletions.insert(workspace)
+        }
+        transport.enqueue([.deleteZone(.workspace(workspace))])
+    }
+
+    /// A save refused because its zone is gone. Sent before its zone was, as in a first upload, it goes again with the
+    /// zone; a zone that failed to save holds it until Sync Now. Otherwise the zone existed and is gone, which only the
+    /// next fetch can explain: deleted with a tombstone, or vanished, and either way judged there, never recreated here.
+    private func zoneMissing(for id: SyncRecordID) {
+        guard let store else {
+            return
+        }
+        if let workspace = id.zone.workspace, store.state.tombstones.contains(workspace) {
+            store.clearPending(id)
+        } else if failingZones.contains(id.zone) {
+            failedSends.insert(id)
+        } else if !store.hasBases(in: id.zone) {
+            transport.enqueue([.saveZone(id.zone), .save(id)])
+        } else {
+            requestRefetch()
+        }
+    }
+
+    /// Notes what iCloud refused as too large, so the same content isn't sent again.
+    private func refusedAsTooLarge(_ id: SyncRecordID) {
+        guard let store else {
+            return
+        }
+        if let digest = sent[id]?.base.digest ?? store.entry(id)?.digest {
+            store.update { $0.tooLarge[id.description] = digest }
+        }
+        let name = store.entry(id).map { ($0.path as NSString).lastPathComponent } ?? "An item"
+        report("“\(name)” is too large for iCloud, so it stays on this Mac.")
+    }
+
+    /// Queues again what merely failed to send, as a deletion when that's what this Mac has pending: iCloud drops such a
+    /// change rather than retrying it, as for a full quota. Only Sync Now does, so a change that keeps failing isn't sent
+    /// again after every edit.
+    func resendFailures() {
+        guard let store else {
+            return
+        }
+        transport.enqueue(failedSends.sorted().map { id in
+            store.pending(id)?.isDeletion == true ? .delete(id) : .save(id)
+        })
+        failedSends = []
+        failingZones = []
+        transport.enqueue(store.state.outgoingTombstones.sorted { $0.rawValue < $1.rawValue }.map { .save(.tombstone($0)) })
+        transport.enqueue(store.state.outgoingZoneDeletions.sorted { $0.rawValue < $1.rawValue }.map { .deleteZone(.workspace($0)) })
+    }
+}

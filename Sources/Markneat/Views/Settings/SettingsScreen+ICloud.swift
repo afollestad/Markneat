@@ -1,0 +1,209 @@
+import MarkneatKit
+import SwiftUI
+
+/// iCloud sync: what syncs, where it stands, and the choices only the person can make, each shown only while it's open.
+struct ICloudSettingsPage: View {
+    let model: ICloudSyncModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
+            SettingsFormSection("iCloud") {
+                SettingsToggleRow(
+                    "Sync iCloud workspaces",
+                    helpText: Self.workspacesHelp,
+                    isOn: Binding(get: { model.syncsWorkspaces && model.isAvailable }, set: { model.setSyncsWorkspaces($0) })
+                )
+                .disabled(!model.isAvailable)
+                SettingsToggleRow(
+                    "Sync settings",
+                    helpText: Self.settingsHelp,
+                    isOn: Binding(get: { model.syncsSettings && model.isAvailable }, set: { model.setSyncsSettings($0) })
+                )
+                .disabled(!model.isAvailable)
+                SettingsFormRow {
+                    SettingsResponsiveControlRow("Status") {
+                        ICloudStatusView(status: model.status)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+                ForEach(model.issues, id: \.self) { issue in
+                    SettingsFormRow {
+                        SettingsErrorLabel(issue)
+                    }
+                }
+                SettingsFormRow(showsDivider: false) {
+                    ICloudActions(model: model)
+                }
+            }
+            if case .accountChanged = model.status {
+                ICloudAccountChoice(model: model)
+            }
+            ForEach(model.deletionsAwaitingConfirmation) { workspace in
+                ICloudDeletionChoice(model: model, workspace: workspace)
+            }
+            if !model.detachedWorkspaceNames.isEmpty {
+                SettingsFormSection("Kept on This Mac") {
+                    SettingsFormRow(showsDivider: false) {
+                        Text(Self.detachedMessage(model.detachedWorkspaceNames))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            if let expiry = model.profileExpiryWarning {
+                SettingsFormSection("This Copy of Markneat") {
+                    SettingsFormRow(showsDivider: false) {
+                        SettingsErrorLabel(Self.expiryMessage(expiry))
+                    }
+                }
+            }
+        }
+    }
+
+    private static let workspacesHelp = "Every iCloud workspace's notes, folders, and images, end-to-end encrypted. "
+        + "Folders opened from elsewhere on your Mac stay on it."
+
+    private static let settingsHelp = "Appearance, spelling, and Show All Files. Text size, column width, and update "
+        + "checks stay with each Mac."
+
+    static func detachedMessage(_ names: [String]) -> String {
+        "\(names.map { "“\($0)”" }.joined(separator: ", ")) \(names.count == 1 ? "stays" : "stay") on this Mac and no "
+            + "longer \(names.count == 1 ? "syncs" : "sync"): \(names.count == 1 ? "it was" : "they were") deleted elsewhere "
+            + "and you kept \(names.count == 1 ? "it" : "them"), or \(names.count == 1 ? "it" : "they") disappeared from iCloud."
+    }
+
+    static func expiryMessage(_ date: Date) -> String {
+        "This copy of Markneat stops opening after \(date.formatted(date: .abbreviated, time: .omitted)), when its iCloud "
+            + "permission expires. Update Markneat before then."
+    }
+}
+
+/// Open iCloud Settings, Show Backup in Finder, and Sync Now: secondary actions, outside the toggles' labels.
+private struct ICloudActions: View {
+    let model: ICloudSyncModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button("Open iCloud Settings…") { model.openICloudSettings() }
+                .help("Where you sign in to iCloud, or delete Markneat's data from it")
+            if model.backupDirectory != nil {
+                Button("Show Backup in Finder") { model.showBackup() }
+                    .help("The copy of your iCloud workspaces made before this Mac first synced")
+            }
+            Spacer(minLength: 0)
+            Button("Sync Now") { model.syncNow() }
+                .disabled(!canSyncNow)
+        }
+    }
+
+    private var canSyncNow: Bool {
+        guard model.isOn, model.isAvailable else {
+            return false
+        }
+        switch model.status {
+        case .syncing, .unavailable, .off, .accountChanged, .stopped:
+            return false
+        case .signedOut, .upToDate, .failed:
+            return true
+        }
+    }
+}
+
+private struct ICloudStatusView: View {
+    let status: SyncStatus
+
+    var body: some View {
+        switch status {
+        case .unavailable:
+            Text("This build of Markneat can't use iCloud.")
+                .foregroundStyle(.secondary)
+        case .off:
+            Text("Off")
+                .foregroundStyle(.secondary)
+        case .signedOut:
+            Text("Sign in to iCloud to sync.")
+                .foregroundStyle(.secondary)
+        case .syncing:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Syncing…")
+                    .foregroundStyle(.secondary)
+            }
+        case .upToDate(let date):
+            Label {
+                Text("Synced \(date, format: Date.FormatStyle(date: .abbreviated, time: .shortened))")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+            }
+            .foregroundStyle(.green)
+        case .accountChanged:
+            Text("Paused: a different iCloud account is signed in.")
+                .foregroundStyle(.orange)
+        case .stopped(.dataDeleted):
+            SettingsErrorLabel("Markneat's iCloud data was deleted, so sync turned off. Turning it on uploads this Mac's workspaces again.")
+        case .stopped(.encryptionReset):
+            SettingsErrorLabel("Your iCloud encrypted data was reset, so sync turned off. Turning it on uploads this Mac's workspaces again.")
+        case .failed(let message):
+            SettingsErrorLabel(message)
+        }
+    }
+}
+
+/// What becomes of this Mac's workspaces in an iCloud account other than the one they last synced with.
+private struct ICloudAccountChoice: View {
+    let model: ICloudSyncModel
+
+    var body: some View {
+        SettingsFormSection("Another iCloud Account") {
+            SettingsFormRow {
+                Text(Self.explanation)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            SettingsFormRow(showsDivider: false) {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button("Start Fresh") { model.resolveAccountChange(.startFresh) }
+                        .help("Moves this Mac's workspaces to the Trash, keeping a backup, and downloads this account's")
+                    Button("Merge") { model.resolveAccountChange(.merge) }
+                        .help("Syncs this Mac's workspaces into this account, with what it already holds")
+                }
+            }
+        }
+    }
+
+    static let explanation = "This Mac's iCloud workspaces last synced with another iCloud account. Merge them into this "
+        + "one, or start fresh with only this account's: this Mac's go to the Trash, and a backup of them stays in Settings."
+}
+
+/// Whether a workspace another Mac deleted goes to the Trash here too.
+private struct ICloudDeletionChoice: View {
+    let model: ICloudSyncModel
+    let workspace: InternalWorkspace
+
+    static func explanation(_ name: String) -> String {
+        "Another Mac deleted “\(name)”. Move it to the Trash here too, where Finder can put it back, or keep it on this "
+            + "Mac, out of sync?"
+    }
+
+    var body: some View {
+        SettingsFormSection("Deleted on Another Mac") {
+            SettingsFormRow {
+                Text(Self.explanation(workspace.name))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            SettingsFormRow(showsDivider: false) {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button("Keep on This Mac") { model.confirmDeletion(of: workspace.id, false) }
+                    Button("Move to Trash", role: .destructive) { model.confirmDeletion(of: workspace.id, true) }
+                }
+            }
+        }
+    }
+}

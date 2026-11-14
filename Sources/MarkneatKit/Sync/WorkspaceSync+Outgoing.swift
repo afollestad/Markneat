@@ -1,0 +1,378 @@
+import Foundation
+
+/// This Mac's changes on their way out: each workspace's folder is compared, item by item, against what was last synced,
+/// so a change made while Markneat was closed, or sync was off, goes out on the next reconcile just as one made a moment
+/// ago does.
+extension WorkspaceSync {
+    /// Files at or under this size travel inside their record; larger ones as an asset.
+    static let inlineLimit = 500 * 1_024
+    /// Text files at or under this size keep their agreed content for merging; larger ones conflict instead.
+    static let mergeLimit = 5 * 1_024 * 1_024
+
+    func registryChanged(_ change: WorkspaceRegistryChange) {
+        guard store != nil else {
+            // Connecting compares everything, deletions included (`reconcileEverything`).
+            return
+        }
+        switch change {
+        case .created(let id):
+            reconcileWorkspaceRecord(id)
+            dirtyWorkspaces.insert(id)
+        case .renamed(let id):
+            reconcileWorkspaceRecord(id)
+        case .deleted(let id):
+            // While workspaces don't sync, turning them on again tells the other Macs (`reconcileEverything`).
+            if syncsWorkspaces {
+                workspaceDeletedHere(id)
+            }
+        }
+        scheduleLocalSync()
+    }
+
+    func settingsChanged() {
+        reconcileSettings()
+        scheduleLocalSync()
+    }
+
+    /// Whether `id` syncs now: listed, and neither kept out, held back, nor on its way out.
+    func isSyncable(_ id: WorkspaceID) -> Bool {
+        guard let store, syncsWorkspaces, registry.workspace(id) != nil, !removing.contains(id) else {
+            return false
+        }
+        let state = store.state
+        return !state.detached.contains(id) && !state.deferred.contains(id) && !state.awaitingConfirmation.contains(id)
+            && !state.outgoingTombstones.contains(id) && !state.outgoingZoneDeletions.contains(id) && !state.tombstones.contains(id)
+    }
+
+    /// Compares everything with what was last synced; a workspace synced here that's gone from the list was deleted
+    /// while sync wasn't looking.
+    func reconcileEverything() async {
+        guard let store else {
+            return
+        }
+        reconcileSettings()
+        if syncsWorkspaces {
+            for zone in store.syncedZones {
+                guard case .workspace(let id) = zone, registry.workspace(id) == nil, !removing.contains(id) else {
+                    continue
+                }
+                workspaceDeletedHere(id)
+            }
+        }
+        for workspace in registry.workspaces {
+            reconcileWorkspaceRecord(workspace.id)
+            await reconcile(workspace.id)
+            guard self.store === store else {
+                return
+            }
+        }
+    }
+
+    /// The workspace was deleted here: unless another Mac deleted it too, or it never synced, a tombstone goes out, then
+    /// its zone, so every Mac learns it went on purpose.
+    func workspaceDeletedHere(_ id: WorkspaceID) {
+        guard let store else {
+            return
+        }
+        let zone = SyncZone.workspace(id)
+        held = held.filter { $0.key.zone != zone }
+        transport.cancelPending(in: zone)
+        let state = store.state
+        if state.tombstones.contains(id) || state.awaitingConfirmation.contains(id) || state.detached.contains(id) {
+            store.forget(zone)
+            store.update { state in
+                state.awaitingConfirmation.removeAll { $0 == id }
+                state.detached.remove(id)
+            }
+            store.save()
+            publishChoices()
+            return
+        }
+        guard !state.outgoingTombstones.contains(id), !state.outgoingZoneDeletions.contains(id) else {
+            return
+        }
+        store.forget(zone)
+        store.update { $0.outgoingTombstones.insert(id) }
+        var changes: [SyncPendingChange] = []
+        if !store.hasBases(in: .library) {
+            changes.append(.saveZone(.library))
+        }
+        changes.append(.save(.tombstone(id)))
+        transport.enqueue(changes)
+        store.save()
+    }
+
+    func reconcileSettings() {
+        guard let store, syncsSettings, !store.state.settingsDeferred else {
+            return
+        }
+        let digest = SyncDigest.of(SyncPayloads.settings(settings.settings))
+        guard store.base(.settings)?.digest != digest else {
+            store.clearPending(.settings)
+            return
+        }
+        store.notePending(.settings, fingerprint: digest, at: now())
+        var changes: [SyncPendingChange] = []
+        if !store.hasBases(in: .library) {
+            changes.append(.saveZone(.library))
+        }
+        changes.append(.save(.settings))
+        transport.enqueue(changes)
+    }
+
+    /// Queues the workspace's name when it never synced or was renamed here. Its entry holds the name this Mac last
+    /// gave it, which can differ from the one agreed (`InternalWorkspaceRegistry.availableName`).
+    func reconcileWorkspaceRecord(_ id: WorkspaceID) {
+        guard let store, isSyncable(id), let workspace = registry.workspace(id) else {
+            return
+        }
+        let recordID = SyncRecordID.workspace(id)
+        guard store.base(recordID) == nil || store.entry(recordID)?.path != workspace.name else {
+            return
+        }
+        store.setEntry(recordID, SyncBaseStore.Entry(path: workspace.name, isFolder: false))
+        store.notePending(recordID, fingerprint: "name:" + workspace.name, at: now())
+        var changes: [SyncPendingChange] = []
+        if !store.hasBases(in: .workspace(id)) {
+            changes.append(.saveZone(.workspace(id)))
+        }
+        changes.append(.save(recordID))
+        transport.enqueue(changes)
+    }
+
+    /// Lists the workspace's folder and queues what differs from what was last synced. A sync that applied another Mac's
+    /// changes to it meanwhile makes the listing stale, so it lists again.
+    func reconcile(_ id: WorkspaceID) async {
+        let zone = SyncZone.workspace(id)
+        for _ in 0..<3 {
+            guard let store, isSyncable(id), let root = registry.directory(for: id) else {
+                return
+            }
+            var known: [String: WorkspaceScanner.Known] = [:]
+            for entry in store.entries(in: zone).values where !entry.isFolder {
+                known[entry.path] = WorkspaceScanner.Known(size: entry.size, modified: entry.modified, digest: entry.digest)
+            }
+            let applied = appliedGeneration[zone, default: 0]
+            guard let items = await WorkspaceScanner.scanInBackground(root, known: known) else {
+                report("Markneat couldn't read everything in “\(registry.workspace(id)?.name ?? "a workspace")”, so its changes wait.")
+                return
+            }
+            guard self.store === store, isSyncable(id) else {
+                return
+            }
+            guard appliedGeneration[zone, default: 0] == applied else {
+                continue
+            }
+            applyScan(items, in: zone)
+            queueDifferences(in: zone)
+            return
+        }
+    }
+
+    /// Records what the folder holds under the records syncing it (`SyncItemMatcher`), each item left over under a new
+    /// one, and forgets every entry nothing matched.
+    func applyScan(_ items: [ScannedItem], in zone: SyncZone) {
+        guard let store else {
+            return
+        }
+        let entries = store.entries(in: zone)
+        let matcher = SyncItemMatcher(items: items, entries: entries)
+        var matched = matcher.matched
+        for item in matcher.unmatched {
+            matched[newID(for: item, in: zone, taken: entries)] = item
+        }
+        for (id, item) in matched {
+            store.setEntry(id, SyncBaseStore.Entry(
+                path: item.path,
+                isFolder: item.isFolder,
+                digest: item.digest,
+                size: item.size,
+                modified: item.modified,
+                fileID: item.fileID
+            ))
+        }
+        for id in matcher.vanished.keys {
+            store.setEntry(id, nil)
+        }
+    }
+
+    /// A new record for an item found here: `Welcome.md` in Notes takes the name every Mac gives it, so the copies each
+    /// Mac made at first launch meet as one.
+    private func newID(for item: ScannedItem, in zone: SyncZone, taken: [SyncRecordID: SyncBaseStore.Entry]) -> SyncRecordID {
+        let welcome = SyncRecordID(zone: zone, name: SyncRecordID.welcomeName)
+        if zone == .workspace(.notes), !item.isFolder, item.path == WelcomeTemplate.fileName, taken[welcome] == nil,
+           store?.entry(welcome) == nil, store?.base(welcome) == nil {
+            return welcome
+        }
+        return .make(item.isFolder ? .folder : .file, in: zone)
+    }
+
+    /// Queues every folder and file whose entry differs from its base, and a deletion for each base with no entry.
+    func queueDifferences(in zone: SyncZone) {
+        guard let store, case .workspace = zone else {
+            return
+        }
+        let edited = now()
+        var changes: [SyncPendingChange] = []
+        if !store.hasBases(in: zone) {
+            changes.append(.saveZone(zone))
+        }
+        let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
+        // Folders before what they hold, so another Mac makes each before filling it.
+        for (id, entry) in entries.sorted(by: { (Self.depth($0.value.path), $0.key) < (Self.depth($1.value.path), $1.key) }) {
+            if !entry.isFolder, entry.digest == nil {
+                report("“\((entry.path as NSString).lastPathComponent)” is larger than 50 MB, so it stays on this Mac.")
+                continue
+            }
+            let base = store.base(id)
+            let differs = base == nil || base?.path != entry.path || (!entry.isFolder && base?.digest != entry.digest)
+            guard differs else {
+                store.clearPending(id)
+                continue
+            }
+            if let refused = store.state.tooLarge[id.description], refused == entry.digest {
+                continue
+            }
+            store.notePending(id, fingerprint: entry.path + "|" + (entry.digest ?? ""), at: edited)
+            changes.append(.save(id))
+        }
+        for id in store.baseIDs(in: zone).sorted() where id.name != SyncRecordID.workspaceName && entries[id] == nil {
+            store.notePending(id, fingerprint: nil, at: edited)
+            changes.append(.delete(id))
+        }
+        transport.enqueue(changes)
+    }
+
+    // MARK: - Building records
+
+    /// The record to send for `id`, built from what this Mac holds now, or `nil` to drop the change: one that no longer
+    /// exists, or holds only what the server has. Its `editedAt` reads on the server's clock (`clockSkew`).
+    func outgoingRecord(for id: SyncRecordID) -> SyncRecord? {
+        guard let store else {
+            return nil
+        }
+        removeStaged(for: id)
+        sent[id] = nil
+        guard let (built, outgoing) = build(id) else {
+            return nil
+        }
+        let base = store.base(id)
+        if let base, base.systemFields != nil, outgoing.base.path == base.path, outgoing.base.digest == base.digest,
+           outgoing.base.name == base.name, id.tombstonedWorkspace == nil {
+            if let staged = outgoing.staged {
+                try? FileManager.default.removeItem(at: staged)
+            }
+            store.clearPending(id)
+            return nil
+        }
+        var record = built
+        let edited = store.pending(id)?.editedAt ?? now()
+        record.editedAt = edited.addingTimeInterval(-clockSkew)
+        record.systemFields = base?.systemFields
+        sent[id] = outgoing
+        return record
+    }
+
+    private func build(_ id: SyncRecordID) -> (SyncRecord, SentRecord)? {
+        guard let store else {
+            return nil
+        }
+        if id == .settings {
+            guard syncsSettings, !store.state.settingsDeferred else {
+                return nil
+            }
+            let payload = SyncPayloads.settings(settings.settings)
+            return (SyncRecord(id: id, type: .settings, payload: payload), SentRecord(base: .init(digest: SyncDigest.of(payload))))
+        }
+        if let workspace = id.tombstonedWorkspace {
+            guard store.state.outgoingTombstones.contains(workspace) else {
+                return nil
+            }
+            return (SyncRecord(id: id, type: .tombstone, payload: SyncPayloads.encode(SyncPayloads.Tombstone(name: ""))), SentRecord(base: .init()))
+        }
+        guard case .workspace(let workspaceID) = id.zone, isSyncable(workspaceID), let workspace = registry.workspace(workspaceID) else {
+            return nil
+        }
+        if id.name == SyncRecordID.workspaceName {
+            let payload = SyncPayloads.encode(SyncPayloads.Workspace(name: workspace.name))
+            return (SyncRecord(id: id, type: .workspace, payload: payload), SentRecord(base: .init(name: workspace.name)))
+        }
+        return itemRecord(for: id, in: workspaceID)
+    }
+
+    /// A folder's or file's record, from its entry and the file as it is now; a file goes inline or as a staged copy.
+    private func itemRecord(for id: SyncRecordID, in workspace: WorkspaceID) -> (SyncRecord, SentRecord)? {
+        guard let store, var entry = store.entry(id), let root = registry.directory(for: workspace) else {
+            return nil
+        }
+        let url = root.appendingPathComponent(entry.path)
+        guard let current = WorkspaceScanner.item(at: url, path: entry.path), current.isFolder == entry.isFolder else {
+            // Gone or replaced since: the next reconcile says what became of it.
+            dirtyWorkspaces.insert(workspace)
+            return nil
+        }
+        if entry.isFolder {
+            let payload = SyncPayloads.encode(SyncPayloads.Folder(path: entry.path))
+            return (SyncRecord(id: id, type: .folder, payload: payload), SentRecord(base: .init(path: entry.path)))
+        }
+        guard let size = current.size, size <= WorkspaceScanner.maximumBytes, let read = read(url, size: size, entry: entry, current: current) else {
+            return nil
+        }
+        if entry.digest != read.digest || entry.size != size || entry.modified != current.modified {
+            entry.digest = read.digest
+            entry.size = size
+            entry.modified = current.modified
+            entry.fileID = current.fileID
+            store.setEntry(id, entry)
+        }
+        if store.state.tooLarge[id.description] == read.digest {
+            if let staged = read.staged {
+                try? FileManager.default.removeItem(at: staged)
+            }
+            return nil
+        }
+        let payload = SyncPayloads.encode(SyncPayloads.File(path: entry.path, digest: read.digest, size: size, editedOn: macName))
+        return (
+            SyncRecord(id: id, type: .file, payload: payload, content: read.content),
+            SentRecord(base: .init(path: entry.path, digest: read.digest), baseContent: read.text, staged: read.staged)
+        )
+    }
+
+    /// A file's content as it goes out: read inline when small, otherwise a staged copy, whose digest is computed
+    /// again only when the file changed since its entry was made.
+    private func read(_ url: URL, size: Int, entry: SyncBaseStore.Entry, current: ScannedItem) -> FileRead? {
+        if size <= Self.inlineLimit {
+            guard let data = try? Data(contentsOf: url) else {
+                return nil
+            }
+            return FileRead(content: .inline(data), digest: SyncDigest.of(data), text: Self.mergeableText(data))
+        }
+        guard let copy = stage(url) else {
+            return nil
+        }
+        let unchanged = current.size == entry.size && current.modified == entry.modified
+        guard let digest = (unchanged ? entry.digest : nil) ?? SyncDigest.ofFile(copy) else {
+            try? FileManager.default.removeItem(at: copy)
+            return nil
+        }
+        let text = size <= Self.mergeLimit ? Self.mergeableText(try? Data(contentsOf: copy)) : nil
+        return FileRead(content: .file(copy), digest: digest, text: text, staged: copy)
+    }
+
+    /// A file read to send.
+    private struct FileRead {
+        let content: SyncContent
+        let digest: String
+        /// The content as text a merge can use.
+        let text: Data?
+        var staged: URL?
+    }
+
+    /// `data` when it's text a line merge can take: UTF-8, and no larger than `mergeLimit`.
+    static func mergeableText(_ data: Data?) -> Data? {
+        guard let data, data.count <= mergeLimit, String(data: data, encoding: .utf8) != nil else {
+            return nil
+        }
+        return data
+    }
+}

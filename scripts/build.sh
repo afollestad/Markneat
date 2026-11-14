@@ -6,9 +6,9 @@ usage() {
   echo "usage: $0 [--release] [--no-xcsift]" >&2
 }
 
-# Set CODESIGN_IDENTITY (e.g. "Developer ID Application") to sign either configuration for distribution. Otherwise
-# releases sign ad hoc, and debug builds sign with DEBUG_CODESIGN_IDENTITY (`-` for ad hoc), else an Apple Development
-# identity, else ad hoc.
+# Set CODESIGN_IDENTITY (e.g. "Developer ID Application") to sign either configuration for distribution; a release signed
+# that way also needs PROVISIONING_PROFILE. Otherwise releases sign ad hoc, and debug builds sign with
+# DEBUG_CODESIGN_IDENTITY (`-` for ad hoc), else an Apple Development identity, else ad hoc.
 configuration=debug
 build_flags=()
 for arg in "$@"; do
@@ -62,7 +62,7 @@ done
 # SwiftPM can't compile asset catalogs or Icon Composer documents, so actool builds Assets.car and AppIcon.icns.
 # Pass absolute paths: actool runs in a shared daemon that resolves relative ones against its own working directory.
 partial_plist=$(mktemp -t markneat-actool)
-trap 'rm -f "$partial_plist"' EXIT
+trap 'rm -f "$partial_plist" "${entitlements_file:-}"' EXIT
 if ! actool_output=$(xcrun actool "$repo_root/Resources/Assets.xcassets" "$repo_root/Resources/AppIcon.icon" \
   --compile "$app/Contents/Resources" \
   --platform macosx \
@@ -99,10 +99,53 @@ else
   strip -rSTx "$app/Contents/MacOS/$app_name"
 fi
 
+# iCloud sync: macOS honors the iCloud and push entitlements only when the embedded provisioning profile allows them,
+# and won't launch an app that claims one its profile doesn't. So a profile is checked first
+# (`scripts/lib/provisioning_profile.py`), then embedded with its entitlements, or neither goes on.
+profile_tool=(python3 -I "$repo_root/scripts/lib/provisioning_profile.py")
+entitlement_flags=()
+
+# The SHA-1 of the identity `codesign --sign "$1"` signs with, or nothing unless exactly one valid identity matches: an
+# expired certificate left beside its renewal shares the name but has no say in which one signs.
+certificate_hash() {
+  if [[ $1 =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    echo "$1"
+    return
+  fi
+  local matches
+  matches=$(security find-identity -v -p codesigning 2>/dev/null | awk -v name="\"$1" 'index($0, name) { print $2 }' | sort -u || true)
+  if [ -n "$matches" ] && [ "$(printf '%s\n' "$matches" | wc -l | tr -d ' ')" -eq 1 ]; then
+    echo "$matches"
+  fi
+}
+
+# Embeds profile $1 and signs the app with template $2's entitlements plus the identifiers $1 grants.
+use_profile() {
+  entitlements_file=$(mktemp -t markneat-entitlements)
+  "${profile_tool[@]}" entitlements "$1" "$2" "$entitlements_file"
+  cp "$1" "$app/Contents/embedded.provisionprofile"
+  entitlement_flags=(--entitlements "$entitlements_file")
+}
+
 identity=${CODESIGN_IDENTITY:--}
 if [ "$identity" != - ]; then
+  if [ "$configuration" = release ]; then
+    # A release without sync would ship silently, so a missing or unusable profile stops it.
+    if [ -z "${PROVISIONING_PROFILE:-}" ]; then
+      echo "error: set PROVISIONING_PROFILE to the Developer ID provisioning profile (DEVELOPMENT.md, iCloud)" >&2
+      exit 1
+    fi
+    certificate=$(certificate_hash "$identity")
+    if [ -z "$certificate" ]; then
+      echo "error: no single valid signing identity matches \"$identity\"" >&2
+      exit 1
+    fi
+    "${profile_tool[@]}" check "$PROVISIONING_PROFILE" --bundle-id com.afollestad.markneat \
+      --certificate "$certificate" --distribution --min-days 30
+    use_profile "$PROVISIONING_PROFILE" "$repo_root/Config/Entitlements/Markneat.entitlements"
+  fi
   # Notarization requires the hardened runtime and a secure timestamp.
-  codesign --force --options runtime --timestamp --sign "$identity" "$app"
+  codesign --force --options runtime --timestamp --sign "$identity" ${entitlement_flags[@]+"${entitlement_flags[@]}"} "$app"
 elif [ "$configuration" = debug ]; then
   # Privacy grants (Desktop, Documents, removable volumes) are tied to the designated requirement, and an ad hoc
   # signature's changes with every rebuild. The identifier-only requirement keeps the grants matching any signer, ad hoc
@@ -111,7 +154,27 @@ elif [ "$configuration" = debug ]; then
   if [ -z "$debug_identity" ]; then
     debug_identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: /{print $2}' | head -n 1 || true)
   fi
-  if ! codesign --force --timestamp=none --sign "${debug_identity:--}" \
+  # Markneat Dev syncs against CloudKit's Development environment when a development profile for it lists this Mac:
+  # DEBUG_PROVISIONING_PROFILE, which must be usable, or the longest-lasting usable one Xcode's profile folder holds.
+  certificate=$(certificate_hash "${debug_identity:--}" 2>/dev/null || true)
+  if [ "${debug_identity:--}" != - ] && [ -z "$certificate" ]; then
+    echo "note: no single valid signing identity matches \"$debug_identity\", so this build can't sync with iCloud" >&2
+  elif [ "${debug_identity:--}" != - ]; then
+    device=$(system_profiler SPHardwareDataType 2>/dev/null | awk -F': ' '/Provisioning UDID/ { print $2; exit }' || true)
+    debug_profile=${DEBUG_PROVISIONING_PROFILE:-}
+    if [ -n "$debug_profile" ]; then
+      "${profile_tool[@]}" check "$debug_profile" --bundle-id com.afollestad.markneat.debug --certificate "$certificate" --device "$device"
+    else
+      debug_profile=$("${profile_tool[@]}" find "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+        --bundle-id com.afollestad.markneat.debug --certificate "$certificate" --device "$device" || true)
+    fi
+    if [ -n "$debug_profile" ]; then
+      use_profile "$debug_profile" "$repo_root/Config/Entitlements/MarkneatDebug.entitlements"
+    else
+      echo "note: no usable Markneat Dev provisioning profile, so this build can't sync with iCloud (DEVELOPMENT.md, iCloud)" >&2
+    fi
+  fi
+  if ! codesign --force --timestamp=none --sign "${debug_identity:--}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} \
     --requirements "$repo_root/Config/CodeSigning/MarkneatDebugTCC.requirements" "$app"; then
     # Over SSH the login keychain is usually locked, so codesign can't reach the identity's private key.
     if [ "${debug_identity:--}" != - ]; then

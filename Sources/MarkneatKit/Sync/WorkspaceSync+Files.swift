@@ -1,0 +1,154 @@
+import Foundation
+
+/// Reading and writing a workspace's files for sync: every write and move coordinated, so an open document reloads or
+/// follows, and each recorded as its entry, so the next reconcile finds nothing new.
+extension WorkspaceSync {
+    /// The digest of the file `entry` names as it is now, computed again only when it changed since it was last read,
+    /// or `nil` when it's gone.
+    func currentDigest(of entry: SyncBaseStore.Entry, id: SyncRecordID, root: URL) -> String? {
+        let url = root.appendingPathComponent(entry.path)
+        guard let item = WorkspaceScanner.item(at: url, path: entry.path), !item.isFolder else {
+            return nil
+        }
+        if item.size == entry.size, item.modified == entry.modified, item.fileID == entry.fileID, let digest = entry.digest {
+            return digest
+        }
+        guard let digest = SyncDigest.ofFile(url) else {
+            return nil
+        }
+        store?.setEntry(id, .init(path: entry.path, isFolder: false, digest: digest, size: item.size, modified: item.modified, fileID: item.fileID))
+        return digest
+    }
+
+    /// Writes `data` at `path` through a coordinated write, so an open document reloads, and records it as the entry;
+    /// `false` when it couldn't be written, as for a locked file or a full disk.
+    func write(_ data: Data, at path: String, id: SyncRecordID, root: URL) -> Bool {
+        let url = root.appendingPathComponent(path)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CoordinatedFiles.write(data, to: url)
+        } catch {
+            report("Markneat couldn't save “\(url.lastPathComponent)” from another Mac. It tries again with the next sync.")
+            return false
+        }
+        setEntry(id, path: path, root: root, digest: SyncDigest.of(data))
+        return true
+    }
+
+    /// Saves `data`, another Mac's version of the file at `path`, beside it as "Name (Conflict from Mac)", which syncs as
+    /// a file of its own; `false` when it couldn't be written.
+    func writeConflictCopy(_ data: Data, beside path: String, from mac: String?, root: URL, zone: SyncZone) -> Bool {
+        let url = root.appendingPathComponent(path)
+        let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: mac, pathExtension: url.pathExtension)
+        let copy = FileNames.unique(stem: stem, pathExtension: url.pathExtension, in: url.deletingLastPathComponent())
+        do {
+            try CoordinatedFiles.write(data, to: copy)
+        } catch {
+            report("Markneat couldn't save another Mac's version of “\(url.lastPathComponent)”. It tries again with the next sync.")
+            return false
+        }
+        if let workspace = zone.workspace {
+            dirtyWorkspaces.insert(workspace)
+        }
+        scheduleLocalSync()
+        return true
+    }
+
+    /// "Stem (Conflict from Mac)", shortened to leave a name the file system takes (255 bytes) with its extension and a
+    /// " N" to make it unique; a Mac's name can hold `/` or `:`, which a file name can't.
+    static func conflictStem(_ stem: String, from mac: String?, pathExtension: String) -> String {
+        var name = (mac ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            name = "Another Mac"
+        }
+        while name.utf8.count > 60 {
+            name.removeLast()
+        }
+        let suffix = " (Conflict from \(name))"
+        let room = 255 - (pathExtension.isEmpty ? 0 : pathExtension.utf8.count + 1) - 4 - suffix.utf8.count
+        var shortened = stem
+        while shortened.utf8.count > room, !shortened.isEmpty {
+            shortened.removeLast()
+        }
+        return shortened + suffix
+    }
+
+    /// Moves the item at `old` to `new`, or a free name beside it when something else holds `new` (a rename that changes
+    /// only case keeps it), returning where it went; `nil` when it couldn't be moved.
+    func move(_ old: String, to new: String, root: URL) -> String? {
+        let source = root.appendingPathComponent(old)
+        let isTaken = FileNames.isTaken(root.appendingPathComponent(new), excluding: source)
+        let destination = isTaken ? freePath(beside: new, root: root, excluding: source) : new
+        let target = root.appendingPathComponent(destination)
+        do {
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CoordinatedFiles.move(source, to: target)
+            return destination
+        } catch {
+            report("Markneat couldn't move “\(source.lastPathComponent)” as another Mac did. It tries again with the next sync.")
+            return nil
+        }
+    }
+
+    /// `path`, or the first `name N` beside it that holds nothing but `excluding`.
+    func freePath(beside path: String, root: URL, excluding: URL? = nil) -> String {
+        let url = root.appendingPathComponent(path)
+        let free = FileNames.unique(
+            stem: url.deletingPathExtension().lastPathComponent,
+            pathExtension: url.pathExtension,
+            in: url.deletingLastPathComponent(),
+            excluding: excluding
+        )
+        let parent = (path as NSString).deletingLastPathComponent
+        return parent.isEmpty ? free.lastPathComponent : parent + "/" + free.lastPathComponent
+    }
+
+    /// Records the file at `path` as `id`'s entry, as it is on disk now.
+    func setEntry(_ id: SyncRecordID, path: String, root: URL, digest: String? = nil) {
+        let url = root.appendingPathComponent(path)
+        let item = WorkspaceScanner.item(at: url, path: path)
+        let known = digest ?? store?.entry(id)?.digest ?? SyncDigest.ofFile(url)
+        store?.setEntry(id, .init(path: path, isFolder: false, digest: known, size: item?.size, modified: item?.modified, fileID: item?.fileID))
+    }
+
+    /// Queues `id` when this Mac holds it differently from what was agreed, and otherwise forgets any edit queued.
+    func queueIfDiffering(_ id: SyncRecordID) {
+        guard let store else {
+            return
+        }
+        guard let entry = store.entry(id) else {
+            store.clearPending(id)
+            return
+        }
+        let base = store.base(id)
+        let differs = base == nil || base?.path != entry.path || (!entry.isFolder && base?.digest != entry.digest)
+        if differs {
+            store.notePending(id, fingerprint: entry.path + "|" + (entry.digest ?? ""), at: now())
+            transport.enqueue([.save(id)])
+        } else {
+            if store.pending(id)?.isDeletion == true {
+                // Another Mac's edit won over a deletion still queued: a save, which finds nothing to send, replaces it.
+                transport.enqueue([.save(id)])
+            }
+            store.clearPending(id)
+        }
+    }
+
+    // MARK: - Paths
+
+    static func depth(_ path: String) -> Int {
+        path.split(separator: "/").count
+    }
+
+    /// Whether a path from another Mac stays inside its workspace and names something sync would list: relative, with
+    /// no empty, `.`, `..`, or hidden component.
+    static func isValidPath(_ path: String) -> Bool {
+        guard !path.isEmpty, path.utf8.count <= 1_024, !path.hasPrefix("/"), !path.contains("\0") else {
+            return false
+        }
+        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { component in
+            !component.isEmpty && !component.hasPrefix(".") && component.utf8.count <= 255
+        }
+    }
+}

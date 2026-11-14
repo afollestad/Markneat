@@ -13,12 +13,17 @@ public enum SettingsField: String, CaseIterable, Sendable {
     case lineSpacing
     case columnWidth
     case checksForUpdatesAutomatically
+    case syncsWorkspaces
+    case syncsSettings
 
     /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size and
     /// column width suit a screen: a laptop and a large display rarely want the same ones. Whether to check for updates
-    /// is each Mac's own call, as a managed Mac may update another way.
+    /// is each Mac's own call, as a managed Mac may update another way, and so is what this Mac syncs.
     public var isPerMac: Bool {
-        self == .textSize || self == .columnWidth || self == .checksForUpdatesAutomatically
+        switch self {
+        case .textSize, .columnWidth, .checksForUpdatesAutomatically, .syncsWorkspaces, .syncsSettings: true
+        default: false
+        }
     }
 }
 
@@ -52,6 +57,10 @@ public struct AppSettings: Hashable, Sendable, Codable {
     public var columnWidth = ColumnWidth.readable
     /// Whether Markneat looks for a newer version when it opens and every 6 hours (`AppUpdateManager`).
     public var checksForUpdatesAutomatically = true
+    /// Whether this Mac syncs its iCloud workspaces (`WorkspaceSync`).
+    public var syncsWorkspaces = true
+    /// Whether this Mac syncs these settings' shared fields with the person's other Macs.
+    public var syncsSettings = true
     public internal(set) var editedAt: [SettingsField: Date] = [:]
 
     public init() {}
@@ -72,6 +81,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         columnWidth = (try? container.decodeIfPresent(ColumnWidth.self, forKey: .columnWidth)) ?? defaults.columnWidth
         checksForUpdatesAutomatically = (try? container.decodeIfPresent(Bool.self, forKey: .checksForUpdatesAutomatically))
             ?? defaults.checksForUpdatesAutomatically
+        syncsWorkspaces = (try? container.decodeIfPresent(Bool.self, forKey: .syncsWorkspaces)) ?? defaults.syncsWorkspaces
+        syncsSettings = (try? container.decodeIfPresent(Bool.self, forKey: .syncsSettings)) ?? defaults.syncsSettings
         let stamps = (try? container.decodeIfPresent([String: Date].self, forKey: .editedAt)) ?? [:]
         // A field a newer version added is dropped rather than failing the rest.
         editedAt = Dictionary(uniqueKeysWithValues: stamps.compactMap { key, date in SettingsField(rawValue: key).map { ($0, date) } })
@@ -90,6 +101,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         try container.encode(lineSpacing, forKey: .lineSpacing)
         try container.encode(columnWidth, forKey: .columnWidth)
         try container.encode(checksForUpdatesAutomatically, forKey: .checksForUpdatesAutomatically)
+        try container.encode(syncsWorkspaces, forKey: .syncsWorkspaces)
+        try container.encode(syncsSettings, forKey: .syncsSettings)
         try container.encode(Dictionary(uniqueKeysWithValues: editedAt.map { ($0.key.rawValue, $0.value) }), forKey: .editedAt)
     }
 
@@ -133,6 +146,10 @@ public struct AppSettings: Hashable, Sendable, Codable {
                 columnWidth != other.columnWidth
             case .checksForUpdatesAutomatically:
                 checksForUpdatesAutomatically != other.checksForUpdatesAutomatically
+            case .syncsWorkspaces:
+                syncsWorkspaces != other.syncsWorkspaces
+            case .syncsSettings:
+                syncsSettings != other.syncsSettings
             }
         }
     }
@@ -161,7 +178,22 @@ public struct AppSettings: Hashable, Sendable, Codable {
             columnWidth = other.columnWidth
         case .checksForUpdatesAutomatically:
             checksForUpdatesAutomatically = other.checksForUpdatesAutomatically
+        case .syncsWorkspaces:
+            syncsWorkspaces = other.syncsWorkspaces
+        case .syncsSettings:
+            syncsSettings = other.syncsSettings
         }
+    }
+
+    /// The shared fields alone, with their edit times; per-Mac fields are at their defaults, unstamped. What settings
+    /// sync sends and compares, so changing a per-Mac field sends nothing.
+    func sharedOnly() -> AppSettings {
+        var shared = AppSettings()
+        for field in SettingsField.allCases where !field.isPerMac {
+            shared.copy(field, from: self)
+            shared.editedAt[field] = editedAt[field]
+        }
+        return shared
     }
 
     private static func clamp(_ size: Double) -> Double {
@@ -184,6 +216,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         case lineSpacing
         case columnWidth
         case checksForUpdatesAutomatically
+        case syncsWorkspaces
+        case syncsSettings
         case editedAt
     }
 }

@@ -36,7 +36,7 @@ let package = Package(
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark")
             ],
-            exclude: guidanceFiles(in: "", "Updates"),
+            exclude: guidanceFiles(in: "", "Sync", "Updates"),
             swiftSettings: upcomingFeatures
         ),
         .target(

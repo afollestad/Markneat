@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatKit
+import SystemConfiguration
 
 /// Everything the app's windows share, made once at launch. Tests build their own over a temporary profile, a fake
 /// `AppSystem`, and a manual clock.
@@ -37,6 +38,22 @@ final class AppServices {
     private(set) lazy var updates = UpdatesModel(manager: updateManager, helper: updateHelper, services: self)
     /// The Settings window's model, one for the app, so the toolbar gear and the menu can pick its page.
     private(set) lazy var settingsWindow = SettingsModel(services: self)
+    /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile.
+    private(set) lazy var iCloud = ICloudSyncModel(
+        sync: WorkspaceSync.iCloud(
+            profile: profile,
+            registry: workspaces,
+            settings: settings,
+            host: syncHost,
+            // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
+            macName: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac"
+        ),
+        settings: settings,
+        registry: workspaces,
+        system: system,
+        profileExpiry: profile.isEphemeral ? nil : ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL)
+    )
+    private lazy var syncHost = AppSyncHost(services: self)
     /// Holds sessions whose window closed before their edits could be saved, until they save or are discarded.
     let appOwner = SessionOwner()
     /// Asks what to do with such a session; `AppDelegate` sets it.

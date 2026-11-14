@@ -9,8 +9,8 @@ enum WelcomeTemplate {
     Markneat is a Markdown editor for the Mac. Your files stay plain Markdown: anything you don't change is saved \
     exactly as it was written, and every change saves on its own.
 
-    This note lives in **Notes**, an iCloud workspace Markneat keeps for you. Make more from the menu under the \
-    sidebar, or open any folder of Markdown files with ⌘O.
+    This note lives in **Notes**, an iCloud workspace Markneat keeps for you and syncs to your other Macs. Make more \
+    from the menu under the sidebar, or open any folder of Markdown files with ⌘O.
 
     ## Getting around
 
@@ -42,6 +42,8 @@ enum WelcomeTemplate {
     send them to another workspace too. A moved note takes its images along, and its links keep working
     - File ▸ Import Folder into iCloud Workspace… copies a folder of notes in, and Export Workspace… copies one out
     - ⇧⌘L opens the iCloud workspace you used last
+    - Settings ▸ iCloud chooses whether workspaces and settings sync. A note changed on two Macs at once merges, or \
+    keeps the other Mac's version beside it as a conflict copy
     - ⌘/ switches between the rendered view and the Markdown source
     - View ▸ Show All Files lists a folder's other files too
     - A very large file shows its start the moment it opens, and the rest once it's loaded: "Opening…" under it until then

@@ -12,12 +12,15 @@ public final class InternalWorkspaceRegistry {
     public static let defaultName = "Notes"
 
     /// Sorted by name.
-    public private(set) var workspaces: [InternalWorkspace] = []
+    public internal(set) var workspaces: [InternalWorkspace] = []
     /// The workspace launch and the Dock icon open; always one of `workspaces`.
     public private(set) var lastUsedID: WorkspaceID = .notes
-    @ObservationIgnored private let directory: URL
+    @ObservationIgnored let directory: URL
     @ObservationIgnored private let file: StoredJSON<RegistryFile>
     @ObservationIgnored private let trash: any FileTrashing
+    /// Told of each workspace the person creates, renames, or deletes here, for sync to send (`WorkspaceSync`); never of
+    /// a change sync applies through its own entry points (`InternalWorkspaceRegistry+Sync.swift`).
+    @ObservationIgnored var onLocalChange: ((WorkspaceRegistryChange) -> Void)?
 
     public init(profile: AppStorageProfile) {
         directory = profile.workspacesDirectory
@@ -66,6 +69,7 @@ public final class InternalWorkspaceRegistry {
         workspaces.append(workspace)
         workspaces.sort(by: Self.isOrderedBefore)
         persist()
+        onLocalChange?(.created(workspace.id))
         return workspace
     }
 
@@ -94,6 +98,7 @@ public final class InternalWorkspaceRegistry {
         workspaces.append(workspace)
         workspaces.sort(by: Self.isOrderedBefore)
         persist()
+        onLocalChange?(.created(workspace.id))
         return workspace
     }
 
@@ -104,10 +109,16 @@ public final class InternalWorkspaceRegistry {
             throw WorkspaceRegistryError.notFound
         }
         let name = try validated(name, renaming: id)
-        var workspace = workspaces[index]
-        guard workspace.name != name else {
+        guard workspaces[index].name != name else {
             return
         }
+        try setName(name, at: index)
+        onLocalChange?(.renamed(id))
+    }
+
+    /// Renames the workspace at `index` and moves its folder to follow.
+    func setName(_ name: String, at index: Int) throws {
+        var workspace = workspaces[index]
         let current = folder(of: workspace)
         let folderName = uniqueFolderName(for: name, excluding: current)
         if folderName != workspace.folderName {
@@ -122,6 +133,12 @@ public final class InternalWorkspaceRegistry {
 
     /// Moves the workspace's folder to the Trash and forgets the workspace. The last workspace can't be deleted.
     public func delete(_ id: WorkspaceID) throws {
+        try remove(id)
+        onLocalChange?(.deleted(id))
+    }
+
+    /// Moves the workspace's folder to the Trash and forgets it, telling no one.
+    func remove(_ id: WorkspaceID) throws {
         guard let workspace = workspace(id) else {
             throw WorkspaceRegistryError.notFound
         }
@@ -147,7 +164,7 @@ public final class InternalWorkspaceRegistry {
         persist()
     }
 
-    private func folder(of workspace: InternalWorkspace) -> URL {
+    func folder(of workspace: InternalWorkspace) -> URL {
         directory.appendingPathComponent(workspace.folderName, isDirectory: true)
     }
 
@@ -165,7 +182,7 @@ public final class InternalWorkspaceRegistry {
 
     /// `name` made safe for a folder: no `/` or `:` (Finder shows one as the other), and no leading `.`, which would
     /// hide it. Unique against the other workspaces' folders and anything else already in `Workspaces/`.
-    private func uniqueFolderName(for name: String, excluding current: URL?) -> String {
+    func uniqueFolderName(for name: String, excluding current: URL?) -> String {
         var safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         while safe.hasPrefix(".") {
             safe.removeFirst()
@@ -241,12 +258,12 @@ public final class InternalWorkspaceRegistry {
         }
     }
 
-    private func persist() {
+    func persist() {
         // The registry is rebuilt from the folders if this write is lost, so a failure costs names, never notes.
         try? file.save(RegistryFile(workspaces: workspaces, lastUsed: lastUsedID))
     }
 
-    private static func isOrderedBefore(_ lhs: InternalWorkspace, _ rhs: InternalWorkspace) -> Bool {
+    static func isOrderedBefore(_ lhs: InternalWorkspace, _ rhs: InternalWorkspace) -> Bool {
         lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
     }
 }
