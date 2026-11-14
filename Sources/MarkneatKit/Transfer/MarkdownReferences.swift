@@ -270,10 +270,24 @@ public enum MarkdownReferences {
     /// too), and the `src` of HTML blocks' `<img>`, `<video>`, `<audio>`, `<source>`, and `<embed>` tags.
     static func shownSources(in document: MarkdownDocument) -> Set<String> {
         var sources: Set<String> = []
+        func collect(html: String) {
+            for (_, tag) in HTMLTokenizer.tags(html) where !tag.isClosing && linkAttribute(of: tag) == "src" {
+                if let source = tag.value(of: "src"), !source.isEmpty {
+                    sources.insert(source)
+                }
+            }
+        }
         func collect(_ content: InlineContent) {
+            let text = Array(content.text.utf16)
             for span in content.spans {
-                if case .image(let image) = span.style {
+                switch span.style {
+                case .image(let image):
                     sources.insert(image.source)
+                case .raw where span.range.upperBound <= text.count:
+                    // An inline tag shown as written (`Listen: <audio src>`) shows its file as one in a block does.
+                    collect(html: String(decoding: text[span.range], as: UTF16.self))
+                default:
+                    break
                 }
             }
         }
@@ -284,11 +298,7 @@ public enum MarkdownReferences {
             case .cells(let cells):
                 cells.forEach(collect)
             case .text(let text) where leaf.kind == .htmlBlock:
-                for (_, tag) in HTMLTokenizer.tags(text) where !tag.isClosing && linkAttribute(of: tag) == "src" {
-                    if let source = tag.value(of: "src"), !source.isEmpty {
-                        sources.insert(source)
-                    }
-                }
+                collect(html: text)
             default:
                 break
             }

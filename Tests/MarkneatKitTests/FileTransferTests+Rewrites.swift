@@ -55,17 +55,38 @@ extension FileTransferTests {
         #expect(result.isChanged)
     }
 
-    /// A video's or audio's source in an HTML block is a file reference like an image's; one written inline in a
-    /// paragraph, kept there as literal text, isn't rewritten but is reported.
+    /// A video's or audio's source is a file reference like an image's, in an HTML block or written inline in a
+    /// paragraph, where the styles after it move with its change in length; one in a code span stays as written.
     @Test
     func rewritesVideoAndAudioSources() {
         let markdown = "<video controls>\n  <source src=\"clip.mp4\" type=\"video/mp4\">\n</video>\n\n"
-            + "<audio src='talk.m4a'>\n</audio>\n\nInline: <audio src=\"aside.m4a\"></audio>\n"
+            + "<audio src='talk.m4a'>\n</audio>\n\n"
+            + "**Inline**: <audio src=\"aside.m4a\"></audio> *and* <video src=\"aside.m4a\"> `<audio src=\"aside.m4a\">`\n"
         let mapping = ["clip.mp4": "../clip.mp4", "talk.m4a": "../talk.m4a", "aside.m4a": "../aside.m4a"]
         let result = rewritten(markdown, mapping)
-        #expect(result.skipped == ["aside.m4a"])
+        #expect(result.skipped.isEmpty)
         #expect(String(utf8: result.bytes) == markdown.replacingOccurrences(of: "\"clip.mp4\"", with: "\"../clip.mp4\"")
-            .replacingOccurrences(of: "'talk.m4a'", with: "'../talk.m4a'"))
+            .replacingOccurrences(of: "'talk.m4a'", with: "'../talk.m4a'")
+            .replacingOccurrences(of: ": <audio src=\"aside.m4a\">", with: ": <audio src=\"../aside.m4a\">")
+            .replacingOccurrences(of: "<video src=\"aside.m4a\">", with: "<video src=\"../aside.m4a\">"))
+    }
+
+    /// A rewrite that changes an inline tag's text beyond its link, or the text around it, still fails the check.
+    @Test
+    func checksTextAroundAnInlineTag() {
+        let old = MarkdownParser.parse(SourceBuffer("Listen: <audio src=\"a.m4a\"> **now**\n"))
+        let transform: (String) -> String? = { $0 == "a.m4a" ? "../a.m4a" : nil }
+        let rewrite = "Listen: <audio src=\"../a.m4a\"> **now**\n"
+        for changed in [
+            rewrite,
+            "Listen: <audio src=\"../a.m4a\" controls> **now**\n",
+            "Listen: <audio src=\"../a.m4a\"> **later**\n",
+            "Listen: <audio src=\"../a.m4a\">  **now**\n",
+            "Listen: <audio src=\"b.m4a\"> **now**\n"
+        ] {
+            let new = MarkdownParser.parse(SourceBuffer(changed))
+            #expect(MarkdownReferences.readsAsRewrite(of: old, new, transform: transform) == (changed == rewrite))
+        }
     }
 
     /// A destination on the line after its `](` or `]:`, as CommonMark allows, is rewritten in place.

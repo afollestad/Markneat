@@ -81,11 +81,20 @@ private struct RewriteCheck {
     }
 
     private func inlineMatches(_ old: InlineContent, _ new: InlineContent) -> Bool {
-        guard old.text == new.text, old.spans.count == new.spans.count else {
+        guard old.spans.count == new.spans.count else {
             return false
         }
+        let moved: (Int) -> Int
+        if old.text == new.text {
+            moved = { $0 }
+        } else {
+            guard let shifts = rawTagShifts(old, new) else {
+                return false
+            }
+            moved = { offset in Self.shifted(offset, by: shifts) }
+        }
         return zip(old.spans, new.spans).allSatisfy { before, after in
-            guard before.range == after.range else {
+            guard after.range == moved(before.range.lowerBound)..<moved(before.range.upperBound) else {
                 return false
             }
             switch (before.style, after.style) {
@@ -99,6 +108,53 @@ private struct RewriteCheck {
                 return before.style == after.style
             }
         }
+    }
+
+    /// Where an inline tag shown as written (`<audio src>`), whose link attribute alone may differ, makes the text longer
+    /// or shorter: each tag's end in `old`, with the change in length up to there. `nil` if anything else differs.
+    private func rawTagShifts(_ old: InlineContent, _ new: InlineContent) -> [(end: Int, delta: Int)]? {
+        let oldText = Array(old.text.utf16)
+        let newText = Array(new.text.utf16)
+        let tags = zip(old.spans, new.spans)
+            .filter { if case .raw = $0.0.style { true } else { false } }
+            .sorted { $0.0.range.lowerBound < $1.0.range.lowerBound }
+        var shifts: [(end: Int, delta: Int)] = []
+        var delta = 0
+        var compared = 0
+        for (before, after) in tags {
+            guard case .raw = after.style, before.range.lowerBound >= compared, before.range.upperBound <= oldText.count,
+                  after.range.lowerBound == before.range.lowerBound + delta, after.range.upperBound <= newText.count,
+                  oldText[compared..<before.range.lowerBound] == newText[(compared + delta)..<after.range.lowerBound] else {
+                return nil
+            }
+            let oldTag = String(decoding: oldText[before.range], as: UTF16.self)
+            let newTag = String(decoding: newText[after.range], as: UTF16.self)
+            guard oldTag == newTag || htmlMatches(oldTag, newTag) else {
+                return nil
+            }
+            delta += after.range.count - before.range.count
+            shifts.append((before.range.upperBound, delta))
+            compared = before.range.upperBound
+        }
+        guard oldText.count + delta == newText.count, oldText[compared...] == newText[(compared + delta)...] else {
+            return nil
+        }
+        return shifts
+    }
+
+    /// `offset` in the old text, in the new one: moved by the change in length of every tag ending at or before it.
+    private static func shifted(_ offset: Int, by shifts: [(end: Int, delta: Int)]) -> Int {
+        var low = 0
+        var high = shifts.count
+        while low < high {
+            let middle = (low + high) / 2
+            if shifts[middle].end <= offset {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return offset + (low == 0 ? 0 : shifts[low - 1].delta)
     }
 
     /// An HTML block's source: the same text between tags, and the same tags, whose `src` or `href` alone may differ.

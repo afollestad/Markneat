@@ -127,16 +127,22 @@ struct FileTransferTests {
             source.cleanUp()
             target.cleanUp()
         }
-        let note = try source.write("![c](clip.mp4)\n\n<audio src=\"../shared/talk.m4a\">\n</audio>\n", to: "Notes/Trip.md")
+        let note = try source.write(
+            "![c](clip.mp4)\n\n<audio src=\"../shared/talk.m4a\">\n</audio>\n\nAlso: <audio src=\"../shared/aside.m4a\"></audio>\n",
+            to: "Notes/Trip.md"
+        )
         try source.write("video", to: "Notes/clip.mp4")
         try source.write("audio", to: "shared/talk.m4a")
+        try source.write("aside", to: "shared/aside.m4a")
 
         let outcome = try AssetAwareMover.transfer(.init(item: note, folder: target.url, mode: .move, crossesWorkspaces: true))
 
         #expect(outcome.unrewritten.isEmpty)
-        #expect(try contents(of: outcome.destination) == "![c](clip.mp4)\n\n<audio src=\"assets/talk.m4a\">\n</audio>\n")
+        #expect(try contents(of: outcome.destination)
+            == "![c](clip.mp4)\n\n<audio src=\"assets/talk.m4a\">\n</audio>\n\nAlso: <audio src=\"assets/aside.m4a\"></audio>\n")
         #expect(try contents(of: target.url.appendingPathComponent("clip.mp4")) == "video")
         #expect(try contents(of: target.url.appendingPathComponent("assets/talk.m4a")) == "audio")
+        #expect(try contents(of: target.url.appendingPathComponent("assets/aside.m4a")) == "aside")
     }
 
     /// An image already inside the folder a note moves into is pointed at where it is, not copied into a mirror path.
