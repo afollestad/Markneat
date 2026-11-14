@@ -85,6 +85,7 @@ extension BlockListView {
             destination: existing?.destination ?? "",
             editsText: existing != nil || range.isEmpty,
             exists: existing != nil,
+            removable: content.canRemoveLink(in: range, references: document.references),
             onApply: { [weak self] text, destination in self?.applyLink(text: text, destination: destination) },
             onRemove: { [weak self] in self?.applyLink(text: nil, destination: nil) },
             onOpen: { [weak self] in
@@ -158,6 +159,11 @@ extension BlockListView {
             return
         }
         let address = destination?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // Text Markdown links by itself would come back linked on reload (the card offers no Remove Link there).
+        guard !address.isEmpty || content.canRemoveLink(in: card.range, references: document.references) else {
+            NSSound.beep()
+            return
+        }
         let units = Array(content.text.utf16)
         let original = String(decoding: units[card.range.clamped(to: 0..<units.count)], as: UTF16.self)
         var caret = card.range.upperBound

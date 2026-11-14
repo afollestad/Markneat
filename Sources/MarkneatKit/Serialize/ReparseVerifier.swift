@@ -200,7 +200,9 @@ struct InlineSignature: Equatable, CustomStringConvertible {
 
     let text: String
     let styles: [String]
-    /// The text of each link showing its own destination, sorted.
+    /// Each link showing its own destination, as where it starts (how many characters of the text, whitespace and
+    /// breaks aside, come before it) and its text, sorted. Where it starts keeps a link the file drops from matching
+    /// another copy of its address that GFM links instead.
     let selfLinks: [String]
 
     var description: String {
@@ -241,13 +243,18 @@ struct InlineSignature: Equatable, CustomStringConvertible {
         text = words.joined(separator: " ")
         var ranges: [String: [Range<Int>]] = [:]
         var selfLinks: [String] = []
+        // How many characters, whitespace and breaks aside, come before each offset: built once, as a paragraph can hold
+        // thousands of links.
+        lazy var counted: [Int] = marked.reduce(into: [0]) { counts, unit in
+            counts.append(counts[counts.count - 1] + (Self.isSpace(unit) || unit == breakUnit ? 0 : 1))
+        }
         for span in content.spans where span.range.upperBound <= units.count {
             guard let key = Self.key(span.style) else {
                 continue
             }
             let shown = String(decoding: units[span.range], as: UTF16.self)
-            if case .link(let link) = span.style, [shown, "http://" + shown, "mailto:" + shown].contains(link.destination) {
-                selfLinks.append(Self.normalize(shown))
+            if case .link(let link) = span.style, link.ownAddressScheme(showing: shown) != nil {
+                selfLinks.append("\(counted[span.range.lowerBound])|" + Self.normalize(shown))
                 continue
             }
             ranges[key, default: []].append(span.range)
@@ -272,6 +279,11 @@ struct InlineSignature: Equatable, CustomStringConvertible {
     }
 
     var isEmpty: Bool { text.isEmpty && styles.isEmpty }
+
+    /// Whether a UTF-16 unit is whitespace as `normalize(_:)` and `words(_:)` split on it (a line separator included).
+    private static func isSpace(_ unit: UInt16) -> Bool {
+        Unicode.Scalar(unit)?.properties.isWhitespace ?? false
+    }
 
     private static func normalize(_ text: String) -> String {
         text.split(whereSeparator: { $0.isWhitespace || $0 == "\u{2028}" }).joined(separator: " ")

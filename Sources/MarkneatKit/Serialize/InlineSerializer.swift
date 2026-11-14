@@ -136,8 +136,16 @@ struct InlineSerializer {
             return Atom(range: span.range, markdown: string)
         case .link(let link) where !safe && link.form == .autolink && string.hasPrefix("www.") && "http://" + string == link.destination:
             // A bare `www.` link: GFM links the text again as written, escapes and all would break it. Where it wouldn't
-            // link it, it's written as an inline link.
-            return Atom(range: span.range, markdown: string, unlinkedFallback: Self.linkHoldingAnywhere(string, destination: link.destination))
+            // link it, or would take what follows into it, it's written as an inline link.
+            let inline = Self.linkHoldingAnywhere(string, destination: link.destination)
+            // A break shows as a line separator; only there is it worth looking for one among the spans.
+            let ends = Self.endsBareLink(at: span.range.upperBound, in: text) { offset in
+                text[offset] == 0x2028 && content.spans.contains { $0.range.lowerBound == offset && $0.style == .hardBreak(.backslash) }
+            }
+            guard ends else {
+                return Atom(range: span.range, markdown: inline)
+            }
+            return Atom(range: span.range, markdown: string, unlinkedFallback: inline)
         case .strong, .emphasis, .strikethrough, .underline, .link:
             return nil
         }

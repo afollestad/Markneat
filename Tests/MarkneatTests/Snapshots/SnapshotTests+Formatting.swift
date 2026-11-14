@@ -16,6 +16,7 @@ extension SnapshotTests {
             destination: "https://markneat.af.codes/docs",
             editsText: true,
             exists: true,
+            removable: true,
             onApply: { _, _ in },
             onRemove: {},
             onOpen: {},

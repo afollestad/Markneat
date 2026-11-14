@@ -180,6 +180,26 @@ extension InlineSerializer {
         return "[" + MarkdownEscaper.escapeInline(Substring(shown), before: nil, after: nil, safe: false) + "](" + Self.destination(destination) + ")"
     }
 
+    /// Whether a bare link GFM reads ends at `offset` of the text: only the trailing punctuation it leaves out of one
+    /// (`?!.,:;*_~)'"`) runs from there to whitespace, a `<`, or the text's end. Anything else would go into the link,
+    /// a backslash break's `\` too (`writesBackslash`, asked only of whitespace, which a break shows as).
+    static func endsBareLink(at offset: Int, in text: [UInt16], writesBackslash: (Int) -> Bool = { _ in false }) -> Bool {
+        let trailing = Set("?!.,:;*_~)'\"".utf16)
+        for index in min(offset, text.count)..<text.count {
+            let unit = text[index]
+            if unit == 0x3C {
+                return true
+            }
+            if Unicode.Scalar(unit)?.properties.isWhitespace ?? false {
+                return !writesBackslash(index)
+            }
+            guard trailing.contains(unit) else {
+                return false
+            }
+        }
+        return true
+    }
+
     /// Whether GFM links a bare URL written after `previous` (the last character written, `nil` at the start): only
     /// after whitespace or one of `*`, `_`, `~`, and `(`.
     static func startsBareLink(after previous: Character?) -> Bool {

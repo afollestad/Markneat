@@ -192,6 +192,21 @@ extension EditorWindowTests {
         #expect(editing.markdown == "See the docs.\n")
     }
 
+    /// The card offers no Remove Link where Markdown would link the text again by itself on reload, and a remove that
+    /// gets through anyway changes nothing.
+    @Test
+    func theLinkCardKeepsTextMarkdownLinksItself() throws {
+        let editing = Editing("See [https://a.example](https://b.example) now.\n")
+        defer { editing.close() }
+        editing.place(0, 8)
+        editing.list.editLink()
+        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        #expect(host.rootView.exists)
+        #expect(!host.rootView.removable)
+        host.rootView.onRemove()
+        #expect(editing.markdown == "See [https://a.example](https://b.example) now.\n")
+    }
+
     @Test
     func commandClickOpensALinkAndAPastedURLLinksText() throws {
         let editing = Editing("A [link](https://a.example) here.\n")

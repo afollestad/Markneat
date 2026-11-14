@@ -14,11 +14,18 @@ struct LinkCard: View {
     let editsText: Bool
     /// Whether the link exists, so it can be opened or taken off.
     let exists: Bool
+    /// Whether taking it off leaves plain text: Markdown links a bare web or email address by itself
+    /// (`InlineContent.canRemoveLink(in:)`).
+    let removable: Bool
     let onApply: (_ text: String, _ destination: String) -> Void
     let onRemove: () -> Void
     let onOpen: () -> Void
     let onCancel: () -> Void
     @FocusState private var focus: Field?
+
+    private var removeHelp: String {
+        removable ? "Take the link off this text" : "Markdown links web and email addresses by itself, so this one can't be removed"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,6 +38,8 @@ struct LinkCard: View {
             HStack {
                 if exists {
                     Button("Remove Link", action: onRemove)
+                        .disabled(!removable)
+                        .help(removeHelp)
                     Button("Open", action: onOpen)
                         .disabled(destination.isEmpty)
                 }

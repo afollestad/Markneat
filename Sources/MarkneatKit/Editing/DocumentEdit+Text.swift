@@ -40,14 +40,21 @@ extension MarkdownDocument {
 extension InlineContent {
     /// This content with `range` of its text replaced by `string`. A style covering the whole range covers the
     /// replacement too, as text typed over a selection inside it would; one-character runs (images, line breaks) in the
-    /// range go with it; origins the range touches are dropped, since their source no longer reads as the text.
+    /// range go with it; origins the range touches are dropped, since their source no longer reads as the text. An
+    /// autolink (a bare or bracketed URL or address, whose text is its destination by its syntax) goes to the address
+    /// its text shows afterwards when that's still one GFM would link whole (`ownAddress(_:)`); otherwise, and for any
+    /// other link, the destination stays.
     public func replacing(_ range: Range<Int>, with string: String) -> InlineContent {
         let replacement = Array(string.utf16)
         let delta = replacement.count - range.count
-        var units = Array(text.utf16)
+        let original = Array(text.utf16)
+        var units = original
         units.replaceSubrange(range, with: replacement)
         func shifted(_ range: Range<Int>) -> Range<Int> {
             (range.lowerBound + delta)..<(range.upperBound + delta)
+        }
+        func kept(_ span: InlineSpan, as kept: Range<Int>) -> InlineSpan {
+            keeping(span, over: kept, of: units, before: original)
         }
         let spans = spans.compactMap { span -> InlineSpan? in
             let (lower, upper) = (span.range.lowerBound, span.range.upperBound)
@@ -58,7 +65,7 @@ extension InlineContent {
                 return InlineSpan(shifted(span.range), span.style)
             }
             if lower <= range.lowerBound, upper >= range.upperBound {
-                return span.style.stretches ? InlineSpan(lower..<(upper + delta), span.style) : nil
+                return span.style.stretches ? kept(span, as: lower..<(upper + delta)) : nil
             }
             // Inside the range, it goes with the text; partly inside, the part that remains stays, without the
             // replacement.
@@ -66,9 +73,9 @@ extension InlineContent {
                 return nil
             }
             if lower < range.lowerBound {
-                return InlineSpan(lower..<range.lowerBound, span.style)
+                return kept(span, as: lower..<range.lowerBound)
             }
-            return InlineSpan((range.lowerBound + replacement.count)..<(upper + delta), span.style)
+            return kept(span, as: (range.lowerBound + replacement.count)..<(upper + delta))
         }
         let origins = origins.compactMap { origin -> InlineOrigin? in
             if origin.displayRange.upperBound <= range.lowerBound {
@@ -80,6 +87,59 @@ extension InlineContent {
             return nil
         }
         return InlineContent(text: String(decoding: units, as: UTF16.self), spans: spans, origins: origins)
+    }
+}
+
+extension InlineContent {
+    /// `span` over `kept` of the edited text `units` (`original` before the edit): an autolink edited into another
+    /// address GFM links whole, of the same kind (a URL stays one, rather than a `www.` link that would go to `http://`),
+    /// goes there (`ownAddress(_:)`). One sharing its text with another link (cmark-gfm's inside an HTML `<a>`) keeps
+    /// its destination with it.
+    fileprivate func keeping(_ span: InlineSpan, over kept: Range<Int>, of units: [UInt16], before original: [UInt16]) -> InlineSpan {
+        guard case .link(var link) = span.style, link.form == .autolink, span.range.upperBound <= original.count,
+              kept.upperBound <= units.count,
+              let scheme = link.ownAddressScheme(showing: String(decoding: original[span.range], as: UTF16.self)),
+              !spans.contains(where: { other in
+                  guard case .link = other.style else {
+                      return false
+                  }
+                  return other != span && other.range.overlaps(span.range)
+              }),
+              case let shown = String(decoding: units[kept], as: UTF16.self), Self.ownAddress(shown) == scheme + shown else {
+            return InlineSpan(kept, span.style)
+        }
+        link.destination = scheme + shown
+        return InlineSpan(kept, .link(link))
+    }
+
+    /// The destination GFM gives `text` alone when it reads as one link over all of it showing its own address (a URL,
+    /// a `www.` link, an address), or `nil`: text that reads as anything else (words, part of an address, nothing)
+    /// can't be an autolink's text and destination at once. The form a save writes it in (`<…>`, or an inline link for a
+    /// `www.` one) must read back as that link too, or the save would fall back to safe mode (`me@e_x.com`, which GFM
+    /// links bare but CommonMark's `<…>` doesn't take).
+    static func ownAddress(_ text: String) -> String? {
+        guard !text.isEmpty, !text.contains(where: { $0.isWhitespace || $0.isNewline }) else {
+            return nil
+        }
+        let written = MarkdownEscaper.escapeInline(Substring(text), before: nil, after: nil, safe: false)
+        guard let destination = soleLink(in: written, showing: text), link(destination, holds: text) else {
+            return nil
+        }
+        return destination
+    }
+
+    /// The destination of the one link `markdown` reads as, over all of its text `shown` and showing its own address.
+    private static func soleLink(in markdown: String, showing shown: String) -> String? {
+        let read = InlineParser.parse(Array(markdown.utf8), references: ReferenceTable())
+        guard read.text == shown, read.spans.count == 1, let span = read.spans.first, span.range == 0..<read.length,
+              case .link(let link) = span.style, link.ownAddressScheme(showing: shown) != nil else {
+            return nil
+        }
+        return link.destination
+    }
+
+    private static func link(_ destination: String, holds shown: String) -> Bool {
+        soleLink(in: InlineSerializer.linkHoldingAnywhere(shown, destination: destination), showing: shown) == destination
     }
 }
 

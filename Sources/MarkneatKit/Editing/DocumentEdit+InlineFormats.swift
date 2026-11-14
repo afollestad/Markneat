@@ -132,6 +132,52 @@ extension InlineContent {
         return result
     }
 
+    /// Whether taking the links off `range` (`settingLink(nil, in:)`) sticks: written and read back, no link covers a
+    /// removed link's whole text again. GFM links a bare URL, a `www.` link, or an address by itself, and no escape keeps
+    /// one plain for long (cmark-gfm links an address through an escaped `@`, and an escape goes once its text run is
+    /// rewritten), so Remove Link isn't offered there. A link whose text only holds an address among other words can go:
+    /// the address alone links itself afterwards, as Markdown reads it.
+    public func canRemoveLink(in range: Range<Int>, references: ReferenceTable = ReferenceTable()) -> Bool {
+        let range = widened(range.clamped(to: 0..<length)) { $0.isAtomic }
+        let links = spans.filter { span in
+            if case .link = span.style {
+                return true
+            }
+            return false
+        }
+        // An autolink inside another link (cmark-gfm's in an HTML `<a>`) is Markdown's own reading, and comes back anyway.
+        let removed = links.filter { span in
+            guard span.range.overlaps(range) else {
+                return false
+            }
+            guard case .link(let link) = span.style, link.form == .autolink else {
+                return true
+            }
+            return !links.contains { other in
+                guard case .link(let outer) = other.style, outer.form != .autolink else {
+                    return false
+                }
+                return other.range.lowerBound <= span.range.lowerBound && span.range.upperBound <= other.range.upperBound
+            }
+        }.map(\.range)
+        guard !removed.isEmpty else {
+            return true
+        }
+        let unlinked = settingLink(nil, in: range)
+        let plain = InlineSerializer(content: unlinked, context: .paragraph, safe: false).markdown()
+        let reread = InlineParser.parse(Array(plain.utf8), references: references)
+        // Text that reads back otherwise can't be compared by offset; the save check judges that.
+        guard reread.text == unlinked.text else {
+            return true
+        }
+        return !reread.spans.contains { span in
+            guard case .link = span.style else {
+                return false
+            }
+            return removed.contains { span.range.lowerBound <= $0.lowerBound && $0.upperBound <= span.range.upperBound }
+        }
+    }
+
     /// Whether toggling `format` over `range` does anything: it takes it off, or can put it on there (`fittedRange`).
     public func canToggle(_ format: InlineFormat, in range: Range<Int>) -> Bool {
         let trimmed = trimmingSpaces(range.clamped(to: 0..<length))
