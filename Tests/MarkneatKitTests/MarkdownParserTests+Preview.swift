@@ -60,4 +60,12 @@ extension MarkdownParserTests {
         #expect(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 64, maximumBytes: 500) == nil)
         #expect(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 64, maximumBytes: 10_000) != nil)
     }
+
+    /// A chunk ending in a long blank line stays within the limit too: the line it would take in is counted first.
+    @Test
+    func aFirstChunkNeverRunsPastItsLimit() {
+        let source = SourceBuffer("a\n" + String(repeating: " ", count: 1_000) + "\nb\n\nc\n")
+        #expect(SafeSplitScanner.firstChunk(source, lines: 0..<source.lineCount, minimumChunkBytes: 1, maximumBytes: 100) == nil)
+        #expect(SafeSplitScanner.firstChunk(source, lines: 0..<source.lineCount, minimumChunkBytes: 1) == 0..<2)
+    }
 }

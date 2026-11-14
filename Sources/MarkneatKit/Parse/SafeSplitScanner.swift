@@ -39,11 +39,12 @@ enum SafeSplitScanner {
         for line in lines {
             let bytes = source.bytes[source.lineRange(line)]
             let chunkBytes = source.lineStarts[line] - source.lineStarts[chunkStart]
-            if line > chunkStart, chunkBytes >= minimumChunkBytes, previousBlank, !state.isInsideRawBlock, isSafeStart(bytes) {
-                return chunkStart..<line
-            }
+            // Before a split, which would take in the line before this one, however long.
             guard chunkBytes <= maximumBytes else {
                 return nil
+            }
+            if line > chunkStart, chunkBytes >= minimumChunkBytes, previousBlank, !state.isInsideRawBlock, isSafeStart(bytes) {
+                return chunkStart..<line
             }
             state.advance(over: bytes)
             previousBlank = LineClassifier.isBlank(bytes)
