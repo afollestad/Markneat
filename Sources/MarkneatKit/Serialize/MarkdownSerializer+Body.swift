@@ -17,6 +17,9 @@ extension Writer {
             previous.containers.frames.dropFirst(ContainerPrefixes.sharedDepth(previous.containers, containers)).contains(where: Self.isItem)
         } ?? false
         let opensItem = containers.frames.dropFirst(opening).contains(where: Self.isItem)
+        // A box the leaf's text starts with would read as the checkbox of the item opening on its line (not in a quote,
+        // where cmark-gfm reads no box).
+        let boxOpensItem = opensItem && !Self.isQuoted(containers) && Self.boxFollowsMarker(leaf.kind, opening: containers.frames.dropFirst(opening))
         var lines: [Line]
         switch leaf.body {
         case .source(let range) where containers === leaf.containers:
@@ -29,7 +32,7 @@ extension Writer {
             let keepingTabs = Self.isTopLevel(prefixedFor, containers)
             lines = movedLines(range, kind: leaf.kind, prefixedFor: prefixedFor, keepingTabs: keepingTabs, keepingPrefixes: prefixedFor == containers)
         case .edited:
-            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem)
+            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem, escapesBox: boxOpensItem)
         }
         if closesItem, !opensItem {
             droppingContinuingIndent(&lines, containers: containers)
@@ -42,10 +45,11 @@ extension Writer {
         case .code where closesItem && isIndented, .code(.indented) where opensItem:
             // Code's indent is its own; a list ending right above would claim it, and one starting on its line
             // would count it toward the item's.
-            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem)
-        case .paragraph where opensItem && !Self.isQuoted(containers) && Self.startsWithBox(lines.first.map { String(utf8: $0.text) } ?? ""):
-            // A paragraph that now opens an item, starting with `[ ]` or `[x]`, would read as the item's checkbox.
-            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem)
+            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem, escapesBox: boxOpensItem)
+        case _ where boxOpensItem && Self.startsWithBox(lines.first.map { String(utf8: $0.text) } ?? ""):
+            // A paragraph or setext heading that now opens an item, starting with `[ ]` or `[x]`, would read as the item's
+            // checkbox.
+            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem, escapesBox: boxOpensItem)
         default:
             break
         }
@@ -235,7 +239,7 @@ extension Writer {
     /// The leaf rendered from its content, re-parsed to check it reads back, and rendered in safe mode when it
     /// doesn't. Indented code that opens a list item or follows one is written fenced: its indent would otherwise
     /// count toward the item's.
-    private mutating func regenerated(_ leaf: Leaf, containers: ContainerPath, opensItem: Bool, closesItem: Bool) -> Body {
+    private mutating func regenerated(_ leaf: Leaf, containers: ContainerPath, opensItem: Bool, closesItem: Bool, escapesBox: Bool) -> Body {
         guard leaf.kind != .thematicBreak else {
             return .lines(.thematicBreak, [], comparesContent: false)
         }
@@ -244,8 +248,6 @@ extension Writer {
         if kind == .code(.indented), opensItem || closesItem {
             kind = .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: ""))
         }
-        // A box starting an item's text is escaped where it would read as the item's checkbox: not in a quote.
-        let opensTaskable = opensItem && !Self.isQuoted(leaf.containers)
         // Written with the runs' sources; failing that (a run's kept bytes can meet new text and read as syntax there: `a <`
         // and `b >` around a deleted space make a tag), with the literal punctuation where plain runs meet others written
         // afresh; then without the runs that meet new text, the ones past them keeping theirs; then all afresh from the
@@ -259,7 +261,7 @@ extension Writer {
         attempts.append((content, true))
         var lines: [String] = []
         for (index, attempt) in attempts.enumerated() {
-            lines = Self.escapingBox(LeafRenderer.lines(kind: kind, content: attempt.0, safe: attempt.1), opening: opensTaskable, kind: kind)
+            lines = Self.escapingBox(LeafRenderer.lines(kind: kind, content: attempt.0, safe: attempt.1), escaping: escapesBox)
             if ReparseVerifier.readsBack(lines, as: kind, content: content, references: document.references) {
                 break
             }
@@ -364,6 +366,23 @@ extension Writer {
         return ["[ ]", "[x]", "[X]"].contains(text.prefix(3)) && (after == " " || after == "\t")
     }
 
+    /// Whether a box a leaf of `kind` starts with would follow the marker of an item opening on its line (`frames`, the
+    /// frames that open there): a paragraph's would, and a setext heading's unless the item is a task, whose marker and
+    /// box go on a line of their own before a heading (`ownLineTaskBox`).
+    private static func boxFollowsMarker(_ kind: LeafKind, opening frames: ArraySlice<ContainerFrame>) -> Bool {
+        switch kind {
+        case .paragraph:
+            return true
+        case .heading(_, .setext):
+            for case .listItem(let item) in frames.reversed() {
+                return item.task == nil
+            }
+            return false
+        default:
+            return false
+        }
+    }
+
     private static func isQuoted(_ containers: ContainerPath) -> Bool {
         containers.frames.contains { frame in
             if case .quote = frame {
@@ -373,10 +392,10 @@ extension Writer {
         }
     }
 
-    /// A paragraph's lines with a checkbox its first line starts with escaped, when the paragraph opens a list item: `[ ]`
-    /// as `\[ ]`, and `[x]` as `[x\]` (cmark-gfm checks a task whose first line holds `[x]` anywhere).
-    private static func escapingBox(_ lines: [String], opening opensItem: Bool, kind: LeafKind) -> [String] {
-        guard opensItem, kind == .paragraph, let first = lines.first, startsWithBox(first) else {
+    /// A leaf's lines with a checkbox its first line starts with escaped, when `escaping` (`boxFollowsMarker`): `[ ]` as
+    /// `\[ ]`, and `[x]` as `[x\]` (cmark-gfm, unlike Markneat, checks a task whose first line holds `[x]` anywhere).
+    private static func escapingBox(_ lines: [String], escaping: Bool) -> [String] {
+        guard escaping, let first = lines.first, startsWithBox(first) else {
             return lines
         }
         let indent = first.prefix { $0 == " " || $0 == "\t" }

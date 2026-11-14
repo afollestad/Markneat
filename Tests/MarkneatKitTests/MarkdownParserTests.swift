@@ -78,6 +78,26 @@ struct MarkdownParserTests {
         }
     }
 
+    /// A task's box is checked by its own mark, as GFM has it, not by an `[x]` elsewhere on its line (a code span, an
+    /// image's alt text, a link's text), which cmark-gfm alone counts.
+    @Test(arguments: [
+        ("- [ ] see `[x]`\n", false), ("- [ ] ![x](c.png)\n", false), ("1. [ ] [a](u) [X]\n", false),
+        ("- a\n  -\t[ ]\tb [x]\n", false), ("- [x] done\n", true), ("- [X] up\n", true), ("10) [x] a\n", true)
+    ])
+    func taskBoxesReadTheirOwnMark(_ markdown: String, _ checked: Bool) {
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(document.leaves.last?.containers.listItem?.task == checked)
+    }
+
+    /// A box cmark-gfm finds on a later line of an item (after a blank line, `2x [x] faster`) doesn't make the item a
+    /// task, whose marker line would lose its text to the box.
+    @Test(arguments: ["- a\n\n  2x [x] faster\n", "- [x]a\n\n  1a [ ] b\n"])
+    func aBoxOffTheMarkersLineMakesNoTask(_ markdown: String) {
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(document.leaves[0].containers.listItem?.task == nil)
+        #expect(document.content(at: 0).asText == String(markdown.prefix { $0 != "\n" }.dropFirst(2)))
+    }
+
     @Test
     func emptyContainersGetEmptyLeaves() {
         let leaves = Array(MarkdownParser.parse(SourceBuffer("- \n- [ ] \n>\n")).leaves)

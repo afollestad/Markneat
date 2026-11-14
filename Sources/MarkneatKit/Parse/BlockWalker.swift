@@ -169,7 +169,7 @@ struct BlockWalker {
                 itemID: identifiers.make(),
                 listID: listID,
                 marker: marker(of: item, in: list),
-                task: item.isTaskItem ? item.taskIsChecked : nil,
+                task: item.isTaskItem ? taskBox(of: item, in: list) : nil,
                 contentIndent: item.listItemContentIndent,
                 isTight: list.listIsTight,
                 opensOnOwnLine: item.firstChild.map { $0.startLine > item.startLine } ?? false
@@ -252,6 +252,27 @@ struct BlockWalker {
         let number = Int(String(utf8: digits)) ?? list.listStart
         let delimiter: UInt8 = list.listUsesParenthesis ? UInt8(ascii: ")") : UInt8(ascii: ".")
         return .ordered(start: list.listStart, number: number, delimiter: delimiter)
+    }
+
+    /// Whether a task item's box is checked, read from the box itself, as the GFM spec and other GFM readers have it, or
+    /// `nil` when its marker's line holds none. cmark-gfm checks a task whose first line holds `[x]` or `[X]` anywhere (a
+    /// code span, an image's alt text, a link's text there would check an unchecked box, and a save would write it
+    /// checked), and tries its box scanner on any line inside an item: after a blank line, `  2x [x] faster` makes the
+    /// item a task, whose marker line would then lose its first 3 bytes as the box.
+    private func taskBox(of item: CMarkNode, in list: CMarkNode) -> Bool? {
+        var bytes = bytesFromStart(of: item)
+        if list.listIsOrdered {
+            bytes = bytes.drop { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }
+        }
+        // The bullet or the number's delimiter, then the box between the spaces cmark-gfm's scanner takes around it.
+        let spaces: [UInt8] = [32, 9, 11, 12]
+        let box = Array(bytes.dropFirst().drop { spaces.contains($0) }.prefix(4))
+        let checked: [UInt8] = [UInt8(ascii: "x"), UInt8(ascii: "X")]
+        guard box.count == 4, box[0] == UInt8(ascii: "["), box[1] == 32 || checked.contains(box[1]), box[2] == UInt8(ascii: "]"),
+              spaces.contains(box[3]) else {
+            return nil
+        }
+        return checked.contains(box[1])
     }
 
     private func codeStyle(_ node: CMarkNode) -> CodeStyle {

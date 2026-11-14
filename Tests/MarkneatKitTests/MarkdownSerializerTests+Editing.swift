@@ -348,6 +348,17 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == expected)
     }
 
+    /// A setext heading in a task item, whose box sits on a line of its own, keeps its bytes as the box is checked.
+    @Test
+    func aTasksSetextHeadingKeepsItsBytes() {
+        var document = MarkdownParser.parse(SourceBuffer("- [ ] \n  [x] Title\n  ===\n"))
+        #expect(document.leaves[0].containers.listItem?.task == false)
+        document.setTask(true, ofItemAt: 0, around: 0)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes) == "- [x] \n  [x] Title\n  ===\n")
+        #expect(!saved.isReparsed)
+    }
+
     /// A save that changes the link definitions (one joined onto the block before, no longer a definition) reads the
     /// file again: links in blocks nobody touched now read differently. One that leaves them as they were doesn't, even
     /// where cmark read a title it then rejected past a definition's line.

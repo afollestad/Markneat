@@ -155,6 +155,37 @@ extension EditorWindowTests {
         #expect(editing.markdown == "- [ ] a\n- [x] b\n")
     }
 
+    /// A box stays as it's set whatever else its line holds: unchecked, with `[x]` in code or typed after it, it saves
+    /// unchecked, with nothing for the save to read again.
+    @Test
+    func aTaskBoxStaysAsSetWhateverItsLineHolds() throws {
+        let editing = Editing("- [x] see `[x]`\n")
+        defer { editing.close() }
+        let box = try #require(editing.checkbox(0))
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: box.midX, y: box.midY), to: nil))
+        editing.place(0, Int.max)
+        editing.type(" [X]")
+        let saved = MarkdownSerializer.serialize(editing.document)
+        #expect(String(utf8: saved.bytes) == "- [ ] see `[x]` [X]\n")
+        #expect(!saved.isReparsed)
+        #expect(saved.document.leaves[0].containers.listItem?.task == false)
+    }
+
+    /// A setext heading starting with a box, Backspaced into an empty item above, stays a heading with that text: the
+    /// item doesn't become a task.
+    @Test(arguments: zip(["[x] Title", "[ ] Title"], ["[x\\] Title", "\\[ ] Title"]))
+    func aSetextHeadingsBoxStaysTextInAnItem(_ title: String, _ written: String) {
+        let editing = Editing("-\n\n\(title)\n===\n")
+        defer { editing.close() }
+        editing.place(1, 0)
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        let saved = MarkdownSerializer.serialize(editing.document)
+        #expect(String(utf8: saved.bytes).hasPrefix("- \(written)\n  ==="))
+        #expect(!saved.isReparsed)
+        #expect(saved.document.leaves.map(\.kind) == [.heading(level: 1, style: .setext)])
+        #expect(saved.document.leaves[0].containers.listItem?.task == nil)
+    }
+
     /// An ordered list shows its numbers as Markdown renders them, counting on from its start whatever's written.
     @Test
     func orderedItemsShowTheirNumbers() {
