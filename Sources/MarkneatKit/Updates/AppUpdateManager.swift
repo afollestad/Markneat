@@ -63,6 +63,8 @@ public final class AppUpdateManager {
     private var activeCheckID: UUID?
     private var activeDownloadTask: Task<StagedAppUpdate, any Error>?
     private var activeDownloadID: UUID?
+    /// The whole of `downloadLatestUpdate` under way, check included, which a second call joins.
+    private var downloadFlow: Task<StagedAppUpdate?, Never>?
 
     public private(set) var status: AppUpdateStatus = .idle
     public private(set) var isChecking = false
@@ -175,12 +177,23 @@ public final class AppUpdateManager {
         }
     }
 
+    /// Checks, then downloads and stages the newest release. A call while one is under way, in its check too, waits for
+    /// that one's result rather than starting a second download into the same staging folder.
     @discardableResult
     public func downloadLatestUpdate() async -> StagedAppUpdate? {
-        if let activeDownloadTask {
-            return try? await activeDownloadTask.value
+        if let downloadFlow {
+            return await downloadFlow.value
         }
+        let flow = Task { await checkAndDownload() }
+        downloadFlow = flow
+        let staged = await flow.value
+        if downloadFlow == flow {
+            downloadFlow = nil
+        }
+        return staged
+    }
 
+    private func checkAndDownload() async -> StagedAppUpdate? {
         downloadState = .checkingLatestRelease
         let snapshot: AppUpdateCheckSnapshot
         switch await forceCheck() {
@@ -226,6 +239,8 @@ public final class AppUpdateManager {
     }
 
     public func cancelDownload() {
+        // So Download right after Cancel starts afresh rather than joining the download that's ending.
+        downloadFlow = nil
         activeDownloadTask?.cancel()
         activeDownloadTask = nil
         activeDownloadID = nil

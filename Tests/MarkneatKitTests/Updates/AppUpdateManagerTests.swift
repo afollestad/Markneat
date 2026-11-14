@@ -138,6 +138,41 @@ struct AppUpdateManagerTests {
         #expect(updates.badgeState == .readyToInstall)
     }
 
+    /// A second Download while the first is still checking waits for it: one download, one staging.
+    @Test
+    func aSecondDownloadJoinsTheFirst() async throws {
+        let client = ParkedReleaseClient(answer: feed("0.2.0"))
+        let stager = StubStager()
+        let updates = AppUpdateManager(
+            releaseClient: client,
+            currentVersion: "0.1.0",
+            downloader: StubDownloader(),
+            stager: stager,
+            installer: StubInstaller()
+        )
+        let first = Task { await updates.downloadLatestUpdate() }
+        for await _ in client.asked {
+            break
+        }
+        let (secondStarted, started) = AsyncStream<Void>.makeStream()
+        let second = Task {
+            started.yield()
+            return await updates.downloadLatestUpdate()
+        }
+        // Resumes only once the second call has suspended inside `downloadLatestUpdate`.
+        for await _ in secondStarted {
+            break
+        }
+
+        client.answerNow()
+        let firstStaged = await first.value
+        let secondStaged = await second.value
+
+        #expect(firstStaged != nil)
+        #expect(secondStaged == firstStaged)
+        #expect(stager.stagings.withLock { $0 } == 1)
+    }
+
     @Test
     func downloadingWithNothingNewerFails() async {
         let updates = manager(StubReleaseClient([feed("0.1.0")]), stager: StubStager())
@@ -249,6 +284,31 @@ private actor StubReleaseClient: AppUpdateReleaseClient {
     }
 }
 
+/// Answers `answer` once `answerNow` is called, saying on `asked` each time it's asked.
+private final class ParkedReleaseClient: AppUpdateReleaseClient {
+    let asked: AsyncStream<Void>
+    private let askedContinuation: AsyncStream<Void>.Continuation
+    private let answered: AsyncStream<Void>
+    private let answeredContinuation: AsyncStream<Void>.Continuation
+    private let answer: AppUpdateReleaseLookupResult
+
+    init(answer: AppUpdateReleaseLookupResult) {
+        self.answer = answer
+        (asked, askedContinuation) = AsyncStream.makeStream()
+        (answered, answeredContinuation) = AsyncStream.makeStream()
+    }
+
+    func answerNow() {
+        answeredContinuation.finish()
+    }
+
+    func latestRelease() async -> AppUpdateReleaseLookupResult {
+        askedContinuation.yield()
+        for await _ in answered {}
+        return answer
+    }
+}
+
 private struct StubDownloader: AppUpdateDownloading {
     func download(release: AppUpdateRelease, progress: @escaping @Sendable (Double) async -> Void) async throws -> URL {
         await progress(1)
@@ -258,9 +318,11 @@ private struct StubDownloader: AppUpdateDownloading {
 
 private final class StubStager: AppUpdateStaging {
     let restored = Mutex<StagedAppUpdate?>(nil)
+    let stagings = Mutex(0)
 
     func stageDownloadedUpdate(release: AppUpdateRelease, downloadedZIPURL: URL) async throws -> StagedAppUpdate {
-        StagedAppUpdate(
+        stagings.withLock { $0 += 1 }
+        return StagedAppUpdate(
             release: release,
             appBundleURL: URL(fileURLWithPath: "/tmp/Staged/\(release.tagName)/Markneat.app"),
             stagedAt: Date(timeIntervalSince1970: 0)
