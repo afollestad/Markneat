@@ -46,8 +46,8 @@ struct TransferPlan {
         if isFolder {
             noteFolderReferences(of: document)
         }
-        for source in document.imageSources.sorted() {
-            guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), HTMLExporter.isCopyableImage(image) else {
+        for source in document.shownSources.sorted() {
+            guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image) else {
                 continue
             }
             if isFolder, withinItem[source] != nil {
@@ -107,7 +107,7 @@ struct TransferPlan {
     /// Rewrites the landed `document`'s destinations; returns whether every one that changed was rewritten.
     mutating func rewrite(_ document: TravellingDocument) -> Bool {
         let rewrite = MarkdownReferences.rewrite(document.source, parsed: document.parsed) { transformed($0, in: document) }
-        let missedCopy = document.imageSources.contains { source in
+        let missedCopy = document.shownSources.contains { source in
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory),
                   let copy = outsideCopies[Placement(image: image, directory: document.landingDirectory)] else {
                 return false

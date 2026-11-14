@@ -266,8 +266,9 @@ public enum MarkdownReferences {
         return nil
     }
 
-    /// The destinations `document`'s images show, as read: Markdown images, and `<img>` tags inline and in HTML blocks.
-    static func imageSources(in document: MarkdownDocument) -> Set<String> {
+    /// The destinations of the files `document` shows, as read: Markdown images (whatever file they name, a video
+    /// too), and the `src` of HTML blocks' `<img>`, `<video>`, `<audio>`, `<source>`, and `<embed>` tags.
+    static func shownSources(in document: MarkdownDocument) -> Set<String> {
         var sources: Set<String> = []
         func collect(_ content: InlineContent) {
             for span in content.spans {
@@ -283,8 +284,8 @@ public enum MarkdownReferences {
             case .cells(let cells):
                 cells.forEach(collect)
             case .text(let text) where leaf.kind == .htmlBlock:
-                for (_, tag) in HTMLTokenizer.imageTags(text) {
-                    if let source = tag.value(of: "src") {
+                for (_, tag) in HTMLTokenizer.tags(text) where !tag.isClosing && linkAttribute(of: tag) == "src" {
+                    if let source = tag.value(of: "src"), !source.isEmpty {
                         sources.insert(source)
                     }
                 }

@@ -214,6 +214,27 @@ struct FileTransferTests {
         #expect(!FileManager.default.fileExists(atPath: note.path))
     }
 
+    /// Into another workspace, a note takes along the videos, audio, and PDFs it shows, as it does images.
+    @Test
+    func intoAnotherWorkspaceShownMediaComesAlong() throws {
+        let source = try TemporaryFolder()
+        let target = try TemporaryFolder()
+        defer {
+            source.cleanUp()
+            target.cleanUp()
+        }
+        let note = try source.write("![c](clip.mp4)\n\n<audio src=\"../shared/talk.m4a\">\n</audio>\n", to: "Notes/Trip.md")
+        try source.write("video", to: "Notes/clip.mp4")
+        try source.write("audio", to: "shared/talk.m4a")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: target.url, mode: .move, crossesWorkspaces: true))
+
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(try contents(of: outcome.destination) == "![c](clip.mp4)\n\n<audio src=\"assets/talk.m4a\">\n</audio>\n")
+        #expect(try contents(of: target.url.appendingPathComponent("clip.mp4")) == "video")
+        #expect(try contents(of: target.url.appendingPathComponent("assets/talk.m4a")) == "audio")
+    }
+
     @Test
     func refusesAFolderIntoItselfAndLeavesAMoveInPlaceAlone() throws {
         let workspace = try TemporaryFolder()

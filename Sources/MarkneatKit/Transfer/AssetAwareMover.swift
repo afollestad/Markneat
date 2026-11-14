@@ -1,10 +1,11 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Moves or copies a file or folder into another folder, of the same workspace or another, so the Markdown files that
 /// go keep pointing at what they pointed at before (`MarkdownReferences`).
 ///
-/// - A Markdown file carries copies of the images it shows from its own folder or below (`assets/photo.png`) to the
-///   same place beside its new location. The originals stay: another file may show them in ways no scan can be sure of
+/// - A Markdown file carries copies of the images (and videos, audio, PDFs) it shows from its own folder or below
+///   (`assets/photo.png`) to the same place beside its new location. The originals stay: another file may show them in ways no scan can be sure of
 ///   (an Obsidian `![[photo.png]]`, a footnote), and deleting one it shows would break it.
 /// - A folder carries everything in it, so references between its files hold as they are.
 /// - Other references are rewritten to reach the same file from the new location. Into another workspace, an image from
@@ -149,6 +150,18 @@ public enum AssetAwareMover {
         return result
     }
 
+    /// Whether `url` is a file a note shows that may go along with it: past any symlinks, an ordinary file of an image,
+    /// video, audio, or PDF type, no larger than `HTMLExporter.maxImageBytes`. Anything else a note names that way (a
+    /// key, a database) stays, as export leaves it (`HTMLExporter.isCopyableImage`).
+    static func isCopyableShownFile(_ url: URL) -> Bool {
+        let file = url.resolvingSymlinksInPath()
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),
+              values.isRegularFile == true, (values.fileSize ?? .max) <= HTMLExporter.maxImageBytes, let type = values.contentType else {
+            return false
+        }
+        return [UTType.image, .audiovisualContent, .pdf].contains { type.conforms(to: $0) }
+    }
+
     static func isInside(_ file: URL, _ folder: URL) -> Bool {
         file.path.hasPrefix(folder.path.hasSuffix("/") ? folder.path : folder.path + "/")
     }
@@ -174,9 +187,9 @@ struct TravellingDocument {
     let landing: URL
     let source: [UInt8]
     let encoding: TextEncoding
-    /// The file as parsed, and the destinations its images and HTML `<img>` tags show, as read.
+    /// The file as parsed, and the destinations of the files it shows, as read (`MarkdownReferences.shownSources`).
     let parsed: MarkdownDocument
-    let imageSources: Set<String>
+    let shownSources: Set<String>
 
     /// `nil` for a file that can't be rewritten: too large, unreadable, or not text Markneat can write back unchanged.
     static func read(_ origin: URL, landing: URL) -> TravellingDocument? {
@@ -191,7 +204,7 @@ struct TravellingDocument {
             source: file.source.bytes,
             encoding: file.encoding,
             parsed: document,
-            imageSources: MarkdownReferences.imageSources(in: document)
+            shownSources: MarkdownReferences.shownSources(in: document)
         )
     }
 
