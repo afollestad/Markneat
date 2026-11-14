@@ -202,8 +202,9 @@ public final class AppUpdateManager {
         case .upToDate:
             downloadState = .failed(AppUpdateFailure(message: "No newer version of Markneat is available to download."))
             return nil
-        case .unavailable(let reason):
-            downloadState = .failed(AppUpdateFailure(message: reason.message))
+        case .unavailable:
+            // The check was a manual one, so Status says why; saying it again here would show it twice.
+            downloadState = .idle
             return nil
         }
         guard let downloader,
@@ -392,6 +393,12 @@ private extension AppUpdateManager {
             }
             lastManualFailure = reason
             status = .unavailable(reason)
+            return
+        }
+        // A check the person asked for starts afresh: an old failure (a download, an install, a staged update that no
+        // longer validated) gives way to what can be done now.
+        if trigger == .manual, case .failed = downloadState {
+            downloadState = stagedUpdate.map { .readyToInstall($0) } ?? .idle
         }
     }
 
