@@ -1,9 +1,49 @@
 import AppKit
 import MarkneatKit
 
-/// Commits for edits that change more than the leaves from one place on: scattered leaves changed in place (Replace
-/// All), and leaves changed anywhere, found by comparing documents (a list restyled whole, front matter put first).
+/// Commits for edits that change more than the leaves from one place on: structural steps of their own, scattered
+/// leaves changed in place (Replace All), and leaves changed anywhere, found by comparing documents (a list restyled
+/// whole, front matter put first).
 extension BlockListView {
+    /// Commits a structural edit (a split, a join, a new block) as an undo step of its own, recorded only once the app
+    /// took the edit. Returns whether it did. `span`, the leaves the edit changes when the caller knows them, is shown
+    /// afresh, doing it and undoing it: a delete from one leaf to another can change the last as well as the first,
+    /// where showing the leaves from `start` stops at the first one that's still the same block.
+    @discardableResult
+    func commitStructural(
+        touching start: Int,
+        named name: String = "Typing",
+        selection: DocumentSelection? = nil,
+        blocks: BlockSelection? = nil,
+        changing changed: [Int]? = nil,
+        diffing: Bool = false,
+        span known: Range<Int>? = nil,
+        _ change: (inout MarkdownDocument) -> Void
+    ) -> Bool {
+        guard let document else {
+            return false
+        }
+        var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
+        snapshot.touched = changed
+        snapshot.diffs = diffing || known != nil
+        let committed: MarkdownDocument?
+        if snapshot.diffs {
+            let result = commitEdit(diffing: change, span: known)
+            committed = result?.document
+            // Undoing it shows the same leaves afresh, as they stand in the document it made.
+            snapshot.span = result.map { Self.mirrored($0.span, by: $0.document.leaves.count - document.leaves.count) }
+        } else if let changed {
+            committed = commitEdit(changing: changed, change)
+        } else {
+            committed = commitEdit(touching: start, change)
+        }
+        guard committed != nil else {
+            return false
+        }
+        history.recordStructural(snapshot, named: name)
+        return true
+    }
+
     /// `commitEdit` for an edit that changes scattered leaves in place, adding or removing none (Replace All, and undoing
     /// it): each of `changed` is shown afresh, and nothing between them is touched.
     @discardableResult

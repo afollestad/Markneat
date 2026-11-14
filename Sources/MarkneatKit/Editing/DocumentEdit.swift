@@ -198,7 +198,8 @@ extension MarkdownDocument {
     }
 
     /// Deletes the text from `start` to `end`. Leaves strictly between go, and the two ends join, the first's kind
-    /// winning. Returns where the caret goes.
+    /// winning, where the first can take the other's text: not a divider, a table row, or an empty container, nor a
+    /// code or other text block a paragraph's links or images would join. Returns where the caret goes.
     @discardableResult
     public mutating func delete(from start: DocumentPosition, to end: DocumentPosition) -> DocumentPosition {
         let (start, end) = (min(start, end), max(start, end))
@@ -224,17 +225,22 @@ extension MarkdownDocument {
         // A table that loses its header with rows left over gets one back.
         defer { repairTables(near: start.index) }
         let endKind = leaves[end.index].kind
-        guard kind.holdsText, endKind.holdsText else {
+        // A code or other text block takes in a paragraph's rest as its display text, which a link's address or an
+        // image isn't part of: those keep the two apart, as Backspace keeps them.
+        let apart = kind.holdsText && !kind.holdsInlineText && endKind.holdsInlineText && tail.showsLinksOrImages
+        guard kind.holdsText, endKind.holdsText, !apart else {
             // A divider, table row, or empty container can't join text: it goes when the selection covers it whole,
-            // and otherwise stays as it is; the other end keeps what wasn't selected.
+            // and otherwise stays as it is; the other end keeps what wasn't selected. Kept apart, the text block goes
+            // when nothing's left of it, the caret going to the rest of the paragraph.
             let removesEnd = !endKind.holdsText && end.offset >= last.length
-            if endKind.holdsText {
+            // Only what changed, so a selection of no more than the space between them leaves both as they were.
+            if endKind.holdsText, tail.length < last.length {
                 replaceContent(at: end.index, with: tail)
             }
-            if kind.holdsText {
+            if kind.holdsText, head.length < first.length {
                 replaceContent(at: start.index, with: head)
             }
-            let removesStart = !kind.holdsText && start.offset == 0
+            let removesStart = apart ? head.length == 0 : !kind.holdsText && start.offset == 0
             removeLeaves((start.index + 1)..<(removesEnd ? end.index + 1 : end.index))
             if removesStart {
                 removeLeaves(start.index..<(start.index + 1))
@@ -451,6 +457,33 @@ extension LeafKind {
             true
         case .tableRow, .thematicBreak, .empty:
             false
+        }
+    }
+
+    /// Whether the kind's text is inline Markdown (a paragraph's or heading's), as opposed to a text block's source.
+    var holdsInlineText: Bool {
+        switch self {
+        case .paragraph, .heading:
+            true
+        case .code, .raw, .htmlBlock, .frontMatter, .tableRow, .thematicBreak, .empty:
+            false
+        }
+    }
+}
+
+private extension LeafContent {
+    /// Whether the content shows a link or an image, which the plain text a code block takes in can't hold.
+    var showsLinksOrImages: Bool {
+        guard case .inline(let inline) = self else {
+            return false
+        }
+        return inline.spans.contains { span in
+            switch span.style {
+            case .link, .image:
+                true
+            default:
+                false
+            }
         }
     }
 }

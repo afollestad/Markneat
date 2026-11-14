@@ -131,6 +131,41 @@ extension EditorWindowTests {
         #expect(!editing.markdown.contains("After"))
     }
 
+    /// A selection from a code block into a paragraph deletes leaving the two apart, each showing what's left of it, so
+    /// typing on and undoing take up the text the view shows.
+    @Test
+    func deletingFromCodeIntoAParagraphShowsWhatsLeftOfEach() throws {
+        let source = "```\ncode\n```\n\nMiddle.\n\nSee [docs](https://x.dev) now.\n"
+        let editing = Editing(source)
+        defer { editing.close() }
+        func shown(_ leaf: Int) throws -> String {
+            try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: leaf)]?.view).string
+        }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 2, offset: 4), natively: false)
+        editing.list.deleteSelected()
+        #expect(editing.markdown == "```\nco\n```\n\n[docs](https://x.dev) now.\n")
+        #expect(try shown(0) == "co")
+        #expect(try shown(1) == "docs now.")
+        editing.place(1, 9)
+        editing.type("!")
+        #expect(editing.markdown == "```\nco\n```\n\n[docs](https://x.dev) now.!\n")
+        editing.controller.undoManager.undo()
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == source)
+        #expect(try shown(2) == "See docs now.")
+    }
+
+    /// Typing over a selection from a code block's start into a paragraph with a link, which stay apart, goes into what's
+    /// left of the paragraph, never into a block beyond it.
+    @Test
+    func typingOverCodeAndALinkedParagraphGoesIntoWhatsLeft() {
+        let editing = Editing("Intro\n\n```\ncode\n```\n\nSee [docs](https://x.dev).\n\nOutro\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 2, offset: 4), natively: false)
+        editing.list.typeOverSelection("X", event: nil)
+        #expect(editing.markdown == "Intro\n\nX[docs](https://x.dev).\n\nOutro\n")
+    }
+
     /// Find selects each match exactly, even in a block that holds no caret (a table row), so Find Next steps on from it;
     /// a match in rendered HTML shows in its source.
     @Test

@@ -46,7 +46,9 @@ struct InlineBuffer {
     }
 
     /// The text read so far, trimmed, as content (`nil` when there's none), and an empty buffer for what comes next. A
-    /// cell is one line, so its breaks become spaces. Styles inside code go: Markdown can't write them there.
+    /// cell is one line, so its breaks become spaces. Code ends before an image or line break in it and starts again
+    /// after, as a browser shows them; left inside, its stand-in character would be saved as code text. Other styles
+    /// inside code go: Markdown can't write them there.
     mutating func finish(asCell: Bool) -> InlineContent? {
         defer { self = InlineBuffer() }
         if asCell {
@@ -60,21 +62,49 @@ struct InlineBuffer {
             return nil
         }
         let length = units.count
-        let codes = spans.filter { if case .code = $0.style { true } else { false } }.map(\.range)
-        let kept = spans.compactMap { span -> InlineSpan? in
+        let clamped = spans.compactMap { span -> InlineSpan? in
             let range = span.range.clamped(to: 0..<length)
-            guard !range.isEmpty else {
-                return nil
+            return range.isEmpty ? nil : InlineSpan(range, span.style)
+        }
+        let standIns = clamped.compactMap { span -> Int? in
+            switch span.style {
+            case .image, .hardBreak:
+                span.range.lowerBound
+            default:
+                nil
             }
+        }.sorted()
+        let split = clamped.flatMap { span -> [InlineSpan] in
+            guard case .code = span.style else {
+                return [span]
+            }
+            return Self.pieces(of: span.range, around: standIns).map { InlineSpan($0, span.style) }
+        }
+        let codes = split.filter { if case .code = $0.style { true } else { false } }.map(\.range)
+        let kept = split.filter { span in
             if case .code = span.style {
-                return InlineSpan(range, span.style)
+                return true
             }
-            // Bold code is Markdown (`**`code`**`); bold inside part of it isn't.
-            if codes.contains(where: { $0.lowerBound <= range.lowerBound && range.upperBound <= $0.upperBound && $0 != range }) {
-                return nil
-            }
-            return InlineSpan(range, span.style)
+            // Bold code is Markdown (`**`code`**`); bold over part of it isn't, nor is a link from inside it out over an
+            // image, which saving would stretch over all of it.
+            return !codes.contains { $0.overlaps(span.range) && !span.range.contains($0) }
         }
         return InlineContent(text: String(decoding: units, as: UTF16.self), spans: kept.sorted { $0.range.lowerBound < $1.range.lowerBound })
+    }
+
+    /// `range` less the one-unit runs at `offsets` (sorted), as the non-empty runs between them.
+    private static func pieces(of range: Range<Int>, around offsets: [Int]) -> [Range<Int>] {
+        var pieces: [Range<Int>] = []
+        var start = range.lowerBound
+        for offset in offsets where range.contains(offset) && offset >= start {
+            if start < offset {
+                pieces.append(start..<offset)
+            }
+            start = offset + 1
+        }
+        if start < range.upperBound {
+            pieces.append(start..<range.upperBound)
+        }
+        return pieces
     }
 }

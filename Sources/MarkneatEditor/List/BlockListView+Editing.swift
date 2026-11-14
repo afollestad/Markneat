@@ -360,42 +360,6 @@ extension BlockListView {
         }
     }
 
-    /// Commits a structural edit (a split, a join, a new block) as an undo step of its own, recorded only once the app
-    /// took the edit. Returns whether it did.
-    @discardableResult
-    func commitStructural(
-        touching start: Int,
-        named name: String = "Typing",
-        selection: DocumentSelection? = nil,
-        blocks: BlockSelection? = nil,
-        changing changed: [Int]? = nil,
-        diffing: Bool = false,
-        _ change: (inout MarkdownDocument) -> Void
-    ) -> Bool {
-        guard let document else {
-            return false
-        }
-        var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
-        snapshot.touched = changed
-        snapshot.diffs = diffing
-        let committed: MarkdownDocument?
-        if diffing {
-            let result = commitEdit(diffing: change)
-            committed = result?.document
-            // Undoing it shows the same leaves afresh, as they stand in the document it made.
-            snapshot.span = result.map { Self.mirrored($0.span, by: $0.document.leaves.count - document.leaves.count) }
-        } else if let changed {
-            committed = commitEdit(changing: changed, change)
-        } else {
-            committed = commitEdit(touching: start, change)
-        }
-        guard committed != nil else {
-            return false
-        }
-        history.recordStructural(snapshot, named: name)
-        return true
-    }
-
     // MARK: - Caret
 
     /// The mounted item `view` shows.

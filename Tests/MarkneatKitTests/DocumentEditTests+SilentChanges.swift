@@ -17,6 +17,16 @@ struct LinkEditCase: Sendable, CustomTestStringConvertible {
     var testDescription: String { "\(String(reflecting: source)) \(range)" }
 }
 
+/// A delete from offset `start` of `source`'s first block to `end` of its second, and the Markdown written afterwards.
+struct CrossBlockDeleteCase: Sendable, CustomTestStringConvertible {
+    let source: String
+    let start: Int
+    let end: Int
+    let expected: String
+
+    var testDescription: String { "\(String(reflecting: source)) \(start)–\(end)" }
+}
+
 /// Edits whose save once changed what the file says without the save check noticing: the check compared the file with
 /// a model the edit had already built wrong, or (self-links) compared too little.
 extension DocumentEditTests {
@@ -211,6 +221,37 @@ extension DocumentEditTests {
         #expect(!movedLink.readsBack(as: model))
         #expect(bothLinked.readsBack(as: model))
         #expect(spaced.readsBack(as: model))
+    }
+
+    /// Deleting from a code or HTML block into a paragraph with links or images keeps the two apart, as Backspace does:
+    /// joined, the block would take in the paragraph's display text alone, the links' addresses and the images gone.
+    /// The block goes when nothing's left of it.
+    @Test(arguments: [
+        CrossBlockDeleteCase(
+            source: "```\ncode\n```\n\nSee [docs](https://x.dev) and ![pic](p.png).\n", start: 2, end: 4,
+            expected: "```\nco\n```\n\n[docs](https://x.dev) and ![pic](p.png).\n"
+        ),
+        CrossBlockDeleteCase(source: "```\ncode\n```\n\nSee [docs](https://x.dev).\n", start: 0, end: 4, expected: "[docs](https://x.dev).\n"),
+        CrossBlockDeleteCase(
+            source: "- ```\n  code\n  ```\n\n  See [docs](https://x.dev).\n", start: 0, end: 4, expected: "- [docs](https://x.dev).\n"
+        ),
+        // Only the space between them selected: nothing to delete, and both stay byte for byte.
+        CrossBlockDeleteCase(
+            source: "~~~~ swift\ncode\n~~~~\n\nSee [docs](https://x.dev).\n", start: 4, end: 0,
+            expected: "~~~~ swift\ncode\n~~~~\n\nSee [docs](https://x.dev).\n"
+        ),
+        // A selection from rendered HTML's bottom holds none of it: the HTML stays as it is.
+        CrossBlockDeleteCase(
+            source: "<div align=\"center\">\n  <b>hi</b>\n</div>\n\nSee [docs](https://x.dev) text.\n", start: 39, end: 4,
+            expected: "<div align=\"center\">\n  <b>hi</b>\n</div>\n\n[docs](https://x.dev) text.\n"
+        )
+    ])
+    func deletingFromATextBlockIntoLinksKeepsTheEndsApart(_ edit: CrossBlockDeleteCase) {
+        var document = MarkdownParser.parse(SourceBuffer(edit.source))
+        let caret = document.delete(from: DocumentPosition(index: 0, offset: edit.start), to: DocumentPosition(index: 1, offset: edit.end))
+        #expect(caret == DocumentPosition(index: 0, offset: edit.start))
+        #expect(written(document) == edit.expected)
+        #expect(readsBack(document))
     }
 
     private func linkDestinations(in document: MarkdownDocument) -> [String] {

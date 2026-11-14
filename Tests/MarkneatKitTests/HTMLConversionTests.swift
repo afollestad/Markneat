@@ -152,6 +152,20 @@ struct HTMLConversionTests {
         #expect(String(utf8: fragment.markdown) == "| a | b |\n| --- | --: |\n| **1** | 2 3 |\n")
     }
 
+    /// Markdown can't hold an image or a line break inside code: the code ends before one and starts again after, as a
+    /// browser shows it, instead of saving the image's or the break's stand-in character as code text.
+    @Test(arguments: [
+        ("<p><code>a <img src=\"x.png\" alt=\"pic\"> b</code></p>", "`a `![pic](x.png)` b`\n"),
+        ("<p><code>a<br>b</code></p>", "`a`\\\n`b`\n"),
+        ("<p><code><b>a <img src=\"x.png\"> b</b></code></p>", "**`a `![](x.png)` b`**\n"),
+        ("<p><code>see <a href=\"https://u.dev\">x <img src=\"x.png\"></a></code></p>", "`see x `![](x.png)\n"),
+        ("<table><tr><td>h</td></tr><tr><td><code>a <img src=\"x.png\"> b</code></td></tr></table>", "| h |\n| --- |\n| `a `![](x.png)` b` |\n")
+    ])
+    func importingEndsCodeAroundImagesAndBreaks(html: String, expected: String) throws {
+        let fragment = try #require(HTMLImporter.fragment(from: html))
+        #expect(String(utf8: fragment.markdown) == expected)
+    }
+
     /// Plain paragraphs, or a lone `<pre>` (a browser showing a text file), say nothing the plain text doesn't; that
     /// text, read as Markdown, is the better paste.
     @Test(arguments: ["<p>Just text</p><p>More</p>", "<pre style=\"white-space: pre-wrap\"># Heading\n\n- item</pre>", "  "])

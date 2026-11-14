@@ -320,7 +320,8 @@ extension BlockListView {
             return caretPosition()
         }
         var caret: DocumentPosition?
-        let committed = commitStructural(touching: range.start.index, named: name, selection: selection) { document in
+        let ends = range.start.index..<(range.end.index + 1)
+        let committed = commitStructural(touching: range.start.index, named: name, selection: selection, span: ends) { document in
             reconcile([range.start.index, range.end.index], in: &document)
             caret = document.delete(from: range.start, to: range.end)
         }
