@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
@@ -72,11 +73,18 @@ public enum AssetAwareMover {
         } else {
             []
         }
-        let documents = travelling.compactMap { TravellingDocument.read($0.origin, landing: $0.landing) }
-        let unread = travelling.map(\.landing).filter { landing in !documents.contains { $0.landing == landing } }
+        // Each note is planned from its contents, then let go: a folder of large notes mustn't be held in memory at once.
+        // Its rewrite reads it again, and only writes over what was planned from (`TravellingDocument.digest`).
         var plan = TransferPlan(item: item, destination: destination, isFolder: isFolder, request: request)
-        for document in documents {
-            plan.add(document)
+        var documents: [TravellingDocument] = []
+        var unread: [URL] = []
+        for (origin, landing) in travelling {
+            guard let (document, contents) = TravellingDocument.read(origin, landing: landing) else {
+                unread.append(landing)
+                continue
+            }
+            plan.add(document, reading: contents)
+            documents.append(document)
         }
         let linkTarget = values?.isSymbolicLink == true ? try? FileManager.default.destinationOfSymbolicLink(atPath: item.path) : nil
         try plan.copyImagesAndTransferItem()
@@ -215,29 +223,33 @@ public enum AssetAwareMover {
 
 /// A Markdown file that moves or is copied, as read before it goes.
 struct TravellingDocument {
+    /// What a note held as read, which its planning needs and nothing keeps after.
+    struct Contents {
+        let bytes: [UInt8]
+        let parsed: MarkdownDocument
+    }
+
     let origin: URL
     let landing: URL
-    let source: [UInt8]
-    let encoding: TextEncoding
-    /// The file as parsed, and the destinations of the files it shows, as read (`MarkdownReferences.shownSources`).
-    let parsed: MarkdownDocument
+    /// What the note held as read, so its rewrite never writes over a change made since.
+    let digest: SHA256.Digest
+    /// The destinations of the files it shows, as read (`MarkdownReferences.shownSources`).
     let shownSources: Set<String>
 
     /// `nil` for a file that can't be rewritten: too large, unreadable, or not text Markneat can write back unchanged.
-    static func read(_ origin: URL, landing: URL) -> TravellingDocument? {
+    static func read(_ origin: URL, landing: URL) -> (TravellingDocument, Contents)? {
         guard let size = (try? origin.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= AssetAwareMover.maxRewrittenFileSize,
               let file = try? MarkdownFileStore.read(origin), file.readOnlyReason != .undecodable else {
             return nil
         }
-        let document = MarkdownParser.parse(file.source)
-        return TravellingDocument(
+        let parsed = MarkdownParser.parse(file.source)
+        let document = TravellingDocument(
             origin: origin,
             landing: landing,
-            source: file.source.bytes,
-            encoding: file.encoding,
-            parsed: document,
-            shownSources: MarkdownReferences.shownSources(in: document)
+            digest: SHA256.hash(data: file.source.bytes),
+            shownSources: MarkdownReferences.shownSources(in: parsed)
         )
+        return (document, Contents(bytes: file.source.bytes, parsed: parsed))
     }
 
     var originDirectory: URL {

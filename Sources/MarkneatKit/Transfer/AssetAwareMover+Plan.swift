@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One transfer's files: the images that go with it and where each lands, and how each travelling document's
@@ -42,9 +43,9 @@ struct TransferPlan {
 
     /// Plans where `document`'s images go. A single file carries only images really inside its folder: one reached
     /// through a symbolic link to somewhere else is referenced where it is.
-    mutating func add(_ document: TravellingDocument) {
+    mutating func add(_ document: TravellingDocument, reading contents: TravellingDocument.Contents) {
         if isFolder {
-            noteFolderReferences(of: document)
+            noteFolderReferences(of: document, reading: contents)
         }
         for source in document.shownSources.sorted() {
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image) else {
@@ -107,9 +108,18 @@ struct TransferPlan {
         }
     }
 
-    /// Rewrites the landed `document`'s destinations; returns whether every one that changed was rewritten.
+    /// Rewrites the landed `document`'s destinations; returns whether every one that changed was rewritten. Read
+    /// again where it landed, it's written over only if it still holds what was planned from: anyone who changed the
+    /// file meanwhile keeps their change.
     mutating func rewrite(_ document: TravellingDocument) -> Bool {
-        let rewrite = MarkdownReferences.rewrite(document.source, parsed: document.parsed) { transformed($0, in: document) }
+        // Never through a symbolic link, which would change the file it leads to; a folder's links never travel as
+        // documents, so this only holds the line.
+        guard (try? document.landing.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true,
+              let landed = try? MarkdownFileStore.read(document.landing), SHA256.hash(data: landed.source.bytes) == document.digest else {
+            failedDocuments.insert(document.landing)
+            return false
+        }
+        let rewrite = MarkdownReferences.rewrite(landed.source.bytes) { transformed($0, in: document) }
         let missedCopy = document.shownSources.contains { source in
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory),
                   let copy = outsideCopies[Placement(image: image, directory: document.landingDirectory)] else {
@@ -119,19 +129,8 @@ struct TransferPlan {
         }
         let isComplete = rewrite.skipped.isEmpty && !missedCopy
         if rewrite.isChanged {
-            // Never through a symbolic link, which would change the file it leads to; a folder's links never travel
-            // as documents, so this only holds the line.
-            guard (try? document.landing.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true else {
-                failedDocuments.insert(document.landing)
-                return false
-            }
-            // Written only over what was read: anyone who changed the file meanwhile keeps their change.
-            guard let landed = try? MarkdownFileStore.read(document.landing), landed.source.bytes == document.source else {
-                failedDocuments.insert(document.landing)
-                return false
-            }
             let expectation = landed.stamp.map { WriteExpectation.stamp($0) } ?? .anything
-            let written = try? MarkdownFileStore.write(rewrite.bytes, encoding: document.encoding, to: document.landing, expecting: expectation)
+            let written = try? MarkdownFileStore.write(rewrite.bytes, encoding: landed.encoding, to: document.landing, expecting: expectation)
             guard written != nil else {
                 failedDocuments.insert(document.landing)
                 return false
@@ -229,11 +228,11 @@ struct TransferPlan {
 
     /// Records where `document`'s references inside the moved folder lead (`withinItem`), every one the scan or the
     /// parse finds.
-    private mutating func noteFolderReferences(of document: TravellingDocument) {
+    private mutating func noteFolderReferences(of document: TravellingDocument, reading contents: TravellingDocument.Contents) {
         let folder = URL(fileURLWithPath: item.canonicalFilePath).pathComponents
         let folderIdentity = (try? item.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
-        let destinations = Set(MarkdownReferences.candidates(in: String(utf8: document.source)).map(\.destination))
-            .union(MarkdownReferences.destinationCounts(in: document.parsed).keys)
+        let destinations = Set(MarkdownReferences.candidates(in: String(utf8: contents.bytes)).map(\.destination))
+            .union(MarkdownReferences.destinationCounts(in: contents.parsed).keys)
         for destination in destinations {
             guard withinItem[destination] == nil, let file = AssetAwareMover.localFile(destination, in: document.originDirectory) else {
                 continue
