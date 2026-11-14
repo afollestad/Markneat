@@ -196,10 +196,27 @@ extension WorkspaceWindowModel {
                 self.openFile = Self.moved(openFile, from: path, to: landed)
             }
             await load(WorkspacePaths.parent(of: path))
+            await reopenIfLeftBehind()
         }
         await reveal(folder: WorkspacePaths.parent(of: landed))
         // A moved folder's open subfolders are listed under their new paths.
         await loadTree()
+    }
+
+    /// A file opened at its old path once the move had left it there (picked mid-move, while a big folder's notes were
+    /// still being rewritten) has a session that failed, or never followed: it opens again where it is now, or its
+    /// row there would do nothing, being the open file already.
+    private func reopenIfLeftBehind() async {
+        guard let root, let openFile, let session = document?.session,
+              session.url.canonicalFilePath != WorkspacePaths.url(of: openFile, in: root).canonicalFilePath else {
+            return
+        }
+        await closeOpenFile()
+        guard self.openFile == nil else {
+            return
+        }
+        selectedPath = openFile
+        await open(openFile)
     }
 
     /// `path` moved out of this workspace.

@@ -30,7 +30,8 @@ extension WorkspaceWindowModelTests {
         drag.sourceEnded("Trip.md")
         #expect(drag.isIdle)
 
-        try await waitUntil { window.openFile == "Archive/Trip.md" }
+        await drag.dropping?.value
+        #expect(window.openFile == "Archive/Trip.md")
         #expect(try contents(of: notes.appendingPathComponent("Archive/Trip.md")) == "![p](assets/p.png)\n")
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/assets/p.png").path))
         #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Trip.md").path))
@@ -53,8 +54,10 @@ extension WorkspaceWindowModelTests {
         drag.monitorMoved(to: CGPoint(x: 100, y: 1_000))
         #expect(drag.candidate?.target == "")
         drag.monitorMouseUp(at: CGPoint(x: 100, y: 1_000), copying: true)
+        try await waitUntil { drag.isIdle }
+        await drag.dropping?.value
 
-        try await waitUntil { window.children(of: "").contains { $0.name == "Log.md" } }
+        #expect(window.children(of: "").contains { $0.name == "Log.md" })
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Log.md").path))
         await window.deactivate()
     }
