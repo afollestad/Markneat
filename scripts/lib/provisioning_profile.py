@@ -143,14 +143,22 @@ def main(arguments: list[str]) -> int:
             # The usable profile that lasts longest, among those Xcode and the portal leave in the folder.
             candidates = sorted(options.directory.glob("*.mobileprovision")) + sorted(options.directory.glob("*.provisionprofile"))
             usable = []
+            # Why each profile made for this app can't be used, said only when none can: the folder holds every app's.
+            unusable: list[tuple[Path, list[str]]] = []
             for path in candidates:
                 try:
                     profile = decode(path)
                 except ValueError:
                     continue
-                if not problems(profile, bundle_id=options.bundle_id, certificate=options.certificate, now=utc_now(), device=options.device):
+                found = problems(profile, bundle_id=options.bundle_id, certificate=options.certificate, now=utc_now(), device=options.device)
+                if not found:
                     usable.append((profile["ExpirationDate"], path))
+                elif str((profile.get("Entitlements") or {}).get(APPLICATION_IDENTIFIER, "")).endswith("." + options.bundle_id):
+                    unusable.append((path, found))
             if not usable:
+                for path, found in unusable:
+                    for problem in found:
+                        print(f"note: {path.name}: {problem}", file=sys.stderr)
                 return 1
             print(max(usable)[1])
             return 0

@@ -172,8 +172,29 @@ class CommandTests(unittest.TestCase):
             filled = self.run_tool("entitlements", folder / "good.provisionprofile", template, output)
 
             self.assertEqual(found.stdout.strip(), str(folder / "good.provisionprofile"))
+            self.assertEqual(found.stderr, "")
             self.assertEqual(filled.returncode, 0, filled.stderr)
             self.assertEqual(plistlib.loads(output.read_bytes())["com.apple.developer.team-identifier"], "TEAM123456")
+
+
+class FindExplainsTests(unittest.TestCase):
+    def test_find_says_why_this_apps_profiles_cant_be_used_and_ignores_others(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "Profiles"
+            folder.mkdir()
+            expired = signed(profile(ExpirationDate=datetime.datetime(2000, 1, 1)), Path(directory))
+            expired.rename(folder / "expired.provisionprofile")
+            other = signed(profile(entitlements={"com.apple.application-identifier": "TEAM123456.com.example.other"}),
+                           Path(directory))
+            other.rename(folder / "other.provisionprofile")
+
+            found = subprocess.run([sys.executable, "-I", str(TOOL_PATH), "find", folder, "--bundle-id",
+                                    "com.afollestad.markneat.debug", "--certificate", CERTIFICATE_SHA1, "--device", DEVICE],
+                                   capture_output=True, text=True, check=False)
+
+            self.assertEqual(found.returncode, 1)
+            self.assertIn("expired.provisionprofile: it expired", found.stderr)
+            self.assertNotIn("other.provisionprofile", found.stderr)
 
 
 if __name__ == "__main__":
