@@ -237,6 +237,29 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aDeletionWaitsWhileTheOtherMacsVersionIsHeld() async throws {
+        try macA.write("v1\n", "File.md")
+        await syncBoth()
+
+        // B deletes it while A edits it; A's edit can't be written on B, so it's held there.
+        try FileManager.default.removeItem(at: macB.folder().appendingPathComponent("File.md"))
+        try macA.write("v2\n", "File.md")
+        await macA.sync()
+        let folder = macB.folder()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder.path) }
+        await macB.sync()
+        #expect(cloud.files(in: .notes)["File.md"] == "v2\n", "The deletion waits while A's version is held")
+
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder.path)
+        await macB.sync()
+        await macA.sync()
+        #expect(macB.read("File.md") == "v2\n")
+        #expect(macA.read("File.md") == "v2\n")
+        #expect(macA.trashed.isEmpty)
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")

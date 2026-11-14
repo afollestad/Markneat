@@ -4,7 +4,8 @@ import Foundation
 /// first; and what may go out when.
 extension WorkspaceSync {
     /// Whether `change` may go out now: nothing for a workspace held back or on its way out, settings only while they
-    /// sync, and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`).
+    /// sync, and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never
+    /// while another Mac's version of the file waits here (`held`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -29,7 +30,8 @@ extension WorkspaceSync {
                 return false
             }
             if case .delete = change {
-                guard let pending = store.pending(recordID), pending.isDeletion else {
+                // Another Mac's newer version waiting here, as when its write failed, wins over the deletion once applied.
+                guard let pending = store.pending(recordID), pending.isDeletion, held[recordID] == nil else {
                     return false
                 }
                 return pending.editedAt < lastFetchStarted
