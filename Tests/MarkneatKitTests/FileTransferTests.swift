@@ -302,6 +302,25 @@ struct FileTransferTests {
         #expect(try contents(of: real) == "[o](Other.md)\n")
     }
 
+    /// A note that's a relative symbolic link still leads to its note from wherever it's moved or copied.
+    @Test
+    func aRelativeLinkStillLeadsToItsNoteFromItsNewPlace() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# Real\n", to: "Notes/Real.md")
+        let alias = workspace.url.appendingPathComponent("Notes/Alias.md")
+        try FileManager.default.createSymbolicLink(atPath: alias.path, withDestinationPath: "Real.md")
+        let archive = try workspace.folder("Archive/2026")
+
+        let copied = try AssetAwareMover.transfer(.init(item: alias, folder: archive, mode: .copy, crossesWorkspaces: false))
+        let moved = try AssetAwareMover.transfer(.init(item: alias, folder: archive, mode: .move, crossesWorkspaces: false))
+
+        for outcome in [copied, moved] {
+            #expect(try FileManager.default.destinationOfSymbolicLink(atPath: outcome.destination.path) == "../../Notes/Real.md")
+            #expect(try contents(of: outcome.destination) == "# Real\n")
+        }
+    }
+
     /// A link to a moved folder itself follows the folder to its numbered name.
     @Test
     func aLinkToTheMovedFolderItselfFollowsItsNewName() throws {

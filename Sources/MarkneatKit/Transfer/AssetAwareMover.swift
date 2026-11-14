@@ -78,9 +78,34 @@ public enum AssetAwareMover {
         for document in documents {
             plan.add(document)
         }
+        let linkTarget = values?.isSymbolicLink == true ? try? FileManager.default.destinationOfSymbolicLink(atPath: item.path) : nil
         try plan.copyImagesAndTransferItem()
+        if let linkTarget {
+            reaim(destination, whichLedTo: linkTarget, from: item.deletingLastPathComponent())
+        }
         let unrewritten = unread + documents.filter { !plan.rewrite($0) }.map(\.landing)
         return Outcome(destination: destination, unrewritten: unrewritten)
+    }
+
+    /// Points `link`, a symbolic link that moved or was copied, at what it led to from `folder`, where it was: a
+    /// relative target (`Real.md`) leads somewhere else, or nowhere, from its new place. The new link takes the old
+    /// one's place in one step, so it never goes missing; one that can't stays as it was.
+    static func reaim(_ link: URL, whichLedTo target: String, from folder: URL) {
+        guard !target.hasPrefix("/") else {
+            return
+        }
+        let resolved = URL(fileURLWithPath: folder.appendingPathComponent(target).standardizedFileURL.path)
+        let reaimed = relativePath(of: resolved, from: link.deletingLastPathComponent())
+        guard reaimed != target else {
+            return
+        }
+        let temporary = link.deletingLastPathComponent().appendingPathComponent(".markneat-link-\(UUID().uuidString)")
+        guard (try? FileManager.default.createSymbolicLink(atPath: temporary.path, withDestinationPath: reaimed)) != nil else {
+            return
+        }
+        if rename(temporary.path, link.path) != 0 {
+            try? FileManager.default.removeItem(at: temporary)
+        }
     }
 
     /// Folders a moved folder's walk never enters: tools' files, thousands of them, and no notes of the person's.
