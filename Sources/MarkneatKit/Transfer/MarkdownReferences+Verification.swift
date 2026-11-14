@@ -102,7 +102,13 @@ private struct RewriteCheck {
                 return oldLink.title == newLink.title && oldLink.form == newLink.form
                     && destinationMatches(oldLink.destination, newLink.destination)
             case (.image(let oldImage), .image(let newImage)):
-                return oldImage.alt == newImage.alt && oldImage.title == newImage.title && oldImage.width == newImage.width
+                // One written as an `<img>` tag is compared as its tag, whose `srcset` the image itself doesn't keep.
+                let tagsMatch = switch (oldImage.htmlTag, newImage.htmlTag) {
+                case (nil, nil): true
+                case (let oldTag?, let newTag?): oldTag == newTag || htmlMatches(oldTag, newTag)
+                default: false
+                }
+                return tagsMatch && oldImage.alt == newImage.alt && oldImage.title == newImage.title && oldImage.width == newImage.width
                     && oldImage.height == newImage.height && destinationMatches(oldImage.source, newImage.source)
             default:
                 return before.style == after.style
@@ -157,7 +163,7 @@ private struct RewriteCheck {
         return offset + (low == 0 ? 0 : shifts[low - 1].delta)
     }
 
-    /// An HTML block's source: the same text between tags, and the same tags, whose `src` or `href` alone may differ.
+    /// An HTML block's source: the same text between tags, and the same tags, whose link attributes alone may differ.
     private func htmlMatches(_ old: String, _ new: String) -> Bool {
         let oldTags = HTMLTokenizer.tags(old)
         let newTags = HTMLTokenizer.tags(new)
@@ -170,7 +176,8 @@ private struct RewriteCheck {
             guard oldTag.source != newTag.source else {
                 return true
             }
-            guard oldTag.name == newTag.name, oldTag.isClosing == newTag.isClosing, let attribute = MarkdownReferences.linkAttribute(of: oldTag),
+            let links = MarkdownReferences.linkAttributes(of: oldTag)
+            guard oldTag.name == newTag.name, oldTag.isClosing == newTag.isClosing, !links.isEmpty,
                   oldTag.attributes.count == newTag.attributes.count else {
                 return false
             }
@@ -178,25 +185,41 @@ private struct RewriteCheck {
                 guard oldAttribute.name.caseInsensitiveCompare(newAttribute.name) == .orderedSame else {
                     return false
                 }
-                guard oldAttribute.name.caseInsensitiveCompare(attribute) == .orderedSame else {
+                let name = oldAttribute.name.lowercased()
+                guard links.contains(name) else {
                     return oldAttribute.value == newAttribute.value
                 }
                 let oldValue = oldAttribute.value.map { HTMLEntities.decode(Substring($0)) } ?? ""
                 let newValue = newAttribute.value.map { HTMLEntities.decode(Substring($0)) } ?? ""
-                return destinationMatches(oldValue, newValue)
+                return name == "srcset" ? srcsetMatches(oldValue, newValue) : destinationMatches(oldValue, newValue)
             }
         }
     }
 
-    /// The text around `tags`.
-    private func between(_ tags: [(range: Range<String.Index>, tag: HTMLTag)], in html: String) -> [Substring] {
+    /// A `srcset`: the same text around its URLs (descriptors and commas), each URL as it was or rewritten.
+    private func srcsetMatches(_ old: String, _ new: String) -> Bool {
+        let oldURLs = MarkdownReferences.srcsetURLs(in: old, old.startIndex..<old.endIndex)
+        let newURLs = MarkdownReferences.srcsetURLs(in: new, new.startIndex..<new.endIndex)
+        guard oldURLs.count == newURLs.count, around(oldURLs, in: old) == around(newURLs, in: new) else {
+            return false
+        }
+        return zip(oldURLs, newURLs).allSatisfy { destinationMatches(String(old[$0]), String(new[$1])) }
+    }
+
+    /// The text around `ranges`, in order.
+    private func around(_ ranges: [Range<String.Index>], in text: String) -> [Substring] {
         var pieces: [Substring] = []
-        var start = html.startIndex
-        for (range, _) in tags {
-            pieces.append(html[start..<range.lowerBound])
+        var start = text.startIndex
+        for range in ranges {
+            pieces.append(text[start..<range.lowerBound])
             start = range.upperBound
         }
-        pieces.append(html[start...])
+        pieces.append(text[start...])
         return pieces
+    }
+
+    /// The text around `tags`.
+    private func between(_ tags: [(range: Range<String.Index>, tag: HTMLTag)], in html: String) -> [Substring] {
+        around(tags.map(\.range), in: html)
     }
 }

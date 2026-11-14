@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a Markdown document names other files, rewritten in its source with every other byte kept: inline links' and
-/// images' destinations, link reference definitions', and HTML `<img src>` and `<a href>` values.
+/// images' destinations, link reference definitions', and HTML tags' `src`, `href`, and each `srcset` URL.
 ///
 /// The scan reads syntax, not structure, so it also finds look-alikes inside code spans, code blocks, and raw text.
 /// `rewrite(_:_:)` keeps only edits a re-parse confirms (`readsAsRewrite(of:_:transform:)`): the document must read
@@ -124,7 +124,9 @@ public enum MarkdownReferences {
                 case .link(let link):
                     counts[link.destination, default: 0] += 1
                 case .image(let image):
-                    counts[image.source, default: 0] += 1
+                    for destination in destinations(of: image) {
+                        counts[destination, default: 0] += 1
+                    }
                 case .raw where span.range.upperBound <= text.count:
                     // An inline tag shown as written (`<video src>`, `<audio src>`) still names its file.
                     for candidate in htmlDestinations(in: String(decoding: text[span.range], as: UTF16.self)) {
@@ -143,8 +145,8 @@ public enum MarkdownReferences {
                 cells.forEach(collect)
             case .text(let text) where leaf.kind == .htmlBlock:
                 for (_, tag) in HTMLTokenizer.tags(text) {
-                    if let attribute = linkAttribute(of: tag), let value = tag.value(of: attribute) {
-                        counts[value, default: 0] += 1
+                    for reference in tagDestinations(of: tag) {
+                        counts[reference.destination, default: 0] += 1
                     }
                 }
             case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
@@ -177,7 +179,7 @@ public enum MarkdownReferences {
     /// `destination` as `syntax` writes it. A bare one can't hold whitespace or control characters, which are
     /// percent-encoded as UTF-8, and escapes `(`, `)`, `<`, `>`, and `\\` with a backslash, which reads back as the
     /// character itself, so a fragment such as `#a-(b)` stays what it was; an angled one escapes its brackets. An HTML
-    /// attribute's value is replaced where it's written, so the rest of the tag keeps its spacing and line breaks.
+    /// value is escaped for its quotes, and an unquoted one that can't stay so is quoted.
     static func written(_ destination: String, as syntax: MarkdownReferenceSyntax) -> String {
         switch syntax {
         case .markdown(angled: true):
@@ -202,13 +204,15 @@ public enum MarkdownReferences {
                 }
             }
             return encoded
-        case .html(var tag, let attribute):
-            let value = HTMLEntities.escapeAttribute(destination)
-            if let spliced = splicing(value, into: attribute, of: tag.source) {
-                return spliced
+        case .html(let quote):
+            var value = HTMLEntities.escapeAttribute(destination)
+            if quote == "'" {
+                value = value.replacingOccurrences(of: "'", with: "&#39;")
             }
-            tag.setAttribute(attribute, to: value)
-            return tag.source
+            if quote == nil, value.isEmpty || value.contains(where: { $0.isWhitespace || "\"'=<>`".contains($0) }) {
+                return "\"" + value + "\""
+            }
+            return value
         }
     }
 
@@ -217,63 +221,14 @@ public enum MarkdownReferences {
         String(scalar).utf8.map { String(format: "%%%02X", $0) }.joined()
     }
 
-    /// `tag`, as written, with `attribute`'s value replaced by `value` and every other byte kept; `nil` when the
-    /// attribute isn't found with a value.
-    private static func splicing(_ value: String, into attribute: String, of tag: String) -> String? {
-        var index = tag.index(after: tag.startIndex)
-        func skip(while predicate: (Character) -> Bool) {
-            while index < tag.endIndex, predicate(tag[index]) {
-                index = tag.index(after: index)
-            }
-        }
-        // The tag's name, then its attributes in turn.
-        skip { !$0.isWhitespace && $0 != ">" && $0 != "/" }
-        while index < tag.endIndex {
-            skip { $0.isWhitespace || $0 == "/" }
-            let nameStart = index
-            skip { !$0.isWhitespace && $0 != "=" && $0 != ">" && $0 != "/" }
-            guard index > nameStart else {
-                return nil
-            }
-            let name = tag[nameStart..<index]
-            skip { $0.isWhitespace }
-            guard index < tag.endIndex, tag[index] == "=" else {
-                continue
-            }
-            index = tag.index(after: index)
-            skip { $0.isWhitespace }
-            guard index < tag.endIndex else {
-                return nil
-            }
-            let valueRange: Range<String.Index>
-            if tag[index] == "\"" || tag[index] == "'" {
-                let quote = tag[index]
-                let start = tag.index(after: index)
-                guard let end = tag[start...].firstIndex(of: quote) else {
-                    return nil
-                }
-                valueRange = start..<end
-                index = tag.index(after: end)
-            } else {
-                let start = index
-                skip { !$0.isWhitespace && $0 != ">" }
-                valueRange = start..<index
-            }
-            if name.caseInsensitiveCompare(attribute) == .orderedSame {
-                return tag.replacingCharacters(in: valueRange, with: value)
-            }
-        }
-        return nil
-    }
-
     /// The destinations of the files `document` shows, as read: Markdown images (whatever file they name, a video
-    /// too), and the `src` of HTML blocks' `<img>`, `<video>`, `<audio>`, `<source>`, and `<embed>` tags.
+    /// too), and the `src` and `srcset` URLs of `<img>`, `<video>`, `<audio>`, `<source>`, and `<embed>` tags.
     static func shownSources(in document: MarkdownDocument) -> Set<String> {
         var sources: Set<String> = []
         func collect(html: String) {
-            for (_, tag) in HTMLTokenizer.tags(html) where !tag.isClosing && linkAttribute(of: tag) == "src" {
-                if let source = tag.value(of: "src"), !source.isEmpty {
-                    sources.insert(source)
+            for (_, tag) in HTMLTokenizer.tags(html) {
+                for reference in tagDestinations(of: tag) where reference.attribute != "href" {
+                    sources.insert(reference.destination)
                 }
             }
         }
@@ -282,7 +237,7 @@ public enum MarkdownReferences {
             for span in content.spans {
                 switch span.style {
                 case .image(let image):
-                    sources.insert(image.source)
+                    sources.formUnion(destinations(of: image))
                 case .raw where span.range.upperBound <= text.count:
                     // An inline tag shown as written (`Listen: <audio src>`) shows its file as one in a block does.
                     collect(html: String(decoding: text[span.range], as: UTF16.self))
@@ -306,14 +261,44 @@ public enum MarkdownReferences {
         return sources
     }
 
-    /// The attribute naming a file in a tag of this kind: a link's `href`, and the `src` of whatever shows a file
-    /// (an image, a video or its poster frame's alternatives, audio, an embed).
-    static func linkAttribute(of tag: HTMLTag) -> String? {
-        switch tag.name {
-        case "img", "video", "audio", "source", "embed": "src"
-        case "a": "href"
-        default: nil
+    /// What an image names: its source, and, written as an `<img>` tag, each URL in its `srcset` too.
+    static func destinations(of image: ImageSpec) -> [String] {
+        guard let html = image.htmlTag, let tag = HTMLTag(html) else {
+            return [image.source]
         }
+        let found = tagDestinations(of: tag).map(\.destination)
+        return found.isEmpty ? [image.source] : found
+    }
+
+    /// The attributes that name a file in `tag`: what it shows (`src`, and an image's or picture source's `srcset`) or
+    /// leads to (`href`).
+    static func linkAttributes(of tag: HTMLTag) -> [String] {
+        switch tag.name {
+        case "img", "source": ["src", "srcset"]
+        case "video", "audio", "embed": ["src"]
+        case "a": ["href"]
+        default: []
+        }
+    }
+
+    /// Each file `tag` names, as read, by the attribute naming it: the first of each link attribute, as a browser reads
+    /// it, and each URL in a `srcset`.
+    static func tagDestinations(of tag: HTMLTag) -> [(attribute: String, destination: String)] {
+        guard !tag.isClosing else {
+            return []
+        }
+        var found: [(attribute: String, destination: String)] = []
+        for attribute in linkAttributes(of: tag) {
+            guard let value = tag.value(of: attribute), !value.isEmpty else {
+                continue
+            }
+            if attribute == "srcset" {
+                found += srcsetURLs(in: value, value.startIndex..<value.endIndex).map { (attribute, String(value[$0])) }
+            } else {
+                found.append((attribute, value))
+            }
+        }
+        return found
     }
 
     /// `text` with `edits`, in order and apart, applied.
@@ -333,6 +318,7 @@ public enum MarkdownReferences {
 enum MarkdownReferenceSyntax {
     /// A Markdown destination, written between `<` and `>` or bare; its range covers it, brackets included.
     case markdown(angled: Bool)
-    /// An HTML tag's attribute; its range covers the whole tag.
-    case html(HTMLTag, attribute: String)
+    /// An HTML attribute's value, or one URL in a `srcset`, inside the quotes `quote` (`nil` for an unquoted value);
+    /// its range covers just that.
+    case html(quote: Character?)
 }

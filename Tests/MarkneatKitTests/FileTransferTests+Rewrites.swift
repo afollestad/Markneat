@@ -71,6 +71,43 @@ extension FileTransferTests {
             .replacingOccurrences(of: "<video src=\"aside.m4a\">", with: "<video src=\"../aside.m4a\">"))
     }
 
+    /// Each URL in a `srcset` is rewritten where it's written, its descriptors and commas kept, in a block or inline.
+    @Test
+    func rewritesEachSrcsetURL() {
+        let markdown = "<picture>\n<source srcset=\"a.png 1x,b.png  2x\" media=\"(min-width: 600px)\">\n<img src=\"a.png\">\n</picture>\n\n"
+            + "Inline <img srcset='b.png 640w, a.png,' alt=\"x\">\n"
+        let result = rewritten(markdown, ["a.png": "../a.png", "b.png": "../b.png"])
+        #expect(result.skipped.isEmpty)
+        #expect(String(utf8: result.bytes) == "<picture>\n<source srcset=\"../a.png 1x,../b.png  2x\" media=\"(min-width: 600px)\">\n"
+            + "<img src=\"../a.png\">\n</picture>\n\nInline <img srcset='../b.png 640w, ../a.png,' alt=\"x\">\n")
+    }
+
+    /// An inline `<img>` tag's `srcset` is read and checked as one in a block is: a change beyond its URLs fails.
+    @Test
+    func checksAnInlineImageTagsSrcset() {
+        let old = MarkdownParser.parse(SourceBuffer("See <img src=\"a.png\" srcset=\"a.png 2x\"> here\n"))
+        let transform: (String) -> String? = { $0 == "a.png" ? "../a.png" : nil }
+        #expect(MarkdownReferences.destinationCounts(in: old) == ["a.png": 2])
+        #expect(MarkdownReferences.shownSources(in: old) == ["a.png"])
+        for (changed, holds) in [
+            ("See <img src=\"../a.png\" srcset=\"../a.png 2x\"> here\n", true),
+            ("See <img src=\"../a.png\" srcset=\"../a.png 3x\"> here\n", false),
+            ("See <img src=\"../a.png\" srcset=\"b.png 2x\"> here\n", false)
+        ] {
+            let new = MarkdownParser.parse(SourceBuffer(changed))
+            #expect(MarkdownReferences.readsAsRewrite(of: old, new, transform: transform) == holds)
+        }
+    }
+
+    /// An HTML value is escaped for the quotes it's in, and an unquoted one that would end early is quoted.
+    @Test
+    func quotesHTMLValuesAsTheyNeed() {
+        let markdown = "<img src=a.png>\n\n<img src='b.png'>\n"
+        let result = rewritten(markdown, ["a.png": "my a.png", "b.png": "it's & b.png"])
+        #expect(result.skipped.isEmpty)
+        #expect(String(utf8: result.bytes) == "<img src=\"my a.png\">\n\n<img src='it&#39;s &amp; b.png'>\n")
+    }
+
     /// A rewrite that changes an inline tag's text beyond its link, or the text around it, still fails the check.
     @Test
     func checksTextAroundAnInlineTag() {

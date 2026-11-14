@@ -42,6 +42,28 @@ struct FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("shared/s.png").path))
     }
 
+    /// The images a picture's `srcset` URLs show go with a note, as its `src` image does, and the rest are re-aimed.
+    @Test
+    func aMovedFileCarriesItsSrcsetImages() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let markdown = "<picture>\n  <source media=\"(prefers-color-scheme: dark)\" srcset=\"dark.png, dark@2x.png 2x\">\n"
+            + "  <img src=\"light.png\" srcset=\"../shared/light@2x.png 2x\">\n</picture>\n"
+        let note = try workspace.write(markdown, to: "Notes/Trip.md")
+        for path in ["Notes/dark.png", "Notes/dark@2x.png", "Notes/light.png", "shared/light@2x.png"] {
+            try Self.image(at: path, in: workspace)
+        }
+        let archive = try workspace.folder("Archive/2026")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false))
+
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(try contents(of: outcome.destination) == markdown.replacingOccurrences(of: "../shared/", with: "../../shared/"))
+        for name in ["dark.png", "dark@2x.png", "light.png"] {
+            #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent(name).path))
+        }
+    }
+
     /// A different image already where a carried one would land keeps its name, and the carried one is numbered.
     @Test
     func aMoveNumbersAnImageWhoseNameIsTaken() throws {
