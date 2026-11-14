@@ -189,10 +189,24 @@ public final class InternalWorkspaceRegistry {
 
     nonisolated static let importPrefix = ".importing-"
 
+    /// Clears away imports a quit or crash left behind. Renaming each is quick; deleting a large one isn't, so that
+    /// happens off the main actor, and a launch that ends first leaves it for the next.
     private func removeAbandonedImports() {
         let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        var removing: [URL] = []
         for folder in contents where folder.lastPathComponent.hasPrefix(Self.importPrefix) {
-            try? FileManager.default.removeItem(at: folder)
+            let renamed = directory.appendingPathComponent(Self.importPrefix + "removing-" + UUID().uuidString, isDirectory: true)
+            if (try? FileManager.default.moveItem(at: folder, to: renamed)) != nil {
+                removing.append(renamed)
+            }
+        }
+        guard !removing.isEmpty else {
+            return
+        }
+        Task.detached(priority: .background) {
+            for folder in removing {
+                try? FileManager.default.removeItem(at: folder)
+            }
         }
     }
 
