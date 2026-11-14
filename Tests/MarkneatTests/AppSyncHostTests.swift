@@ -1,0 +1,75 @@
+import Foundation
+@testable import MarkneatKit
+import MarkneatTestSupport
+import Testing
+
+@testable import Markneat
+
+/// What iCloud sync asks of the app's windows and documents.
+@MainActor
+struct AppSyncHostTests {
+    @Test
+    func aFileWithEditsNotYetSavedWaits() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Welcome.md" }
+        let window = await app.window(.internal(.notes))
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        let welcome = try #require(app.services.workspaces.directory(for: .notes)).appendingPathComponent("Welcome.md")
+        #expect(!host.hasUnsavedEdits(at: welcome))
+
+        document.editor.load("Changed\n")
+        document.editor.onTextChange?()
+        try await waitUntil { host.hasUnsavedEdits(at: welcome) }
+
+        await window.deactivate()
+        #expect(!host.hasUnsavedEdits(at: welcome), "Saved as the window let go")
+    }
+
+    @Test
+    func releasingAWorkspaceClosesItsOpenFile() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Welcome.md" }
+        let window = await app.window(.internal(.notes))
+        #expect(window.openFile == "Welcome.md")
+
+        let released = await host.releaseWorkspace(.notes)
+
+        #expect(released)
+        #expect(window.openFile == nil)
+        #expect(app.services.sessions.sessions.isEmpty)
+        #expect(await host.releaseWorkspace(.make()), "A workspace no window shows has nothing to let go")
+    }
+
+    @Test
+    func aWindowFollowsItsWorkspaceRenamedByAnotherMac() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        let window = await app.window(.internal(.notes))
+
+        try app.services.workspaces.applySyncedName(.notes, "Journal")
+        host.workspaceRenamed(.notes)
+
+        #expect(window.root?.lastPathComponent == "Journal")
+        try await waitUntil { window.children(of: "").map(\.name) == ["Welcome.md"] }
+    }
+
+    @Test
+    func aWorkspaceRemovedByAnotherMacIsForgottenHere() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        let work = try app.services.workspaces.create(named: "Work")
+        app.services.workspaceState.update(.internal(work.id)) { $0.selectedFile = "Plan.md" }
+
+        try app.services.workspaces.removeSynced(work.id)
+        host.workspaceRemoved(work.id)
+
+        #expect(app.services.workspaceState.state(for: .internal(work.id)).selectedFile == nil)
+    }
+}

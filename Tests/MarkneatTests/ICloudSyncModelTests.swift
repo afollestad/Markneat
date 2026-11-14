@@ -83,6 +83,29 @@ struct ICloudSyncModelTests {
     }
 
     @Test
+    func theSidebarGlyphSaysWhereSyncStands() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let work = try app.services.workspaces.create(named: "Work")
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        func glyph(_ status: SyncStatus) -> String {
+            sync.status = status
+            return SidebarSyncStatus.symbol(for: model)
+        }
+
+        #expect(glyph(.syncing) == "arrow.triangle.2.circlepath.icloud")
+        #expect(glyph(.upToDate(.now)) == "checkmark.icloud")
+        #expect(glyph(.signedOut) == "icloud.slash")
+        #expect(glyph(.failed("Offline")) == "exclamationmark.icloud")
+        #expect(glyph(.accountChanged) == "exclamationmark.icloud")
+        sync.status = .upToDate(.now)
+        sync.awaitingConfirmation = [work.id]
+        #expect(SidebarSyncStatus.symbol(for: model) == "exclamationmark.icloud")
+        #expect(SidebarSyncStatus.description(of: model).contains("deleted on another Mac"))
+    }
+
+    @Test
     func openingICloudSettingsAndTheBackupGoThroughTheSystem() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
