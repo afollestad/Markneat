@@ -98,6 +98,23 @@ struct AppUpdateStagingTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.metadataURL.path))
     }
 
+    /// A staged update that no longer validates goes entirely, rather than leaving an app nothing would find again.
+    @Test
+    func aStagedUpdateThatNoLongerValidatesIsRemoved() async throws {
+        let fixture = try StagingFixture()
+        defer { fixture.cleanUp() }
+        let target = try fixture.target()
+        let zip = try fixture.download(extracting: try fixture.makeApp(in: "Built", version: "0.2.0"))
+        let staged = try await fixture.stager(target).stageDownloadedUpdate(release: fixture.update("0.2.0"), downloadedZIPURL: zip)
+
+        fixture.commands.state.withLock { $0.verifyFails = true }
+        let message = await failure { _ = try await fixture.stager(target).loadValidatedStagedUpdate() }
+
+        #expect(message.contains("code signature is invalid"), "\(message)")
+        #expect(!FileManager.default.fileExists(atPath: fixture.metadataURL.path))
+        #expect(!FileManager.default.fileExists(atPath: staged.appBundleURL.deletingLastPathComponent().path))
+    }
+
     /// Cleanup deletes only inside update storage, so tampered metadata can't aim it anywhere else.
     @Test
     func metadataPointingOutsideUpdateStorageIsRefused() async throws {

@@ -49,16 +49,19 @@ public struct DefaultAppUpdateStager: AppUpdateStaging {
     }
 
     /// A staged update from an earlier launch, or `nil`. One no newer than the running app was installed already (its
-    /// helper relaunched before cleaning up), so its leftovers go quietly; one that no longer validates is removed and
-    /// reported.
+    /// helper relaunched before cleaning up), so its leftovers go quietly; one that no longer validates is removed,
+    /// staged app and all once its folder checks out, and reported.
     @concurrent
     public func loadValidatedStagedUpdate() async throws -> StagedAppUpdate? {
         guard let data = try? Data(contentsOf: paths.metadataURL) else {
             return nil
         }
+        // Only a folder `validatedStagedDirectory` returned is ever removed, never one tampered metadata names.
+        var validatedDirectory: URL?
         do {
             let staged = try StagedMetadata.decode(data).stagedUpdate()
             let stagedDirectory = try paths.validatedStagedDirectory(containing: staged.appBundleURL)
+            validatedDirectory = stagedDirectory
             if let running = target.version, staged.release.version <= running {
                 try? FileManager.default.removeItem(at: paths.metadataURL)
                 try? FileManager.default.removeItem(at: stagedDirectory)
@@ -71,6 +74,10 @@ public struct DefaultAppUpdateStager: AppUpdateStaging {
             return staged
         } catch {
             try? FileManager.default.removeItem(at: paths.metadataURL)
+            // Without its metadata, nothing would find the staged app again.
+            if let validatedDirectory {
+                try? FileManager.default.removeItem(at: validatedDirectory)
+            }
             throw error
         }
     }
