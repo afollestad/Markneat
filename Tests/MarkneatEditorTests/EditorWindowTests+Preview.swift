@@ -142,4 +142,42 @@ extension EditorWindowTests {
         #expect(hosted.window.firstResponder is TextBlockView)
         #expect(list.caretPosition() == DocumentPosition(index: 0, offset: 0))
     }
+
+    /// The height standing in for the rest follows the start's own: a narrower window wraps the start taller, and the
+    /// rest with it.
+    @Test
+    func theRestsHeightFollowsAWidthChange() throws {
+        let hosted = try Self.hostPreview()
+        let list = hosted.list
+        defer { hosted.window.close() }
+        let wide = list.restHeight
+        hosted.window.setContentSize(NSSize(width: 360, height: 400))
+        hosted.window.layoutIfNeeded()
+        list.tile()
+        #expect(list.restHeight > wide)
+    }
+
+    /// Shown elsewhere (source mode) while scrolled into the stand-in for the rest, the file comes back as far down, in
+    /// the whole file once it has arrived.
+    @Test
+    func aPlaceInTheRestSurvivesTheViewGoing() throws {
+        let hosted = try Self.hostPreview()
+        let list = hosted.list
+        defer { hosted.window.close() }
+        let controller = EditorController()
+        controller.attach(list)
+        let target = list.contentBottom + list.restHeight / 2
+        list.contentView.scroll(to: NSPoint(x: 0, y: target))
+        list.reflectScrolledClipView(list.contentView)
+        controller.detach(list)
+
+        let next = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
+        hosted.window.contentView = next
+        next.setDocument(hosted.whole)
+        hosted.window.layoutIfNeeded()
+        controller.attach(next)
+        controller.restorePlace(in: next)
+        // Within a screenful: blocks measured there hold the view on them as their estimates are replaced.
+        #expect(abs(next.contentView.bounds.minY - min(target, next.scrollLimits.upper)) < next.contentView.bounds.height)
+    }
 }

@@ -51,6 +51,9 @@ public final class EditorController {
     private var pendingSelection: (start: DocumentPosition, end: DocumentPosition)?
     /// The leaf at the top of the last view shown, and how far into it that view was scrolled.
     private var place: (leaf: Int, offset: Double)?
+    /// Where the view's top was in a preview's stand-in for the rest of the file, past every block, when it was last
+    /// shown: no block to come back to, only how far down.
+    private var restTop: CGFloat?
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
     private var pendingFocus = false
     private var pendingFocusCaret: DocumentPosition?
@@ -250,12 +253,18 @@ public final class EditorController {
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
         view.writingTools.personWillEdit()
         place = view.topPlace()
+        restTop = view.isInRest ? view.contentView.bounds.minY : nil
         listView = nil
     }
 
-    /// Scrolls to where this controller's file was last shown, or to its top when it hasn't been.
+    /// Scrolls to where this controller's file was last shown (as far down, when that was past a preview's blocks), or to
+    /// its top when it hasn't been.
     func restorePlace(in view: BlockListView) {
-        view.scroll(toLeaf: place?.leaf ?? 0, offset: place?.offset ?? 0)
+        if let restTop {
+            view.scroll(toTop: restTop)
+        } else {
+            view.scroll(toLeaf: place?.leaf ?? 0, offset: place?.offset ?? 0)
+        }
     }
 }
 
