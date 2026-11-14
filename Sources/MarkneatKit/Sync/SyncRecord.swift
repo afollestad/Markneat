@@ -135,6 +135,8 @@ struct SyncRecord: Equatable, Sendable {
     var systemFields: Data?
     /// When the server last saved it, which caps `editedAt`, so a Mac whose clock runs ahead can't win every rename.
     var serverModifiedAt: Date?
+    /// The server's tag for this version (`CKRecord.recordChangeTag`), the same however the record reached this Mac.
+    var changeTag: String?
 
     init(
         id: SyncRecordID,
@@ -144,7 +146,8 @@ struct SyncRecord: Equatable, Sendable {
         schemaVersion: Int = SyncPayloads.schemaVersion,
         editedAt: Date = .distantPast,
         systemFields: Data? = nil,
-        serverModifiedAt: Date? = nil
+        serverModifiedAt: Date? = nil,
+        changeTag: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -154,6 +157,7 @@ struct SyncRecord: Equatable, Sendable {
         self.editedAt = editedAt
         self.systemFields = systemFields
         self.serverModifiedAt = serverModifiedAt
+        self.changeTag = changeTag
     }
 
     /// When the edit happened, as far as a merge may trust it.

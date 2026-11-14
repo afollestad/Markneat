@@ -99,7 +99,8 @@ enum CloudKitRecords {
             schemaVersion: type == nil ? .max : (values[schemaVersionField] as? Int) ?? .max,
             editedAt: (values[editedAtField] as? Date) ?? ckRecord.modificationDate ?? .distantPast,
             systemFields: archive(ckRecord),
-            serverModifiedAt: ckRecord.modificationDate
+            serverModifiedAt: ckRecord.modificationDate,
+            changeTag: ckRecord.recordChangeTag
         )
     }
 

@@ -127,7 +127,8 @@ extension WorkspaceSync {
             return
         }
         let recordID = SyncRecordID.workspace(id)
-        guard store.base(recordID) == nil || store.entry(recordID)?.path != workspace.name else {
+        // A rename still owed, as one kept over another Mac's (`applyName`), goes again after a relaunch too.
+        guard store.base(recordID) == nil || store.entry(recordID)?.path != workspace.name || store.pending(recordID) != nil else {
             return
         }
         store.setEntry(recordID, SyncBaseStore.Entry(path: workspace.name, isFolder: false))

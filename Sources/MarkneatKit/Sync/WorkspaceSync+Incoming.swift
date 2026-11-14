@@ -29,7 +29,7 @@ extension WorkspaceSync {
         }
         for record in fetched.changed where record.type.belongs(in: .library) {
             if record.type == .tombstone, let workspace = record.id.tombstonedWorkspace {
-                store.setBase(record.id, .init(systemFields: record.systemFields))
+                store.setBase(record.id, SyncBaseStore.Base().agreeing(with: record))
                 if !store.state.outgoingTombstones.contains(workspace), !store.state.outgoingZoneDeletions.contains(workspace) {
                     store.update { $0.tombstones.insert(workspace) }
                 }
@@ -79,7 +79,7 @@ extension WorkspaceSync {
             return
         }
         settings.apply(remote: remote)
-        store.setBase(.settings, .init(digest: SyncDigest.of(record.payload), systemFields: record.systemFields))
+        store.setBase(.settings, SyncBaseStore.Base(digest: SyncDigest.of(record.payload)).agreeing(with: record))
         // Fields edited here more recently go back out; settings matching the server's clear what was queued.
         reconcileSettings()
     }
@@ -109,25 +109,49 @@ extension WorkspaceSync {
         guard adoptIfNew(id, from: records), let root = registry.directory(for: id) else {
             return
         }
-        if let record = records.first(where: { $0.type == .workspace }) {
+        let present = Set(records.map(\.id))
+        // A version this Mac already agreed on, as its own save coming back, holds nothing new; applied, it could undo
+        // what moved since, such as a folder's move that carried its files' agreed paths along (`moveEntries`).
+        let changed = records.filter { record in
+            guard let agreed = store.base(record.id)?.changeTag, agreed == record.changeTag else {
+                return true
+            }
+            skipAgreed(record)
+            return false
+        }
+        if let record = changed.first(where: { $0.type == .workspace }) {
             applyName(record, id)
         }
-        let folders = records.filter { $0.type == .folder }.compactMap { record in
+        let folders = changed.filter { $0.type == .folder }.compactMap { record in
             SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload).map { (record, $0) }
         }
         for (record, payload) in folders.sorted(by: { Self.depth($0.1.path) < Self.depth($1.1.path) }) {
             applyFolder(record, payload, root: root)
         }
         // Files deleted go before files arriving, which may take their paths; folders deleted go last, once emptied.
-        let deletions = deletions(in: fetched, present: Set(records.map(\.id)))
+        let deletions = deletions(in: fetched, present: present)
         for id in deletions where store.entry(id)?.isFolder != true {
             applyDeletion(id, root: root)
         }
-        for record in records where record.type == .file {
+        for record in changed where record.type == .file {
             applyFile(record, root: root)
         }
         for id in deletions where store.entry(id)?.isFolder == true {
             applyDeletion(id, root: root)
+        }
+    }
+
+    /// Lets go of a record skipped as already agreed: its downloaded copy, which nothing else removes, and its text kept
+    /// as the agreed content for merging when that's missing, as after this Mac's save of it went out unrecorded.
+    private func skipAgreed(_ record: SyncRecord) {
+        guard let content = record.content else {
+            return
+        }
+        if record.type == .file, store?.baseContent(record.id) == nil {
+            store?.setBaseContent(Self.mergeableText(content.data()), for: record.id)
+        }
+        if case .file(let staged) = content {
+            try? FileManager.default.removeItem(at: staged)
         }
     }
 
@@ -177,7 +201,7 @@ extension WorkspaceSync {
         let recordID = record.id
         if let pending = store.pending(recordID), pending.editedAt.addingTimeInterval(-clockSkew) > record.trustedEditedAt,
            store.base(recordID) != nil {
-            store.setBase(recordID, .init(name: payload.name, systemFields: record.systemFields))
+            store.setBase(recordID, SyncBaseStore.Base(name: payload.name).agreeing(with: record))
             transport.enqueue([.save(recordID)])
             return
         }
@@ -190,7 +214,7 @@ extension WorkspaceSync {
             host?.workspaceRenamed(id)
         }
         store.setEntry(recordID, .init(path: used, isFolder: false))
-        store.setBase(recordID, .init(name: payload.name, systemFields: record.systemFields))
+        store.setBase(recordID, SyncBaseStore.Base(name: payload.name).agreeing(with: record))
         store.clearPending(recordID)
     }
 
@@ -219,7 +243,7 @@ extension WorkspaceSync {
             refetchAfterFailure()
             return
         }
-        let agreed = SyncBaseStore.Base(path: payload.path, digest: SyncDigest.of(incoming), systemFields: record.systemFields)
+        let agreed = SyncBaseStore.Base(path: payload.path, digest: SyncDigest.of(incoming)).agreeing(with: record)
         var place = FilePlacement(id: id, root: root, incoming: incoming, agreed: agreed, editedOn: payload.editedOn)
         let applied = if let entry, let local = currentDigest(of: entry, id: id, root: root) {
             applyOverLocal(&place, entry: entry, localDigest: local)

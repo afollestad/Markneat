@@ -47,6 +47,7 @@ final class SyncTestCloud {
         sequence += 1
         var stored = record
         stored.systemFields = Data("tag-\(sequence)".utf8)
+        stored.changeTag = "tag-\(sequence)"
         stored.serverModifiedAt = now()
         records[record.id] = stored
         recordLog.append((sequence, record.id))
@@ -75,6 +76,7 @@ final class SyncTestCloud {
         var saved = record
         saved.content = content
         saved.systemFields = Data("tag-\(sequence)".utf8)
+        saved.changeTag = "tag-\(sequence)"
         saved.serverModifiedAt = now()
         records[record.id] = saved
         recordLog.append((sequence, record.id))

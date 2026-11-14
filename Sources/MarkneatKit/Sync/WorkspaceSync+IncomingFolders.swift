@@ -11,7 +11,7 @@ extension WorkspaceSync {
             return
         }
         let id = record.id
-        let agreed = SyncBaseStore.Base(path: payload.path, systemFields: record.systemFields)
+        let agreed = SyncBaseStore.Base(path: payload.path).agreeing(with: record)
         let target = root.appendingPathComponent(payload.path, isDirectory: true)
         if let entry = store.entry(id), entry.path != payload.path {
             let base = store.base(id)

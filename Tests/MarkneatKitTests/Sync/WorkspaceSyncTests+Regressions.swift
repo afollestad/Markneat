@@ -312,6 +312,42 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aFileItsOwnSaveBringsBackStaysWhereItsFolderMoved() async throws {
+        try macA.write("v1\n", "Folder/x.md")
+        await syncBoth()
+
+        try macB.write("v2\n", "Folder/x.md")
+        await macB.sync()
+        // A moves the folder and sends before fetching: its save of `x` conflicts with B's and waits to go again, so B's
+        // next fetch brings A's folder at its new path and B's own `x` at the old one.
+        try FileManager.default.moveItem(at: macA.folder().appendingPathComponent("Folder"), to: macA.folder().appendingPathComponent("Renamed"))
+        await macA.sync.reconcile(.notes)
+        macA.transport.sendBatch()
+        await macB.transport.fetchChanges()
+        for _ in 0..<2 {
+            await syncBoth()
+        }
+
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Renamed/x.md": "v2\n"]
+        #expect(macA.files() == expected)
+        #expect(macB.files() == expected)
+        #expect(macA.folders() == ["Renamed"])
+        #expect(macB.folders() == ["Renamed"])
+    }
+
+    @Test
+    func aLargeFilesOwnSaveComingBackLeavesNothingStaged() async throws {
+        try macA.write(String(repeating: "A long line of a long note.\n", count: 30_000), "Long.md")
+        await syncBoth()
+        await macA.sync()
+        macA.sync.requestRefetch()
+        await macA.sync()
+
+        let staged = macA.profile.syncDirectory.appendingPathComponent("Staging/Incoming")
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: staged.path)) ?? []).isEmpty)
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")

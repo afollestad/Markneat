@@ -67,12 +67,15 @@ extension WorkspaceSync {
             }
         case .conflict(let id, let server):
             // The server holds a tombstone for it already: as good as saved.
-            store.setBase(id, .init(systemFields: server.systemFields))
+            store.setBase(id, SyncBaseStore.Base().agreeing(with: server))
             tombstoneSaved(id)
         case .zoneMissing(let id):
             zoneMissing(for: id)
         case .missingOnServer(let id):
-            store.update { $0.bases[id.description]?.systemFields = nil }
+            store.update { state in
+                state.bases[id.description]?.systemFields = nil
+                state.bases[id.description]?.changeTag = nil
+            }
             transport.enqueue([.save(id)])
         case .tooLarge:
             break
@@ -93,7 +96,7 @@ extension WorkspaceSync {
             store.update { $0.clockSkew = self.now().timeIntervalSince(server) }
         }
         if id.tombstonedWorkspace != nil {
-            store.setBase(id, .init(systemFields: record.systemFields))
+            store.setBase(id, SyncBaseStore.Base().agreeing(with: record))
             tombstoneSaved(id)
             return
         }
@@ -101,8 +104,7 @@ extension WorkspaceSync {
             // Saved as the workspace was deleted or set aside here: nothing of it is kept.
             return
         }
-        var base = Self.agreedBase(of: record)
-        base.systemFields = record.systemFields
+        let base = Self.agreedBase(of: record).agreeing(with: record)
         store.setBase(id, base)
         if record.type == .file {
             store.setBaseContent(outgoing?.baseContent, for: id)

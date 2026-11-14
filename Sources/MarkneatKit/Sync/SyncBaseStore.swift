@@ -21,6 +21,16 @@ final class SyncBaseStore {
         var name: String?
         /// The server's version, opaque.
         var systemFields: Data?
+        /// The server's tag for that version (`SyncRecord.changeTag`).
+        var changeTag: String?
+
+        /// This base as the server's version of `record`.
+        func agreeing(with record: SyncRecord) -> Base {
+            var base = self
+            base.systemFields = record.systemFields
+            base.changeTag = record.changeTag
+            return base
+        }
     }
 
     /// A folder or file as this Mac's folder last held it. The size, modification date, and file identifier say
@@ -231,6 +241,7 @@ final class SyncBaseStore {
         var base = base
         if base.systemFields == nil {
             base.systemFields = state.bases[key]?.systemFields
+            base.changeTag = state.bases[key]?.changeTag
         }
         state.bases[key] = base
         state.tooLarge[key] = nil
