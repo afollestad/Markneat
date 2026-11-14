@@ -231,7 +231,6 @@ public final class WorkspaceSync {
             status = .accountChanged
             return
         }
-        rememberAccountFolder(folder)
         let store = SyncBaseStore(directory: directory, account: account)
         if choice != nil {
             // Coming back to an account this Mac synced before, what it knew of it is stale: whatever was set aside since
@@ -244,6 +243,8 @@ public final class WorkspaceSync {
         guard await prepare(store, choosing: choice, attempt: attempt) else {
             return
         }
+        // Only now: a quit before the choice is carried out (a backup, setting workspaces aside) asks it again.
+        rememberAccountFolder(folder)
         publishChoices()
         transport.start(with: store.state.transportState)
         isTransportStarted = true

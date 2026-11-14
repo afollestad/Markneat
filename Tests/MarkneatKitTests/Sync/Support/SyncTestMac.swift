@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 @testable import MarkneatKit
 
@@ -108,11 +109,15 @@ final class SyncTestMac {
 
 /// The app's side of sync, recorded.
 @MainActor
+@Observable
 final class TestSyncHost: WorkspaceSyncHost {
-    weak var registry: InternalWorkspaceRegistry?
+    @ObservationIgnored weak var registry: InternalWorkspaceRegistry?
     /// Files open with edits not yet saved, by path.
     var unsaved: Set<String> = []
     var refusesRelease = false
+    /// Whether letting go of a workspace waits for `finishRelease()`, so a test can act while it's under way.
+    var holdsRelease = false
+    private(set) var releaseWaiter: CheckedContinuation<Void, Never>?
     private(set) var removed: [WorkspaceID] = []
     private(set) var renamed: [WorkspaceID] = []
 
@@ -121,7 +126,15 @@ final class TestSyncHost: WorkspaceSyncHost {
     }
 
     func releaseWorkspace(_ id: WorkspaceID) async -> Bool {
-        !refusesRelease
+        if holdsRelease {
+            await withCheckedContinuation { releaseWaiter = $0 }
+        }
+        return !refusesRelease
+    }
+
+    func finishRelease() {
+        releaseWaiter?.resume()
+        releaseWaiter = nil
     }
 
     func workspaceRemoved(_ id: WorkspaceID) {

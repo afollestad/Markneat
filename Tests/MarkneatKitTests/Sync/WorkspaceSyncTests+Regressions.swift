@@ -260,6 +260,28 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func anAccountChoiceInterruptedBeforeItsCarriedOutIsAskedAgain() async throws {
+        _ = try macB.registry.create(named: "Work")
+        await syncBoth()
+        cloud.signIn(as: "account-b")
+        await macB.restart()
+        #expect(macB.sync.status == .accountChanged)
+
+        // Quitting while starting fresh sets the workspaces aside.
+        macB.host.holdsRelease = true
+        let choosing = Task { await macB.sync.resolveAccountChange(.startFresh) }
+        let host = macB.host
+        try await waitUntil { host.releaseWaiter != nil }
+        macB.sync.stop()
+        macB.host.holdsRelease = false
+        macB.host.finishRelease()
+        await choosing.value
+        await macB.restart()
+
+        #expect(macB.sync.status == .accountChanged, "The choice is asked again rather than taken as made")
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")
