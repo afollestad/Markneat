@@ -33,7 +33,8 @@ final class AppServices {
     private(set) lazy var router = WorkspaceRouter(services: self)
     private(set) lazy var lifecycle = AppLifecycle(services: self)
     private let updateManager: AppUpdateManager
-    private(set) lazy var updates = UpdatesModel(manager: updateManager, services: self)
+    private let updateHelper: PendingUpdateHelper
+    private(set) lazy var updates = UpdatesModel(manager: updateManager, helper: updateHelper, services: self)
     /// The Settings window's model, one for the app, so the toolbar gear and the menu can pick its page.
     private(set) lazy var settingsWindow = SettingsModel(services: self)
     /// Holds sessions whose window closed before their edits could be saved, until they save or are discarded.
@@ -47,7 +48,8 @@ final class AppServices {
         clock: any Clock<Duration> = ContinuousClock(),
         storage: any DocumentStorage = FileSystemDocumentStorage(),
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
-        updates: AppUpdateManager? = nil
+        updates: AppUpdateManager? = nil,
+        updateHelper: PendingUpdateHelper = PendingUpdateHelper()
     ) {
         self.profile = profile
         self.system = system
@@ -60,7 +62,8 @@ final class AppServices {
         settings = SettingsStore(preferences: profile.preferences)
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
-        updateManager = updates ?? .make(for: profile)
+        self.updateHelper = updateHelper
+        updateManager = updates ?? .make(for: profile, helper: updateHelper)
     }
 
     /// The folder a workspace shows: an iCloud workspace's own folder, or where a folder workspace is now.

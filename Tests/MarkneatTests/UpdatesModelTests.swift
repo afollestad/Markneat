@@ -135,14 +135,18 @@ struct UpdatesModelTests {
         app.services.updates.manager.stopAutomaticChecks()
     }
 
-    /// Edits that won't save are asked about before the helper starts, since a refused quit would leave it armed; once
-    /// agreed, the quit the update makes doesn't ask about them again.
+    /// The install helper starts only once the quit installing asks for goes ahead, after the quit has asked about
+    /// edits that won't save; refusing that quit puts the update back, ready, with no helper left to install on a
+    /// later quit.
     @Test
-    func installingAsksAboutUnsavedEditsOnce() async throws {
-        let installer = StubUpdateInstaller()
-        let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer))
+    func theHelperStartsOnlyOnceTheQuitGoesAhead() async throws {
+        let helper = PendingUpdateHelper()
+        let installer = StubUpdateInstaller(helper: helper)
+        let manager = AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer)
+        let app = TestApp(updates: manager, updateHelper: helper)
         defer { app.cleanUp() }
         await app.services.updates.download()
+        let staged = try #require(manager.stagedUpdate)
         let window = await app.window(.internal(.notes))
         await window.open("Welcome.md")
         let session = try #require(window.document?.session)
@@ -151,19 +155,46 @@ struct UpdatesModelTests {
         try coordinatedWrite("# Theirs\n", to: session.url)
         try await waitUntil { session.hasConflict }
 
+        await app.services.updates.install()
+        #expect(manager.downloadState == .installing(staged))
         app.system.answersQuitAnyway = false
-        await app.services.updates.install()
-        #expect(installer.installs == 0)
-        #expect(app.system.quitConfirmations == 1)
-
+        #expect(await !app.services.lifecycle.prepareToQuit())
+        #expect(installer.helperLaunches == 0)
+        #expect(manager.downloadState == .readyToInstall(staged))
+        // A later quit, refused or not, has no install to start.
         app.system.answersQuitAnyway = true
-        await app.services.updates.install()
-        #expect(installer.installs == 1)
-        #expect(app.system.quitConfirmations == 2)
         #expect(await app.services.lifecycle.prepareToQuit())
-        #expect(app.system.quitConfirmations == 2)
+        #expect(installer.helperLaunches == 0)
+
+        await app.services.updates.install()
+        #expect(installer.installs == 2)
+        #expect(await app.services.lifecycle.prepareToQuit())
+        #expect(installer.helperLaunches == 1)
+        #expect(app.system.quitConfirmations == 3)
 
         await window.discardUnsavedEdits(then: nil)
         await window.deactivate()
+    }
+
+    /// A helper that won't start keeps Markneat running, and says so.
+    @Test
+    func aHelperThatWontStartKeepsMarkneatRunning() async throws {
+        let helper = PendingUpdateHelper()
+        let installer = StubUpdateInstaller(helper: helper)
+        installer.launchFailure.withLock { $0 = AppUpdateFailure(message: "No zsh.") }
+        let manager = AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer)
+        let app = TestApp(updates: manager, updateHelper: helper)
+        defer { app.cleanUp() }
+        await app.services.updates.download()
+
+        await app.services.updates.install()
+        #expect(await !app.services.lifecycle.prepareToQuit())
+
+        guard case .failed(let failure) = manager.downloadState else {
+            Issue.record("Expected a failure, got \(manager.downloadState)")
+            return
+        }
+        #expect(failure.message.contains("No zsh."))
+        #expect(app.system.quitConfirmations == 0)
     }
 }

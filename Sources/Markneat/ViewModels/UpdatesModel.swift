@@ -1,6 +1,7 @@
 import AppKit
 import MarkneatKit
 import Observation
+import Synchronization
 
 /// The updater's actions, for Settings ▸ Updates, the toolbar gear's badge, Markneat ▸ Check for Updates…, and the
 /// "Restart to Update?" prompt. One for the app, in `AppServices`.
@@ -9,11 +10,14 @@ import Observation
 final class UpdatesModel {
     let manager: AppUpdateManager
     @ObservationIgnored private unowned let services: AppServices
-    /// From Install & Relaunch until the install fails, so a second press can't start a second install.
+    @ObservationIgnored private let helper: PendingUpdateHelper
+    /// From Install & Relaunch until the install fails or its quit is refused, so a second press can't start a second
+    /// install.
     @ObservationIgnored private var isInstalling = false
 
-    init(manager: AppUpdateManager, services: AppServices) {
+    init(manager: AppUpdateManager, helper: PendingUpdateHelper, services: AppServices) {
         self.manager = manager
+        self.helper = helper
         self.services = services
     }
 
@@ -61,23 +65,37 @@ final class UpdatesModel {
         }
     }
 
-    /// Saves every edit, and asks about any that won't save, before the install helper starts rather than when
-    /// Markneat quits: once started, the helper installs on whatever quit comes next, so a refused quit would leave it
-    /// armed.
+    /// Checks the update and the app it replaces, then quits: the quit saves every edit and asks about any that won't
+    /// save, as any quit does, and the install helper starts only once it goes ahead (`quitDecided`).
     func install() async {
         guard !isInstalling, manager.stagedUpdate != nil else {
             return
         }
         isInstalling = true
-        guard await services.lifecycle.confirmQuitForUpdate() else {
-            isInstalling = false
-            return
-        }
         await manager.installDownloadedUpdate()
-        // Success quits Markneat; anything else leaves it running, and its next quit asks as any would.
         if case .failed = manager.downloadState {
-            services.lifecycle.cancelQuitForUpdate()
             isInstalling = false
+        }
+    }
+
+    /// Settles an install waiting on this quit, and returns whether to quit. Going ahead starts the helper, which then
+    /// waits for Markneat to exit; a refused quit puts the update back, ready to install, rather than leaving a helper
+    /// that would install on whatever quit came next.
+    func quitDecided(_ shouldQuit: Bool) -> Bool {
+        guard let launch = helper.take() else {
+            return shouldQuit
+        }
+        isInstalling = false
+        guard shouldQuit else {
+            manager.installStopped()
+            return false
+        }
+        do {
+            try launch()
+            return true
+        } catch {
+            manager.installStopped(failure: AppUpdateFailure(message: "The installer couldn't start. \(error.localizedDescription)"))
+            return false
         }
     }
 
@@ -96,8 +114,9 @@ final class UpdatesModel {
 
 extension AppUpdateManager {
     /// The updater `profile` gets. An ephemeral profile's never reaches GitHub, so tests and demos stay offline; a
-    /// debug build only checks, since an update is a release build and would replace "Markneat Dev" with Markneat.
-    static func make(for profile: AppStorageProfile) -> AppUpdateManager {
+    /// debug build only checks, since an update is a release build and would replace "Markneat Dev" with Markneat. The
+    /// installer hands its helper to `helper` rather than starting it, for `UpdatesModel.quitDecided`.
+    static func make(for profile: AppStorageProfile, helper: PendingUpdateHelper) -> AppUpdateManager {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         guard !profile.isEphemeral else {
             return AppUpdateManager(releaseClient: OfflineReleaseClient(), currentVersion: version)
@@ -116,10 +135,31 @@ extension AppUpdateManager {
             installer: DefaultAppUpdateInstaller(
                 updatesDirectory: profile.updatesDirectory,
                 target: target,
+                launchHelper: { script, arguments in
+                    helper.hold { try DefaultAppUpdateInstaller.launchWithZsh(script, arguments) }
+                },
                 terminate: { Task { @MainActor in NSApplication.shared.terminate(nil) } }
             )
         )
         #endif
+    }
+}
+
+/// The install helper, held from when the installer has checked the update until the quit it asks for is decided.
+/// Thread-safe: the installer hands it over off the main actor.
+nonisolated final class PendingUpdateHelper: Sendable {
+    private let launch = Mutex<(@Sendable () throws -> Void)?>(nil)
+
+    func hold(_ launch: @escaping @Sendable () throws -> Void) {
+        self.launch.withLock { $0 = launch }
+    }
+
+    /// The held helper's launch, if any, which is no longer held.
+    func take() -> (@Sendable () throws -> Void)? {
+        launch.withLock { held in
+            defer { held = nil }
+            return held
+        }
     }
 }
 

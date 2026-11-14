@@ -114,9 +114,17 @@ struct TestApp {
     /// Every workspace the router asked SwiftUI to open a window for.
     let opened = OpenedWindows()
 
-    /// `updates` stands in for the updater, which is otherwise an offline one (`AppUpdateStubs`).
-    init(updates: AppUpdateManager? = nil) {
-        services = AppServices(profile: profile, system: system, clock: clock, monitorFactory: { _, _ in nil }, updates: updates)
+    /// `updates` stands in for the updater, which is otherwise an offline one (`AppUpdateStubs`), and holds its install
+    /// helper in `updateHelper`.
+    init(updates: AppUpdateManager? = nil, updateHelper: PendingUpdateHelper = PendingUpdateHelper()) {
+        services = AppServices(
+            profile: profile,
+            system: system,
+            clock: clock,
+            monitorFactory: { _, _ in nil },
+            updates: updates,
+            updateHelper: updateHelper
+        )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }
 

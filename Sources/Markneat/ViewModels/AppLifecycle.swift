@@ -5,49 +5,14 @@ import MarkneatKit
 @MainActor
 final class AppLifecycle {
     private unowned let services: AppServices
-    /// The files whose unsaved edits the person agreed to lose by installing an update, so the quit the update makes
-    /// asks only about others; `nil` unless an update is installing.
-    private var lossesAcceptedForUpdate: Set<URL>?
 
     init(services: AppServices) {
         self.services = services
     }
 
-    /// Saves everything, then asks before quitting over edits that wouldn't save. Returns whether to quit.
+    /// Saves everything, then asks before quitting over edits that wouldn't save. Returns whether to quit, once an
+    /// update waiting on this quit has started installing, or been put back (`UpdatesModel.quitDecided`).
     func prepareToQuit() async -> Bool {
-        let unsaved = await saveEverything()
-        if unsaved.isEmpty {
-            return true
-        }
-        if let accepted = lossesAcceptedForUpdate, unsaved.allSatisfy({ accepted.contains($0.url) }) {
-            return true
-        }
-        let shouldQuit = services.system.confirmQuitLosingEdits(fileNames: unsaved.map(\.url.lastPathComponent))
-        if !shouldQuit {
-            // The quit an update started was refused; a later one asks afresh.
-            lossesAcceptedForUpdate = nil
-        }
-        return shouldQuit
-    }
-
-    /// Before installing an update, which quits Markneat: saves everything, and asks before going on over edits that
-    /// wouldn't save. Returns whether to install.
-    func confirmQuitForUpdate() async -> Bool {
-        let unsaved = await saveEverything()
-        guard unsaved.isEmpty || services.system.confirmQuitLosingEdits(fileNames: unsaved.map(\.url.lastPathComponent)) else {
-            return false
-        }
-        lossesAcceptedForUpdate = Set(unsaved.map(\.url))
-        return true
-    }
-
-    /// The update didn't install, so Markneat isn't quitting for it.
-    func cancelQuitForUpdate() {
-        lossesAcceptedForUpdate = nil
-    }
-
-    /// Commits and saves every open file, after any move under way; returns the sessions still unsaved.
-    private func saveEverything() async -> [DocumentSession] {
         for model in services.windows.models {
             await model.stopFolderTransfer()
             // A move under way finishes first: quitting halfway could leave its notes' links unrewritten.
@@ -55,7 +20,9 @@ final class AppLifecycle {
             await model.document?.commitPendingText()
         }
         await services.sessions.flushAll()
-        return services.sessions.sessionsWithUnsavedChanges
+        let unsaved = services.sessions.sessionsWithUnsavedChanges
+        let shouldQuit = unsaved.isEmpty || services.system.confirmQuitLosingEdits(fileNames: unsaved.map(\.url.lastPathComponent))
+        return services.updates.quitDecided(shouldQuit)
     }
 
     /// A window closed over edits that couldn't be saved: asks what to do for as long as they stay unsaved, doing what

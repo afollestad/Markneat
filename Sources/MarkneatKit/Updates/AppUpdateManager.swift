@@ -229,6 +229,14 @@ public final class AppUpdateManager {
         }
     }
 
+    /// An install whose quit didn't go ahead: ready to install again, or failed with `failure`.
+    public func installStopped(failure: AppUpdateFailure? = nil) {
+        guard case .installing(let staged) = downloadState else {
+            return
+        }
+        downloadState = failure.map { .failed($0) } ?? .readyToInstall(staged)
+    }
+
     @discardableResult
     public func runCheck(trigger: AppUpdateCheckTrigger) async -> AppUpdateCheckResult {
         let check = currentOrStartedCheck()

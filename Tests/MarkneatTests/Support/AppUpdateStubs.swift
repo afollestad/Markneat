@@ -2,6 +2,8 @@ import Foundation
 import MarkneatKit
 import Synchronization
 
+@testable import Markneat
+
 /// An `AppUpdateManager` for view and view-model tests: running 1.0.0, answering every check with `lookup`, and staging
 /// without touching disk. `holdsDownload` parks a download at 40% so a test can show it mid-flight; `stager` can hand
 /// back an update an earlier launch staged, and `installer` stands in for the helper that would quit Markneat.
@@ -65,19 +67,38 @@ enum AppUpdateStubs {
     }
 }
 
-/// Counts installs instead of launching a helper and quitting, failing each with `failure` while it's set.
+/// Counts installs instead of checking the update and quitting, failing each with `failure` while it's set. Given a
+/// `helper`, each install hands it a stand-in for the install helper, as the live installer does, which counts its
+/// launches and fails with `launchFailure` while that's set.
 final class StubUpdateInstaller: AppUpdateInstalling {
+    private let helper: PendingUpdateHelper?
     private let count = Mutex(0)
+    private let launchCount = Mutex(0)
     let failure = Mutex<AppUpdateFailure?>(nil)
+    let launchFailure = Mutex<AppUpdateFailure?>(nil)
+
+    init(helper: PendingUpdateHelper? = nil) {
+        self.helper = helper
+    }
 
     var installs: Int {
         count.withLock { $0 }
+    }
+
+    var helperLaunches: Int {
+        launchCount.withLock { $0 }
     }
 
     func installAndRelaunch(stagedUpdate: StagedAppUpdate) async throws {
         count.withLock { $0 += 1 }
         if let failure = failure.withLock({ $0 }) {
             throw failure
+        }
+        helper?.hold { [self] in
+            if let failure = launchFailure.withLock({ $0 }) {
+                throw failure
+            }
+            launchCount.withLock { $0 += 1 }
         }
     }
 }
