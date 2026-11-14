@@ -293,6 +293,37 @@ extension WorkspaceWindowModelTests {
         #expect(left.isEmpty || left == ["Notes"])
     }
 
+    /// The open file's edits are saved before it moves; ones that really won't save keep it where it is.
+    @Test
+    func aMoveWaitsForTheOpenFileToSave() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: ["Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        document.editor.load("# Saved first\n")
+        document.editor.onTextChange?()
+        await window.transfer("Welcome.md", into: "Archive", copying: true)
+        #expect(window.error == nil)
+        #expect(try contents(of: notes.appendingPathComponent("Archive/Welcome.md")) == "# Saved first\n")
+
+        let welcome = notes.appendingPathComponent("Welcome.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: welcome.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: welcome.path) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: notes.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: notes.path) }
+        document.editor.load("# Won't save\n")
+        document.editor.onTextChange?()
+        await window.transfer("Welcome.md", into: "Archive", copying: false)
+        #expect(window.error?.title == "Couldn't Save “Welcome.md”")
+        #expect(FileManager.default.fileExists(atPath: welcome.path))
+        await window.discardUnsavedEdits(then: nil)
+        await window.deactivate()
+    }
+
     /// Closing the window waits for a move under way to finish.
     @Test
     func closingWaitsForAMoveUnderWay() async throws {

@@ -164,13 +164,25 @@ extension WorkspaceWindowModel {
             await closeOpenFile()
             return self.openFile.map { $0 != path && !$0.hasPrefix(path + "/") } ?? true
         }
-        await saveOpenFile()
-        guard document?.session?.hasUnsavedChanges != true else {
-            let name = (openFile as NSString).lastPathComponent
-            error = WorkspaceError("Couldn't Save “\(name)”", message: "Its edits must be saved before it can go anywhere. Try again once it saves.")
-            return false
+        guard let document, let session = document.session else {
+            return true
         }
-        return true
+        // Typing that lands while it saves goes round again, as closing a file does: only edits that won't save, not
+        // ones typed meanwhile, hold the move back.
+        for _ in 0..<3 {
+            await document.commitPendingText()
+            let generation = session.contentGeneration
+            await session.save()
+            if !session.hasUnsavedChanges {
+                return true
+            }
+            if !session.hasUncommittedEdits, session.contentGeneration == generation {
+                break
+            }
+        }
+        let name = (openFile as NSString).lastPathComponent
+        error = WorkspaceError("Couldn't Save “\(name)”", message: "Its edits must be saved before it can go anywhere. Try again once it saves.")
+        return false
     }
 
     /// `path` moved, or was copied, to `landed` in this workspace: the sidebar follows it there and shows it.
