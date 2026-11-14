@@ -104,6 +104,11 @@ extension WorkspaceWindowModel {
         guard isActive, let root, !path.isEmpty else {
             return
         }
+        // A rename open on what moves ends first, as Escape would: its row goes away, maybe before the move is done
+        // (the folder watcher can list the old folder first), and a field committing then would rename a file that's gone.
+        if !copying, let renaming, renaming == path || renaming.hasPrefix(path + "/") {
+            self.renaming = nil
+        }
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
         let itemName = item.lastPathComponent
@@ -161,7 +166,6 @@ extension WorkspaceWindowModel {
             expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: landed) })
             persistExpandedFolders()
             selectedPath = selectedPath.map { Self.moved($0, from: path, to: landed) }
-            renaming = renaming.map { Self.moved($0, from: path, to: landed) }
             if let openFile {
                 self.openFile = Self.moved(openFile, from: path, to: landed)
             }
@@ -179,9 +183,6 @@ extension WorkspaceWindowModel {
         persistExpandedFolders()
         if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
             self.selectedPath = nil
-        }
-        if let renaming, renaming == path || renaming.hasPrefix(path + "/") {
-            self.renaming = nil
         }
         await load(WorkspacePaths.parent(of: path))
     }

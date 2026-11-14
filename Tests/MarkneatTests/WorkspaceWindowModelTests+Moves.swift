@@ -168,11 +168,13 @@ extension WorkspaceWindowModelTests {
         #expect(window.folderDestinations(for: "Trip", copying: false).map(\.title) == ["Archive"])
         #expect(window.workspaceDestinations.map(\.title) == ["Journal"])
 
-        // A rename under way follows its row into the folder it moves to.
+        // A rename open on what moves ends without a word, and never renames the file at its old path.
         window.beginRename("Trip/Days/One.md")
         await window.transfer("Trip/Days", to: .folder("Archive"), copying: false)
-        #expect(window.renaming == "Archive/Days/One.md")
-        window.renaming = nil
+        #expect(window.renaming == nil)
+        await window.endRename("Trip/Days/One.md", to: "Renamed")
+        #expect(window.error == nil)
+        #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Days/One.md").path))
 
         await window.open("Archive/Log.md")
         await window.transfer("Archive/Log.md", to: .workspace(.internal(journal.id)), copying: false)
