@@ -139,6 +139,8 @@ struct FileTransferTests {
         defer { workspace.cleanUp() }
         try workspace.write("![in](img/a.png) [sib](B.md) [out](../Top.md)\n", to: "Trip/A.md")
         try workspace.write("x", to: "Trip/B.md")
+        try workspace.write("[t](../../Top.md)\n", to: "Trip/.drafts/x.md")
+        try workspace.write("[t](../../../Top.md)\n", to: "Trip/node_modules/pkg/README.md")
         try Self.image(at: "Trip/img/a.png", in: workspace)
         try workspace.write("# Top\n", to: "Top.md")
         let archive = try workspace.folder("Archive")
@@ -148,6 +150,10 @@ struct FileTransferTests {
         )
 
         #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == "![in](img/a.png) [sib](B.md) [out](../../Top.md)\n")
+        // A note in a hidden folder goes along, and keeps its link too.
+        #expect(try contents(of: outcome.destination.appendingPathComponent(".drafts/x.md")) == "[t](../../../Top.md)\n")
+        // Tools' folders go along untouched.
+        #expect(try contents(of: outcome.destination.appendingPathComponent("node_modules/pkg/README.md")) == "[t](../../../Top.md)\n")
         #expect(FileManager.default.fileExists(atPath: outcome.destination.appendingPathComponent("img/a.png").path))
     }
 

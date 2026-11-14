@@ -75,20 +75,29 @@ public enum AssetAwareMover {
         return Outcome(destination: destination, unrewritten: unrewritten)
     }
 
-    /// The Markdown files in `folder` and below, past hidden files and packages, as paths from `folder`.
+    /// Folders a moved folder's walk never enters: tools' files, thousands of them, and no notes of the person's.
+    static let unwalkedFolders: Set<String> = [".git", "node_modules"]
+
+    /// The Markdown files in `folder` and below, as paths from `folder`: hidden ones too (`.drafts/x.md`), which go
+    /// along with the folder and must keep their links as much as any, but none inside a package or `unwalkedFolders`.
     static func markdownFiles(in folder: URL) -> [String] {
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            options: [.skipsPackageDescendants]
         ) else {
             return []
         }
         let base = URL(fileURLWithPath: folder.canonicalFilePath)
-        return enumerator.compactMap { $0 as? URL }.filter { url in
-            MarkdownFileTypes.isMarkdown(url) && (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        var files: [String] = []
+        for case let url as URL in enumerator {
+            if unwalkedFolders.contains(url.lastPathComponent) {
+                enumerator.skipDescendants()
+            } else if MarkdownFileTypes.isMarkdown(url), (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                files.append(relativePath(of: URL(fileURLWithPath: url.canonicalFilePath), from: base))
+            }
         }
-        .map { relativePath(of: URL(fileURLWithPath: $0.canonicalFilePath), from: base) }
+        return files
     }
 
     // MARK: - Paths
