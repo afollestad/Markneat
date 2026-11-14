@@ -68,6 +68,15 @@ struct FileTransferTests {
         #expect(result.isChanged)
     }
 
+    /// A destination on the line after its `](` or `]:`, as CommonMark allows, is rewritten in place.
+    @Test
+    func rewritesDestinationsOnTheNextLine() {
+        let markdown = "![x](\n  a.png) and [r].\n\n> [r]:\n>   a.png\n"
+        let result = rewritten(markdown, ["a.png": "b.png"])
+        #expect(result.skipped.isEmpty)
+        #expect(String(utf8: result.bytes) == "![x](\n  b.png) and [r].\n\n> [r]:\n>   b.png\n")
+    }
+
     /// Past the budget for edits tried one at a time, the rest are tried together rather than given up on.
     @Test
     func editsPastTheBudgetAreTriedTogether() {

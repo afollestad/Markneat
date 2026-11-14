@@ -57,7 +57,7 @@ extension MarkdownReferences {
         guard colon < line.upperBound, text[colon] == ":" else {
             return nil
         }
-        return destination(in: text, from: text.index(after: colon), within: line.upperBound)
+        return destination(in: text, from: text.index(after: colon))
     }
 
     /// The `[` opening a line, past its indentation and any container markers: `>`, `-`/`+`/`*`, and `1.`/`1)`.
@@ -83,13 +83,25 @@ extension MarkdownReferences {
         return nil
     }
 
-    /// The destination starting at `start`, after spaces and tabs: `<…>` or a run of non-space characters with
-    /// balanced parentheses, on this line.
-    static func destination(in text: String, from start: String.Index, within limit: String.Index? = nil) -> Candidate? {
-        let end = limit ?? text.endIndex
-        guard let first = text[start..<end].firstIndex(where: { $0 != " " && $0 != "\t" }) else {
+    /// The destination starting at `start`, after spaces and tabs and at most one line break (as CommonMark allows,
+    /// with the next line's indentation and quote markers): `<…>` or a run of non-space characters with balanced
+    /// parentheses, on one line.
+    static func destination(in text: String, from start: String.Index) -> Candidate? {
+        var first = start
+        func skip(_ characters: Set<Character>) {
+            while first < text.endIndex, characters.contains(text[first]) {
+                first = text.index(after: first)
+            }
+        }
+        skip([" ", "\t"])
+        if first < text.endIndex, text[first].isNewline {
+            first = text.index(after: first)
+            skip([" ", "\t", ">"])
+        }
+        guard first < text.endIndex, !text[first].isNewline else {
             return nil
         }
+        let end = text[first...].firstIndex(where: \.isNewline) ?? text.endIndex
         return text[first] == "<" ? angledDestination(in: text, from: first, within: end) : bareDestination(in: text, from: first, within: end)
     }
 
