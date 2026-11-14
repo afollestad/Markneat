@@ -172,12 +172,33 @@ extension WorkspaceSync {
         if refetchRaised {
             wholeFetchFellShort = true
         } else {
+            if !store.state.wholeFetchApplied {
+                dropUntouchedWelcome(ifDeletedFrom: delivered)
+            }
             store.update { state in
                 state.needsRefetch = false
                 state.wholeFetchApplied = true
             }
         }
         return synced.subtracting(delivered).subtracting(judged).filter { $0 != .library }.map { ($0, .deleted) }
+    }
+
+    /// On an account's first whole fetch here, a `Welcome.md` this Mac made at first launch and never touched goes to the
+    /// Trash when the account's Notes has none: another Mac deleted it, and sending this one would bring it back there.
+    private func dropUntouchedWelcome(ifDeletedFrom delivered: Set<SyncZone>) {
+        let welcome = SyncRecordID(zone: .workspace(.notes), name: SyncRecordID.welcomeName)
+        // Notes held back or kept out of sync applied nothing, so a Welcome missing from it says nothing.
+        guard let store, delivered.contains(.workspace(.notes)), isSyncable(.notes), store.base(welcome) == nil,
+              let entry = store.entry(welcome), let folder = registry.directory(for: .notes) else {
+            return
+        }
+        let url = folder.appendingPathComponent(entry.path)
+        guard host?.hasUnsavedEdits(at: url) != true, (try? Data(contentsOf: url)) == Data(WelcomeTemplate.markdown.utf8),
+              (try? trash.trash(url)) != nil else {
+            return
+        }
+        store.setEntry(welcome, nil)
+        store.clearPending(welcome)
     }
 
     /// A workspace whose zone another Mac deleted on purpose waits for the person to confirm here; one that vanished
