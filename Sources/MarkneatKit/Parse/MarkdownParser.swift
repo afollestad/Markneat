@@ -86,7 +86,7 @@ public enum MarkdownParser {
             epilogue: assembled.epilogue,
             nextIdentifier: 2 << 40
         )
-        return ParsePreview(document: document, lines: lines, walker: walker)
+        return ParsePreview(document: document, frontMatter: frontMatter, bodyLines: bodyLines, lines: lines, walker: walker)
     }
 
     /// Parses with explicit chunking limits, which tests lower to exercise the parallel path on small inputs; with
@@ -97,7 +97,8 @@ public enum MarkdownParser {
         parallelThreshold: Int,
         continuing preview: ParsePreview? = nil
     ) -> MarkdownDocument {
-        let (frontMatter, bodyLines) = frontMatter(of: source)
+        // A preview found the front matter already: an unclosed `---` is a scan of every line.
+        let (frontMatter, bodyLines) = preview.map { ($0.frontMatter, $0.bodyLines) } ?? frontMatter(of: source)
         let restLines = preview.map { $0.lines.upperBound..<bodyLines.upperBound } ?? bodyLines
         let isLarge = source.bytes.count >= parallelThreshold
         var chunks = isLarge
@@ -184,7 +185,10 @@ public struct ParsePreview: Sendable {
     /// source. Only for showing: its leaves stop short of the source's end, and its link definitions are only the
     /// start's, so it's never edited or saved.
     public let document: MarkdownDocument
-    /// The body lines the start covers, and their walk, which the whole parse reuses.
+    /// The document's front matter and the lines after it, then the body lines the start covers and their walk, which the
+    /// whole parse reuses.
+    let frontMatter: ParsedLeaf?
+    let bodyLines: Range<Int>
     let lines: Range<Int>
     let walker: BlockWalker
 }
