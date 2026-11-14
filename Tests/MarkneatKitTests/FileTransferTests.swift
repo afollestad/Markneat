@@ -69,7 +69,11 @@ struct FileTransferTests {
 
     @Test
     func writesDestinationsInTheirOwnSyntax() {
-        #expect(MarkdownReferences.written("a b(1).png", as: .markdown(angled: false)) == "a%20b%281%29.png")
+        #expect(MarkdownReferences.written("a b(1).png", as: .markdown(angled: false)) == "a%20b\\(1\\).png")
+        // A fragment's parentheses read back as written, so a link to one still rewrites.
+        let fragment = rewritten("[o](Other.md#a-(b))\n", ["Other.md#a-(b)": "../Other.md#a-(b)"])
+        #expect(fragment.skipped.isEmpty)
+        #expect(String(utf8: fragment.bytes) == "[o](../Other.md#a-\\(b\\))\n")
         #expect(MarkdownReferences.written("a<b>.png", as: .markdown(angled: true)) == "<a\\<b\\>.png>")
         let decoded = MarkdownReferences.candidates(in: "[a](x\\(1\\).md) [b](&amp;.md)").map(\.destination)
         #expect(decoded == ["x(1).md", "&.md"])

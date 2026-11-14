@@ -147,9 +147,10 @@ public enum MarkdownReferences {
         return ordered
     }
 
-    /// `destination` as `syntax` writes it. A bare one can't hold whitespace, `<`, `>`, unbalanced parentheses, or a
-    /// trailing backslash, so those are percent-encoded as UTF-8; an angled one escapes its brackets. An HTML attribute's
-    /// value is replaced where it's written, so the rest of the tag keeps its spacing and line breaks.
+    /// `destination` as `syntax` writes it. A bare one can't hold whitespace or control characters, which are
+    /// percent-encoded as UTF-8, and escapes `(`, `)`, `<`, `>`, and `\\` with a backslash, which reads back as the
+    /// character itself, so a fragment such as `#a-(b)` stays what it was; an angled one escapes its brackets. An HTML
+    /// attribute's value is replaced where it's written, so the rest of the tag keeps its spacing and line breaks.
     static func written(_ destination: String, as syntax: MarkdownReferenceSyntax) -> String {
         switch syntax {
         case .markdown(angled: true):
@@ -164,9 +165,12 @@ public enum MarkdownReferences {
         case .markdown(angled: false):
             var encoded = ""
             for scalar in destination.unicodeScalars {
-                if scalar.properties.isWhitespace || scalar.value < 0x20 || scalar.value == 0x7F || "<>()\\".unicodeScalars.contains(scalar) {
+                if scalar.properties.isWhitespace || scalar.value < 0x20 || scalar.value == 0x7F {
                     encoded += percentEncoded(scalar)
                 } else {
+                    if "<>()\\".unicodeScalars.contains(scalar) {
+                        encoded += "\\"
+                    }
                     encoded.unicodeScalars.append(scalar)
                 }
             }
