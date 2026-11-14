@@ -13,6 +13,8 @@ final class ScrollBenchmark {
     let list: BlockListView
     let window: NSWindow
     let recorder: FrameRecorder?
+    /// The shown document's leaves, which jumps aim at.
+    private(set) var leafCount = 0
     private var previousLayout: BlockListLayout?
     private var samples: [Double] = []
     private var mounts: [Int] = []
@@ -33,14 +35,66 @@ final class ScrollBenchmark {
         window.isReleasedWhenClosed = false
         window.contentView = list
         window.orderFrontRegardless()
+        // Drawn once empty, so the window's own buffers count before any document does.
+        window.displayIfNeeded()
         self.recorder = recorder
     }
 
-    /// Shows `document` and returns how long until its first frame was drawn, in milliseconds.
-    func load(_ document: MarkdownDocument) -> Double {
+    /// Opens the Markdown file at `url` as the app does, timing each stage in milliseconds: reading and decoding it,
+    /// parsing it (just its start, for a large file), and drawing its first frame; then, for a large file, parsing the
+    /// rest and showing the whole.
+    func open(_ url: URL) -> OpenTimes {
+        var start = DispatchTime.now()
+        let file: LoadedMarkdownFile
+        do {
+            file = try MarkdownFileStore.read(url)
+        } catch {
+            fatalError("The fixture's file couldn't be read: \(error)")
+        }
+        let read = Self.milliseconds(since: start)
+        start = DispatchTime.now()
+        guard let preview = MarkdownParser.preview(of: file.source) else {
+            let document = MarkdownParser.parse(file.source)
+            let parse = Self.milliseconds(since: start)
+            return OpenTimes(document: document, read: read, parse: parse, firstPaint: load(document))
+        }
+        let parse = Self.milliseconds(since: start)
+        let firstPaint = load(preview.document, complete: false)
+        start = DispatchTime.now()
+        let document = MarkdownParser.parse(file.source, continuing: preview)
+        let restParse = Self.milliseconds(since: start)
+        var times = OpenTimes(document: document, read: read, parse: parse, firstPaint: firstPaint)
+        times.restParse = restParse
+        times.restShown = load(document)
+        return times
+    }
+
+    /// How long writing `document` out takes after one character is typed into a block halfway down, re-checking what's
+    /// written as a save does: the median of five.
+    static func serializeAfterEdit(_ document: MarkdownDocument) -> Double {
+        var edited = document
+        let middle = edited.leaves.count / 2
+        // The first block from the middle on that takes text: a divider or an image doesn't.
+        for leaf in middle..<min(middle + 100, edited.leaves.count) where edited.replaceText(in: 0..<0, ofLeaf: leaf, with: "x") {
+            break
+        }
+        let samples = (0..<5).map { _ in
+            let start = DispatchTime.now()
+            _ = MarkdownSerializer.serialize(edited)
+            return milliseconds(since: start)
+        }
+        return samples.sorted()[2]
+    }
+
+    /// Shows `document` (a preview of a file's start, unless `complete`) and returns how long until its first frame was
+    /// drawn, in milliseconds.
+    func load(_ document: MarkdownDocument, complete: Bool = true) -> Double {
         let start = DispatchTime.now()
-        list.setDocument(document)
+        leafCount = document.leaves.count
+        list.setDocument(document, complete: complete)
         window.displayIfNeeded()
+        // Committed, as a frame is: until then nothing has reached the screen.
+        CATransaction.flush()
         let elapsed = Self.milliseconds(since: start)
         previousLayout = list.layoutSnapshot()
         return elapsed
@@ -48,12 +102,17 @@ final class ScrollBenchmark {
 
     /// Forgets the frames so far, so a scenario's setup (a jump to where it starts) doesn't count as its work.
     func startMeasuring() {
+        startTiming()
+        artifacts = ArtifactCounts()
+        comparedFrames = 0
+    }
+
+    /// Forgets the frames' times and work so far, but not their layout checks: a setup frame drawn wrong is still wrong.
+    func startTiming() {
         samples = []
         mounts = []
         layouts = []
         settles = []
-        artifacts = ArtifactCounts()
-        comparedFrames = 0
     }
 
     /// Runs one scenario's frames through `body`, which calls `frame(_:)` for each.
@@ -131,6 +190,14 @@ final class ScrollBenchmark {
         Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
     }
 
+    /// What the process has allocated and not freed, in MB: its footprint less the memory it freed that the allocator
+    /// hasn't handed back to the system yet, which the footprint counts until it does, at a pace of its own.
+    static func liveHeap() -> Double {
+        var statistics = malloc_statistics_t()
+        malloc_zone_statistics(nil, &statistics)
+        return Percentiles.round(Double(statistics.size_in_use) / 1_048_576)
+    }
+
     /// The process's memory footprint, as Activity Monitor reports it, or its highest so far, in MB.
     static func memoryFootprint(peak: Bool = false) -> Double {
         var info = task_vm_info_data_t()
@@ -143,4 +210,16 @@ final class ScrollBenchmark {
         let bytes = peak ? info.ledger_phys_footprint_peak : Int64(info.phys_footprint)
         return result == KERN_SUCCESS ? Percentiles.round(Double(bytes) / 1_048_576) : 0
     }
+}
+
+/// How opening a file went, in milliseconds (`ScrollBenchmark.open(_:)`).
+struct OpenTimes {
+    let document: MarkdownDocument
+    let read: Double
+    /// The whole file's parse, or only its start's, for a large file that shows its start first.
+    let parse: Double
+    let firstPaint: Double
+    /// For a file that showed its start first: parsing the rest, then showing the whole, which happens on the main actor.
+    var restParse: Double?
+    var restShown: Double?
 }

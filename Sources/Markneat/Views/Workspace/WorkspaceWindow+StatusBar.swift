@@ -15,7 +15,8 @@ struct DocumentStatusBar: View {
             Divider()
             HStack {
                 Spacer(minLength: 0)
-                Text(Self.words(total, selected: selected))
+                // A large file's start shows while the rest parses: there's no count of the whole yet.
+                Text(session.phase == .ready ? Self.words(total, selected: selected) : "Opening…")
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

@@ -39,33 +39,39 @@ private struct SessionPane: View {
     @Environment(\.appAccent) private var accent
 
     var body: some View {
-        switch session.phase {
-        case .loading, .closed:
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .failed(let failure):
+        if case .failed(let failure) = session.phase {
             CompactEmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure)) {
                 EmptyView()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .ready:
+        } else if session.phase == .ready || (session.phase == .loading && session.preview != nil) {
+            // One branch for a large file's start while the rest parses and for the whole file, so the rendered view
+            // stays the same view, keeping its place, as one becomes the other.
+            let isReady = session.phase == .ready
             let settings = model.editorSettings
             VStack(spacing: 0) {
                 DocumentBanners(session: session, model: model)
                 if model.showsSource {
-                    SourceEditorView(
-                        controller: document.editor,
-                        isEditable: session.isEditable,
-                        fontSize: settings.textSize,
-                        checksSpelling: settings.checksSpelling,
-                        checksGrammar: settings.checksGrammar,
-                        theme: SourceTheme(accent: accent)
-                    )
+                    if isReady {
+                        SourceEditorView(
+                            controller: document.editor,
+                            isEditable: session.isEditable,
+                            fontSize: settings.textSize,
+                            checksSpelling: settings.checksSpelling,
+                            checksGrammar: settings.checksGrammar,
+                            theme: SourceTheme(accent: accent)
+                        )
+                    } else {
+                        // Source mode shows the file's text, which comes with the whole document.
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 } else {
                     MarkdownEditorView(
-                        document: session.document,
+                        document: isReady ? session.document : session.preview,
                         generation: session.contentGeneration,
+                        isComplete: isReady,
                         theme: EditorTheme(settings, accent: accent),
                         isEditable: session.isEditable,
                         imageDirectory: session.url.deletingLastPathComponent(),
@@ -77,6 +83,10 @@ private struct SessionPane: View {
                 }
                 DocumentStatusBar(document: document, session: session, showsSource: model.showsSource)
             }
+        } else {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

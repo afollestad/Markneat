@@ -42,6 +42,8 @@ public final class EditorController {
         manager.groupsByEvent = false
         return manager
     }()
+    /// What the undo history's steps keep alive, which it bounds (`UndoMemory`).
+    let undoMemory = UndoMemory()
     weak var listView: BlockListView?
     /// A caret to place once the view shows its document, as for a new file, or a range to select there, as for a
     /// workspace search's match.
@@ -161,7 +163,9 @@ public final class EditorController {
     }
 
     func applyPendingCaret() {
-        guard pendingCaret != nil || pendingSelection != nil, let view = listView, view.window != nil, let document = view.document else {
+        // A preview's blocks stop short of the file, where the caret or selection may be.
+        guard pendingCaret != nil || pendingSelection != nil, let view = listView, view.window != nil, view.isComplete,
+              let document = view.document else {
             return
         }
         if let range = pendingSelection {
@@ -213,7 +217,8 @@ public final class EditorController {
     /// before it removes the one it replaces, so the outgoing source editor still has it. One more look, once that
     /// update is done, tells it from the sidebar or a field that keeps it.
     func applyPendingFocus(lookingAgain: Bool = true) {
-        guard pendingFocus, let view = listView, let window = view.window else {
+        // A preview of a large file's start takes no caret; the whole file, once it's shown, does (`attach`).
+        guard pendingFocus, let view = listView, view.isComplete, let window = view.window else {
             return
         }
         guard window.firstResponder == nil || window.firstResponder === window else {
@@ -260,6 +265,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
     let document: MarkdownDocument?
     /// Changes whenever `document` does; the document itself isn't compared, which would cost as much as it's large.
     let generation: Int
+    /// Whether `document` is the whole file, or a large file's start while the rest parses (`DocumentSession.preview`).
+    let isComplete: Bool
     let theme: EditorTheme
     let isEditable: Bool
     /// The file's folder, which images' relative sources resolve in.
@@ -271,6 +278,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public init(
         document: MarkdownDocument?,
         generation: Int,
+        isComplete: Bool = true,
         theme: EditorTheme,
         isEditable: Bool = false,
         imageDirectory: URL? = nil,
@@ -279,6 +287,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     ) {
         self.document = document
         self.generation = generation
+        self.isComplete = isComplete
         self.theme = theme
         self.isEditable = isEditable
         self.imageDirectory = imageDirectory
@@ -290,7 +299,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let view = BlockListView(theme: theme)
         view.isEditable = isEditable
         view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
-        view.setDocument(document)
+        view.setDocument(document, complete: isComplete)
         context.coordinator.generation = generation
         controller.adopt(generation: generation)
         controller.attach(view)
@@ -308,7 +317,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.generation = generation
             // The new file shows with its own folder's images, rendered once.
             view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-            view.setDocument(document, keepingPlace: false)
+            view.setDocument(document, keepingPlace: false, complete: isComplete)
             controller.adopt(generation: generation)
             controller.attach(view)
             controller.restorePlace(in: view)
@@ -319,8 +328,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
             if let document, let shown = view.document, document.leaves.isIdentical(to: shown.leaves) {
                 view.document = document
             } else {
-                // A reload, or a save the file read back differently from; the history's steps don't fit it.
-                view.setDocument(document)
+                // A reload, or a save the file read back differently from, or the whole of a file whose start showed;
+                // the history's steps don't fit it.
+                view.setDocument(document, complete: isComplete)
                 controller.resetUndo()
             }
             // Only now: anything committed while the view swapped was made against the old blocks, and is refused.

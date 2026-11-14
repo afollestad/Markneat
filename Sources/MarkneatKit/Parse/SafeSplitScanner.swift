@@ -16,26 +16,39 @@ enum SafeSplitScanner {
 
     /// Line ranges covering `lines`, each at least `minimumChunkBytes` long except possibly the last.
     static func chunks(_ source: SourceBuffer, lines: Range<Int>, minimumChunkBytes: Int) -> [Range<Int>] {
-        guard !lines.isEmpty else {
-            return []
-        }
         var chunks: [Range<Int>] = []
-        var chunkStart = lines.lowerBound
+        var start = lines.lowerBound
+        // A split leaves no fence or HTML block open, so each chunk is scanned afresh from where the last one ended.
+        while let chunk = firstChunk(source, lines: start..<lines.upperBound, minimumChunkBytes: minimumChunkBytes) {
+            chunks.append(chunk)
+            start = chunk.upperBound
+        }
+        if start < lines.upperBound {
+            chunks.append(start..<lines.upperBound)
+        }
+        return chunks
+    }
+
+    /// The first of `chunks(_:lines:minimumChunkBytes:)`'s chunks that ends at a split, found without scanning past it:
+    /// `nil` when nothing in `lines` can be split off, so the lines are one chunk, or when the chunk would run past
+    /// `maximumBytes`.
+    static func firstChunk(_ source: SourceBuffer, lines: Range<Int>, minimumChunkBytes: Int, maximumBytes: Int = .max) -> Range<Int>? {
+        let chunkStart = lines.lowerBound
         var state = BlockState()
         var previousBlank = true
         for line in lines {
             let bytes = source.bytes[source.lineRange(line)]
-            let blank = LineClassifier.isBlank(bytes)
             let chunkBytes = source.lineStarts[line] - source.lineStarts[chunkStart]
             if line > chunkStart, chunkBytes >= minimumChunkBytes, previousBlank, !state.isInsideRawBlock, isSafeStart(bytes) {
-                chunks.append(chunkStart..<line)
-                chunkStart = line
+                return chunkStart..<line
+            }
+            guard chunkBytes <= maximumBytes else {
+                return nil
             }
             state.advance(over: bytes)
-            previousBlank = blank
+            previousBlank = LineClassifier.isBlank(bytes)
         }
-        chunks.append(chunkStart..<lines.upperBound)
-        return chunks
+        return nil
     }
 
     private static func isSafeStart(_ line: ArraySlice<UInt8>) -> Bool {

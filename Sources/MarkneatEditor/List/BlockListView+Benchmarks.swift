@@ -32,7 +32,7 @@ public struct BlockListStatistics {
     /// Views filled with a block, and blocks laid out on the main actor (fills and re-wraps).
     public internal(set) var mounts = 0
     public internal(set) var layouts = 0
-    /// Whether a prefetch batch is still measuring off the main actor.
+    /// Whether a prefetch batch near the view is still measuring off the main actor.
     public internal(set) var prefetching = false
 }
 
@@ -71,6 +71,15 @@ extension BlockListView {
         view.insertText(text, replacementRange: view.selectedRange())
     }
 
+    /// ⌘↓ and ⌘↑ with nothing being typed: the canvas's scroll to the document's end and its start.
+    public func pressScrollToEnd() {
+        canvas.scrollToEndOfDocument(nil)
+    }
+
+    public func pressScrollToBeginning() {
+        canvas.scrollToBeginningOfDocument(nil)
+    }
+
     /// Presses Return at the caret.
     public func pressReturn() {
         (window?.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
@@ -78,7 +87,8 @@ extension BlockListView {
 
     public var statistics: BlockListStatistics {
         var statistics = counters
-        statistics.prefetching = prefetch != nil
+        // Only measuring near the view: an idle batch can wait a while, and isn't what settling a jump waits for.
+        statistics.prefetching = prefetch != nil && !isIdlePrefetch
         return statistics
     }
 

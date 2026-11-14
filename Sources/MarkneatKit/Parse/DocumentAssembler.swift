@@ -26,8 +26,14 @@ struct DocumentAssembler {
 
     /// Closes the document: trailing non-blank lines become raw leaves and the remaining bytes the epilogue.
     mutating func finish() -> (leaves: [Leaf], epilogue: LeafText) {
-        addGap(nextLine..<source.lineCount)
-        return (leaves, .source(triviaStart..<source.bytes.count))
+        finish(before: source.lineCount)
+    }
+
+    /// Closes the document at line `end` (a preview's, which stops short of the source), as `finish()` does at the end.
+    mutating func finish(before end: Int) -> (leaves: [Leaf], epilogue: LeafText) {
+        addGap(nextLine..<end)
+        let endByte = end < source.lineCount ? source.lineStarts[end] : source.bytes.count
+        return (leaves, .source(triviaStart..<endByte))
     }
 
     private mutating func addGap(_ lines: Range<Int>) {

@@ -6,8 +6,6 @@ import MarkneatKit
 extension BlockListView {
     /// Passes before a tile settles for this frame; measurements rarely change the range more than once.
     static let tilePasses = 4
-    /// How many unmeasured items past the mounted ones are measured off the main actor after each tile.
-    static let prefetchItems = 24
 
     func tileBlocks(keeping explicitAnchor: Anchor? = nil) {
         guard !isTiling else {
@@ -72,6 +70,11 @@ extension BlockListView {
             return nil
         }
         let top = Double((shownTop ?? visibleTop) - geometry.top)
+        // Past a preview's blocks, in the height standing in for the rest, there's no block to hold still: holding the
+        // last one would pull the view back up to it.
+        guard restHeight == 0 || top < index.totalHeight else {
+            return nil
+        }
         let item = index.item(at: top)
         return Anchor(item: item, offset: top - index.y(ofItem: item))
     }
@@ -344,125 +347,5 @@ extension BlockListView {
             let kind = document.leaves[leaf].kind
             host.scroll(toX: Self.tableID(of: kind).map { tableScrollOffsets[$0] ?? 0 } ?? codeScrollOffsets[document.leaves[leaf].id] ?? 0)
         }
-    }
-
-    /// Measures, off the main actor, the unmeasured items just past each end of the mounted range, so they're exact
-    /// before they scroll into view.
-    private func schedulePrefetch(_ document: MarkdownDocument, _ geometry: ColumnGeometry) {
-        guard prefetch == nil, index.count > 0 else {
-            return
-        }
-        // Around what's on screen, not the mounted range, which a block pinned far away (the caret's) would stretch.
-        let visible = contentView.bounds
-        let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
-        let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
-        // Each direction looks only this far, so near either end of the document the other doesn't wander on to
-        // measure everything.
-        let reach = Self.prefetchItems * 4
-        let belowEnd = min(last + reach, index.count - 1)
-        let aboveEnd = max(first - reach, 0)
-        var items: [Int] = []
-        var below = last + 1
-        var above = first - 1
-        while items.count < Self.prefetchItems, below <= belowEnd || above >= aboveEnd {
-            if below <= belowEnd {
-                if !index.isMeasured(below) {
-                    items.append(below)
-                }
-                below += 1
-            }
-            if above >= aboveEnd, items.count < Self.prefetchItems {
-                if !index.isMeasured(above) {
-                    items.append(above)
-                }
-                above -= 1
-            }
-        }
-        guard !items.isEmpty else {
-            return
-        }
-        let requests = items.map { prefetchRequest(for: $0, document, geometry) }
-        let generation = generation
-        let theme = theme
-        let images = imageContext
-        let width = index.width
-        prefetch = Task { [weak self] in
-            let results = await Self.measure(requests, in: document, theme: theme, images: images)
-            guard let self, !Task.isCancelled else {
-                return
-            }
-            prefetch = nil
-            guard self.generation == generation, index.width == width else {
-                return
-            }
-            apply(results)
-        }
-    }
-
-    func prefetchRequest(for item: Int, _ document: MarkdownDocument, _ geometry: ColumnGeometry) -> PrefetchRequest {
-        let leafIndex = index.leaf(ofItem: item)
-        let leaf = document.leaves[leafIndex]
-        let text = segmented[leaf.id]
-        let width = geometry.width - indent(of: leaf.containers)
-        return PrefetchRequest(
-            item: item,
-            leaf: leaf,
-            segment: text == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex),
-            text: text,
-            width: width,
-            revealsSource: leaf.id == revealedBlock,
-            table: tableLayout(ofLeaf: leafIndex, width: width)
-        )
-    }
-
-    @concurrent
-    private static func measure(
-        _ requests: [PrefetchRequest],
-        in document: MarkdownDocument,
-        theme: EditorTheme,
-        images: ImageContext
-    ) async -> [BlockMeasurer.Result] {
-        var blocks: [BlockMeasurer.Request] = []
-        for request in requests where !Task.isCancelled {
-            let block = request.render(in: document, theme: theme, images: images)
-            blocks.append(BlockMeasurer.Request(item: request.item, block: block, width: request.width))
-        }
-        return await BlockMeasurer.measure(blocks)
-    }
-
-    /// Records prefetched heights for items still unmounted and unmeasured, keeping the anchor where it is.
-    private func apply(_ results: [BlockMeasurer.Result]) {
-        let geometry = columnGeometry()
-        let anchor = captureAnchor(geometry)
-        for result in results where result.item < index.count && mounted[result.item] == nil && !index.isMeasured(result.item) {
-            index.setMeasured(item: result.item, blockHeight: Double(result.height), firstLine: Double(result.firstLine))
-        }
-        tileBlocks(keeping: anchor)
-    }
-}
-
-/// What the measurer needs to render one item off the main actor.
-struct PrefetchRequest: Sendable {
-    let item: Int
-    let leaf: Leaf
-    let segment: Int
-    let text: SegmentedText?
-    let width: CGFloat
-    let revealsSource: Bool
-    let table: TableLayout?
-
-    /// The item's block as its mounted view would show it, on any thread.
-    nonisolated func render(in document: MarkdownDocument, theme: EditorTheme, images: ImageContext) -> RenderedBlock {
-        BlockRenderer.render(
-            leaf,
-            segment: segment,
-            segments: text?.segmentCount ?? 1,
-            in: document,
-            theme: theme,
-            rawText: text,
-            revealsSource: revealsSource,
-            images: images,
-            table: table
-        )
     }
 }

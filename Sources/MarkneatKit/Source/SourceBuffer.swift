@@ -15,24 +15,27 @@ public struct SourceBuffer: Sendable, Equatable {
         self.bytes = bytes
         var starts = [0]
         var counts = LineEndingCounts()
-        var index = 0
-        while index < bytes.count {
-            switch bytes[index] {
-            case UInt8(ascii: "\n"):
-                counts.lineFeed += 1
-                starts.append(index + 1)
-            case UInt8(ascii: "\r"):
-                if index + 1 < bytes.count, bytes[index + 1] == UInt8(ascii: "\n") {
-                    counts.carriageReturnLineFeed += 1
-                    index += 1
-                } else {
-                    counts.carriageReturn += 1
+        // Over the buffer's memory, unchecked: a large file's open spends a pass over every byte here.
+        bytes.withUnsafeBufferPointer { bytes in
+            var index = 0
+            while index < bytes.count {
+                switch bytes[index] {
+                case UInt8(ascii: "\n"):
+                    counts.lineFeed += 1
+                    starts.append(index + 1)
+                case UInt8(ascii: "\r"):
+                    if index + 1 < bytes.count, bytes[index + 1] == UInt8(ascii: "\n") {
+                        counts.carriageReturnLineFeed += 1
+                        index += 1
+                    } else {
+                        counts.carriageReturn += 1
+                    }
+                    starts.append(index + 1)
+                default:
+                    break
                 }
-                starts.append(index + 1)
-            default:
-                break
+                index += 1
             }
-            index += 1
         }
         if starts.count > 1, starts.last == bytes.count {
             starts.removeLast()

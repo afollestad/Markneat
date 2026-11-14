@@ -1,29 +1,50 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditor
+import MarkneatKit
 import SwiftUI
 
-/// Source mode on a large document: how long its text takes to load and show, a jump to the end, a steady scroll, and
-/// keystrokes in the middle of it.
+/// Source mode on a large document: how long switching to it takes (its text decoded from the file's bytes, loaded, and
+/// shown), a jump to the end, a steady scroll, and keystrokes in the middle of it.
 @MainActor
 enum SourceBenchmark {
     struct Report: Codable {
         var megabytes: Int
+        var fileMegabytes: Double
+        /// Decoding the document's bytes into source mode's text, as switching to it does, then loading and showing it
+        /// (`toggleMilliseconds`, the toggle target, is both).
+        var decodeMilliseconds: Double
         var loadMilliseconds: Double
+        var toggleMilliseconds: Double
         var jumpToEndMilliseconds: Double
         var scrollFrameMilliseconds: Percentiles
         var keystrokeMilliseconds: Percentiles
+        /// The process's footprint with the document's bytes held but source mode not yet shown, once idle after the
+        /// run, and at its highest: source mode's own memory, on top of the bytes the open file's session holds anyway.
+        var memoryBeforeLoadMB: Double
         var memorySettledMB: Double
         var memoryPeakMB: Double
+        /// What the process keeps allocated at the same points, which the memory target counts (`ScrollBenchmark.liveHeap()`).
+        var liveHeapBeforeLoadMB: Double
+        var liveHeapSettledMB: Double
+        var gates: [GateResult] = []
     }
 
     static func run(megabytes: Int) -> Report {
-        let text = Fixtures.rich(megabytes: megabytes)
+        // The bytes a session holds, which switching to source mode decodes.
+        let source = SourceBuffer(Fixtures.rich(megabytes: megabytes))
         let controller = SourceEditorController()
         let window = host(controller)
+        let memoryBeforeLoad = ScrollBenchmark.memoryFootprint()
+        let liveBeforeLoad = ScrollBenchmark.liveHeap()
+        var text = ""
+        let decode = timed {
+            text = String(utf8: source.bytes)
+        }
         let load = timed {
             controller.load(text)
             window.displayIfNeeded()
         }
+        text = ""
         guard let contentView = window.contentView, let scrollView = scrollView(in: contentView),
               let textView = scrollView.documentView as? NSTextView else {
             fatalError("Source mode's text view never appeared")
@@ -35,15 +56,24 @@ enum SourceBenchmark {
         let scrolling = scroll(scrollView, in: window)
         let keystrokes = type(into: textView, in: window)
         ScrollBenchmark.pump(until: DispatchTime.now().uptimeNanoseconds + 3_000_000_000)
-        return Report(
+        var report = Report(
             megabytes: megabytes,
+            fileMegabytes: Percentiles.round(Double(source.bytes.count) / 1_000_000),
+            decodeMilliseconds: Percentiles.round(decode),
             loadMilliseconds: Percentiles.round(load),
+            toggleMilliseconds: Percentiles.round(decode + load),
             jumpToEndMilliseconds: Percentiles.round(jump),
             scrollFrameMilliseconds: Percentiles(scrolling),
             keystrokeMilliseconds: Percentiles(keystrokes),
+            memoryBeforeLoadMB: memoryBeforeLoad,
             memorySettledMB: ScrollBenchmark.memoryFootprint(),
-            memoryPeakMB: ScrollBenchmark.memoryFootprint(peak: true)
+            memoryPeakMB: ScrollBenchmark.memoryFootprint(peak: true),
+            liveHeapBeforeLoadMB: liveBeforeLoad,
+            liveHeapSettledMB: ScrollBenchmark.liveHeap()
         )
+        report.gates = Gates.source(report)
+        withExtendedLifetime(source) {}
+        return report
     }
 
     /// Source mode in an off-screen window, laid out and drawn once.

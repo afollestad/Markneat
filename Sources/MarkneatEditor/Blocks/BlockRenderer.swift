@@ -227,20 +227,23 @@ nonisolated final class SegmentedText: Sendable {
     private let breaksLines: Bool
 
     init(_ text: String) {
+        var text = text
+        // Read as bytes, a large block's line breaks are found in a pass over its memory.
+        text.makeContiguousUTF8()
         self.text = text
-        var boundaries = [text.startIndex]
-        var lines = 0
         let utf8 = text.utf8
-        var position = utf8.startIndex
-        while let newline = utf8[position...].firstIndex(of: 10) {
-            position = utf8.index(after: newline)
-            lines += 1
-            if lines.isMultiple(of: BlockRenderer.segmentLines), position < utf8.endIndex {
-                boundaries.append(position)
+        let starts: [Int] = utf8.withContiguousStorageIfAvailable { bytes in
+            var starts: [Int] = []
+            var lines = 0
+            for offset in bytes.indices where bytes[offset] == 10 {
+                lines += 1
+                if lines.isMultiple(of: BlockRenderer.segmentLines), offset + 1 < bytes.count {
+                    starts.append(offset + 1)
+                }
             }
-        }
-        boundaries.append(text.endIndex)
-        self.boundaries = boundaries
+            return starts
+        } ?? []
+        boundaries = [text.startIndex] + starts.map { utf8.index(utf8.startIndex, offsetBy: $0) } + [text.endIndex]
         breaksLines = true
     }
 

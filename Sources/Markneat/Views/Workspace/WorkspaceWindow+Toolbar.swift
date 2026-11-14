@@ -23,6 +23,8 @@ struct FormattingToolbar: ToolbarContent {
                 Label("Block Style", systemImage: "textformat")
             }
             .help("Block Style")
+            // A toolbar menu's own name, without which VoiceOver reads its pulldown arrow's symbol.
+            .accessibilityLabel("Block Style")
             .disabled(!isRendered)
             ControlGroup {
                 ForEach(Self.formats, id: \.command) { format in
@@ -48,6 +50,7 @@ struct FormattingToolbar: ToolbarContent {
                 Label("Insert", systemImage: "plus")
             }
             .help("Insert")
+            .accessibilityLabel("Insert")
             .disabled(!isRendered)
         }
     }

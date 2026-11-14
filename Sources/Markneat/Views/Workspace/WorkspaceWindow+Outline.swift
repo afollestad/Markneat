@@ -12,6 +12,12 @@ struct OutlinePane: View {
             OutlineList(document: document, session: session, model: model)
                 // Each file's own: two files' generations can match, and the headings would never be read.
                 .id(ObjectIdentifier(document))
+        } else if model.document?.session?.phase == .loading {
+            // A large file's start may already show; its headings come with the whole file.
+            CompactEmptyState(systemImage: "list.bullet.indent", title: "Opening…", message: "The headings show once the file has opened.") {
+                EmptyView()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             CompactEmptyState(systemImage: "list.bullet.indent", title: "No Outline", message: "Open a file to see its headings.") {
                 EmptyView()

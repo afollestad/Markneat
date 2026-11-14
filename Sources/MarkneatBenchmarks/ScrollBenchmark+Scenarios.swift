@@ -4,8 +4,8 @@ import AppKit
 /// The scroll scenarios: the ways people move through a long document, each a few seconds of 120 Hz frames.
 extension ScrollBenchmark {
     static let scenarioNames = [
-        "steadyScroll", "fling", "pageDown", "jumps", "scrollBackUp", "liveResize", "panelToggles", "textSizeChanges",
-        "appearanceChanges", "typing"
+        "steadyScroll", "fling", "pageDown", "jumps", "documentJumps", "scrollBackUp", "liveResize", "panelToggles",
+        "textSizeChanges", "appearanceChanges", "typing"
     ]
 
     /// Every scenario in order, or only the one named.
@@ -15,6 +15,7 @@ extension ScrollBenchmark {
             "fling": fling,
             "pageDown": pageDown,
             "jumps": jumps,
+            "documentJumps": documentJumps,
             "scrollBackUp": scrollBackUp,
             "liveResize": liveResize,
             "panelToggles": panelToggles,
@@ -29,7 +30,7 @@ extension ScrollBenchmark {
 
     /// 1,500 points a second down from the top, as a trackpad's steady scroll.
     func steadyScroll() {
-        jump(to: 0)
+        start(at: 0)
         for _ in 0..<240 {
             scrollBy(12.5)
         }
@@ -37,7 +38,7 @@ extension ScrollBenchmark {
 
     /// A flick from a quarter of the way down: fast, then slowing as momentum does.
     func fling() {
-        jump(to: documentHeight * 0.25)
+        start(at: documentHeight * 0.25)
         var velocity: CGFloat = 120
         for _ in 0..<180 {
             scrollBy(velocity)
@@ -47,7 +48,7 @@ extension ScrollBenchmark {
 
     /// Page Down every few frames.
     func pageDown() {
-        jump(to: documentHeight * 0.4)
+        start(at: documentHeight * 0.4)
         for frameNumber in 0..<120 {
             scrollBy(frameNumber.isMultiple(of: 6) ? Self.viewport.height * 0.9 : 0)
         }
@@ -63,9 +64,32 @@ extension ScrollBenchmark {
         }
     }
 
+    /// ⌘↓ and ⌘↑, and outline entries far apart, each a frame of its own, waited out until measuring settles.
+    func documentJumps() {
+        start(at: 0)
+        let leaves = leafCount
+        for target in [leaves * 7 / 10, leaves / 3, leaves * 9 / 10] {
+            var start = DispatchTime.now()
+            frame(.jumped) {
+                list.pressScrollToEnd()
+            }
+            settle(from: start)
+            start = DispatchTime.now()
+            frame(.jumped) {
+                list.scroll(toLeaf: target)
+            }
+            settle(from: start)
+            start = DispatchTime.now()
+            frame(.jumped) {
+                list.pressScrollToBeginning()
+            }
+            settle(from: start)
+        }
+    }
+
     /// Up from a place never shown, through blocks only ever estimated: anchor correction's hardest case.
     func scrollBackUp() {
-        jump(to: documentHeight * 0.83)
+        start(at: documentHeight * 0.83)
         for _ in 0..<240 {
             scrollBy(-20)
         }
@@ -73,7 +97,7 @@ extension ScrollBenchmark {
 
     /// Dragging the window's edge narrower and back.
     func liveResize() {
-        jump(to: documentHeight * 0.55)
+        start(at: documentHeight * 0.55)
         for frameNumber in 0..<120 {
             let phase = abs(CGFloat(frameNumber % 120) - 60) / 60
             resize(to: 520 + (Self.viewport.width - 520) * phase)
@@ -84,7 +108,7 @@ extension ScrollBenchmark {
     /// The sidebar (240 points) and an inspector (260) opening and closing, each a sudden width change, waited out
     /// until measuring settles.
     func panelToggles() {
-        jump(to: documentHeight * 0.62)
+        start(at: documentHeight * 0.62)
         for width in [660.0, 900, 640, 900, 400, 660, 900, 640, 900, 400, 900] {
             let start = DispatchTime.now()
             resize(to: width)
@@ -94,7 +118,7 @@ extension ScrollBenchmark {
 
     /// Light and dark, and accent colors: everything redraws and nothing rewraps.
     func appearanceChanges() {
-        jump(to: documentHeight * 0.36)
+        start(at: documentHeight * 0.36)
         let looks: [(NSAppearance.Name, NSColor)] = [(.darkAqua, .systemBlue), (.aqua, .systemRed), (.darkAqua, .systemGreen), (.aqua, .systemRed)]
         for (appearance, accent) in looks {
             let start = DispatchTime.now()
@@ -108,7 +132,7 @@ extension ScrollBenchmark {
 
     /// ⌘+ and ⌘− a few times, each waited out until measuring settles.
     func textSizeChanges() {
-        jump(to: documentHeight * 0.48)
+        start(at: documentHeight * 0.48)
         for size in [17.0, 20, 13, 15, 24, 15] {
             let start = DispatchTime.now()
             frame(.relaid) {
@@ -150,6 +174,13 @@ extension ScrollBenchmark {
         frame(.scrolled(clamped - top)) {
             scroll(to: clamped)
         }
+    }
+
+    /// Jumps to where a scenario starts, which isn't the scenario's work: its frame times are counted from there, though
+    /// its layout is checked like any frame's.
+    private func start(at position: CGFloat) {
+        jump(to: position)
+        startTiming()
     }
 
     private func jump(to position: CGFloat) {

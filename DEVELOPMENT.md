@@ -18,7 +18,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/test.sh [filter ...]` | Runs the tests; any warning fails the run |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
-| `./scripts/benchmark.sh <scroll\|source> [--size MB]` | Times the rendered view or source mode over a generated document, and checks the rendered view's layout |
+| `./scripts/benchmark.sh <scroll\|source> [--size MB]` | Times the rendered view or source mode over a generated document, checks the rendered view's layout, and checks both against Markneat's performance targets |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 
@@ -43,6 +43,12 @@ Markneat writes back every block nobody edited byte for byte, and regenerates on
 MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/test.sh RoundTripDirectoryTests
 ```
 
+`DocumentEditFuzzTests` makes random edits over the same corpus, the kinds a person makes (typing text full of Markdown syntax, Return, Backspace, deleting across blocks, block styles, inline formats, list indents), saving after each. A save that reads back as written must show every letter the document did, and one that falls back on reading the file again must still have written them all. Saving again with nothing changed must write the same bytes, and the document as opened must still write its exact bytes, as undoing every edit puts it back. It runs two seeds per document; for a longer hunt, ask for more:
+
+```sh
+MARKNEAT_FUZZ_SEEDS=200 ./scripts/test.sh DocumentEditFuzzTests
+```
+
 ## Demo mode and screenshots
 
 Debug builds have a demo mode for the website's screenshots: a lived-in Notes workspace with one file open, at a fixed 1280×800 window. It runs as "Markneat Demo", a copy of the debug app with its own bundle ID (`com.afollestad.markneat.shots`), over throwaway storage that every demo launch wipes. So it runs beside "Markneat Dev" and never reads or changes your settings, or your workspaces unless you open one in it with File ▸ Open.
@@ -61,13 +67,38 @@ To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.s
 
 ## Benchmarks
 
-`./scripts/benchmark.sh scroll` opens a generated document (10 MB of mixed blocks, or `--size 1`, `--size 100`, with images it draws into a temporary folder, so they load as they scroll in) in the rendered view, off screen, and runs it through steady scrolling, a fling, Page Down, jumps, scrolling back up, a live resize, the sidebar and an inspector opening and closing, text size changes, appearance and accent changes, and typing halfway down (a keystroke a frame, with a Return every 20, each committed to the model, with an undo step per run of typing and per Return), at 120 frames a second. For each scenario it reports frame times through drawing (p50, p95, p99, max), frames over 8.3 and 16.7 ms, blocks mounted and laid out per frame, and how long jumps and resizes take to settle; for the run, parse and first-paint times and memory. It also checks every frame's layout against the one before, counting blocks that moved by more than the scroll, a top block that drifted through a resize or restyle, overlapping or out-of-order blocks, gaps no block covers, blocks shown before they were measured, and blocks remounted while on screen. Every count should be zero, and the script exits 1 when one isn't; `comparedFrames` says how many frames the movement checks ran on, which skip typing frames, where the edited block grows and the view follows the caret. It drives scrolling by setting the scroll position, so trackpad momentum, rubber-banding, and dragging the scroller aren't covered.
+`./scripts/benchmark.sh scroll` opens a generated document (10 MB of mixed blocks, or `--size 1`, `--size 100`, with images it draws into a temporary folder, so they load as they scroll in) from a file, as the app does: a document of 8 MiB or more (`MarkdownParser.previewThresholdBytes`) shows its start first and swaps in the whole once the rest has parsed. It shows it in the rendered view, off screen, and runs it through steady scrolling, a fling, Page Down, jumps, ⌘↓, ⌘↑, and outline entries, scrolling back up, a live resize, the sidebar and an inspector opening and closing, text size changes, appearance and accent changes, and typing halfway down (a keystroke a frame, with a Return every 20, each committed to the model, with an undo step per run of typing and per Return), at 120 frames a second.
 
+- **Frames:** for each scenario it reports frame times through drawing (p50, p95, p99, max), frames over 8.3 and 16.7 ms, blocks mounted and laid out per frame, and how long jumps and resizes take to settle.
+- **The run:** read, parse, and first-paint times, the time to write the document out after one edit, and memory.
+- **Layout checks:** it checks every frame's layout against the one before, counting:
+  - blocks that moved by more than the scroll, and a top block that drifted through a resize or restyle;
+  - overlapping or out-of-order blocks, and gaps no block covers;
+  - blocks shown before they were measured, and blocks remounted while on screen.
+
+  Every count should be zero, and the script exits 1 when one isn't. `comparedFrames` says how many frames the movement checks ran on; they skip typing frames, where the edited block grows and the view follows the caret.
+- **Not covered:** it drives scrolling by setting the scroll position, so trackpad momentum, rubber-banding, and dragging the scroller aren't.
+
+Other options:
 - `--fixture code` scrolls one long code block instead, the case that has to split into segments, `--fixture paragraph` one long paragraph, which shows as segments of plain text, and `--fixture table` one table of 10,000 rows, each a block of its own (whatever `--size` says).
 - `--scenario <name>` runs one scenario; `--frames` also saves every third frame as a PNG and each scenario as a GIF.
-- `./scripts/benchmark.sh source` loads the document in source mode, jumps to the end, scrolls, and types.
+- `./scripts/benchmark.sh source` switches the document to source mode (its text decoded from the file's bytes, loaded, and shown), jumps to the end, scrolls, and types.
 
-Reports land in `.build/benchmarks/` as JSON. Run benchmarks in release (the script does) with nothing else busy, and compare against a run of `main` on the same Mac rather than against fixed numbers.
+Reports land in `.build/benchmarks/` as JSON, each with its `gates`, the targets below checked against the run; the script also prints them, `pass` or `FAIL`, to standard error. Run benchmarks in release (the script does) with nothing else busy, and compare frame times against a run of `main` on the same Mac.
+
+| Target | Limit |
+|---|---|
+| First paint (reading the file, parsing it or its start, the first frame) | 150 ms to 1 MB, 250 ms to 10 MB, 500 ms beyond |
+| Keystroke, Return included (p99) | under 8 ms |
+| Steady scroll, fling, and scrolling back up (p99) | under 8.3 ms; no steady-scroll frame over 16.7 ms |
+| A resize, panel toggle, text size, or appearance change | no frame over 33 ms |
+| ⌘↓, ⌘↑, or an outline entry | 150 ms |
+| Writing out the rich fixture after one edit | under 30 ms to 10 MB, 3 ms a megabyte beyond |
+| Memory kept once idle, for documents of 50 MB or more | 3× the file |
+| Source mode: a keystroke (p99), switching to it, ⌘↓, memory kept on top of the file's bytes | under 8 ms, 1 s, 150 ms, 3× the file |
+| Layout artifacts | none |
+
+Memory counts what the process has allocated and not freed: its footprint, also reported, swings from run to run with when the allocator hands freed memory back to the system.
 
 ## Debug builds
 

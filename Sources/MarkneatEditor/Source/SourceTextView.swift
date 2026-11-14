@@ -37,6 +37,7 @@ final class SourceTextView: NSTextView {
     func replaceAll(with text: String) {
         history.removeAllActions()
         string = text
+        highlighter?.seed(text)
         setSelectedRange(NSRange(location: 0, length: 0))
         scrollRangeToVisible(NSRange(location: 0, length: 0))
         history.removeAllActions()

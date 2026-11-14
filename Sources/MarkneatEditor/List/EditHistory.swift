@@ -4,8 +4,10 @@ import MarkneatKit
 /// The rendered view's undo: one step per structural edit (Return, a merge), and one per run of typing in a block.
 ///
 /// Steps keep whole documents rather than inverse operations: the leaves are a persistent B-tree, so a snapshot shares
-/// every node the edits after it didn't touch, and undo restores it exactly. A run of typing ends when the caret is
-/// moved by hand, when another block is typed in, or at a structural edit.
+/// every node the edits after it didn't touch, and undo restores it exactly. A save re-bases the document on the bytes it
+/// wrote, which shares nothing, so steps from before a save keep that earlier version alive, bytes and tree; the controller
+/// bounds what they keep (`UndoMemory`). A run of typing ends when the caret is moved by hand, when another block is typed
+/// in, or at a structural edit.
 @MainActor
 final class EditHistory {
     weak var list: BlockListView?
@@ -47,20 +49,29 @@ final class EditHistory {
     /// Each step is a group of its own (the manager doesn't group by event: two edits in one turn of the run loop,
     /// as a script or a test makes, are still two steps). Restoring a snapshot registers the document it replaces,
     /// which the manager, mid-undo, files as the redo.
+    ///
+    /// A step outlives this view when the controller's file shows in another (`EditorController`), and the manager
+    /// keeps no hold on a step's target: the step's own token is its target, which its closure holds, and it's put
+    /// back through whichever view shows the file then.
     private func register(_ snapshot: EditSnapshot, named name: String) {
-        guard let undoManager else {
+        guard let controller = list?.controller else {
             return
         }
+        let undoManager = controller.undoManager
         let grouped = !undoManager.isUndoing && !undoManager.isRedoing
         if grouped {
             undoManager.beginUndoGrouping()
         }
-        undoManager.registerUndo(withTarget: self) { history in
-            history.restore(snapshot)
+        let step = controller.undoMemory.step(keeping: snapshot.document, onRedoStack: undoManager.isUndoing)
+        undoManager.registerUndo(withTarget: step) { [weak controller, step] _ in
+            withExtendedLifetime(step) {
+                controller?.listView?.history.restore(snapshot)
+            }
         }
         undoManager.setActionName(name)
         if grouped {
             undoManager.endUndoGrouping()
+            controller.undoMemory.trim(undoManager, current: list?.document)
         }
     }
 
@@ -113,6 +124,81 @@ final class EditHistory {
         } else {
             list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? DocumentPosition(index: snapshot.start, offset: 0))
         }
+    }
+}
+
+/// What the undo history keeps alive, one file's worth. Each save re-bases the document on the bytes it wrote, so a step
+/// from before a save holds the file as it was then; unbounded, a long session on a large file would keep a copy per
+/// save. Past `budget` bytes of such earlier versions, the oldest steps go, as many as it takes, though the latest earlier
+/// version always stays, so a step back across the last save still works however large the file.
+@MainActor
+final class UndoMemory {
+    /// Bytes of earlier versions of the file undo may keep: dozens of saves' worth of an ordinary note, one of a file of
+    /// a hundred megabytes.
+    static let defaultBudget = 256 * 1_024 * 1_024
+
+    let budget: Int
+
+    init(budget: Int = UndoMemory.defaultBudget) {
+        self.budget = budget
+    }
+
+    /// One step's token, which the step's closure holds: it lives exactly as long as the manager keeps the step.
+    final class Step {
+        /// The version of the file the step keeps (its source buffer), and about what keeping it costs.
+        let version: Int
+        let cost: Int
+        let isOnRedoStack: Bool
+
+        init(version: Int, cost: Int, isOnRedoStack: Bool) {
+            self.version = version
+            self.cost = cost
+            self.isOnRedoStack = isOnRedoStack
+        }
+    }
+
+    private struct WeakStep {
+        weak var step: Step?
+    }
+
+    private var steps: [WeakStep] = []
+
+    func step(keeping document: MarkdownDocument, onRedoStack: Bool) -> Step {
+        let source = document.source
+        let cost = source.bytes.count + source.lineStarts.count * MemoryLayout<Int>.stride + document.leaves.count * MemoryLayout<Leaf>.stride
+        let step = Step(version: Self.version(of: document), cost: cost, isOnRedoStack: onRedoStack)
+        steps.append(WeakStep(step: step))
+        return step
+    }
+
+    /// Drops the oldest steps while the versions of the file they keep, other than `current`'s, cost more than the
+    /// budget. Each group on the undo stack is one step (`EditHistory.register`), so dropping the bottom group drops the
+    /// oldest step; the manager lets go of what it drops at once.
+    func trim(_ manager: UndoManager, current: MarkdownDocument?) {
+        let currentVersion = current.map(Self.version(of:))
+        while true {
+            steps.removeAll { $0.step == nil }
+            var costs: [Int: Int] = [:]
+            for case let step? in steps.map(\.step) where step.version != currentVersion {
+                costs[step.version] = step.cost
+            }
+            let undoSteps = steps.count(where: { $0.step?.isOnRedoStack == false })
+            guard costs.values.reduce(0, +) > budget, costs.count > 1, undoSteps > 1 else {
+                return
+            }
+            manager.levelsOfUndo = undoSteps - 1
+            manager.levelsOfUndo = 0
+            // Nothing dropped: the bottom group isn't one of these steps, and dropping more wouldn't help.
+            guard steps.count(where: { $0.step?.isOnRedoStack == false }) < undoSteps else {
+                return
+            }
+        }
+    }
+
+    /// The version of the file `document` is of: the identity of the buffer its leaves point into, which every edit
+    /// between two saves shares.
+    private static func version(of document: MarkdownDocument) -> Int {
+        document.source.bytes.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
     }
 }
 

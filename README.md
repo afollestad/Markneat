@@ -25,7 +25,7 @@
 - **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.
 - **Work in folders.** Open any folder and browse its Markdown files in a sidebar, or keep notes in iCloud workspaces that follow you across your Macs.
 - **Reorganize without breaking links.** Drag files and folders in the sidebar to move them (hold Option to copy), or send them to another workspace with Move To and Copy To. A moved note takes the images beside it along, and its links and images still point where they did. Import a folder into a new iCloud workspace, or export one to a folder, from the File menu.
-- **Handle big documents.** Large files open quickly and scroll smoothly.
+- **Handle big documents.** Large files open quickly and scroll smoothly; a very large one shows its start right away while the rest loads.
 - **Stay up to date.** Markneat checks for a new version when it opens and every few hours, and the gear in the toolbar shows a dot when one is out. Settings ▸ Updates downloads and verifies it, then installs it when you choose, saving your changes and reopening where you were.
 
 ## Requirements

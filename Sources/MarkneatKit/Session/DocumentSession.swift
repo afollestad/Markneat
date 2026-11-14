@@ -36,6 +36,10 @@ public final class DocumentSession {
     public internal(set) var url: URL
     public private(set) var phase = Phase.loading
     public private(set) var document: MarkdownDocument?
+    /// While a large file loads, its start (`MarkdownParser.preview(of:)`), to show until `document` arrives: never
+    /// edited or saved, since its blocks stop short of the file. `nil` once loading ends, and for a file small enough to
+    /// parse whole straight away.
+    public private(set) var preview: MarkdownDocument?
     public internal(set) var readOnlyReason: ReadOnlyReason?
     /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice. The
     /// title bar marks it, and `close()` refuses while it's set.
@@ -109,6 +113,11 @@ public final class DocumentSession {
     @ObservationIgnored private var waiters: [(sequence: Int, continuation: CheckedContinuation<Void, Never>)] = []
     /// The latest requested disk check, which later requests join while the agent hasn't started it.
     @ObservationIgnored var queuedCheck: Task<Int, Never>?
+    /// Parses a large file's start and then the rest (`MarkdownParser`); tests replace them to hold loading at the start.
+    @ObservationIgnored var parsePreview: @Sendable (SourceBuffer) async -> ParsePreview? = { await MarkdownParser.previewInBackground(of: $0) }
+    @ObservationIgnored var parseRest: @Sendable (SourceBuffer, ParsePreview) async -> MarkdownDocument = {
+        await MarkdownParser.parseInBackground($0, continuing: $1)
+    }
 
     public init(url: URL, storage: any DocumentStorage = FileSystemDocumentStorage(), clock: any Clock<Duration> = ContinuousClock()) {
         self.url = url
@@ -177,6 +186,7 @@ public final class DocumentSession {
         }
         cancelAutosave()
         phase = .closed
+        preview = nil
         state.update { $0.isClosed = true }
         NSFileCoordinator.removeFilePresenter(presenter)
         continuation.finish()
@@ -319,11 +329,21 @@ public final class DocumentSession {
             fail(.unreadable(error.localizedDescription))
             return
         }
-        let parsed = await MarkdownParser.parseInBackground(file.source)
+        let parsed: MarkdownDocument
+        if let start = await parsePreview(file.source) {
+            guard phase == .loading else {
+                return
+            }
+            preview = start.document
+            parsed = await parseRest(file.source, start)
+        } else {
+            parsed = await MarkdownParser.parseInBackground(file.source)
+        }
         guard phase == .loading else {
             return
         }
         adopt(parsed, from: file, digest: nil)
+        preview = nil
         phase = .ready
         // Started only now, so notices that arrived while loading wait in the stream until there's a document.
         eventTask = Task { [weak self, events] in

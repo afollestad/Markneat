@@ -19,7 +19,8 @@ struct Options {
     var output = URL(fileURLWithPath: ".build/benchmarks", isDirectory: true)
 
     init(_ arguments: [String]) throws {
-        guard let command = arguments.first, ["scroll", "source"].contains(command) else {
+        // `fixture` is the scroll benchmark's own: it writes the fixture's file from a process of its own (`Fixtures.file`).
+        guard let command = arguments.first, ["scroll", "source", "fixture"].contains(command) else {
             throw UsageError()
         }
         self.command = command
@@ -69,38 +70,45 @@ extension Optional {
 @MainActor
 func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
     let name = "scroll-\(options.fixture)-\(options.megabytes)mb"
-    // The fixture's string goes once parsed, so memory shows what a document opened from disk costs.
-    let (document, parseMilliseconds) = {
-        let markdown = switch options.fixture {
-        case "code": Fixtures.codeFence(megabytes: options.megabytes)
-        case "paragraph": Fixtures.longParagraph(megabytes: options.megabytes)
-        case "table": Fixtures.table(rows: 10_000)
-        default: Fixtures.rich(megabytes: options.megabytes)
-        }
-        let source = SourceBuffer(markdown)
-        let start = DispatchTime.now()
-        return (MarkdownParser.parse(source), ScrollBenchmark.milliseconds(since: start))
-    }()
     let recorder = options.frames ? FrameRecorder(directory: options.output.appendingPathComponent("\(name)-frames", isDirectory: true)) : nil
     let benchmark = ScrollBenchmark(recorder: recorder)
-    let firstPaint = benchmark.load(document)
+    // The fixture goes to a file, and its string goes, so the document is opened, and costs memory, as one from disk.
+    let file = Fixtures.file(for: options)
+    let memoryBeforeLoad = ScrollBenchmark.memoryFootprint()
+    let liveBeforeLoad = ScrollBenchmark.liveHeap()
+    let open = benchmark.open(file.url)
+    // Read already; gone now rather than at the end, which an interrupted run never reaches.
+    try? FileManager.default.removeItem(at: file.url)
     let memoryAfterLoad = ScrollBenchmark.memoryFootprint()
+    let liveAfterLoad = ScrollBenchmark.liveHeap()
     let scenarios = benchmark.runAll(only: options.scenario)
+    let serialize = options.fixture == "rich" ? ScrollBenchmark.serializeAfterEdit(open.document) : nil
     // Drawing a frame every 8 ms leaves buffers the run loop frees once idle; what stays after that is what the view holds.
     ScrollBenchmark.pump(until: DispatchTime.now().uptimeNanoseconds + 3_000_000_000)
-    let report = BenchmarkReport(
+    var report = BenchmarkReport(
         fixture: options.fixture,
         megabytes: options.megabytes,
-        leaves: document.leaves.count,
+        fileMegabytes: Percentiles.round(Double(file.bytes) / 1_000_000),
+        leaves: open.document.leaves.count,
         items: benchmark.list.layoutSnapshot().itemCount,
-        parseMilliseconds: Percentiles.round(parseMilliseconds),
-        firstPaintMilliseconds: Percentiles.round(firstPaint),
+        readMilliseconds: Percentiles.round(open.read),
+        parseMilliseconds: Percentiles.round(open.parse),
+        firstPaintMilliseconds: Percentiles.round(open.firstPaint),
+        openMilliseconds: Percentiles.round(open.read + open.parse + open.firstPaint),
+        restParseMilliseconds: open.restParse.map(Percentiles.round),
+        restShownMilliseconds: open.restShown.map(Percentiles.round),
+        serializeAfterEditMilliseconds: serialize.map(Percentiles.round),
+        memoryBeforeLoadMB: memoryBeforeLoad,
         memoryAfterLoadMB: memoryAfterLoad,
         memorySettledMB: ScrollBenchmark.memoryFootprint(),
         memoryPeakMB: ScrollBenchmark.memoryFootprint(peak: true),
+        liveHeapBeforeLoadMB: liveBeforeLoad,
+        liveHeapAfterLoadMB: liveAfterLoad,
+        liveHeapSettledMB: ScrollBenchmark.liveHeap(),
         scenarios: scenarios,
         artifacts: scenarios.map(\.artifacts).reduce(ArtifactCounts(), +)
     )
+    report.gates = Gates.scroll(report)
     return (name, report)
 }
 
@@ -122,11 +130,18 @@ do {
     exit(2)
 }
 
+if options.command == "fixture" {
+    Fixtures.write(for: options)
+    exit(0)
+}
 NSApplication.shared.setActivationPolicy(.prohibited)
 if options.command == "source" {
-    write(SourceBenchmark.run(megabytes: options.megabytes), named: "source-\(options.megabytes)mb", to: options.output)
+    let report = SourceBenchmark.run(megabytes: options.megabytes)
+    write(report, named: "source-\(options.megabytes)mb", to: options.output)
+    Gates.print(report.gates)
     exit(0)
 }
 let scroll = runScroll(options)
 write(scroll.report, named: scroll.name, to: options.output)
+Gates.print(scroll.report.gates)
 exit(scroll.report.artifacts.total == 0 ? 0 : 1)

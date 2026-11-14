@@ -132,7 +132,7 @@ struct MarkdownParserTests {
 
     /// Kinds, lines, and container shapes, with identifiers replaced by order of first appearance so separately parsed
     /// chunks compare equal to a single pass.
-    private func signature(of document: MarkdownDocument) -> [String] {
+    func signature(of document: MarkdownDocument) -> [String] {
         var renamed: [UInt64: Int] = [:]
         func name(_ id: UInt64) -> Int {
             if let existing = renamed[id] {

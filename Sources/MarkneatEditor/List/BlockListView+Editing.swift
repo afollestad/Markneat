@@ -205,8 +205,7 @@ extension BlockListView {
         document = new
         // Heights a measurement in flight brings would land on items that have moved (also as `release` turns the run
         // loop).
-        prefetch?.cancel()
-        prefetch = nil
+        stopMeasuringForEdit()
         release(released)
         if let keptView, let item = item(of: keptView), let block = mounted[item] {
             // The index holds an estimate for the block being typed in; tiling against it would move the blocks below,

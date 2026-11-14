@@ -1,0 +1,63 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+/// A large file's start, parsed ahead of the rest (`MarkdownParser.preview(of:)`), and the whole parse that goes on from
+/// it.
+extension MarkdownParserTests {
+    /// The preview's blocks are the whole document's first ones, identities included, so the view keeps its place as one
+    /// replaces the other; going on from it makes exactly the document one parse makes.
+    @Test
+    func aPreviewIsTheStartOfTheDocumentItContinuesTo() throws {
+        let corpus = Fixtures.files.map { String(utf8: $0.source.bytes) }.joined(separator: "\n\n")
+        let source = SourceBuffer("---\ntitle: Preview\n---\n\n" + String(repeating: corpus + "\n\n", count: 6))
+        let whole = MarkdownParser.parse(source, minimumChunkBytes: 2_048, parallelThreshold: 0)
+        let preview = try #require(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 4_096))
+        let start = Array(preview.document.leaves)
+        let all = Array(whole.leaves)
+        #expect(!start.isEmpty)
+        #expect(start.count < all.count)
+        #expect(start.first?.kind == .frontMatter)
+        #expect(start.map(\.id) == all.prefix(start.count).map(\.id))
+        #expect(start.map(\.trivia) == all.prefix(start.count).map(\.trivia))
+        #expect(signature(of: preview.document) == Array(signature(of: whole).prefix(start.count)))
+
+        let continued = MarkdownParser.parse(source, minimumChunkBytes: 2_048, parallelThreshold: 0, continuing: preview)
+        #expect(signature(of: continued) == signature(of: whole))
+        #expect(continued.leaves.map(\.id) == all.map(\.id))
+        #expect(continued.epilogue == whole.epilogue)
+        #expect(continued.references == whole.references)
+    }
+
+    @Test
+    func aSmallDocumentOrOneWithNoCutHasNoPreview() {
+        #expect(MarkdownParser.preview(of: SourceBuffer("# Title\n\nBody\n")) == nil)
+        let fence = "```\n" + String(repeating: "code\n\n", count: 2_000) + "```\n"
+        #expect(MarkdownParser.preview(of: SourceBuffer(fence), thresholdBytes: 0, bytes: 64) == nil)
+    }
+
+    /// A fence the splitter misreads (one opened after a list marker) can't leave the preview cut inside a later fence:
+    /// the preview takes in the next chunk instead.
+    @Test
+    func aPreviewCutInsideAFenceTakesInTheNextChunk() throws {
+        let unit = "- ```\n  x\n  ```\n\n```\ncode\n\nnot a split point\n```\n\nafter\n\n"
+        let source = SourceBuffer(String(repeating: unit, count: 20))
+        let whole = MarkdownParser.parse(source, minimumChunkBytes: .max, parallelThreshold: .max)
+        let preview = try #require(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 1))
+        let start = Array(preview.document.leaves)
+        #expect(signature(of: preview.document) == Array(signature(of: whole).prefix(start.count)))
+        let continued = MarkdownParser.parse(source, minimumChunkBytes: 1, parallelThreshold: 0, continuing: preview)
+        #expect(signature(of: continued) == signature(of: whole))
+    }
+
+    /// A document that can't be cut within the preview's limit (one long block at its start) gets no preview: it parses
+    /// whole, sooner than a preview that covered most of it would.
+    @Test
+    func aDocumentThatCantBeCutSoonHasNoPreview() {
+        let list = (0..<200).map { "- item \($0)\n" }.joined()
+        let source = SourceBuffer(list + "\nAfter the list.\n\nMore.\n")
+        #expect(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 64, maximumBytes: 500) == nil)
+        #expect(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 64, maximumBytes: 10_000) != nil)
+    }
+}

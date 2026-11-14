@@ -3,8 +3,18 @@ import Foundation
 /// Parses Markdown into a `MarkdownDocument` whose leaves cover every byte of the source.
 ///
 /// Block structure is parsed up front, in parallel chunks for large files; inline content is parsed per block later,
-/// when the block is shown or edited (`InlineParser`).
+/// when the block is shown or edited (`InlineParser`). A large file's start can be parsed first on its own
+/// (`preview(of:)`), to show while the rest parses (`parse(_:continuing:)`).
 public enum MarkdownParser {
+    /// Documents at least this large are worth showing their start before the rest has parsed.
+    public static let previewThresholdBytes = 8 * 1_024 * 1_024
+    /// About how much of a document its preview covers: far more than a screenful, and a few milliseconds to parse.
+    static let previewBytes = 256 * 1_024
+    /// The most a preview may cover: a document that can't be cut that soon (one huge block at its start, or a fence the
+    /// splitter misreads, which can put every cut inside a later fence) parses whole, as finding a cut would take longer
+    /// than it saves.
+    static let previewMaximumBytes = 1_024 * 1_024
+
     /// Parses on a background thread.
     @concurrent
     public static func parseInBackground(_ source: SourceBuffer) async -> MarkdownDocument {
@@ -15,31 +25,97 @@ public enum MarkdownParser {
         parse(source, minimumChunkBytes: SafeSplitScanner.defaultMinimumChunkBytes, parallelThreshold: SafeSplitScanner.parallelThresholdBytes)
     }
 
-    /// Parses with explicit chunking limits, which tests lower to exercise the parallel path on small inputs.
-    static func parse(_ source: SourceBuffer, minimumChunkBytes: Int, parallelThreshold: Int) -> MarkdownDocument {
-        var parsed: [ParsedLeaf] = []
-        var bodyLines = 0..<source.lineCount
-        if let frontMatter = FrontMatterScanner.scan(source) {
-            let text = ContentExtractor(source: source).extract(kind: .frontMatter, containers: .root, range: source.range(ofLines: frontMatter)).text
-            parsed.append(ParsedLeaf(
-                kind: .frontMatter,
-                containers: .root,
-                lines: frontMatter,
-                summary: InlineMeasure.measureText(String(utf8: text), countsWords: false)
-            ))
-            bodyLines = (frontMatter.upperBound + 1)..<source.lineCount
+    @concurrent
+    public static func previewInBackground(of source: SourceBuffer) async -> ParsePreview? {
+        preview(of: source)
+    }
+
+    /// The start of a document of at least `previewThresholdBytes`, parsed alone, or `nil` when the document is smaller,
+    /// or has no place to cut it near the start that leaves every block whole (one huge code block).
+    public static func preview(of source: SourceBuffer) -> ParsePreview? {
+        preview(of: source, thresholdBytes: previewThresholdBytes, bytes: previewBytes, maximumBytes: previewMaximumBytes)
+    }
+
+    /// The whole document `preview` is the start of, reusing its parse: the same document `parse(_:)` makes.
+    @concurrent
+    public static func parseInBackground(_ source: SourceBuffer, continuing preview: ParsePreview) async -> MarkdownDocument {
+        parse(source, continuing: preview)
+    }
+
+    public static func parse(_ source: SourceBuffer, continuing preview: ParsePreview) -> MarkdownDocument {
+        precondition(preview.document.source == source, "A preview goes on only to the whole of its own source")
+        return parse(
+            source,
+            minimumChunkBytes: SafeSplitScanner.defaultMinimumChunkBytes,
+            parallelThreshold: SafeSplitScanner.parallelThresholdBytes,
+            continuing: preview
+        )
+    }
+
+    /// A preview with explicit limits, which tests lower to preview small inputs; `maximumBytes` is the most it covers. The cut is a safe split
+    /// (`SafeSplitScanner`), so the start's blocks are the whole document's first blocks; one whose last block runs onto
+    /// the cut's line (a fence the scanner misjudged) takes in the next chunk too, as `parseChunks` does.
+    static func preview(of source: SourceBuffer, thresholdBytes: Int, bytes: Int, maximumBytes: Int = .max) -> ParsePreview? {
+        guard source.bytes.count >= thresholdBytes else {
+            return nil
         }
+        let (frontMatter, bodyLines) = frontMatter(of: source)
+        guard var lines = SafeSplitScanner.firstChunk(source, lines: bodyLines, minimumChunkBytes: bytes, maximumBytes: maximumBytes) else {
+            return nil
+        }
+        var walker = walk(lines, identifierBlock: 0, source: source)
+        while let last = walker.leaves.last, last.lines.upperBound >= lines.upperBound - 1 {
+            let budget = maximumBytes - source.range(ofLines: lines.lowerBound...(lines.upperBound - 1)).count
+            let rest = lines.upperBound..<bodyLines.upperBound
+            guard let next = SafeSplitScanner.firstChunk(source, lines: rest, minimumChunkBytes: bytes, maximumBytes: budget) else {
+                return nil
+            }
+            lines = lines.lowerBound..<next.upperBound
+            walker = walk(lines, identifierBlock: 0, source: source)
+        }
+        var assembler = DocumentAssembler(source: source)
+        frontMatter.map { assembler.add($0) }
+        walker.leaves.forEach { assembler.add($0) }
+        let assembled = assembler.finish(before: lines.upperBound)
+        var references = ReferenceTable()
+        references.add(walker.definitions)
+        let document = MarkdownDocument(
+            source: source,
+            leaves: PersistentBTree(assembled.leaves),
+            references: references,
+            epilogue: assembled.epilogue,
+            nextIdentifier: 2 << 40
+        )
+        return ParsePreview(document: document, lines: lines, walker: walker)
+    }
+
+    /// Parses with explicit chunking limits, which tests lower to exercise the parallel path on small inputs; with
+    /// `preview`, its walk is the first chunk's, and only the lines after it are parsed.
+    static func parse(
+        _ source: SourceBuffer,
+        minimumChunkBytes: Int,
+        parallelThreshold: Int,
+        continuing preview: ParsePreview? = nil
+    ) -> MarkdownDocument {
+        let (frontMatter, bodyLines) = frontMatter(of: source)
+        let restLines = preview.map { $0.lines.upperBound..<bodyLines.upperBound } ?? bodyLines
         let isLarge = source.bytes.count >= parallelThreshold
-        let chunks = isLarge
-            ? SafeSplitScanner.chunks(source, lines: bodyLines, minimumChunkBytes: minimumChunkBytes)
-            : (bodyLines.isEmpty ? [] : [bodyLines])
-        let walked = parseChunks(chunks, source: source)
-        parsed += walked.flatMap(\.leaves)
+        var chunks = isLarge
+            ? SafeSplitScanner.chunks(source, lines: restLines, minimumChunkBytes: minimumChunkBytes)
+            : (restLines.isEmpty ? [] : [restLines])
+        var walked = parseChunks(chunks, source: source, firstIdentifierBlock: preview == nil ? 0 : 1)
+        if let preview {
+            chunks.insert(preview.lines, at: 0)
+            walked.insert(preview.walker, at: 0)
+        }
         var references = ReferenceTable()
         walked.forEach { references.add($0.definitions) }
 
         var assembler = DocumentAssembler(source: source)
-        parsed.forEach { assembler.add($0) }
+        frontMatter.map { assembler.add($0) }
+        for walker in walked {
+            walker.leaves.forEach { assembler.add($0) }
+        }
         let assembled = assembler.finish()
         return MarkdownDocument(
             source: source,
@@ -51,17 +127,32 @@ public enum MarkdownParser {
         )
     }
 
+    /// The front matter's leaf, if the document opens with one, and the lines after it.
+    private static func frontMatter(of source: SourceBuffer) -> (ParsedLeaf?, Range<Int>) {
+        guard let frontMatter = FrontMatterScanner.scan(source) else {
+            return (nil, 0..<source.lineCount)
+        }
+        let text = ContentExtractor(source: source).extract(kind: .frontMatter, containers: .root, range: source.range(ofLines: frontMatter)).text
+        let leaf = ParsedLeaf(
+            kind: .frontMatter,
+            containers: .root,
+            lines: frontMatter,
+            summary: InlineMeasure.measureText(String(utf8: text), countsWords: false)
+        )
+        return (leaf, (frontMatter.upperBound + 1)..<source.lineCount)
+    }
+
     /// Walks the chunks in parallel. A split only follows a blank line, so a chunk whose last leaf runs onto its final
     /// line was cut inside a block that spans blank lines (a fence or raw HTML block `SafeSplitScanner` misjudged):
     /// it's merged with the next chunk and walked again, so chunked parsing never differs from a single pass.
-    private static func parseChunks(_ chunks: [Range<Int>], source: SourceBuffer) -> [BlockWalker] {
+    private static func parseChunks(_ chunks: [Range<Int>], source: SourceBuffer, firstIdentifierBlock: Int) -> [BlockWalker] {
         let results = ChunkResults(count: chunks.count)
         DispatchQueue.concurrentPerform(iterations: chunks.count) { index in
-            results.store(walk(chunks[index], identifierBlock: index, source: source), at: index)
+            results.store(walk(chunks[index], identifierBlock: firstIdentifierBlock + index, source: source), at: index)
         }
         var walkers = results.all
         var ranges = chunks
-        var blocks = Array(chunks.indices)
+        var blocks = chunks.indices.map { firstIdentifierBlock + $0 }
         var index = 0
         while index + 1 < ranges.count {
             guard let last = walkers[index].leaves.last, last.lines.upperBound >= ranges[index].upperBound - 1 else {
@@ -85,6 +176,17 @@ public enum MarkdownParser {
         walker.walk(tree.root)
         return walker
     }
+}
+
+/// The start of a large document, parsed ahead of the rest (`MarkdownParser.preview(of:)`).
+public struct ParsePreview: Sendable {
+    /// The start's blocks, which are the whole document's first blocks, identities included, over the whole file's
+    /// source. Only for showing: its leaves stop short of the source's end, and its link definitions are only the
+    /// start's, so it's never edited or saved.
+    public let document: MarkdownDocument
+    /// The body lines the start covers, and their walk, which the whole parse reuses.
+    let lines: Range<Int>
+    let walker: BlockWalker
 }
 
 /// Collects per-chunk walks from `concurrentPerform`.

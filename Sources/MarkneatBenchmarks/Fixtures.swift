@@ -2,6 +2,43 @@ import Foundation
 
 /// Generated Markdown to scroll: the same bytes every run, so results compare across commits.
 enum Fixtures {
+    /// The fixture `options` names, written to a file of its own in the temporary folder, and its size in bytes. A child
+    /// process writes it, so building the fixture's text leaves nothing behind in the memory this process measures.
+    static func file(for options: Options) -> (url: URL, bytes: Int) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("markneat-benchmark-\(UUID().uuidString).md")
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+        child.arguments = ["fixture", "--fixture", options.fixture, "--size", "\(options.megabytes)", "--output", url.path]
+        do {
+            try child.run()
+        } catch {
+            fatalError("The fixture's writer couldn't start: \(error)")
+        }
+        child.waitUntilExit()
+        guard child.terminationStatus == 0, let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int else {
+            fatalError("The fixture couldn't be written to \(url.path)")
+        }
+        return (url, size)
+    }
+
+    /// `fixture`'s work, in the child process: the fixture `options` names, written to the file `options.output` names.
+    static func write(for options: Options) {
+        do {
+            try Data(markdown(for: options).utf8).write(to: URL(fileURLWithPath: options.output.path))
+        } catch {
+            fatalError("The fixture couldn't be written to \(options.output.path): \(error)")
+        }
+    }
+
+    static func markdown(for options: Options) -> String {
+        switch options.fixture {
+        case "code": codeFence(megabytes: options.megabytes)
+        case "paragraph": longParagraph(megabytes: options.megabytes)
+        case "table": table(rows: 10_000)
+        default: rich(megabytes: options.megabytes)
+        }
+    }
+
     /// A document of `megabytes` MB mixing every kind of block: front matter, headings, short and long paragraphs with
     /// inline styles, nested and task lists, multi-paragraph quotes, code, tables, images, rules, and HTML.
     static func rich(megabytes: Int) -> String {

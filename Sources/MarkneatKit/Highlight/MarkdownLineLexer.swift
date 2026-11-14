@@ -89,16 +89,36 @@ public enum MarkdownLineLexer {
     /// The state the line after `line` starts in, without tokenizing `line`'s inlines: what a highlighter needs for
     /// the lines it skips on the way to the ones on screen.
     public static func state(after line: String, startingIn state: State, isFirstLine: Bool = false) -> State {
+        Self.state(after: Array(line.utf16), startingIn: state, isFirstLine: isFirstLine)
+    }
+
+    /// `state(after:startingIn:isFirstLine:)` for a line's UTF-16 units, which a highlighter can read straight from its
+    /// text.
+    public static func state(after units: [UInt16], startingIn state: State, isFirstLine: Bool = false) -> State {
         switch state {
         case .fencedCode, .frontMatter:
-            return lex(line, startingIn: state, isFirstLine: isFirstLine).next
+            return lex(String(utf16CodeUnits: units, count: units.count), startingIn: state, isFirstLine: isFirstLine).next
         case .normal:
-            let units = Array(line.utf16)
             if isFirstLine, isFrontMatterFence(units) {
                 return .frontMatter
             }
             var lexer = Lexer(units: units)
             return lexer.openedFence().map { .fencedCode($0) } ?? .normal
+        }
+    }
+
+    /// What a line must hold to change `state` for the line after it, when only some lines can: a run of at least
+    /// `length` of one of `characters`, since only a fence opens or closes one, and only inside a quote can a line without
+    /// one end a fence, by leaving the quote. Any other line starts the next in the same state, so a highlighter can
+    /// skip straight past it; a document's first line is read anyway, since it can open front matter.
+    public static func fenceRun(changing state: State) -> (characters: [UInt16], length: Int)? {
+        switch state {
+        case .normal:
+            ([backtick, tilde], 3)
+        case .fencedCode(let open):
+            open.quoteDepth == 0 ? ([open.character], open.length) : nil
+        case .frontMatter:
+            nil
         }
     }
 

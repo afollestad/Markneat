@@ -3,8 +3,10 @@ import MarkneatKit
 
 /// Colors the lines on screen with `MarkdownLineLexer`, as temporary attributes, which never touch the text or its undo.
 ///
-/// Lines carry state (inside a fence, inside front matter), so each line's starting state is cached from the top down
-/// as far as anything was colored. An edit truncates the cache at its line; scrolling extends it.
+/// Lines carry state (inside a fence, inside front matter), so where the state changes is cached from the top down as
+/// far as anything was colored or jumped to. Text loaded whole is read for its changes at once, from its UTF-8
+/// (`seed(_:)`); after an edit truncates the cache at its line, the way down to a far line reads the text view's text,
+/// skipping every line that can't change the state (`MarkdownLineLexer.fenceRun(changing:)`).
 ///
 /// Coloring happens as the text view is about to draw (`SourceTextView.viewWillDraw()`), for whichever visible lines
 /// haven't been colored since the last edit. So scrolling, resizing, and the first draw at a real size all color what
@@ -19,9 +21,11 @@ final class SourceHighlighter {
     }
 
     private weak var textView: NSTextView?
-    /// Line starts and the state each line starts in, contiguous from the top.
-    private var lineStarts: [Int] = [0]
-    private var lineStates: [MarkdownLineLexer.State] = [.normal]
+    /// Where lines start in a new state, from the top down: every line starting at or before `scannedTo` starts in the
+    /// state of the last change at or above it.
+    private var changes = [MarkdownLineLexer.StateChange(start: 0, state: .normal)]
+    /// A line start, or the text's end, as far down as the lines' states are known.
+    private var scannedTo = 0
     /// The lines colored since the last edit or theme change.
     private var colored: NSRange?
 
@@ -30,17 +34,31 @@ final class SourceHighlighter {
         self.theme = theme
     }
 
-    /// Forgets every line state from the line holding `location` on.
+    /// Forgets every line state after the line before the one holding `location`, in the text as edited: lines above
+    /// decide the state a line starts in, and an edit at a line's start can change the line ending before it (the line
+    /// feed of a CRLF), which decides where that line ends.
     func invalidate(from location: Int) {
-        let line = cachedLineIndex(containing: location)
-        lineStarts.removeSubrange((line + 1)...)
-        lineStates.removeSubrange((line + 1)...)
+        let text = (textView?.textStorage?.string ?? "") as NSString
+        var lineStart = text.lineRange(for: NSRange(location: min(max(location, 0), text.length), length: 0)).location
+        if lineStart > 0 {
+            lineStart = text.lineRange(for: NSRange(location: lineStart - 1, length: 0)).location
+        }
+        changes.removeSubrange((changeIndex(containing: lineStart) + 1)...)
+        scannedTo = min(scannedTo, lineStart)
         colored = nil
     }
 
     func invalidateAll() {
-        lineStarts = [0]
-        lineStates = [.normal]
+        changes = [MarkdownLineLexer.StateChange(start: 0, state: .normal)]
+        scannedTo = 0
+        colored = nil
+    }
+
+    /// Takes every line's state from `text`, just loaded whole into the text view: reading a large file's text back out
+    /// of the view costs far more than reading the string it was loaded from.
+    func seed(_ text: String) {
+        changes = MarkdownLineLexer.stateChanges(in: text)
+        scannedTo = textView?.textStorage?.length ?? 0
         colored = nil
     }
 
@@ -93,41 +111,109 @@ final class SourceHighlighter {
         }
     }
 
-    /// The state the line starting at `location` begins in, scanning down from the last cached line.
+    /// The state the line starting at `location` begins in, scanning down from as far as is known.
     private func state(at location: Int, in text: NSString) -> MarkdownLineLexer.State {
-        while let lastStart = lineStarts.last, lastStart < location, lastStart < text.length {
-            let lineRange = text.lineRange(for: NSRange(location: lastStart, length: 0))
-            let line = text.substring(with: Self.contentRange(of: lineRange, in: text))
-            let next = MarkdownLineLexer.state(after: line, startingIn: lineStates[lineStates.count - 1], isFirstLine: lastStart == 0)
-            lineStarts.append(NSMaxRange(lineRange))
-            lineStates.append(next)
+        if location > scannedTo {
+            scan(to: min(location, text.length), in: text)
         }
-        let index = cachedLineIndex(containing: location)
-        return lineStarts[index] == location ? lineStates[index] : .normal
+        return changes[changeIndex(containing: location)].state
     }
 
-    /// Extends the cache with the line after one just colored. Coloring starts at a cached line, so a start past the
-    /// cache's last one is always the next line, and the cache stays contiguous.
+    /// Reads the lines from `scannedTo` down to the line starting at `end`, past every line that can't change the state.
+    private func scan(to end: Int, in text: NSString) {
+        var lineStart = scannedTo
+        var state = changes[changes.count - 1].state
+        while lineStart < end {
+            if lineStart > 0, let run = MarkdownLineLexer.fenceRun(changing: state) {
+                guard let next = Self.lineStart(holding: run, from: lineStart, before: end, in: text) else {
+                    lineStart = end
+                    break
+                }
+                lineStart = next
+            }
+            let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
+            let line = Self.units(of: Self.contentRange(of: lineRange, in: text), in: text)
+            let next = MarkdownLineLexer.state(after: line, startingIn: state, isFirstLine: lineStart == 0)
+            lineStart = NSMaxRange(lineRange)
+            if next != state {
+                changes.append(MarkdownLineLexer.StateChange(start: lineStart, state: next))
+                state = next
+            }
+        }
+        scannedTo = max(scannedTo, lineStart)
+    }
+
+    /// The start of the first line from the one at `start` that holds a run of `run.length` of one of `run.characters`
+    /// before `end`, read straight from the text a chunk at a time: a large file's way down to its end is mostly this.
+    /// Lines end where `NSString.lineRange(for:)` ends them.
+    private static func lineStart(holding run: (characters: [UInt16], length: Int), from start: Int, before end: Int, in text: NSString) -> Int? {
+        let chunk = 65_536
+        var buffer = [UInt16](repeating: 0, count: chunk)
+        var lineStart = start
+        var runCharacter: UInt16 = 0
+        var runLength = 0
+        var location = start
+        while location < end {
+            let count = min(chunk, end - location)
+            text.getCharacters(&buffer, range: NSRange(location: location, length: count))
+            let found: Int? = buffer.withUnsafeBufferPointer { units in
+                for offset in 0..<count {
+                    let unit = units[offset]
+                    switch unit {
+                    case 0x0A, 0x0D, 0x85, 0x2028, 0x2029:
+                        lineStart = location + offset + 1
+                        runLength = 0
+                    case _ where run.characters.contains(unit):
+                        runLength = unit == runCharacter ? runLength + 1 : 1
+                        runCharacter = unit
+                        if runLength >= run.length {
+                            return lineStart
+                        }
+                    default:
+                        runLength = 0
+                    }
+                }
+                return nil
+            }
+            if let found {
+                return found
+            }
+            location += count
+        }
+        return nil
+    }
+
+    /// Notes the state of the line after one just colored. Coloring starts at or above `scannedTo` and goes line by line,
+    /// so a start past it is the line right after it, and the cache stays contiguous.
     private func record(lineStart: Int, state: MarkdownLineLexer.State, length: Int) {
-        guard lineStart < length, let last = lineStarts.last, lineStart > last else {
+        guard lineStart < length, lineStart > scannedTo else {
             return
         }
-        lineStarts.append(lineStart)
-        lineStates.append(state)
+        if state != changes[changes.count - 1].state {
+            changes.append(MarkdownLineLexer.StateChange(start: lineStart, state: state))
+        }
+        scannedTo = lineStart
     }
 
-    private func cachedLineIndex(containing location: Int) -> Int {
+    /// The last change at or above `location`.
+    private func changeIndex(containing location: Int) -> Int {
         var low = 0
-        var high = lineStarts.count - 1
+        var high = changes.count - 1
         while low < high {
             let middle = (low + high + 1) / 2
-            if lineStarts[middle] <= location {
+            if changes[middle].start <= location {
                 low = middle
             } else {
                 high = middle - 1
             }
         }
         return low
+    }
+
+    private static func units(of range: NSRange, in text: NSString) -> [UInt16] {
+        var units = [UInt16](repeating: 0, count: range.length)
+        text.getCharacters(&units, range: range)
+        return units
     }
 
     /// `lineRange` without its line ending.

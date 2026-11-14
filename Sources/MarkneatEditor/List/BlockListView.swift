@@ -131,6 +131,11 @@ public final class BlockListView: NSScrollView {
     /// Counts document and theme changes; a mounted view or a measurement from an earlier one is stale.
     var generation = 0
     var prefetch: Task<Void, Never>?
+    /// Whether `prefetch` is an idle batch (`BlockListView+Tiling.swift`), which gives way to blocks near the view and
+    /// waits until nothing has tiled for a while (`lastTiled`).
+    var isIdlePrefetch = false
+    var lastTiled = ContinuousClock.now
+    var idleMeasured: IdleMeasured?
     /// The controller showing its file here, which may be waiting to give it the keyboard (`EditorController.focus()`).
     weak var controller: EditorController?
     /// Where the view was scrolled when the last tile finished, to tell growth below the view from a scroll.
@@ -150,6 +155,13 @@ public final class BlockListView: NSScrollView {
     /// Set for a list laid out on paper (`DocumentPrintView`): the column runs the view's whole width, with no space
     /// above the first block or below the last, since the page's margins hold the document.
     var isPrintLayout = false
+    /// Whether `document` is the whole file, or only a large file's start while the rest parses (a preview,
+    /// `MarkdownParser.preview(of:)`). A caret or selection waiting for the view waits for the whole file too
+    /// (`EditorController.applyPendingCaret()`).
+    public private(set) var isComplete = true
+    /// Below a preview's blocks, about as much height as the rest of the file will take, so the scroller's knob keeps
+    /// its size and place when the rest arrives.
+    var restHeight: CGFloat = 0
 
     public init(theme: EditorTheme) {
         self.theme = theme
@@ -206,10 +218,17 @@ public final class BlockListView: NSScrollView {
     /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as
     /// across a reload: by identity, which a reload keeps for blocks that didn't change (`adoptingIdentities(from:)`), or
     /// by position when the block is gone or changed. Another file (`keepingPlace` false) keeps neither: its blocks'
-    /// identities count from the same start, so they'd match blocks that have nothing to do with them.
-    public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true) {
+    /// identities count from the same start, so they'd match blocks that have nothing to do with them. A document that
+    /// isn't `complete` is a preview of the file's start; a view scrolled past its blocks, into the height standing in
+    /// for the rest, stays that far down as the rest arrives.
+    public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true, complete: Bool = true) {
         // Writing Tools' offsets are into the text this replaces.
         writingTools.personWillEdit()
+        // At the very end (End or ⌘↓ while the rest parsed), the view goes to the whole file's end; elsewhere past the
+        // start's blocks, it stays as far down.
+        let restTop = keepingPlace && restHeight > 0 && visibleTop >= contentBottom
+            ? (contentView.bounds.minY >= scrollLimits.upper - 0.5 ? CGFloat.greatestFiniteMagnitude : contentView.bounds.minY)
+            : nil
         let place = keepingPlace ? topPlace() : nil
         let placeBlock = place.flatMap { place in self.document.map { $0.leaves[min(place.leaf, $0.leaves.count - 1)].id } }
         let caret = keepingPlace ? caretPosition() : nil
@@ -238,15 +257,9 @@ public final class BlockListView: NSScrollView {
         prefetch = nil
         generation += 1
         self.document = document
+        isComplete = complete
         let geometry = columnGeometry()
-        if let document {
-            let built = BlockEstimator.build(document, pointsPerEm: theme.pointsPerEm, width: geometry.width)
-            index = built.index
-            segmented = built.segmented
-        } else {
-            index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: theme.pointsPerEm, width: geometry.width)
-            segmented = [:]
-        }
+        estimate(document, width: geometry.width, complete: complete)
         // Only once the new document and index are in: pooling the caret's view and moving the keyboard switch the
         // input context, which an input method answers while the main run loop turns (`release(_:)`). Views go back to
         // the pool before the keyboard moves, dropping a composition that handing off the keyboard could commit.
@@ -256,13 +269,45 @@ public final class BlockListView: NSScrollView {
             window?.makeFirstResponder(canvas)
         }
         sizeCanvas(geometry)
-        if let place {
+        if let restTop {
+            scroll(toTop: restTop)
+        } else if let place {
             scroll(toLeaf: placeBlock.flatMap { leafIndex(of: $0) } ?? place.leaf, offset: place.offset)
         }
         tileBlocks()
         if let caret {
             restoreCaret(at: DocumentPosition(index: caretBlock.flatMap { leafIndex(of: $0) } ?? caret.index, offset: caret.offset))
         }
+    }
+
+    /// Builds the height index for `document` from estimates, and, for a preview, the height standing in for the rest.
+    private func estimate(_ document: MarkdownDocument?, width: CGFloat, complete: Bool) {
+        if let document {
+            let built = BlockEstimator.build(document, pointsPerEm: theme.pointsPerEm, width: width)
+            index = built.index
+            segmented = built.segmented
+        } else {
+            index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: theme.pointsPerEm, width: width)
+            segmented = [:]
+        }
+        restHeight = complete ? 0 : document.map { Self.restHeight(after: $0, startHeight: index.totalHeight) } ?? 0
+    }
+
+    /// Scrolls the view's top to `top` in the canvas, as far as the view can go.
+    private func scroll(toTop top: CGFloat) {
+        let limits = scrollLimits
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: min(max(top, limits.lower), limits.upper)))
+        reflectScrolledClipView(contentView)
+    }
+
+    /// About how tall the rest of the file a preview stops short of will stand: as tall per byte as the preview's own
+    /// blocks, whose bytes end where its epilogue does.
+    private static func restHeight(after preview: MarkdownDocument, startHeight: Double) -> CGFloat {
+        guard case .source(let epilogue) = preview.epilogue, epilogue.upperBound > 0 else {
+            return 0
+        }
+        let rest = preview.source.bytes.count - epilogue.upperBound
+        return CGFloat(startHeight / Double(epilogue.upperBound) * Double(rest)).rounded()
     }
 
     /// Where block `id` is now, by looking: done once per reload, never per keystroke.
@@ -357,7 +402,7 @@ public final class BlockListView: NSScrollView {
 
     func sizeCanvas(_ geometry: ColumnGeometry) {
         let bottom = isPrintLayout ? 0 : (theme.pointsPerEm * EditorMetrics.documentBottomPadding).rounded()
-        let height = geometry.top + CGFloat(index.totalHeight) + bottom
+        let height = geometry.top + CGFloat(index.totalHeight) + restHeight + bottom
         let size = NSSize(width: contentView.bounds.width, height: max(height, contentView.bounds.height))
         if canvas.frame.size != size {
             canvas.setFrameSize(size)
