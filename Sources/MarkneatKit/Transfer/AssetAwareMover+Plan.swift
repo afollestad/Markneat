@@ -53,7 +53,10 @@ struct TransferPlan {
             if isFolder, withinItem[source] != nil {
                 continue
             }
-            if !isFolder, AssetAwareMover.isReallyInside(image, document.originDirectory) {
+            // One already inside where the note lands (moving `Index.md` into `Trips`, which holds the image) is
+            // pointed at where it is, rather than copied into a mirror of itself.
+            if !isFolder, AssetAwareMover.isReallyInside(image, document.originDirectory),
+               !AssetAwareMover.isReallyInside(image, document.landingDirectory) {
                 guard carried[image] == nil else {
                     continue
                 }

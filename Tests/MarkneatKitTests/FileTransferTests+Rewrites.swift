@@ -1,0 +1,102 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+import MarkneatTestSupport
+
+/// Rewriting a note's destinations in its source (`MarkdownReferences`), apart from any move.
+extension FileTransferTests {
+    @Test
+    func rewritesEveryKindOfDestinationAndNothingElse() {
+        let markdown = """
+            # Trip
+
+            ![photo](a.png "Title") and [ref][r] and <img src="a.png" width="20"> and [x](<my a.png>).
+
+            <p align="center"><img src='a.png' alt="a.png"></p>
+
+            [r]: a.png 'A title'
+
+            """
+        let result = rewritten(markdown, ["a.png": "b/a.png", "my a.png": "b/my%20a.png"])
+        #expect(result.skipped.isEmpty)
+        #expect(String(utf8: result.bytes) == """
+            # Trip
+
+            ![photo](b/a.png "Title") and [ref][r] and <img src="b/a.png" width="20"> and [x](<b/my%20a.png>).
+
+            <p align="center"><img src='b/a.png' alt="a.png"></p>
+
+            [r]: b/a.png 'A title'
+
+            """)
+    }
+
+    /// Look-alikes in code and comments are left alone, while the real destinations beside them change; a link the
+    /// rewrite can't reach, in a footnote's raw text, is reported.
+    @Test
+    func leavesCodeAloneAndReportsWhatItCouldNotRewrite() {
+        let markdown = """
+            See `![x](a.png)` for the syntax, then ![x](a.png). <!-- ![x](a.png) -->
+
+            ```
+            ![x](a.png)
+            ```
+
+            [^1]: Footnotes stay raw: ![x](a.png)
+
+            """
+        let result = rewritten(markdown, ["a.png": "b.png"])
+        let text = String(utf8: result.bytes)
+        #expect(text.contains("See `![x](a.png)` for the syntax, then ![x](b.png). <!-- ![x](a.png) -->"))
+        #expect(text.contains("```\n![x](a.png)\n```"))
+        #expect(text.contains("Footnotes stay raw: ![x](a.png)"))
+        #expect(result.skipped == ["a.png"])
+        #expect(result.isChanged)
+    }
+
+    /// A video's or audio's source in an HTML block is a file reference like an image's; one written inline in a
+    /// paragraph, kept there as literal text, isn't rewritten but is reported.
+    @Test
+    func rewritesVideoAndAudioSources() {
+        let markdown = "<video controls>\n  <source src=\"clip.mp4\" type=\"video/mp4\">\n</video>\n\n"
+            + "<audio src='talk.m4a'>\n</audio>\n\nInline: <audio src=\"aside.m4a\"></audio>\n"
+        let mapping = ["clip.mp4": "../clip.mp4", "talk.m4a": "../talk.m4a", "aside.m4a": "../aside.m4a"]
+        let result = rewritten(markdown, mapping)
+        #expect(result.skipped == ["aside.m4a"])
+        #expect(String(utf8: result.bytes) == markdown.replacingOccurrences(of: "\"clip.mp4\"", with: "\"../clip.mp4\"")
+            .replacingOccurrences(of: "'talk.m4a'", with: "'../talk.m4a'"))
+    }
+
+    /// A destination on the line after its `](` or `]:`, as CommonMark allows, is rewritten in place.
+    @Test
+    func rewritesDestinationsOnTheNextLine() {
+        let markdown = "![x](\n  a.png) and [r].\n\n> [r]:\n>   a.png\n"
+        let result = rewritten(markdown, ["a.png": "b.png"])
+        #expect(result.skipped.isEmpty)
+        #expect(String(utf8: result.bytes) == "![x](\n  b.png) and [r].\n\n> [r]:\n>   b.png\n")
+    }
+
+    /// Past the budget for edits tried one at a time, the rest are tried together rather than given up on.
+    @Test
+    func editsPastTheBudgetAreTriedTogether() {
+        let links = (0..<20).map { "[l\($0)](a.md)" }.joined(separator: " ")
+        let markdown = "Code: `[x](a.md)`\n\n" + links + "\n"
+        let result = MarkdownReferences.rewrite(Array(markdown.utf8), parsed: nil, budget: markdown.utf8.count * 3) { $0 == "a.md" ? "b.md" : nil }
+        // The look-alike in code stays, and isn't reported: every real link was rewritten.
+        #expect(result.skipped.isEmpty)
+        #expect(String(utf8: result.bytes) == "Code: `[x](a.md)`\n\n" + links.replacingOccurrences(of: "a.md", with: "b.md") + "\n")
+    }
+
+    @Test
+    func writesDestinationsInTheirOwnSyntax() {
+        #expect(MarkdownReferences.written("a b(1).png", as: .markdown(angled: false)) == "a%20b\\(1\\).png")
+        // A fragment's parentheses read back as written, so a link to one still rewrites.
+        let fragment = rewritten("[o](Other.md#a-(b))\n", ["Other.md#a-(b)": "../Other.md#a-(b)"])
+        #expect(fragment.skipped.isEmpty)
+        #expect(String(utf8: fragment.bytes) == "[o](../Other.md#a-\\(b\\))\n")
+        #expect(MarkdownReferences.written("a<b>.png", as: .markdown(angled: true)) == "<a\\<b\\>.png>")
+        let decoded = MarkdownReferences.candidates(in: "[a](x\\(1\\).md) [b](&amp;.md)").map(\.destination)
+        #expect(decoded == ["x(1).md", "&.md"])
+    }
+}
