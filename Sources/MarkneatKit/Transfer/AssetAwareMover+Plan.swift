@@ -183,11 +183,11 @@ struct TransferPlan {
         while true {
             let key = candidate.standardizedFileURL.path.lowercased()
             if !planned.contains(key) {
-                if !FileManager.default.fileExists(atPath: candidate.path) {
+                guard let occupant = occupant(of: candidate) else {
                     break
                 }
-                if candidate.canonicalFilePath == image.canonicalFilePath
-                    || FileManager.default.contentsEqual(atPath: candidate.path, andPath: image.resolvingSymlinksInPath().path) {
+                if occupant.canonicalFilePath == image.canonicalFilePath
+                    || FileManager.default.contentsEqual(atPath: occupant.path, andPath: image.resolvingSymlinksInPath().path) {
                     reused.insert(candidate)
                     break
                 }
@@ -197,6 +197,16 @@ struct TransferPlan {
         }
         planned.insert(candidate.standardizedFileURL.path.lowercased())
         return candidate
+    }
+
+    /// The file that will be at `landing` once the item goes, if any. Inside a folder that moves, that's whatever the
+    /// folder brings to that place (planned before the move, nothing is there yet); anywhere else, what's there now.
+    private func occupant(of landing: URL) -> URL? {
+        var place = landing
+        if isFolder, AssetAwareMover.isInside(landing, destination) {
+            place = item.appendingPathComponent(AssetAwareMover.relativePath(of: landing, from: destination))
+        }
+        return FileManager.default.fileExists(atPath: place.path) ? place : nil
     }
 
     /// Removes what a failed transfer made, newest first: its image copies, and its folders only once they're empty,

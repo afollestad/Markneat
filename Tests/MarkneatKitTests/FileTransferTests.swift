@@ -236,15 +236,19 @@ struct FileTransferTests {
             source.cleanUp()
             target.cleanUp()
         }
-        try source.write("![s](../shared/s.png)\n", to: "Trip/A.md")
+        try source.write("![s](../shared/s.png)\n\n![i](../Other/assets/image.png)\n", to: "Trip/A.md")
         try Self.image(at: "shared/s.png", in: source)
+        try Self.image(at: "Other/assets/image.png", in: source)
+        // The folder brings an image of that name itself; the one from outside takes a numbered name beside it.
+        try source.write("the folder's own", to: "Trip/assets/image.png")
 
         let outcome = try AssetAwareMover.transfer(
             .init(item: source.url.appendingPathComponent("Trip"), folder: target.url, mode: .move, crossesWorkspaces: true)
         )
 
         #expect(outcome.unrewritten.isEmpty)
-        #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == "![s](assets/s.png)\n")
+        #expect(try contents(of: outcome.destination.appendingPathComponent("A.md")) == "![s](assets/s.png)\n\n![i](assets/image-2.png)\n")
+        #expect(try contents(of: outcome.destination.appendingPathComponent("assets/image.png")) == "the folder's own")
         #expect(FileManager.default.fileExists(atPath: outcome.destination.appendingPathComponent("assets/s.png").path))
     }
 
