@@ -76,6 +76,32 @@ struct AppUpdateManagerTests {
         #expect(await client.calls == 1)
     }
 
+    /// Checks turned off before the first one starts (a launch restoring a staged update first) never run it.
+    @Test
+    func stoppingBeforeTheFirstCheckSkipsIt() async {
+        let client = StubReleaseClient([feed("0.2.0")])
+        let stager = GatedStager()
+        let updates = AppUpdateManager(
+            releaseClient: client,
+            currentVersion: "0.1.0",
+            downloader: StubDownloader(),
+            stager: stager,
+            installer: StubInstaller()
+        )
+
+        updates.startAutomaticChecks()
+        let start = updates.automaticStartTask
+        for await _ in stager.loading {
+            break
+        }
+        updates.stopAutomaticChecks()
+        stager.finishLoading()
+        await start?.value
+
+        #expect(await client.calls == 0)
+        #expect(updates.status == .idle)
+    }
+
     /// Being offline isn't news: only a check the person asked for reports a failure.
     @Test
     func onlyManualChecksReportFailures() async {
@@ -267,6 +293,35 @@ private final class ParkedDownloader: AppUpdateDownloading {
         // Ends when the download's task is cancelled.
         for await _ in parked {}
         return zip
+    }
+}
+
+/// A stager with nothing staged whose load says so on `loading`, then waits for `finishLoading`.
+private final class GatedStager: AppUpdateStaging {
+    let loading: AsyncStream<Void>
+    private let loadingContinuation: AsyncStream<Void>.Continuation
+    private let finished: AsyncStream<Void>
+    private let finishedContinuation: AsyncStream<Void>.Continuation
+
+    init() {
+        (loading, loadingContinuation) = AsyncStream.makeStream()
+        (finished, finishedContinuation) = AsyncStream.makeStream()
+    }
+
+    func finishLoading() {
+        finishedContinuation.yield()
+    }
+
+    func stageDownloadedUpdate(release: AppUpdateRelease, downloadedZIPURL: URL) async throws -> StagedAppUpdate {
+        throw AppUpdateFailure(message: "Not staged in this test.")
+    }
+
+    func loadValidatedStagedUpdate() async throws -> StagedAppUpdate? {
+        loadingContinuation.yield()
+        for await _ in finished {
+            break
+        }
+        return nil
     }
 }
 

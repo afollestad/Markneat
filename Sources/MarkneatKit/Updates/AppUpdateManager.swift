@@ -56,6 +56,8 @@ public final class AppUpdateManager {
     @ObservationIgnored private let locationProblem: @Sendable () -> String?
     private let scheduleTiming: AppUpdateScheduleTiming
     private var didStartAutomaticChecks = false
+    /// The first automatic check, until it starts: stopping checks cancels it too.
+    private(set) var automaticStartTask: Task<Void, Never>?
     private var automaticScheduleTask: Task<Void, Never>?
     private var activeCheckTask: Task<AppUpdateCheckResult, Never>?
     private var activeCheckID: UUID?
@@ -103,8 +105,11 @@ public final class AppUpdateManager {
         }
 
         didStartAutomaticChecks = true
-        Task { [weak self] in
+        automaticStartTask = Task { [weak self] in
             await self?.loadStagedUpdateIfAvailable()
+            guard !Task.isCancelled else {
+                return
+            }
             await self?.runCheck(trigger: .automatic)
         }
     }
@@ -142,6 +147,8 @@ public final class AppUpdateManager {
 
     public func stopAutomaticChecks() {
         didStartAutomaticChecks = false
+        automaticStartTask?.cancel()
+        automaticStartTask = nil
         automaticScheduleTask?.cancel()
         automaticScheduleTask = nil
     }
