@@ -40,7 +40,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Copies this iCloud workspace, as it's saved now, into a folder named after it wherever the person picks.
+    /// Copies this iCloud workspace, as it's saved now, into a folder named after it wherever the person picks: after
+    /// its own folder, whose name the registry made safe, since a workspace's name may hold `/` or start with `.`.
     func exportWorkspace() async {
         guard folderTransfer == nil, internalID != nil, let root else {
             return
@@ -50,7 +51,7 @@ extension WorkspaceWindowModel {
             return
         }
         await saveOpenFile()
-        let destination = FileNames.unique(stem: name, pathExtension: "", in: parent)
+        let destination = FileNames.unique(stem: root.lastPathComponent, pathExtension: "", in: parent)
         run(FolderTransferProgress(direction: .exporting, name: name), from: root, to: destination) {}
     }
 

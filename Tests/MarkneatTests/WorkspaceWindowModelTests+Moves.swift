@@ -184,6 +184,25 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A workspace whose name holds `/` exports under its folder's safe name rather than failing or nesting.
+    @Test
+    func exportUsesTheWorkspaceFoldersName() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let work = try app.services.workspaces.create(named: "Work/Life")
+        let window = await app.window(.internal(work.id))
+
+        app.system.exportFolder = outside.url
+        await window.exportWorkspace()
+        #expect(window.folderTransfer != nil)
+        try await waitUntil { window.folderTransfer == nil }
+        #expect(window.error == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: outside.url.path) == ["Work-Life"])
+        await window.deactivate()
+    }
+
     // MARK: - Helpers
 
     /// The Notes workspace's folder, with `files` written into it.
