@@ -168,6 +168,8 @@ final class SyncTestTransport: SyncTransport {
     var whileSending: (() -> Void)?
     /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
     var failsFetch = false
+    /// Whether a fetch from the start falls short, as one whose zone failed, rather than arriving whole.
+    var fallsShort = false
 
     init(cloud: SyncTestCloud, staging: URL) {
         self.cloud = cloud
@@ -251,6 +253,11 @@ final class SyncTestTransport: SyncTransport {
             return
         }
         let isWhole = seen == 0
+        if isWhole, fallsShort {
+            delegate?.transportFetchFailed("Fell short", lostChanges: true)
+            delegate?.transportDidFinishFetching(wasWhole: false)
+            return
+        }
         for entry in cloud.zoneLog where !isWhole && entry.sequence > seen && !cloud.zones.contains(entry.zone) {
             delegate?.transport(didDeleteZone: entry.zone, reason: entry.reason)
         }

@@ -397,6 +397,35 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aFirstSyncWhoseWholeFetchFallsShortSendsNothingNew() async throws {
+        let cloud = SyncTestCloud()
+        let first = SyncTestMac(cloud: cloud, name: "First")
+        let second = SyncTestMac(cloud: cloud, name: "Second")
+        defer {
+            first.cleanUp()
+            second.cleanUp()
+        }
+        try first.write("same\n", "Same.md")
+        await first.start()
+        await first.sync()
+        try second.write("same\n", "Same.md")
+        second.transport.fallsShort = true
+        await second.start()
+        await second.sync()
+        #expect(cloud.files(in: .notes).count == 2, "Nothing of the second Mac's own goes up before it has seen the account")
+
+        second.transport.fallsShort = false
+        await second.sync.syncNow(retryingFailures: true)
+        await second.sync()
+        await first.sync()
+
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Same.md": "same\n"]
+        #expect(cloud.files(in: .notes) == expected)
+        #expect(first.files() == expected)
+        #expect(second.files() == expected)
+    }
+
+    @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
         let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")

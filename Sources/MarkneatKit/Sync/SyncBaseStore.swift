@@ -89,6 +89,9 @@ final class SyncBaseStore {
         /// Whether the copy taken before syncing starts from no bases was made, so a quit midway doesn't retake it from
         /// what was half merged.
         var backedUp = false
+        /// Whether a whole fetch has been applied: until then an item that never synced can't tell whether the account
+        /// already holds it, so it isn't sent (`WorkspaceSync.mayGoOut`).
+        var wholeFetchApplied = false
 
         init() {}
 
@@ -114,6 +117,7 @@ final class SyncBaseStore {
             needsRefetch = field(.needsRefetch, false)
             clockSkew = field(.clockSkew, 0)
             backedUp = field(.backedUp, false)
+            wholeFetchApplied = field(.wholeFetchApplied, false)
         }
 
         /// The person's choices and promises still to keep, without anything a damaged file invalidates.

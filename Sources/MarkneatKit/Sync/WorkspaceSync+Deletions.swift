@@ -29,6 +29,11 @@ extension WorkspaceSync {
             guard case .workspace(let id) = recordID.zone, isSyncable(id) else {
                 return false
             }
+            // Before a whole fetch has been applied, one that never synced may already be in the account under another
+            // record, which sending it would duplicate.
+            guard store.base(recordID) != nil || store.state.wholeFetchApplied else {
+                return false
+            }
             if case .delete = change {
                 // Another Mac's newer version waiting here, as when its write failed, wins over the deletion once applied.
                 guard let pending = store.pending(recordID), pending.isDeletion, held[recordID] == nil else {
@@ -159,7 +164,10 @@ extension WorkspaceSync {
         if refetchRaised {
             wholeFetchFellShort = true
         } else {
-            store.update { $0.needsRefetch = false }
+            store.update { state in
+                state.needsRefetch = false
+                state.wholeFetchApplied = true
+            }
         }
         return synced.subtracting(delivered).subtracting(judged).filter { $0 != .library }.map { ($0, .deleted) }
     }
