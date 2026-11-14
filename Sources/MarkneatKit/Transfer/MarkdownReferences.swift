@@ -81,17 +81,15 @@ public enum MarkdownReferences {
                 if let rewritten = holds(accepted + [edit]) {
                     accepted.append(edit)
                     result = rewritten
-                } else {
-                    skip(edit.destination)
                 }
             }
             let rest = Array(edits.dropFirst(checks))
             if !rest.isEmpty, let rewritten = holds(accepted + rest) {
                 result = rewritten
-            } else {
-                rest.forEach { skip($0.destination) }
             }
         }
+        // What's reported is what the result still reads unrewritten, not each edit turned away: one turned away in a
+        // comment or code was only a look-alike, and reporting it would cry wolf.
         for destination in unrewritten(from: original, to: result.document, transform: transform) {
             skip(destination)
         }
@@ -114,8 +112,8 @@ public enum MarkdownReferences {
         return targets.keys.sorted().filter { after[$0, default: 0] > produced[$0, default: 0] }
     }
 
-    /// How often `document` reads each destination: its links, images, and reference definitions, and the `<img src>`
-    /// and `<a href>` of its HTML blocks.
+    /// How often `document` reads each destination: its links, images, and reference definitions, the `<img src>` and
+    /// `<a href>` of its HTML blocks, and the links in footnotes, kept as raw text here but links where they're shown.
     static func destinationCounts(in document: MarkdownDocument) -> [String: Int] {
         var counts: [String: Int] = [:]
         func collect(_ content: InlineContent) {
@@ -141,6 +139,10 @@ public enum MarkdownReferences {
                     if let attribute = linkAttribute(of: tag), let value = tag.value(of: attribute) {
                         counts[value, default: 0] += 1
                     }
+                }
+            case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
+                for candidate in candidates(in: text) {
+                    counts[candidate.destination, default: 0] += 1
                 }
             default:
                 break

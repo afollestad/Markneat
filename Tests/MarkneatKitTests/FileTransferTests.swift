@@ -45,11 +45,12 @@ struct FileTransferTests {
             """)
     }
 
-    /// Look-alikes in code are left alone and reported, while the real destinations beside them change.
+    /// Look-alikes in code and comments are left alone, while the real destinations beside them change; a link the
+    /// rewrite can't reach, in a footnote's raw text, is reported.
     @Test
     func leavesCodeAloneAndReportsWhatItCouldNotRewrite() {
         let markdown = """
-            See `![x](a.png)` for the syntax, then ![x](a.png).
+            See `![x](a.png)` for the syntax, then ![x](a.png). <!-- ![x](a.png) -->
 
             ```
             ![x](a.png)
@@ -60,7 +61,7 @@ struct FileTransferTests {
             """
         let result = rewritten(markdown, ["a.png": "b.png"])
         let text = String(utf8: result.bytes)
-        #expect(text.contains("See `![x](a.png)` for the syntax, then ![x](b.png)."))
+        #expect(text.contains("See `![x](a.png)` for the syntax, then ![x](b.png). <!-- ![x](a.png) -->"))
         #expect(text.contains("```\n![x](a.png)\n```"))
         #expect(text.contains("Footnotes stay raw: ![x](a.png)"))
         #expect(result.skipped == ["a.png"])
@@ -73,7 +74,8 @@ struct FileTransferTests {
         let links = (0..<20).map { "[l\($0)](a.md)" }.joined(separator: " ")
         let markdown = "Code: `[x](a.md)`\n\n" + links + "\n"
         let result = MarkdownReferences.rewrite(Array(markdown.utf8), parsed: nil, budget: markdown.utf8.count * 3) { $0 == "a.md" ? "b.md" : nil }
-        #expect(result.skipped == ["a.md"])
+        // The look-alike in code stays, and isn't reported: every real link was rewritten.
+        #expect(result.skipped.isEmpty)
         #expect(String(utf8: result.bytes) == "Code: `[x](a.md)`\n\n" + links.replacingOccurrences(of: "a.md", with: "b.md") + "\n")
     }
 
