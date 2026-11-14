@@ -67,6 +67,16 @@ struct FileTransferTests {
         #expect(result.isChanged)
     }
 
+    /// Past the budget for edits tried one at a time, the rest are tried together rather than given up on.
+    @Test
+    func editsPastTheBudgetAreTriedTogether() {
+        let links = (0..<20).map { "[l\($0)](a.md)" }.joined(separator: " ")
+        let markdown = "Code: `[x](a.md)`\n\n" + links + "\n"
+        let result = MarkdownReferences.rewrite(Array(markdown.utf8), parsed: nil, budget: markdown.utf8.count * 3) { $0 == "a.md" ? "b.md" : nil }
+        #expect(result.skipped == ["a.md"])
+        #expect(String(utf8: result.bytes) == "Code: `[x](a.md)`\n\n" + links.replacingOccurrences(of: "a.md", with: "b.md") + "\n")
+    }
+
     @Test
     func writesDestinationsInTheirOwnSyntax() {
         #expect(MarkdownReferences.written("a b(1).png", as: .markdown(angled: false)) == "a%20b\\(1\\).png")
