@@ -112,7 +112,12 @@ extension WorkspaceWindowModel {
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
         let itemName = item.lastPathComponent
-        guard await settleOpenFile(within: path, leaving: crosses && !copying) else {
+        // File coordination doesn't reliably tell a session watching through a symbolic link that the link moved, which
+        // would leave it saving to the old path. So a note open through a link that moves (the link itself, or a folder
+        // link it's inside) closes first, and reopens after.
+        let isLink = (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        let reopening = isLink && !copying ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
+        guard await settleOpenFile(within: path, leaving: crosses && !copying || reopening != nil) else {
             return
         }
         let request = AssetAwareMover.Request(item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses)
@@ -127,6 +132,11 @@ extension WorkspaceWindowModel {
         }
         if !crosses, let landed = itemPath(of: outcome.destination) {
             await landedHere(path, at: landed, copying: copying)
+            if let reopening {
+                let reopened = Self.moved(reopening, from: path, to: landed)
+                selectedPath = reopened
+                await open(reopened)
+            }
         } else if !copying {
             await left(path)
         }

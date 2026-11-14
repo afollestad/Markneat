@@ -151,7 +151,8 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
-    /// A note that is a symbolic link is followed to where it moved, by its own name, not its target's.
+    /// A note that is a symbolic link is followed to where it moved, by its own name, not its target's, and reopens
+    /// there when it was open.
     @Test
     func aMovedLinkIsFollowedByItsOwnName() async throws {
         let app = TestApp()
@@ -167,8 +168,8 @@ extension WorkspaceWindowModelTests {
 
         #expect(window.selectedPath == "Archive/Link.md")
         #expect(window.isExpanded("Archive"))
-        try await waitUntil { window.document?.session?.url.deletingLastPathComponent().lastPathComponent == "Archive" }
         #expect(window.openFile == "Archive/Link.md")
+        #expect(window.document?.session?.url.deletingLastPathComponent().lastPathComponent == "Archive")
         await window.deactivate()
     }
 
