@@ -99,4 +99,16 @@ extension FileTransferTests {
         let decoded = MarkdownReferences.candidates(in: "[a](x\\(1\\).md) [b](&amp;.md)").map(\.destination)
         #expect(decoded == ["x(1).md", "&.md"])
     }
+
+    /// A table row is the same kind whatever identifier its table got from the parse chunk it fell in, which a rewrite
+    /// that shifts a large document's bytes can change; a change of role or alignment still counts.
+    @Test
+    func tableRowsCompareWithoutTheirIdentifiers() {
+        let before = LeafKind.tableRow(TableRowInfo(table: TableShape(id: 1, alignments: [.left, .none]), role: .body))
+        let renumbered = LeafKind.tableRow(TableRowInfo(table: TableShape(id: 9_000_000_001, alignments: [.left, .none]), role: .body))
+        let realigned = LeafKind.tableRow(TableRowInfo(table: TableShape(id: 1, alignments: [.right, .none]), role: .body))
+        #expect(MarkdownReferences.sameKind(before, renumbered))
+        #expect(!MarkdownReferences.sameKind(before, realigned))
+        #expect(!MarkdownReferences.sameKind(before, .paragraph))
+    }
 }

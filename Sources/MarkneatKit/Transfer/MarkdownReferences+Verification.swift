@@ -15,7 +15,7 @@ extension MarkdownReferences {
             return false
         }
         for (oldLeaf, newLeaf) in zip(old.leaves, new.leaves) {
-            guard oldLeaf.kind == newLeaf.kind else {
+            guard sameKind(oldLeaf.kind, newLeaf.kind) else {
                 return false
             }
             let before = LeafContentReader.content(of: oldLeaf, in: old)
@@ -25,6 +25,17 @@ extension MarkdownReferences {
             }
         }
         return true
+    }
+}
+
+extension MarkdownReferences {
+    /// Whether two leaves are the same kind, a table row by its role and its table's alignments: a table's identifier
+    /// comes from the parse chunk it fell in, which a rewrite that shifts a large document's bytes can change.
+    static func sameKind(_ old: LeafKind, _ new: LeafKind) -> Bool {
+        if case .tableRow(let before) = old, case .tableRow(let after) = new {
+            return before.role == after.role && before.table.alignments == after.table.alignments
+        }
+        return old == new
     }
 }
 
