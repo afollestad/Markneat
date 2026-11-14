@@ -14,6 +14,7 @@ struct SettingsWindow: View {
     var body: some View {
         SettingsScreen(model: model)
             .frame(minWidth: 420, minHeight: 360)
+            .onDisappear { model.windowClosed() }
     }
 }
 

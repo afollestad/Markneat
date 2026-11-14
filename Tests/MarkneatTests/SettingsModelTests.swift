@@ -20,6 +20,10 @@ struct SettingsModelTests {
         #expect(model.defaultAppError != nil)
         #expect(!model.isMakingDefault)
 
+        // The app has one model, so the failure goes once the window closes.
+        model.windowClosed()
+        #expect(model.defaultAppError == nil)
+
         app.system.makeDefaultError = nil
         await model.makeDefaultMarkdownApp()
         #expect(model.isDefaultMarkdownApp)

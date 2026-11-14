@@ -56,6 +56,11 @@ final class SettingsModel {
         Task { await updates.check() }
     }
 
+    /// The window closed: one model serves every opening, so a Make Default failure doesn't greet the next.
+    func windowClosed() {
+        defaultAppError = nil
+    }
+
     func makeDefaultMarkdownApp() async {
         guard !isMakingDefault else {
             return
