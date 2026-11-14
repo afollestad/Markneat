@@ -172,27 +172,39 @@ final class UndoMemory {
     }
 
     /// Drops the oldest steps while the versions of the file they keep, other than `current`'s, cost more than the
-    /// budget. Each group on the undo stack is one step (`EditHistory.register`), so dropping the bottom group drops the
-    /// oldest step; the manager lets go of what it drops at once.
+    /// budget: how many is worked out in one pass, oldest first, each version's cost going with its last step, and then
+    /// they go at once. Each group on the undo stack is one step (`EditHistory.register`), so dropping the bottom groups
+    /// drops the oldest steps; the manager lets go of what it drops at once.
     func trim(_ manager: UndoManager, current: MarkdownDocument?) {
+        steps.removeAll { $0.step == nil }
         let currentVersion = current.map(Self.version(of:))
-        while true {
-            steps.removeAll { $0.step == nil }
-            var costs: [Int: Int] = [:]
-            for case let step? in steps.map(\.step) where step.version != currentVersion {
-                costs[step.version] = step.cost
+        let undoSteps = steps.compactMap(\.step).filter { !$0.isOnRedoStack }
+        var remaining: [Int: Int] = [:]
+        var costs: [Int: Int] = [:]
+        for step in undoSteps where step.version != currentVersion {
+            remaining[step.version, default: 0] += 1
+            costs[step.version] = step.cost
+        }
+        var total = costs.values.reduce(0, +)
+        var dropped = 0
+        while total > budget, remaining.count > 1, dropped < undoSteps.count - 1 {
+            let step = undoSteps[dropped]
+            dropped += 1
+            guard let left = remaining[step.version] else {
+                continue
             }
-            let undoSteps = steps.count(where: { $0.step?.isOnRedoStack == false })
-            guard costs.values.reduce(0, +) > budget, costs.count > 1, undoSteps > 1 else {
-                return
-            }
-            manager.levelsOfUndo = undoSteps - 1
-            manager.levelsOfUndo = 0
-            // Nothing dropped: the bottom group isn't one of these steps, and dropping more wouldn't help.
-            guard steps.count(where: { $0.step?.isOnRedoStack == false }) < undoSteps else {
-                return
+            if left == 1 {
+                remaining[step.version] = nil
+                total -= costs[step.version] ?? 0
+            } else {
+                remaining[step.version] = left - 1
             }
         }
+        guard dropped > 0 else {
+            return
+        }
+        manager.levelsOfUndo = undoSteps.count - dropped
+        manager.levelsOfUndo = 0
     }
 
     /// The version of the file `document` is of: the identity of the buffer its leaves point into, which every edit
