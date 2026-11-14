@@ -163,7 +163,7 @@ final class WorkspaceWindowModel {
         autoNameTimer?.cancel()
         searching?.cancel()
         exporting?.cancel()
-        folderTransferTask?.cancel()
+        await stopFolderTransfer()
         forgetFileIndex()
         services.restoreSet.windowClosed(workspace)
         services.windows.unregister(self)

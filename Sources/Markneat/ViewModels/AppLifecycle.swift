@@ -13,6 +13,7 @@ final class AppLifecycle {
     /// Saves everything, then asks before quitting over edits that wouldn't save. Returns whether to quit.
     func prepareToQuit() async -> Bool {
         for model in services.windows.models {
+            await model.stopFolderTransfer()
             await model.document?.commitPendingText()
         }
         await services.sessions.flushAll()

@@ -255,6 +255,44 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// Export refuses while the open file's edits won't save, rather than copying the disk's version without a word;
+    /// closing the window during an export removes what it copied.
+    @Test
+    func exportRefusesUnsavedEditsAndStopsCleanly() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        app.system.exportFolder = outside.url
+
+        // The file can't be written, so its edit can't save.
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: notes.appendingPathComponent("Welcome.md").path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: notes.appendingPathComponent("Welcome.md").path) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: notes.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: notes.path) }
+        document.editor.load("# Unsaved\n")
+        document.editor.onTextChange?()
+        await window.exportWorkspace()
+        #expect(window.error?.title == "Couldn't Export “Notes”")
+        #expect(window.folderTransfer == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: outside.url.path).isEmpty)
+        await window.discardUnsavedEdits(then: nil)
+        window.error = nil
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: notes.path)
+
+        await window.exportWorkspace()
+        #expect(window.folderTransfer != nil)
+        await window.deactivate()
+        #expect(window.folderTransfer == nil)
+        let left = try FileManager.default.contentsOfDirectory(atPath: outside.url.path)
+        #expect(left.isEmpty || left == ["Notes"])
+    }
+
     /// A copy's progress shows about once per percent, however many files report it.
     @Test
     func progressIsReportedAboutOncePerPercent() {

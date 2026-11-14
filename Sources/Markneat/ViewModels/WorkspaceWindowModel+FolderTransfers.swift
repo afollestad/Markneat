@@ -71,6 +71,15 @@ extension WorkspaceWindowModel {
             return
         }
         await saveOpenFile()
+        // A copy of what's on disk would leave out edits that won't save, without a word.
+        if let session = document?.session, session.hasUnsavedChanges {
+            error = WorkspaceError(
+                "Couldn't Export “\(name)”",
+                message: "Edits to “\(session.url.lastPathComponent)” couldn't be saved, and the export would leave them out. "
+                    + "Save them, then export again."
+            )
+            return
+        }
         let destination = FileNames.unique(stem: root.lastPathComponent, pathExtension: "", in: parent)
         run(FolderTransferProgress(direction: .exporting, name: name), from: root, to: destination) {}
     }
@@ -78,6 +87,16 @@ extension WorkspaceWindowModel {
     /// Stops the import or export under way; what it copied so far is removed (`FolderCopier`).
     func cancelFolderTransfer() {
         folderTransferTask?.cancel()
+    }
+
+    /// Stops the import or export under way and waits until what it copied is removed, as the window closes or the app
+    /// quits: otherwise the process can end with a partial copy left behind.
+    func stopFolderTransfer() async {
+        guard let task = folderTransferTask else {
+            return
+        }
+        task.cancel()
+        await task.value
     }
 
     /// Copies `source` to `destination`, which mustn't exist yet, showing `progress`; on success runs `finish`.
