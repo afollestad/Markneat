@@ -11,6 +11,10 @@ protocol AppSystem: AnyObject {
     func chooseItemsToOpen() async -> [URL]
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> [URL]
+    /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel.
+    func chooseFolderToImport(in window: NSWindow?) async -> URL?
+    /// The folder the person picks to export the workspace `name` into, or `nil` when they cancel.
+    func chooseExportFolder(for name: String, in window: NSWindow?) async -> URL?
     /// Where the person saves an export, starting from `suggestedName`, or `nil` when they cancel.
     func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL?
     /// Runs a print operation (the print panel, or a PDF's save) as a sheet on `window`; `false` when it didn't finish.
@@ -87,6 +91,32 @@ final class LiveSystem: AppSystem {
         panel.prompt = "Insert"
         panel.message = "Choose images to insert. Any outside this file's folder are copied into an assets folder beside it."
         return await panel.begin() == .OK ? panel.urls : []
+    }
+
+    func chooseFolderToImport(in window: NSWindow?) async -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        panel.message = "Choose a folder to copy into a new iCloud workspace. The folder itself stays as it is."
+        return await Self.choose(with: panel, in: window)
+    }
+
+    func chooseExportFolder(for name: String, in window: NSWindow?) async -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Export"
+        panel.message = "Choose where to put a copy of “\(name)”. It goes in a folder of its own, named after the workspace."
+        return await Self.choose(with: panel, in: window)
+    }
+
+    private static func choose(with panel: NSOpenPanel, in window: NSWindow?) async -> URL? {
+        let response = if let window { await panel.beginSheetModal(for: window) } else { await panel.begin() }
+        return response == .OK ? panel.url : nil
     }
 
     func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL? {

@@ -87,6 +87,9 @@ struct WorkspaceWindow: View {
             .sheet(isPresented: Binding(get: { model.exportProgress != nil }, set: { if !$0 { model.cancelExport() } })) {
                 PrintProgressSheet(model: model)
             }
+            .sheet(isPresented: Binding(get: { model.folderTransfer != nil }, set: { if !$0 { model.cancelFolderTransfer() } })) {
+                FolderTransferSheet(model: model)
+            }
             .alert(
                 model.error?.title ?? "",
                 isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }),
@@ -169,6 +172,28 @@ private struct PrintProgressSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { model.cancelExport() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+    }
+}
+
+/// A folder copying into a new iCloud workspace, or a workspace out to a folder, which can be stopped.
+private struct FolderTransferSheet: View {
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        let transfer = model.folderTransfer
+        let name = transfer?.name ?? ""
+        VStack(alignment: .leading, spacing: 12) {
+            Text(transfer?.direction == .exporting ? "Exporting “\(name)”…" : "Importing “\(name)”…")
+                .font(.headline)
+            ProgressView(value: transfer?.fraction ?? 0)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.cancelFolderTransfer() }
                     .keyboardShortcut(.cancelAction)
             }
         }

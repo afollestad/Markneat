@@ -70,12 +70,17 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var quickOpenOpenedFile = false
     /// How far a long document's print or PDF has got laying itself out, while it does.
     var exportProgress: Double?
+    /// The folder import or workspace export under way, which the window's progress sheet shows.
+    var folderTransfer: FolderTransferProgress?
 
     /// The crawl or index update under way, the latest of a chain each waits on, and a count telling stale ones apart.
     @ObservationIgnored var indexing: Task<Void, Never>?
     @ObservationIgnored var indexGeneration = 0
     @ObservationIgnored var searching: Task<Void, Never>?
     @ObservationIgnored var exporting: Task<Void, Never>?
+    @ObservationIgnored var folderTransferTask: Task<Void, Never>?
+    /// The move or copy under way, which the next one waits for (`transfer(_:to:copying:)`).
+    @ObservationIgnored var transferring: Task<Void, Never>?
     /// Quick Open's results, kept until the query, the files, or the recent files change.
     @ObservationIgnored var quickOpenCache: (key: QuickOpenKey, results: [QuickOpenResult])?
 
@@ -158,6 +163,7 @@ final class WorkspaceWindowModel {
         autoNameTimer?.cancel()
         searching?.cancel()
         exporting?.cancel()
+        folderTransferTask?.cancel()
         forgetFileIndex()
         services.restoreSet.windowClosed(workspace)
         services.windows.unregister(self)

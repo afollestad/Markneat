@@ -1,0 +1,188 @@
+import Foundation
+import MarkneatKit
+
+/// Where Move To and Copy To can send a sidebar item: a folder of this window's workspace, or another workspace's top
+/// level.
+struct TransferDestination: Identifiable, Hashable {
+    enum Place: Hashable {
+        /// A folder of this workspace, `""` for its top level.
+        case folder(String)
+        case workspace(WorkspaceRef)
+    }
+
+    let place: Place
+    let title: String
+
+    var id: Place {
+        place
+    }
+}
+
+/// Moving and copying sidebar items, by dragging them (`SidebarDragController`) or through Move To and Copy To, into
+/// folders of this workspace or into other workspaces (`AssetAwareMover`).
+extension WorkspaceWindowModel {
+    /// This workspace's folders the sidebar has listed, its top level first and the rest by path, for Move To and Copy
+    /// To on `path`: never the item or anything inside it, and for a move, not the folder it's in.
+    func folderDestinations(for path: String, copying: Bool) -> [TransferDestination] {
+        var folders: [String] = [""]
+        func collect(in folder: String) {
+            for node in children(of: folder) where node.kind == .folder && node.isExpandable {
+                folders.append(node.relativePath)
+                if tree?.isLoaded(node.relativePath) == true {
+                    collect(in: node.relativePath)
+                }
+            }
+        }
+        collect(in: "")
+        let parent = WorkspacePaths.parent(of: path)
+        return folders
+            .filter { $0 != path && !$0.hasPrefix(path + "/") && (copying || $0 != parent) }
+            .map { folder in
+                let title = folder.isEmpty ? "Top Level" : folder.split(separator: "/").joined(separator: " › ")
+                return TransferDestination(place: .folder(folder), title: title)
+            }
+    }
+
+    /// Every other iCloud workspace, and every folder workspace open in another window, by name. A folder workspace
+    /// that holds this one, or sits inside it, isn't another place: a move there would land in this same folder.
+    var workspaceDestinations: [TransferDestination] {
+        let iCloud = iCloudWorkspaces.filter { $0.id != internalID }.map { TransferDestination(place: .workspace(.internal($0.id)), title: $0.name) }
+        let here = root?.canonicalFilePath
+        let folders = services.windows.models
+            .filter { other in
+                guard other !== self, other.internalID == nil, let otherRoot = other.root else {
+                    return false
+                }
+                let there = otherRoot.canonicalFilePath
+                return here.map { $0 != there && !$0.hasPrefix(there + "/") && !there.hasPrefix($0 + "/") } ?? true
+            }
+            .map { TransferDestination(place: .workspace($0.workspace), title: $0.name) }
+        return iCloud + folders.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// Moves or copies `path` to `destination`.
+    func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
+        switch destination {
+        case .folder(let folder):
+            await transfer(path, into: folder, copying: copying)
+        case .workspace(let other):
+            guard let otherRoot = services.root(of: other) else {
+                return
+            }
+            await transfer(path, intoFolderAt: otherRoot, of: other, copying: copying)
+        }
+    }
+
+    /// Moves or copies `path` into `folder` of this workspace, as a drop does.
+    func transfer(_ path: String, into folder: String, copying: Bool) async {
+        guard let root else {
+            return
+        }
+        await transfer(path, intoFolderAt: WorkspacePaths.url(of: folder, in: root), of: workspace, copying: copying)
+    }
+
+    /// One transfer at a time, each after the one before: a second planned while the first runs would read paths and
+    /// images the first is changing.
+    private func transfer(_ path: String, intoFolderAt folder: URL, of target: WorkspaceRef, copying: Bool) async {
+        let previous = transferring
+        let task = Task {
+            await previous?.value
+            await performTransfer(path, intoFolderAt: folder, of: target, copying: copying)
+        }
+        transferring = task
+        await task.value
+    }
+
+    private func performTransfer(_ path: String, intoFolderAt folder: URL, of target: WorkspaceRef, copying: Bool) async {
+        // A file switch under way may be about to open the item; it settles first, so what's open is what's checked.
+        while let latest = switching {
+            await latest.value
+            if switching == latest {
+                break
+            }
+        }
+        guard isActive, let root, !path.isEmpty else {
+            return
+        }
+        let crosses = target != workspace
+        let item = WorkspacePaths.url(of: path, in: root)
+        let itemName = item.lastPathComponent
+        guard await settleOpenFile(within: path, leaving: crosses && !copying) else {
+            return
+        }
+        let request = AssetAwareMover.Request(item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses)
+        renamingFrom.insert(path)
+        defer { renamingFrom.remove(path) }
+        let outcome: AssetAwareMover.Outcome
+        do {
+            outcome = try await Self.offMain { try AssetAwareMover.transfer(request) }
+        } catch {
+            self.error = WorkspaceError(copying ? "Couldn't Copy “\(itemName)”" : "Couldn't Move “\(itemName)”", error)
+            return
+        }
+        if !crosses, let landed = WorkspacePaths.relativePath(of: outcome.destination, in: root) {
+            await landedHere(path, at: landed, copying: copying)
+        } else if !copying {
+            await left(path)
+        }
+        if !outcome.unrewritten.isEmpty {
+            let names = outcome.unrewritten.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
+            self.error = WorkspaceError(
+                "Some Links Weren't Updated",
+                message: "Links or images in \(names) still point where they did before: Markneat couldn't rewrite them safely, "
+                    + "as when they're inside a footnote. Check them in their new place."
+            )
+        }
+    }
+
+    /// Saves the open file if it's `path` or inside it, so what goes is what's shown; closes it instead when it's
+    /// `leaving` the workspace. `false` when edits that won't save keep it here.
+    private func settleOpenFile(within path: String, leaving: Bool) async -> Bool {
+        guard let openFile, openFile == path || openFile.hasPrefix(path + "/") else {
+            return true
+        }
+        if leaving {
+            await closeOpenFile()
+            return self.openFile.map { $0 != path && !$0.hasPrefix(path + "/") } ?? true
+        }
+        await saveOpenFile()
+        guard document?.session?.hasUnsavedChanges != true else {
+            let name = (openFile as NSString).lastPathComponent
+            error = WorkspaceError("Couldn't Save “\(name)”", message: "Its edits must be saved before it can go anywhere. Try again once it saves.")
+            return false
+        }
+        return true
+    }
+
+    /// `path` moved, or was copied, to `landed` in this workspace: the sidebar follows it there and shows it.
+    private func landedHere(_ path: String, at landed: String, copying: Bool) async {
+        if !copying, landed != path {
+            services.workspaceState.itemMoved(from: path, to: landed, in: workspace)
+            expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: landed) })
+            persistExpandedFolders()
+            selectedPath = selectedPath.map { Self.moved($0, from: path, to: landed) }
+            renaming = renaming.map { Self.moved($0, from: path, to: landed) }
+            if let openFile {
+                self.openFile = Self.moved(openFile, from: path, to: landed)
+            }
+            await load(WorkspacePaths.parent(of: path))
+        }
+        await reveal(folder: WorkspacePaths.parent(of: landed))
+        // A moved folder's open subfolders are listed under their new paths.
+        await loadTree()
+    }
+
+    /// `path` moved out of this workspace.
+    private func left(_ path: String) async {
+        services.workspaceState.itemRemoved(path, in: workspace)
+        expandedFolders = expandedFolders.filter { $0 != path && !$0.hasPrefix(path + "/") }
+        persistExpandedFolders()
+        if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
+            self.selectedPath = nil
+        }
+        if let renaming, renaming == path || renaming.hasPrefix(path + "/") {
+            self.renaming = nil
+        }
+        await load(WorkspacePaths.parent(of: path))
+    }
+}

@@ -1,0 +1,196 @@
+import Foundation
+
+/// Moves or copies a file or folder into another folder, of the same workspace or another, so the Markdown files that
+/// go keep pointing at what they pointed at before (`MarkdownReferences`).
+///
+/// - A Markdown file carries copies of the images it shows from its own folder or below (`assets/photo.png`) to the
+///   same place beside its new location. The originals stay: another file may show them in ways no scan can be sure of
+///   (an Obsidian `![[photo.png]]`, a footnote), and deleting one it shows would break it.
+/// - A folder carries everything in it, so references between its files hold as they are.
+/// - Other references are rewritten to reach the same file from the new location. Into another workspace, an image from
+///   outside what moved is copied into an `assets` folder beside the file instead, and a link to another file is left as
+///   written, since the workspace it pointed into stays behind.
+///
+/// Files elsewhere that point at what moved aren't changed. Every step is coordinated (`CoordinatedFiles`), so open
+/// sessions follow; it blocks while it reads and copies, so call it off the main actor.
+public enum AssetAwareMover {
+    public enum Mode: Sendable, Equatable {
+        case move
+        case copy
+    }
+
+    public struct Request: Sendable {
+        public var item: URL
+        public var folder: URL
+        public var mode: Mode
+        /// Whether `folder` is in another workspace than `item`.
+        public var crossesWorkspaces: Bool
+        public init(item: URL, folder: URL, mode: Mode, crossesWorkspaces: Bool) {
+            self.item = item
+            self.folder = folder
+            self.mode = mode
+            self.crossesWorkspaces = crossesWorkspaces
+        }
+    }
+
+    public struct Outcome: Sendable, Equatable {
+        /// Where the item landed.
+        public let destination: URL
+        /// Markdown files, where they landed, with a reference that couldn't be rewritten: one inside raw text such as
+        /// a footnote, or in a file too large, or not text, to read and write back as it was.
+        public let unrewritten: [URL]
+    }
+
+    /// Larger Markdown files travel as they are: reading one back twice to check a rewrite would take too long.
+    static let maxRewrittenFileSize = 50_000_000
+
+    public static func transfer(_ request: Request) throws -> Outcome {
+        let item = request.item.standardizedFileURL
+        let folder = request.folder.standardizedFileURL
+        if request.mode == .move, item.deletingLastPathComponent().canonicalFilePath == folder.canonicalFilePath {
+            return Outcome(destination: request.item, unrewritten: [])
+        }
+        let destination = try FileOperations.destination(for: item, in: folder)
+        let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        let isFolder = values?.isDirectory == true
+        // A symbolic link goes as the link it is: rewriting the note through it would change the note it leads to,
+        // which stays where it was.
+        let travelling: [(origin: URL, landing: URL)] = if values?.isSymbolicLink == true {
+            []
+        } else if isFolder {
+            markdownFiles(in: item).map { (item.appendingPathComponent($0), destination.appendingPathComponent($0)) }
+        } else if MarkdownFileTypes.isMarkdown(item) {
+            [(item, destination)]
+        } else {
+            []
+        }
+        let documents = travelling.compactMap { TravellingDocument.read($0.origin, landing: $0.landing) }
+        let unread = travelling.map(\.landing).filter { landing in !documents.contains { $0.landing == landing } }
+        var plan = TransferPlan(item: item, destination: destination, isFolder: isFolder, request: request)
+        for document in documents {
+            plan.add(document)
+        }
+        try plan.copyImagesAndTransferItem()
+        let unrewritten = unread + documents.filter { !plan.rewrite($0) }.map(\.landing)
+        return Outcome(destination: destination, unrewritten: unrewritten)
+    }
+
+    /// The Markdown files in `folder` and below, past hidden files and packages, as paths from `folder`.
+    static func markdownFiles(in folder: URL) -> [String] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return []
+        }
+        let base = URL(fileURLWithPath: folder.canonicalFilePath)
+        return enumerator.compactMap { $0 as? URL }.filter { url in
+            MarkdownFileTypes.isMarkdown(url) && (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        }
+        .map { relativePath(of: URL(fileURLWithPath: $0.canonicalFilePath), from: base) }
+    }
+
+    // MARK: - Paths
+
+    /// A destination as a path, apart from its `?query` or `#fragment`, which name no part of the file.
+    static func splitPath(_ destination: String) -> (path: String, suffix: String) {
+        guard let end = destination.firstIndex(where: { $0 == "?" || $0 == "#" }) else {
+            return (destination, "")
+        }
+        return (String(destination[..<end]), String(destination[end...]))
+    }
+
+    /// The file a destination names relative to `directory`: `nil` for a web address or any other scheme, an absolute
+    /// path (which still holds wherever the file goes), or an anchor in the same file.
+    static func localFile(_ destination: String, in directory: URL) -> URL? {
+        let path = splitPath(destination.trimmingCharacters(in: .whitespaces)).path
+        guard !path.isEmpty, !path.hasPrefix("/"), !path.hasPrefix("~"), !hasScheme(path) else {
+            return nil
+        }
+        return URL(fileURLWithPath: directory.appendingPathComponent(path.removingPercentEncoding ?? path).standardizedFileURL.path)
+    }
+
+    /// `file`'s path from `directory`, climbing with `..` where it must.
+    static func relativePath(of file: URL, from directory: URL) -> String {
+        let fileComponents = file.standardizedFileURL.pathComponents
+        let directoryComponents = directory.standardizedFileURL.pathComponents
+        var shared = 0
+        while shared < min(fileComponents.count, directoryComponents.count), fileComponents[shared] == directoryComponents[shared] {
+            shared += 1
+        }
+        let climbs = Array(repeating: "..", count: directoryComponents.count - shared)
+        let path = (climbs + fileComponents[shared...]).joined(separator: "/")
+        return path.isEmpty ? "." : path
+    }
+
+    /// A path as a destination writes it: anything a destination would read as an escape, a query, a fragment, an end,
+    /// or a quote, and any whitespace (a screenshot's name has U+202F), percent-encoded as UTF-8. Other characters,
+    /// letters beyond ASCII among them, stay as they are.
+    static func encoded(_ path: String) -> String {
+        var result = ""
+        for scalar in path.unicodeScalars {
+            let isSyntax = scalar.isASCII && (scalar.value < 0x21 || scalar.value == 0x7F || "%#?()<>\\\"'`[]".unicodeScalars.contains(scalar))
+            if isSyntax || scalar.properties.isWhitespace {
+                result += MarkdownReferences.percentEncoded(scalar)
+            } else {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    static func isInside(_ file: URL, _ folder: URL) -> Bool {
+        file.path.hasPrefix(folder.path.hasSuffix("/") ? folder.path : folder.path + "/")
+    }
+
+    /// Whether `file` is inside `folder` past every symbolic link, so a folder linked in from elsewhere doesn't count.
+    static func isReallyInside(_ file: URL, _ folder: URL) -> Bool {
+        isInside(URL(fileURLWithPath: file.canonicalFilePath), URL(fileURLWithPath: folder.canonicalFilePath))
+    }
+
+    /// Whether `path` starts with a URL scheme (`https:`, `mailto:`); a colon after a slash names a file.
+    private static func hasScheme(_ path: String) -> Bool {
+        guard let colon = path.firstIndex(of: ":") else {
+            return false
+        }
+        let scheme = path[..<colon]
+        return !scheme.isEmpty && !scheme.contains("/") && scheme.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }
+    }
+}
+
+/// A Markdown file that moves or is copied, as read before it goes.
+struct TravellingDocument {
+    let origin: URL
+    let landing: URL
+    let source: [UInt8]
+    let encoding: TextEncoding
+    /// The file as parsed, and the destinations its images and HTML `<img>` tags show, as read.
+    let parsed: MarkdownDocument
+    let imageSources: Set<String>
+
+    /// `nil` for a file that can't be rewritten: too large, unreadable, or not text Markneat can write back unchanged.
+    static func read(_ origin: URL, landing: URL) -> TravellingDocument? {
+        guard let size = (try? origin.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= AssetAwareMover.maxRewrittenFileSize,
+              let file = try? MarkdownFileStore.read(origin), file.readOnlyReason != .undecodable else {
+            return nil
+        }
+        let document = MarkdownParser.parse(file.source)
+        return TravellingDocument(
+            origin: origin,
+            landing: landing,
+            source: file.source.bytes,
+            encoding: file.encoding,
+            parsed: document,
+            imageSources: MarkdownReferences.imageSources(in: document)
+        )
+    }
+
+    var originDirectory: URL {
+        origin.deletingLastPathComponent()
+    }
+
+    var landingDirectory: URL {
+        landing.deletingLastPathComponent()
+    }
+}

@@ -6,21 +6,32 @@ import SwiftUI
 /// expansion, and every file command route through `WorkspaceWindowModel`.
 struct SidebarView: View {
     @Bindable var model: WorkspaceWindowModel
+    @State private var drag: SidebarDragController
     @FocusState private var isSearchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// `drag` is for tests, which drive the drag and clicks through it: synthesized mouse events never reach a `List`
+    /// row.
+    init(model: WorkspaceWindowModel, drag: SidebarDragController? = nil) {
+        self.model = model
+        _drag = State(initialValue: drag ?? SidebarDragController(model: model, system: .live))
+    }
 
     var body: some View {
         Group {
             if model.searchQuery.isEmpty {
-                List(selection: Binding(get: { model.selectedPath }, set: { model.select($0) })) {
-                    SidebarFolderContents(folder: "", depth: 0, model: model)
-                }
-                .listStyle(.sidebar)
-                .contextMenu {
-                    SidebarCreateMenu(folder: "", model: model)
-                }
-                .overlay {
-                    SidebarEmptyStates(model: model)
-                }
+                dragHost(
+                    List(selection: selection) {
+                        SidebarFolderContents(folder: "", depth: 0, model: model)
+                    }
+                    .listStyle(.sidebar)
+                    .contextMenu {
+                        SidebarCreateMenu(folder: "", model: model)
+                    }
+                    .overlay {
+                        SidebarEmptyStates(model: model)
+                    }
+                )
             } else {
                 SidebarSearchResults(model: model)
             }
@@ -32,6 +43,48 @@ struct SidebarView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFooter(model: model)
         }
+    }
+
+    /// The list's selection, which a drag hides while it holds the selected row: the table draws the highlight, so it
+    /// can't fade with the row. Only the table's keys set it, never while a drag is under way; rows select themselves
+    /// on a click (`SidebarDragController.click(_:)`).
+    private var selection: Binding<String?> {
+        Binding(
+            get: { [drag, model] in
+                model.selectedPath.flatMap { drag.isDragged($0) ? nil : $0 }
+            },
+            set: { [drag, model] path in
+                if drag.isIdle {
+                    model.select(path)
+                }
+            }
+        )
+    }
+
+    /// The drag's wiring around the list, lifted out of `body` for the type-checker.
+    private func dragHost<Content: View>(_ list: Content) -> some View {
+        list
+            .background { SidebarListHostReader(host: drag.listHost) }
+            .overlay { SidebarListGeometryReader(role: .visible) }
+            // The list runs under the search field and footer, and its rows' frames with it, so the overlay must too:
+            // inset by the safe area, the monitor's points would sit the search field's height above the rows' frames.
+            .overlay { SidebarDragOverlay(drag: drag).ignoresSafeArea() }
+            .environment(drag)
+            .onPreferenceChange(SidebarDragGeometryKey.self) { [drag] geometry in
+                // Preference changes arrive on the main thread.
+                MainActor.assumeIsolated {
+                    drag.geometryChanged(geometry)
+                }
+            }
+            .onChange(of: model.renaming) { _, path in
+                if path != nil {
+                    drag.teardown()
+                }
+            }
+            .onChange(of: reduceMotion, initial: true) { _, reduceMotion in
+                drag.reducesMotion = reduceMotion
+            }
+            .onDisappear { drag.teardown() }
     }
 
     /// Puts the keyboard in the search field for Find in Workspace…, once the field is in the window. The editor's text

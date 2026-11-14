@@ -29,6 +29,7 @@ public final class InternalWorkspaceRegistry {
             UndecodableFileBackup.preserve(profile.workspaceRegistryURL)
         }
         workspaces = stored?.workspaces ?? []
+        removeAbandonedImports()
         adoptUnlistedFolders()
         if workspaces.isEmpty {
             createDefaultWorkspace()
@@ -62,6 +63,34 @@ public final class InternalWorkspaceRegistry {
         let folderName = uniqueFolderName(for: name, excluding: nil)
         let workspace = InternalWorkspace(id: .make(), name: name, folderName: folderName)
         try FileManager.default.createDirectory(at: folder(of: workspace), withIntermediateDirectories: true)
+        workspaces.append(workspace)
+        workspaces.sort(by: Self.isOrderedBefore)
+        persist()
+        return workspace
+    }
+
+    /// Where an import copies to before it becomes a workspace (`create(named:adopting:)`), not made yet: hidden among
+    /// the workspaces' folders, so it's never adopted as one of them, and on their volume, so becoming one is a rename.
+    /// One a quit or crash left behind is removed at the next launch.
+    public func newImportFolder() -> URL {
+        directory.appendingPathComponent(Self.importPrefix + UUID().uuidString, isDirectory: true)
+    }
+
+    /// Creates a workspace from `imported`, a folder copied to `newImportFolder()`: named `name`, or `name 2` and so on when
+    /// another workspace has that name.
+    @discardableResult
+    public func create(named name: String, adopting imported: URL) throws -> InternalWorkspace {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stem = trimmed.isEmpty ? "Workspace" : trimmed
+        var candidate = stem
+        var counter = 2
+        while workspaces.contains(where: { $0.name.compare(candidate, options: .caseInsensitive) == .orderedSame }) {
+            candidate = "\(stem) \(counter)"
+            counter += 1
+        }
+        let folderName = uniqueFolderName(for: candidate, excluding: nil)
+        let workspace = InternalWorkspace(id: .make(), name: candidate, folderName: folderName)
+        try FileManager.default.moveItem(at: imported, to: folder(of: workspace))
         workspaces.append(workspace)
         workspaces.sort(by: Self.isOrderedBefore)
         persist()
@@ -155,6 +184,15 @@ public final class InternalWorkspaceRegistry {
                 return candidate
             }
             counter += 1
+        }
+    }
+
+    static let importPrefix = ".importing-"
+
+    private func removeAbandonedImports() {
+        let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for folder in contents where folder.lastPathComponent.hasPrefix(Self.importPrefix) {
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 

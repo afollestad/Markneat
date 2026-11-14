@@ -1,0 +1,237 @@
+import CoreGraphics
+import Foundation
+@testable import MarkneatKit
+import MarkneatTestSupport
+import Testing
+
+@testable import Markneat
+
+/// Moving and copying sidebar items by dragging them and through Move To and Copy To, and copying folders in and out
+/// of iCloud workspaces, through the window's model. Drags are driven as the row's gesture and the event monitor drive
+/// them, over rows framed as the list lays them out.
+extension WorkspaceWindowModelTests {
+    private static let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
+
+    /// Dropped on a folder, a file moves into it with the images it shows, and the open file follows it there.
+    @Test
+    func aDropMovesTheFileIntoTheFolderWithItsImages() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: ["Trip.md": "![p](assets/p.png)\n", "Archive/Log.md": "# Log\n"])
+        try Self.png.write(to: Self.file("assets/p.png", in: notes))
+        let window = await app.window(.internal(.notes))
+        await window.open("Trip.md")
+        let drag = Self.drag(window)
+
+        Self.start(drag, "Trip.md")
+        Self.point(drag, at: "Archive")
+        #expect(drag.candidate?.target == "Archive")
+        #expect(drag.isDragged("Trip.md"))
+        drag.sourceEnded("Trip.md")
+        #expect(drag.isIdle)
+
+        try await waitUntil { window.openFile == "Archive/Trip.md" }
+        #expect(try contents(of: notes.appendingPathComponent("Archive/Trip.md")) == "![p](assets/p.png)\n")
+        #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/assets/p.png").path))
+        #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Trip.md").path))
+        #expect(window.isExpanded("Archive"))
+        await window.deactivate()
+    }
+
+    /// With Option down as the mouse comes up, the drop copies; past the last row, it goes to the top level.
+    @Test
+    func anOptionDropCopiesAndBelowTheRowsIsTheTopLevel() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: ["Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        window.setExpanded(true, folder: "Archive")
+        await window.loadTree()
+        let drag = Self.drag(window)
+
+        Self.start(drag, "Archive/Log.md")
+        drag.monitorMoved(to: CGPoint(x: 100, y: 1_000))
+        #expect(drag.candidate?.target == "")
+        drag.monitorMouseUp(at: CGPoint(x: 100, y: 1_000), copying: true)
+
+        try await waitUntil { window.children(of: "").contains { $0.name == "Log.md" } }
+        #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Log.md").path))
+        await window.deactivate()
+    }
+
+    /// Nothing goes into the dragged folder, a folder inside it, or the folder it's already in; Escape holds the drag
+    /// until the mouse comes up, which then drops nothing.
+    @Test
+    func dropsThatWouldDoNothingShowNothingAndEscapeCancels() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try Self.notes(in: app, files: ["Trip/Days/One.md": "1\n", "Trip/Plan.md": "x\n", "Other/Note.md": "y\n"])
+        let window = await app.window(.internal(.notes))
+        for folder in ["Trip", "Trip/Days"] {
+            window.setExpanded(true, folder: folder)
+        }
+        await window.loadTree()
+        let drag = Self.drag(window)
+
+        Self.start(drag, "Trip")
+        for path in ["Trip", "Trip/Days", "Trip/Plan.md", "Welcome.md"] {
+            Self.point(drag, at: path)
+            #expect(drag.candidate == nil, "Dropping Trip at \(path)")
+        }
+        Self.point(drag, at: "Other")
+        #expect(drag.candidate?.target == "Other")
+        drag.escape()
+        #expect(drag.candidate == nil)
+        #expect(!drag.isIdle)
+        drag.sourceEnded("Trip")
+        #expect(drag.isIdle)
+        #expect(window.children(of: "").map(\.name).contains("Trip"))
+        await window.deactivate()
+    }
+
+    /// A closed folder the pointer rests on opens; a click selects a row, but not during a drag, and nothing drags
+    /// while a row is being renamed.
+    @Test
+    func aRestingPointerOpensAFolderAndClicksSelect() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try Self.notes(in: app, files: ["Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        let drag = Self.drag(window)
+
+        drag.click("Archive")
+        #expect(window.selectedPath == "Archive")
+        // A press that wanders a few points, showing no target, is still a click.
+        Self.start(drag, "Welcome.md")
+        drag.sourceEnded("Welcome.md", travel: CGSize(width: 5, height: 3))
+        #expect(drag.isIdle)
+        #expect(window.selectedPath == "Welcome.md")
+        drag.click("Archive")
+        Self.start(drag, "Welcome.md")
+        Self.point(drag, at: "Archive")
+        #expect(drag.candidate?.opensAfterPause == true)
+        try await waitUntil { window.isExpanded("Archive") }
+        drag.click("Welcome.md")
+        #expect(window.selectedPath == "Archive")
+        drag.escape()
+        drag.sourceEnded("Welcome.md")
+
+        window.beginRename("Archive")
+        drag.geometryChanged(Self.geometry(window))
+        drag.sourceChanged("Welcome.md")
+        #expect(drag.isIdle)
+        await window.deactivate()
+    }
+
+    /// Move To lists the folders the sidebar shows, never the item's own or anything inside it, and the other
+    /// workspaces; a move there takes the open file out of this window.
+    @Test
+    func moveToListsFoldersAndSendsFilesToOtherWorkspaces() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: ["Trip/Days/One.md": "1\n", "Archive/Log.md": "# Log\n"])
+        let journal = try app.services.workspaces.create(named: "Journal")
+        let window = await app.window(.internal(.notes))
+        window.setExpanded(true, folder: "Trip")
+        await window.loadTree()
+
+        #expect(window.folderDestinations(for: "Trip/Days/One.md", copying: false).map(\.title) == ["Top Level", "Archive", "Trip"])
+        #expect(window.folderDestinations(for: "Trip/Days/One.md", copying: true).map(\.title) == ["Top Level", "Archive", "Trip", "Trip › Days"])
+        #expect(window.folderDestinations(for: "Trip", copying: false).map(\.title) == ["Archive"])
+        #expect(window.workspaceDestinations.map(\.title) == ["Journal"])
+
+        // A rename under way follows its row into the folder it moves to.
+        window.beginRename("Trip/Days/One.md")
+        await window.transfer("Trip/Days", to: .folder("Archive"), copying: false)
+        #expect(window.renaming == "Archive/Days/One.md")
+        window.renaming = nil
+
+        await window.open("Archive/Log.md")
+        await window.transfer("Archive/Log.md", to: .workspace(.internal(journal.id)), copying: false)
+        #expect(window.openFile == nil)
+        let journalFolder = try #require(app.services.workspaces.directory(for: journal.id))
+        #expect(try contents(of: journalFolder.appendingPathComponent("Log.md")) == "# Log\n")
+        #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Log.md").path))
+        await window.deactivate()
+    }
+
+    /// Import copies a folder into a new iCloud workspace named after it and opens it; Export copies this workspace
+    /// out to a folder named after it.
+    @Test
+    func importAndExportCopyFoldersInAndOut() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        try outside.write("# Idea\n", to: "Vault/Ideas/Idea.md")
+        try outside.write("{}", to: "Vault/.obsidian/app.json")
+        let window = await app.window(.internal(.notes))
+
+        app.system.folderToImport = outside.url.appendingPathComponent("Vault")
+        await window.importFolder()
+        try await waitUntil { app.services.workspaces.workspaces.contains { $0.name == "Vault" } }
+        let vault = try #require(app.services.workspaces.workspaces.first { $0.name == "Vault" })
+        let vaultFolder = try #require(app.services.workspaces.directory(for: vault.id))
+        #expect(try contents(of: vaultFolder.appendingPathComponent("Ideas/Idea.md")) == "# Idea\n")
+        #expect(!FileManager.default.fileExists(atPath: vaultFolder.appendingPathComponent(".obsidian").path))
+        #expect(app.opened.workspaces.last == .internal(vault.id))
+
+        app.system.exportFolder = outside.url
+        await window.exportWorkspace()
+        #expect(window.folderTransfer?.direction == .exporting)
+        try await waitUntil { window.folderTransfer == nil }
+        #expect(try contents(of: outside.url.appendingPathComponent("Notes/Welcome.md")) == WelcomeTemplate.markdown)
+        await window.deactivate()
+    }
+
+    // MARK: - Helpers
+
+    /// The Notes workspace's folder, with `files` written into it.
+    private static func notes(in app: TestApp, files: [String: String]) throws -> URL {
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        for (path, text) in files {
+            try Data(text.utf8).write(to: file(path, in: notes))
+        }
+        return notes
+    }
+
+    /// `path` in `folder`, its folders made.
+    private static func file(_ path: String, in folder: URL) throws -> URL {
+        let url = folder.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        return url
+    }
+
+    private static func drag(_ window: WorkspaceWindowModel, option: Bool = false) -> SidebarDragController {
+        SidebarDragController(model: window, system: SidebarDragSystem(
+            sleep: { _ in },
+            isEscapePressed: { false },
+            isPointerDown: { true },
+            isOptionPressed: { option }
+        ))
+    }
+
+    private static func start(_ drag: SidebarDragController, _ path: String) {
+        drag.geometryChanged(geometry(drag.model))
+        drag.sourceChanged(path)
+        #expect(!drag.isIdle, "The drag of \(path) started")
+    }
+
+    /// The middle of `path`'s row.
+    private static func point(_ drag: SidebarDragController, at path: String) {
+        drag.geometryChanged(geometry(drag.model))
+        let frame = geometry(drag.model).rows[path] ?? .zero
+        drag.monitorMoved(to: CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// Every shown row, in the list's order, 28pt apart with 16pt frames.
+    private static func geometry(_ window: WorkspaceWindowModel) -> SidebarDragGeometry {
+        let layout = SidebarDragLayout.make(children: window.children(of:), isExpanded: window.isExpanded)
+        var rows: [String: CGRect] = [:]
+        for (index, row) in layout.rows.enumerated() {
+            rows[row.path] = CGRect(x: 10, y: CGFloat(index) * 28 + 6, width: 240, height: 16)
+        }
+        let list = CGRect(x: 0, y: 0, width: 260, height: 2_000)
+        return SidebarDragGeometry(rows: rows, list: list, visible: list)
+    }
+}

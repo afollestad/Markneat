@@ -213,12 +213,19 @@ private struct EditCommands: View {
     }
 }
 
-/// The open file exported, and printed: File ▸ Export as HTML…, Export as PDF…, Page Setup…, and Print….
+/// Notes copied in and out, and the open file exported and printed: File ▸ Import Folder into iCloud Workspace…, Export
+/// Workspace…, Export as HTML…, Export as PDF…, Page Setup…, and Print….
 private struct PrintCommands: View {
     let window: WorkspaceWindowModel?
 
     var body: some View {
         let hasDocument = window?.document?.session != nil
+        let isCopyingFolder = window?.folderTransfer != nil
+        Button(MenuCommand.importFolder.title) { Task { await window?.importFolder() } }
+            .disabled(window == nil || isCopyingFolder)
+        Button(MenuCommand.exportWorkspace.title) { Task { await window?.exportWorkspace() } }
+            .disabled(window?.internalID == nil || isCopyingFolder)
+        Divider()
         Button(MenuCommand.exportHTML.title) { Task { await window?.exportHTML() } }
             .disabled(!hasDocument)
         Button(MenuCommand.exportPDF.title) { Task { await window?.exportPDF() } }

@@ -37,8 +37,13 @@ struct SidebarWorkspacesMenu: View {
             }
             Divider()
             Button(MenuCommand.newICloudWorkspace.title) { model.sheet = .newICloudWorkspace }
+            Button("Import Folder…") { Task { await model.importFolder() } }
+                .disabled(model.folderTransfer != nil)
             if let id = model.internalID, let current = workspaces.first(where: { $0.id == id }) {
+                Divider()
                 Button("Rename “\(current.name)”…") { model.sheet = .renameICloudWorkspace(id) }
+                Button("Export “\(current.name)”…") { Task { await model.exportWorkspace() } }
+                    .disabled(model.folderTransfer != nil)
                 Button("Delete “\(current.name)”…") { model.confirmation = .deleteICloudWorkspace(id) }
                     .disabled(workspaces.count < 2)
             }
@@ -49,7 +54,7 @@ struct SidebarWorkspacesMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Open, add, rename, or delete iCloud workspaces")
+        .help("Open, add, import, rename, export, or delete iCloud workspaces")
         .accessibilityLabel("iCloud Workspaces")
     }
 }

@@ -80,19 +80,20 @@ public struct FileOperations: Sendable {
         if url.deletingLastPathComponent().canonicalFilePath == folder.canonicalFilePath {
             return url
         }
-        let destination = try destination(for: url, in: folder)
+        let destination = try Self.destination(for: url, in: folder)
         try CoordinatedFiles.move(url, to: destination)
         return destination
     }
 
     /// Copies `url` into `folder`, numbering its name when `folder` already has one like it, and returns the copy.
     public func copy(_ url: URL, into folder: URL) throws -> URL {
-        let destination = try destination(for: url, in: folder)
+        let destination = try Self.destination(for: url, in: folder)
         try CoordinatedFiles.copy(url, to: destination)
         return destination
     }
 
-    private func destination(for url: URL, in folder: URL) throws -> URL {
+    /// Where `url` lands in `folder`: its own name, numbered when `folder` already has one like it.
+    static func destination(for url: URL, in folder: URL) throws -> URL {
         let source = url.canonicalFilePath
         let target = folder.canonicalFilePath
         guard target != source, !target.hasPrefix(source + "/") else {

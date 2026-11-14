@@ -1,0 +1,96 @@
+import CoreGraphics
+import MarkneatKit
+
+/// The sidebar's rows as a drag sees them, in the order they show. Rebuilt for every targeting pass, since a folder
+/// opened mid-drag adds rows.
+struct SidebarDragLayout: Equatable {
+    struct Row: Equatable {
+        let path: String
+        let isFolder: Bool
+        /// A closed folder that can open, which opens if the pointer rests on it.
+        let opensAfterPause: Bool
+        /// A folder that leads back to one above it; nothing goes into it.
+        let isCycle: Bool
+    }
+
+    let rows: [Row]
+
+    /// The workspace's rows as `children` lists them, each open folder followed by its own.
+    static func make(children: (String) -> [FileTreeNode], isExpanded: (String) -> Bool) -> SidebarDragLayout {
+        var rows: [Row] = []
+        func add(_ folder: String) {
+            for node in children(folder) {
+                let isFolder = node.kind == .folder
+                let isOpen = node.isExpandable && isExpanded(node.relativePath)
+                rows.append(Row(path: node.relativePath, isFolder: isFolder, opensAfterPause: node.isExpandable && !isOpen, isCycle: node.isCycle))
+                if isOpen {
+                    add(node.relativePath)
+                }
+            }
+        }
+        add("")
+        return SidebarDragLayout(rows: rows)
+    }
+
+    func row(_ path: String) -> Row? {
+        rows.first { $0.path == path }
+    }
+}
+
+/// What a drop does once the drag ends: puts the dragged item in a folder, `""` for the workspace's top level.
+typealias SidebarDropTarget = String
+
+/// A drop target and what shows it: a border around the folder it goes into, with its open contents. All geometry is in
+/// the sidebar's drag coordinate space (`SidebarDragGeometry`).
+struct SidebarDropCandidate: Equatable {
+    let target: SidebarDropTarget
+    /// The span the border wraps: the folder's row and its open contents, or the whole list for the top level.
+    let border: CGRect
+    /// A closed folder, which opens if the pointer rests on it (`SidebarDragController`).
+    var opensAfterPause = false
+}
+
+/// The drop under `point` for a drag of `source`, or `nil` where a drop would do nothing.
+///
+/// Each mounted row owns a band reaching halfway to the rows either side of it, so the gaps between rows still hit one;
+/// past the last row is the top level. A folder's row drops into it; a file's, into the folder it's in. Nothing goes
+/// into the dragged item, anything inside it, a folder that leads back up the tree, or the folder it's already in.
+func sidebarDropCandidate(
+    at point: CGPoint,
+    source: String,
+    layout: SidebarDragLayout,
+    frames: [String: CGRect],
+    visible: CGRect
+) -> SidebarDropCandidate? {
+    guard visible.contains(point) else {
+        return nil
+    }
+    let mounted = layout.rows.compactMap { row in frames[row.path].map { (row, $0) } }.sorted { $0.1.minY < $1.1.minY }
+    var hit: SidebarDragLayout.Row?
+    for (index, (row, frame)) in mounted.enumerated() {
+        let above = index > 0 ? (mounted[index - 1].1.maxY + frame.minY) / 2 : -CGFloat.infinity
+        let gap = index > 0 ? frame.minY - mounted[index - 1].1.maxY : 0
+        let below = index < mounted.count - 1 ? (frame.maxY + mounted[index + 1].1.minY) / 2 : frame.maxY + max(gap, 0) / 2
+        if point.y >= above, point.y < below {
+            hit = row
+            break
+        }
+    }
+    let target = hit.map { $0.isFolder ? $0.path : WorkspacePaths.parent(of: $0.path) } ?? ""
+    let isDragged = target == source || target.hasPrefix(source + "/")
+    guard !isDragged, target != WorkspacePaths.parent(of: source), layout.row(target)?.isCycle != true else {
+        return nil
+    }
+    guard !target.isEmpty else {
+        return SidebarDropCandidate(target: target, border: visible)
+    }
+    // The folder's row, and the last row inside it, wherever they are; one scrolled out of view reaches the list's edge.
+    let contents = layout.rows.filter { $0.path == target || $0.path.hasPrefix(target + "/") }
+    let top = frames[target]?.minY ?? visible.minY
+    let bottom = contents.last.flatMap { frames[$0.path]?.maxY } ?? visible.maxY
+    return SidebarDropCandidate(
+        target: target,
+        border: CGRect(x: visible.minX, y: top, width: visible.width, height: max(bottom - top, 0)),
+        opensAfterPause: hit?.path == target && hit?.opensAfterPause == true
+    )
+}

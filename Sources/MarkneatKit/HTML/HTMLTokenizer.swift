@@ -43,6 +43,18 @@ struct HTMLTokenizer {
         return images
     }
 
+    /// Every tag in `html`, in order, each with where it's written; those inside comments and hidden elements aren't.
+    static func tags(_ html: String) -> [(range: Range<String.Index>, tag: HTMLTag)] {
+        var tokenizer = HTMLTokenizer(html)
+        var tags: [(range: Range<String.Index>, tag: HTMLTag)] = []
+        while let token = tokenizer.next() {
+            if case .tag(let tag) = token, let start = tokenizer.tagStart {
+                tags.append((start..<tokenizer.index, tag))
+            }
+        }
+        return tags
+    }
+
     static func tokens(_ html: String) -> [Token] {
         var tokenizer = HTMLTokenizer(html)
         var tokens: [Token] = []

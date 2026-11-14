@@ -38,6 +38,9 @@ enum WelcomeTemplate {
     - Writing Tools, in the menu when you Control-click a selection, proofread or rewrite it across paragraphs, and ⌘Z \
     undoes it all at once
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
+    - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \
+    send them to another workspace too. A moved note takes its images along, and its links keep working
+    - File ▸ Import Folder into iCloud Workspace… copies a folder of notes in, and Export Workspace… copies one out
     - ⇧⌘L opens the iCloud workspace you used last
     - ⌘/ switches between the rendered view and the Markdown source
     - View ▸ Show All Files lists a folder's other files too

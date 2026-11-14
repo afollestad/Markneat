@@ -39,6 +39,18 @@ final class FakeSystem: AppSystem {
         []
     }
 
+    /// The folder Import Folder… picks, and the one Export Workspace… puts its copy in; `nil` cancels.
+    var folderToImport: URL?
+    var exportFolder: URL?
+
+    func chooseFolderToImport(in window: NSWindow?) async -> URL? {
+        folderToImport
+    }
+
+    func chooseExportFolder(for name: String, in window: NSWindow?) async -> URL? {
+        exportFolder
+    }
+
     /// Where an export goes, or `nil` to cancel it, and the print operations run, which save PDFs without a panel.
     var exportDestination: URL?
     var printOperations: [NSPrintOperation] = []

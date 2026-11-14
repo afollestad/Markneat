@@ -8,6 +8,7 @@ import SwiftUI
 struct SidebarRowName: View {
     let node: FileTreeNode
     let model: WorkspaceWindowModel
+    @Environment(SidebarDragController.self) private var drag
 
     var body: some View {
         if model.renaming == node.relativePath {
@@ -25,7 +26,11 @@ struct SidebarRowName: View {
         }
     }
 
+    /// Leaves every key alone while a drag is under way, which swallows them itself (`SidebarDragMonitor`).
     private func handle(_ key: SidebarRowKey) -> Bool {
+        guard drag.isIdle else {
+            return false
+        }
         let path = node.relativePath
         switch key {
         case .rename:

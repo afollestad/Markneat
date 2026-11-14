@@ -40,6 +40,7 @@ private struct SidebarFolderRow: View, Equatable {
     let indent: CGFloat
     let isExpanded: Bool
     let model: WorkspaceWindowModel
+    @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFolderRow, rhs: SidebarFolderRow) -> Bool {
         lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.isExpanded == rhs.isExpanded && lhs.model === rhs.model
@@ -55,6 +56,7 @@ private struct SidebarFolderRow: View, Equatable {
             Spacer(minLength: 4)
         }
         .padding(.leading, indent)
+        .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .help(node.isCycle ? "This folder leads back to a folder above it" : node.name)
         .contextMenu {
@@ -67,6 +69,7 @@ private struct SidebarFileRow: View, Equatable {
     let node: FileTreeNode
     let indent: CGFloat
     let model: WorkspaceWindowModel
+    @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
         lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.model === rhs.model
@@ -86,6 +89,7 @@ private struct SidebarFileRow: View, Equatable {
             Spacer(minLength: 4)
         }
         .padding(.leading, indent)
+        .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .contextMenu {
             SidebarItemMenu(node: node, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
@@ -105,7 +109,55 @@ private struct SidebarItemMenu: View {
         Button(MenuCommand.rename.title) { model.beginRename(node.relativePath) }
         Button(MenuCommand.revealInFinder.title) { model.revealInFinder(node.relativePath) }
         Divider()
+        SidebarTransferMenu(path: node.relativePath, copying: false, model: model)
+        SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
+        Divider()
         Button(MenuCommand.moveToTrash.title) { Task { await model.moveToTrash(node.relativePath) } }
+    }
+}
+
+/// Move To or Copy To: this workspace's folders the sidebar has listed, then the other workspaces.
+private struct SidebarTransferMenu: View {
+    let path: String
+    let copying: Bool
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        let folders = model.folderDestinations(for: path, copying: copying)
+        let workspaces = model.workspaceDestinations
+        Menu(copying ? "Copy To" : "Move To") {
+            if !folders.isEmpty {
+                Section(model.name) {
+                    ForEach(folders) { destination in
+                        button(for: destination)
+                    }
+                }
+            }
+            if !workspaces.isEmpty {
+                Section("Other Workspaces") {
+                    ForEach(workspaces) { destination in
+                        button(for: destination)
+                    }
+                }
+            }
+        }
+        .disabled(folders.isEmpty && workspaces.isEmpty)
+    }
+
+    private func button(for destination: TransferDestination) -> some View {
+        Button(destination.title) {
+            Task { await model.transfer(path, to: destination.place, copying: copying) }
+        }
+    }
+}
+
+extension View {
+    /// A row's click and drag, in the order the drag needs (`Sources/Markneat/Views/Sidebar/Drag/AGENTS.md`).
+    func sidebarDrag(_ path: String, drag: SidebarDragController, isEnabled: Bool) -> some View {
+        sidebarRowClick(isEnabled: drag.isIdle) { drag.click(path) }
+            .sidebarDragGeometry(path)
+            .sidebarDragFade(path, drag: drag)
+            .sidebarDragSource(path, drag: drag, isEnabled: isEnabled)
     }
 }
 

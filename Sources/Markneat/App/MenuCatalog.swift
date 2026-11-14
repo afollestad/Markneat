@@ -56,6 +56,8 @@ enum MenuCommand: CaseIterable {
     case rename
     case revealInFinder
     case moveToTrash
+    case importFolder
+    case exportWorkspace
     case exportHTML
     case exportPDF
     case pageSetup
@@ -133,6 +135,8 @@ enum MenuCommand: CaseIterable {
         case .rename: "Rename…"
         case .revealInFinder: "Reveal in Finder"
         case .moveToTrash: "Move to Trash"
+        case .importFolder: "Import Folder into iCloud Workspace…"
+        case .exportWorkspace: "Export Workspace…"
         case .exportHTML: "Export as HTML…"
         case .exportPDF: "Export as PDF…"
         case .pageSetup: "Page Setup…"

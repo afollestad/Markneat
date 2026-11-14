@@ -19,6 +19,21 @@ extension SnapshotTests {
         await notes.window.deactivate()
     }
 
+    /// Mid-drag, started at a pointer since a snapshot can't move a mouse: the dragged file fades, and a border wraps the
+    /// open folder it would go into and that folder's contents.
+    @Test
+    @MainActor
+    func sidebarDraggingIntoAFolder() async throws {
+        let notes = try await FieldNotes()
+        defer { notes.cleanUp() }
+        let system = SidebarDragSystem(sleep: { _ in }, isEscapePressed: { false }, isPointerDown: { true }, isOptionPressed: { false })
+        let drag = SidebarDragController(model: notes.window, system: system, initialDrag: ("Reading List.md", CGPoint(x: 130, y: 30)))
+        drag.reducesMotion = true
+
+        assertBothAppearances(SidebarView(model: notes.window, drag: drag), size: CGSize(width: 260, height: 300))
+        await notes.window.deactivate()
+    }
+
     /// Source mode, colored.
     @Test
     @MainActor

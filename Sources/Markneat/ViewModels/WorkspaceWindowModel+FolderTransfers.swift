@@ -1,0 +1,85 @@
+import Foundation
+import MarkneatKit
+
+/// A folder copying into or out of Markneat, and how far it's got, for the window's progress sheet.
+struct FolderTransferProgress: Equatable {
+    enum Direction: Equatable {
+        case importing
+        case exporting
+    }
+
+    let direction: Direction
+    /// The folder or workspace being copied.
+    let name: String
+    var fraction: Double = 0
+}
+
+/// File ▸ Import Folder into iCloud Workspace… and Export Workspace…, which copy a folder's notes into a new iCloud
+/// workspace and an iCloud workspace's out to a folder (`FolderCopier`), one at a time per window, with Cancel.
+extension WorkspaceWindowModel {
+    /// Copies a folder the person picks into a new iCloud workspace named after it, then opens that.
+    func importFolder() async {
+        // Asked again once the panel closes: an export may have started meanwhile, from the File menu.
+        guard folderTransfer == nil, let source = await services.system.chooseFolderToImport(in: hostWindow), folderTransfer == nil else {
+            return
+        }
+        let registry = services.workspaces
+        let staged = registry.newImportFolder()
+        let name = source.lastPathComponent
+        run(FolderTransferProgress(direction: .importing, name: name), from: source, to: staged) { [weak self] in
+            guard let self else {
+                return
+            }
+            do {
+                let created = try registry.create(named: name, adopting: staged)
+                services.router.open(created)
+            } catch {
+                try? FileManager.default.removeItem(at: staged)
+                self.error = WorkspaceError("Couldn't Import “\(name)”", error)
+            }
+        }
+    }
+
+    /// Copies this iCloud workspace, as it's saved now, into a folder named after it wherever the person picks.
+    func exportWorkspace() async {
+        guard folderTransfer == nil, internalID != nil, let root else {
+            return
+        }
+        let name = self.name
+        guard let parent = await services.system.chooseExportFolder(for: name, in: hostWindow), folderTransfer == nil else {
+            return
+        }
+        await saveOpenFile()
+        let destination = FileNames.unique(stem: name, pathExtension: "", in: parent)
+        run(FolderTransferProgress(direction: .exporting, name: name), from: root, to: destination) {}
+    }
+
+    /// Stops the import or export under way; what it copied so far is removed (`FolderCopier`).
+    func cancelFolderTransfer() {
+        folderTransferTask?.cancel()
+    }
+
+    /// Copies `source` to `destination`, which mustn't exist yet, showing `progress`; on success runs `finish`.
+    private func run(_ progress: FolderTransferProgress, from source: URL, to destination: URL, finish: @escaping @MainActor () -> Void) {
+        folderTransfer = progress
+        folderTransferTask = Task { [weak self] in
+            do {
+                let inventory = try await FolderCopier.inventory(of: source)
+                try await FolderCopier.copy(inventory, from: source, into: destination) { fraction in
+                    Task { @MainActor in
+                        self?.folderTransfer?.fraction = fraction
+                    }
+                }
+                self?.folderTransfer = nil
+                finish()
+            } catch {
+                self?.folderTransfer = nil
+                if !(error is CancellationError) {
+                    let verb = progress.direction == .importing ? "Import" : "Export"
+                    self?.error = WorkspaceError("Couldn't \(verb) “\(progress.name)”", error)
+                }
+            }
+            self?.folderTransferTask = nil
+        }
+    }
+}
