@@ -70,12 +70,16 @@ extension BlockListView {
         }
     }
 
-    /// Stops a measurement in flight, and forgets the stretch idle measuring found measured, since edited blocks are
-    /// estimates again.
-    func stopMeasuringForEdit() {
+    /// Stops a measurement in flight, and forgets the stretch idle measuring found measured when an edited block was off
+    /// screen (`forgettingMeasured`): one on screen is measured again as the view tiles (typing never forgets it), but
+    /// any other is an estimate until idle measuring comes back to it. An edit that adds or takes items forgets it
+    /// anyway (`IdleMeasured.Key`).
+    func stopMeasuringForEdit(forgettingMeasured: Bool) {
         prefetch?.cancel()
         prefetch = nil
-        idleMeasured = nil
+        if forgettingMeasured {
+            idleMeasured = nil
+        }
     }
 
     /// Measures `items` off the main actor and applies their heights, unless the document, theme, or width changed

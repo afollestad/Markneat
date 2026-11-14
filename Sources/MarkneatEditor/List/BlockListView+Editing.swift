@@ -201,11 +201,12 @@ extension BlockListView {
             let gap = next > 0 ? BlockEstimator.gapEm(after: new.leaves[next - 1], before: new.leaves[next]) : 0
             index.setGap(item: index.firstItem(ofLeaf: next), to: gap)
         }
+        let editedOffScreen = oldItems.contains { mounted[$0] == nil }
         let released = rekeyMounted(replacing: oldItems, with: entries.count, leafDelta: delta, keeping: keptView)
         document = new
         // Heights a measurement in flight brings would land on items that have moved (also as `release` turns the run
         // loop).
-        stopMeasuringForEdit()
+        stopMeasuringForEdit(forgettingMeasured: editedOffScreen)
         release(released)
         if let keptView, let item = item(of: keptView), let block = mounted[item] {
             // The index holds an estimate for the block being typed in; tiling against it would move the blocks below,
