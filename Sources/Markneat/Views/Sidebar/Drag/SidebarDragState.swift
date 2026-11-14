@@ -33,7 +33,22 @@ struct SidebarDragSession: Equatable {
     /// The pointer in the window's coordinates, once the event monitor has seen it.
     var location: CGPoint? {
         get { context.location }
-        nonmutating set { context.location = newValue }
+        nonmutating set {
+            context.location = newValue
+            guard let newValue else {
+                return
+            }
+            if let start = context.start {
+                context.furthest = max(context.furthest, hypot(newValue.x - start.x, newValue.y - start.y))
+            } else {
+                context.start = newValue
+            }
+        }
+    }
+
+    /// How far the pointer has been from where the monitor first saw it, however it came back.
+    var furthest: CGFloat {
+        context.furthest
     }
 
     /// Whether the drop was frozen, which happens once: at the mouse-up the monitor sees, or as the drag finishes.
@@ -70,6 +85,8 @@ struct SidebarDragSession: Equatable {
 
     private final class Context {
         var location: CGPoint?
+        var start: CGPoint?
+        var furthest: CGFloat = 0
         var isFrozen = false
         var frozenCandidate: SidebarDropCandidate?
         var copies = false

@@ -107,6 +107,13 @@ extension WorkspaceWindowModelTests {
         #expect(drag.isIdle)
         #expect(window.selectedPath == "Welcome.md")
         drag.click("Archive")
+        // One that went off over a folder and came back near where it started is a cancelled drag.
+        Self.start(drag, "Welcome.md")
+        Self.point(drag, at: "Welcome.md")
+        Self.point(drag, at: "Archive")
+        Self.point(drag, at: "Welcome.md")
+        drag.sourceEnded("Welcome.md", travel: CGSize(width: 2, height: 1))
+        #expect(window.selectedPath == "Archive")
         Self.start(drag, "Welcome.md")
         Self.point(drag, at: "Archive")
         #expect(drag.candidate?.opensAfterPause == true)

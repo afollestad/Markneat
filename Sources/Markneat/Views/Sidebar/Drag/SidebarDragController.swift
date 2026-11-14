@@ -114,12 +114,12 @@ final class SidebarDragController {
         }
     }
 
-    /// `travel` is how far the pointer went from the press. A drag that never showed a target and stayed within a
-    /// click's slop was a click with a shaky hand, and selects the row as one would.
+    /// `travel` is how far the pointer went from the press. A drag that never showed a target and never strayed
+    /// beyond a click's slop, not just ended within it, was a click with a shaky hand, and selects the row as one would.
     func sourceEnded(_ path: String, travel: CGSize = .zero) {
         switch state {
         case .active(let session) where session.source == path:
-            let isClick = candidate == nil && session.frozenCandidate == nil
+            let isClick = candidate == nil && session.frozenCandidate == nil && session.furthest < SidebarRowClick.slop
                 && abs(travel.width) < SidebarRowClick.slop && abs(travel.height) < SidebarRowClick.slop
             finish(session.id)
             if isClick {
