@@ -146,6 +146,23 @@ struct AppUpdateReleaseTests {
         #expect(leftovers.isEmpty, "\(leftovers)")
     }
 
+    /// A task that ends before `run` waits on it, as one cancelled before it started does, still ends the run.
+    @Test(.timeLimit(.minutes(1)))
+    func aTaskThatEndsBeforeItsRunStillEndsIt() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let host = StubURLProtocol.register { _ in .response(status: 200) }
+        let delegate = AssetDownloadDelegate(destination: folder.url.appendingPathComponent("Markneat.app.zip"), expectedSize: nil) { _ in }
+        let session = URLSession(configuration: StubURLProtocol.configuration())
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: try #require(URL(string: "https://\(host)/asset")))
+
+        delegate.urlSession(session, task: task, didCompleteWithError: URLError(.cancelled))
+
+        await #expect(throws: CancellationError.self) { try await delegate.run(task) }
+        #expect(StubURLProtocol.requests(to: host).isEmpty)
+    }
+
     @Test
     func anHTTPErrorFailsTheDownload() async throws {
         let folder = try TemporaryFolder()

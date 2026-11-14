@@ -97,12 +97,15 @@ public struct URLSessionAppUpdateDownloader: AppUpdateDownloading {
 }
 
 /// Writes a data task's body to a file as it arrives, reporting progress in 1% steps, and resumes `run` once.
-private final class AssetDownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class AssetDownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let destination: URL
     private let expectedSize: Int?
     private let progress: @Sendable (Double) async -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Void, any Error>?
+    /// How the task ended, when it ended before `run` waited on it: a cancellation landing before `run` cancels a task
+    /// never started, which URLSession reports at once and never again.
+    private var earlyCompletion: Result<Void, any Error>?
     private var failure: (any Error)?
     private var handle: FileHandle?
     private var received: Int64 = 0
@@ -119,8 +122,17 @@ private final class AssetDownloadDelegate: NSObject, URLSessionDataDelegate, @un
 
     func run(_ task: URLSessionDataTask) async throws {
         try await withCheckedThrowingContinuation { continuation in
-            lock.withLock { self.continuation = continuation }
-            task.resume()
+            let ended = lock.withLock {
+                if earlyCompletion == nil {
+                    self.continuation = continuation
+                }
+                return earlyCompletion
+            }
+            if let ended {
+                continuation.resume(with: ended)
+            } else {
+                task.resume()
+            }
         }
     }
 
@@ -227,6 +239,9 @@ private final class AssetDownloadDelegate: NSObject, URLSessionDataDelegate, @un
         }
         let continuation = lock.withLock {
             defer { self.continuation = nil }
+            if self.continuation == nil {
+                earlyCompletion = completion.map { .failure($0) } ?? .success(())
+            }
             return self.continuation
         }
         if let completion {
