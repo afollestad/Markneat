@@ -12,11 +12,13 @@ public enum SettingsField: String, CaseIterable, Sendable {
     case codeFont
     case lineSpacing
     case columnWidth
+    case checksForUpdatesAutomatically
 
     /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size and
-    /// column width suit a screen: a laptop and a large display rarely want the same ones.
+    /// column width suit a screen: a laptop and a large display rarely want the same ones. Whether to check for updates
+    /// is each Mac's own call, as a managed Mac may update another way.
     public var isPerMac: Bool {
-        self == .textSize || self == .columnWidth
+        self == .textSize || self == .columnWidth || self == .checksForUpdatesAutomatically
     }
 }
 
@@ -48,6 +50,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         didSet { lineSpacing = Self.clamp(lineSpacing, to: Self.lineSpacingRange, default: Self.defaultLineSpacing) }
     }
     public var columnWidth = ColumnWidth.readable
+    /// Whether Markneat looks for a newer version when it opens and every 6 hours (`AppUpdateManager`).
+    public var checksForUpdatesAutomatically = true
     public internal(set) var editedAt: [SettingsField: Date] = [:]
 
     public init() {}
@@ -66,6 +70,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         let spacing = (try? container.decodeIfPresent(Double.self, forKey: .lineSpacing)) ?? defaults.lineSpacing
         lineSpacing = Self.clamp(spacing, to: Self.lineSpacingRange, default: Self.defaultLineSpacing)
         columnWidth = (try? container.decodeIfPresent(ColumnWidth.self, forKey: .columnWidth)) ?? defaults.columnWidth
+        checksForUpdatesAutomatically = (try? container.decodeIfPresent(Bool.self, forKey: .checksForUpdatesAutomatically))
+            ?? defaults.checksForUpdatesAutomatically
         let stamps = (try? container.decodeIfPresent([String: Date].self, forKey: .editedAt)) ?? [:]
         // A field a newer version added is dropped rather than failing the rest.
         editedAt = Dictionary(uniqueKeysWithValues: stamps.compactMap { key, date in SettingsField(rawValue: key).map { ($0, date) } })
@@ -83,6 +89,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
         try container.encode(codeFont, forKey: .codeFont)
         try container.encode(lineSpacing, forKey: .lineSpacing)
         try container.encode(columnWidth, forKey: .columnWidth)
+        try container.encode(checksForUpdatesAutomatically, forKey: .checksForUpdatesAutomatically)
         try container.encode(Dictionary(uniqueKeysWithValues: editedAt.map { ($0.key.rawValue, $0.value) }), forKey: .editedAt)
     }
 
@@ -124,6 +131,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
                 lineSpacing != other.lineSpacing
             case .columnWidth:
                 columnWidth != other.columnWidth
+            case .checksForUpdatesAutomatically:
+                checksForUpdatesAutomatically != other.checksForUpdatesAutomatically
             }
         }
     }
@@ -150,6 +159,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
             lineSpacing = other.lineSpacing
         case .columnWidth:
             columnWidth = other.columnWidth
+        case .checksForUpdatesAutomatically:
+            checksForUpdatesAutomatically = other.checksForUpdatesAutomatically
         }
     }
 
@@ -172,6 +183,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
         case codeFont
         case lineSpacing
         case columnWidth
+        case checksForUpdatesAutomatically
         case editedAt
     }
 }

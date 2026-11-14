@@ -82,6 +82,12 @@ public struct AppStorageProfile: @unchecked Sendable {
         applicationSupportDirectory.appendingPathComponent("recent-workspaces.json")
     }
 
+    /// Staged updates, their metadata, and the install helper's scripts and logs (`DefaultAppUpdateStager`). The dev
+    /// build's Application Support folder is its own, so its updates never mix with the release build's.
+    public var updatesDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent("Updates", isDirectory: true)
+    }
+
     /// Where deletions go: the real Trash for production, and a folder of the profile's own for ephemeral profiles,
     /// whose deletions would otherwise fill the developer's Trash.
     public var trash: any FileTrashing {

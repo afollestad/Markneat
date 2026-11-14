@@ -70,6 +70,8 @@ private struct SettingsDetail: View {
                     EditingSettingsPage(model: model)
                 case .general:
                     GeneralSettingsPage(model: model)
+                case .updates:
+                    UpdatesSettingsPage(model: model)
                 }
             }
             .padding(SettingsScreenLayout.settingsContentInset)

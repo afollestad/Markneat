@@ -30,6 +30,8 @@ protocol AppSystem: AnyObject {
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool
     /// Asks whether to quit though edits to `fileNames` couldn't be saved.
     func confirmQuitLosingEdits(fileNames: [String]) -> Bool
+    /// Asks whether to quit and install the downloaded Markneat `version` now.
+    func askToRestartForUpdate(version: String) -> Bool
 }
 
 /// What stands between a closed window's edits and the disk.
@@ -203,6 +205,16 @@ final class LiveSystem: AppSystem {
         let quit = alert.addButton(withTitle: "Quit Anyway")
         quit.hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    func askToRestartForUpdate(version: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Restart to Update?"
+        alert.informativeText = "Markneat \(version) is downloaded and verified. Markneat saves your changes, quits, installs it, and "
+            + "opens again. You can also install it later from Settings ▸ Updates."
+        alert.addButton(withTitle: "Install & Relaunch")
+        alert.addButton(withTitle: "Later")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }
 

@@ -1,0 +1,132 @@
+import Foundation
+import Synchronization
+import Testing
+
+import MarkneatKit
+import MarkneatTestSupport
+
+/// The real runner against `/bin/sh`, `/bin/echo`, and `/bin/sleep`, which every macOS install has.
+struct ProcessCommandRunnerTests {
+    @Test
+    func capturesBothStreamsAndTheExitCode() async throws {
+        let result = try await ProcessCommandRunner().run(
+            URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf out; printf err >&2; exit 3"],
+            currentDirectory: nil,
+            timeout: .seconds(30)
+        )
+
+        #expect(result.exitCode == 3)
+        #expect(result.standardOutputText == "out")
+        #expect(result.standardErrorText == "err")
+    }
+
+    @Test
+    func argumentsAreNeverShellExpanded() async throws {
+        let result = try await ProcessCommandRunner().run(
+            URL(fileURLWithPath: "/bin/echo"),
+            arguments: ["$HOME", "a;b", "*"],
+            currentDirectory: nil,
+            timeout: .seconds(30)
+        )
+
+        #expect(result.standardOutputText == "$HOME a;b *\n")
+    }
+
+    @Test
+    func anExpiredTimeoutThrows() async {
+        // The injected sleep returns at once, so the timeout fires without waiting on the clock.
+        let runner = ProcessCommandRunner(sleep: { _ in })
+
+        await #expect(throws: CommandError.timedOut(executable: "sleep", after: .seconds(5))) {
+            _ = try await runner.run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], currentDirectory: nil, timeout: .seconds(5))
+        }
+    }
+
+    @Test
+    func aMissingExecutableIsALaunchFailure() async {
+        let error = await #expect(throws: CommandError.self) {
+            _ = try await ProcessCommandRunner().run(
+                URL(fileURLWithPath: "/nonexistent/codesign"),
+                arguments: [],
+                currentDirectory: nil,
+                timeout: .seconds(30)
+            )
+        }
+        guard case .launchFailed(let executable, _) = error else {
+            Issue.record("Expected a launch failure, got \(String(describing: error))")
+            return
+        }
+        #expect(executable == "codesign")
+    }
+
+    @Test
+    func aTimeoutReturnsWhileAGrandchildHoldsThePipes() async throws {
+        // A wrapper that backgrounds its child instead of `exec`ing it. `terminate()` signals the whole process
+        // group, so the child ignores SIGTERM to outlive the wrapper while holding the inherited pipes; it reports
+        // its PID only once the trap is set.
+        try await expectTimeoutReturns(script: #"/bin/sh -c 'trap "" TERM; echo $$ > "$1"; exec /bin/sleep 60' sh "$1" & wait"#)
+    }
+
+    @Test
+    func aProcessIgnoringSIGTERMIsKilledAfterTheGracePeriod() async throws {
+        try await expectTimeoutReturns(script: #"trap "" TERM; echo $$ > "$1"; exec /bin/sleep 60"#)
+    }
+
+    /// Runs `script` with a FIFO path as `$1`. The timeout fires only once the script has written a PID to it, so the
+    /// interruption meets the state under test; the grace period then expires at once.
+    private func expectTimeoutReturns(script: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let fifo = folder.url.appendingPathComponent("ready")
+        #expect(mkfifo(fifo.path, 0o600) == 0)
+        let gate = FIFOGate(fifo: fifo)
+        let runner = ProcessCommandRunner(sleep: { _ in await gate.wait() })
+
+        await #expect(throws: CommandError.timedOut(executable: "sh", after: .seconds(60))) {
+            _ = try await runner.run(
+                URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", script, "sh", fifo.path],
+                currentDirectory: nil,
+                timeout: .seconds(60)
+            )
+        }
+        if let pid = gate.pid {
+            kill(pid, SIGKILL)
+        }
+    }
+}
+
+/// The first wait blocks until the script writes its PID to the FIFO; later waits return at once.
+private final class FIFOGate: Sendable {
+    private let fifo: URL
+    private let state = Mutex<(opened: Bool, pid: Int32?)>((false, nil))
+
+    init(fifo: URL) {
+        self.fifo = fifo
+    }
+
+    var pid: Int32? {
+        state.withLock { $0.pid }
+    }
+
+    func wait() async {
+        let isFirst = state.withLock { state in
+            defer { state.opened = true }
+            return !state.opened
+        }
+        guard isFirst else {
+            return
+        }
+        let fifo = fifo
+        // Opening a FIFO for reading blocks until the writer opens it, so read off the cooperative pool.
+        let text = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                let data = FileHandle(forReadingAtPath: fifo.path)?.readDataToEndOfFile() ?? Data()
+                continuation.resume(returning: String(bytes: data, encoding: .utf8) ?? "")
+            }
+        }
+        let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        state.withLock { $0.pid = pid }
+    }
+}

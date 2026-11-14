@@ -44,6 +44,7 @@ enum MenuHome: Hashable {
 /// view does, and would take them from the text. ⌥⌘ with an arrow moves nothing in text, so it can move blocks.
 enum MenuCommand: CaseIterable {
     case about
+    case checkForUpdates
     case settings
     case makeDefaultMarkdownApp
     case newFile
@@ -123,6 +124,7 @@ enum MenuCommand: CaseIterable {
     var title: String {
         switch self {
         case .about: "About Markneat"
+        case .checkForUpdates: "Check for Updates…"
         case .settings: "Settings…"
         case .makeDefaultMarkdownApp: "Make Markneat the Default Markdown App…"
         case .newFile: "New File"
@@ -243,7 +245,7 @@ enum MenuCommand: CaseIterable {
 
     var home: MenuHome {
         switch self {
-        case .about, .settings, .makeDefaultMarkdownApp: .app
+        case .about, .checkForUpdates, .settings, .makeDefaultMarkdownApp: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind,
              .findInWorkspace:
             .edit

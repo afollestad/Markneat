@@ -2,12 +2,13 @@ import Foundation
 import MarkneatKit
 import Observation
 
-/// The Settings window: which page shows, the settings its controls change, and what the General page asks of macOS
-/// (whether Markneat opens Markdown files, and making it).
+/// The Settings window: which page shows, the settings its controls change, what the General page asks of macOS
+/// (whether Markneat opens Markdown files, and making it), and the Updates page's updater.
 @MainActor
 @Observable
 final class SettingsModel {
     var page = SettingsPage.appearance
+    @ObservationIgnored let updates: UpdatesModel
     private(set) var isDefaultMarkdownApp: Bool
     /// While macOS is making Markneat the default, so Make Default can't ask twice.
     private(set) var isMakingDefault = false
@@ -19,6 +20,7 @@ final class SettingsModel {
     init(services: AppServices) {
         store = services.settings
         system = services.system
+        updates = services.updates
         isDefaultMarkdownApp = services.system.isDefaultMarkdownApp
     }
 
@@ -34,6 +36,24 @@ final class SettingsModel {
     /// Markneat the Default Markdown App…, may have changed which app opens Markdown files since.
     func refreshDefaultApp() {
         isDefaultMarkdownApp = system.isDefaultMarkdownApp
+    }
+
+    func setChecksForUpdatesAutomatically(_ isOn: Bool) {
+        update { $0.checksForUpdatesAutomatically = isOn }
+        updates.checksAutomaticallyChanged(to: isOn)
+    }
+
+    /// For the toolbar's gear: while it shows a badge, it opens Updates; otherwise Settings opens where it was.
+    func openFromToolbar() {
+        if updates.manager.badgeState != .none {
+            page = .updates
+        }
+    }
+
+    /// Markneat ▸ Check for Updates…: Updates, checking.
+    func checkForUpdates() {
+        page = .updates
+        Task { await updates.check() }
     }
 
     func makeDefaultMarkdownApp() async {
@@ -57,6 +77,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case appearance
     case editing
     case general
+    case updates
 
     var id: Self { self }
 
@@ -65,6 +86,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .editing: "Editing"
         case .general: "General"
+        case .updates: "Updates"
         }
     }
 
@@ -73,6 +95,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush"
         case .editing: "pencil"
         case .general: "gearshape"
+        case .updates: "arrow.down.circle"
         }
     }
 
@@ -81,6 +104,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "How documents look: the theme, fonts, text size, spacing, and column width."
         case .editing: "Spelling and grammar checks as you type."
         case .general: "Which app opens Markdown files."
+        case .updates: "New versions of Markneat, downloaded and verified before they install."
         }
     }
 }

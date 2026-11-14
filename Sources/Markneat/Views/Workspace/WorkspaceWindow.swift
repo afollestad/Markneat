@@ -61,7 +61,7 @@ struct WorkspaceWindow: View {
         .toolbar {
             FormattingToolbar(model: model)
             OutlineToolbarButton(model: model)
-            SettingsToolbarButton()
+            SettingsToolbarButton(settings: model.services.settingsWindow)
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 640, minHeight: 420)

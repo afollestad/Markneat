@@ -46,6 +46,7 @@ enum WelcomeTemplate {
     - View ▸ Show All Files lists a folder's other files too
     - ⌘, opens Settings, for the theme, fonts, line spacing, and column width; ⌘+ and ⌘− change the text size, and ⌘0 \
     puts it back
+    - A dot on the Settings gear means a new version of Markneat is out; Markneat ▸ Check for Updates… looks right away
 
     ## Markdown at a glance
 

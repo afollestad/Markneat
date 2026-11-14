@@ -14,6 +14,7 @@ struct AppSettingsTests {
         #expect(settings.checksSpelling)
         #expect(settings.checksGrammar)
         #expect(!settings.showsAllFiles)
+        #expect(settings.checksForUpdatesAutomatically)
         #expect(settings.textSize == AppSettings.textSizeRange.upperBound)
         #expect(settings.editedAt == [.textSize: Date(timeIntervalSinceReferenceDate: 0)])
     }
@@ -35,17 +36,20 @@ struct AppSettingsTests {
         #expect(reread == settings)
     }
 
-    /// Column width, like text size, stays this Mac's: another Mac's edit to it doesn't apply.
+    /// Column width and update checks, like text size, stay this Mac's: another Mac's edit to them doesn't apply.
     @Test
-    func columnWidthStaysThisMacs() {
+    func perMacFieldsStayThisMacs() {
         var local = AppSettings()
         var remote = AppSettings()
         remote.columnWidth = .full
+        remote.checksForUpdatesAutomatically = false
         remote.theme = .dark
-        remote.editedAt = [.columnWidth: Date(timeIntervalSince1970: 10), .theme: Date(timeIntervalSince1970: 10)]
+        let edited = Date(timeIntervalSince1970: 10)
+        remote.editedAt = [.columnWidth: edited, .checksForUpdatesAutomatically: edited, .theme: edited]
         local.editedAt = [:]
         let merged = local.merging(remote)
         #expect(merged.columnWidth == .readable)
+        #expect(merged.checksForUpdatesAutomatically)
         #expect(merged.theme == .dark)
     }
 

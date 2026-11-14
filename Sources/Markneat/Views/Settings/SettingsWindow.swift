@@ -8,7 +8,7 @@ struct SettingsWindow: View {
     @State private var model: SettingsModel
 
     init(services: AppServices) {
-        _model = State(initialValue: SettingsModel(services: services))
+        _model = State(initialValue: services.settingsWindow)
     }
 
     var body: some View {
@@ -19,16 +19,63 @@ struct SettingsWindow: View {
 
 /// The trailing toolbar gear, which opens Settings.
 struct SettingsToolbarButton: ToolbarContent {
+    let settings: SettingsModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button {
+            SettingsGearButton(badge: settings.updates.manager.badgeState) {
+                settings.openFromToolbar()
                 openWindow(id: SettingsWindow.id)
-            } label: {
-                Label("Settings", systemImage: "gearshape")
             }
-            .help("Settings")
+        }
+    }
+}
+
+/// The gear, with a dot when an update is available (accent) or ready to install (green); either opens Updates.
+struct SettingsGearButton: View {
+    let badge: AppUpdateBadgeState
+    let action: () -> Void
+    @Environment(\.appAccent) private var accent
+
+    var body: some View {
+        Button(action: action) {
+            // A `Label`, so the toolbar's overflow menu and its Icon and Text mode still name it.
+            Label {
+                Text("Settings")
+            } icon: {
+                Image(systemName: "gearshape")
+                    .overlay(alignment: .topTrailing) {
+                        if let color = badgeColor {
+                            Circle()
+                                .fill(color)
+                                .frame(width: 7, height: 7)
+                                // A fixed dark ring cuts the dot out of the glyph in both appearances; `.background`
+                                // resolves white in light mode and reads as a halo instead.
+                                .overlay(Circle().strokeBorder(Color(white: 0.12), lineWidth: 1))
+                                .offset(x: 3, y: -2)
+                        }
+                    }
+            }
+        }
+        .help(helpText)
+        .accessibilityLabel("Settings")
+        .accessibilityValue(badge.accessibilityValue)
+    }
+
+    private var badgeColor: Color? {
+        switch badge {
+        case .none: nil
+        case .updateAvailable: Color(nsColor: accent)
+        case .readyToInstall: .green
+        }
+    }
+
+    private var helpText: String {
+        switch badge {
+        case .none: "Settings"
+        case .updateAvailable: "Settings: an update is available"
+        case .readyToInstall: "Settings: an update is ready to install"
         }
     }
 }

@@ -21,6 +21,10 @@ struct MarkneatCommands: Commands {
         let _ = services.router.attach { [openWindow] workspace in openWindow(value: workspace) }
         CommandGroup(replacing: .appInfo) {
             Button(MenuCommand.about.title) { AboutPanel.show() }
+            Button(MenuCommand.checkForUpdates.title) {
+                services.settingsWindow.checkForUpdates()
+                openWindow(id: SettingsWindow.id)
+            }
         }
         CommandGroup(replacing: .appSettings) {
             Button(MenuCommand.settings.title) { openWindow(id: SettingsWindow.id) }

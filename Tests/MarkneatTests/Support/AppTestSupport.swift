@@ -85,8 +85,21 @@ final class FakeSystem: AppSystem {
         return orphanAnswers.isEmpty ? false : orphanAnswers.removeFirst()
     }
 
+    /// How many times quitting over unsaved edits was asked about.
+    var quitConfirmations = 0
+
     func confirmQuitLosingEdits(fileNames: [String]) -> Bool {
-        answersQuitAnyway
+        quitConfirmations += 1
+        return answersQuitAnyway
+    }
+
+    /// The versions a restart to update was offered for, and the answer.
+    var restartOffers: [String] = []
+    var answersRestartToUpdate = false
+
+    func askToRestartForUpdate(version: String) -> Bool {
+        restartOffers.append(version)
+        return answersRestartToUpdate
     }
 }
 
@@ -101,8 +114,9 @@ struct TestApp {
     /// Every workspace the router asked SwiftUI to open a window for.
     let opened = OpenedWindows()
 
-    init() {
-        services = AppServices(profile: profile, system: system, clock: clock, monitorFactory: { _, _ in nil })
+    /// `updates` stands in for the updater, which is otherwise an offline one (`AppUpdateStubs`).
+    init(updates: AppUpdateManager? = nil) {
+        services = AppServices(profile: profile, system: system, clock: clock, monitorFactory: { _, _ in nil }, updates: updates)
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }
 

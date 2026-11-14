@@ -28,7 +28,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, moving files with their links, HTML export, settings, and open documents |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, moving files with their links, HTML export, settings, open documents, and the updater |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatBenchmarks` | The scroll and source-mode benchmarks `./scripts/benchmark.sh` runs |
@@ -71,7 +71,7 @@ Reports land in `.build/benchmarks/` as JSON. Run benchmarks in release (the scr
 
 ## Debug builds
 
-Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. `./scripts/build.sh` signs them with your Apple Development certificate when you have one (`DEBUG_CODESIGN_IDENTITY=-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds.
+Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one (`DEBUG_CODESIGN_IDENTITY=-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds.
 
 ## App data
 
@@ -83,8 +83,19 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | `workspaces.json` | The iCloud workspaces' names and which was used last |
 | `workspace-state.json` | Each workspace window's open file, expanded folders, files still named after their first line, whether the outline shows, and the files opened lately |
 | `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
+| `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
 
 Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten.
+
+## Releases
+
+Markneat updates itself from the public GitHub Releases of `afollestad/markneat`, checking when it opens and every 6 hours (Settings ▸ Updates). A release it can install:
+
+- is tagged `v` plus `CFBundleShortVersionString` from `Resources/Info.plist` (`v1.2.0`), and is neither a draft nor a prerelease;
+- carries a `Markneat.app.zip` asset with `Markneat.app` at the top of the archive (`ditto -c -k --keepParent`), which GitHub gives the SHA-256 digest the download is checked against;
+- is a release build (bundle ID `com.afollestad.markneat`) signed with a Developer ID from the same team as the copy being updated, and notarized with the ticket stapled, so Gatekeeper accepts it even offline.
+
+Markneat downloads the newest such release only when asked, checks all of the above, and installs it when you choose Install & Relaunch: a helper swaps the app in after Markneat quits and opens it again, putting the old copy back if anything fails. A copy running from a disk image, a folder you can't write to, or `.build/` can check for updates but not install them.
 
 ## Accent color
 

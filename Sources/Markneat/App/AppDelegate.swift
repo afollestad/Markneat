@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         Task {
             await DefaultAppPrompt.runIfNeeded(services: services)
+            // After the default-app question, so a launch never stacks two alerts.
+            await services.updates.start()
         }
     }
 
