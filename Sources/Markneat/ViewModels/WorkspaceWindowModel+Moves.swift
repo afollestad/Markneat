@@ -125,7 +125,7 @@ extension WorkspaceWindowModel {
             self.error = WorkspaceError(copying ? "Couldn't Copy “\(itemName)”" : "Couldn't Move “\(itemName)”", error)
             return
         }
-        if !crosses, let landed = WorkspacePaths.relativePath(of: outcome.destination, in: root) {
+        if !crosses, let landed = itemPath(of: outcome.destination) {
             await landedHere(path, at: landed, copying: copying)
         } else if !copying {
             await left(path)

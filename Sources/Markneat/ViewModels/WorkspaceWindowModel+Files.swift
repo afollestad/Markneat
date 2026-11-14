@@ -202,6 +202,15 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// `url`'s path in the workspace, from the folder it's in by its own name, or `nil` outside it. The relative path
+    /// of the item itself would follow a symbolic link to wherever it leads, naming a moved `Link.md` by its target.
+    func itemPath(of url: URL) -> String? {
+        guard let root, let folder = WorkspacePaths.relativePath(of: url.deletingLastPathComponent(), in: root) else {
+            return nil
+        }
+        return Self.join(folder, url.lastPathComponent)
+    }
+
     static func join(_ folder: String, _ name: String) -> String {
         folder.isEmpty ? name : folder + "/" + name
     }

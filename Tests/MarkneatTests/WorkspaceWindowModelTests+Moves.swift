@@ -151,6 +151,27 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A note that is a symbolic link is followed to where it moved, by its own name, not its target's.
+    @Test
+    func aMovedLinkIsFollowedByItsOwnName() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: ["Real.md": "# Real\n", "Archive/Log.md": "# Log\n"])
+        try FileManager.default.createSymbolicLink(
+            at: notes.appendingPathComponent("Link.md"), withDestinationURL: notes.appendingPathComponent("Real.md")
+        )
+        let window = await app.window(.internal(.notes))
+        window.select("Link.md")
+
+        await window.transfer("Link.md", into: "Archive", copying: false)
+
+        #expect(window.selectedPath == "Archive/Link.md")
+        #expect(window.isExpanded("Archive"))
+        try await waitUntil { window.document?.session?.url.deletingLastPathComponent().lastPathComponent == "Archive" }
+        #expect(window.openFile == "Archive/Link.md")
+        await window.deactivate()
+    }
+
     /// Move To lists the folders the sidebar shows, never the item's own or anything inside it, and the other
     /// workspaces; a move there takes the open file out of this window.
     @Test

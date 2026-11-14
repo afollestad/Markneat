@@ -291,10 +291,10 @@ extension WorkspaceWindowModel {
     /// the workspace closes it here. A new name someone gave it outside Markneat ends auto-naming, as renaming it in
     /// the sidebar does.
     func openFileMoved(to url: URL) {
-        guard let root, let old = openFile else {
+        guard root != nil, let old = openFile else {
             return
         }
-        guard let path = WorkspacePaths.relativePath(of: url, in: root), !path.isEmpty else {
+        guard let path = itemPath(of: url), !path.isEmpty else {
             services.workspaceState.itemRemoved(old, in: workspace)
             Task { await closeOpenFile() }
             return
