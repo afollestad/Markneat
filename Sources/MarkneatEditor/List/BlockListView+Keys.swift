@@ -24,8 +24,9 @@ extension BlockListView {
         let kind = document.leaves[leafIndex].kind
         let selection = view.selectedRange()
         let caret = Self.modelOffset(selection.location, in: view)
-        // A table's keys first: a table in a list item takes Tab and Return for its cells.
-        if performTableKey(selector, in: view, leafIndex: leafIndex)
+        // A Return taken back first, then a table's keys: a table in a list item takes Tab and Return for its cells.
+        if (selection.length == 0 && takeBackPushDown(selector, at: leafIndex, caret: caret, in: view))
+            || performTableKey(selector, in: view, leafIndex: leafIndex)
             || performListKey(selector, leafIndex: leafIndex, selection: selection, caret: caret) {
             return true
         }
@@ -65,9 +66,18 @@ extension BlockListView {
     /// Return in a paragraph or heading: a fence or rule typed as its text becomes that block (`ReturnShortcut`), and
     /// anything else splits it. Code and the other text blocks take Return as a line of their own (returns false),
     /// except after front matter's closing line, which nothing more of it can follow: there it starts the paragraph
-    /// after it.
+    /// after it. At the very start of an HTML or raw block, where the file would read a blank line as the gap before it,
+    /// Return pushes the block down; front matter, which nothing can go before, refuses it.
     private func pressedReturn(in leafIndex: Int, kind: LeafKind, selection: NSRange, caret: Int, view: TextBlockView) -> Bool {
         guard Self.isInline(kind) else {
+            if selection.location == 0, selection.length == 0, Self.holdsNoLeadingBlankLine(kind) {
+                if kind == .frontMatter {
+                    NSSound.beep()
+                } else {
+                    split(leafIndex, replacing: selection, in: view)
+                }
+                return true
+            }
             guard kind == .frontMatter, caret == Self.endOffset(of: view), Self.endsOnCloser(view.string),
                   let id = document?.leaves[leafIndex].id, segmented[id] == nil else {
                 return false
@@ -80,6 +90,44 @@ extension BlockListView {
         }
         split(leafIndex, replacing: selection, in: view)
         return true
+    }
+
+    /// Backspace at the start of the block Return just pushed down, or Delete in the empty block it left above, takes the
+    /// Return back whole (`blockPushedDownByLastSplit`), whatever the block: a list key would take the pushed-down item's
+    /// marker away, joining it into the empty item as a second block, and an HTML or raw block, of the other sort, would
+    /// only see the empty block go, not its separator come back. Returns whether it did.
+    private func takeBackPushDown(_ selector: Selector, at leafIndex: Int, caret: Int, in view: TextBlockView) -> Bool {
+        guard let document, let pushed = document.blockPushedDownByLastSplit else {
+            return false
+        }
+        switch selector {
+        case #selector(NSResponder.deleteBackward(_:)) where caret == 0 && leafIndex == pushed:
+            break
+        case #selector(NSResponder.deleteForward(_:)) where caret == Self.endOffset(of: view) && leafIndex == pushed - 1:
+            break
+        default:
+            return false
+        }
+        var joined: DocumentPosition?
+        commitStructural(touching: pushed - 1) { document in
+            reconcile([leafIndex], in: &document)
+            joined = document.mergeWithPrevious(at: pushed)
+        }
+        if let joined {
+            placeCaret(at: joined)
+        }
+        return true
+    }
+
+    /// Whether a block of `kind` can't start with a blank line, which the file would read as the gap before it. Code
+    /// can: a fence holds it, and indented code with one is written fenced.
+    private static func holdsNoLeadingBlankLine(_ kind: LeafKind) -> Bool {
+        switch kind {
+        case .htmlBlock, .raw, .frontMatter:
+            true
+        default:
+            false
+        }
     }
 
     /// Whether front matter's text ends on a closing `---` or `...` line, as `FrontMatterScanner` reads one.

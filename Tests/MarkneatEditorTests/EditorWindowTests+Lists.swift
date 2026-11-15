@@ -49,6 +49,23 @@ extension EditorWindowTests {
         editing.controller.undoManager.undo()
         editing.controller.undoManager.undo()
         #expect(editing.markdown == "- [ ] task\n- b\n")
+
+        // Right after a Return that cut the item's text, too: the new item's marker goes, not the Return.
+        let split = Editing("- ab\n")
+        defer { split.close() }
+        split.place(0, 1)
+        split.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(split.markdown == "- a\n- b\n")
+        split.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(split.markdown == "- a\n\n  b\n")
+        // And after one at the end of the block above, which pushed nothing down.
+        let below = Editing("para\n\n- item\n")
+        defer { below.close() }
+        below.place(0, Int.max)
+        below.press(#selector(NSResponder.insertNewline(_:)))
+        below.place(2, 0)
+        below.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(below.markdown == "para\n\n\n\nitem\n")
     }
 
     @Test

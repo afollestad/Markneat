@@ -130,9 +130,14 @@ struct Writer {
             rewritten.append(true)
             comparesContent.append(compares)
         }
+        // An empty paragraph in a quote writes the quote's `>` and nothing else: a blank line there, too, unless it opens
+        // an item, whose marker on the line before (in its separator) stays open for what comes next.
+        let isQuotedBlank = kind == .paragraph && !containers.frames.dropFirst(
+            ContainerPrefixes.sharedDepth(previous?.containers ?? .root, containers)
+        ).contains(where: Self.isItem)
         leaves.append(written)
         previous = written
-        if output[trivia.upperBound...].contains(where: { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 }) {
+        if output[trivia.upperBound...].contains(where: { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 && !(isQuotedBlank && $0 == 62) }) {
             previousText = written
         }
     }

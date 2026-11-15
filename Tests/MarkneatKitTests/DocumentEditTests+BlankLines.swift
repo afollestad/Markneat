@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+/// Blank lines a Return or a delete leaves, which a save once read back differently and reloaded the view for: an empty
+/// paragraph right under a paragraph, one opening a quote, a blank line at an HTML or raw block's start, and an emptied
+/// paragraph in a quote.
+extension DocumentEditTests {
+    /// Return at the start of a block right under a paragraph leaves an empty paragraph with a gap of its own, so text
+    /// typed in it doesn't continue the paragraph above.
+    @Test(arguments: [
+        ("para\n# H\n", "para\n\nx\n\n# H\n"),
+        ("- item\n# H\n", "- item\n\nx\n\n# H\n"),
+        ("para\n<div>\nhi\n</div>\n", "para\n\nx\n\n<div>\nhi\n</div>\n")
+    ])
+    func returnUnderAParagraphLeavesAGap(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let pushed = document.split(at: DocumentPosition(index: 1, offset: 0))
+        #expect(pushed == 2)
+        #expect(!MarkdownSerializer.serialize(document).isReparsed)
+        let typed = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// Return at the start of a quote's first block leaves an empty line in the quote, written as a bare `>`, which
+    /// reads back as nothing: the save check doesn't count it, as there's nothing there to lose, rather than reloading
+    /// the view without it.
+    @Test(arguments: [
+        ("> foo\n", ">\n>\n> foo\n"),
+        ("Intro.\n\n> foo\n> bar\n", "Intro.\n\n>\n>\n> foo\n> bar\n"),
+        ("- > foo\n", "- >\n  >\n  > foo\n"),
+        ("> <div>\n> hi\n> </div>\n", ">\n>\n> <div>\n> hi\n> </div>\n"),
+        // A bare `>`, and an empty heading, leave two blank lines in a quote with nothing else.
+        (">\n", ">\n>\n>\n"),
+        ("> ##\n", ">\n>\n>\n")
+    ])
+    func returnAtAQuotesStart(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let index = document.leaves.count - 1
+        let split = document.split(at: DocumentPosition(index: index, offset: 0))
+        #expect(split != nil)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+        // Text typed in the line then holds it.
+        if document.leaves[index].kind == .paragraph {
+            let typed = document.replaceText(in: 0..<0, ofLeaf: index, with: "x")
+            #expect(typed)
+            #expect(!MarkdownSerializer.serialize(document).isReparsed)
+        }
+    }
+
+    /// A container with nothing else in it still counts to the save check: its bare marker reads back as one, and so
+    /// does a container's whose only block is the bare marker of another inside it.
+    @Test
+    func anEmptyContainerStillCounts() {
+        let quote = MarkdownParser.parse(SourceBuffer(">\n"))
+        let blocks = quote.leaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) }
+        #expect(BlockSignature.sequence(blocks).count == 1)
+
+        var nested = MarkdownParser.parse(SourceBuffer("> a\n>\n> > b\n"))
+        let emptied = nested.replaceText(in: 0..<1, ofLeaf: 0, with: "") && nested.replaceText(in: 0..<1, ofLeaf: 1, with: "")
+        #expect(emptied)
+        let serialized = MarkdownSerializer.serialize(nested)
+        #expect(String(utf8: serialized.bytes) == ">\n>\n> >\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// Return at the very start of an HTML or raw block pushes it down, as a paragraph's does: a blank line at its start
+    /// would read as the gap before it. Elsewhere in it, or anywhere in front matter, which nothing can go before, it
+    /// doesn't split (the editor makes it a line of the block's own, or refuses it).
+    @Test(arguments: [
+        ("<div>\nhi\n</div>\n\nAfter.\n", "x\n\n<div>\nhi\n</div>\n\nAfter.\n"),
+        ("[a]: /u\n\nAfter.\n", "x\n\n[a]: /u\n\nAfter.\n")
+    ])
+    func returnAtTheStartOfHTMLOrRawPushesItDown(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let pushed = document.split(at: DocumentPosition(index: 0, offset: 0))
+        #expect(pushed == 1)
+        #expect(!MarkdownSerializer.serialize(document).isReparsed)
+        let typed = document.replaceText(in: 0..<0, ofLeaf: 0, with: "x")
+        #expect(typed)
+        #expect(written(document) == expected)
+
+        var inside = MarkdownParser.parse(SourceBuffer(source))
+        let insideSplit = inside.split(at: DocumentPosition(index: 0, offset: 1))
+        #expect(insideSplit == nil)
+        // Emptied, it still pushes down, rather than take Return for nothing.
+        var emptied = MarkdownParser.parse(SourceBuffer(source))
+        let cleared = emptied.replaceText(in: 0..<emptied.content(at: 0).length, ofLeaf: 0, with: "")
+        let pushedEmpty = emptied.split(at: DocumentPosition(index: 0, offset: 0))
+        #expect(cleared && pushedEmpty == 1)
+        // Only its own start joins the Return back: the block after it joins it as ever.
+        let joined = emptied.mergeWithPrevious(at: 2)
+        #expect(joined == DocumentPosition(index: 1, offset: 0))
+        #expect(emptied.leaves[0].kind == .paragraph)
+        var matter = MarkdownParser.parse(SourceBuffer("---\ntitle: x\n---\n"))
+        let matterSplit = matter.split(at: DocumentPosition(index: 0, offset: 0))
+        #expect(matterSplit == nil)
+    }
+
+    /// An emptied paragraph in a quote is a blank line, as one outside is: the indented line after it, written with
+    /// its old indent, would continue the list item above.
+    @Test
+    func anEmptiedParagraphInAQuoteIsABlankLine() {
+        var document = MarkdownParser.parse(SourceBuffer("> - a\n>\n> x\n>\n>   b\n"))
+        let typed = document.replaceText(in: 1..<1, ofLeaf: 2, with: "z")
+        let emptied = document.replaceText(in: 0..<1, ofLeaf: 1, with: "")
+        #expect(typed && emptied)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "> - a\n>\n>\n>\n> bz\n")
+        #expect(!serialized.isReparsed)
+
+        // One that opens an item, its marker alone on the line before, still closes that item for indented code after.
+        var opening = MarkdownParser.parse(SourceBuffer("-\n  > x\n\n---\n\n    code\n    *not em*\n"))
+        let cleared = opening.replaceText(in: 0..<1, ofLeaf: 0, with: "")
+        let joined = opening.mergeWithPrevious(at: 2)
+        #expect(cleared && joined != nil)
+        let written = MarkdownSerializer.serialize(opening)
+        #expect(String(utf8: written.bytes) == "-\n  >\n\n```\ncode\n*not em*\n```\n")
+        #expect(!written.isReparsed)
+    }
+}

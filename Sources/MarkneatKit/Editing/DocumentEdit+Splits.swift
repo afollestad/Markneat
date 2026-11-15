@@ -4,9 +4,10 @@ import Foundation
 extension MarkdownDocument {
     /// Splits a paragraph, heading, or empty container's leaf at `position`, as Return does. In a list item, the second
     /// half starts a new item after it, taking along the item's later leaves; at the item's end, the new item goes
-    /// after them instead, and at its start, a new empty item goes before it. Returns the index of the leaf the caret
-    /// goes to (the second half, or the block pushed down), or `nil` for a kind that doesn't split (code and tables
-    /// insert line breaks or rows instead). `replacingBreak` makes a hard break right before `position` the split
+    /// after them instead, and at its start, a new empty item goes before it. An HTML or raw block splits only at its
+    /// start, pushed down like the others: anywhere else, Return is a line of its own. Returns the index of the leaf the
+    /// caret goes to (the second half, or the block pushed down), or `nil` for a kind that doesn't split there (code and
+    /// tables insert line breaks or rows instead). `replacingBreak` makes a hard break right before `position` the split
     /// itself (Return after ⇧Return, or at a hard-broken line's start), rather than leaving it to end the first half,
     /// where it shows a blank line and is written as a `<br>`.
     @discardableResult
@@ -22,9 +23,11 @@ extension MarkdownDocument {
             return nil
         }
         self = edited
-        // An empty new block joins back from either side: Backspace in it, or Delete at its end.
-        let joins: Set<Int> = content(at: created).length == 0 ? [created, created + 1] : [created]
-        lastSplit = Split(before: before, epilogue: epilogue, restructuredLists: lists, after: leaves, joins: joins)
+        // Pushed down, the block itself goes on after the new one, and joins back from its start. Any other new block
+        // that's empty joins back from either side: Backspace in it, or Delete at its end.
+        let pushedDown = created == position.index + 1 && leaves[created].id == before[position.index].id ? created : nil
+        let joins: Set<Int> = pushedDown == nil && content(at: created).length == 0 ? [created, created + 1] : [created]
+        lastSplit = Split(before: before, epilogue: epilogue, restructuredLists: lists, after: leaves, joins: joins, pushedDown: pushedDown)
         return created
     }
 
@@ -45,14 +48,20 @@ extension MarkdownDocument {
     private mutating func cut(at position: DocumentPosition) -> Int? {
         let index = position.index
         let leaf = leaves[index]
+        let content = content(at: index)
+        let offset = min(max(position.offset, 0), content.length)
         switch leaf.kind {
         case .paragraph, .heading, .empty:
             break
+        case .htmlBlock, .raw:
+            // A blank line at its start would be the gap before it; front matter has nothing before it.
+            guard offset == 0 else {
+                return nil
+            }
+            return pushDown(at: index)
         default:
             return nil
         }
-        let content = content(at: index)
-        let offset = min(max(position.offset, 0), content.length)
         if offset == 0, content.length > 0 {
             return pushDown(at: index)
         }
@@ -139,6 +148,16 @@ extension MarkdownDocument {
         }
     }
 
+    /// The index of the block the last split pushed down (Return at its start), while nothing has changed since: joining
+    /// it onto the empty block before (`mergeWithPrevious(at:)`) takes the Return straight back, every byte as it was,
+    /// whatever the block, where a list key or a join of blocks of different sorts would do something else.
+    public var blockPushedDownByLastSplit: Int? {
+        guard let split = lastSplit, leaves.isIdentical(to: split.after) else {
+            return nil
+        }
+        return split.pushedDown
+    }
+
     /// The leaves as they were before the last split, when joining at `index` takes that split straight back (Backspace
     /// or Delete right after Return, the leaves the same tree it made): the split's new block took the separator of the
     /// block after it and had its prefixes rewritten, which a plain join can't give back. Returns where the two meet.
@@ -166,4 +185,6 @@ struct Split: Sendable {
     let after: PersistentBTree<Leaf>
     /// The leaves whose join onto the one before takes the split back.
     let joins: Set<Int>
+    /// The block Return at its start pushed down, after the empty block it left.
+    let pushedDown: Int?
 }

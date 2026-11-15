@@ -117,6 +117,31 @@ extension EditorWindowTests {
         #expect(editing.markdown.contains("<p align=\"center\"><i>Oh</i> <b>Hi</b>"))
     }
 
+    /// Return at the very start of an HTML or raw block pushes it down, the caret staying on it, where a blank line in
+    /// it would read as the gap before it; at front matter's start, which nothing can go before, it does nothing.
+    @Test
+    func returnAtTheStartOfHTMLPushesItDown() {
+        let html = Editing("Intro.\n\n<div>\nhi\n</div>\n")
+        defer { html.close() }
+        html.place(1, 0)
+        html.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(html.caret == DocumentPosition(index: 2, offset: 0))
+        html.place(1, 0)
+        html.type("x")
+        #expect(html.markdown == "Intro.\n\nx\n\n<div>\nhi\n</div>\n")
+        // Elsewhere in it, Return is a line of its own.
+        html.place(2, 5)
+        html.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(html.text(2) == "<div>\n\nhi\n</div>")
+
+        let matter = Editing("---\ntitle: x\n---\n\nAfter.\n")
+        defer { matter.close() }
+        matter.place(0, 0)
+        matter.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(matter.markdown == "---\ntitle: x\n---\n\nAfter.\n")
+        #expect(matter.caret == DocumentPosition(index: 0, offset: 0))
+    }
+
     /// A selection takes rendered HTML whole or not at all, however it got an end inside the source (as from a
     /// Shift-click after editing it): Delete takes what's highlighted, never part of the source.
     @Test

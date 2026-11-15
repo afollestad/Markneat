@@ -128,6 +128,47 @@ extension EditorWindowTests {
         #expect(editing.caret == (forward ? DocumentPosition(index: 1, offset: 0) : DocumentPosition(index: 0, offset: end)))
     }
 
+    /// Return at a block's start, then Backspace, or Delete in the empty block it left, leaves the file as it was, for a
+    /// list item (which Backspace would otherwise join into the empty item) and an HTML or raw block (which would keep
+    /// the separator the push gave it), and the caret goes back where Return was pressed.
+    @Test(arguments: [
+        ("- a\n", 0), ("- <div>\n  hi\n  </div>\n", 0), ("para\n<div>\nhi\n</div>\n", 1),
+        ("- a\n  <div>\n  hi\n  </div>\n- b\n", 1), ("[a]: /u\n\nSee [a].\n", 0)
+    ], [false, true])
+    func returnAtAStartThenBackspaceLeavesTheFile(source: (String, Int), forward: Bool) {
+        let (markdown, leaf) = source
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        editing.place(leaf, 0)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.caret == DocumentPosition(index: leaf + 1, offset: 0))
+        if forward {
+            editing.place(leaf, 0)
+        }
+        editing.press(forward ? #selector(NSResponder.deleteForward(_:)) : #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == markdown)
+        #expect(editing.caret == DocumentPosition(index: leaf, offset: 0))
+    }
+
+    /// Only Backspace at the pushed-down block's start, or Delete in the empty block above it, takes a Return back:
+    /// elsewhere the same keys join blocks as ever.
+    @Test(arguments: [false, true])
+    func aReturnIsTakenBackOnlyBesideIt(forward: Bool) {
+        let editing = Editing("Intro.\n\npara\n\nlast\n")
+        defer { editing.close() }
+        editing.place(1, 0)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        if forward {
+            editing.place(2, Int.max)
+            editing.press(#selector(NSResponder.deleteForward(_:)))
+        } else {
+            editing.place(3, 0)
+            editing.press(#selector(NSResponder.deleteBackward(_:)))
+        }
+        #expect(editing.text(2) == "paralast")
+        #expect(editing.caret == DocumentPosition(index: 2, offset: 4))
+    }
+
     /// ↓ on a block's last line goes into the next block near the same horizontal place, and ← at a block's start
     /// goes to the end of the one before.
     @Test

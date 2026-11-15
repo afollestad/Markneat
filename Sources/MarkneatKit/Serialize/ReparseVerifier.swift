@@ -89,23 +89,46 @@ struct BlockSignature: Equatable, CustomStringConvertible {
         }
     }
 
-    /// The blocks Markdown can hold. An empty paragraph has no Markdown of its own (it's written as a blank line), so
-    /// it's left out, unless it's what opens a container: then it's written as that container's bare marker and reads
-    /// back as an empty container.
+    /// The blocks Markdown can hold. A blank block (an empty paragraph, or an empty container's leaf) inside the
+    /// containers of the block before has no Markdown of its own: it's written as a blank line, so it's left out. One
+    /// that opens a container is written as that container's bare marker, which reads back as an empty container,
+    /// unless more of the container after it writes something (Return at a quote's start): text, or the marker of a
+    /// container inside. Then that block opens the container instead.
     private static func expressible(_ blocks: [Block]) -> [Block] {
         var kept: [Block] = []
         var before: ContainerPath?
-        for block in blocks {
+        for (index, block) in blocks.enumerated() {
             defer { before = block.containers }
-            guard block.kind == .paragraph, let content = block.content, isBlank(content.asInline) else {
+            guard isBlank(block) else {
                 kept.append(block)
                 continue
             }
-            if ContainerPrefixes.sharedDepth(before ?? .root, block.containers) < block.containers.depth {
+            let depth = block.containers.depth
+            guard ContainerPrefixes.sharedDepth(before ?? .root, block.containers) < depth else {
+                continue
+            }
+            let rest = blocks[(index + 1)...].prefix { ContainerPrefixes.sharedDepth(block.containers, $0.containers) == depth }
+            var last = block.containers
+            let writesMore = rest.contains { next in
+                defer { last = next.containers }
+                return !isBlank(next) || ContainerPrefixes.sharedDepth(last, next.containers) < next.containers.depth
+            }
+            if !writesMore {
                 kept.append(Block(kind: .empty, containers: block.containers, content: LeafContent.none))
             }
         }
         return kept
+    }
+
+    private static func isBlank(_ block: Block) -> Bool {
+        switch block.kind {
+        case .empty:
+            true
+        case .paragraph:
+            block.content.map { isBlank($0.asInline) } ?? false
+        default:
+            false
+        }
     }
 
     /// Whether inline content has nothing a paragraph could show: whitespace alone, styled by nothing but breaks. (A

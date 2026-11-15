@@ -5,7 +5,8 @@ import Foundation
 extension MarkdownDocument {
     /// Return at the start of the leaf at `index`: an empty paragraph goes above it (an empty item, when the leaf opens
     /// a list item), and the leaf itself stays as written, its item's checkbox, number, and later blocks with it. The
-    /// new leaf takes the leaf's place, separator and all (the blank line before a quote stays before the quote); the
+    /// new leaf takes the leaf's place, separator and all (the blank line before a quote stays before the quote), unless
+    /// there's none (a heading right under a paragraph), where text typed in it would continue the block above; the
     /// leaf's own is the one a new leaf there would get. Returns the leaf's new index.
     mutating func pushDown(at index: Int) -> Int {
         let leaf = leaves[index]
@@ -16,7 +17,9 @@ extension MarkdownDocument {
             containers = ContainerPath(leaf.containers.frames.dropLast() + [.listItem(sibling)])
         }
         var above = newLeaf(.paragraph, containers: containers, content: .inline(.empty))
-        above.trivia = leaf.trivia
+        if item != nil || !bytes(of: leaf.trivia).isEmpty {
+            above.trivia = leaf.trivia
+        }
         var below = leaf
         below.trivia = .automatic
         leaves[index] = below
