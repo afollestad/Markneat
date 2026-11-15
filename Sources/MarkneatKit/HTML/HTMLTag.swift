@@ -49,10 +49,21 @@ public struct HTMLTag: Sendable, Hashable {
         source = rendered()
     }
 
-    private func rendered() -> String {
+    /// The tag written afresh on one line, attributes as they are: a line Markdown starts an HTML block at.
+    public var onOneLine: String {
+        rendered()
+    }
+
+    /// The tag with its last attribute on a line of its own, so the line it starts on holds no whole tag, which
+    /// Markdown would start an HTML block at (`MarkdownDocument.resizeImage`); `nil` for a tag with no attributes.
+    public var breakingBeforeLastAttribute: String? {
+        attributes.isEmpty ? nil : rendered(breakingBeforeLast: true)
+    }
+
+    private func rendered(breakingBeforeLast: Bool = false) -> String {
         var result = "<" + (isClosing ? "/" : "") + originalName
-        for attribute in attributes {
-            result += " " + attribute.name
+        for (number, attribute) in attributes.enumerated() {
+            result += (breakingBeforeLast && number == attributes.count - 1 ? "\n" : " ") + attribute.name
             if let value = attribute.value {
                 let quote = attribute.quote.map(String.init) ?? ""
                 result += "=" + quote + value + quote

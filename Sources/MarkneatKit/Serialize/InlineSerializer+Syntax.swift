@@ -68,10 +68,11 @@ extension InlineSerializer {
 
     static func image(_ image: ImageSpec, safe: Bool) -> String {
         if let source = image.htmlTag, var tag = HTMLTag(source) {
-            if let width = image.width {
+            // Only a size the tag doesn't already say: setting one writes the tag afresh, its layout lost.
+            if let width = image.width, tag.value(of: "width") != String(width) {
                 tag.setAttribute("width", to: String(width))
             }
-            if let height = image.height {
+            if let height = image.height, tag.value(of: "height") != String(height) {
                 tag.setAttribute("height", to: String(height))
             }
             return tag.source

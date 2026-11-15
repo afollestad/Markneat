@@ -80,7 +80,7 @@ extension BlockListView {
     /// folder to bring them to.
     var takesImages: Bool {
         guard isEditable, imageDirectory != nil, let document,
-              let target = selection.map({ $0.deletable(in: document) ?? ($0.start, $0.start) }) ?? selectedRange() else {
+              let target = pasteTarget(in: document) else {
             return false
         }
         return Self.isInline(document.leaves[target.start.index].kind)

@@ -22,7 +22,7 @@ extension BlockListView {
         }
         let range: (start: DocumentPosition, end: DocumentPosition)?
         if let selection {
-            range = selection.deletable(in: document)
+            range = selection.deletable(in: document, shownWhole: showsRenderedHTML)
         } else {
             range = selectedRange().flatMap { $0.start < $0.end ? $0 : nil }
         }
@@ -141,8 +141,8 @@ extension BlockListView {
     }
 
     /// Where a paste goes: over the selection, or at the caret.
-    private func pasteTarget(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
-        selection.map { $0.deletable(in: document) ?? ($0.start, $0.start) } ?? selectedRange()
+    func pasteTarget(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
+        selection.map { $0.deletable(in: document, shownWhole: showsRenderedHTML) ?? ($0.start, $0.start) } ?? selectedRange()
     }
 
     /// `fragment`'s blocks in place of the selection, or at the caret, as one undo step named `name`; the caret goes
@@ -154,9 +154,10 @@ extension BlockListView {
             return false
         }
         var end: DocumentPosition?
+        let whole = shownWhole(target)
         let committed = commitStructural(touching: target.start.index, named: name, selection: selection) { document in
             reconcile([target.start.index, target.end.index], in: &document)
-            var position = target.start < target.end ? document.delete(from: target.start, to: target.end) : target.start
+            var position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
             if position.index >= document.leaves.count {
                 // The deletion took the document's last blocks (a table, a divider): the paste needs one to land in.
                 document.insert([(kind: .paragraph, content: .inline(.empty))], at: document.leaves.count, containers: .root)

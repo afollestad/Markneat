@@ -64,10 +64,14 @@ public final class EditedBody: Sendable {
     /// The container prefixes the leaf's lines were written with before it was edited, which saving writes its lines
     /// with again while its containers stay as they were (a tab-indented nested item stays tab-indented).
     public let prefixes: LinePrefixes?
+    /// A table row's cells past its table's columns, as written: GFM shows none of them and nothing edits them, but
+    /// they're the file's, so the row writes them again after its own (read once, at the first edit).
+    public let hiddenCells: [String]
 
-    public init(content: LeafContent, prefixes: LinePrefixes? = nil) {
+    public init(content: LeafContent, prefixes: LinePrefixes? = nil, hiddenCells: [String] = []) {
         self.content = content
         self.prefixes = prefixes
+        self.hiddenCells = hiddenCells
     }
 }
 

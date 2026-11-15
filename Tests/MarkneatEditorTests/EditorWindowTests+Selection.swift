@@ -135,13 +135,13 @@ extension EditorWindowTests {
     func blocksWithoutTextAreSelectedWhole() {
         let document = MarkdownParser.parse(SourceBuffer("Above\n\n---\n\n| a |\n| - |\n| b |\n\nBelow\n"))
         let toDivider = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0))
-        #expect(toDivider.deletable(in: document)?.end == DocumentPosition(index: 1, offset: 0))
+        #expect(toDivider.deletable(in: document, shownWhole: { _ in false })?.end == DocumentPosition(index: 1, offset: 0))
         let toRowStart = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 4, offset: 0))
-        #expect(toRowStart.deletable(in: document)?.end == DocumentPosition(index: 3, offset: 0))
+        #expect(toRowStart.deletable(in: document, shownWhole: { _ in false })?.end == DocumentPosition(index: 3, offset: 0))
         let fromRowEnd = DocumentSelection(anchor: DocumentPosition(index: 4, offset: 1), focus: DocumentPosition(index: 5, offset: 2))
-        #expect(fromRowEnd.deletable(in: document)?.start == DocumentPosition(index: 5, offset: 0))
+        #expect(fromRowEnd.deletable(in: document, shownWhole: { _ in false })?.start == DocumentPosition(index: 5, offset: 0))
         let gapOnly = DocumentSelection(anchor: DocumentPosition(index: 4, offset: 1), focus: DocumentPosition(index: 5, offset: 0))
-        #expect(gapOnly.deletable(in: document) == nil)
+        #expect(gapOnly.deletable(in: document, shownWhole: { _ in false }) == nil)
     }
 
     /// Esc selects the caret's block whole; ⇧↓ adds the next; Delete removes them, as one step that undoes to them

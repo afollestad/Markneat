@@ -29,9 +29,25 @@ extension MarkdownDocument {
 
     public mutating func replaceContent(at index: Int, with content: LeafContent) {
         var leaf = leaves[index]
-        leaf.body = .edited(EditedBody(content: content, prefixes: linePrefixes(of: leaf)))
+        leaf.body = .edited(EditedBody(content: content, prefixes: linePrefixes(of: leaf), hiddenCells: hiddenCells(of: leaf)))
         leaf.summary = Self.summary(of: content)
         leaves[index] = leaf
+    }
+
+    /// The cells of a body row past its table's columns, as written (`EditedBody.hiddenCells`). A header has none: its
+    /// cells are the columns, so a row made the header (`repairTables`) leaves its extras behind.
+    private func hiddenCells(of leaf: Leaf) -> [String] {
+        guard case .tableRow(let row) = leaf.kind, row.role == .body else {
+            return []
+        }
+        if case .edited(let body) = leaf.body {
+            return body.hiddenCells
+        }
+        guard let text = LeafContentReader.extractedText(of: leaf, in: self) else {
+            return []
+        }
+        let bytes = Array(text.utf8)
+        return GFMTableSplitter.cells(in: bytes).dropFirst(row.table.alignments.count).map { String(utf8: bytes[$0]) }
     }
 
     /// The prefixes a paragraph's or heading's lines are written with, kept for its edited lines (read once, at the
@@ -50,105 +66,6 @@ extension MarkdownDocument {
             return LinePrefixes.read(range, containers: prefixedFor, in: source)
         case .edited(let body):
             return body.prefixes
-        }
-    }
-
-    /// Splits a paragraph, heading, or empty container's leaf at `position`, as Return does. In a list item, the second
-    /// half starts a new item after it, taking along the item's later leaves; at the item's end, the new item goes
-    /// after them instead, and at its start, a new empty item goes before it. Returns the index of the leaf the caret
-    /// goes to (the second half, or the block pushed down), or `nil` for a kind that doesn't split (code and tables
-    /// insert line breaks or rows instead).
-    @discardableResult
-    public mutating func split(at position: DocumentPosition) -> Int? {
-        let index = position.index
-        let leaf = leaves[index]
-        switch leaf.kind {
-        case .paragraph, .heading, .empty:
-            break
-        default:
-            return nil
-        }
-        let content = content(at: index)
-        let offset = min(max(position.offset, 0), content.length)
-        if offset == 0, content.length > 0 {
-            return pushDown(at: index)
-        }
-        let right = content.slice(offset..<content.length)
-        var rightKind = leaf.kind
-        if case .heading = leaf.kind, right.length == 0 {
-            rightKind = .paragraph
-        }
-        // At its end, the block keeps its text as written; anywhere else it's cut.
-        if offset < content.length || content.length == 0 {
-            replaceContent(at: index, with: content.slice(0..<offset))
-        }
-        if case .heading = leaf.kind, offset == 0 {
-            // Return at a heading's start pushes the heading down, leaving an empty paragraph above it.
-            setKind(at: index, .paragraph)
-        }
-        var containers = leaf.containers
-        var target = index + 1
-        if case .listItem(let item) = leaf.containers.frames.last {
-            let sibling = newItem(after: item, near: index, task: item.task.map { _ in false })
-            containers = ContainerPath(leaf.containers.frames.dropLast() + [.listItem(sibling)])
-            target = splitItem(item, at: index, into: containers, carrying: right.length > 0)
-        }
-        insertLeaves([newLeaf(rightKind, containers: containers, content: right)], at: target)
-        return target
-    }
-
-    /// Joins the leaf at `index` onto the one before, as Backspace at a block's start does: the earlier leaf's kind
-    /// wins. A divider before is deleted instead, and an empty container before takes the leaf in. Returns where the
-    /// two meet, or `nil` when the earlier leaf is a table row.
-    @discardableResult
-    public mutating func mergeWithPrevious(at index: Int) -> DocumentPosition? {
-        guard index > 0 else {
-            return nil
-        }
-        // Lists the joined blocks stood between now meet, and may read as one.
-        defer {
-            joinAdjacentLists(at: index - 1)
-            joinAdjacentLists(at: index)
-        }
-        let previous = leaves[index - 1]
-        switch previous.kind {
-        case .tableRow:
-            return nil
-        case .thematicBreak:
-            removeLeaves((index - 1)..<index)
-            return DocumentPosition(index: index - 1, offset: 0)
-        case .empty:
-            setContainers(at: index, previous.containers)
-            removeLeaves((index - 1)..<index)
-            return DocumentPosition(index: index - 1, offset: 0)
-        case .paragraph where content(at: index - 1).length == 0:
-            // An empty paragraph before (the one Return at a block's start leaves, or the item Return at an item's end
-            // makes) goes, and the block stays as it was, its item's checkbox and number with it, taking back the
-            // separator it gave the paragraph.
-            let blankBytes: Set<UInt8> = [9, 10, 13, 32]
-            let isAutomatic = if case .automatic = leaves[index].trivia { true } else { false }
-            let separator = previous.trivia
-            removeLeaves((index - 1)..<index)
-            // Only now: the removal takes a separator of no lines for one that may not fit. Blank lines alone, since one
-            // with a marker or quote in it goes with the prefixes the block was rewritten for.
-            if isAutomatic, bytes(of: separator).allSatisfy(blankBytes.contains) {
-                leaves[index - 1].trivia = separator
-            }
-            return DocumentPosition(index: index - 1, offset: 0)
-        default:
-            let joinedLength = content(at: index - 1).length
-            let opened = itemOpened(at: index)
-            let opener = leaves[index].containers
-            // A block with no text (a divider, an empty item, the paragraph Return just made) joins as nothing: it goes,
-            // and the block before stays untouched, so its bytes save as they were.
-            if content(at: index).length > 0 {
-                replaceContent(at: index - 1, with: Self.join(content(at: index - 1), content(at: index), as: previous.kind))
-            }
-            removeLeaves(index..<(index + 1))
-            if let opened {
-                moveRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
-            }
-            return DocumentPosition(index: index - 1, offset: joinedLength)
         }
     }
 
@@ -200,48 +117,53 @@ extension MarkdownDocument {
     /// Deletes the text from `start` to `end`. Leaves strictly between go, and the two ends join, the first's kind
     /// winning, where the first can take the other's text: not a divider, a table row, or an empty container, nor a
     /// code or other text block a paragraph's links or images would join. Returns where the caret goes.
+    ///
+    /// `whole` holds the leaves (by index) shown as something other than their text, such as rendered HTML, whose
+    /// offsets count in text nobody sees: an end in one joins nothing, as a divider's doesn't, so its source never becomes
+    /// another block's text, nor another block's text its source.
     @discardableResult
-    public mutating func delete(from start: DocumentPosition, to end: DocumentPosition) -> DocumentPosition {
+    public mutating func delete(from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int> = []) -> DocumentPosition {
         let (start, end) = (min(start, end), max(start, end))
         // Lists the deleted blocks stood between now meet, and may read as one.
         defer {
             joinAdjacentLists(at: start.index)
             joinAdjacentLists(at: start.index + 1)
         }
+        guard start.index < end.index else {
+            return delete(within: start.index, from: start.offset, to: end.offset, shownWhole: whole.contains(start.index))
+        }
         let first = content(at: start.index)
         let last = content(at: end.index)
         let head = first.slice(0..<min(max(start.offset, 0), first.length))
         let tail = last.slice(min(max(end.offset, 0), last.length)..<last.length)
         let kind = leaves[start.index].kind
-        guard start.index < end.index else {
-            if case .cells = first {
-                // A row keeps its cells: what's deleted comes out of each one it covers.
-                deleteInRow(min(max(start.offset, 0), first.length)..<min(max(end.offset, 0), first.length), at: start.index)
-                return DocumentPosition(index: start.index, offset: min(max(start.offset, 0), first.length))
-            }
-            replaceContent(at: start.index, with: Self.join(head, tail, as: kind))
-            return DocumentPosition(index: start.index, offset: head.length)
-        }
         // A table that loses its header with rows left over gets one back.
         defer { repairTables(near: start.index) }
         let endKind = leaves[end.index].kind
+        let joinsStart = kind.holdsText && !whole.contains(start.index)
+        let joinsEnd = endKind.holdsText && !whole.contains(end.index)
         // A code or other text block takes in a paragraph's rest as its display text, which a link's address or an
         // image isn't part of: those keep the two apart, as Backspace keeps them.
-        let apart = kind.holdsText && !kind.holdsInlineText && endKind.holdsInlineText && tail.showsLinksOrImages
-        guard kind.holdsText, endKind.holdsText, !apart else {
-            // A divider, table row, or empty container can't join text: it goes when the selection covers it whole,
-            // and otherwise stays as it is; the other end keeps what wasn't selected. Kept apart, the text block goes
-            // when nothing's left of it, the caret going to the rest of the paragraph.
-            let removesEnd = !endKind.holdsText && end.offset >= last.length
+        let apart = joinsStart && joinsEnd && !kind.holdsInlineText && endKind.holdsInlineText && tail.showsLinksOrImages
+        guard joinsStart, joinsEnd, !apart else {
+            // A divider, table row, empty container, or block shown whole can't join text: it goes when the selection
+            // covers it whole, and otherwise stays as it is; the other end keeps what wasn't selected. Kept apart, the
+            // text block goes when nothing's left of it, the caret going to the rest of the paragraph.
+            let removesEnd = !joinsEnd && end.offset >= last.length
             // Only what changed, so a selection of no more than the space between them leaves both as they were.
-            if endKind.holdsText, tail.length < last.length {
+            if joinsEnd, tail.length < last.length {
                 replaceContent(at: end.index, with: tail)
             }
-            if kind.holdsText, head.length < first.length {
+            if joinsStart, head.length < first.length {
                 replaceContent(at: start.index, with: head)
             }
-            let removesStart = apart ? head.length == 0 : !kind.holdsText && start.offset == 0
+            let removesStart = apart ? head.length == 0 : !joinsStart && start.offset == 0
             removeLeaves((start.index + 1)..<(removesEnd ? end.index + 1 : end.index))
+            if removesStart, removesEnd, whole.contains(start.index) || whole.contains(end.index) {
+                // Nothing's left of either end: as for one block shown whole, an empty paragraph takes their place.
+                emptyParagraph(replacing: start.index)
+                return DocumentPosition(index: start.index, offset: 0)
+            }
             if removesStart {
                 removeLeaves(start.index..<(start.index + 1))
                 return DocumentPosition(index: start.index, offset: 0)
@@ -253,7 +175,37 @@ extension MarkdownDocument {
         return DocumentPosition(index: start.index, offset: head.length)
     }
 
+    /// `delete(from:to:whole:)` within the leaf at `index`, between two offsets in it.
+    private mutating func delete(within index: Int, from lower: Int, to upper: Int, shownWhole: Bool) -> DocumentPosition {
+        let content = content(at: index)
+        let lower = min(max(lower, 0), content.length)
+        let upper = min(max(upper, lower), content.length)
+        if case .cells = content {
+            // A row keeps its cells: what's deleted comes out of each one it covers.
+            deleteInRow(lower..<upper, at: index)
+            return DocumentPosition(index: index, offset: lower)
+        }
+        if shownWhole {
+            // Covered, it gives way to an empty paragraph, as a block's text deleted leaves the block, for what's typed or
+            // pasted over it; otherwise none of it goes.
+            guard lower == 0, upper == content.length else {
+                return DocumentPosition(index: index, offset: lower)
+            }
+            emptyParagraph(replacing: index)
+            return DocumentPosition(index: index, offset: 0)
+        }
+        replaceContent(at: index, with: Self.join(content.slice(0..<lower), content.slice(upper..<content.length), as: leaves[index].kind))
+        return DocumentPosition(index: index, offset: lower)
+    }
+
     // MARK: Leaves
+
+    /// An empty paragraph, in the same containers, in place of the leaf at `index`.
+    private mutating func emptyParagraph(replacing index: Int) {
+        let paragraph = newLeaf(.paragraph, containers: leaves[index].containers, content: .inline(.empty))
+        removeLeaves(index..<(index + 1))
+        insertLeaves([paragraph], at: index)
+    }
 
     mutating func newLeaf(_ kind: LeafKind, containers: ContainerPath, content: LeafContent) -> Leaf {
         Leaf(

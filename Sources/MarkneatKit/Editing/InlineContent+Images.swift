@@ -20,8 +20,8 @@ extension InlineContent {
     /// Whether the image at `offset` can take a size where it's written, in a block of `kind`. Sized, it's written as
     /// an `<img>` tag, and a line holding nothing but such a tag at the start of a paragraph (or of a setext heading)
     /// starts an HTML block, which would take the lines after it as HTML too. That's fine for a paragraph that is the
-    /// image alone, unwrapped (`MarkdownDocument.resizeImage` makes it that HTML block), and nowhere else; not even
-    /// that in a task item, whose box must start a paragraph (`opensTaskItem`).
+    /// image alone, unwrapped (`MarkdownDocument.resizeImage` makes it that HTML block, or breaks the tag across lines),
+    /// and nowhere else; not even that in a task item, whose box must start a paragraph (`opensTaskItem`).
     public func canResizeImage(at offset: Int, in kind: LeafKind, opensTaskItem: Bool = false) -> Bool {
         guard image(at: offset) != nil else {
             return false

@@ -4,22 +4,53 @@ import Foundation
 extension MarkdownDocument {
     /// Gives the image on character `offset` of paragraph or heading `index` its new size, which saving writes as an
     /// `<img>` tag. A paragraph that is the image alone becomes an HTML block holding that tag: Markdown reads a line of
-    /// nothing but an `<img>` tag as one, and the model has to hold what the file will read back as. Returns whether the
-    /// image was there and can be sized where it's written (`InlineContent.canResizeImage`).
+    /// nothing but an `<img>` tag as one, and the model has to hold what the file will read back as. Where that block
+    /// would loosen a tight list (`htmlBlockLoosensItem`), it stays a paragraph instead, its tag broken across lines
+    /// so that no line holds a whole one. Returns whether the image was there and can be sized where it's written
+    /// (`InlineContent.canResizeImage`).
     @discardableResult
     public mutating func resizeImage(at offset: Int, inLeaf index: Int, width: Int, height: Int) -> Bool {
         guard leaves.indices.contains(index), case .inline(let content) = content(at: index),
               content.canResizeImage(at: offset, in: leaves[index].kind, opensTaskItem: opensTaskItem(at: index)),
-              let resized = content.resizingImage(at: offset, width: width, height: height) else {
+              var resized = content.resizingImage(at: offset, width: width, height: height) else {
             return false
         }
-        if leaves[index].kind == .paragraph, resized.isLoneImage, resized.spans.count == 1, let image = resized.image(at: 0) {
-            changeKind(at: index, to: .htmlBlock)
-            replaceContent(at: index, with: .text(MarkdownSerializer.markdown(of: image)))
+        if leaves[index].kind == .paragraph, resized.isLoneImage, resized.spans.count == 1, var image = resized.image(at: 0) {
+            let written = MarkdownSerializer.markdown(of: image)
+            let tag = HTMLTag(written)
+            if htmlBlockLoosensItem(at: index), let broken = tag?.breakingBeforeLastAttribute {
+                image.htmlTag = broken
+                resized.spans[0].style = .image(image)
+                replaceContent(at: index, with: .inline(resized))
+            } else {
+                // On one line, even if the paragraph wrote it across two: the block starts with a whole tag.
+                changeKind(at: index, to: .htmlBlock)
+                replaceContent(at: index, with: .text(tag?.onOneLine ?? written))
+            }
         } else {
             replaceContent(at: index, with: .inline(resized))
         }
         return true
+    }
+
+    /// Whether an HTML block at leaf `index` would loosen a tight list: the leaf after it is more of the same tight item
+    /// (a nested list, say), which a block running to a blank line would take in as HTML, so a blank line would have
+    /// to go between them (`TriviaPolicy`).
+    private func htmlBlockLoosensItem(at index: Int) -> Bool {
+        guard index + 1 < leaves.count else {
+            return false
+        }
+        let containers = leaves[index].containers
+        let next = leaves[index + 1].containers
+        let shared = ContainerPrefixes.sharedDepth(containers, next)
+        // The next item of the list starts a line of its own, which ends the block.
+        if shared < containers.depth, shared < next.depth, case .listItem = containers.frames[shared], case .listItem = next.frames[shared] {
+            return false
+        }
+        for case .listItem(let item) in containers.frames.prefix(shared).reversed() {
+            return item.isTight
+        }
+        return false
     }
 
     /// Whether leaf `index` starts a task item: its box goes on its first line.

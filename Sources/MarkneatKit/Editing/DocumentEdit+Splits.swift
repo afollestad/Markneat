@@ -1,0 +1,147 @@
+import Foundation
+
+/// Return and Backspace: splitting a block in two, and joining one onto the block before.
+extension MarkdownDocument {
+    /// Splits a paragraph, heading, or empty container's leaf at `position`, as Return does. In a list item, the second
+    /// half starts a new item after it, taking along the item's later leaves; at the item's end, the new item goes
+    /// after them instead, and at its start, a new empty item goes before it. Returns the index of the leaf the caret
+    /// goes to (the second half, or the block pushed down), or `nil` for a kind that doesn't split (code and tables
+    /// insert line breaks or rows instead).
+    @discardableResult
+    public mutating func split(at position: DocumentPosition) -> Int? {
+        let (before, epilogue, lists) = (leaves, self.epilogue, restructuredLists)
+        guard let created = cut(at: position) else {
+            return nil
+        }
+        // An empty new block joins back from either side: Backspace in it, or Delete at its end.
+        let joins: Set<Int> = content(at: created).length == 0 ? [created, created + 1] : [created]
+        lastSplit = Split(before: before, epilogue: epilogue, restructuredLists: lists, after: leaves, joins: joins)
+        return created
+    }
+
+    /// `split(at:)`'s work, with nothing recorded.
+    private mutating func cut(at position: DocumentPosition) -> Int? {
+        let index = position.index
+        let leaf = leaves[index]
+        switch leaf.kind {
+        case .paragraph, .heading, .empty:
+            break
+        default:
+            return nil
+        }
+        let content = content(at: index)
+        let offset = min(max(position.offset, 0), content.length)
+        if offset == 0, content.length > 0 {
+            return pushDown(at: index)
+        }
+        let right = content.slice(offset..<content.length)
+        var rightKind = leaf.kind
+        if case .heading = leaf.kind, right.length == 0 {
+            rightKind = .paragraph
+        }
+        // At its end, the block keeps its text as written; anywhere else it's cut.
+        if offset < content.length || content.length == 0 {
+            replaceContent(at: index, with: content.slice(0..<offset))
+        }
+        if case .heading = leaf.kind, offset == 0 {
+            // Return at a heading's start pushes the heading down, leaving an empty paragraph above it.
+            setKind(at: index, .paragraph)
+        }
+        var containers = leaf.containers
+        var target = index + 1
+        if case .listItem(let item) = leaf.containers.frames.last {
+            let sibling = newItem(after: item, near: index, task: item.task.map { _ in false })
+            containers = ContainerPath(leaf.containers.frames.dropLast() + [.listItem(sibling)])
+            target = splitItem(item, at: index, into: containers, carrying: right.length > 0)
+        }
+        insertLeaves([newLeaf(rightKind, containers: containers, content: right)], at: target)
+        return target
+    }
+
+    /// Joins the leaf at `index` onto the one before, as Backspace at a block's start does: the earlier leaf's kind
+    /// wins. A divider before is deleted instead, and an empty container before takes the leaf in. Joining back what the
+    /// last `split(at:)` cut, with nothing changed since, puts the leaves back as they were. Returns where the two meet,
+    /// or `nil` when the earlier leaf is a table row.
+    @discardableResult
+    public mutating func mergeWithPrevious(at index: Int) -> DocumentPosition? {
+        guard index > 0 else {
+            return nil
+        }
+        if let joint = undoingSplit(at: index) {
+            return joint
+        }
+        // Lists the joined blocks stood between now meet, and may read as one.
+        defer {
+            joinAdjacentLists(at: index - 1)
+            joinAdjacentLists(at: index)
+        }
+        let previous = leaves[index - 1]
+        switch previous.kind {
+        case .tableRow:
+            return nil
+        case .thematicBreak:
+            removeLeaves((index - 1)..<index)
+            return DocumentPosition(index: index - 1, offset: 0)
+        case .empty:
+            setContainers(at: index, previous.containers)
+            removeLeaves((index - 1)..<index)
+            return DocumentPosition(index: index - 1, offset: 0)
+        case .paragraph where content(at: index - 1).length == 0:
+            // An empty paragraph before (the one Return at a block's start leaves, or the item Return at an item's end
+            // makes) goes, and the block stays as it was, its item's checkbox and number with it, taking back the
+            // separator it gave the paragraph.
+            let blankBytes: Set<UInt8> = [9, 10, 13, 32]
+            let isAutomatic = if case .automatic = leaves[index].trivia { true } else { false }
+            let separator = previous.trivia
+            removeLeaves((index - 1)..<index)
+            // Only now: the removal takes a separator of no lines for one that may not fit. Blank lines alone, since one
+            // with a marker or quote in it goes with the prefixes the block was rewritten for.
+            if isAutomatic, bytes(of: separator).allSatisfy(blankBytes.contains) {
+                leaves[index - 1].trivia = separator
+            }
+            return DocumentPosition(index: index - 1, offset: 0)
+        default:
+            let joinedLength = content(at: index - 1).length
+            let opened = itemOpened(at: index)
+            let opener = leaves[index].containers
+            // A block with no text (a divider, an empty item, the paragraph Return just made) joins as nothing: it goes,
+            // and the block before stays untouched, so its bytes save as they were.
+            if content(at: index).length > 0 {
+                replaceContent(at: index - 1, with: Self.join(content(at: index - 1), content(at: index), as: previous.kind))
+            }
+            removeLeaves(index..<(index + 1))
+            if let opened {
+                moveRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
+            }
+            return DocumentPosition(index: index - 1, offset: joinedLength)
+        }
+    }
+
+    /// The leaves as they were before the last split, when joining at `index` takes that split straight back (Backspace
+    /// or Delete right after Return, the leaves the same tree it made): the split's new block took the separator of the
+    /// block after it and had its prefixes rewritten, which a plain join can't give back. Returns where the two meet.
+    private mutating func undoingSplit(at index: Int) -> DocumentPosition? {
+        guard let split = lastSplit, split.joins.contains(index), leaves.isIdentical(to: split.after) else {
+            return nil
+        }
+        let joint = DocumentPosition(index: index - 1, offset: content(at: index - 1).length)
+        leaves = split.before
+        epilogue = split.epilogue
+        restructuredLists = split.restructuredLists
+        lastSplit = nil
+        return joint
+    }
+}
+
+/// What the last `split(at:)` changed, kept so that joining it straight back puts every byte back
+/// (`mergeWithPrevious(at:)`). Any other edit makes a new tree, so the record lapses by itself; a save starts a new
+/// document without one.
+struct Split: Sendable {
+    let before: PersistentBTree<Leaf>
+    let epilogue: LeafText
+    let restructuredLists: Set<UInt64>
+    /// The leaves the split made.
+    let after: PersistentBTree<Leaf>
+    /// The leaves whose join onto the one before takes the split back.
+    let joins: Set<Int>
+}

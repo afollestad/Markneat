@@ -14,6 +14,9 @@ public struct MarkdownDocument: Sendable {
     /// Ordered lists an edit added items to or took items from since the last save, which saving renumbers
     /// (`ListNumbering`); every other list keeps its numbers as written.
     var restructuredLists: Set<UInt64> = []
+    /// The last Return's split, which Backspace or Delete joining it straight back takes back exactly
+    /// (`DocumentEdit+Splits.swift`).
+    var lastSplit: Split?
     private var nextIdentifier: UInt64
 
     public init(

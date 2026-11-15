@@ -19,16 +19,17 @@ struct DocumentSelection: Equatable {
     var end: DocumentPosition { max(anchor, focus) }
     var isEmpty: Bool { anchor == focus }
 
-    /// The range to copy or delete: an end at the start of a block holding no text leaves that block out (it ends at the
-    /// end of the one before), and a start at the end of one leaves it out too, as they show. `nil` when nothing's left.
-    func deletable(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
+    /// The range to copy or delete: an end at the start of a block holding no text, or shown as something other than
+    /// its text (`shownWhole`, as rendered HTML is), leaves that block out (it ends at the end of the one before), and a
+    /// start at the end of one leaves it out too, as they show. `nil` when nothing's left.
+    func deletable(in document: MarkdownDocument, shownWhole: (Leaf) -> Bool) -> (start: DocumentPosition, end: DocumentPosition)? {
         var (start, end) = (start, end)
         func excludes(_ position: DocumentPosition, atEnd: Bool) -> Bool {
-            let kind = document.leaves[position.index].kind
-            guard !kind.holdsText, kind != .thematicBreak else {
+            let leaf = document.leaves[position.index]
+            guard !leaf.kind.holdsText || shownWhole(leaf), leaf.kind != .thematicBreak else {
                 return false
             }
-            let length = document.leaves[position.index].summary.displayLength
+            let length = leaf.summary.displayLength
             return atEnd ? position.offset == 0 : position.offset >= length && length > 0
         }
         if end.index > start.index, excludes(end, atEnd: true) {

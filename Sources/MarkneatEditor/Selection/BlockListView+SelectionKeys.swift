@@ -314,16 +314,17 @@ extension BlockListView {
         guard isEditable, let selection, let document else {
             return nil
         }
-        guard let range = selection.deletable(in: document) else {
+        guard let range = selection.deletable(in: document, shownWhole: showsRenderedHTML) else {
             // Only the space between blocks: nothing to delete, and the caret goes where it starts.
             collapse(to: selection.start)
             return caretPosition()
         }
         var caret: DocumentPosition?
         let ends = range.start.index..<(range.end.index + 1)
+        let whole = shownWhole(range)
         let committed = commitStructural(touching: range.start.index, named: name, selection: selection, span: ends) { document in
             reconcile([range.start.index, range.end.index], in: &document)
-            caret = document.delete(from: range.start, to: range.end)
+            caret = document.delete(from: range.start, to: range.end, whole: whole)
         }
         guard committed, let caret else {
             return nil

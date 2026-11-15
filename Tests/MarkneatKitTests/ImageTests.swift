@@ -100,6 +100,46 @@ struct ImageTests {
             == "<img src=\"logo.png\" alt=\"logo\" title=\"The logo\" width=\"80\" height=\"40\">\n\nNext\n")
         #expect(!saved.isReparsed)
         #expect(saved.unverified.isEmpty)
+        // A tag written across lines, sized as it already is, goes on one line, which an HTML block starts with.
+        var wrapped = MarkdownParser.parse(SourceBuffer("<img src=\"x.png\" alt=\"a\" width=\"10\"\nheight=\"20\">\n\nNext\n"))
+        wrapped.resizeImage(at: 0, inLeaf: 0, width: 10, height: 20)
+        let unwrapped = MarkdownSerializer.serialize(wrapped)
+        #expect(String(utf8: unwrapped.bytes) == "<img src=\"x.png\" alt=\"a\" width=\"10\" height=\"20\">\n\nNext\n")
+        #expect(!unwrapped.isReparsed)
+        // Before the next item of a nested list, which ends the block, it needs no blank line.
+        var nested = MarkdownParser.parse(SourceBuffer("- a\n  - ![x](i.png)\n  - b\n"))
+        nested.resizeImage(at: 0, inLeaf: 1, width: 30, height: 40)
+        #expect(nested.leaves[1].kind == .htmlBlock)
+        #expect(String(utf8: MarkdownSerializer.serialize(nested).bytes)
+            == "- a\n  - <img src=\"i.png\" alt=\"x\" width=\"30\" height=\"40\">\n  - b\n")
+        // In a loose item, the blank line after the block is already there.
+        var loose = MarkdownParser.parse(SourceBuffer("- ![a](x.png)\n\n  more\n- b\n"))
+        loose.resizeImage(at: 0, inLeaf: 0, width: 30, height: 40)
+        #expect(loose.leaves[0].kind == .htmlBlock)
+        #expect(String(utf8: MarkdownSerializer.serialize(loose).bytes)
+            == "- <img src=\"x.png\" alt=\"a\" width=\"30\" height=\"40\">\n\n  more\n- b\n")
+    }
+
+    /// An image alone in a tight item's first paragraph, with more of the item after it, stays a paragraph, its tag broken
+    /// before its last attribute: an HTML block there would run on to a blank line, which would loosen the list. Sized
+    /// again, it keeps that form, and an image already written so keeps it too.
+    @Test(arguments: [
+        ("- ![a](x.png)\n  - child\n- b\n", "- ", "  - child\n- b\n"),
+        ("- <img src=\"x.png\" alt=\"a\" width=\"10\"\n  height=\"20\">\n  - child\n- b\n", "- ", "  - child\n- b\n"),
+        ("1. ![a](x.png)\n   ```\n   code\n   ```\n", "1. ", "   ```\n   code\n   ```\n")
+    ])
+    func resizingALoneImageKeepsATightListTight(markdown: String, marker: String, rest: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let indent = String(repeating: " ", count: marker.count)
+        for (width, height) in [(30, 40), (50, 60)] {
+            let resized = document.resizeImage(at: 0, inLeaf: 0, width: width, height: height)
+            #expect(resized)
+            #expect(document.leaves[0].kind == .paragraph)
+            let saved = MarkdownSerializer.serialize(document)
+            #expect(String(utf8: saved.bytes) == "\(marker)<img src=\"x.png\" alt=\"a\" width=\"\(width)\"\n\(indent)height=\"\(height)\">\n" + rest)
+            #expect(!saved.isReparsed && saved.unverified.isEmpty)
+            document = saved.document
+        }
     }
 
     /// In an HTML block, the image counted is the one whose tag changes, and only its size.

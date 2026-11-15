@@ -19,6 +19,15 @@ extension BlockListView {
         return renders
     }
 
+    /// Which of `range`'s ends show rendered HTML, which a deletion takes whole or leaves as it is
+    /// (`DocumentEdit.delete(from:to:whole:)`): its offsets count in source nobody sees.
+    func shownWhole(_ range: (start: DocumentPosition, end: DocumentPosition)) -> Set<Int> {
+        guard let document else {
+            return []
+        }
+        return Set([range.start.index, range.end.index].filter { $0 < document.leaves.count && showsRenderedHTML(document.leaves[$0]) })
+    }
+
     /// Shows leaf `leafIndex`'s HTML source to be edited, when it shows rendered, before the caret goes into it; the block
     /// that showed its source before goes back to rendered.
     func revealSource(ofLeaf leafIndex: Int) {

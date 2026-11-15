@@ -65,6 +65,40 @@ extension DocumentEditTests {
     }
 
     /// Only the delimiter row spells alignment, so it's the only row written again.
+    /// A row's cells past its header's count, which GFM never shows, stay in the file through typing in the row and a
+    /// column added or deleted, still past the columns, so the table reads the same.
+    @Test(arguments: [
+        (nil, "| a | b |\n| - | - |\n| one | 2 | X | Y |\n"),
+        (TableCommand.addColumnAfter, "| a | b |  |\n| --- | --- | --- |\n| 1 | 2 |  | X | Y |\n"),
+        (TableCommand.deleteColumn, "| b |\n| --- |\n| 2 | X | Y |\n")
+    ])
+    func cellsPastTheHeadersStayInTheFile(command: TableCommand?, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("| a | b |\n| - | - |\n| 1 | 2 | X | Y |\n"))
+        if let command {
+            document.apply(command, at: DocumentPosition(index: 2, offset: command == .deleteColumn ? 0 : 2))
+        } else {
+            document.replaceText(in: 0..<1, ofLeaf: 2, with: "one")
+        }
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes) == expected)
+        #expect(!saved.isReparsed)
+        // Typed in again after the save, which read it afresh.
+        var again = saved.document
+        again.replaceText(in: 0..<0, ofLeaf: 2, with: "!")
+        #expect(String(utf8: MarkdownSerializer.serialize(again).bytes).contains("X | Y |\n"))
+    }
+
+    /// A body row made the header, when the header goes, leaves its hidden cells behind: the header's cells are the
+    /// columns, and one more than the delimiter row has would make the table a paragraph.
+    @Test
+    func aRowMadeTheHeaderLeavesItsHiddenCells() {
+        var document = MarkdownParser.parse(SourceBuffer("| a | b |\n| - | - |\n| 1 | 2 | X |\n| 3 | 4 | Y |\n"))
+        document.delete(0..<1)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes) == "| 1 | 2 |\n| --- | --- |\n| 3 | 4 | Y |\n")
+        #expect(!saved.isReparsed)
+    }
+
     @Test
     func aligningAColumnRewritesTheDelimiterRowOnly() {
         var document = MarkdownParser.parse(SourceBuffer("| a  |  b |\n|----|----|\n| 1  |  2 |\n"))

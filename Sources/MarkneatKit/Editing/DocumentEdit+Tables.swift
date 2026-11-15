@@ -201,15 +201,15 @@ extension MarkdownDocument {
             guard let row = tableRowInfo(at: index) else {
                 continue
             }
-            // Read with the shape it was written for, which pads or cuts a row to its column count; only when they change.
-            let cells = reshapesCells ? cells(at: index) : nil
-            setKind(at: index, .tableRow(TableRowInfo(table: shape, role: row.role)))
+            // Read and rewritten with the shape it was written for, which pads or cuts a row to its column count (and
+            // tells the cells it hides past them); only when they change.
             if row.role == .delimiter {
                 replaceContent(at: index, with: .none)
-            } else if reshapesCells, var cells {
+            } else if reshapesCells, var cells = cells(at: index) {
                 change(&cells)
                 replaceContent(at: index, with: .cells(cells))
             }
+            setKind(at: index, .tableRow(TableRowInfo(table: shape, role: row.role)))
         }
     }
 

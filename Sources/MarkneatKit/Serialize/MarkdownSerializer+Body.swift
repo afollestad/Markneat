@@ -269,6 +269,11 @@ extension Writer {
                 unverified.insert(leaf.id)
             }
         }
+        if case .edited(let edited) = leaf.body, !edited.hiddenCells.isEmpty, case .tableRow = kind, let row = lines.first,
+           row.hasSuffix(" |") {
+            // Read back, they're past the columns again.
+            lines[0] = String(row.dropLast(2)) + edited.hiddenCells.map { " | " + $0 }.joined() + " |"
+        }
         if closesItem, !Self.isCode(kind), let first = lines.first {
             lines[0] = String(first.drop { $0 == " " || $0 == "\t" })
         }

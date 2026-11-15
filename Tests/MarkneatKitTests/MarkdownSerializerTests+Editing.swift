@@ -14,7 +14,9 @@ extension MarkdownSerializerTests {
         ("# Title\nSome text.\n", 1, 0), ("a\n\n\nb\n", 1, 0), ("- [x] done\n", 0, 0), ("1. one\n2. two\n", 0, 0),
         ("- a\n- foo\n  - child\n", 1, 0), ("- [x] done\n  - child\n", 0, 0), ("1. one\n2. two\n   - nested\n3. three\n", 1, 0),
         ("- # Head\n", 0, 0), ("1. foo\n\n   para\n2. b\n", 1, 0), ("- foobar\n  - child\n", 0, 3),
-        ("- [x] a\n- [x] b\n", 0, 1), ("Let $\\alpha$ be\n", 0, 6), ("- a\n\t- b\n\t- c\n", 1, 1)
+        ("- [x] a\n- [x] b\n", 0, 1), ("Let $\\alpha$ be\n", 0, 6), ("- a\n\t- b\n\t- c\n", 1, 1),
+        ("# Title\nSome text.\n", 0, 5), ("Foo\n***\nbar\n", 0, 3), ("Foo\n---\nbar\n", 0, 3), ("- foo\n***\n- bar\n", 0, 3),
+        ("#\tFoo\n", 0, 1), ("> lazy start\ncontinued\n", 0, 17), ("one\r\ntwo\nthree\r\n", 0, 9), ("No newline", 0, 10)
     ])
     func returnThenBackspaceLeavesTheFile(_ markdown: String, leaf: Int, offset: Int) {
         for forward in [false, true] {
@@ -32,6 +34,48 @@ extension MarkdownSerializerTests {
             let serialized = MarkdownSerializer.serialize(document)
             #expect(String(utf8: serialized.bytes) == markdown, "forward: \(forward)")
         }
+    }
+
+    /// Return then Backspace (or, in the empty block Return made, Delete) at every paragraph's and heading's start,
+    /// middle, and end, across the corpus and the spec's examples, leaves the file as it was: nothing Return rewrote
+    /// stays rewritten (the separator of the block after, its prefixes, the line endings).
+    @Test
+    func returnThenBackspaceAnywhereLeavesTheFile() {
+        for fixture in Fixtures.files + Fixtures.specExamples {
+            let opened = MarkdownParser.parse(fixture.source)
+            for leaf in opened.leaves.indices where opened.leaves[leaf].kind.holdsInlineText {
+                let length = opened.content(at: leaf).length
+                for offset in Set([0, length / 2, length]) {
+                    for forward in [false, true] {
+                        var document = opened
+                        guard let created = document.split(at: DocumentPosition(index: leaf, offset: offset)),
+                              !forward || (document.content(at: created).length == 0 && created + 1 < document.leaves.count) else {
+                            continue
+                        }
+                        document.mergeWithPrevious(at: forward ? created + 1 : created)
+                        #expect(MarkdownSerializer.serialize(document).bytes == fixture.source.bytes, "\(fixture.name), leaf \(leaf) at \(offset)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// A join takes Return back only straight after it: an edit in between (typing, another join) stays, the join
+    /// happening as any other.
+    @Test
+    func aJoinTakesBackOnlyTheReturnJustMade() {
+        var typed = MarkdownParser.parse(SourceBuffer("# foo\n## bar\n"))
+        let created = typed.split(at: DocumentPosition(index: 0, offset: 3))
+        #expect(created == 1)
+        typed.replaceContent(at: 0, with: .inline(InlineContent(text: "fox")))
+        typed.mergeWithPrevious(at: 1)
+        #expect(String(utf8: MarkdownSerializer.serialize(typed).bytes).hasPrefix("# fox\n"))
+        var elsewhere = MarkdownParser.parse(SourceBuffer("ab\n\nc\n"))
+        elsewhere.split(at: DocumentPosition(index: 0, offset: 1))
+        // `c` onto the split's second half, not the split taken back.
+        elsewhere.mergeWithPrevious(at: 2)
+        #expect(elsewhere.leaves.count == 2)
+        #expect(PlainTextProjection.text(of: elsewhere.content(at: 1)) == "bc")
     }
 
     /// Return at the end of a list item with more blocks makes the new item after them, which saves as Markdown reads

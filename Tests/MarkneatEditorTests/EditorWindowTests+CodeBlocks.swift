@@ -126,9 +126,71 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 2, offset: 6))
         #expect(editing.list.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1)))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-        // The paragraph's rest joins the block before, as it would any block of text; the source stays whole.
-        #expect(editing.markdown.hasPrefix("Intro.\n\n<p align=\"center\">Hi</p>"))
-        #expect(!editing.markdown.contains("After"))
+        #expect(editing.markdown == "Intro.\n\n<p align=\"center\">Hi</p>\n\ntext.\n")
+    }
+
+    /// Rendered HTML joins nothing, as a divider doesn't: a selection ending at its top or starting at its bottom leaves
+    /// it as it is, one covering it takes it whole, and the block at the other end keeps what wasn't selected, so neither
+    /// the HTML's source becomes another block's text nor another block's text its source.
+    @Test(arguments: [
+        ("Intro text.\n\n\(renderedHTML)\n\nAfter **bold** text.\n", (0, 5), (1, 0), "Intro\n\n\(renderedHTML)\n\nAfter **bold** text.\n"),
+        ("Intro text.\n\n\(renderedHTML)\n\nAfter **bold** text.\n", (1, -1), (2, 6), "Intro text.\n\n\(renderedHTML)\n\n**bold** text.\n"),
+        ("Intro text.\n\n\(renderedHTML)\n\nAfter **bold** text.\n", (1, 0), (2, 6), "Intro text.\n\n**bold** text.\n"),
+        ("Intro text.\n\n\(renderedHTML)\n\nAfter **bold** text.\n", (1, -1), (2, 0), "Intro text.\n\n\(renderedHTML)\n\nAfter **bold** text.\n"),
+        // Taken whole with nothing left either side, it leaves an empty paragraph, as a block whose text all goes does.
+        ("Intro text.\n\n\(renderedHTML)\n\nAfter.\n", (1, 0), (1, -1), "Intro text.\n\n\n\nAfter.\n"),
+        ("```\ncode\n```\n\n\(renderedHTML)\n", (0, 2), (1, 0), "```\nco\n```\n\n\(renderedHTML)\n"),
+        ("\(renderedHTML)\n\n```\ncode\n```\n", (0, -1), (1, 2), "\(renderedHTML)\n\n```\nde\n```\n")
+    ])
+    func deletingAtRenderedHTMLJoinsNothing(source: String, anchor: (Int, Int), focus: (Int, Int), expected: String) {
+        let editing = Editing(source)
+        defer { editing.close() }
+        // -1: the block's end.
+        func position(_ end: (Int, Int)) -> DocumentPosition {
+            DocumentPosition(index: end.0, offset: end.1 < 0 ? editing.list.length(ofLeaf: end.0) : end.1)
+        }
+        editing.list.select(anchor: position(anchor), focus: position(focus), natively: false)
+        editing.list.deleteSelected()
+        #expect(editing.markdown == expected)
+        #expect(!MarkdownSerializer.serialize(editing.document).isReparsed)
+        // Only the space between blocks selected: no step to undo.
+        #expect(editing.controller.undoManager.canUndo == (expected != source))
+    }
+
+    /// Typing over a selection that takes rendered HTML whole, with nothing left of either end, puts the text in its
+    /// place, never into the block after or before it.
+    @Test(arguments: [
+        ("Intro.\n\n\(renderedHTML)\n\nAfter.\n", 1, 1, "Intro.\n\nx\n\nAfter.\n"),
+        ("Intro.\n\n\(renderedHTML)\n", 1, 1, "Intro.\n\nx\n"),
+        ("Intro.\n\n\(renderedHTML)\n\n\(renderedHTML)\n\nAfter.\n", 1, 2, "Intro.\n\nx\n\nAfter.\n")
+    ])
+    func typingOverRenderedHTMLTakesItsPlace(source: String, first: Int, last: Int, expected: String) {
+        let editing = Editing(source)
+        defer { editing.close() }
+        editing.list.select(
+            anchor: DocumentPosition(index: first, offset: 0),
+            focus: DocumentPosition(index: last, offset: editing.list.length(ofLeaf: last)),
+            natively: false
+        )
+        editing.list.typeOverSelection("x", event: nil)
+        #expect(editing.markdown == expected)
+    }
+
+    /// Backspace at the start of code after rendered HTML, or Delete at its end before it, joins neither: the caret goes
+    /// into the HTML's source, or stays.
+    @Test
+    func codeNextToRenderedHTMLJoinsNothing() {
+        let after = Editing("\(renderedHTML)\n\n```\ncode\n```\n")
+        defer { after.close() }
+        after.place(1, 0)
+        after.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(after.markdown == "\(renderedHTML)\n\n```\ncode\n```\n")
+        #expect(after.caret == DocumentPosition(index: 0, offset: after.list.length(ofLeaf: 0)))
+        let before = Editing("```\ncode\n```\n\n\(renderedHTML)\n")
+        defer { before.close() }
+        before.place(0, 4)
+        before.press(#selector(NSResponder.deleteForward(_:)))
+        #expect(before.markdown == "```\ncode\n```\n\n\(renderedHTML)\n")
     }
 
     /// A selection from a code block into a paragraph deletes leaving the two apart, each showing what's left of it, so
@@ -226,3 +288,6 @@ extension EditorWindowTests {
         return try #require(event.flatMap(NSEvent.init(cgEvent:)))
     }
 }
+
+/// A centered HTML paragraph, which shows rendered until the caret goes in.
+nonisolated private let renderedHTML = "<p align=\"center\"><b>Hi</b> there</p>"

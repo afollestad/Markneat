@@ -112,6 +112,22 @@ extension EditorWindowTests {
         Self.expectTiled(editing.list)
     }
 
+    /// Return then Backspace, or Delete in the empty block Return made, leaves the file as it was: the block after keeps
+    /// the separator it had (none, under a heading), and the caret goes back where Return was pressed.
+    @Test(arguments: [("# Title\nSome text.\n", false), ("# Title\nSome text.\n", true), ("Foo\n***\nbar\n", false)])
+    func returnThenBackspaceLeavesTheFile(source: String, forward: Bool) {
+        let editing = Editing(source)
+        defer { editing.close() }
+        let end = editing.text(0).utf16.count
+        let count = editing.document.leaves.count
+        editing.place(0, end)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.document.leaves.count == count + 1)
+        editing.press(forward ? #selector(NSResponder.deleteForward(_:)) : #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == source)
+        #expect(editing.caret == (forward ? DocumentPosition(index: 1, offset: 0) : DocumentPosition(index: 0, offset: end)))
+    }
+
     /// ↓ on a block's last line goes into the next block near the same horizontal place, and ← at a block's start
     /// goes to the end of the one before.
     @Test
