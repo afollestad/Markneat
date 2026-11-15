@@ -63,16 +63,35 @@ extension BlockListView {
     }
 
     /// Return in a paragraph or heading: a fence or rule typed as its text becomes that block (`ReturnShortcut`), and
-    /// anything else splits it. Code and the other text blocks take Return as a line of their own: returns false.
+    /// anything else splits it. Code and the other text blocks take Return as a line of their own (returns false),
+    /// except after front matter's closing line, which nothing more of it can follow: there it starts the paragraph
+    /// after it.
     private func pressedReturn(in leafIndex: Int, kind: LeafKind, selection: NSRange, caret: Int, view: TextBlockView) -> Bool {
         guard Self.isInline(kind) else {
-            return false
+            guard kind == .frontMatter, caret == Self.endOffset(of: view), Self.endsOnCloser(view.string),
+                  let id = document?.leaves[leafIndex].id, segmented[id] == nil else {
+                return false
+            }
+            leaveBlock(at: leafIndex)
+            return true
         }
         if selection.length == 0, applyReturnShortcut(at: leafIndex, caret: caret) {
             return true
         }
         split(leafIndex, replacing: selection, in: view)
         return true
+    }
+
+    /// Whether front matter's text ends on a closing `---` or `...` line, as `FrontMatterScanner` reads one.
+    private static func endsOnCloser(_ text: String) -> Bool {
+        guard let lastBreak = text.lastIndex(of: "\n") else {
+            return false
+        }
+        var line = text[text.index(after: lastBreak)...]
+        while let last = line.last, last == " " || last == "\t" {
+            line.removeLast()
+        }
+        return line == "---" || line == "..."
     }
 
     /// The end of `view`'s text as a model offset: the end as the view shows it, where an empty block's placeholder
@@ -91,7 +110,7 @@ extension BlockListView {
     // MARK: - Structural edits
 
     /// Return: the block splits at the caret (`DocumentEdit.split`), and the caret starts the new one. Selected text goes
-    /// first, in the same step, as typing over it would.
+    /// first, in the same step, as typing over it would; a hard break right before the caret becomes the split.
     private func split(_ leafIndex: Int, replacing selection: NSRange, in view: TextBlockView) {
         let start = Self.modelOffset(selection.location, in: view)
         let end = Self.modelOffset(NSMaxRange(selection), in: view)
@@ -102,7 +121,7 @@ extension BlockListView {
             if end > start {
                 document.delete(from: DocumentPosition(index: leafIndex, offset: start), to: DocumentPosition(index: leafIndex, offset: end))
             }
-            created = document.split(at: DocumentPosition(index: leafIndex, offset: start))
+            created = document.split(at: DocumentPosition(index: leafIndex, offset: start), replacingBreak: true)
         }
         if let created {
             placeCaret(at: DocumentPosition(index: created, offset: 0))

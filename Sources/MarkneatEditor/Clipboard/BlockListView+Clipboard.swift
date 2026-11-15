@@ -176,10 +176,15 @@ extension BlockListView {
     private func pasteIntoCell(_ target: (start: DocumentPosition, end: DocumentPosition), asPlainText: Bool) {
         let content: InlineContent?
         if asPlainText {
-            // Every kind of line ending a break of the cell's line, as typed ones are, rather than text it shows as one.
+            // Every kind of line ending a break of the cell's line, as typed ones are, rather than text it shows as one;
+            // but not the ones ending a line of text (a copied line's own), which would save as `<br>`s.
             let endings = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}\u{85}")
             content = PasteboardReader.plainText(from: pasteboard).map { text in
-                InlineContent(plain: text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: endings).joined(separator: "\n"))
+                var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: endings)
+                while lines.count > 1, lines.last?.isEmpty == true, lines.contains(where: { !$0.isEmpty }) {
+                    lines.removeLast()
+                }
+                return InlineContent(plain: lines.joined(separator: "\n"))
             }
         } else {
             content = PasteboardReader.fragment(from: pasteboard)?.cellContent
@@ -201,7 +206,7 @@ extension BlockListView {
 
     /// The pasteboard's plain text typed in at the caret, or over the selection: line breaks as the block takes them.
     private func pasteText(asPlainText: Bool) {
-        guard let text = PasteboardReader.plainText(from: pasteboard), !text.isEmpty else {
+        guard var text = PasteboardReader.plainText(from: pasteboard), !text.isEmpty else {
             NSSound.beep()
             return
         }
@@ -211,6 +216,13 @@ extension BlockListView {
         guard let view = window?.firstResponder as? TextBlockView else {
             NSSound.beep()
             return
+        }
+        // A copied line's own line ending isn't a break of the paragraph's (which would end it with a `<br>`); code
+        // takes the text as it is, and line endings alone are breaks.
+        if view.isInline, text.contains(where: { !$0.isNewline }) {
+            while text.last?.isNewline == true {
+                text.removeLast()
+            }
         }
         // Pasted, a space isn't typed Markdown's end (`typedSpace`).
         isPastingText = true

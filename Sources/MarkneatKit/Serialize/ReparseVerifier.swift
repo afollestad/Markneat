@@ -26,7 +26,8 @@ enum ReparseVerifier {
                   case .text(let read) = LeafContentReader.content(of: leaf, in: document) else {
                 return false
             }
-            return BlockSignature.withoutTrailingLineEndings(read) == BlockSignature.withoutTrailingLineEndings(text)
+            // Exactly: code that ends in a blank line is written fenced, which holds it.
+            return read == text
         default:
             return true
         }
@@ -54,13 +55,13 @@ struct BlockSignature: Equatable, CustomStringConvertible {
         return expressible(blocks).map { block in
             defer { previous = block }
             let structure = "\(frames(of: block, after: previous)) \(kind(of: block, after: previous))"
-            return BlockSignature(structure: structure, content: block.content.map(describe))
+            return BlockSignature(structure: structure, content: block.content.map { describe($0, kind: block.kind) })
         }
     }
 
-    /// A text block's text without the line endings at its end: an indented code, HTML, or raw block can't end in a
-    /// blank line (the file reads one there as the gap after it), so a Return at its end, which the view shows as a new
-    /// line, isn't a block that reads back differently.
+    /// A text block's text without the line endings at its end: an HTML or raw block can't end in a blank line (the
+    /// file reads one there as the gap after it), so a Return at its end, which the view shows as a new line, isn't a
+    /// block that reads back differently.
     static func withoutTrailingLineEndings(_ text: String) -> Substring {
         var trimmed = Substring(text)
         while let last = trimmed.last, last == "\n" || last == "\r" || last == "\r\n" {
@@ -69,12 +70,18 @@ struct BlockSignature: Equatable, CustomStringConvertible {
         return trimmed
     }
 
-    static func describe(_ content: LeafContent) -> ContentSignature {
+    /// What `content`, a block of `kind`'s, says. Code holds the blank lines at its end (indented code ending in one is
+    /// written fenced); the other text blocks can't (`withoutTrailingLineEndings`).
+    static func describe(_ content: LeafContent, kind: LeafKind) -> ContentSignature {
         switch content {
         case .inline(let inline):
             .inline(InlineSignature(inline))
         case .text(let text):
-            .text(String(withoutTrailingLineEndings(text)))
+            if case .code = kind {
+                .text(text)
+            } else {
+                .text(String(withoutTrailingLineEndings(text)))
+            }
         case .cells(let cells):
             .cells(cells.map(InlineSignature.init))
         case .none:
@@ -190,10 +197,10 @@ enum ContentSignature: Equatable, CustomStringConvertible {
 }
 
 /// What inline content says, ignoring how it was written: its text with whitespace runs collapsed but hard breaks
-/// kept apart from them (a soft break that the file reads as hard, or the reverse, changes the lines it shows; one at
-/// the end shows nothing, and is left out), and the runs each style covers, with touching runs of one style merged
-/// (`**a****b**` says what `**ab**` does). Links showing their own destination are kept apart (`selfLinks`), and
-/// compared one way only (`readsBack(as:)`).
+/// kept apart from them (a soft break that the file reads as hard, or the reverse, changes the lines it shows; breaks
+/// at the end show a line too, unless they're all there is), and the runs each style covers, with touching runs of one
+/// style merged (`**a****b**` says what `**ab**` does). Links showing their own destination are kept apart
+/// (`selfLinks`), and compared one way only (`readsBack(as:)`).
 struct InlineSignature: Equatable, CustomStringConvertible {
     /// Stands for a hard break in `text`.
     private static let hardBreak: Character = "\u{E000}"
@@ -237,8 +244,8 @@ struct InlineSignature: Equatable, CustomStringConvertible {
             }
         }
         var words = Self.words(String(decoding: marked, as: UTF16.self))
-        while words.last == String(Self.hardBreak) {
-            words.removeLast()
+        if words.allSatisfy({ $0 == String(Self.hardBreak) }) {
+            words.removeAll()
         }
         text = words.joined(separator: " ")
         var ranges: [String: [Range<Int>]] = [:]

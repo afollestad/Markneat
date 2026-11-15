@@ -6,17 +6,39 @@ extension MarkdownDocument {
     /// half starts a new item after it, taking along the item's later leaves; at the item's end, the new item goes
     /// after them instead, and at its start, a new empty item goes before it. Returns the index of the leaf the caret
     /// goes to (the second half, or the block pushed down), or `nil` for a kind that doesn't split (code and tables
-    /// insert line breaks or rows instead).
+    /// insert line breaks or rows instead). `replacingBreak` makes a hard break right before `position` the split
+    /// itself (Return after ⇧Return, or at a hard-broken line's start), rather than leaving it to end the first half,
+    /// where it shows a blank line and is written as a `<br>`.
     @discardableResult
-    public mutating func split(at position: DocumentPosition) -> Int? {
+    public mutating func split(at position: DocumentPosition, replacingBreak: Bool = false) -> Int? {
         let (before, epilogue, lists) = (leaves, self.epilogue, restructuredLists)
-        guard let created = cut(at: position) else {
+        var edited = self
+        var position = position
+        if replacingBreak, hasHardBreak(before: position) {
+            edited.replaceText(in: (position.offset - 1)..<position.offset, ofLeaf: position.index, with: "")
+            position.offset -= 1
+        }
+        guard let created = edited.cut(at: position) else {
             return nil
         }
+        self = edited
         // An empty new block joins back from either side: Backspace in it, or Delete at its end.
         let joins: Set<Int> = content(at: created).length == 0 ? [created, created + 1] : [created]
         lastSplit = Split(before: before, epilogue: epilogue, restructuredLists: lists, after: leaves, joins: joins)
         return created
+    }
+
+    private func hasHardBreak(before position: DocumentPosition) -> Bool {
+        guard leaves.indices.contains(position.index), position.offset > 0, case .inline(let content) = content(at: position.index),
+              position.offset <= content.length else {
+            return false
+        }
+        return content.spans.contains { span in
+            if case .hardBreak = span.style {
+                return span.range == (position.offset - 1)..<position.offset
+            }
+            return false
+        }
     }
 
     /// `split(at:)`'s work, with nothing recorded.

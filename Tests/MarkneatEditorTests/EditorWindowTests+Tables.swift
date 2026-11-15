@@ -89,8 +89,9 @@ extension EditorWindowTests {
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
-        board.pasteboard.setString("a\r\nb", forType: .string)
+        board.pasteboard.setString("a\r\nb\r\n", forType: .string)
         editing.focused?.pasteAsPlainText(nil)
+        // A copied line's own line ending adds no line.
         #expect(editing.markdown.contains("| APPLES | 4a<br>b |"))
         // A change of attributes alone (Center, from the Touch Bar) changes no text.
         editing.focused?.setSelectedRange(NSRange(location: 1, length: 2))

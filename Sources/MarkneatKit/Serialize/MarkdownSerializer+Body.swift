@@ -237,15 +237,16 @@ extension Writer {
     }
 
     /// The leaf rendered from its content, re-parsed to check it reads back, and rendered in safe mode when it
-    /// doesn't. Indented code that opens a list item or follows one is written fenced: its indent would otherwise
-    /// count toward the item's.
+    /// doesn't. Indented code that opens a list item or follows one is written fenced, as is indented code starting or
+    /// ending with a blank line (a Return at its end): its indent would otherwise count toward the item's, and the file
+    /// reads a blank line around indented code as the gap beside it.
     private mutating func regenerated(_ leaf: Leaf, containers: ContainerPath, opensItem: Bool, closesItem: Bool, escapesBox: Bool) -> Body {
         guard leaf.kind != .thematicBreak else {
             return .lines(.thematicBreak, [], comparesContent: false)
         }
         let content = LeafContentReader.content(of: leaf, in: document)
         var kind = leaf.kind
-        if kind == .code(.indented), opensItem || closesItem {
+        if kind == .code(.indented), opensItem || closesItem || Self.hasBlankEdge(content) {
             kind = .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: ""))
         }
         // Written with the runs' sources; failing that (a run's kept bytes can meet new text and read as syntax there: `a <`
@@ -432,6 +433,15 @@ extension Writer {
             return true
         }
         return false
+    }
+
+    /// Whether text's first or last line holds nothing but spaces and tabs (empty text included).
+    private static func hasBlankEdge(_ content: LeafContent) -> Bool {
+        guard case .text(let text) = content else {
+            return false
+        }
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: InlineSerializer.isLineEnding)
+        return [lines.first, lines.last].contains { line in line?.allSatisfy { $0 == " " || $0 == "\t" } ?? true }
     }
 
     static func isItem(_ frame: ContainerFrame) -> Bool {

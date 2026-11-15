@@ -68,9 +68,10 @@ extension InlineSerializer {
             guard context == .paragraph || !origin.source.contains(where: Self.isLineEnding) else {
                 return false
             }
-            // Breaks that write nothing (a backslash break with only blanks after it, the text cut away by Return; a
-            // soft break right after a hard one) write nothing from their source either, which would leave a stray
-            // backslash or a blank line.
+            // Breaks written otherwise (a backslash break with only blanks after it, the text cut away by Return, is a
+            // `<br>`; a soft break right after a hard one is nothing; so is a `<br>` in a paragraph showing nothing else)
+            // aren't written from their source either, which would leave a stray backslash, a blank line, or an HTML
+            // block.
             let writesLess = content.spans.contains { span in
                 guard origin.displayRange.contains(span.range.lowerBound) else {
                     return false
@@ -78,6 +79,8 @@ extension InlineSerializer {
                 switch span.style {
                 case .hardBreak(.backslash):
                     return onlyBlanks(after: span.range.upperBound, in: units)
+                case .hardBreak(.html):
+                    return onlyBlanks(after: span.range.upperBound, in: units) && showsOnlyBreaks
                 case .hardBreak(.spaces):
                     return onlyBlanks(after: span.range.upperBound, in: units) || startsBlankLine(span, in: units)
                 case .softBreak:

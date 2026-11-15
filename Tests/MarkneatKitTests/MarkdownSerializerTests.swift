@@ -44,9 +44,9 @@ struct MarkdownSerializerTests {
             InlineSpan(7..<8, .hardBreak(.spaces))
         ])
         #expect(LeafRenderer.lines(kind: .paragraph, content: .inline(inline), safe: false) == ["one\\", "two  ", "three"])
-        // A break ending a paragraph isn't one; writing it would show a stray backslash.
+        // A break ending a paragraph is written as a tag: a backslash there would show, and two spaces would be nothing.
         let trailing = InlineContent(text: "end\u{2028}", spans: [InlineSpan(3..<4, .hardBreak(.backslash))])
-        #expect(LeafRenderer.lines(kind: .paragraph, content: .inline(trailing), safe: false) == ["end"])
+        #expect(LeafRenderer.lines(kind: .paragraph, content: .inline(trailing), safe: false) == ["end<br>"])
     }
 
     /// Editing a block's text keeps its HTML as written: an `<a name>` anchor around nothing, which shows as its
@@ -146,32 +146,38 @@ struct MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(divider).bytes) == "Fish &amp; chips\n")
     }
 
-    /// Line breaks with nothing after them but more breaks or spaces write nothing: the paragraph ends there, and a
-    /// backslash before its end would show.
+    /// Line breaks with nothing after them but more breaks or spaces are written as tags, which hold the lines they
+    /// show: the paragraph ends there, where a backslash would show and two spaces would be nothing.
     @Test
-    func trailingBreaksWriteNothing() {
+    func trailingBreaksAreWrittenAsTags() {
         var document = MarkdownParser.parse(SourceBuffer("foo\n"))
         let breaks = [InlineSpan(3..<4, .hardBreak(.backslash)), InlineSpan(4..<5, .hardBreak(.backslash))]
         document.replaceContent(at: 0, with: .inline(InlineContent(text: "foo\u{2028}\u{2028} ", spans: breaks)))
         let serialized = MarkdownSerializer.serialize(document)
-        #expect(String(utf8: serialized.bytes) == "foo\n")
+        #expect(String(utf8: serialized.bytes) == "foo<br><br>\n")
         #expect(!serialized.isReparsed)
     }
 
-    /// A line break left at a paragraph's end by Return writes nothing, though it kept its source; and a Return at the
-    /// end of an indented code block, a line the file can't end it with, saves without reading back as another block.
+    /// A line break left at a paragraph's end by Return is written as a tag, though it kept its source as a backslash;
+    /// and a Return at the end of an indented code block, a line indented code can't end with, writes it fenced.
     @Test
-    func trailingLinesWriteNothing() {
+    func trailingLinesStayInTheFile() {
         var paragraph = MarkdownParser.parse(SourceBuffer("**Note:** see [docs][1].\\\nSecond line\n\n[1]: https://x\n"))
         let created = paragraph.split(at: DocumentPosition(index: 0, offset: 16))
         #expect(created == 1)
         let split = MarkdownSerializer.serialize(paragraph)
         #expect(!split.isReparsed)
-        #expect(String(utf8: split.bytes).hasPrefix("**Note:** see [docs][1].\n\nSecond line\n"))
+        #expect(String(utf8: split.bytes).hasPrefix("**Note:** see [docs][1].<br>\n\nSecond line\n"))
 
         var code = MarkdownParser.parse(SourceBuffer("    a\n\nAfter.\n"))
         code.replaceContent(at: 0, with: .text("a\n"))
-        #expect(!MarkdownSerializer.serialize(code).isReparsed)
+        let written = MarkdownSerializer.serialize(code)
+        #expect(!written.isReparsed)
+        #expect(String(utf8: written.bytes) == "```\na\n\n```\n\nAfter.\n")
+        // Written indented, the line would be the gap after it, which the check tells; an HTML block can't hold one.
+        #expect(!ReparseVerifier.readsBack(["    a", ""], as: .code(.indented), content: .text("a\n"), references: code.references))
+        #expect(BlockSignature.describe(.text("a\n"), kind: .code(.indented)) != BlockSignature.describe(.text("a"), kind: .code(.indented)))
+        #expect(BlockSignature.describe(.text("<p>\n"), kind: .htmlBlock) == BlockSignature.describe(.text("<p>"), kind: .htmlBlock))
     }
 
     /// Return at the start of a quote's first paragraph keeps one quote: the new paragraph takes the separator before it.
@@ -228,17 +234,19 @@ struct MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "##\n\nText\n")
     }
 
-    /// Checking that written text reads back tells a hard break from a soft one, wherever spaces fall around it, but
-    /// not one ending the text, which shows nothing.
+    /// Checking that written text reads back tells a hard break from a soft one, wherever spaces fall around it, and
+    /// one ending the text, which shows a line, from none; breaks that are all there is show nothing.
     @Test
     func readingBackTellsHardBreaksFromSoft() {
         let soft = InlineContent(text: "a b", spans: [InlineSpan(1..<2, .softBreak)])
         let hard = InlineContent(text: "a\u{2028}b", spans: [InlineSpan(1..<2, .hardBreak(.backslash))])
         let spaced = InlineContent(text: "a \u{2028} b", spans: [InlineSpan(2..<3, .hardBreak(.html("<br>")))])
         let trailing = InlineContent(text: "ab\u{2028}", spans: [InlineSpan(2..<3, .hardBreak(.spaces))])
+        let alone = InlineContent(text: " \u{2028}", spans: [InlineSpan(1..<2, .hardBreak(.spaces))])
         #expect(InlineSignature(soft) != InlineSignature(hard))
         #expect(InlineSignature(hard) == InlineSignature(spaced))
-        #expect(InlineSignature(trailing) == InlineSignature(InlineContent(text: "ab")))
+        #expect(InlineSignature(trailing) != InlineSignature(InlineContent(text: "ab")))
+        #expect(InlineSignature(alone).isEmpty)
     }
 
     @Test

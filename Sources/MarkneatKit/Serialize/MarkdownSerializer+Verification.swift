@@ -36,7 +36,7 @@ extension Writer {
                     continue
                 }
                 let content = Self.content(of: parsedLeaves[offset], in: parsed, references: references)
-                readsBack = BlockSignature.describe(content).readsBack(as: model)
+                readsBack = BlockSignature.describe(content, kind: parsedLeaves[offset].kind).readsBack(as: model)
             }
             if !readsBack {
                 allReadBack = false

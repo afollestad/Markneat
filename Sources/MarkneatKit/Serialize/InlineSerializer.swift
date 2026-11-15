@@ -116,11 +116,17 @@ struct InlineSerializer {
             }
             return Atom(range: span.range, markdown: context == .paragraph ? "\n" : " ")
         case .hardBreak(let style):
-            // A backslash or spaces break with nothing after it but blanks isn't one: the paragraph ends there, and
-            // CommonMark would show its backslash. A `<br>` is markup of its own, and stays.
-            let isTag = if case .html = style { true } else { false }
-            if !isTag, onlyBlanks(after: span.range.upperBound, in: text) {
-                return Atom(range: span.range, markdown: "")
+            // With nothing after it but blanks, the block ends there: a backslash would show, and spaces would be
+            // nothing. A `<br>` holds the line the view shows after it, unless the paragraph shows nothing else: then
+            // it's a blank line, where a lone `<br>` would read as an HTML block.
+            if onlyBlanks(after: span.range.upperBound, in: text) {
+                if showsOnlyBreaks {
+                    return Atom(range: span.range, markdown: "")
+                }
+                if case .html = style {
+                    return Atom(range: span.range, markdown: hardBreak(style))
+                }
+                return Atom(range: span.range, markdown: "<br>")
             }
             if style == .spaces, startsBlankLine(span, in: text) {
                 // Alone on its line (the text before it deleted), two spaces would make a blank line, which ends the
@@ -237,11 +243,12 @@ struct InlineSerializer {
     }
 
     /// Generated text for a run ending at `end`, fitted to what's written after it: spaces typed before a line break
-    /// would join it in the file, two of them making a soft break hard; and a `!` right before a link's `[` would make
-    /// it an image.
+    /// would join it in the file, two of them making a soft break hard (but not inside a link's text, whose `](…)`
+    /// comes between); and a `!` right before a link's `[` would make it an image.
     private func fitted(_ written: String, before end: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> String {
         var written = written
-        if let atom = atoms.first, atom.range.lowerBound == end, Self.startsWithLineEnding(atom.markdown) {
+        if let atom = atoms.first, atom.range.lowerBound == end, Self.startsWithLineEnding(atom.markdown),
+           !wrappers.contains(where: { $0.range.upperBound == end && $0.style.isLink }) {
             while written.last == " " || written.last == "\t" {
                 written.removeLast()
             }
@@ -293,6 +300,22 @@ struct InlineSerializer {
         }
         let name = tag.dropFirst().prefix { !$0.isWhitespace && $0 != ">" && $0 != "/" }
         return (tag, "</\(name)>")
+    }
+
+    /// A paragraph writing nothing but its breaks: blanks under nothing but breaks and emphasis, which `trimmed` drops
+    /// over blanks. It's a blank line, which writes none of the breaks, since a lone `<br>` reads as an HTML block. A
+    /// code span or link of spaces is something, whose break would be dropped unseen, and a heading or cell holds a `<br>`.
+    var showsOnlyBreaks: Bool {
+        context == .paragraph
+            && content.text.utf16.allSatisfy { Self.isSpace($0) || $0 == 10 || $0 == 13 }
+            && content.spans.allSatisfy { span in
+                switch span.style {
+                case .hardBreak, .softBreak:
+                    true
+                default:
+                    span.style.isEmphasisLike
+                }
+            }
     }
 
     private func hardBreak(_ style: HardBreakStyle) -> String {

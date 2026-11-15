@@ -51,7 +51,11 @@ extension MarkdownDocument {
             let content = content(at: index)
             // Clamped: a position a view gave can lie past text the model was re-read without (a line's trailing spaces).
             let lower = min(max(index == start.index ? start.offset : 0, 0), content.length)
-            let upper = max(min(index == end.index ? end.offset : content.length, content.length), lower)
+            var upper = max(min(index == end.index ? end.offset : content.length, content.length), lower)
+            // Cut right after a line break, the copy takes the line, not the break, which would end it with a `<br>`.
+            if upper > lower, Self.hasHardBreak(endingAt: upper, in: content) {
+                upper -= 1
+            }
             if start.index == end.index {
                 copy.kind = .paragraph
                 let inline = if case .cells(let cells) = content {
@@ -74,6 +78,34 @@ extension MarkdownDocument {
             return copy
         }
         return fragment(of: fragmentLeaves)
+    }
+
+    /// Whether a hard break ends at `offset`, short of its paragraph's or cell's end (where the file holds it).
+    private static func hasHardBreak(endingAt offset: Int, in content: LeafContent) -> Bool {
+        switch content {
+        case .inline(let inline):
+            return offset < inline.length && hasHardBreak(endingAt: offset, in: inline)
+        case .cells(let cells):
+            var start = 0
+            for cell in cells {
+                if offset > start, offset < start + cell.length {
+                    return hasHardBreak(endingAt: offset - start, in: cell)
+                }
+                start += cell.length + 1
+            }
+            return false
+        default:
+            return false
+        }
+    }
+
+    private static func hasHardBreak(endingAt offset: Int, in inline: InlineContent) -> Bool {
+        inline.spans.contains { span in
+            if case .hardBreak = span.style {
+                return span.range.upperBound == offset && span.range.count == 1
+            }
+            return false
+        }
     }
 
     /// `leaves` with every run of one table's rows made a table again: a header (empty, when the run starts with body
