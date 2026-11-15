@@ -181,6 +181,22 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "- one\n- one\n- two\n\nAfter.\n")
         #expect(editing.list.blockSelection?.range == 1..<2)
     }
+
+    /// A selection's end blocks stay mounted while it lasts, but not every piece of a block too large to show whole,
+    /// which would keep each one scrolled through.
+    @Test
+    func aSelectionEndingInAHugeBlockKeepsNoPiecesOfIt() {
+        let lines = (0..<8_000).map { "let value\($0) = \($0)" }.joined(separator: "\n")
+        let editing = Editing("Before.\n\n```\n\(lines)\n```\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 10))
+        #expect(editing.list.selection != nil)
+        for top in stride(from: 0, to: editing.list.canvas.frame.height, by: 2_000) {
+            editing.list.contentView.scroll(to: NSPoint(x: 0, y: top))
+            editing.list.tileBlocks()
+        }
+        #expect(editing.list.mounted.count < 10)
+    }
 }
 
 extension EditorWindowTests.Editing {

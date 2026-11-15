@@ -93,12 +93,20 @@ extension BlockListView {
         guard let start = text.position(at: min(range.location, last)), let end = text.position(at: min(NSMaxRange(range), last)) else {
             return
         }
+        // Shown and mounted first, so a range in one block is selected in it, which keeps the keyboard in text, where the
+        // view shows it: a space or two along from the model's text, when it shows spaces a save dropped. A block can be
+        // mounted off screen, kept for a selection's end; one partly on screen stays where it is.
+        let item = index.firstItem(ofLeaf: start.index)
+        if mounted[item].map({ !contentView.bounds.intersects($0.view.frameInList) }) ?? true {
+            reveal(item)
+        }
         if range.length == 0 {
-            placeCaretOrTakeKeyboard(at: start)
+            placeCaretOrTakeKeyboard(at: shownPosition(ofModel: start))
         } else {
-            // Mounted first, so a range in one block is selected in it, which keeps the keyboard in text.
-            _ = revealedView(ofLeaf: start.index)
-            select(anchor: start, focus: end)
+            // Its other end too, where it is.
+            mountingInPlace(ofLeaf: end.index) {
+                select(anchor: shownPosition(ofModel: start), focus: shownPosition(ofModel: end, endingRange: true))
+            }
         }
     }
 
@@ -132,7 +140,10 @@ extension BlockListView {
         }) ?? selectedRange() else {
             return false
         }
+        // A selection's ends count in the text the views show (`reconcile`); whole blocks', in the document's.
+        let shownEnds = blockSelection == nil ? [start.index, end.index] : []
         var trial = document
+        reconcile(shownEnds, in: &trial)
         guard trial.replaceText(from: start, to: end, with: string) != nil else {
             // Typing over it takes the selection whole; the text then goes in where it was.
             if selection != nil, replaceSelection() != nil, selection == nil {
@@ -143,6 +154,7 @@ extension BlockListView {
         }
         var caret: DocumentPosition?
         let committed = commitStructural(touching: start.index, selection: selection, blocks: blockSelection, diffing: true) { document in
+            reconcile(shownEnds, in: &document)
             caret = document.replaceText(from: start, to: end, with: string)
         }
         if committed, let caret {
@@ -189,8 +201,11 @@ extension BlockListView {
               let layoutManager = view.layoutManager, let container = view.textContainer, layoutManager.numberOfGlyphs > 0 else {
             return whole
         }
-        let start = Self.viewLocation(local.location, in: view)
-        let end = Self.viewLocation(NSMaxRange(local), in: view)
+        let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: local.location)).offset
+        let upper = local.length == 0 ? lower
+            : shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(local)), endingRange: true).offset
+        let start = Self.viewLocation(lower, in: view)
+        let end = Self.viewLocation(upper, in: view)
         let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: start, length: max(end - start, 0)), actualCharacterRange: nil)
         var rect: NSRect
         if glyphs.length > 0 {
@@ -216,7 +231,8 @@ extension BlockListView {
         let leafIndex = index.leaf(ofItem: item)
         var offset = 0
         if holdsCaret(leafIndex), let view = mounted[item]?.view {
-            offset = Self.modelOffset(view.characterIndexForInsertion(at: view.convert(local, from: canvas)), in: view)
+            let shown = Self.modelOffset(view.characterIndexForInsertion(at: view.convert(local, from: canvas)), in: view)
+            offset = modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
         }
         return accessibilityCharacterRange(at: DocumentText(document).start(ofLeaf: leafIndex) + offset)
     }

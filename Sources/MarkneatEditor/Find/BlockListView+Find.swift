@@ -53,30 +53,35 @@ extension BlockListView {
             return NSRange(location: 0, length: 0)
         }
         let text = DocumentText(document)
-        // Within its block's text as find reads it: a row selected whole can end past it, at the end its view shows.
-        func clamped(_ position: DocumentPosition) -> DocumentPosition {
-            DocumentPosition(index: position.index, offset: min(position.offset, length(ofLeaf: position.index)))
+        // In its block's text as find reads it, the model's: a row selected whole can end past it, at the end its view
+        // shows.
+        func found(_ position: DocumentPosition) -> Int {
+            let model = modelPosition(ofShown: position)
+            return text.offset(of: DocumentPosition(index: model.index, offset: min(model.offset, length(ofLeaf: model.index))))
         }
-        let start = text.offset(of: clamped(range.start))
-        return NSRange(location: start, length: text.offset(of: clamped(range.end)) - start)
+        let start = found(range.start)
+        return NSRange(location: start, length: found(range.end) - start)
     }
 
     /// Selects a match: in its block while the document has the keyboard, or as the list's selection while the find
     /// bar does, which keeps typing in its field.
     func selectFound(_ range: NSRange) {
-        guard let document, let start = DocumentText(document).position(at: range.location),
-              var end = DocumentText(document).position(at: NSMaxRange(range)) else {
+        guard let document, let first = DocumentText(document).position(at: range.location),
+              var last = DocumentText(document).position(at: NSMaxRange(range)) else {
             return
         }
-        if end.index != start.index {
-            end = DocumentPosition(index: start.index, offset: length(ofLeaf: start.index))
+        if last.index != first.index {
+            last = DocumentPosition(index: first.index, offset: length(ofLeaf: first.index))
         }
         // A match in rendered HTML shows in its source, where it can be selected as it is.
-        revealSource(ofLeaf: start.index)
+        revealSource(ofLeaf: first.index)
+        // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows
+        // it: a space or two along from the model's text, when it shows spaces a save dropped.
+        _ = revealedView(ofLeaf: first.index)
+        let start = shownPosition(ofModel: first)
+        let end = range.length == 0 ? start : shownPosition(ofModel: last, endingRange: true)
         let responder = window?.firstResponder
         if responder === canvas || responder is TextBlockView {
-            // Mounted first, so the match is selected in its block, which keeps the keyboard in text.
-            _ = revealedView(ofLeaf: start.index)
             select(anchor: start, focus: end)
         } else {
             blockSelection = nil
@@ -92,7 +97,7 @@ extension BlockListView {
         let item = index.firstItem(ofLeaf: leafIndex)
         reveal(item)
         if holdsCaret(leafIndex), let view = mounted[item]?.view {
-            view.scrollRangeToVisible(localRange(range, from: start, in: view))
+            view.scrollRangeToVisible(localRange(range, from: start, ofLeaf: leafIndex, in: view))
         }
         updateSelectionOverlay()
     }
@@ -125,7 +130,8 @@ extension BlockListView {
             let top = blockTop(ofLeaf: leafIndex, geometry)
             return [NSValue(rect: NSRect(x: geometry.leading, y: top, width: geometry.width, height: blockBottom(ofLeaf: leafIndex, geometry) - top))]
         }
-        let glyphs = layoutManager.glyphRange(forCharacterRange: localRange(range, from: start, in: view), actualCharacterRange: nil)
+        let local = localRange(range, from: start, ofLeaf: leafIndex, in: view)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: local, actualCharacterRange: nil)
         var rects: [NSValue] = []
         layoutManager.enumerateEnclosingRects(
             forGlyphRange: glyphs,
@@ -202,8 +208,8 @@ extension BlockListView {
               let layoutManager = view.layoutManager else {
             return
         }
-        let start = DocumentText(document).start(ofLeaf: index.leaf(ofItem: item))
-        let local = localRange(range, from: start, in: view)
+        let leafIndex = index.leaf(ofItem: item)
+        let local = localRange(range, from: DocumentText(document).start(ofLeaf: leafIndex), ofLeaf: leafIndex, in: view)
         // Code's colors are temporary attributes too (`CodeHighlighting`), put back once the match is drawn.
         var colors: [(NSRange, Any)] = []
         if view.isDrawingFindIndicator {
@@ -228,11 +234,14 @@ extension BlockListView {
         }
     }
 
-    /// `range` of find's string as a range of `view`'s text, whose leaf's text starts at `start`.
-    private func localRange(_ range: NSRange, from start: Int, in view: TextBlockView) -> NSRange {
+    /// `range` of find's string as a range of the text `view` shows of leaf `leafIndex`, whose text starts at `start`.
+    private func localRange(_ range: NSRange, from start: Int, ofLeaf leafIndex: Int, in view: TextBlockView) -> NSRange {
         let length = (view.string as NSString).length
-        let location = min(max(range.location - start, 0), length)
-        return NSRange(location: location, length: min(range.length, length - location))
+        let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: range.location - start)).offset
+        let upper = range.length == 0 ? lower
+            : shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(range) - start), endingRange: true).offset
+        let location = min(max(lower, 0), length)
+        return NSRange(location: location, length: min(max(upper - location, 0), length - location))
     }
 
     // MARK: - Replacing

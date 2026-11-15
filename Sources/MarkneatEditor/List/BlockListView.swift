@@ -21,6 +21,7 @@ public final class BlockListView: NSScrollView {
         }
         didSet {
             findClient.document = document
+            shownDrifts.removeAll()
             accessibilityValueDidChange()
         }
     }
@@ -123,6 +124,9 @@ public final class BlockListView: NSScrollView {
     var caretBeforeEdit: DocumentPosition?
     var index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: 15, width: 600)
     var segmented: [BlockID: SegmentedText] = [:]
+    /// How the mounted blocks whose views show more text than the document holds line up with it, until the document
+    /// next changes (`BlockListView+ShownOffsets.swift`).
+    var shownDrifts: [BlockID: KnownDrift] = [:]
     let canvas = BlockListCanvas()
     let pool = BlockViewPool()
     var mounted: [Int: MountedBlock] = [:]

@@ -174,6 +174,119 @@ extension EditorWindowTests {
         #expect(rects.count == 1)
     }
 
+    /// Find counts in the model's text, which a save can leave short of what a block's view shows (a space typed before
+    /// a line's or a cell's end, which Markdown can't hold): a match is selected and highlighted where the view shows
+    /// it, and a selection made by hand is found, and replaced, as the text it shows.
+    @Test(arguments: [
+        ("abc\ndef ghi\n", 0, 3, "ghi", "abc\ndef XYZ\n"),
+        ("| a | b |\n| --- | --- |\n| c | d |\n", 2, 1, "d", "| a | b |\n| --- | --- |\n| c | XYZ |\n"),
+        ("| a | b | c |\n| --- | --- | --- |\n| d | e | f |\n", 2, 3, "e", "| a | b | c |\n| --- | --- | --- |\n| d | XYZ | f |\n")
+    ])
+    func findCountsInTheModelsText(markdown: String, leaf: Int, typedAt: Int, word: String, replaced: String) throws {
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        editing.place(leaf, typedAt)
+        editing.type(" ")
+        Self.readBackAsSaved(editing, leaf: leaf)
+        let view = try #require(editing.focused)
+        let shown = (view.string as NSString).range(of: word, options: .backwards)
+        let text = DocumentText(editing.document)
+        let local = (text.text(ofLeaf: leaf) as NSString).range(of: word, options: .backwards)
+        let found = NSRange(location: text.start(ofLeaf: leaf) + local.location, length: local.length)
+
+        editing.list.selectFound(found)
+        #expect(view.selectedRange() == shown)
+        let layoutManager = try #require(view.layoutManager)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: shown, actualCharacterRange: nil)
+        let drawn = layoutManager.boundingRect(forGlyphRange: glyphs, in: try #require(view.textContainer))
+        let rects = try #require(editing.list.findRects(for: found)).map(\.rectValue)
+        #expect(rects.count == 1 && abs(rects[0].minX - view.textContainerOrigin.x - drawn.minX) < 0.5)
+        #expect(abs((rects.first?.width ?? 0) - drawn.width) < 0.5)
+
+        view.setSelectedRange(shown)
+        #expect(editing.list.findSelectedRange() == found)
+        editing.list.replaceFound(editing.list.findSelectedRange(), with: "XYZ")
+        #expect(Self.markdown(editing) == replaced)
+    }
+
+    /// A block that mounts again from a render made before the save shows the spaces the save dropped too, and a match
+    /// in it is selected where it shows.
+    @Test
+    func aMatchIsSelectedWhereABlockShownAgainShowsIt() throws {
+        let filler = (1...200).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
+        let editing = Editing("abc\ndef ghi\n\n" + filler + "\n")
+        defer { editing.close() }
+        let last = editing.document.leaves.count - 1
+        editing.place(0, 3)
+        editing.type(" ")
+        // Away and back, so its view goes and its render, with the space, is kept.
+        editing.place(last, 0)
+        editing.list.tileBlocks()
+        editing.place(1, 0)
+        Self.readBackAsSaved(editing, leaf: 0)
+        editing.place(last, 0)
+        editing.list.tileBlocks()
+        #expect(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 0)] == nil)
+
+        editing.list.selectFound(NSRange(location: 8, length: 3))
+        let view = try #require(editing.focused)
+        #expect(view.string == "abc  def ghi")
+        #expect(view.selectedRange() == NSRange(location: 9, length: 3))
+
+        // So does a range VoiceOver selects there, or a caret it places.
+        for range in [NSRange(location: 8, length: 3), NSRange(location: 8, length: 0)] {
+            editing.place(last, 0)
+            editing.list.tileBlocks()
+            #expect(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 0)] == nil)
+            editing.list.canvas.setAccessibilitySelectedTextRange(range)
+            #expect(editing.focused?.selectedRange() == NSRange(location: 9, length: range.length))
+        }
+    }
+
+    /// A match selected while the find bar has the keyboard is the list's selection, counted in what its block shows;
+    /// the block stays mounted while it's selected, so a Delete after scrolling away takes the match.
+    @Test
+    func aMatchSelectedFromTheFindBarStaysWhereItShows() throws {
+        let filler = (1...200).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
+        let editing = Editing("abc\ndef ghi\n\n" + filler + "\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" ")
+        Self.readBackAsSaved(editing, leaf: 0)
+        editing.window.makeFirstResponder(nil)
+        editing.list.selectFound(NSRange(location: 8, length: 3))
+        let shown = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 0, offset: 12))
+        #expect(editing.list.selection == shown)
+        editing.list.scroll(toLeaf: editing.document.leaves.count - 1)
+        editing.list.tileBlocks()
+        editing.list.deleteSelection(named: "Delete")
+        #expect(DocumentText(editing.document).text(ofLeaf: 0) == "abc  def ")
+    }
+
+    /// What a composition adds to a view that shows spaces a save dropped is no more the model's text than they are.
+    @Test
+    func aCompositionCountsAsShownText() throws {
+        let editing = Editing("abc\ndef ghi\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" ")
+        Self.readBackAsSaved(editing, leaf: 0)
+        let view = try #require(editing.focused)
+        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 9)) == DocumentPosition(index: 0, offset: 8))
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(view.string == "xabc  def ghi")
+        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 10)) == DocumentPosition(index: 0, offset: 8))
+    }
+
+    /// Re-bases leaf `leaf`'s model on what a save reads back, as the app's session does, while its view keeps showing
+    /// what it did.
+    static func readBackAsSaved(_ editing: Editing, leaf: Int) {
+        var saved = editing.document
+        saved.replaceContent(at: leaf, with: MarkdownSerializer.serialize(editing.document).document.content(at: leaf))
+        editing.list.document = saved
+    }
+
     /// Replace All's replacements, made last first in one turn, undo as one step.
     @Test
     func replaceAllUndoesAsOneStep() async {

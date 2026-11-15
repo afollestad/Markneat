@@ -118,7 +118,13 @@ extension BlockListView {
         let visible = contentView.bounds
         let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
         let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
-        for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) {
+        // The list's selection counts its ends in what their blocks show, which after a save a fresh render could show
+        // otherwise (`BlockListView+ShownOffsets.swift`), so their views stay; a split block's, or a read-only one's,
+        // never do.
+        let ends = (isEditable ? selection.map { [$0.anchor.index, $0.focus.index] } ?? [] : []).filter { leafIndex in
+            leafIndex < document.leaves.count && segmented[document.leaves[leafIndex].id] == nil
+        }
+        for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf) {
             pool.enqueue(block.view)
             mounted[item] = nil
         }
@@ -153,6 +159,20 @@ extension BlockListView {
             window?.makeFirstResponder(view)
             select(position.offset, in: view)
         }
+        tileBlocks(keeping: anchor)
+    }
+
+    /// Mounts leaf `leafIndex`'s block where it is, without scrolling to it, before `select` makes it an end of the
+    /// list's selection, which keeps it mounted (`mountVisible`): the selection's offsets there count in what it shows.
+    func mountingInPlace(ofLeaf leafIndex: Int, _ select: () -> Void) {
+        guard let document, leafIndex >= 0, leafIndex < index.leafCount, mounted[index.firstItem(ofLeaf: leafIndex)] == nil else {
+            select()
+            return
+        }
+        let geometry = columnGeometry()
+        let anchor = captureAnchor(geometry)
+        _ = mount(index.firstItem(ofLeaf: leafIndex), document, geometry)
+        select()
         tileBlocks(keeping: anchor)
     }
 

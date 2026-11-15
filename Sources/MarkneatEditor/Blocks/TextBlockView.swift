@@ -38,6 +38,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     var tableLook: TableRowLook?
     /// The edit across a table row's cells just spliced (`spliceCells`), which AppKit can ask about again.
     var splicedEdit: (range: NSRange, replacement: String)?
+    /// How many times the view's characters have changed, typed or shown anew: what's worked out from them holds while
+    /// this does (`BlockListView+ShownOffsets.swift`).
+    fileprivate(set) var textVersion = 0
     /// Whether this is its table's last row, which draws the table's bottom edge.
     var isLastTableRow = false {
         didSet {
@@ -56,6 +59,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
         super.init(frame: .zero, textContainer: container)
+        storage.delegate = self
         isEditable = false
         isSelectable = false
         isRichText = true
@@ -442,4 +446,21 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     override func complete(_ sender: Any?) {}
+}
+
+extension TextBlockView: NSTextStorageDelegate {
+    /// Called as edits are processed, on the main thread: the view's storage is edited only there.
+    nonisolated func textStorage(
+        _ textStorage: NSTextStorage,
+        didProcessEditing editedMask: NSTextStorageEditActions,
+        range editedRange: NSRange,
+        changeInLength delta: Int
+    ) {
+        guard editedMask.contains(.editedCharacters) else {
+            return
+        }
+        MainActor.assumeIsolated {
+            textVersion += 1
+        }
+    }
 }

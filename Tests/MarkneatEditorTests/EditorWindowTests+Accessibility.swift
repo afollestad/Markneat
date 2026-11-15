@@ -65,6 +65,119 @@ extension EditorWindowTests {
         #expect(range.location >= text.start(ofLeaf: 1) + 3 && NSMaxRange(range) <= text.start(ofLeaf: 1) + 8)
     }
 
+    /// The text area counts in the model's text, which a save can leave short of what a block's view shows (spaces typed
+    /// before a line's end or at a paragraph's, which Markdown can't hold): the selection, and places on screen, are
+    /// where the view shows them.
+    @Test
+    func theTextAreaCountsInTheModelsText() throws {
+        let editing = Editing("abc\ndef ghi\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" ")
+        editing.place(0, 12)
+        editing.type(" ")
+        Self.readBackAsSaved(editing, leaf: 0)
+        let canvas = editing.list.canvas
+        let view = try #require(editing.focused)
+        let shown = NSRange(location: 9, length: 3)
+        let found = NSRange(location: 8, length: 3)
+        canvas.setAccessibilitySelectedTextRange(found)
+        #expect(view.selectedRange() == shown)
+        #expect(canvas.accessibilitySelectedText() == "ghi")
+        canvas.setAccessibilitySelectedTextRange(NSRange(location: 8, length: 0))
+        #expect(view.selectedRange() == NSRange(location: 9, length: 0))
+
+        let layoutManager = try #require(view.layoutManager)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: shown, actualCharacterRange: nil)
+        let drawn = layoutManager.boundingRect(forGlyphRange: glyphs, in: try #require(view.textContainer))
+        let origin = view.textContainerOrigin
+        let word = editing.window.convertToScreen(view.convert(drawn.offsetBy(dx: origin.x, dy: origin.y), to: nil))
+        let frame = canvas.accessibilityFrame(for: found)
+        #expect(abs(frame.minX - word.minX) < 0.5 && abs(frame.width - word.width) < 0.5)
+        #expect(canvas.accessibilityRange(for: NSPoint(x: word.minX + 1, y: word.midY)) == NSRange(location: 8, length: 1))
+
+        // Text an assistive app puts in its place replaces it, splitting the paragraph.
+        canvas.setAccessibilitySelectedTextRange(found)
+        canvas.setAccessibilitySelectedText("X\nY")
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "abc\ndef X\n\nY\n")
+
+        // Whole blocks count in the document's text, and the text replaces them whole.
+        let blocks = Editing("abc ghi\n\nnext\n")
+        defer { blocks.close() }
+        blocks.place(0, 7)
+        blocks.type(" ")
+        Self.readBackAsSaved(blocks, leaf: 0)
+        blocks.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        blocks.list.canvas.setAccessibilitySelectedText("Z")
+        #expect(DocumentText(blocks.document).text(ofLeaf: 0) == "Z")
+    }
+
+    /// A selection VoiceOver sets across blocks counts its ends in what their blocks show, mounted for it where they
+    /// are, and kept mounted while it lasts: what's deleted or replaced after a scroll is what it covered.
+    @Test(arguments: [0, 60])
+    func aSelectionAcrossBlocksStaysWhereItShows(fillerAbove: Int) throws {
+        let filler = { (count: Int) in (0..<count).map { "Filler \($0) of the text." }.joined(separator: "\n\n") }
+        let above = fillerAbove > 0 ? filler(fillerAbove) + "\n\n" : ""
+        let editing = Editing("Start here.\n\n" + above + "abc\ndef ghi\n\n" + filler(200) + "\n")
+        defer { editing.close() }
+        let drifted = fillerAbove + 1
+        let last = editing.document.leaves.count - 1
+        editing.place(drifted, 3)
+        editing.type(" ")
+        // Away and back, so its view goes and its render, with the space, is kept; then up to the start.
+        editing.place(last, 0)
+        editing.list.tileBlocks()
+        editing.place(drifted + 1, 0)
+        editing.list.tileBlocks()
+        Self.readBackAsSaved(editing, leaf: drifted)
+        editing.place(0, 0)
+        editing.list.tileBlocks()
+        #expect((editing.list.mounted[editing.list.index.firstItem(ofLeaf: drifted)] == nil) == (fillerAbove > 0))
+
+        let text = DocumentText(editing.document)
+        let range = NSRange(location: 6, length: text.start(ofLeaf: drifted) + 8 - 6)
+        editing.list.canvas.setAccessibilitySelectedTextRange(range)
+        #expect(editing.list.selection?.focus == DocumentPosition(index: drifted, offset: 9))
+        if fillerAbove > 0 {
+            editing.list.canvas.setAccessibilitySelectedText("Z")
+        } else {
+            editing.list.scroll(toLeaf: last)
+            editing.list.tileBlocks()
+            editing.list.canvas.setAccessibilitySelectedText("")
+        }
+        #expect(DocumentText(editing.document).text(ofLeaf: 0) == (fillerAbove > 0 ? "Start Zghi" : "Start ghi"))
+    }
+
+    /// A range VoiceOver selects scrolls into view, even in a block kept mounted off screen for a selection that ended
+    /// there.
+    @Test
+    func aRangeVoiceOverSelectsShows() throws {
+        let editing = Editing((0..<200).map { "Filler \($0) of the text." }.joined(separator: "\n\n") + "\n")
+        defer { editing.close() }
+        let canvas = editing.list.canvas
+        let text = DocumentText(editing.document)
+        editing.place(0, 0)
+        canvas.setAccessibilitySelectedTextRange(NSRange(location: 2, length: text.start(ofLeaf: 150) + 3 - 2))
+        let kept = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 150)]?.view)
+        #expect(!editing.list.contentView.bounds.intersects(kept.frameInList))
+        canvas.setAccessibilitySelectedTextRange(NSRange(location: text.start(ofLeaf: 150) + 1, length: 3))
+        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 150)]?.view)
+        #expect(editing.list.contentView.bounds.intersects(view.frameInList))
+        #expect(view.selectedRange() == NSRange(location: 1, length: 3))
+
+        // A range in a block partly on screen leaves the view where it is, even when the block's top isn't showing.
+        let tall = Editing(Array(repeating: "Words in one long paragraph.", count: 400).joined(separator: " ") + "\n\nAfter.\n")
+        defer { tall.close() }
+        tall.place(1, 0)
+        tall.list.scroll(toLeaf: 0, offset: 2_000)
+        tall.list.tileBlocks()
+        let shown = tall.list.contentView.bounds
+        let middle = tall.window.convertToScreen(tall.list.canvas.convert(NSRect(x: shown.midX, y: shown.midY, width: 1, height: 1), to: nil))
+        let inView = tall.list.canvas.accessibilityRange(for: middle.origin)
+        tall.list.canvas.setAccessibilitySelectedTextRange(NSRange(location: inView.location, length: 3))
+        #expect(tall.list.contentView.bounds.minY == shown.minY)
+    }
+
     /// The rotor steps through every heading, on screen or not, either way, and finds one by its words.
     @Test
     func theHeadingsRotorFindsEveryHeading() throws {
