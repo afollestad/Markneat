@@ -106,7 +106,9 @@ extension MarkdownDocument {
         let afterIndex = visibleLeaf(from: run.lowerBound, step: 1) ?? run.lowerBound
         let after = leaves[afterIndex].containers.frames
         let before = (run.lowerBound > 0 ? visibleLeaf(from: run.lowerBound - 1, step: -1) : nil).map { leaves[$0].containers.frames } ?? []
-        for depth in after.indices where depth < before.count {
+        // Only lists inside the quote: the items around it go on through the gap, as the quote's parts are in them.
+        let quoteDepth = after.firstIndex(of: renamed) ?? after.count
+        for depth in after.indices where depth > quoteDepth && depth < before.count {
             if let list = after[depth].listItem?.listID, before[depth].listItem?.listID == list {
                 splitList(list, atDepth: depth, from: afterIndex)
             }

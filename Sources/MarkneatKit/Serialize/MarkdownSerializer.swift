@@ -56,6 +56,13 @@ struct Writer {
     /// The last leaf written that wrote more than blank lines: the items open on its last line stay open for what comes
     /// next, through any blank lines (empty paragraphs) after it.
     var previousText: Leaf?
+    /// Whether `previousText` (unless it's an empty item's marker), or a blank line since, was written other than byte
+    /// for byte: an item that had no text may have some now, or have lost the text after it that closed it, and the
+    /// leaf after, written as it was, would read as more of it.
+    var previousTextChanged = false
+    /// The frame index of the list item the last leaf written opened with its marker alone (`-`, or `- [ ] `), which
+    /// reads as an item starting with a blank line: another blank line ends it, so none goes before more of it.
+    var blankItemOpened: Int?
 
     init(document: MarkdownDocument, verifiesContext: Bool) {
         self.document = document
@@ -131,15 +138,48 @@ struct Writer {
             comparesContent.append(compares)
         }
         // An empty paragraph in a quote writes the quote's `>` and nothing else: a blank line there, too, unless it opens
-        // an item, whose marker on the line before (in its separator) stays open for what comes next.
-        let isQuotedBlank = kind == .paragraph && !containers.frames.dropFirst(
+        // a container: an item, whose marker on the line before (in its separator) stays open for what comes next, or
+        // the quote itself, an empty quote that closes the list before it.
+        let isQuotedBlank = kind == .paragraph && containers.frames.dropFirst(
             ContainerPrefixes.sharedDepth(previous?.containers ?? .root, containers)
-        ).contains(where: Self.isItem)
+        ).isEmpty
         leaves.append(written)
         previous = written
-        if output[trivia.upperBound...].contains(where: { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 && !(isQuotedBlank && $0 == 62) }) {
-            previousText = written
+        let bodyBytes = output[trivia.upperBound...]
+        blankItemOpened = nil
+        // What was written, as cmark-gfm reads it: a divider (`- * * *`) or a task's text (`- [ ] -`) can write markers
+        // alone too, but past the column the item's text starts at, which a marker with nothing after it sets.
+        if case .listItem(let item) = containers.frames.last, LineClassifier.isMarkerOnly(bodyBytes),
+           Self.placesContent(of: item, at: bodyBytes, in: containers) {
+            blankItemOpened = containers.depth - 1
         }
+        if bodyBytes.contains(where: { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 && !(isQuotedBlank && $0 == 62) }) {
+            previousText = written
+            previousTextChanged = rewritten.last == true && blankItemOpened == nil
+        } else if rewritten.last == true {
+            previousTextChanged = true
+        }
+    }
+
+    /// Whether `line`, an empty item's marker written alone, puts the item's text where the item's later lines are
+    /// written (its content indent): an item opened by its marker alone takes its text column from the marker, one
+    /// space past it (a task's from the spaces before its box), whatever spaces followed the marker before it was
+    /// emptied (`-   a`).
+    private static func placesContent(of item: ListItemFrame, at line: ArraySlice<UInt8>, in containers: ContainerPath) -> Bool {
+        var meter = LinePrefixMeter(line)
+        guard meter.strip(containers.frames.dropLast()) else {
+            return false
+        }
+        let start = meter.column
+        guard meter.takeMarker() != nil else {
+            return false
+        }
+        guard item.task != nil else {
+            return meter.column - start + 1 == item.contentIndent && meter.isAtLineEnd
+        }
+        // A task's text starts at its box, past the spaces after the marker.
+        meter.take(4)
+        return meter.column - start == item.contentIndent && meter.takeBox() && meter.isAtLineEnd
     }
 
     /// The task item frame, at or after `opening`, whose marker and box need a line of their own before a leaf of
@@ -201,21 +241,21 @@ struct Writer {
     /// Writes the separator before `leaf` and returns the index of the first container frame that opens on the leaf's
     /// own first line. An item whose marker sits alone on the line before (`-`, then `  text`) opens in the separator.
     private mutating func writeTrivia(_ leaf: Leaf, containers: ContainerPath, shared: Int) -> Int {
+        // More of an item opened by its marker alone, which a blank line would end (an item emptied, or one moved into).
+        let followsBlankItem = blankItemOpened.map { shared > $0 } ?? false
         guard case .source(let range) = leaf.trivia else {
-            if case .automatic = leaf.trivia {
-                let before = previous.map { TriviaPolicy.Previous(leaf: $0, containers: $0.containers, runsToBlankLine: previousRunsToBlankLine) }
-                output += TriviaPolicy.separator(after: before, before: leaf, containers: containers, lineEnding: lineEnding)
-            } else {
-                output += document.bytes(of: leaf.trivia)
-            }
+            writeNewTrivia(leaf, containers: containers, followsBlankItem: followsBlankItem)
             return shared
         }
-        if case .source = leaf.body, containers === leaf.containers {
+        if case .source = leaf.body, containers === leaf.containers, !followsBlankItem {
             // Copied as it is, with the leaf after it; which frames open where doesn't matter to a verbatim body.
             output += document.source.bytes[range]
             return shared
         }
         var lines = Self.lines(of: document.source.bytes[range])
+        if followsBlankItem {
+            lines.removeAll(where: Self.isBlankLine)
+        }
         var opening = shared
         if let marker = lines.last, LineClassifier.isMarkerOnly(marker.text[...]) {
             while opening < containers.depth, case .listItem(let item) = containers.frames[opening], item.opensOnOwnLine {
@@ -256,11 +296,30 @@ struct Writer {
         return opening
     }
 
+    /// A separator's line that's blank: nothing on it, or quote markers alone (no list marker opening an item).
+    private static func isBlankLine(_ line: Line) -> Bool {
+        LineClassifier.isContainerOnly(line.text[...]) && !LineClassifier.isMarkerOnly(line.text[...])
+    }
+
+    /// Writes a separator that isn't one read from the source: `TriviaPolicy`'s, or nothing more of an item opened by
+    /// its marker alone can have.
+    private mutating func writeNewTrivia(_ leaf: Leaf, containers: ContainerPath, followsBlankItem: Bool) {
+        guard case .automatic = leaf.trivia else {
+            output += document.bytes(of: leaf.trivia)
+            return
+        }
+        guard !followsBlankItem else {
+            return
+        }
+        let before = previous.map { TriviaPolicy.Previous(leaf: $0, containers: $0.containers, runsToBlankLine: previousRunsToBlankLine) }
+        output += TriviaPolicy.separator(after: before, before: leaf, containers: containers, lineEnding: lineEnding)
+    }
+
     /// A line holding only list markers needs a blank line before it under a paragraph that's still open (one whose
     /// containers all continue): it would underline that paragraph into a heading, or continue it, since an empty
     /// item, or an ordered one not starting at 1, can't interrupt a paragraph.
     private func needsBlankLineBefore(_ firstLine: [UInt8], containers: ContainerPath, opening: Int) -> Bool {
-        guard let previous, previous.kind.isParagraphText,
+        guard let previous, previous.kind.isParagraphText, blankItemOpened == nil,
               ContainerPrefixes.sharedDepth(previous.containers, containers) == previous.containers.depth,
               !followsBlankLine else {
             return false

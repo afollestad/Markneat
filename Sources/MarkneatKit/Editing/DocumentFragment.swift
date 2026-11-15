@@ -325,6 +325,10 @@ private struct FrameMapper {
     private var identities: [UInt64: UInt64] = [:]
     private var paths: [ObjectIdentifier: ContainerPath] = [:]
     private var tables: [ObjectIdentifier: TableShape] = [:]
+    /// The items made for pasted outermost items, by their identity in the fragment, each the next after the one before
+    /// (numbered on from it).
+    private var siblings: [UInt64: ListItemFrame] = [:]
+    private var lastSibling: ListItemFrame?
 
     init(target: ContainerPath, joining: ListItemFrame? = nil) {
         self.target = target
@@ -355,7 +359,11 @@ private struct FrameMapper {
             if joining == nil {
                 base.removeLast()
             }
-            frames[0] = .listItem(targetItem.nextSibling(itemID: identity(pasted.itemID, &document), task: pasted.task))
+            let sibling = siblings[pasted.itemID]
+                ?? (lastSibling ?? targetItem).nextSibling(itemID: identity(pasted.itemID, &document), task: pasted.task)
+            siblings[pasted.itemID] = sibling
+            lastSibling = sibling
+            frames[0] = .listItem(sibling)
             if targetItem.marker.isOrdered {
                 document.restructuredLists.insert(targetItem.listID)
             }

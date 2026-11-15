@@ -23,7 +23,13 @@ extension Writer {
         var lines: [Line]
         switch leaf.body {
         case .source(let range) where containers === leaf.containers:
-            return .verbatim(range)
+            // As it was, unless the item closing above changed (an empty item typed in, or emptied text that closed it)
+            // and the leaf's indent would now read as more of it.
+            guard closesItem, !opensItem, previousTextChanged, continuesClosingItem(range, containers: containers) else {
+                return .verbatim(range)
+            }
+            let keepingTabs = Self.isTopLevel(leaf.containers, containers)
+            lines = movedLines(range, kind: leaf.kind, prefixedFor: leaf.containers, keepingTabs: keepingTabs, keepingPrefixes: true)
         case .source(let range):
             let keepingTabs = Self.isTopLevel(leaf.containers, containers)
             let keepingPrefixes = leaf.containers == containers
@@ -91,64 +97,6 @@ extension Writer {
         }
     }
 
-    /// `lines`, for a leaf in `containers` that opens no item, without a kept first-line prefix whose indent reaches the
-    /// content column of the outermost item closing right above (`previousText`'s): written there, the leaf would read
-    /// as more of that item. A smaller indent stays, as it read.
-    private func droppingContinuingIndent(_ lines: inout [Line], containers: ContainerPath) {
-        guard let prefix = lines.first?.prefix, let (column, quotes) = closingItemColumn(above: containers) else {
-            return
-        }
-        if ContainerPrefixes.columns(Self.indent(prefix, quotes: quotes)) >= column {
-            lines[0].prefix = nil
-        }
-    }
-
-    /// Whether an empty item's marker, moved right (`ContainerPrefixes.firstLine(blank:)`) to the columns in `prefix`,
-    /// stays short of the content column of the item closing above: there it would read as more of that item (a
-    /// setext underline under its text, or a nested item).
-    private func blankMarkerFits(_ prefix: [UInt8], containers: ContainerPath) -> Bool {
-        guard case .listItem(let item)? = containers.frames.last, let (column, _) = closingItemColumn(above: containers) else {
-            return true
-        }
-        return ContainerPrefixes.columns(prefix) - ContainerPrefixes.width(of: item.marker) < column
-    }
-
-    /// The content column of the outermost item that closes between `previousText` and a leaf in `containers`, which
-    /// a line indented that far continues, and how many quotes the two share. `nil` when no item closes, or a quote
-    /// closes first and takes the items inside it along: no line without its `>` continues them.
-    private func closingItemColumn(above containers: ContainerPath) -> (column: Int, sharedQuotes: Int)? {
-        guard let previousText else {
-            return nil
-        }
-        let frames = previousText.containers.frames
-        let shared = ContainerPrefixes.sharedDepth(previousText.containers, containers)
-        guard let item = frames.indices.dropFirst(shared).first(where: { Self.isItem(frames[$0]) }),
-              !frames[shared..<item].contains(where: { !Self.isItem($0) }) else {
-            return nil
-        }
-        let column = ContainerPrefixes.columns(ContainerPrefixes.continuation(ContainerPath(Array(frames.prefix(item + 1)))))
-        return (column, frames.prefix(shared).count { !Self.isItem($0) })
-    }
-
-    /// The start of `prefix` before the leaf's own markers: the first `quotes` `>`s (the quotes it shares with what
-    /// closes above) and whitespace, which is what places it against those items' content.
-    private static func indent(_ prefix: [UInt8], quotes: Int) -> [UInt8] {
-        var seen = 0
-        var end = 0
-        while end < prefix.count {
-            if prefix[end] == UInt8(ascii: ">") {
-                guard seen < quotes else {
-                    break
-                }
-                seen += 1
-            } else if prefix[end] != 32, prefix[end] != 9 {
-                break
-            }
-            end += 1
-        }
-        return Array(prefix[..<end])
-    }
-
     /// `original`, a line's prefix as it was written, where it writes the markers `fresh` does, whitespace aside: a tab
     /// or four spaces nesting an item, or `>` without its space, stay as written; a renumbered item, a checkbox, or a
     /// marker that moved takes the prefix written afresh.
@@ -175,7 +123,7 @@ extension Writer {
 
     /// Whether a leaf written for `old` containers is written into `new` ones with no prefixes either way, which leaves
     /// every column where it was.
-    private static func isTopLevel(_ old: ContainerPath, _ new: ContainerPath) -> Bool {
+    static func isTopLevel(_ old: ContainerPath, _ new: ContainerPath) -> Bool {
         old.frames.isEmpty && new.frames.isEmpty
     }
 
@@ -187,7 +135,7 @@ extension Writer {
     /// no prefixes before or after (`keepingTabs`), no column moves, and the tabs stay as written. A paragraph's or
     /// heading's lines in the containers they were written for (`keepingPrefixes`) also carry the prefixes they had,
     /// indentation and all, which writing keeps where the markers are the same (`emit`).
-    private func movedLines(
+    func movedLines(
         _ range: Range<Int>,
         kind: LeafKind,
         prefixedFor containers: ContainerPath,

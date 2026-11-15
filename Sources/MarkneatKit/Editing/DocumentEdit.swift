@@ -29,9 +29,32 @@ extension MarkdownDocument {
 
     public mutating func replaceContent(at index: Int, with content: LeafContent) {
         var leaf = leaves[index]
+        // Empty as written, which a save leaves an emptied item's first block, not empty from an edit since.
+        let wasWrittenEmpty = if case .edited = leaf.body { false } else { leaf.kind == .paragraph && leaf.summary.displayLength == 0 }
         leaf.body = .edited(EditedBody(content: content, prefixes: linePrefixes(of: leaf), hiddenCells: hiddenCells(of: leaf)))
         leaf.summary = Self.summary(of: content)
         leaves[index] = leaf
+        if wasWrittenEmpty {
+            separateFromEmptiedItem(after: index)
+        }
+    }
+
+    /// An item's first paragraph at `index`, written empty, given content (text, as it mostly is): the block after it
+    /// in the item has no blank line before it (none, or a nested item's marker line), as one would have ended the
+    /// item while the paragraph wrote its marker alone (as a save writes an emptied item), and is placed under text
+    /// now (`predecessorChanged`): the separator `TriviaPolicy` picks, the blank line a loose item has between blocks,
+    /// and the one a marker alone needs under text. A file read as it was never has a block in an item right after an
+    /// empty first paragraph of its own, so nothing else changes; one emptied by an edit since keeps what the file had.
+    private mutating func separateFromEmptiedItem(after index: Int) {
+        let next = index + 1
+        guard let item = itemOpened(at: index), next < leaves.count else {
+            return
+        }
+        let depth = leaves[index].containers.depth
+        guard leaves[next].containers.frames.count >= depth, leaves[next].containers.frames[depth - 1].id == item.itemID else {
+            return
+        }
+        predecessorChanged(at: next)
     }
 
     /// The cells of a body row past its table's columns, as written (`EditedBody.hiddenCells`). A header has none: its

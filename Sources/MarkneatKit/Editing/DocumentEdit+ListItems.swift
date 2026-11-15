@@ -158,6 +158,11 @@ extension MarkdownDocument {
             settleEmptyLeaf(at: range.lowerBound)
         }
         joinAdjacentLists(at: range.upperBound)
+        if parent == nil {
+            // The block left behind settles the lists around it: an empty paragraph writes nothing, so a list the item
+            // held (its nested items) meets the list it left, and reads as more of it.
+            settleLists(around: range.lowerBound)
+        }
         return true
     }
 

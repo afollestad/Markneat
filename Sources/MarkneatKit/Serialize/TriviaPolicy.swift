@@ -31,10 +31,18 @@ enum TriviaPolicy {
             return false
         }
         let shared = ContainerPrefixes.sharedDepth(previousContainers, containers)
-        // Two items of one list sit on consecutive lines when the list is tight.
-        if shared < containers.depth, shared < previousContainers.depth,
-           case .listItem(let opening) = containers.frames[shared], case .listItem(let closing) = previousContainers.frames[shared] {
-            return closing.listID != opening.listID || !opening.isTight
+        if shared < containers.depth, shared < previousContainers.depth {
+            switch (previousContainers.frames[shared], containers.frames[shared]) {
+            case (.listItem(let closing), .listItem(let opening)):
+                // Two items of one list sit on consecutive lines when the list is tight.
+                return closing.listID != opening.listID || !opening.isTight
+            case (.quote, .quote):
+                // A quote's `>` right under another's would continue it, so a blank line parts them even in a tight
+                // item, though it loosens that item's list: no Markdown keeps both the quotes apart and the list tight.
+                return true
+            default:
+                break
+            }
         }
         // Inside a tight item, a blank line would loosen the whole list, so it goes in only where the block would
         // otherwise continue the one before.
