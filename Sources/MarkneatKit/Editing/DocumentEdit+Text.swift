@@ -41,9 +41,9 @@ extension InlineContent {
     /// This content with `range` of its text replaced by `string`. A style covering the whole range covers the
     /// replacement too, as text typed over a selection inside it would; one-character runs (images, line breaks) in the
     /// range go with it; origins the range touches are dropped, since their source no longer reads as the text. An
-    /// autolink (a bare or bracketed URL or address, whose text is its destination by its syntax) goes to the address
-    /// its text shows afterwards when that's still one GFM would link whole (`ownAddress(_:)`); otherwise, and for any
-    /// other link, the destination stays.
+    /// autolink the replacement reaches follows it as GFM reads it (`followingAutolinks(typed:replacing:)`), taking only
+    /// what the replacement changed for its edit, as it would for typing: what it retyped as it was at either end stays
+    /// the link's (a no-op Replace across its end changes nothing). Any other link keeps its destination.
     public func replacing(_ range: Range<Int>, with string: String) -> InlineContent {
         let replacement = Array(string.utf16)
         let delta = replacement.count - range.count
@@ -53,29 +53,10 @@ extension InlineContent {
         func shifted(_ range: Range<Int>) -> Range<Int> {
             (range.lowerBound + delta)..<(range.upperBound + delta)
         }
-        func kept(_ span: InlineSpan, as kept: Range<Int>) -> InlineSpan {
-            keeping(span, over: kept, of: units, before: original)
-        }
+        let (changed, typed) = changedPart(of: range, replacedWith: replacement, in: original)
         let spans = spans.compactMap { span -> InlineSpan? in
-            let (lower, upper) = (span.range.lowerBound, span.range.upperBound)
-            if upper <= range.lowerBound {
-                return span
-            }
-            if lower >= range.upperBound {
-                return InlineSpan(shifted(span.range), span.style)
-            }
-            if lower <= range.lowerBound, upper >= range.upperBound {
-                return span.style.stretches ? kept(span, as: lower..<(upper + delta)) : nil
-            }
-            // Inside the range, it goes with the text; partly inside, the part that remains stays, without the
-            // replacement.
-            guard span.style.stretches, lower < range.lowerBound || upper > range.upperBound else {
-                return nil
-            }
-            if lower < range.lowerBound {
-                return kept(span, as: lower..<range.lowerBound)
-            }
-            return kept(span, as: (range.lowerBound + replacement.count)..<(upper + delta))
+            let isAutolink = if case .link(let link) = span.style { link.form == .autolink } else { false }
+            return Self.span(span, after: isAutolink ? changed : range, becomes: isAutolink ? typed.count : replacement.count, delta: delta)
         }
         let origins = origins.compactMap { origin -> InlineOrigin? in
             if origin.displayRange.upperBound <= range.lowerBound {
@@ -87,59 +68,64 @@ extension InlineContent {
             return nil
         }
         return InlineContent(text: String(decoding: units, as: UTF16.self), spans: spans, origins: origins)
+            .followingAutolinks(typed: typed, replacing: changed.count)
     }
-}
 
-extension InlineContent {
-    /// `span` over `kept` of the edited text `units` (`original` before the edit): an autolink edited into another
-    /// address GFM links whole, of the same kind (a URL stays one, rather than a `www.` link that would go to `http://`),
-    /// goes there (`ownAddress(_:)`). One sharing its text with another link (cmark-gfm's inside an HTML `<a>`) keeps
-    /// its destination with it.
-    fileprivate func keeping(_ span: InlineSpan, over kept: Range<Int>, of units: [UInt16], before original: [UInt16]) -> InlineSpan {
-        guard case .link(var link) = span.style, link.form == .autolink, span.range.upperBound <= original.count,
-              kept.upperBound <= units.count,
-              let scheme = link.ownAddressScheme(showing: String(decoding: original[span.range], as: UTF16.self)),
-              !spans.contains(where: { other in
-                  guard case .link = other.style else {
-                      return false
-                  }
-                  return other != span && other.range.overlaps(span.range)
-              }),
-              case let shown = String(decoding: units[kept], as: UTF16.self), Self.ownAddress(shown) == scheme + shown else {
-            return InlineSpan(kept, span.style)
+    /// What replacing `range` of `original` with `replacement` changes, as autolinks take it (`changed`, of `original`)
+    /// and where that lies afterwards (`typed`): less what it retypes at either end as it was, in whole characters (emoji
+    /// mostly share their first half). Text put in inside an autolink the replacement runs past may as well have gone in
+    /// at its start, where it ends as the link begins (`Visit here: https://x.com` for `Visit https://x.com`): there, it's
+    /// no more of the link. (The text kept first runs as far as it can, so it never could have gone in at the link's
+    /// end instead.) Where it can't, it's the whole replacement, as other styles take it.
+    private func changedPart(of range: Range<Int>, replacedWith replacement: [UInt16], in original: [UInt16]) -> (Range<Int>, Range<Int>) {
+        let replaced = original[range]
+        var kept = zip(replaced, replacement).prefix { $0 == $1 }.count
+        if kept > 0, UTF16.isLeadSurrogate(replaced[range.lowerBound + kept - 1]) {
+            kept -= 1
         }
-        link.destination = scheme + shown
-        return InlineSpan(kept, .link(link))
+        var keptAfter = zip(replaced.dropFirst(kept).reversed(), replacement.dropFirst(kept).reversed()).prefix { $0 == $1 }.count
+        if keptAfter > 0, UTF16.isTrailSurrogate(replaced[range.upperBound - keptAfter]) {
+            keptAfter -= 1
+        }
+        let changed = (range.lowerBound + kept)..<(range.upperBound - keptAfter)
+        let count = replacement.count - kept - keptAfter
+        guard changed.isEmpty, let link = spans.first(where: { span in
+            guard case .link(let link) = span.style, link.form == .autolink else {
+                return false
+            }
+            return span.range.contains(changed.lowerBound) && changed.lowerBound > span.range.lowerBound
+                && (range.lowerBound < span.range.lowerBound || range.upperBound > span.range.upperBound)
+        })?.range else {
+            return (changed, changed.lowerBound..<(changed.lowerBound + count))
+        }
+        let inserted = replacement[kept..<(kept + count)]
+        if inserted.reversed().starts(with: original[link.lowerBound..<changed.lowerBound].reversed()) {
+            return (link.lowerBound..<link.lowerBound, link.lowerBound..<(link.lowerBound + count))
+        }
+        return (range, range.lowerBound..<(range.lowerBound + replacement.count))
     }
 
-    /// The destination GFM gives `text` alone when it reads as one link over all of it showing its own address (a URL,
-    /// a `www.` link, an address), or `nil`: text that reads as anything else (words, part of an address, nothing)
-    /// can't be an autolink's text and destination at once. The form a save writes it in (`<…>`, or an inline link for a
-    /// `www.` one) must read back as that link too, or the save would fall back to safe mode (`me@e_x.com`, which GFM
-    /// links bare but CommonMark's `<…>` doesn't take).
-    static func ownAddress(_ text: String) -> String? {
-        guard !text.isEmpty, !text.contains(where: { $0.isWhitespace || $0.isNewline }) else {
+    /// `span` once `range` of the text is replaced with `count` characters (the text's length changing by `delta`): a
+    /// style covering the whole range covers the replacement too; inside the range, it goes with the text; partly inside,
+    /// the part that remains stays, without the replacement.
+    private static func span(_ span: InlineSpan, after range: Range<Int>, becomes count: Int, delta: Int) -> InlineSpan? {
+        let (lower, upper) = (span.range.lowerBound, span.range.upperBound)
+        if upper <= range.lowerBound {
+            return span
+        }
+        if lower >= range.upperBound {
+            return InlineSpan((lower + delta)..<(upper + delta), span.style)
+        }
+        if lower <= range.lowerBound, upper >= range.upperBound {
+            return span.style.stretches ? InlineSpan(lower..<(upper + delta), span.style) : nil
+        }
+        guard span.style.stretches, lower < range.lowerBound || upper > range.upperBound else {
             return nil
         }
-        let written = MarkdownEscaper.escapeInline(Substring(text), before: nil, after: nil, safe: false)
-        guard let destination = soleLink(in: written, showing: text), link(destination, holds: text) else {
-            return nil
+        if lower < range.lowerBound {
+            return InlineSpan(lower..<range.lowerBound, span.style)
         }
-        return destination
-    }
-
-    /// The destination of the one link `markdown` reads as, over all of its text `shown` and showing its own address.
-    private static func soleLink(in markdown: String, showing shown: String) -> String? {
-        let read = InlineParser.parse(Array(markdown.utf8), references: ReferenceTable())
-        guard read.text == shown, read.spans.count == 1, let span = read.spans.first, span.range == 0..<read.length,
-              case .link(let link) = span.style, link.ownAddressScheme(showing: shown) != nil else {
-            return nil
-        }
-        return link.destination
-    }
-
-    private static func link(_ destination: String, holds shown: String) -> Bool {
-        soleLink(in: InlineSerializer.linkHoldingAnywhere(shown, destination: destination), showing: shown) == destination
+        return InlineSpan((range.lowerBound + count)..<(upper + delta), span.style)
     }
 }
 

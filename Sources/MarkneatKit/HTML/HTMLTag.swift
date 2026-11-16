@@ -37,12 +37,14 @@ public struct HTMLTag: Sendable, Hashable {
         attributes.first { $0.name.caseInsensitiveCompare(attribute) == .orderedSame }?.value.map { HTMLEntities.decode(Substring($0)) }
     }
 
-    /// Sets an attribute to `value`, written as given (escape it first), keeping every other attribute's order, spelling,
-    /// and quoting. A new attribute goes at the end, double-quoted.
+    /// Sets an attribute to `value`, written as given (escape it first, as for a double-quoted value), keeping every other
+    /// attribute's order, spelling, and quoting. A new attribute goes at the end, double-quoted; in a single-quoted one,
+    /// a `'` is escaped too, which would end it there.
     public mutating func setAttribute(_ name: String, to value: String) {
         if let index = attributes.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
-            attributes[index].value = value
-            attributes[index].quote = attributes[index].quote ?? "\""
+            let quote = attributes[index].quote ?? "\""
+            attributes[index].value = quote == "'" ? value.replacingOccurrences(of: "'", with: "&#39;") : value
+            attributes[index].quote = quote
         } else {
             attributes.append(Attribute(name: name, value: value, quote: "\""))
         }

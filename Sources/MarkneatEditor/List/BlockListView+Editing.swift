@@ -46,7 +46,9 @@ extension BlockListView {
 
     /// Commits what `view` now holds as its leaf's content: never marked text (an input method's composition), until
     /// committed, nor a view that takes no typing, which may show other than its block's text (rendered HTML).
-    func textDidChange(in view: TextBlockView) {
+    /// `inserted` is where the edit put its text in the view, when known, in place of `removed` characters, which bare
+    /// links follow.
+    func textDidChange(in view: TextBlockView, inserted: NSRange? = nil, removed: Int = 0) {
         stickyX = nil
         guard view.isEditable, !view.hasMarkedText(), let document, let item = item(of: view), let storage = view.textStorage else {
             return
@@ -56,7 +58,7 @@ extension BlockListView {
         guard segmented[leaf.id] == nil else {
             return
         }
-        guard let content = shownContent(of: view, kind: leaf.kind, storage: storage) else {
+        guard let shown = shownContent(of: view, kind: leaf.kind, storage: storage) else {
             // A row that lost a cell's break shows its cells again, as the model has them.
             mounted[item]?.generation = -1
             tileBlocks()
@@ -65,9 +67,12 @@ extension BlockListView {
         let caret = caretBeforeEdit
         caretBeforeEdit = nil
         // A change that changes nothing (a composition cancelled) isn't an edit: nothing to save or undo.
-        guard !Self.same(content, document.content(at: leafIndex)) else {
+        guard !Self.same(shown, document.content(at: leafIndex)) else {
             return
         }
+        // A bare link typed into or against goes on showing its own address, as the Markdown typed would; the view
+        // shows it so once the edit lands.
+        let content = inserted.map { Self.following(shown, typed: $0, replacing: removed, in: view) } ?? shown
         let committed = commitEdit(touching: leafIndex, keeping: view) { document in
             if document.leaves[leafIndex].kind == .empty, content.length > 0 {
                 document.changeKind(at: leafIndex, to: .paragraph)
@@ -76,8 +81,36 @@ extension BlockListView {
             // Typed in, an empty paragraph Return left between two items of a list cuts the list in two.
             document.settleLists(around: leafIndex)
         }
-        if committed != nil {
-            history.recordTyping(in: leaf.id, before: document, start: leafIndex, caret: caret)
+        guard committed != nil else {
+            return
+        }
+        history.recordTyping(in: leaf.id, before: document, start: leafIndex, caret: caret)
+        if content != shown, let shownItem = self.item(of: view) {
+            mounted[shownItem]?.generation = -1
+            tileBlocks()
+            // Shown again, its text has new span tokens: the next character typed joins those, not the old ones.
+            view.takeTypingAttributesFromText()
+        }
+    }
+
+    /// `content`, `view`'s, with its bare links following an edit that put text at `typed` of the view
+    /// in place of `removed` characters (`InlineContent.followingAutolinks(typed:replacing:)`): in a table row, the
+    /// cell's, at its place in that cell.
+    static func following(_ content: LeafContent, typed: NSRange, replacing removed: Int, in view: TextBlockView) -> LeafContent {
+        switch content {
+        case .inline(let inline):
+            return .inline(inline.followingAutolinks(typed: typed.location..<NSMaxRange(typed), replacing: removed))
+        case .cells(var row):
+            let cells = view.cellRanges
+            guard row.count == cells.count,
+                  let column = cells.firstIndex(where: { $0.location <= typed.location && NSMaxRange(typed) <= NSMaxRange($0) }) else {
+                return content
+            }
+            let start = cells[column].location
+            row[column] = row[column].followingAutolinks(typed: (typed.location - start)..<(NSMaxRange(typed) - start), replacing: removed)
+            return .cells(row)
+        default:
+            return content
         }
     }
 

@@ -29,7 +29,8 @@ struct InlineSerializer {
     func markdown() -> String {
         let text = Array(content.text.utf16)
         let origins = safe ? [] : usableOrigins()
-        var atoms = origins.map { Atom(range: $0.displayRange, markdown: $0.source, unlinkedFallback: bareLinkFallback(for: $0, in: text)) }
+        let originsAt = Dictionary(origins.map { ($0.displayRange.lowerBound, $0) }, uniquingKeysWith: { first, _ in first })
+        var atoms = origins.map { atom(for: $0, among: originsAt, text: text) }
         var wrappers: [InlineSpan] = []
         for span in content.spans where !origins.contains(where: { $0.displayRange.contains(span.range) }) {
             if let atom = atom(for: span, text: text) {
@@ -74,13 +75,18 @@ struct InlineSerializer {
 
     // MARK: Units
 
-    /// A run written as one piece: an origin's source, a code span, an image, a break, or raw source.
+    /// A run written as one piece: an origin's source, a code span, an image, a break, an autolink, or raw source.
     struct Atom {
         var range: Range<Int>
         var markdown: String
         /// For a bare URL, address, or `www.` link: what to write instead where GFM wouldn't link it as written, which
-        /// only the Markdown written before it decides (`startsBareLink(after:)`).
+        /// only the Markdown written before it decides (`BareLink.starts(after:)`, and an open `[`), and which kind of bare
+        /// link it is.
         var unlinkedFallback: String?
+        var bareLink: BareLink?
+        /// Whether a `[` or `]` in its Markdown can be one Markdown reads (`OpenBrackets`): not a
+        /// code span's, a break's, an image's, a `www.` link's, or raw source's.
+        var holdsBrackets = false
     }
 
     /// Markdown being written, and the lines that start inside an atom (raw HTML or a code span over two lines, an
@@ -90,8 +96,12 @@ struct InlineSerializer {
         /// The line ends written so far.
         var lines = 0
         var interiorLines: Set<Int> = []
+        var brackets = OpenBrackets()
 
-        mutating func write(_ piece: String, isAtom: Bool = false) {
+        mutating func write(_ piece: String, isAtom: Bool = false, holdsBrackets: Bool = true) {
+            if holdsBrackets {
+                brackets.note(piece)
+            }
             if piece.contains("\n") {
                 let characters = Array(piece)
                 for (offset, character) in characters.enumerated() where character == "\n" {
@@ -103,6 +113,82 @@ struct InlineSerializer {
             }
             text += piece
         }
+    }
+
+    /// The atom an origin writes: its source, or, for a bare link whose text now runs on into what's written after it
+    /// (text typed against its end, a space deleted), the link in a form that ends where it does.
+    private func atom(for origin: InlineOrigin, among origins: [Int: InlineOrigin], text: [UInt16]) -> Atom {
+        guard let (fallback, kind) = bareLinkFallback(for: origin, in: text) else {
+            return Atom(range: origin.displayRange, markdown: origin.source, holdsBrackets: true)
+        }
+        // Written before other runs' sources, GFM reads exactly those bytes after it; otherwise text written afresh.
+        let ends = if let following = writtenBytes(after: origin, kind: kind, among: origins, text: text) {
+            Self.bareLink(origin, endsBefore: following)
+        } else {
+            endsBareLink(origin.displayRange, in: text)
+        }
+        guard ends else {
+            return Atom(range: origin.displayRange, markdown: fallback)
+        }
+        return Atom(range: origin.displayRange, markdown: origin.source, unlinkedFallback: fallback, bareLink: kind)
+    }
+
+    /// What's written right after `origin`, a bare link of `kind`, as far as it could take it in: up to a blank or `<`
+    /// (for an address, to the first byte no address holds), and no more than a few hundred bytes, past which it's
+    /// taken to run on. The sources of the runs after it, each as it's written (a bare link there in its fallback, where
+    /// the one before keeps it from starting); `nil` where text written afresh comes first.
+    private func writtenBytes(after origin: InlineOrigin, kind: BareLink, among origins: [Int: InlineOrigin], text: [UInt16]) -> [UInt8]? {
+        let stops: (UInt8) -> Bool = switch kind {
+        case .address:
+            // (An escape or entity there may write one of those.)
+            { byte in !(byte.isASCIIAlphanumeric || [0x2E, 0x2D, 0x5F, 0x40, 0x5C, 0x26].contains(byte)) }
+        case .url, .www:
+            { byte in [0x20, 0x09, 0x0A, 0x0D, 0x3C].contains(byte) }
+        }
+        var bytes: [UInt8] = []
+        var end = origin.displayRange.upperBound
+        var last = origin.source.last
+        while end < text.count, bytes.count < 512 {
+            guard let next = origins[end] else {
+                return nil
+            }
+            var written = next.source
+            if let (fallback, kind) = bareLinkFallback(for: next, in: text), !kind.starts(after: last) {
+                written = fallback
+            }
+            if let stop = written.utf8.firstIndex(where: stops) {
+                return bytes + written.utf8[..<stop]
+            }
+            bytes += written.utf8
+            last = written.last ?? last
+            end = next.displayRange.upperBound
+        }
+        return bytes
+    }
+
+    /// Whether the word `written` ends in already starts an address (`https://`, `www.`), which a URL or `www.` link
+    /// written right after it would read as more of.
+    private static func endsInAddressStart(_ written: String) -> Bool {
+        // (As far back as an address's start could be: a long run of text without blanks holds none GFM would join.)
+        var word: [Character] = []
+        for character in written.reversed() {
+            guard !character.isWhitespace, word.count < 256 else {
+                break
+            }
+            word.append(character)
+        }
+        let start = String(word.reversed())
+        return start.contains("://") || start.lowercased().hasPrefix("www.")
+    }
+
+    /// Whether GFM, reading a bare link's source with `following` written right after it, ends the link where the
+    /// source does.
+    private static func bareLink(_ origin: InlineOrigin, endsBefore following: [UInt8]) -> Bool {
+        guard !following.isEmpty else {
+            return true
+        }
+        let read = InlineParser.parse(Array(origin.source.utf8) + following, references: ReferenceTable())
+        return read.spans.contains { $0.range == 0..<origin.displayRange.count && $0.style.isLink }
     }
 
     private func atom(for span: InlineSpan, text: [UInt16]) -> Atom? {
@@ -144,14 +230,13 @@ struct InlineSerializer {
             // A bare `www.` link: GFM links the text again as written, escapes and all would break it. Where it wouldn't
             // link it, or would take what follows into it, it's written as an inline link.
             let inline = Self.linkHoldingAnywhere(string, destination: link.destination)
-            // A break shows as a line separator; only there is it worth looking for one among the spans.
-            let ends = Self.endsBareLink(at: span.range.upperBound, in: text) { offset in
-                text[offset] == 0x2028 && content.spans.contains { $0.range.lowerBound == offset && $0.style == .hardBreak(.backslash) }
-            }
-            guard ends else {
+            guard endsBareLink(span.range, in: text) else {
                 return Atom(range: span.range, markdown: inline)
             }
-            return Atom(range: span.range, markdown: string, unlinkedFallback: inline)
+            return Atom(range: span.range, markdown: string, unlinkedFallback: inline, bareLink: .www)
+        case .link(let link) where linkForm(link, span: span, text: text) == .autolink:
+            // `<…>` holds its text as it is: a backslash there is part of the address, not an escape.
+            return Atom(range: span.range, markdown: "<" + string + ">")
         case .strong, .emphasis, .strikethrough, .underline, .link:
             return nil
         }
@@ -207,8 +292,11 @@ struct InlineSerializer {
             }
             if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound == start {
                 let atom = atoms[atomIndex]
-                let isLinked = atom.unlinkedFallback == nil || Self.startsBareLink(after: output.text.last)
-                output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true)
+                let isLinked = atom.bareLink.map { kind in
+                    kind.starts(after: output.text.last) && (kind.linksInBrackets || !output.brackets.blockBareLinks)
+                        && (kind == .address || !Self.endsInAddressStart(output.text))
+                } ?? true
+                output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true, holdsBrackets: atom.holdsBrackets)
             } else if atomIndex >= atoms.count || atoms[atomIndex].range.lowerBound >= end {
                 let before = start > 0 ? Self.character(text, start - 1) : nil
                 let after = end < text.count ? writtenStart(at: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text) : nil
@@ -271,7 +359,7 @@ struct InlineSerializer {
         }
         if let atom = atoms.first, atom.range.lowerBound == offset {
             // A bare link GFM wouldn't link after what's written before it is written as its fallback (`render`).
-            if let fallback = atom.unlinkedFallback, offset > 0, !Self.startsBareLink(after: Self.character(text, offset - 1)) {
+            if let fallback = atom.unlinkedFallback, let kind = atom.bareLink, offset > 0, !kind.starts(after: Self.character(text, offset - 1)) {
                 return fallback.first
             }
             return atom.markdown.first
@@ -373,5 +461,11 @@ extension InlineStyle {
         default:
             false
         }
+    }
+}
+
+private extension UInt8 {
+    var isASCIIAlphanumeric: Bool {
+        (0x30...0x39).contains(self) || (0x41...0x5A).contains(self) || (0x61...0x7A).contains(self)
     }
 }

@@ -37,6 +37,9 @@ extension TextBlockView {
         }
         // A composition's commit replaces its marked text: what it inserts is the final text alone.
         pendingInsertion = NSRange(location: affectedCharRange.location, length: (replacementString as NSString).length)
+        // What the edit takes away, less what it puts back as it was: a composition's commit (AppKit unmarks it, then
+        // replaces it with itself) takes nothing the document had.
+        pendingRemoval = hasMarkedText() ? 0 : Self.changedLength(of: affectedCharRange, with: replacementString, in: string as NSString)
         return true
     }
 
@@ -137,9 +140,11 @@ extension TextBlockView {
                 CodeHighlighting.highlight(self)
             }
         }
+        // Where the text just went, for the list to follow links typed against (none for marked text, not yet text).
+        let inserted = hasMarkedText() ? nil : pendingInsertion
         pendingInsertion = nil
         super.didChangeText()
-        list?.textDidChange(in: self)
+        list?.textDidChange(in: self, inserted: inserted, removed: pendingRemoval)
         list?.slashMenuTextDidChange(in: self)
         if !isUnmarking {
             list?.compositionDidChange(in: self)
@@ -203,6 +208,29 @@ extension TextBlockView {
         super.unmarkText()
         isUnmarking = false
         list?.compositionDidChange(in: self)
+    }
+
+    /// How many characters of `range` of `text` an edit putting `replacement` there changes: all but those it puts back
+    /// as they were at either end.
+    private static func changedLength(of range: NSRange, with replacement: String, in text: NSString) -> Int {
+        guard range.length > 0, NSMaxRange(range) <= text.length else {
+            return range.length
+        }
+        let replaced = Array(text.substring(with: range).utf16)
+        let typed = Array(replacement.utf16)
+        let kept = zip(replaced, typed).prefix { $0 == $1 }.count
+        let keptAfter = zip(replaced.dropFirst(kept).reversed(), typed.dropFirst(kept).reversed()).prefix { $0 == $1 }.count
+        return replaced.count - kept - keptAfter
+    }
+
+    /// Typing attributes as AppKit sets them when the caret moves: the text's own just before the caret (at the start,
+    /// just after it), so the spans typing continues are the ones the text holds now.
+    func takeTypingAttributesFromText() {
+        guard let storage = textStorage, storage.length > 0 else {
+            return
+        }
+        let location = selectedRange().location
+        typingAttributes = storage.attributes(at: min(max(location - 1, 0), storage.length - 1), effectiveRange: nil)
     }
 
     /// What text typed over `range` carries: the spans it lies inside, and never the placeholder marker. Bold and the

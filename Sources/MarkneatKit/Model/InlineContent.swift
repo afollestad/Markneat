@@ -103,7 +103,7 @@ public struct LinkSpec: Sendable, Hashable {
     /// For a link showing its own address, what it adds to the text it shows to make its destination: nothing
     /// (`https://…`), `http://` (a `www.` link), or `mailto:` (an address). `nil` for a link whose text says something
     /// else, or nothing. The save check treats these links apart (`InlineSignature.selfLinks`), and an autolink edited
-    /// into another address takes its destination along (`InlineContent.replacing(_:with:)`).
+    /// into another address takes its destination along (`InlineContent.followingAutolinks(typed:replacing:)`).
     func ownAddressScheme(showing shown: String) -> String? {
         shown.isEmpty ? nil : ["", "http://", "mailto:"].first { $0 + shown == destination }
     }

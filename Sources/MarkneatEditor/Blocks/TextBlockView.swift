@@ -21,8 +21,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// Whether the block is a paragraph or heading, whose text is inline content rather than plain text: line breaks and
     /// typed styles follow it (`TextBlockView+Typing.swift`).
     var isInline = false
-    /// What the edit under way inserts, for `didChangeText` to settle its line breaks.
+    /// What the edit under way inserts, for `didChangeText` to settle its line breaks, and in place of how many
+    /// characters, for bare links to follow (`InlineContent.followingAutolinks(typed:replacing:)`).
     var pendingInsertion: NSRange?
+    var pendingRemoval = 0
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
     private var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.

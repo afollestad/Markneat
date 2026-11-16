@@ -47,7 +47,15 @@ struct InlineBuilder {
                 index += 1
             }
             let end = (pairs[index] ?? index) + 1
-            var start = units.isEmpty ? 0 : unitStart(of: children[index], after: units[units.count - 1].sourceStart)
+            var start = 0
+            if let last = units.last {
+                // A link's or image's own position covers its destination, which can hold the address too.
+                let leastEnd = max(
+                    last.sourceStart + children[last.nodes].reduce(0) { $0 + leastSourceLength(of: $1) },
+                    children[last.nodes].compactMap { positionedEnd(of: $0) }.max() ?? 0
+                )
+                start = unitStart(of: children[index], after: last.sourceStart, notBefore: leastEnd)
+            }
             if let last = units.last, children[index].type == CMARK_NODE_TEXT, children[index].startLine == 0,
                children[last.nodes.upperBound - 1].type == CMARK_NODE_LINK {
                 // The text GFM's email autolinking splits off after an address has no position (and its entities are
@@ -179,8 +187,9 @@ extension InlineBuilder {
     /// Where a top-level node's source starts. GFM's autolink extension reports its links' columns 0-based (bare
     /// `www.` links) or as offsets into the whole paragraph (bare URLs), or gives none (bare addresses), so a link that
     /// doesn't start with `[` or `<` where its column points is found by its text instead, after the previous unit's
-    /// start.
-    func unitStart(of node: CMarkNode, after previous: Int) -> Int {
+    /// start and no earlier than `leastStart`, the fewest bytes the previous unit's source can take: the address can be
+    /// in its text too (`` `me@x.com`me@x.com ``).
+    func unitStart(of node: CMarkNode, after previous: Int, notBefore leastStart: Int) -> Int {
         if node.type == CMARK_NODE_CODE {
             return codeStart(of: node)
         }
@@ -188,11 +197,42 @@ extension InlineBuilder {
             return breakStart(of: node, notBefore: previous + 1)
         }
         let reported = offset(of: node)
-        let startsWithBracket = reported < content.count && (content[reported] == UInt8(ascii: "[") || content[reported] == UInt8(ascii: "<"))
+        // A node without a position (an address) reports the content's start, whatever is there.
+        let startsWithBracket = node.startLine > 0 && reported < content.count
+            && (content[reported] == UInt8(ascii: "[") || content[reported] == UInt8(ascii: "<"))
         guard node.type == CMARK_NODE_LINK, !startsWithBracket else {
             return reported
         }
-        return start(of: Array(plainText(of: node).utf8), after: previous) ?? reported
+        let text = Array(plainText(of: node).utf8)
+        return start(of: text, after: max(previous, leastStart - 1)) ?? start(of: text, after: previous) ?? reported
+    }
+
+    /// Where a link's or image's source ends, as its position says, when it opens with its `[` or `![` there (whose
+    /// positions cmark-gfm reports right); `nil` for anything else.
+    func positionedEnd(of node: CMarkNode) -> Int? {
+        guard node.type == CMARK_NODE_LINK || node.type == CMARK_NODE_IMAGE, node.startLine > 0, node.endLine > 0 else {
+            return nil
+        }
+        let start = offset(of: node)
+        guard start < content.count, content[start] == UInt8(ascii: "[") || content[start] == UInt8(ascii: "!") else {
+            return nil
+        }
+        let line = min(node.endLine, lineStarts.count) - 1
+        return min(lineStarts[line] + node.endColumn, content.count)
+    }
+
+    /// The fewest bytes `node`'s source can take, so that the text of a code span or link it shows is behind them: its
+    /// characters, each written with a byte or more (an entity decodes to fewer characters than its bytes, though some
+    /// to more bytes, `&nGt;`; a NUL to a U+FFFD); a line break, one.
+    func leastSourceLength(of node: CMarkNode) -> Int {
+        switch node.type {
+        case CMARK_NODE_TEXT, CMARK_NODE_HTML_INLINE, CMARK_NODE_CODE:
+            node.literal.unicodeScalars.count
+        case CMARK_NODE_SOFTBREAK, CMARK_NODE_LINEBREAK:
+            1
+        default:
+            plainText(of: node).unicodeScalars.count
+        }
     }
 
     /// Where `text` first appears in the content after `previous`.

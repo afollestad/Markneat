@@ -70,6 +70,14 @@ struct HTMLConversionTests {
         """)
     }
 
+    /// An image in an HTML block exported to a folder whose name holds a `'` keeps its single-quoted `src` whole.
+    @Test
+    func anExportedImagesSingleQuotedSourceKeepsItsQuote() {
+        let document = MarkdownParser.parse(SourceBuffer("<div>\n<img src='a.png'>\n</div>\n"))
+        let html = HTMLRenderer.html(of: document) { "Bob's notes/" + $0 }
+        #expect(html.contains("<img src='Bob&#39;s notes/a.png'>"))
+    }
+
     /// Overlapping styles close and reopen where they cross, so the HTML nests.
     @Test
     func renderingNestsOverlappingStyles() {

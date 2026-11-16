@@ -162,8 +162,12 @@ extension InlineSerializer {
     /// For an origin that's a bare URL or address (GFM's extended autolink, not in angle brackets): the link as it holds
     /// anywhere, for where the space before it was deleted, or a tag or link now ends right before it, and GFM would
     /// leave it unlinked (or an address would take in the word before).
-    func bareLinkFallback(for origin: InlineOrigin, in units: [UInt16]) -> String? {
-        guard !origin.source.hasPrefix("<"), let link = content.spans.lazy.compactMap({ span -> LinkSpec? in
+    func bareLinkFallback(for origin: InlineOrigin, in units: [UInt16]) -> (fallback: String, kind: BareLink)? {
+        // A bare link's source is its text (and, at the paragraph's end, the blanks the parser trimmed): one that isn't
+        // (`*<https://x.com>*`, a style around the whole link) isn't one.
+        let shown = Self.string(units, origin.displayRange)
+        let source = origin.source.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        guard source == shown, let link = content.spans.lazy.compactMap({ span -> LinkSpec? in
             guard span.range == origin.displayRange, case .link(let link) = span.style, link.form == .autolink else {
                 return nil
             }
@@ -171,7 +175,9 @@ extension InlineSerializer {
         }).first else {
             return nil
         }
-        return Self.linkHoldingAnywhere(Self.string(units, origin.displayRange), destination: link.destination)
+        let isAddress = link.destination.hasPrefix("mailto:") || link.destination.hasPrefix("xmpp:")
+        let kind: BareLink = isAddress ? .address : "http://" + shown == link.destination ? .www : .url
+        return (Self.linkHoldingAnywhere(shown, destination: link.destination), kind)
     }
 
     /// `shown` linked to `destination` in a form that's a link wherever it's written: in angle brackets when it's its own
@@ -180,36 +186,156 @@ extension InlineSerializer {
         if shown == destination || "mailto:" + shown == destination, !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) {
             return "<" + shown + ">"
         }
-        return "[" + MarkdownEscaper.escapeInline(Substring(shown), before: nil, after: nil, safe: false) + "](" + Self.destination(destination) + ")"
+        // A link's text can't hold a bracket the escaper leaves be (a `www.` link takes in a `]`).
+        let text = MarkdownEscaper.escapeInline(Substring(shown), before: nil, after: nil, safe: false)
+        var bracketed = ""
+        var escaped = false
+        for character in text {
+            if !escaped, character == "[" || character == "]" {
+                bracketed.append("\\")
+            }
+            escaped = !escaped && character == "\\"
+            bracketed.append(character)
+        }
+        return "[" + bracketed + "](" + Self.destination(destination) + ")"
     }
 
-    /// Whether a bare link GFM reads ends at `offset` of the text: only the trailing punctuation it leaves out of one
-    /// (`?!.,:;*_~)'"`) runs from there to whitespace, a `<`, or the text's end. Anything else would go into the link,
-    /// a backslash break's `\` too (`writesBackslash`, asked only of whitespace, which a break shows as).
-    static func endsBareLink(at offset: Int, in text: [UInt16], writesBackslash: (Int) -> Bool = { _ in false }) -> Bool {
-        let trailing = Set("?!.,:;*_~)'\"".utf16)
-        for index in min(offset, text.count)..<text.count {
-            let unit = text[index]
-            if unit == 0x3C {
-                return true
-            }
-            if Unicode.Scalar(unit)?.properties.isWhitespace ?? false {
-                return !writesBackslash(index)
-            }
-            guard trailing.contains(unit) else {
+    /// Whether the bare link GFM reads over `linked` of the text ends there as written: only the trailing punctuation it
+    /// leaves off one (`?!.,:;*_~)'"`) runs from its end to ASCII whitespace or a line break, a `<` or a tag, or the
+    /// text's end, written as it shows (no escape lands in it, no style's delimiter opens in it, no backslash break ends
+    /// it), and none of it is punctuation GFM takes in after all (`takesIn`). Anything else would go into the link.
+    /// (cmark-gfm ends one at no other blank.) An address ends by its own rules (`endsAddress`).
+    func endsBareLink(_ linked: Range<Int>, in text: [UInt16]) -> Bool {
+        let isAddress = content.spans.contains { span in
+            guard span.range == linked, case .link(let link) = span.style else {
                 return false
             }
+            return link.destination.hasPrefix("mailto:")
         }
-        return true
+        if isAddress {
+            return endsAddress(linked, in: text)
+        }
+        let trailing = Set("?!.,:;*_~)'\"".utf16)
+        let offset = min(linked.upperBound, text.count)
+        // A line break shows as a U+2028 (one in the text otherwise is a character like any other).
+        func breakStyle(at index: Int) -> InlineStyle? {
+            text[index] == 0x2028 ? content.spans.first { $0.range.lowerBound == index && $0.style.isBreak }?.style : nil
+        }
+        // A style written with a tag (`<b>`, raw HTML) starting there ends it with the tag's `<`.
+        func opensTag(at index: Int) -> Bool {
+            content.spans.contains { span in
+                span.range.lowerBound == index && !span.range.isEmpty && !span.style.isBreak
+                    && writtenStart(of: span, in: text).hasPrefix("<")
+            }
+        }
+        var end = offset
+        while end < text.count, text[end] != 0x3C, ![0x20, 0x09, 0x0A, 0x0D].contains(text[end]), breakStyle(at: end) == nil,
+              !opensTag(at: end) {
+            guard trailing.contains(text[end]) else {
+                return false
+            }
+            end += 1
+        }
+        if end < text.count, breakStyle(at: end) == .hardBreak(.backslash) {
+            return false
+        }
+        // A style starting there writes its delimiter against the link (a code span's backtick, a link's `[`), unless
+        // it opens with a tag, whose `<` ends it.
+        let opensStyle = content.spans.contains { span in
+            // (An empty one writes nothing: `trimmed` drops it.)
+            !span.style.isBreak && !span.range.isEmpty && span.range.lowerBound >= offset && span.range.lowerBound < max(end, offset + 1)
+                && !writtenStart(of: span, in: text).hasPrefix("<")
+                // Emphasis opening on a blank is written past it (`trimmed`).
+                && !(span.style.isEmphasisLike && [0x20, 0x09].contains(text[span.range.lowerBound]))
+        }
+        let endsAtText = end < text.count && text[end] == 0x3C && !opensTag(at: end)
+        let checked = offset..<(endsAtText ? end + 1 : end)
+        let shown = Self.string(text, checked)
+        let before = offset > 0 ? Self.string(text, (offset - 1)..<offset).last : nil
+        let after = checked.upperBound < text.count ? Self.string(text, checked.upperBound..<(checked.upperBound + 1)).first : nil
+        guard !opensStyle, MarkdownEscaper.escapeInline(Substring(shown), before: before, after: after, safe: false) == shown else {
+            return false
+        }
+        return !Self.takesIn(text[offset..<end], after: linked, in: text)
     }
 
-    /// Whether GFM links a bare URL written after `previous` (the last character written, `nil` at the start): only
-    /// after whitespace or one of `*`, `_`, `~`, and `(`.
-    static func startsBareLink(after previous: Character?) -> Bool {
-        guard let previous else {
+    /// Whether GFM takes punctuation it would leave off a link's end, `run`, into the link over `linked` after all: a
+    /// `)` closing a `(` of the link's, or a `;` ending an entity name the link ends with (`&b`).
+    private static func takesIn(_ run: ArraySlice<UInt16>, after linked: Range<Int>, in text: [UInt16]) -> Bool {
+        let link = text[min(linked.lowerBound, run.startIndex)..<run.startIndex]
+        if run.contains(0x29), link.count(where: { $0 == 0x28 }) > link.count(where: { $0 == 0x29 }) {
             return true
         }
-        return " \t\n\r*_~(".contains(previous)
+        guard let semicolon = run.firstIndex(of: 0x3B) else {
+            return false
+        }
+        let name = text[linked.lowerBound..<semicolon].reversed().prefix { isASCIIAlphanumeric($0) }
+        return !name.isEmpty && semicolon - name.count - 1 >= linked.lowerBound && text[semicolon - name.count - 1] == 0x26
+    }
+
+    /// How `span` starts written: its delimiter, or for a run written whole (code, an image, raw source), its own start.
+    private func writtenStart(of span: InlineSpan, in text: [UInt16]) -> String {
+        switch span.style {
+        case .raw:
+            Self.string(text, span.range)
+        case .image(let image):
+            Self.image(image, safe: safe)
+        case .code:
+            "`"
+        default:
+            opening(span, text: text)
+        }
+    }
+
+    /// Whether the address GFM reads over `linked` ends there: cmark-gfm finds one in a text run after parsing, and runs
+    /// it on over letters and digits, `-`, `_`, `@`, and a `.` before a letter or digit, as the text shows them, until a
+    /// style starts.
+    private func endsAddress(_ linked: Range<Int>, in text: [UInt16]) -> Bool {
+        let end = linked.upperBound
+        guard end < text.count, !content.spans.contains(where: { $0.range.lowerBound == end && !$0.range.isEmpty && !$0.style.isBreak }) else {
+            return true
+        }
+        let unit = text[end]
+        if Self.isASCIIAlphanumeric(unit) || [0x2D, 0x5F, 0x40].contains(unit) {
+            return false
+        }
+        return !(unit == 0x2E && end + 1 < text.count && Self.isASCIIAlphanumeric(text[end + 1]))
+    }
+
+    private static func isASCIIAlphanumeric(_ unit: UInt16) -> Bool {
+        (0x30...0x39).contains(unit) || (0x41...0x5A).contains(unit) || (0x61...0x7A).contains(unit)
+    }
+
+    /// The kinds of bare link GFM finds, which start and end by rules of their own (`autolink.c`).
+    enum BareLink {
+        case url
+        case www
+        case address
+
+        /// Whether GFM links one written after `previous` (the last character written, `nil` at the start): a URL after
+        /// anything but a letter (which would be read as its scheme's) or a `<`; a `www.` link only after whitespace or one of
+        /// `*`, `_`, `~`, and `(`; an address after anything it wouldn't take in as its own (a letter or digit, `.`,
+        /// `+`, `-`, `_`, or the `:` of a `mailto:` or `xmpp:`), nor after a `;`, which may end an entity that decodes to
+        /// one of those.
+        func starts(after previous: Character?) -> Bool {
+            guard let previous else {
+                return true
+            }
+            switch self {
+            case .url:
+                // (Nor after a `<`, which would read as opening it.)
+                return !(previous.isASCII && previous.isLetter) && previous != "<"
+            case .www:
+                return " \t\n\r*_~(".contains(previous)
+            case .address:
+                return !(previous.isASCII && (previous.isLetter || previous.isNumber)) && !".+-_:;".contains(previous)
+            }
+        }
+
+        /// Whether one links while a `[` is open: only an address, which GFM finds after parsing.
+        var linksInBrackets: Bool {
+            self == .address
+        }
     }
 
     /// Whether a span written as syntax of its own covers `offset`: code, an image, raw source, or a link, whose text

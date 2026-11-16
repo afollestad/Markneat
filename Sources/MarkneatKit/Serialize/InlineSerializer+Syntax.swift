@@ -146,13 +146,18 @@ extension InlineSerializer {
         Self.isWordCharacter(at: range.lowerBound - 1, in: text) || Self.isWordCharacter(at: range.upperBound, in: text)
     }
 
-    private func linkForm(_ link: LinkSpec, span: InlineSpan, text: [UInt16]) -> LinkSpec.Form {
+    func linkForm(_ link: LinkSpec, span: InlineSpan, text: [UInt16]) -> LinkSpec.Form {
         switch link.form {
         case .autolink:
-            // `<…>` only works when the text is the destination itself.
+            // `<…>` only works when the text is the destination itself, and holds no other style: a style over part of
+            // the text needs the inline form's brackets to hold it.
             let shown = Self.string(text, span.range)
             let isSelf = shown == link.destination || "mailto:" + shown == link.destination
-            return isSelf && !safe && !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) ? .autolink : .inline
+            let holdsStyle = content.spans.contains { other in
+                other != span && other.range.overlaps(span.range)
+                    && !(other.range.lowerBound <= span.range.lowerBound && other.range.upperBound >= span.range.upperBound)
+            }
+            return isSelf && !safe && !holdsStyle && !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) ? .autolink : .inline
         case .reference(let label) where label.isEmpty || safe:
             // Safe mode can't count on the label resolving where the text lands (a paste into another document).
             return .inline

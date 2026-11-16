@@ -91,6 +91,7 @@ extension TextBlockView {
         let shift = zip(segments, parts).prefix(target).reduce(0) { $0 + ($1.1 as NSString).length - $1.0.length }
         let inserted = NSRange(location: segments[target].location + shift, length: (parts[target] as NSString).length)
         pendingInsertion = inserted
+        pendingRemoval = segments[target].length
         setSelectedRange(NSRange(location: NSMaxRange(inserted), length: 0))
         didChangeText()
         return true

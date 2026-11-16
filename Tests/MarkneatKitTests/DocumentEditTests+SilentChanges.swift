@@ -44,6 +44,15 @@ extension DocumentEditTests {
             source: "Visit www.example.com today\n", range: 10..<17, replacement: "foo", expected: "Visit www.foo.com today\n",
             destinations: ["http://www.foo.com"]
         ),
+        // A replacement starting with the text it replaces, so that the change lies at the link's old end.
+        LinkEditCase(
+            source: "See https://example.co now\n", range: 12..<22, replacement: "example.com", expected: "See <https://example.com> now\n",
+            destinations: ["https://example.com"]
+        ),
+        LinkEditCase(
+            source: "See https://example.com/v1 now\n", range: 23..<26, replacement: "/v12", expected: "See <https://example.com/v12> now\n",
+            destinations: ["https://example.com/v12"]
+        ),
         LinkEditCase(
             source: "Mail me@example.com soon\n", range: 5..<7, replacement: "you", expected: "Mail <you@example.com> soon\n",
             destinations: ["mailto:you@example.com"]
@@ -83,8 +92,8 @@ extension DocumentEditTests {
     }
 
     /// Replacements that once wrote the paragraph in safe mode or swapped `https` for `http`: an autolink becomes a
-    /// `www.` link only if it was one, a bare `www.` link that text runs on from is written inline, and one sharing its
-    /// text with an HTML link keeps its destination.
+    /// `www.` link only if it was one, a bare `www.` link that text runs on from is written inline, and one inside an HTML
+    /// link over the same text follows its address.
     @Test(arguments: [
         LinkEditCase(
             source: "**Bold** _em_ see <https://example.com>abc\n", range: 12..<20, replacement: "www.",
@@ -96,10 +105,14 @@ extension DocumentEditTests {
         LinkEditCase(
             source: "Go www.example.com/path now\n", range: 18..<27, replacement: "X", expected: "Go [www.example.com](http://www.example.com)X\n"
         ),
-        // As `main` wrote it: cmark-gfm's autolink inside the `<a>` keeps its destination (Phase 23 owns the odd form).
+        // cmark-gfm's autolink inside the `<a>` goes to the address it shows, as GFM links it again there.
         LinkEditCase(
             source: "<a href=\"https://y.com\">https://x.com</a>\n", range: 8..<9, replacement: "z",
-            expected: "[<a href=\"https://y.com\">https://z.com</a>](https://x.com)\n"
+            expected: "<a href=\"https://y.com\"><https://z.com></a>\n"
+        ),
+        LinkEditCase(
+            source: "<a href=\"https://y.com\">see https://x.com</a>\n", range: 12..<13, replacement: "z",
+            expected: "<a href=\"https://y.com\">see <https://z.com></a>\n"
         )
     ])
     func replacingNearAutolinksKeepsTheParagraphsSyntax(_ edit: LinkEditCase) {

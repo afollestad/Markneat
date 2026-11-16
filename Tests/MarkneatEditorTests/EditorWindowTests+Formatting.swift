@@ -6,8 +6,8 @@ import Testing
 @testable import MarkneatEditor
 
 /// Formatting in the rendered view: Markdown typed inline that converts as it closes, Format ▸'s styles over a
-/// selection and at the caret, block styles and Insert ▸, the slash menu, and links (their card, ⌘-click, and a URL
-/// pasted over text).
+/// selection and at the caret, block styles and Insert ▸, the slash menu, and links (their card, ⌘-click, a URL
+/// pasted over text, and bare links following what's typed).
 extension EditorWindowTests {
     /// A menu item standing in for the app's sender: the actions read only its tag.
     private static func sender(_ tag: Int) -> NSMenuItem {
@@ -20,6 +20,87 @@ extension EditorWindowTests {
         for character in text {
             editing.type(String(character))
         }
+    }
+
+    /// A bare link goes on showing its own address: typed against, it takes in what GFM would (the view showing it
+    /// so, and the caret staying where it was typed), but not a `.` it leaves off until more follows, nor a space; typed
+    /// into, it goes to the address it shows.
+    @Test
+    func bareLinksFollowTheirAddress() throws {
+        let editing = Editing("See https://example.com now\n")
+        defer { editing.close() }
+        editing.place(0, 23)
+        Self.typeEach("/docs.", in: editing)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See <https://example.com/docs>. now\n")
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 29))
+        let view = try #require(editing.focused)
+        let shown = try #require(view.textStorage)
+        #expect(shown.attribute(.toolTip, at: 27, effectiveRange: nil) as? String == "https://example.com/docs")
+        #expect(shown.attribute(.toolTip, at: 28, effectiveRange: nil) == nil)
+        editing.type("x")
+        editing.type(" ")
+        // Written afresh (`<…>`), it no longer takes in what follows the `.` it leaves off, as a bare link would.
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See <https://example.com/docs>.x  now\n")
+        editing.place(0, 15)
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See <https://exmple.com/docs>.x  now\n")
+    }
+
+    /// Backspaced past the punctuation GFM leaves off (`.com` to `.`), a bare link takes in what's typed next.
+    @Test
+    func aBareLinkBackspacedPastItsDotTakesInWhatsTypedNext() {
+        let editing = Editing("See https://example.com now\n")
+        defer { editing.close() }
+        editing.place(0, 23)
+        for _ in 0..<3 {
+            editing.press(#selector(NSResponder.deleteBackward(_:)))
+        }
+        Self.typeEach("org", in: editing)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See <https://example.org> now\n")
+    }
+
+    /// Typed on into a link that has followed its address, a character joins the spans the block now shows: a typo fixed
+    /// in a URL or an address stays one link, and text typed against a link in bold stays one bold run.
+    @Test(arguments: [
+        ("See https://exmaple.com now\n", 16, 2, "am", "See <https://example.com> now\n"),
+        ("Mail me@exple.com now\n", 10, 0, "am", "Mail <me@example.com> now\n"),
+        ("See **https://example.com** now\n", 23, 0, "/a", "See **<https://example.com/a>** now\n")
+    ])
+    func typingOnIntoAFollowedLinkKeepsItsSpans(source: String, offset: Int, deletions: Int, typed: String, expected: String) {
+        let editing = Editing(source)
+        defer { editing.close() }
+        editing.place(0, offset)
+        for _ in 0..<deletions {
+            editing.press(#selector(NSResponder.deleteBackward(_:)))
+        }
+        Self.typeEach(typed, in: editing)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == expected)
+    }
+
+    /// Committed through an input method, text takes in as typed text does: the marked text it replaces was never the
+    /// document's.
+    @Test
+    func aCompositionCommittedAfterABackspacedLinkJoinsIt() {
+        let editing = Editing("See https://example.com now\n")
+        defer { editing.close() }
+        editing.place(0, 23)
+        for _ in 0..<3 {
+            editing.press(#selector(NSResponder.deleteBackward(_:)))
+        }
+        let notFound = NSRange(location: NSNotFound, length: 0)
+        editing.focused?.setMarkedText("org", selectedRange: NSRange(location: 3, length: 0), replacementRange: notFound)
+        editing.focused?.insertText("org", replacementRange: notFound)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See <https://example.org> now\n")
+    }
+
+    /// In a table cell too, a bare link takes in what's typed against it.
+    @Test
+    func bareLinksInCellsFollowTheirAddress() {
+        let editing = Editing("| a | b |\n|---|---|\n| x | https://example.com |\n")
+        defer { editing.close() }
+        editing.place(2, 22)
+        Self.typeEach("/a", in: editing)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "| a | b |\n|---|---|\n| x | <https://example.com/a> |\n")
     }
 
     @Test
