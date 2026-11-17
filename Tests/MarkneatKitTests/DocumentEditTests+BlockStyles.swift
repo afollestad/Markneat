@@ -66,16 +66,16 @@ extension DocumentEditTests {
     }
 
     @Test(arguments: [
-        ("a\n\nb\n", BlockStyle.bulletedList, 0..<2, "- a\n\n- b\n"),
-        ("a\n\nb\n", .numberedList, 0..<2, "1. a\n\n2. b\n"),
-        ("a\n\nb\n", .taskList, 0..<2, "- [ ] a\n\n- [ ] b\n"),
+        ("a\n\nb\n", BlockStyle.bulletedList, 0..<2, "- a\n- b\n"),
+        ("a\n\nb\n", .numberedList, 0..<2, "1. a\n2. b\n"),
+        ("a\n\nb\n", .taskList, 0..<2, "- [ ] a\n- [ ] b\n"),
         // Bullets or numbers are the whole list's; a task box is the item's own.
         ("- a\n- b\n", .numberedList, 0..<1, "1. a\n2. b\n"),
         ("1. a\n2. b\n", .bulletedList, 1..<2, "- a\n- b\n"),
         ("- [ ] a\n- [ ] b\n", .bulletedList, 0..<1, "- a\n- [ ] b\n"),
         ("1. a\n2. b\n", .taskList, 0..<1, "- [ ] a\n- b\n"),
         // An item and a paragraph: the paragraph joins the item's list.
-        ("- a\n\nx\n", .bulletedList, 0..<2, "- a\n\n- x\n")
+        ("- a\n\nx\n", .bulletedList, 0..<2, "- a\n- x\n")
     ])
     func listStylesMakeOrRestyleItems(markdown: String, style: BlockStyle, range: Range<Int>, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
@@ -109,7 +109,7 @@ extension DocumentEditTests {
     func restyledListsJoinTheirNeighbors() {
         var joined = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n\n- c\n"))
         joined.apply(.numberedList, to: 2..<3)
-        #expect(written(joined) == "1. a\n2. b\n\n3. c\n")
+        #expect(written(joined) == "1. a\n2. b\n3. c\n")
         #expect(readsBack(joined))
         #expect(joined.leaves[0].containers.listItem?.listID == joined.leaves[2].containers.listItem?.listID)
 

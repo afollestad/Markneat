@@ -91,7 +91,7 @@ extension DocumentEditTests {
             ),
             BlankPaste(
                 fragment: DocumentFragment(markdown: "x\n\n- y\n-\n"), source: "- a\n  - n\n\n    m\n", emptied: 1, position: spot(0, 1),
-                expected: "- ax\n- y\n\n- - m\n", end: spot(2, 0)
+                expected: "- ax\n- y\n- - m\n", end: spot(2, 0)
             )
         ]
         for paste in cases {

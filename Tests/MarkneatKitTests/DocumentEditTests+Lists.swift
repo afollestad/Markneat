@@ -328,8 +328,8 @@ extension DocumentEditTests {
     @Test(arguments: [
         ("Intro\n\nx\n", "# Title", BlockShortcut.heading(level: 1), 2, "Intro\n\n# Title\n"),
         ("Intro\n\nx\n", "> Said", .quote, 2, "Intro\n\n> Said\n"),
-        ("- a\n\nx\n", "- b", .bullet(UInt8(ascii: "-")), 2, "- a\n\n- b\n"),
-        ("1. a\n\nx\n", "5. b", .ordered(number: 5, delimiter: UInt8(ascii: ".")), 3, "1. a\n\n2. b\n"),
+        ("- a\n\nx\n", "- b", .bullet(UInt8(ascii: "-")), 2, "- a\n- b\n"),
+        ("1. a\n\nx\n", "5. b", .ordered(number: 5, delimiter: UInt8(ascii: ".")), 3, "1. a\n2. b\n"),
         ("Intro\n\nx\n", "[ ] Do", .task(bullet: nil, checked: false), 4, "Intro\n\n- [ ] Do\n"),
         ("Intro\n\nx\n", "- ", .bullet(UInt8(ascii: "-")), 2, "Intro\n\n-\n")
     ])

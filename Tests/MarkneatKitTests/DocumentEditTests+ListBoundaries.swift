@@ -352,7 +352,7 @@ extension DocumentEditTests {
         var document = MarkdownParser.parse(SourceBuffer("1. > a\n   >\n   > b\n   >\n   > c\n2. d\n"))
         _ = document.apply(.quote, to: 1..<2)
         let serialized = MarkdownSerializer.serialize(document)
-        #expect(String(utf8: serialized.bytes) == "1. > a\n\n   b\n\n   > c\n2. d\n")
+        #expect(String(utf8: serialized.bytes) == "1. > a\n\n   b\n   > c\n2. d\n")
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
         #expect(document.displayNumbers(ofListAt: 0, around: 3)[document.leaves[3].containers.frames[0].id] == 2)
     }

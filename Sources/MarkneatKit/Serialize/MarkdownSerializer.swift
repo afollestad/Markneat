@@ -80,6 +80,9 @@ struct Writer {
     /// Items whose text column this save moved (`ItemChange.contentIndent`), kept past their last leaf: a block after
     /// one, its indent read against that column, is checked (`followsMovedColumn`).
     var movedColumns: Set<UInt64> = []
+    /// Whether the separator before the leaf being written left out blank lines read from the file
+    /// (`separatorOnlyLoosens`): a leaf written as it was is then read back in context like a rewritten one.
+    var droppedBlankLines = false
 
     init(document: MarkdownDocument, verifiesContext: Bool) {
         self.document = document
@@ -110,6 +113,7 @@ struct Writer {
         let triviaStart = output.count
         separatorStart = triviaStart
         let shared = previous.map { ContainerPrefixes.sharedDepth($0.containers, containers) } ?? 0
+        droppedBlankLines = false
         var opening = writeTrivia(leaf, containers: containers, shared: shared)
         let body = body(of: leaf, containers: containers, opening: opening, at: index)
         var kind = leaf.kind
@@ -166,7 +170,7 @@ struct Writer {
         case .verbatim(_, let closingFence):
             // A closing fence added is checked like any change, as is a leaf copied at the old text column of an item
             // whose column moved (a rewritten one is compared already where its text could change).
-            rewritten.append(closingFence != nil || moved)
+            rewritten.append(closingFence != nil || moved || droppedBlankLines)
             comparesContent.append(closingFence != nil || moved)
         case .lines(_, _, let compares):
             rewritten.append(true)
@@ -261,6 +265,10 @@ struct Writer {
             writeNewTrivia(leaf, containers: containers, followsBlankItem: followsBlankItem)
             return shared
         }
+        droppedBlankLines = !range.isEmpty && separatorOnlyLoosens(leaf, range, containers: containers, shared: shared)
+        if droppedBlankLines {
+            return shared
+        }
         if case .source = leaf.body, containers === leaf.containers, !followsBlankItem {
             // Copied as it is, with the leaf after it; which frames open where doesn't matter to a verbatim body.
             output += document.source.bytes[range]
@@ -335,7 +343,7 @@ struct Writer {
     /// right above, with no line of the separator between: it would underline that paragraph into a heading, or
     /// continue it, as neither can interrupt a paragraph. `containers` are those whose frames from `opening` on open on
     /// the line.
-    private func needsBlankLineBefore(blank: Bool, containers: ContainerPath, opening: Int) -> Bool {
+    func needsBlankLineBefore(blank: Bool, containers: ContainerPath, opening: Int) -> Bool {
         guard let previous, previous.kind.isParagraphText, blankItemOpened == nil,
               ContainerPrefixes.sharedDepth(previous.containers, containers) == previous.containers.depth,
               !followsBlankLine, !output[separatorStart...].contains(where: { $0 == 10 || $0 == 13 }) else {
@@ -355,7 +363,7 @@ struct Writer {
     // MARK: Helpers
 
     /// Whether the previous leaf, written as an HTML block, runs on until a blank line rather than an end marker.
-    private var previousRunsToBlankLine: Bool {
+    var previousRunsToBlankLine: Bool {
         guard let previous, previous.kind == .htmlBlock, case .source(let range) = previous.body else {
             return false
         }

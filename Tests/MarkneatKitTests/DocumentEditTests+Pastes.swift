@@ -25,7 +25,7 @@ extension DocumentEditTests {
         // An empty item pasted last takes the second half as its text.
         ("- ab\n- c\n", "- x\n-\n", DocumentPosition(index: 0, offset: 1), "- ax\n- b\n- c\n"),
         // A pasted list joins one it meets, and one the rest of the target item holds joins one pasted at its end.
-        ("- a\n\npara\n\n- b\n", "p\n\n- x\n- y\n", DocumentPosition(index: 1, offset: 4), "- a\n\nparap\n\n- x\n- y\n\n- b\n"),
+        ("- a\n\npara\n\n- b\n", "p\n\n- x\n- y\n", DocumentPosition(index: 1, offset: 4), "- a\n\nparap\n\n- x\n- y\n- b\n"),
         ("- a\n  - n\n", "x\n\n- s\n  - m\n", DocumentPosition(index: 0, offset: 1), "- ax\n- s\n  - m\n  - n\n"),
         // A pasted list whose first item joins the text before it starts at its next item's number, keeping its numbers.
         ("para\n", "3. n\n9. m\n12. o\n", DocumentPosition(index: 0, offset: 4), "paran\n\n9. m\n12. o\n"),
@@ -73,13 +73,13 @@ extension DocumentEditTests {
         ("- a\n-   ***\n   - boo\n", "- x\n-\n", DocumentPosition(index: 1, offset: 1), "- a\n-   ***\n-   x\n  -\n   - boo\n"),
         // After a block no item ends with, pasted items joining a list after them take its first item's spacing, so an
         // item indented past their text stays beside them.
-        ("***\n\n   - boo\n", "- f\n", DocumentPosition(index: 0, offset: 1), "***\n\n-    f\n\n   - boo\n"),
-        ("***\n\n   -    boo\n", "- f\n", DocumentPosition(index: 0, offset: 1), "***\n\n   -    f\n\n   -    boo\n"),
-        ("> ***\n>\n>   -    boo\n", "- f\n", DocumentPosition(index: 0, offset: 1), "> ***\n>\n>   -    f\n>\n>   -    boo\n"),
+        ("***\n\n   - boo\n", "- f\n", DocumentPosition(index: 0, offset: 1), "***\n\n-    f\n   - boo\n"),
+        ("***\n\n   -    boo\n", "- f\n", DocumentPosition(index: 0, offset: 1), "***\n\n   -    f\n   -    boo\n"),
+        ("> ***\n>\n>   -    boo\n", "- f\n", DocumentPosition(index: 0, offset: 1), "> ***\n>\n>   -    f\n>   -    boo\n"),
         ("| a |\n| - |\n| 1 |\n\n   -    boo\n", "- f\n", DocumentPosition(index: 2, offset: 1),
-         "| a |\n| - |\n| 1 |\n\n   -    f\n\n   -    boo\n"),
-        ("para\n\n   -    boo\n", "x\n\n- f\n  - g\n", DocumentPosition(index: 0, offset: 4), "parax\n\n   -    f\n        - g\n\n   -    boo\n"),
-        ("***\n\n  10.  boo\n", "1. f\n", DocumentPosition(index: 0, offset: 1), "***\n\n1.    f\n\n2.    boo\n"),
+         "| a |\n| - |\n| 1 |\n\n   -    f\n   -    boo\n"),
+        ("para\n\n   -    boo\n", "x\n\n- f\n  - g\n", DocumentPosition(index: 0, offset: 4), "parax\n\n   -    f\n        - g\n   -    boo\n"),
+        ("***\n\n  10.  boo\n", "1. f\n", DocumentPosition(index: 0, offset: 1), "***\n\n1.    f\n2.    boo\n"),
         // Another list's items, which stay a list of their own, take their text past such an item's marker; pasted
         // after a narrow item, such an item's marker starts its line.
         ("***\n\n   -    boo\n", "* x\n", DocumentPosition(index: 0, offset: 1), "***\n\n*   x\n\n   -    boo\n"),
@@ -318,7 +318,7 @@ extension DocumentEditTests {
         var document = MarkdownParser.parse(SourceBuffer("para\n\n- a\n- b\n"))
         let ids = (1..<3).map { document.leaves[$0].containers }
         document.paste(DocumentFragment(markdown: "x\n\n- p\n"), at: DocumentPosition(index: 0, offset: 4))
-        #expect(written(document) == "parax\n\n- p\n\n- a\n- b\n")
+        #expect(written(document) == "parax\n\n- p\n- a\n- b\n")
         #expect((2..<4).map { document.leaves[$0].containers } == ids)
         #expect(document.leaves[1].containers.listItem?.listID == document.leaves[2].containers.listItem?.listID)
     }
@@ -328,11 +328,11 @@ extension DocumentEditTests {
     func joinedListsKeepANumberEitherRepeats() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n\npara\n\n1. c\n1. d\n"))
         document.delete(1..<2)
-        #expect(written(document) == "1. a\n\n1. c\n1. d\n")
+        #expect(written(document) == "1. a\n1. c\n1. d\n")
         // A number the later list repeats from another start counts on.
         var other = MarkdownParser.parse(SourceBuffer("1. a\n\npara\n\n3. c\n3. d\n"))
         other.delete(1..<2)
-        #expect(written(other) == "1. a\n\n2. c\n3. d\n")
+        #expect(written(other) == "1. a\n2. c\n3. d\n")
     }
 
     /// ⌘D on the first item of a list repeating one number goes on repeating it.

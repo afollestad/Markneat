@@ -2,8 +2,6 @@ import Foundation
 
 /// The separator a new or moved leaf gets from the leaf before it (`LeafText.automatic`).
 enum TriviaPolicy {
-    /// The bytes between `previous`'s last line and `next`'s first: nothing, or a blank line carrying the quote markers
-    /// of the containers both share.
     /// The leaf before, as it was written.
     struct Previous {
         var leaf: Leaf
@@ -12,12 +10,18 @@ enum TriviaPolicy {
         var runsToBlankLine: Bool
     }
 
+    /// The bytes between `previous`'s last line and `next`'s first: nothing, or a blank line carrying the quote markers
+    /// of the containers both share.
     static func separator(after previous: Previous?, before next: Leaf, containers: ContainerPath, lineEnding: [UInt8]) -> [UInt8] {
-        guard let previous,
-              needsBlankLine(after: previous.leaf, previous.containers, previous.runsToBlankLine, before: next, containers) else {
+        guard let previous, needsBlankLine(after: previous, before: next, containers: containers) else {
             return []
         }
         return ContainerPrefixes.blankLine(containers, depth: ContainerPrefixes.sharedDepth(previous.containers, containers)) + lineEnding
+    }
+
+    /// Whether `separator(after:before:containers:lineEnding:)` writes a blank line, without making it.
+    static func needsBlankLine(after previous: Previous, before next: Leaf, containers: ContainerPath) -> Bool {
+        needsBlankLine(after: previous.leaf, previous.containers, previous.runsToBlankLine, before: next, containers)
     }
 
     private static func needsBlankLine(

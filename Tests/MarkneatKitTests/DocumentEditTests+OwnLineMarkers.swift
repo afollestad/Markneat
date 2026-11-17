@@ -281,7 +281,7 @@ extension DocumentEditTests {
         let end = typed.content(at: 1).length
         _ = typed.replaceText(in: end..<end, ofLeaf: 1, with: "z")
         let serialized = MarkdownSerializer.serialize(typed)
-        #expect(String(utf8: serialized.bytes) == "- a\n\n-\n  - [ ] \n      <div>\n      x\n      </div>z\n")
+        #expect(String(utf8: serialized.bytes) == "- a\n-\n  - [ ] \n      <div>\n      x\n      </div>z\n")
         #expect(!serialized.isReparsed)
     }
 
@@ -312,8 +312,8 @@ extension DocumentEditTests {
     /// A block that starts indented (a paragraph a space in, as read), made an item's first under an item closing above,
     /// leaves the indent to the marker: the spaces after it set the item's text column.
     @Test(arguments: [
-        ("- a\n\n para\n", BlockStyle.bulletedList, "- a\n\n- para\n"),
-        ("1. a\n\n  para\n", BlockStyle.numberedList, "1. a\n\n2. para\n"),
+        ("- a\n\n para\n", BlockStyle.bulletedList, "- a\n- para\n"),
+        ("1. a\n\n  para\n", BlockStyle.numberedList, "1. a\n2. para\n"),
         // An item of a list of its own, which the item above can't take the indent into.
         ("-    a\n\n para\n", BlockStyle.numberedList, "-    a\n\n1. para\n")
     ])
