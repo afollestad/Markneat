@@ -141,8 +141,12 @@ extension MarkdownDocument {
         // An empty item leaving its list leaves an empty paragraph, which has no Markdown: the list around it still reads
         // as one (`settleLists(around:)` cuts it once the paragraph is typed in).
         let leavesNothing = parent == nil && range.count == 1 && content(at: range.lowerBound).length == 0
-        if previousSibling(ofItemAt: depth, startingAt: range.lowerBound) != nil, range.upperBound < leaves.count, !leavesNothing {
-            splitList(item.listID, atDepth: depth, from: range.upperBound)
+        // Items of its list on either side, past blocks that write nothing (the empty paragraph a second Return leaves),
+        // which don't part the list: they're two lists once the item leaves it.
+        let before = range.lowerBound > 0 ? visibleLeaf(from: range.lowerBound - 1, step: -1) : nil
+        let followsSibling = before.map { leaves[$0].containers.frames.dropFirst(depth).first?.listItem?.listID == item.listID } ?? false
+        if followsSibling, let after = visibleLeaf(from: range.upperBound, step: 1), !leavesNothing {
+            splitList(item.listID, atDepth: depth, from: after)
         }
         if let parent {
             let parentEnd = extent(ofFrameAt: depth - 1, around: range.lowerBound).upperBound

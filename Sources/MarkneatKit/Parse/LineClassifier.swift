@@ -34,11 +34,15 @@ enum LineClassifier {
         isContainerOnly(line) && !strippingQuotePrefix(line).allSatisfy(isSpaceOrNewline)
     }
 
-    /// The bytes after a task box (`[ ]`, `[x]`, or `[X]`) followed by whitespace or the line end.
+    /// The bytes after a task box (`[ ]`, `[x]`, or `[X]`) followed by whitespace or the line end. Read in place, with
+    /// no array made: saves ask this of every list item's line.
     private static func afterTaskBox(_ line: ArraySlice<UInt8>) -> ArraySlice<UInt8>? {
-        let box = Array(line.prefix(3))
-        guard box.count == 3, box[0] == UInt8(ascii: "["), box[2] == UInt8(ascii: "]"),
-              [UInt8(ascii: " "), UInt8(ascii: "x"), UInt8(ascii: "X")].contains(box[1]) else {
+        let start = line.startIndex
+        guard line.count >= 3, line[start] == UInt8(ascii: "["), line[start + 2] == UInt8(ascii: "]") else {
+            return nil
+        }
+        let mark = line[start + 1]
+        guard mark == UInt8(ascii: " ") || mark == UInt8(ascii: "x") || mark == UInt8(ascii: "X") else {
             return nil
         }
         let rest = line.dropFirst(3)

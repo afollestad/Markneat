@@ -118,6 +118,45 @@ extension DocumentEditTests {
         #expect(document.leaves[0].containers.listItem?.listID == document.leaves[2].containers.listItem?.listID)
     }
 
+    /// ⇧Tab on an item takes it out of its list, parting the items on either side into two lists, past the empty
+    /// paragraph a second Return leaves before or after it, which parts nothing itself.
+    @Test(arguments: [
+        // Return twice after `a`: the empty paragraph sits before `b`.
+        (DocumentPosition(index: 0, offset: 1), 2, "- a\n\n\n\nb\n\nb2\n\n- c\n"),
+        // Return twice after `b2`: it sits after.
+        (DocumentPosition(index: 2, offset: 2), 1, "- a\n\nb\n\nb2\n\n\n\n- c\n")
+    ])
+    func outdentingAnItemPartsItsListPastEmptyParagraphs(returnAt: DocumentPosition, outdented: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("- a\n- b\n\n  b2\n- c\n"))
+        _ = document.split(at: returnAt)
+        _ = document.exitContainer(at: returnAt.index + 1)
+        let didOutdent = document.outdentItem(at: outdented)
+        #expect(didOutdent)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+        #expect(document.leaves[0].containers.listItem?.listID != document.leaves[document.leaves.count - 1].containers.listItem?.listID)
+    }
+
+    /// ⇧Tab parts a list around an item holding only an empty quote (which writes its `>`), and lifting a nested item
+    /// gives the rest of its list, now nested in it, a list of its own.
+    @Test
+    func outdentingAnItemLeavesNoListInTwoPlaces() {
+        var quoted = MarkdownParser.parse(SourceBuffer("- a\n- >\n- c\n"))
+        let didLeave = quoted.outdentItem(at: 1)
+        #expect(didLeave)
+        #expect(written(quoted) == "- a\n\n>\n\n- c\n")
+        #expect(quoted.leaves[0].containers.listItem?.listID != quoted.leaves[2].containers.listItem?.listID)
+        #expect(readsBack(quoted))
+
+        var nested = MarkdownParser.parse(SourceBuffer("- a\n  - x\n  - b\n  - c\n- d\n"))
+        let didLift = nested.outdentItem(at: 2)
+        #expect(didLift)
+        #expect(written(nested) == "- a\n  - x\n- b\n  - c\n- d\n")
+        #expect(nested.leaves[1].containers.listItem?.listID != nested.leaves[3].containers.listItem?.listID)
+        #expect(readsBack(nested))
+    }
+
     /// Return three times in a list in a quote (an Obsidian callout) cuts the quote, and the list in it, in two.
     @Test
     func leavingAQuoteMidListCutsItsList() {
