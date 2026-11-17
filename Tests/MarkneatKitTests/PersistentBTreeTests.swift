@@ -29,6 +29,22 @@ struct PersistentBTreeTests {
         }
     }
 
+    /// Peeking shows the element the iterator returns next, across leaf nodes, without moving past it.
+    @Test
+    func peekingShowsTheNextElement() {
+        let tree = PersistentBTree((0..<200).map(Weight.init))
+        var iterator = tree.makeIterator()
+        var walked: [Weight] = []
+        while let peeked = iterator.peek() {
+            #expect(iterator.withNext { $0 } == peeked)
+            let next = iterator.next()
+            #expect(next == peeked)
+            walked += next.map { [$0] } ?? []
+        }
+        #expect(walked == (0..<200).map(Weight.init) && iterator.next() == nil && iterator.peek() == nil)
+        #expect(iterator.withNext { _ in true } == nil)
+    }
+
     @Test
     func copiesAreIndependent() {
         var tree = PersistentBTree((0..<5_000).map(Weight.init))

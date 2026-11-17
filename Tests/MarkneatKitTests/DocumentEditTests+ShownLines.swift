@@ -48,8 +48,8 @@ extension DocumentEditTests {
     /// line: a lone `<br>` would read as an HTML block. A heading or cell holds one.
     @Test(arguments: [
         ("Intro.\n\nfoo\n", lineBreak, "Intro.\n", true),
-        // The empty bold still counts as a block to the check, which the blank line doesn't read back as.
-        ("Intro.\n\nfoo\n", InlineContent(text: "  ", spans: [InlineSpan(0..<2, .strong(.asterisk))]).appending(lineBreak), "Intro.\n", false),
+        // The save check counts the empty bold as nothing too, as the blank line reads back.
+        ("Intro.\n\nfoo\n", InlineContent(text: "  ", spans: [InlineSpan(0..<2, .strong(.asterisk))]).appending(lineBreak), "Intro.\n", true),
         ("Intro.\n\n# foo\n", lineBreak, "Intro.\n\n# <br>\n", true)
     ])
     func aBlockOfOnlyABreak(source: String, content: InlineContent, expected: String, verified: Bool) {

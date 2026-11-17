@@ -124,4 +124,21 @@ extension DocumentEditTests {
         #expect(String(utf8: written.bytes) == "-\n  >\n\n```\ncode\n*not em*\n```\n")
         #expect(!written.isReparsed)
     }
+
+    /// Blank lines after the last block, written under containers it no longer has (a quote taken off it, a list made
+    /// of it), are written afresh: kept, they'd read as a container of their own or as more of the block.
+    @Test(arguments: [
+        ("> x\n>\n>\n", BlockStyle.quote, "x\n"),
+        ("- > x\n  >\n  >\n", .quote, "- x\n"),
+        ("> a\n>\n> x\n>\n>\n", .quote, "> a\n\nx\n"),
+        ("> x\n>\n>\n", .bulletedList, "> - x\n")
+    ])
+    func blankLinesAfterTheLastBlockFollowItsContainers(source: String, style: BlockStyle, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let last = document.leaves.count - 1
+        #expect(document.apply(style, to: last..<(last + 1)) != nil)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
 }

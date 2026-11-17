@@ -3,7 +3,8 @@ import Foundation
 /// Replacing text inside one leaf, as Find's Replace does: the replacement takes the styles of the text it replaces.
 extension MarkdownDocument {
     /// Replaces `range` of leaf `index`'s display text (`PlainTextProjection`) with `string`. Returns whether it could: a
-    /// range across a table row's cells, or in a leaf with no text, is left alone.
+    /// range across a table row's cells, or in a leaf with no text, is left alone. The lists around an inline leaf settle
+    /// (`settleLists(around:)`), which can change other leaves' containers.
     @discardableResult
     public mutating func replaceText(in range: Range<Int>, ofLeaf index: Int, with string: String) -> Bool {
         let content = content(at: index)
@@ -13,6 +14,8 @@ extension MarkdownDocument {
         switch content {
         case .inline(let inline):
             replaceContent(at: index, with: .inline(inline.replacing(range, with: string)))
+            // An empty paragraph between two items of a list given text parts it, and one emptied joins what it parted.
+            settleLists(around: index)
         case .text(let text):
             var units = Array(text.utf16)
             units.replaceSubrange(range, with: Array(string.utf16))

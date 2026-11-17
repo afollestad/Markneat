@@ -30,9 +30,7 @@ public enum MarkdownSerializer {
     /// differently; text bound for the clipboard rather than a file skips it.
     public static func serialize(_ document: MarkdownDocument, verifyingContext: Bool = true) -> SerializedDocument {
         var writer = Writer(document: document, verifiesContext: verifyingContext)
-        for leaf in document.leaves {
-            writer.write(leaf)
-        }
+        writer.writeLeaves()
         return writer.finish()
     }
 }
@@ -60,49 +58,79 @@ struct Writer {
     /// for byte: an item that had no text may have some now, or have lost the text after it that closed it, and the
     /// leaf after, written as it was, would read as more of it.
     var previousTextChanged = false
+    /// The containers and lists of the leaves an edit changed or put in place, which could be opened again
+    /// (`Writer.reopensContainer()`).
+    var watched: Set<UInt64> = []
+    /// Indices in `leaves` of those that wrote blank lines alone, which aren't `previousText` (few, so nothing is kept
+    /// for each of the rest).
+    var blankLeaves: [Int] = []
+    /// The leaves still to write, which code peeks into for the block after it (`codeRunOn(_:containers:at:)`).
+    var upcoming: PersistentBTree<Leaf>.Iterator
     /// The frame index of the list item the last leaf written opened with its marker alone (`-`, or `- [ ] `), which
     /// reads as an item starting with a blank line: another blank line ends it, so none goes before more of it.
     var blankItemOpened: Int?
+    /// Where in `output` the separator before the leaf being written starts.
+    var separatorStart = 0
+    /// Where the lines of the last leaf written end in the file, when they're from it (`followsAsRead(_:)`).
+    var sourceEnd: Int?
+    /// Items this save writes otherwise than their frames say, by item ID: every leaf of theirs is recorded so
+    /// (`withItemChanges`). The last path that took them, and what it became.
+    var itemChanges: [UInt64: ItemChange] = [:]
+    var changedPath: ChangedPath?
+    /// Items whose text column this save moved (`ItemChange.contentIndent`), kept past their last leaf: a block after
+    /// one, its indent read against that column, is checked (`followsMovedColumn`).
+    var movedColumns: Set<UInt64> = []
 
     init(document: MarkdownDocument, verifiesContext: Bool) {
         self.document = document
         self.verifiesContext = verifiesContext
+        upcoming = document.leaves.makeIterator()
         lineEnding = Array(document.source.lineEnding.rawValue.utf8)
         numbering = ListNumbering(document)
         output.reserveCapacity(document.source.bytes.count + 1024)
         leaves.reserveCapacity(document.leaves.count)
     }
 
-    mutating func write(_ leaf: Leaf) {
+    /// Writes every leaf of the document, in order.
+    mutating func writeLeaves() {
+        var index = 0
+        while let leaf = upcoming.next() {
+            write(leaf, at: index)
+            index += 1
+        }
+    }
+
+    /// Writes `leaf`, the document's leaf at `index`.
+    private mutating func write(_ leaf: Leaf, at index: Int) {
         var containers = numbering.path(for: leaf.containers)
         // Whatever comes next starts on a line of its own, even after a last line that had no line ending.
         if !output.isEmpty, output.last != 10, output.last != 13 {
             output += lineEnding
         }
         let triviaStart = output.count
+        separatorStart = triviaStart
         let shared = previous.map { ContainerPrefixes.sharedDepth($0.containers, containers) } ?? 0
         var opening = writeTrivia(leaf, containers: containers, shared: shared)
-        let body = body(of: leaf, containers: containers, opening: opening)
+        let body = body(of: leaf, containers: containers, opening: opening, at: index)
         var kind = leaf.kind
         if case .lines(let writtenKind, let lines, _) = body {
             kind = writtenKind
-            if needsBlankLineBefore(lines.first?.text ?? [], containers: containers, opening: opening) {
+            let first = Self.firstWrittenLine(kind: kind, containers: containers, opening: opening, body: lines.first?.text ?? [])
+            if needsBlankLineBefore(blank: first.blank, containers: first.containers, opening: opening) {
                 output += ContainerPrefixes.blankLine(containers, depth: shared) + lineEnding
             }
-            // A task box goes on the marker's line only right before a paragraph (cmark-gfm reads nothing else after
-            // one, not even a nested list's marker). Anywhere else the marker and box get a line of their own, which
-            // belongs to the separator, as a parse would read it.
-            if let task = Self.ownLineTaskBox(kind: kind, containers: containers, opening: opening) {
-                output += Self.trimmingSpaces(ContainerPrefixes.firstLine(ContainerPath(Array(containers.frames.prefix(task + 1))), opening: opening))
-                output += lineEnding
-                opening = task + 1
-                containers = Self.opening(containers, onOwnLineAt: task)
-            }
+            (containers, opening) = writeOwnLineMarkers(kind: kind, firstLine: lines.first?.text ?? [], containers: containers, opening: opening)
         }
         let bodyStart = output.count
         switch body {
-        case .verbatim(let range):
+        case let .verbatim(range, closingFence):
             output += document.source.bytes[range]
+            if let closingFence {
+                if output.last != 10, output.last != 13 {
+                    output += lineEnding
+                }
+                output += ContainerPrefixes.continuation(containers) + closingFence
+            }
         case .lines(_, var lines, _):
             if kind == .thematicBreak, lines.isEmpty {
                 // Picked now, since it depends on what was just written before it.
@@ -115,6 +143,7 @@ struct Writer {
 
     /// Adds the leaf as written to the re-based document's leaves.
     private mutating func record(_ leaf: Leaf, as kind: LeafKind, in containers: ContainerPath, trivia: Range<Int>, body: Body) {
+        let (containers, moved) = withItemChanges(containers)
         var written = Leaf(
             id: leaf.id,
             kind: kind,
@@ -129,10 +158,16 @@ struct Writer {
         if case .raw(.referenceDefinition) = leaf.kind {
             definitionLeaves.append(leaves.count)
         }
+        if verifiesContext, Self.changedBeyondTyping(leaf) {
+            watchContainers(of: leaf)
+        }
+        sourceEnd = Self.sourceLines(of: leaf)?.upperBound
         switch body {
-        case .verbatim:
-            rewritten.append(false)
-            comparesContent.append(false)
+        case .verbatim(_, let closingFence):
+            // A closing fence added is checked like any change, as is a leaf copied at the old text column of an item
+            // whose column moved (a rewritten one is compared already where its text could change).
+            rewritten.append(closingFence != nil || moved)
+            comparesContent.append(closingFence != nil || moved)
         case .lines(_, _, let compares):
             rewritten.append(true)
             comparesContent.append(compares)
@@ -153,11 +188,13 @@ struct Writer {
            Self.placesContent(of: item, at: bodyBytes, in: containers) {
             blankItemOpened = containers.depth - 1
         }
-        if bodyBytes.contains(where: { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 && !(isQuotedBlank && $0 == 62) }) {
+        let isText = bodyBytes.contains { $0 != 32 && $0 != 9 && $0 != 10 && $0 != 13 && !(isQuotedBlank && $0 == 62) }
+        if isText {
             previousText = written
             previousTextChanged = rewritten.last == true && blankItemOpened == nil
-        } else if rewritten.last == true {
-            previousTextChanged = true
+        } else {
+            blankLeaves.append(leaves.count - 1)
+            previousTextChanged = previousTextChanged || rewritten.last == true
         }
     }
 
@@ -182,30 +219,6 @@ struct Writer {
         return meter.column - start == item.contentIndent && meter.takeBox() && meter.isAtLineEnd
     }
 
-    /// The task item frame, at or after `opening`, whose marker and box need a line of their own before a leaf of
-    /// `kind`: any but a paragraph (or an empty item) right inside it.
-    private static func ownLineTaskBox(kind: LeafKind, containers: ContainerPath, opening: Int) -> Int? {
-        guard let task = containers.frames.indices.dropFirst(opening).first(where: { index in
-            if case .listItem(let item) = containers.frames[index] {
-                return item.task != nil
-            }
-            return false
-        }) else {
-            return nil
-        }
-        return (kind == .paragraph || kind == .empty) && task == containers.depth - 1 ? nil : task
-    }
-
-    /// `containers` with the item at `index` marked as opening on a line of its own.
-    private static func opening(_ containers: ContainerPath, onOwnLineAt index: Int) -> ContainerPath {
-        var frames = containers.frames
-        if case .listItem(var item) = frames[index] {
-            item.opensOnOwnLine = true
-            frames[index] = .listItem(item)
-        }
-        return ContainerPath(frames)
-    }
-
     mutating func finish() -> SerializedDocument {
         let epilogueStart = output.count
         switch document.epilogue {
@@ -228,7 +241,8 @@ struct Writer {
         // before, or edited), which changes links in blocks nobody touched: from here on, the model follows the file.
         // Their sources, which links resolve from, not their parsed titles: cmark keeps a title it scanned past a
         // definition's line and then rejected, which reading the definition alone doesn't, and every save would reparse.
-        if verifiesContext, !verifyRewrittenLeaves(references: rebased.references) || rebased.references.sources != document.references.sources {
+        if verifiesContext, reopensContainer() || !verifyRewrittenLeaves(references: rebased.references)
+            || rebased.references.sources != document.references.sources {
             rebased = rebased.reparsedKeepingIdentities(writtenLeaves: leaves)
             isReparsed = true
         }
@@ -256,12 +270,11 @@ struct Writer {
         if followsBlankItem {
             lines.removeAll(where: Self.isBlankLine)
         }
-        var opening = shared
-        if let marker = lines.last, LineClassifier.isMarkerOnly(marker.text[...]) {
-            while opening < containers.depth, case .listItem(let item) = containers.frames[opening], item.opensOnOwnLine {
-                opening += 1
-            }
-        }
+        let opening = Self.openedInSeparator(lines, containers: containers, shared: shared)
+        // The separator's last lines hold those items' markers, a line ending at each item on a line of its own
+        // (`markerLineItems`); the earliest takes any more than there are such lines.
+        let markerItems = Self.markerLineItems(containers, from: shared, to: opening)
+        let markerLines = min(lines.reversed().prefix { LineClassifier.isMarkerOnly($0.text[...]) }.count, markerItems.count)
         let prefixesChanged: Bool
         switch leaf.body {
         case .moved(_, let prefixedFor):
@@ -279,10 +292,12 @@ struct Writer {
         }
         for index in lines.indices {
             let text = lines[index].text
-            if index == lines.count - 1, opening > shared, LineClassifier.isMarkerOnly(text[...]) {
+            let fromEnd = lines.count - 1 - index
+            if fromEnd < markerLines {
                 if prefixesChanged {
-                    let itemLine = ContainerPrefixes.firstLine(ContainerPath(Array(containers.frames.prefix(opening))), opening: shared)
-                    lines[index].text = Self.trimmingSpaces(itemLine)
+                    let items = markerItems[markerItems.count - 1 - fromEnd]
+                    let first = fromEnd == markerLines - 1 ? shared : items.lowerBound
+                    lines[index].text = ownMarkerLine(through: items.upperBound, from: first, in: containers)
                 }
             } else if LineClassifier.isBlank(text[...])
                 ? openQuotes > 0
@@ -315,24 +330,26 @@ struct Writer {
         output += TriviaPolicy.separator(after: before, before: leaf, containers: containers, lineEnding: lineEnding)
     }
 
-    /// A line holding only list markers needs a blank line before it under a paragraph that's still open (one whose
-    /// containers all continue): it would underline that paragraph into a heading, or continue it, since an empty
-    /// item, or an ordered one not starting at 1, can't interrupt a paragraph.
-    private func needsBlankLineBefore(_ firstLine: [UInt8], containers: ContainerPath, opening: Int) -> Bool {
+    /// A line opening an empty item (no text after its marker, `blank`, nor a box), or an ordered one not starting at
+    /// 1, needs a blank line before it under a paragraph that's still open (one whose containers all continue) and
+    /// right above, with no line of the separator between: it would underline that paragraph into a heading, or
+    /// continue it, as neither can interrupt a paragraph. `containers` are those whose frames from `opening` on open on
+    /// the line.
+    private func needsBlankLineBefore(blank: Bool, containers: ContainerPath, opening: Int) -> Bool {
         guard let previous, previous.kind.isParagraphText, blankItemOpened == nil,
               ContainerPrefixes.sharedDepth(previous.containers, containers) == previous.containers.depth,
-              !followsBlankLine else {
+              !followsBlankLine, !output[separatorStart...].contains(where: { $0 == 10 || $0 == 13 }) else {
             return false
         }
-        return containers.frames.dropFirst(opening).contains { frame in
-            guard case .listItem(let item) = frame else {
-                return false
-            }
-            if case .ordered(_, let number, _) = item.marker, number != 1 {
-                return true
-            }
-            return firstLine.allSatisfy { $0 == 32 || $0 == 9 }
+        // Only the first container opening on the line meets the paragraph: a quote's `>` interrupts it, and an item
+        // does unless it's empty (nothing after it on the line, not even a task's box) or ordered from past 1.
+        guard opening < containers.depth, case .listItem(let item) = containers.frames[opening] else {
+            return false
         }
+        if case .ordered(_, let number, _) = item.marker, number != 1 {
+            return true
+        }
+        return blank && opening == containers.depth - 1 && item.task == nil
     }
 
     // MARK: Helpers

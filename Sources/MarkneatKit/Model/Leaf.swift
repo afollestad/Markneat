@@ -67,11 +67,15 @@ public final class EditedBody: Sendable {
     /// A table row's cells past its table's columns, as written: GFM shows none of them and nothing edits them, but
     /// they're the file's, so the row writes them again after its own (read once, at the first edit).
     public let hiddenCells: [String]
+    /// The containers the file wrote the leaf's lines in, of any kind: while the leaf's are still that path, edits
+    /// changed its text alone (`Writer.changedBeyondTyping(_:)`). `nil` for a leaf an edit put in place.
+    let writtenIn: ContainerPath?
 
-    public init(content: LeafContent, prefixes: LinePrefixes? = nil, hiddenCells: [String] = []) {
+    public init(content: LeafContent, prefixes: LinePrefixes? = nil, hiddenCells: [String] = [], writtenIn: ContainerPath? = nil) {
         self.content = content
         self.prefixes = prefixes
         self.hiddenCells = hiddenCells
+        self.writtenIn = writtenIn
     }
 }
 

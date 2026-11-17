@@ -2,7 +2,9 @@ import Foundation
 
 /// How a leaf's body is written: copied, or as lines under new prefixes.
 enum Body {
-    case verbatim(Range<Int>)
+    /// The leaf's bytes as they were, and the closing fence of fenced code copied without one, which what follows it
+    /// would run into (`Writer.codeRunOn(_:containers:at:)`).
+    case verbatim(Range<Int>, closingFence: [UInt8]?)
     /// The leaf as `kind` (which can differ from the model's, as when indented code is written fenced), its lines
     /// without container prefixes, and whether verification compares its content: text generated from content, or
     /// moved code, HTML, and raw blocks, whose bytes are their content. A divider's lines are left empty, to be picked
@@ -12,34 +14,39 @@ enum Body {
 
 extension Writer {
     /// How `leaf` is written: verbatim when its bytes still fit where it sits, otherwise as lines.
-    mutating func body(of leaf: Leaf, containers: ContainerPath, opening: Int) -> Body {
-        let closesItem = previousText.map { previous in
-            previous.containers.frames.dropFirst(ContainerPrefixes.sharedDepth(previous.containers, containers)).contains(where: Self.isItem)
-        } ?? false
+    mutating func body(of leaf: Leaf, containers: ContainerPath, opening: Int, at index: Int) -> Body {
+        let closesItem = itemCloses(before: containers)
         let opensItem = containers.frames.dropFirst(opening).contains(where: Self.isItem)
         // A box the leaf's text starts with would read as the checkbox of the item opening on its line (not in a quote,
         // where cmark-gfm reads no box).
         let boxOpensItem = opensItem && !Self.isQuoted(containers) && Self.boxFollowsMarker(leaf.kind, opening: containers.frames.dropFirst(opening))
-        var lines: [Line]
-        switch leaf.body {
-        case .source(let range) where containers === leaf.containers:
-            // As it was, unless the item closing above changed (an empty item typed in, or emptied text that closed it)
-            // and the leaf's indent would now read as more of it.
-            guard closesItem, !opensItem, previousTextChanged, continuesClosingItem(range, containers: containers) else {
-                return .verbatim(range)
-            }
-            let keepingTabs = Self.isTopLevel(leaf.containers, containers)
-            lines = movedLines(range, kind: leaf.kind, prefixedFor: leaf.containers, keepingTabs: keepingTabs, keepingPrefixes: true)
-        case .source(let range):
-            let keepingTabs = Self.isTopLevel(leaf.containers, containers)
-            let keepingPrefixes = leaf.containers == containers
-            lines = movedLines(range, kind: leaf.kind, prefixedFor: leaf.containers, keepingTabs: keepingTabs, keepingPrefixes: keepingPrefixes)
-        case let .moved(range, prefixedFor):
-            let keepingTabs = Self.isTopLevel(prefixedFor, containers)
-            lines = movedLines(range, kind: leaf.kind, prefixedFor: prefixedFor, keepingTabs: keepingTabs, keepingPrefixes: prefixedFor == containers)
-        case .edited:
-            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem, escapesBox: boxOpensItem)
+        // Only code can run into the blocks beside it: every other leaf skips the checks (which copy the writer).
+        let (writesFenced, closingFence) = leaf.kind.isCode ? codeRunOn(leaf, containers: containers, at: index) : (false, nil)
+        if writesFenced {
+            return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem, fenced: true)
         }
+        let (range, prefixedFor): (Range<Int>, ContainerPath)
+        switch leaf.body {
+        case .source(let source) where containers === leaf.containers:
+            // As it was, unless the item closing above changed (an empty item typed in, or emptied text that closed it,
+            // or items pasted after it) and the leaf's indent would now read as more of it.
+            guard closesItem, previousTextChanged, continuesChangedItem(source, containers: containers) else {
+                return .verbatim(source, closingFence: closingFence)
+            }
+            (range, prefixedFor) = (source, leaf.containers)
+        case .source(let source):
+            (range, prefixedFor) = (source, leaf.containers)
+        case let .moved(moved, from):
+            (range, prefixedFor) = (moved, from)
+        case .edited:
+            return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem)
+        }
+        // Kept unless an item opening on the leaf's line there takes the marker its containers give it: its indent alone
+        // placed it. (Prefixes for other containers are written afresh anyway.)
+        let keepingPrefixes = prefixedFor == containers
+            && !(opensItem && closesItem && previousTextChanged && continuesChangedItem(range, containers: containers))
+        let keepingTabs = Self.isTopLevel(prefixedFor, containers)
+        var lines = movedLines(range, kind: leaf.kind, prefixedFor: prefixedFor, keepingTabs: keepingTabs, keepingPrefixes: keepingPrefixes)
         if closesItem, !opensItem {
             droppingContinuingIndent(&lines, containers: containers)
         }
@@ -51,29 +58,48 @@ extension Writer {
         case .code where closesItem && isIndented, .code(.indented) where opensItem:
             // Code's indent is its own; a list ending right above would claim it, and one starting on its line
             // would count it toward the item's.
-            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem, escapesBox: boxOpensItem)
+            return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem)
         case _ where boxOpensItem && Self.startsWithBox(lines.first.map { String(utf8: $0.text) } ?? ""):
             // A paragraph or setext heading that now opens an item, starting with `[ ]` or `[x]`, would read as the item's
             // checkbox.
-            return regenerated(leaf, containers: containers, opensItem: opensItem, closesItem: closesItem, escapesBox: boxOpensItem)
+            return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem)
         default:
             break
         }
-        var isText: Bool
-        switch leaf.kind {
-        case .code, .htmlBlock, .raw, .frontMatter:
-            isText = true
-        default:
-            isText = false
+        var isText = switch leaf.kind {
+        case .code, .htmlBlock, .raw, .frontMatter: true
+        default: false
         }
-        // A list now ending right above takes in a first line that starts indented, as more of its last item. (Code was
-        // regenerated above; an HTML or raw block's few leading spaces don't change it, so its trimmed text isn't
-        // compared with the indented original.)
-        if closesItem, isIndented, let first = lines.first?.text {
-            lines[0].text = Array(first.drop { $0 == 32 || $0 == 9 })
-            isText = false
+        // A list now ending right above takes in a first line indented as far as its last item's text, as more of it.
+        // (Code was regenerated above; an HTML or raw block's few leading spaces don't change it, so its trimmed text
+        // isn't compared with the indented original, unless it's read against a text column this save moved
+        // (`followsMovedColumn`): the old column kept the block's indent, and the save reads the file again as it did.)
+        if closesItem, isIndented, let first = lines.first, indentTakenIn(first, kind: leaf.kind, containers: containers, opening: opening) {
+            lines[0].text = Array(first.text.drop { $0 == 32 || $0 == 9 })
+            isText = isText && followsMovedColumn
         }
-        return .lines(leaf.kind, lines, comparesContent: isText)
+        return .lines(leaf.kind, closing(lines, with: closingFence), comparesContent: isText)
+    }
+
+    /// Whether an item the last leaf with text is in closes before a leaf in `containers`.
+    private func itemCloses(before containers: ContainerPath) -> Bool {
+        previousText.map { previous in
+            previous.containers.frames.dropFirst(ContainerPrefixes.sharedDepth(previous.containers, containers)).contains(where: Self.isItem)
+        } ?? false
+    }
+
+    /// Whether `first`, the indented first line of a leaf of `kind` under `containers` with items opening from `opening`
+    /// on, loses its indent: an item whose marker starts the line would count it toward its own text (an HTML or raw
+    /// block's items get lines of their own instead: `ownLineMarker`); otherwise it would read as more of the item
+    /// closing above where it reaches that item's text, unless a marker line before it (in its separator, or one an item
+    /// opening here gets) closed that item already.
+    private func indentTakenIn(_ first: Line, kind: LeafKind, containers: ContainerPath, opening: Int) -> Bool {
+        let bodyOpening = Self.bodyOpening(kind: kind, firstLine: first.text, containers: containers, opening: opening)
+        if containers.frames.dropFirst(bodyOpening).contains(where: Self.isItem) {
+            return true
+        }
+        let line = Self.kept(first.prefix, over: ContainerPrefixes.continuation(containers)) + first.text
+        return bodyOpening == opening && !separatorHoldsMarker && reachesClosingItem(line[...], containers: containers)
     }
 
     /// Writes lines under `containers`' prefixes, the first after the markers of the frames from `opening` on.
@@ -187,14 +213,16 @@ extension Writer {
     /// The leaf rendered from its content, re-parsed to check it reads back, and rendered in safe mode when it
     /// doesn't. Indented code that opens a list item or follows one is written fenced, as is indented code starting or
     /// ending with a blank line (a Return at its end): its indent would otherwise count toward the item's, and the file
-    /// reads a blank line around indented code as the gap beside it.
-    private mutating func regenerated(_ leaf: Leaf, containers: ContainerPath, opensItem: Bool, closesItem: Bool, escapesBox: Bool) -> Body {
+    /// reads a blank line around indented code as the gap beside it. `fenced` writes it fenced too, as for indented
+    /// code right after indented code, which blank lines don't part from it.
+    private mutating func regenerated(_ leaf: Leaf, containers: ContainerPath, opening: Int, escapesBox: Bool, fenced: Bool = false) -> Body {
         guard leaf.kind != .thematicBreak else {
             return .lines(.thematicBreak, [], comparesContent: false)
         }
+        let (opensItem, closesItem) = (containers.frames.dropFirst(opening).contains(where: Self.isItem), itemCloses(before: containers))
         let content = LeafContentReader.content(of: leaf, in: document)
         var kind = leaf.kind
-        if kind == .code(.indented), opensItem || closesItem || Self.hasBlankEdge(content) {
+        if kind == .code(.indented), fenced || opensItem || closesItem || Self.hasBlankEdge(content) {
             kind = .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: ""))
         }
         // Written with the runs' sources; failing that (a run's kept bytes can meet new text and read as syntax there: `a <`
@@ -222,9 +250,6 @@ extension Writer {
            row.hasSuffix(" |") {
             // Read back, they're past the columns again.
             lines[0] = String(row.dropLast(2)) + edited.hiddenCells.map { " | " + $0 }.joined() + " |"
-        }
-        if closesItem, !Self.isCode(kind), let first = lines.first {
-            lines[0] = String(first.drop { $0 == " " || $0 == "\t" })
         }
         // An edited paragraph's lines keep the prefixes it was written with while its containers are written as they were
         // (renumbering a list can widen its markers, and the indentation its items need).
@@ -322,7 +347,7 @@ extension Writer {
 
     /// Whether a box a leaf of `kind` starts with would follow the marker of an item opening on its line (`frames`, the
     /// frames that open there): a paragraph's would, and a setext heading's unless the item is a task, whose marker and
-    /// box go on a line of their own before a heading (`ownLineTaskBox`).
+    /// box go on a line of their own before a heading (`ownLineMarker`).
     private static func boxFollowsMarker(_ kind: LeafKind, opening frames: ArraySlice<ContainerFrame>) -> Bool {
         switch kind {
         case .paragraph:
@@ -337,7 +362,7 @@ extension Writer {
         }
     }
 
-    private static func isQuoted(_ containers: ContainerPath) -> Bool {
+    static func isQuoted(_ containers: ContainerPath) -> Bool {
         containers.frames.contains { frame in
             if case .quote = frame {
                 return true
@@ -409,5 +434,28 @@ private extension LeafKind {
         default:
             false
         }
+    }
+}
+
+extension Writer {
+    /// Whether a leaf at `range` in `containers`, written after the item closing above changed (callers check
+    /// `previousTextChanged` first, as it's rare), would read as more of that item (`continuesClosingItem`). Never one
+    /// whose separator holds a line with an item's marker (`-` alone, or `- >` opening a quote in the item too): that
+    /// line opened the leaf's item, whose more the leaf's own line reads as, so it can't take the marker afresh.
+    private func continuesChangedItem(_ range: Range<Int>, containers: ContainerPath) -> Bool {
+        !separatorHoldsMarker && continuesClosingItem(range, containers: containers)
+    }
+
+    /// Whether the separator written before the leaf being written holds a line with a list marker.
+    var separatorHoldsMarker: Bool {
+        var start = separatorStart
+        while start < output.endIndex {
+            let end = output[start...].firstIndex { $0 == 10 || $0 == 13 } ?? output.endIndex
+            if LineClassifier.isMarkerOnly(output[start..<end]) {
+                return true
+            }
+            start = end + 1
+        }
+        return false
     }
 }

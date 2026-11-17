@@ -184,6 +184,25 @@ extension DocumentEditTests {
         #expect(readsBack(quoted))
     }
 
+    /// Typing into the empty paragraph Return left mid-list cuts the list there, and the items after it go on showing the
+    /// numbers they did, counted back past an earlier empty paragraph that writes nothing.
+    @Test
+    func aListCutPastAnEarlierEmptyParagraphKeepsItsNumbers() {
+        var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n3. c\n4. d\n"))
+        // Return twice after `a`, then after `c`.
+        for item in [0, 3] {
+            _ = document.split(at: DocumentPosition(index: item, offset: 1))
+            _ = document.exitContainer(at: item + 1)
+        }
+        let typed = document.replaceText(in: 0..<0, ofLeaf: 4, with: "x")
+        #expect(typed)
+        document.settleLists(around: 4)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes).hasSuffix("3. c\n\nx\n\n4. d\n"))
+        #expect(!serialized.isReparsed)
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
+    }
+
     /// Past an emptied paragraph, Tab nests an item in the list the item before ends with; and an empty item of another
     /// kind of list, left by Return, leaves no cut behind it.
     @Test

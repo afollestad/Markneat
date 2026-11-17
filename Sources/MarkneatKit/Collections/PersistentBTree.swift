@@ -179,13 +179,32 @@ extension PersistentBTree: Sequence {
         }
 
         public mutating func next() -> Element? {
-            while leafIndex >= leaf.count {
-                guard advanceToNextLeaf() else {
-                    return nil
-                }
+            guard hasNext() else {
+                return nil
             }
             defer { leafIndex += 1 }
             return leaf[leafIndex]
+        }
+
+        /// The element `next()` returns next, without moving past it.
+        public mutating func peek() -> Element? {
+            hasNext() ? leaf[leafIndex] : nil
+        }
+
+        /// Calls `body` with the element `next()` returns next, without copying it or moving past it (an optional would
+        /// copy it); `nil` past the last.
+        public mutating func withNext<Result>(_ body: (Element) -> Result) -> Result? {
+            hasNext() ? body(leaf[leafIndex]) : nil
+        }
+
+        /// Whether an element is left, with the leaf holding it loaded.
+        private mutating func hasNext() -> Bool {
+            while leafIndex >= leaf.count {
+                guard advanceToNextLeaf() else {
+                    return false
+                }
+            }
+            return true
         }
 
         private mutating func advanceToNextLeaf() -> Bool {

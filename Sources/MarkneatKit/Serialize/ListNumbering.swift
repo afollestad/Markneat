@@ -3,8 +3,8 @@ import Foundation
 /// The numbers ordered list items get when saved.
 ///
 /// Only lists an edit restructured (`MarkdownDocument.restructuredLists`) are renumbered: a list whose items all
-/// repeat one number keeps repeating it, and any other counts up from the list's start. Every other list keeps its
-/// numbers as written, however odd.
+/// repeat its start number keeps repeating it, and any other counts up from the list's start. Every other list keeps
+/// its numbers as written, however odd.
 struct ListNumbering {
     private var markers: [UInt64: (marker: ListMarker, indentChange: Int)] = [:]
     private var cache: [ObjectIdentifier: ContainerPath] = [:]
@@ -60,8 +60,9 @@ struct ListNumbering {
         guard case .ordered(let start, _, _) = items.first?.marker, numbers.count == items.count else {
             return
         }
-        // A list repeating one number (`1.` on every item) keeps doing so.
-        if numbers.count > 1, Set(numbers).count == 1 {
+        // A list repeating one number (`1.` on every item) keeps doing so; one repeating another than it starts at (its
+        // first item deleted, or lists joined) would read as starting there.
+        if numbers.count > 1, Set(numbers).count == 1, numbers[0] == start {
             return
         }
         for (index, item) in items.enumerated() {

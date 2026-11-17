@@ -28,10 +28,18 @@ extension MarkdownDocument {
     }
 
     public mutating func replaceContent(at index: Int, with content: LeafContent) {
+        replaceContent(at: index, with: content, keepingPrefixes: true)
+    }
+
+    /// Replaces the leaf's content, keeping the prefixes its lines were written with when `keepingPrefixes`. Callers
+    /// that just changed the leaf's kind pass `false` unless both kinds keep them: code's indent, kept for a
+    /// paragraph, would make it code again.
+    mutating func replaceContent(at index: Int, with content: LeafContent, keepingPrefixes: Bool) {
         var leaf = leaves[index]
         // Empty as written, which a save leaves an emptied item's first block, not empty from an edit since.
         let wasWrittenEmpty = if case .edited = leaf.body { false } else { leaf.kind == .paragraph && leaf.summary.displayLength == 0 }
-        leaf.body = .edited(EditedBody(content: content, prefixes: linePrefixes(of: leaf), hiddenCells: hiddenCells(of: leaf)))
+        let prefixes = keepingPrefixes ? linePrefixes(of: leaf) : nil
+        leaf.body = .edited(EditedBody(content: content, prefixes: prefixes, hiddenCells: hiddenCells(of: leaf), writtenIn: writtenIn(leaf)))
         leaf.summary = Self.summary(of: content)
         leaves[index] = leaf
         if wasWrittenEmpty {
@@ -73,13 +81,22 @@ extension MarkdownDocument {
         return GFMTableSplitter.cells(in: bytes).dropFirst(row.table.alignments.count).map { String(utf8: bytes[$0]) }
     }
 
+    /// The containers the file wrote `leaf`'s lines in (`EditedBody.writtenIn`).
+    private func writtenIn(_ leaf: Leaf) -> ContainerPath? {
+        switch leaf.body {
+        case .source:
+            leaf.containers
+        case .moved(_, let prefixedFor):
+            prefixedFor
+        case .edited(let body):
+            body.writtenIn
+        }
+    }
+
     /// The prefixes a paragraph's or heading's lines are written with, kept for its edited lines (read once, at the
     /// first edit, and carried through later ones).
     private func linePrefixes(of leaf: Leaf) -> LinePrefixes? {
-        switch leaf.kind {
-        case .paragraph, .heading:
-            break
-        default:
+        guard leaf.kind.keepsLinePrefixes else {
             return nil
         }
         switch leaf.body {
@@ -130,8 +147,9 @@ extension MarkdownDocument {
     /// text kinds plain text, and dividers and empty containers nothing.
     public mutating func changeKind(at index: Int, to kind: LeafKind) {
         let content = content(at: index)
+        let keepsPrefixes = leaves[index].kind.keepsLinePrefixes && kind.keepsLinePrefixes
         setKind(at: index, kind)
-        replaceContent(at: index, with: Self.convert(content, to: kind))
+        replaceContent(at: index, with: Self.convert(content, to: kind), keepingPrefixes: keepsPrefixes)
         // A heading turned paragraph merges into an adjacent paragraph unless something separates them.
         separatorMayChange(at: index)
         separatorMayChange(at: index + 1)
@@ -307,6 +325,11 @@ extension MarkdownDocument {
         leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
         leaf.containers = containers
         leaves[index] = leaf
+        if index == leaves.count - 1, old.frames.map(\.id) != containers.frames.map(\.id) {
+            // Blank lines after the last block, written under its old containers' prefixes, could read as more of it.
+            // (A list relabeled or renumbered keeps them.)
+            documentEndChanged()
+        }
         // The items it leaves, and the ones it joins, gain or lose a block; either can appear or disappear.
         let neighbors = [index - 1, index + 1].filter(leaves.indices.contains).map { leaves[$0].containers }
         markRestructuredLists(changing: [old], besides: neighbors + [containers])
@@ -366,7 +389,7 @@ extension MarkdownDocument {
     }
 
     /// Whether the nearest other item of `item`'s list carries the same number.
-    private func repeatsNumbers(of item: ListItemFrame, near index: Int) -> Bool {
+    func repeatsNumbers(of item: ListItemFrame, near index: Int) -> Bool {
         func otherItem(in leaf: Leaf) -> ListItemFrame? {
             leaf.containers.frames.lazy.compactMap { frame -> ListItemFrame? in
                 guard case .listItem(let other) = frame, other.listID == item.listID, other.itemID != item.itemID else {
@@ -459,6 +482,19 @@ private extension LeafContent {
             default:
                 false
             }
+        }
+    }
+}
+
+extension LeafKind {
+    /// Whether an edited leaf of this kind keeps the prefixes its lines were written with: a paragraph's or heading's,
+    /// whose own syntax isn't in them.
+    var keepsLinePrefixes: Bool {
+        switch self {
+        case .paragraph, .heading:
+            true
+        default:
+            false
         }
     }
 }

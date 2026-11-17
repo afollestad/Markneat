@@ -47,13 +47,11 @@ extension MarkdownDocument {
     /// Puts the paragraph or empty container's block at `index` in a new item of list style `style`, which joins a list
     /// beside it that reads as one with it (`makeItem`).
     mutating func makeListItem(at index: Int, style: BlockStyle) {
-        let containers = leaves[index].containers
         let marker: ListMarker = style == .numberedList
             ? .ordered(start: 1, number: 1, delimiter: UInt8(ascii: "."))
             : .bullet(UInt8(ascii: "-"))
         makeItem(at: index, marker: marker, task: style == .taskList ? false : nil)
         settleOpeningParagraph(at: index)
-        cutList(runningPast: index..<(index + 1), in: containers)
         settleLists(around: index)
     }
 
@@ -151,7 +149,7 @@ extension MarkdownDocument {
               own.count <= depth || own[depth].listItem?.listID != upper.listID else {
             return
         }
-        let shown = displayNumbers(ofListAt: depth, around: upperIndex)[upper.itemID].map { $0 + 1 }
+        let shown = shownNumber(ofItemAt: depth, around: upperIndex).map { $0 + 1 }
         splitList(lower.listID, atDepth: depth, from: lowerIndex, shownNumber: shown)
     }
 }

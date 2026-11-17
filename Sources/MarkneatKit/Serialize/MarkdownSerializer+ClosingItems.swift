@@ -35,7 +35,7 @@ extension Writer {
 
     /// Whether `line`, a leaf's first in `containers`, is indented past the containers it shares with the item closing
     /// above as far as that item's text, where it would read as more of it.
-    private func reachesClosingItem(_ line: ArraySlice<UInt8>, containers: ContainerPath) -> Bool {
+    func reachesClosingItem(_ line: ArraySlice<UInt8>, containers: ContainerPath) -> Bool {
         guard let closing = closingItem(above: containers) else {
             return false
         }

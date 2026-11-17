@@ -118,6 +118,16 @@ struct ContentExtractor {
         }
     }
 
+    /// Whether the fenced code block at `range`, written under `containers`' prefixes, ends with its closing fence. One
+    /// left open runs on to its innermost container's end, taking in what follows there.
+    func closesFence(_ range: Range<Int>, containers: ContainerPath, fence: (character: UInt8, length: Int)) -> Bool {
+        // Only the last line is read: a code block can be millions of lines long.
+        guard !range.isEmpty, case let last = source.line(containing: range.upperBound - 1), last > source.line(containing: range.lowerBound) else {
+            return false
+        }
+        return isClosingFence(stripContainers(source.lineRange(last), containers: containers, isFirstLine: false), fence: fence)
+    }
+
     // MARK: Helpers
 
     /// Strips each line's container prefixes, lets `body` advance past the leaf's own syntax, and joins what remains.

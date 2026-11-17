@@ -29,7 +29,10 @@ extension Writer {
                 return BlockSignature.Block(kind: leaves[index].kind, containers: leaves[index].containers, content: content)
             })
             let parsedLeaves = Array(parsed.leaves)
-            let actual = BlockSignature.sequence(parsedLeaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) })
+            let actual = BlockSignature.sequence(
+                parsedLeaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) },
+                parsed: true
+            )
             var readsBack = expected.map(\.structure) == actual.map(\.structure)
             for (offset, signature) in expected.enumerated() where readsBack {
                 guard let model = signature.content else {

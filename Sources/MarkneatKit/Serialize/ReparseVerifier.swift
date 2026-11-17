@@ -49,12 +49,15 @@ struct BlockSignature: Equatable, CustomStringConvertible {
 
     var description: String { structure + " " + (content?.description ?? "") }
 
-    /// The signatures of consecutive blocks, each marking the containers it opens relative to the one before.
-    static func sequence(_ blocks: [Block]) -> [BlockSignature] {
+    /// The signatures of consecutive blocks, each marking the containers it opens relative to the one before. Blocks
+    /// `parsed` from a file never open a container or list again, so only a model's are tracked for it (a set insert for
+    /// every block of a window, which renumbering a long list makes the whole list).
+    static func sequence(_ blocks: [Block], parsed: Bool = false) -> [BlockSignature] {
         var previous: Block?
+        var opened: Opened? = parsed ? nil : Opened()
         return expressible(blocks).map { block in
             defer { previous = block }
-            let structure = "\(frames(of: block, after: previous)) \(kind(of: block, after: previous))"
+            let structure = "\(frames(of: block, after: previous, opened: &opened)) \(kind(of: block, after: previous))"
             return BlockSignature(structure: structure, content: block.content.map { describe($0, kind: block.kind) })
         }
     }
@@ -131,36 +134,39 @@ struct BlockSignature: Equatable, CustomStringConvertible {
         }
     }
 
-    /// Whether inline content has nothing a paragraph could show: whitespace alone, styled by nothing but breaks. (A
-    /// code span of spaces is something.)
+    /// Whether inline content has nothing a paragraph could show (`InlineContent.showsNothing`).
     private static func isBlank(_ content: InlineContent) -> Bool {
-        content.text.allSatisfy { $0.isWhitespace } && content.spans.allSatisfy { span in
-            switch span.style {
-            case .softBreak, .hardBreak:
-                true
-            default:
-                false
-            }
-        }
+        content.showsNothing
     }
 
-    /// Each container: a quote or a kind of item, marked `+` where the block opens it (`+new` for a new list).
-    private static func frames(of block: Block, after previous: Block?) -> String {
+    /// The containers and lists blocks so far opened.
+    private struct Opened {
+        var containers: Set<UInt64> = []
+        var lists: Set<UInt64> = []
+    }
+
+    /// Each container: a quote or a kind of item, marked `+` where the block opens it (`+new` for a new list). A file
+    /// opens each container and list once, so one the model opens again after another block (`+again`: an item after
+    /// another of its list, a list past a block that parts it) never reads back.
+    private static func frames(of block: Block, after previous: Block?, opened: inout Opened?) -> String {
         block.containers.frames.enumerated().map { depth, frame -> String in
             let before = previous.flatMap { depth < $0.containers.depth ? $0.containers.frames[depth] : nil }
             let opens = before?.id != frame.id
+            let again = opens && opened?.containers.insert(frame.id).inserted == false ? "again" : ""
             switch frame {
             case .quote:
-                return opens ? ">+" : ">"
+                return opens ? ">+" + again : ">"
             case .listItem(let item):
                 let mark = (item.marker.isOrdered ? "1." : "-") + (item.task.map { $0 ? "[x]" : "[ ]" } ?? "")
                 guard opens else {
                     return mark
                 }
                 if case .listItem(let other) = before, other.listID == item.listID {
-                    return mark + "+"
+                    return mark + "+" + again
                 }
-                return mark + "+new"
+                // A list's first item opens it here (one going on from an item of it has it already).
+                let newList = opened?.lists.insert(item.listID).inserted ?? true
+                return mark + (newList ? "+new" : "+again") + again
             }
         }.joined()
     }
@@ -360,5 +366,41 @@ private extension LeafKind {
         default:
             false
         }
+    }
+}
+
+extension InlineContent {
+    /// Whether this shows nothing a paragraph keeps: spaces and tabs alone, with line breaks (a soft break's space, a
+    /// hard break's line separator), styled by nothing but breaks and emphasis. Any other character is text, written as
+    /// such (a line feed typed as text as `&#10;`), a no-break space among them. (A code span of spaces is something,
+    /// and so is a blank kept as the file wrote it with more than blanks, `&#32;`, but a break's.) Spans over nothing
+    /// write nothing, as `InlineSerializer` drops them.
+    var showsNothing: Bool {
+        // The text first: most content shows something at its first character.
+        guard text.utf16.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x2028 }) else {
+            return false
+        }
+        var hardBreaks = IndexSet()
+        for span in spans where !span.range.isEmpty {
+            switch span.style {
+            case .hardBreak:
+                hardBreaks.insert(integersIn: span.range)
+            case .softBreak:
+                continue
+            default:
+                // Emphasis over blanks is written as nothing too (`InlineSerializer.showsOnlyBreaks`).
+                guard span.style.isEmphasisLike else {
+                    return false
+                }
+            }
+        }
+        let writesNothing = { (origin: InlineOrigin) in
+            origin.source.utf8.allSatisfy { $0 == 0x20 || $0 == 0x09 || $0 == 0x0A || $0 == 0x0D }
+                || hardBreaks.contains(integersIn: origin.displayRange)
+        }
+        guard origins.allSatisfy(writesNothing) else {
+            return false
+        }
+        return text.utf16.enumerated().allSatisfy { offset, unit in unit != 0x2028 || hardBreaks.contains(offset) }
     }
 }

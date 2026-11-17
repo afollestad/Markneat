@@ -192,6 +192,47 @@ extension DocumentEditTests {
         #expect(written(document) == "- ax\n  - c\n\n- d\n")
     }
 
+    /// Typing into an item leaves the next one as written when its marker sits on a line of its own before its text
+    /// (`- >` opening an empty quote line too): that line opens the item, so the text's indent reads as more of it, and
+    /// the marker isn't written again.
+    @Test(arguments: [
+        ("- a\n- >\n  > q\n", 0, "- xa\n- >\n  > q\n"),
+        ("- a\n- >\n  >\n  > q\n", 0, "- xa\n- >\n  >\n  > q\n"),
+        ("1. a\n2. >\n   >\n   > q\n", 0, "1. xa\n2. >\n   >\n   > q\n"),
+        ("> - a\n> - >\n>   > q\n", 0, "> - xa\n> - >\n>   > q\n"),
+        ("- a\n- - >\n    > q\n", 0, "- xa\n- - >\n    > q\n"),
+        ("- a\n- >\n  > - b\n", 0, "- xa\n- >\n  > - b\n"),
+        ("- a\n  - b\n- >\n  > q\n", 1, "- a\n  - xb\n- >\n  > q\n"),
+        ("- a\n- >\n  > ```\n  > q\n  > ```\n", 0, "- xa\n- >\n  > ```\n  > q\n  > ```\n")
+    ])
+    func typingIntoAnItemLeavesTheNextOnesMarkerLine(source: String, leaf: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let typed = document.replaceText(in: 0..<0, ofLeaf: leaf, with: "x")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// An untouched item after a pasted list it would nest in gets its marker afresh, judged by its own separator and the
+    /// block written right before: not by a marker line earlier in the file, nor reset by blank lines kept from
+    /// paragraphs emptied and saved between them.
+    @Test
+    func anItemAfterAPastedListIsJudgedByWhatComesRightBefore() {
+        var marked = MarkdownParser.parse(SourceBuffer("-\n  x\n\n***\n\n  - b\n"))
+        marked.paste(DocumentFragment(markdown: "* a\n"), at: DocumentPosition(index: 1, offset: 1))
+        var emptied = MarkdownParser.parse(SourceBuffer("***\n\np\n\nq\n\n  - b\n"))
+        _ = emptied.replaceText(in: 0..<1, ofLeaf: 1, with: "")
+        _ = emptied.replaceText(in: 0..<1, ofLeaf: 2, with: "")
+        emptied = MarkdownSerializer.serialize(emptied).document
+        emptied.paste(DocumentFragment(markdown: "* a\n"), at: DocumentPosition(index: 0, offset: 1))
+        for (document, expected) in [(marked, "-\n  x\n\n***\n\n* a\n\n-   b\n"), (emptied, "***\n\n* a\n\n\n\n\n\n-   b\n")] {
+            let serialized = MarkdownSerializer.serialize(document)
+            #expect(String(utf8: serialized.bytes) == expected)
+            #expect(!serialized.isReparsed)
+        }
+    }
+
     /// An empty item opened by its marker moved right to keep its text column (a new item after a wide-spaced one),
     /// with a block moved into it, takes it directly under the marker.
     @Test
@@ -335,7 +376,8 @@ extension DocumentEditTests {
     @Test(arguments: [
         ("para\n\n- a\n- b\n", 0..<2, "para\n\n- a\n\npara\n\n- a\n- b\n"),
         ("- a\n\npara\n\n- b\n", 0..<2, "- a\n\npara\n\n- a\n\npara\n\n- b\n"),
-        ("1. a\n2. b\n\npara\n", 1..<3, "1. a\n2. b\n\npara\n\n1. b\n\npara\n"),
+        // A copy keeps its number, as Markdown reads a list starting there.
+        ("1. a\n2. b\n\npara\n", 1..<3, "1. a\n2. b\n\npara\n\n2. b\n\npara\n"),
         ("1. a\n\np1\n\np2\n", 0..<3, "1. a\n\np1\n\np2\n\n1. a\n\np1\n\np2\n"),
         ("- a\n- b\n- c\n", 0..<2, "- a\n- b\n- a\n- b\n- c\n"),
         // Copied items number on from each other.
@@ -345,13 +387,20 @@ extension DocumentEditTests {
         // A list starting right after the copies stays as written.
         ("para\n\n- a\n    - b\n- c\n", 0..<1, "para\n\npara\n\n- a\n    - b\n- c\n"),
         ("para\n\n1. a\n5. b\n9. c\n", 0..<1, "para\n\npara\n\n1. a\n5. b\n9. c\n"),
-        // Copies of two lists, between the items of the second: its later items are a list of their own.
-        ("- a\n\n1. b\n2. c\n", 0..<2, "- a\n\n1. b\n\n- a\n- b\n\n1. c\n"),
-        ("* a\n* b\n\n- c\n- d\n", 1..<3, "* a\n* b\n\n- c\n\n* b\n* c\n\n- d\n"),
+        // Copies of two lists, between the items of the second, keep their markers: its later items join its copy.
+        ("- a\n\n1. b\n2. c\n", 0..<2, "- a\n\n1. b\n\n- a\n\n1. b\n2. c\n"),
+        ("* a\n* b\n\n- c\n- d\n", 1..<3, "* a\n* b\n\n- c\n\n* b\n\n- c\n- d\n"),
         ("- a\n\n  p\n- b\n", 1..<2, "- a\n\n  p\n\n  p\n\n- b\n"),
         // Items on both sides of a block: the first copy joins the list it lands after, the last starts one.
         ("- a\n\npara\n\n- b\n", 0..<3, "- a\n\npara\n\n- b\n- a\n\npara\n\n- b\n"),
-        ("1. a\n\npara\n\n1. b\n", 0..<3, "1. a\n\npara\n\n1. b\n2. a\n\npara\n\n1. b\n")
+        ("1. a\n\npara\n\n1. b\n", 0..<3, "1. a\n\npara\n\n1. b\n2. a\n\npara\n\n1. b\n"),
+        // Copies of a nested item stay nested, as a list of their own where a copy parts them from it.
+        ("- a\n\n  p\n\n  - n\n\n  q\n- b\n", 1..<3, "- a\n\n  p\n\n  - n\n\n  p\n\n  - n\n\n  q\n- b\n"),
+        ("- a\n\n  para\n\n  - x\n- b\n", 1..<3, "- a\n\n  para\n\n  - x\n\n  para\n\n  - x\n\n- b\n"),
+        // Copies keep their markers and numbers, and a list repeating one number goes on repeating it.
+        ("- a\n\n1. b\n", 0..<2, "- a\n\n1. b\n\n- a\n\n1. b\n"),
+        ("3. n\n9. m\n\npara\n", 0..<3, "3. n\n9. m\n\npara\n\n3. n\n9. m\n\npara\n"),
+        ("1. a\n1. b\n1. c\n", 1..<2, "1. a\n1. b\n1. b\n1. c\n")
     ])
     func duplicatesPastAListKeepItAsMarkdownReadsIt(source: String, range: Range<Int>, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))
@@ -365,6 +414,20 @@ extension DocumentEditTests {
         }
         let serialized = MarkdownSerializer.serialize(document)
         #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
+    }
+
+    /// ⌘D on items with the empty paragraph Return left between them copies them as one list, as the file reads them:
+    /// the copied item past that paragraph still follows the one before it.
+    @Test
+    func duplicatesPastAnEmptyParagraphKeepTheirListWhole() {
+        var document = MarkdownParser.parse(SourceBuffer("- a\n- b\n"))
+        _ = document.split(at: DocumentPosition(index: 0, offset: 1))
+        _ = document.exitContainer(at: 1)
+        document.duplicate(0..<3)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "- a\n\n\n\n- b\n- a\n\n\n\n- b\n")
         #expect(!serialized.isReparsed)
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
@@ -383,23 +446,30 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Each block with text, by the lists it's in: for every item around it, which list (numbered in the order lists
-    /// first appear) and which item of it. `BlockSignature` leaves out which list an item continues.
-    private static func lists(of document: MarkdownDocument) -> [[String]] {
+    /// Each block with text the file writes, by the lists it's in: for every item around it, which list (numbered in the order lists
+    /// first appear), which item of it, and the number an ordered one shows. `BlockSignature` leaves out which list an
+    /// item continues and the numbers.
+    static func lists(of document: MarkdownDocument) -> [[String]] {
         var lists: [UInt64: Int] = [:]
         var items: [UInt64: Int] = [:]
         var counts: [UInt64: Int] = [:]
         return document.leaves.indices.compactMap { index in
-            let frames = document.leaves[index].containers.frames.compactMap(\.listItem)
-            for item in frames where items[item.itemID] == nil {
+            let frames = document.leaves[index].containers.frames
+            for case .listItem(let item) in frames where items[item.itemID] == nil {
                 lists[item.listID] = lists[item.listID] ?? lists.count
                 counts[item.listID, default: 0] += 1
                 items[item.itemID] = counts[item.listID]
             }
-            guard document.content(at: index).length > 0 else {
+            // A paragraph showing only spaces writes blank lines, as an empty one does: the file has no block there.
+            guard document.content(at: index).length > 0, !document.writesBlankLines(document.leaves[index]) else {
                 return nil
             }
-            return frames.map { "\(lists[$0.listID] ?? -1).\(items[$0.itemID] ?? -1)" }
+            return frames.enumerated().compactMap { depth, frame in
+                frame.listItem.map { item in
+                    let number = item.marker.isOrdered ? document.displayNumbers(ofListAt: depth, around: index)[item.itemID].map { "#\($0)" } : nil
+                    return "\(lists[item.listID] ?? -1).\(items[item.itemID] ?? -1)\(number ?? "")"
+                }
+            }
         }
     }
 }

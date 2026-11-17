@@ -4,7 +4,13 @@ import Foundation
 enum ContainerPrefixes {
     /// How many outer frames two leaves share: the containers that stay open from one to the next.
     static func sharedDepth(_ lhs: ContainerPath, _ rhs: ContainerPath) -> Int {
-        zip(lhs.frames, rhs.frames).prefix { $0.id == $1.id }.count
+        // A loop, not `zip(_:_:).prefix(while:)`, which builds an array: saves call this for every leaf.
+        let (left, right) = (lhs.frames, rhs.frames)
+        var depth = 0
+        while depth < left.count, depth < right.count, left[depth].id == right[depth].id {
+            depth += 1
+        }
+        return depth
     }
 
     /// The prefix of a leaf's first line, on which `path.frames[opening...]` start: those write their markers. A `blank`
@@ -62,14 +68,19 @@ enum ContainerPrefixes {
         bytes.reduce(0) { column, byte in byte == 9 ? column + 4 - column % 4 : column + 1 }
     }
 
+    /// The columns before an item's marker on a line with its text: what of its content indent more than the 4 spaces
+    /// after the marker can't hold.
+    static func indent(of item: ListItemFrame) -> Int {
+        min(max(item.contentIndent - width(of: item.marker) - 4, 0), 3)
+    }
+
     /// An item's opening: its marker, spaces out to its content indent, and its task box. A content indent that leaves
     /// more than 4 spaces after the marker would turn the content into indented code, so the excess goes before the
     /// marker, where CommonMark allows up to 3.
     private static func marker(of item: ListItemFrame) -> [UInt8] {
         let width = width(of: item.marker)
         let after = min(max(item.contentIndent - width, 1), 4)
-        let before = min(max(item.contentIndent - width - after, 0), 3)
-        var text = repeatElement(UInt8(ascii: " "), count: before) + Array(item.marker.description.utf8)
+        var text = repeatElement(UInt8(ascii: " "), count: indent(of: item)) + Array(item.marker.description.utf8)
         text += repeatElement(UInt8(ascii: " "), count: after)
         if let checked = item.task {
             text += Array((checked ? "[x] " : "[ ] ").utf8)

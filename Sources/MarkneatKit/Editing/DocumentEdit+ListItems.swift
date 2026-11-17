@@ -317,6 +317,14 @@ extension ListMarker {
         return nil
     }
 
+    /// The number an ordered item writes.
+    var number: Int? {
+        if case .ordered(_, let number, _) = self {
+            return number
+        }
+        return nil
+    }
+
     /// The marker of a new list's first item of this kind: the same bullet, or `1.` with the same delimiter.
     var startingList: ListMarker {
         if case .ordered(_, _, let delimiter) = self {
