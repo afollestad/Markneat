@@ -10,15 +10,15 @@
   ],
   "groups": [
     {
-      "name": "Markneat Markdown symbol",
+      "name": "Lowercase / downstroke",
       "blur-material": null,
       "hidden": false,
       "layers": [
         {
           "glass": false,
-          "name": "Upright red Markdown heading and rules",
+          "name": "Lowercase / downstroke",
           "position": {
-            "scale": 1.0,
+            "scale": 0.88,
             "translation-in-points": [
               0,
               0

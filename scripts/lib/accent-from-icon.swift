@@ -136,7 +136,7 @@ func samplePixels(at path: String) -> [RGB] {
         fail("couldn't draw \(path)")
     }
     var pixels: [RGB] = []
-    // The artwork is drawn just short of opaque (alpha 253–254), so "opaque" allows a little translucency; channels come
+    // The artwork is drawn just short of opaque (alpha 250–254, mostly 253), so "opaque" allows a little translucency; channels come
     // back premultiplied, so divide by alpha to recover the artwork's own color.
     for offset in stride(from: 0, to: bytes.count, by: 4) where bytes[offset + 3] >= 250 {
         let alpha = Double(bytes[offset + 3])

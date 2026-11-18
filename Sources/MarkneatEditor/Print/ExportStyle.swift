@@ -110,7 +110,7 @@ public enum ExportStyle {
             resolved = color.usingColorSpace(.sRGB)
         }
         guard let resolved else {
-            return "#cc2135"
+            return "#c22232"
         }
         let parts = [resolved.redComponent, resolved.greenComponent, resolved.blueComponent].map { Int(($0 * 255).rounded()) }
         return "#" + parts.map { String(format: "%02x", min(max($0, 0), 255)) }.joined()
