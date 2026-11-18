@@ -17,6 +17,70 @@ extension BlockListView {
         return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsRenderedHTML(leaf)
     }
 
+    /// Whether leaf `index`'s block can be given the caret: one that holds it, or rendered HTML, which shows its source
+    /// to take it (`placeCaret(at:)`, while the list is editable). A divider, a table's delimiter row, and a block too
+    /// large to show whole take none.
+    func takesCaret(_ leafIndex: Int) -> Bool {
+        guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
+            return false
+        }
+        let leaf = document.leaves[leafIndex]
+        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil
+    }
+
+    /// The nearest leaf past `leafIndex` in the direction of `step` that `takesCaret`, found without showing anything:
+    /// HTML shown as its source before an edit that's then refused would stay so with the caret elsewhere. Unless
+    /// `crossingHuge`, a block too large to show whole ends the search, so a caret found never takes the view past one.
+    func caretLeaf(from leafIndex: Int, step: Int, crossingHuge: Bool = true) -> Int? {
+        guard let document else {
+            return nil
+        }
+        var candidate = leafIndex + step
+        while candidate >= 0, candidate < document.leaves.count {
+            if takesCaret(candidate) {
+                return candidate
+            }
+            if !crossingHuge, segmented[document.leaves[candidate].id] != nil {
+                return nil
+            }
+            candidate += step
+        }
+        return nil
+    }
+
+    /// Puts the caret at `position`, or, when its block takes none, beside it, at the near end of the nearest block that
+    /// does: left with no caret, the canvas would keep the keyboard, and typing would go nowhere. Beside a block of no
+    /// text (a divider), the side looked at first is before it when `backward`; beside a block too large to show whole,
+    /// only the side of it `position` is at, its start or its end, and from inside it, none. No search goes past such a
+    /// block: the caret never lands across one from where it was asked for, thousands of points away.
+    func placeCaret(nearest position: DocumentPosition, backward: Bool) {
+        if takesCaret(position.index) {
+            placeCaret(at: position)
+            return
+        }
+        guard let document, position.index >= 0, position.index < document.leaves.count else {
+            return
+        }
+        let steps: [Int]
+        if segmented[document.leaves[position.index].id] != nil {
+            if position.offset <= 0 {
+                steps = [-1]
+            } else if position.offset >= length(ofLeaf: position.index) {
+                steps = [1]
+            } else {
+                return
+            }
+        } else {
+            steps = backward ? [-1, 1] : [1, -1]
+        }
+        for step in steps {
+            if let leaf = caretLeaf(from: position.index, step: step, crossingHuge: false) {
+                placeCaret(at: DocumentPosition(index: leaf, offset: step < 0 ? Int.max : 0))
+                return
+            }
+        }
+    }
+
     /// `position` as a selection's end in rendered HTML, which shows none of the source its offsets count in: at its
     /// start, or else its end, as `caretLine` draws it, so what Delete or Copy takes is what's highlighted. (An offset
     /// inside it comes from its source, shown while it was edited.) Other blocks that hold no caret keep theirs: a

@@ -204,8 +204,8 @@ extension BlockListView {
                 return
             }
             // Found first, by leaf (before this one, so its index stays as this block goes), with the caret still here
-            // for undo to put back.
-            let target = editableItem(from: item, step: -1).map { index.leaf(ofItem: $0) }
+            // for undo to put back; shown only once the edit lands (`placeCaret` shows HTML's source).
+            let target = caretLeaf(from: leafIndex, step: -1)
             if commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }), let target {
                 placeCaret(at: DocumentPosition(index: target, offset: Int.max))
             }
@@ -223,7 +223,8 @@ extension BlockListView {
 
     /// Delete at a block's end: the block after joins this one, unless it's a table row, too large to show whole, of the
     /// other sort (text and inline), which a join would keep only the display text of, or rendered HTML, whose source
-    /// nobody sees; an empty one of the other sort simply goes.
+    /// nobody sees; an empty one of the other sort simply goes. An empty block before a divider goes (`mergeWithPrevious`),
+    /// the caret going to the end of the block before, where Return made it.
     private func mergeForward(_ leafIndex: Int) {
         guard let document, leafIndex + 1 < document.leaves.count else {
             return
@@ -247,7 +248,7 @@ extension BlockListView {
             joined = document.mergeWithPrevious(at: leafIndex + 1)
         }
         if let joined {
-            placeCaret(at: joined)
+            placeCaret(nearest: joined, backward: true)
         }
     }
 
@@ -321,22 +322,14 @@ extension BlockListView {
     /// The item of the nearest leaf past `item`'s in the direction of `step` that takes typing, mounted and scrolled
     /// into view. It steps by leaf, so a segmented block's items are passed over at once.
     private func editableItem(from item: Int, step: Int) -> Int? {
-        guard let document else {
+        guard let leafIndex = caretLeaf(from: index.leaf(ofItem: item), step: step) else {
             return nil
         }
-        var leafIndex = index.leaf(ofItem: item) + step
-        while leafIndex >= 0, leafIndex < document.leaves.count {
-            let leaf = document.leaves[leafIndex]
-            if Self.isEditable(leaf.kind), segmented[leaf.id] == nil {
-                // Rendered HTML shows its source to take the caret.
-                revealSource(ofLeaf: leafIndex)
-                let candidate = index.firstItem(ofLeaf: leafIndex)
-                reveal(candidate)
-                return mounted[candidate] == nil ? nil : candidate
-            }
-            leafIndex += step
-        }
-        return nil
+        // Rendered HTML shows its source to take the caret.
+        revealSource(ofLeaf: leafIndex)
+        let candidate = index.firstItem(ofLeaf: leafIndex)
+        reveal(candidate)
+        return mounted[candidate] == nil ? nil : candidate
     }
 
     /// The caret's rect in the canvas, or where it would be at `location`.

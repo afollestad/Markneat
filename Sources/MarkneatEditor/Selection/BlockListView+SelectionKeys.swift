@@ -279,11 +279,11 @@ extension BlockListView {
         case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveBackward(_:)), #selector(NSResponder.moveUp(_:)),
              #selector(NSResponder.moveWordLeft(_:)), #selector(NSResponder.moveToBeginningOfLine(_:)),
              #selector(NSResponder.moveToBeginningOfParagraph(_:)):
-            collapse(to: selection.start)
+            collapse(to: selection.start, backward: true)
         case #selector(NSResponder.moveRight(_:)), #selector(NSResponder.moveForward(_:)), #selector(NSResponder.moveDown(_:)),
              #selector(NSResponder.moveWordRight(_:)), #selector(NSResponder.moveToEndOfLine(_:)),
              #selector(NSResponder.moveToEndOfParagraph(_:)):
-            collapse(to: selection.end)
+            collapse(to: selection.end, backward: false)
         default:
             return false
         }
@@ -304,11 +304,12 @@ extension BlockListView {
         #selector(NSResponder.insertTab(_:))
     ]
 
-    /// The selection gives way to the caret at `position`, or, in a block that takes none, to nothing.
-    func collapse(to position: DocumentPosition) {
+    /// The selection gives way to the caret at `position`: in rendered HTML, which shows its source, and beside a block
+    /// that takes none (`placeCaret(nearest:backward:)`).
+    func collapse(to position: DocumentPosition, backward: Bool) {
         selection = nil
-        if isEditable, holdsCaret(position.index) {
-            placeCaret(at: position)
+        if isEditable {
+            placeCaret(nearest: position, backward: backward)
         }
     }
 
@@ -333,9 +334,14 @@ extension BlockListView {
         guard isEditable, let selection, let document else {
             return nil
         }
-        // Nothing to delete, nor an undo step to record: the caret goes where the selection starts.
+        // Nothing to delete, nor an undo step to record: the caret goes where the selection starts, in a block that holds
+        // one. Elsewhere (the empty selection a click on a block too large to show whole leaves, the gap after rendered
+        // HTML) there's none, so the typing or paste that asked goes nowhere rather than into another block.
         guard let range = deletedRange(of: selection, in: document) else {
-            collapse(to: selection.start)
+            self.selection = nil
+            if holdsCaret(selection.start.index) {
+                placeCaret(at: selection.start)
+            }
             return caretPosition()
         }
         var caret: DocumentPosition?
