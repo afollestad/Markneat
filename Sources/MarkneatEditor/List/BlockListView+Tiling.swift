@@ -201,6 +201,7 @@ extension BlockListView {
         let measured: (height: CGFloat, firstLine: CGFloat)
         let view: TextBlockView
         let segment: Int
+        var held: HeldPlaces?
         if let block = mounted[item], block.generation == generation, !needsRehosting(block.view, leaf: leafIndex, width: width) {
             // A table row takes its table's columns as they are now (an edit to another row can widen one).
             let refitted = refitTableRow(block.view, leaf: leafIndex, width: width)
@@ -213,6 +214,7 @@ extension BlockListView {
             counters.layouts += 1
         } else {
             segment = segmented[leaf.id] == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
+            held = mounted[item].flatMap { heldPlaces(inLeaf: leafIndex, of: $0.view) }
             (view, measured) = show(leafIndex, segment: segment, in: mounted[item]?.view, width: width, document)
         }
         let previous = leafIndex > 0 ? document.leaves[leafIndex - 1] : nil
@@ -227,6 +229,9 @@ extension BlockListView {
             continues: continuation(of: leaf, segment: segment, after: previous),
             opens: openings(of: leaf, segment: segment, after: previous)
         )
+        if let held {
+            placeHeld(held, inLeaf: leafIndex, in: view)
+        }
         let current = index.height(ofItem: item) - index.gap(ofItem: item)
         let changed = abs(current - Double(measured.height)) > 0.25
         if changed || !index.isMeasured(item) {

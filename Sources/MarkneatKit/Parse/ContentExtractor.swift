@@ -164,13 +164,18 @@ struct ContentExtractor {
         return (first...last).map { source.lineRange($0) }
     }
 
+    /// `line` without its line ending, nor the byte order mark a source can start with (pasted text, or a file whose
+    /// own mark came twice), which cmark skips before reading anything.
     private func withoutLineEnding(_ line: Range<Int>) -> Range<Int> {
         var end = line.upperBound
         while end > line.lowerBound, source.bytes[end - 1] == 10 || source.bytes[end - 1] == 13 {
             end -= 1
         }
-        return line.lowerBound..<end
+        let start = line.lowerBound == 0 && source.bytes.starts(with: Self.byteOrderMark) ? min(3, end) : line.lowerBound
+        return start..<end
     }
+
+    private static let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
 
     private func trimTrailingWhitespace(_ range: Range<Int>) -> Range<Int> {
         var end = range.upperBound

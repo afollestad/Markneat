@@ -279,6 +279,73 @@ extension EditorWindowTests {
         #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 10)) == DocumentPosition(index: 0, offset: 8))
     }
 
+    /// A cut ending right after a line break, pasted back where it was, gives back the break, as Markneat's own
+    /// pasteboard type carries it beside the Markdown, which leaves it out for other apps.
+    @Test
+    func aCutPastedBackKeepsItsLineBreak() {
+        let source = "one\\\ntwo\n\nnext\n"
+        let editing = Editing(source)
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 4))
+        editing.focused?.cut(nil)
+        #expect(board.pasteboard.string(forType: .string) == "one")
+        #expect(Self.markdown(editing) == "two\n\nnext\n")
+        editing.focused?.paste(nil)
+        #expect(Self.markdown(editing) == source)
+    }
+
+    /// So does one from a table cell, pasted back into the cell; pasted at a cell's end, it leaves the break out, which
+    /// would end the cell with a `<br>`.
+    @Test
+    func aCutFromACellPastedBackKeepsItsLineBreak() {
+        let editing = Editing("| a | b |\n|---|---|\n| c<br>e | d |\n")
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        editing.list.select(anchor: DocumentPosition(index: 2, offset: 0), focus: DocumentPosition(index: 2, offset: 2))
+        editing.focused?.cut(nil)
+        #expect(Self.markdown(editing) == "| a | b |\n|---|---|\n| e | d |\n")
+        editing.focused?.paste(nil)
+        #expect(Self.markdown(editing) == "| a | b |\n|---|---|\n| c<br>e | d |\n")
+        editing.place(2, 5)
+        editing.focused?.paste(nil)
+        #expect(Self.markdown(editing) == "| a | b |\n|---|---|\n| c<br>e | dc |\n")
+    }
+
+    /// A selection of only the break between code and a paragraph showing links, which a delete keeps apart, deletes
+    /// nothing and records no undo step.
+    @Test
+    func deletingOnlyABreakKeptApartRecordsNothing() {
+        let source = "```\ncode\n```\n\nSee [a](u).\n"
+        let editing = Editing(source)
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 1, offset: 0))
+        editing.list.deleteSelection(named: "Delete")
+        #expect(Self.markdown(editing) == source)
+        #expect(!editing.controller.undoManager.canUndo)
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 4))
+
+        // Typing over it types where it starts, as an undo step of its own, not joining typing elsewhere before.
+        let typed = Editing("Para.\n\n" + source)
+        defer { typed.close() }
+        typed.place(0, 5)
+        typed.type("X")
+        typed.list.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 2, offset: 0))
+        typed.list.typeOverSelection("y", event: nil)
+        #expect(Self.markdown(typed) == "Para.X\n\n```\ncodey\n```\n\nSee [a](u).\n")
+        typed.controller.undoManager.undo()
+        #expect(Self.markdown(typed) == "Para.X\n\n" + source)
+
+        // Empty code, selected with the break after it, goes.
+        let empty = Editing("```\n```\n\nSee [a](u).\n")
+        defer { empty.close() }
+        empty.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        empty.list.deleteSelection(named: "Delete")
+        #expect(Self.markdown(empty) == "See [a](u).\n")
+    }
+
     /// Re-bases leaf `leaf`'s model on what a save reads back, as the app's session does, while its view keeps showing
     /// what it did.
     static func readBackAsSaved(_ editing: Editing, leaf: Int) {

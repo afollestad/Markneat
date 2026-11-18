@@ -110,7 +110,7 @@ extension BlockListView {
         let lastLeaf = document.leaves.count - 1
         switch move {
         case .document(let forward):
-            return forward ? DocumentPosition(index: lastLeaf, offset: length(ofLeaf: lastLeaf)) : DocumentPosition(index: 0, offset: 0)
+            return forward ? DocumentPosition(index: lastLeaf, offset: revealedEnd(ofLeaf: lastLeaf)) : DocumentPosition(index: 0, offset: 0)
         case .page(let forward):
             let geometry = columnGeometry()
             let line = caretLine(at: focus, isEnd: false, geometry)
@@ -141,7 +141,7 @@ extension BlockListView {
             // Into a text block, its start (or end): the break between the two is what's crossed. Into one that can't
             // hold a caret, past it: it's taken whole.
             if holdsSelectionEnd(next) {
-                return DocumentPosition(index: next, offset: forward ? 0 : length(ofLeaf: next))
+                return DocumentPosition(index: next, offset: forward ? 0 : revealedEnd(ofLeaf: next))
             }
             return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
         }
@@ -195,7 +195,7 @@ extension BlockListView {
         }
         let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
         guard next >= 0, next < document.leaves.count else {
-            return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
+            return DocumentPosition(index: focus.index, offset: forward ? shownLength(ofLeaf: focus.index) : 0)
         }
         if holdsSelectionEnd(next), let view = revealedView(ofLeaf: next) {
             let line = forward ? lineRect(at: 0, in: view) : lineRect(at: (view.string as NSString).length, in: view)
@@ -218,6 +218,13 @@ extension BlockListView {
     /// row, which a selection across blocks takes whole (`rowsWhole`), so its end steps over the row.
     private func holdsSelectionEnd(_ leafIndex: Int) -> Bool {
         holdsCaret(leafIndex) && !(document.map { Self.isTableRow($0.leaves[leafIndex].kind) } ?? false)
+    }
+
+    /// Where leaf `leafIndex`'s text ends as its view shows it (`shownLength(ofLeaf:)`), mounted and scrolled into view
+    /// first, as the selection's focus is once it's there.
+    private func revealedEnd(ofLeaf leafIndex: Int) -> Int {
+        _ = revealedView(ofLeaf: leafIndex)
+        return shownLength(ofLeaf: leafIndex)
     }
 
     /// Leaf `leafIndex`'s view, mounted and scrolled into view if it wasn't.
@@ -307,6 +314,18 @@ extension BlockListView {
 
     // MARK: - Replacing
 
+    /// What of the list's selection a delete takes: `nil` for only the space between blocks, or the break between two a
+    /// delete keeps apart (code, and a paragraph after it showing links; empty code goes), which changes nothing.
+    private func deletedRange(of selection: DocumentSelection, in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
+        guard let range = selection.deletable(in: document, shownWhole: showsRenderedHTML) else {
+            return nil
+        }
+        let start = range.start.index
+        let onlyTheBreak = range.end == DocumentPosition(index: start + 1, offset: 0) && length(ofLeaf: start) > 0
+            && range.start.offset >= length(ofLeaf: start)
+        return onlyTheBreak && document.keepsNextApart(after: start) ? nil : range
+    }
+
     /// Deletes the list's selection as one undo step (`name`), and puts the caret where it was. Returns the caret, or
     /// `nil` when nothing could be deleted.
     @discardableResult
@@ -314,8 +333,8 @@ extension BlockListView {
         guard isEditable, let selection, let document else {
             return nil
         }
-        guard let range = selection.deletable(in: document, shownWhole: showsRenderedHTML) else {
-            // Only the space between blocks: nothing to delete, and the caret goes where it starts.
+        // Nothing to delete, nor an undo step to record: the caret goes where the selection starts.
+        guard let range = deletedRange(of: selection, in: document) else {
             collapse(to: selection.start)
             return caretPosition()
         }
@@ -336,12 +355,18 @@ extension BlockListView {
     }
 
     /// Deletes the selection for what replaces it (typing, a Return, a paste), and joins whatever is typed next to the
-    /// same undo step. Returns the caret.
+    /// same undo step; where the delete took nothing, and recorded no step, what's typed next makes one of its own, not
+    /// joining a run of typing before. Returns the caret.
     func replaceSelection() -> DocumentPosition? {
+        let deletes = selection.flatMap { selection in document.flatMap { deletedRange(of: selection, in: $0) } } != nil
         guard let caret = deleteSelection(named: "Typing"), let document, caret.index < document.leaves.count else {
             return nil
         }
-        history.continueTypingRun(in: document.leaves[caret.index].id)
+        if deletes {
+            history.continueTypingRun(in: document.leaves[caret.index].id)
+        } else {
+            history.breakTypingRun()
+        }
         return caret
     }
 

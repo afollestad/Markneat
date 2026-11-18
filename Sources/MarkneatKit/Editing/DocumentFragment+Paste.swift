@@ -2,6 +2,15 @@ import Foundation
 
 /// Pasting copied blocks (`DocumentFragment`) into a document: into a leaf's text, or whole between leaves.
 extension MarkdownDocument {
+    /// Whether non-blank text follows `offset` in `content`, where a line break can go before it.
+    static func textFollows(_ offset: Int, in content: LeafContent) -> Bool {
+        guard offset < content.length else {
+            return false
+        }
+        let text = PlainTextProjection.text(of: content.slice(offset..<min(offset + 1, content.length)))
+        return !(text.first?.isWhitespace ?? true)
+    }
+
     /// Pastes `fragment` at `position`. The leaf there splits; the fragment's first block joins its first half and its
     /// last block its second, with the target's kind winning unless that half is empty. Blocks between keep their
     /// kinds and go inside the target's containers. Pasted into a list item's text, the fragment's outermost items
@@ -17,6 +26,12 @@ extension MarkdownDocument {
         // A divider has no text, so the offset alone says which side of it the paste goes.
         let side = position
         let position = DocumentPosition(index: position.index, offset: min(max(position.offset, 0), content.length))
+        // The line break a copy ended right after comes back before text (a cut pasted back where it was), not at a
+        // block's end, where the copy left it out rather than end the block with a `<br>`, nor at a line's (before a soft
+        // break or a space, which it would take the place of), nor where the fragment goes in whole, nor in HTML's source.
+        let copied = fragment
+        let restores = target.kind.holdsInlineText || target.kind.isCode
+        let fragment = restores && Self.textFollows(position.offset, in: content) ? fragment.restoringTrailingBreak : fragment
         guard !fragment.document.leaves.isEmpty else {
             return position
         }
@@ -25,7 +40,7 @@ extension MarkdownDocument {
         let firstIsItem = fragment.document.leaves[0].containers.frames.first?.listItem != nil
         let spot = target.kind == .thematicBreak ? side : position
         if let destination = pasteDestinationOutside(target, at: spot, firstJoinsText: firstJoinsText, firstIsItem: firstIsItem) {
-            return pasteWhole(fragment, at: destination)
+            return copied.document.leaves.isEmpty ? position : pasteWhole(copied, at: destination)
         }
         let head = content.slice(0..<position.offset)
         let tail = content.slice(position.offset..<content.length)

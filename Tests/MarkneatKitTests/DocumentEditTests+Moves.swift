@@ -151,4 +151,15 @@ extension DocumentEditTests {
             }
         }
     }
+
+    /// A table moved to open a list item, its header starting with a box, keeps the box in its text: written as it was,
+    /// the box would read as the item's checkbox.
+    @Test(arguments: ["[x] a | b", "[ ] a | b"])
+    func aTableOpeningAnItemKeepsABoxInItsHeader(header: String) {
+        var document = MarkdownParser.parse(SourceBuffer(header + "\n--- | ---\n\npara\n\n- first\n- second\n"))
+        document.move(0..<2, to: 3, replacingFrames: 0, with: document.leaves[3].containers)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "para\n\n- | \(header) |\n  --- | ---\n\n  first\n- second\n")
+        #expect(!serialized.isReparsed)
+    }
 }

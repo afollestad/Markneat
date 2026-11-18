@@ -153,14 +153,15 @@ extension BlockListView {
         guard offsetY >= 0 else {
             return DocumentPosition(index: 0, offset: 0)
         }
+        // A block's end where its view shows it, past spaces a save dropped: the blocks beside the point are mounted.
         guard offsetY < index.totalHeight else {
-            return DocumentPosition(index: lastLeaf, offset: length(ofLeaf: lastLeaf))
+            return DocumentPosition(index: lastLeaf, offset: shownLength(ofLeaf: lastLeaf))
         }
         let item = index.item(at: offsetY)
         let leafIndex = index.leaf(ofItem: item)
         let isFirstItem = index.firstItem(ofLeaf: leafIndex) == item
         if isFirstItem, leafIndex > 0, offsetY < index.y(ofItem: item) + index.gap(ofItem: item) {
-            return DocumentPosition(index: leafIndex - 1, offset: length(ofLeaf: leafIndex - 1))
+            return DocumentPosition(index: leafIndex - 1, offset: shownLength(ofLeaf: leafIndex - 1))
         }
         if holdsCaret(leafIndex), let view = mounted[item]?.view {
             let location = view.characterIndexForInsertion(at: view.convert(point, from: canvas))
@@ -278,7 +279,10 @@ extension BlockListView {
         }
         commitMarkedText()
         let last = document.leaves.count - 1
-        select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: length(ofLeaf: last)))
+        // Its last block mounted where it is, so the selection ends where that shows its text's end.
+        mountingInPlace(ofLeaf: last) {
+            select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
+        }
     }
 
     // MARK: - Dragging

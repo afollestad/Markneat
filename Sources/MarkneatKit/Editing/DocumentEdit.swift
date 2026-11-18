@@ -46,6 +46,7 @@ extension MarkdownDocument {
             // `[^1]: note` typed into `[1]: note` is a link's definition now, and the other way round.
             leaf.kind = .raw(reason)
         }
+        unfencingCode(&leaf)
         leaves[index] = leaf
         if wasWrittenEmpty {
             separateFromEmptiedItem(after: index)
@@ -195,9 +196,10 @@ extension MarkdownDocument {
         let endKind = leaves[end.index].kind
         let joinsStart = kind.holdsText && !whole.contains(start.index)
         let joinsEnd = endKind.holdsText && !whole.contains(end.index)
-        // A code or other text block takes in a paragraph's rest as its display text, which a link's address or an
-        // image isn't part of: those keep the two apart, as Backspace keeps them.
-        let apart = joinsStart && joinsEnd && !kind.holdsInlineText && endKind.holdsInlineText && tail.showsLinksOrImages
+        let apart = joinsStart && joinsEnd && Self.keepsApart(kind, from: endKind, tail: tail)
+        if joinsStart, joinsEnd, let joint = joiningCutHTML(from: start, to: end, head: head, tail: tail, apart: apart) {
+            return joint
+        }
         guard joinsStart, joinsEnd, !apart else {
             // A divider, table row, empty container, or block shown whole can't join text: it goes when the selection
             // covers it whole, and otherwise stays as it is; the other end keeps what wasn't selected. Kept apart, the
@@ -220,6 +222,9 @@ extension MarkdownDocument {
             if removesStart {
                 removeLeaves(start.index..<(start.index + 1))
                 return DocumentPosition(index: start.index, offset: 0)
+            }
+            if apart {
+                literalizingCutHTML(at: start.index, head: head, cutFrom: first.length)
             }
             return DocumentPosition(index: start.index, offset: head.length)
         }
@@ -338,6 +343,8 @@ extension MarkdownDocument {
         let definition = leaf.kind == .raw(.referenceDefinition) || kind == .raw(.referenceDefinition)
         leaf.kind = kind
         leaves[index] = leaf
+        // A kind given since is what it is, not code a save fenced.
+        indentedCodeWrittenFenced.remove(leaf.id)
         if definition {
             definitionsChanged()
         }
@@ -467,23 +474,6 @@ extension MarkdownDocument {
             row.role == .delimiter ? .none : .cells([content.asInline] + Array(repeating: .empty, count: max(row.table.alignments.count - 1, 0)))
         case .thematicBreak, .empty:
             .none
-        }
-    }
-}
-
-private extension LeafContent {
-    /// Whether the content shows a link or an image, which the plain text a code block takes in can't hold.
-    var showsLinksOrImages: Bool {
-        guard case .inline(let inline) = self else {
-            return false
-        }
-        return inline.spans.contains { span in
-            switch span.style {
-            case .link, .image:
-                true
-            default:
-                false
-            }
         }
     }
 }

@@ -8,14 +8,37 @@ import Foundation
 /// only cut blocks are regenerated.
 public struct DocumentFragment: Sendable {
     public let document: MarkdownDocument
+    /// The line break the copy ended right after, which its Markdown leaves out (`fragment(from:to:)`): a paste before
+    /// text puts it back on the last block, so a cut pasted back where it was gives back what the cut took.
+    public let trailingBreak: HardBreakStyle?
 
-    init(document: MarkdownDocument) {
+    init(document: MarkdownDocument, trailingBreak: HardBreakStyle? = nil) {
         self.document = document
+        self.trailingBreak = trailingBreak
     }
 
-    /// `markdown`'s blocks, as Markneat's own copies paste back and plain text pastes.
-    public init(markdown: String) {
+    /// `markdown`'s blocks, as Markneat's own copies paste back (with the break one ended after, which Markneat's own
+    /// pasteboard type carries beside them) and plain text pastes.
+    public init(markdown: String, trailingBreak: HardBreakStyle? = nil) {
         document = MarkdownParser.parse(SourceBuffer(markdown))
+        self.trailingBreak = trailingBreak
+    }
+
+    /// The fragment with its last block ending in its trailing break again, where that block shows inline text (a cell's
+    /// text copied alone is a paragraph; a row copied with more keeps its cells as they were cut). A break copied alone,
+    /// whose Markdown is nothing, is a paragraph of it.
+    var restoringTrailingBreak: DocumentFragment {
+        var document = document
+        if trailingBreak != nil, document.leaves.isEmpty {
+            document.insert([(kind: .paragraph, content: .inline(.empty))], at: 0, containers: .root)
+        }
+        guard let trailingBreak, let last = document.leaves.indices.last, document.leaves[last].kind.holdsInlineText,
+              case .inline(let inline) = document.content(at: last) else {
+            return self
+        }
+        let lineBreak = InlineContent(text: "\u{2028}", spans: [InlineSpan(0..<1, .hardBreak(trailingBreak))])
+        document.replaceContent(at: last, with: .inline(inline.appending(lineBreak)))
+        return DocumentFragment(document: document)
     }
 
     /// The fragment as Markdown. Each regenerated block is still checked to read back, but not the context around it:
@@ -37,6 +60,7 @@ extension MarkdownDocument {
         }
         var relative: [ObjectIdentifier: ContainerPath] = [:]
         var numbering = CopyNumbering()
+        var trailingBreak: HardBreakStyle?
         let fragmentLeaves = copied.enumerated().map { offset, leaf -> Leaf in
             let index = start.index + offset
             var copy = leaf
@@ -53,9 +77,11 @@ extension MarkdownDocument {
             // Clamped: a position a view gave can lie past text the model was re-read without (a line's trailing spaces).
             let lower = min(max(index == start.index ? start.offset : 0, 0), content.length)
             var upper = max(min(index == end.index ? end.offset : content.length, content.length), lower)
-            // Cut right after a line break, the copy takes the line, not the break, which would end it with a `<br>`.
-            if upper > lower, Self.hasHardBreak(endingAt: upper, in: content) {
+            // Cut right after a line break, the copy takes the line, not the break, which would end it with a `<br>`; the
+            // fragment keeps it for a paste back (`restoringTrailingBreak`).
+            if upper > lower, let style = Self.hardBreak(endingAt: upper, in: content) {
                 upper -= 1
+                trailingBreak = style
             }
             if start.index == end.index {
                 copy.kind = .paragraph
@@ -78,35 +104,35 @@ extension MarkdownDocument {
             relative[key] = copy.containers
             return copy
         }
-        return fragment(of: fragmentLeaves)
+        return DocumentFragment(document: fragment(of: fragmentLeaves).document, trailingBreak: trailingBreak)
     }
 
-    /// Whether a hard break ends at `offset`, short of its paragraph's or cell's end (where the file holds it).
-    private static func hasHardBreak(endingAt offset: Int, in content: LeafContent) -> Bool {
+    /// The hard break that ends at `offset`, short of its paragraph's or cell's end (where the file holds it).
+    private static func hardBreak(endingAt offset: Int, in content: LeafContent) -> HardBreakStyle? {
         switch content {
         case .inline(let inline):
-            return offset < inline.length && hasHardBreak(endingAt: offset, in: inline)
+            return offset < inline.length ? hardBreak(endingAt: offset, in: inline) : nil
         case .cells(let cells):
             var start = 0
             for cell in cells {
                 if offset > start, offset < start + cell.length {
-                    return hasHardBreak(endingAt: offset - start, in: cell)
+                    return hardBreak(endingAt: offset - start, in: cell)
                 }
                 start += cell.length + 1
             }
-            return false
+            return nil
         default:
-            return false
+            return nil
         }
     }
 
-    private static func hasHardBreak(endingAt offset: Int, in inline: InlineContent) -> Bool {
-        inline.spans.contains { span in
-            if case .hardBreak = span.style {
-                return span.range.upperBound == offset && span.range.count == 1
+    private static func hardBreak(endingAt offset: Int, in inline: InlineContent) -> HardBreakStyle? {
+        for span in inline.spans where span.range.upperBound == offset && span.range.count == 1 {
+            if case .hardBreak(let style) = span.style {
+                return style
             }
-            return false
         }
+        return nil
     }
 
     /// `leaves` with every run of one table's rows made a table again: a header (empty, when the run starts with body
@@ -241,5 +267,33 @@ private struct CopyNumbering {
             numbered[item.itemID] = item
             return .listItem(item)
         })
+    }
+}
+
+extension HardBreakStyle {
+    /// The break as Markdown writes it before its line ending (an HTML one as its tag): how Markneat's own pasteboard
+    /// type carries a copy's trailing break (`DocumentFragment.trailingBreak`).
+    public var written: String {
+        switch self {
+        case .backslash:
+            "\\"
+        case .spaces:
+            "  "
+        case .html(let tag):
+            tag
+        }
+    }
+
+    /// The break `written` wrote; `nil` for anything else, which another app could have put there.
+    public init?(written: String) {
+        if written == "\\" {
+            self = .backslash
+        } else if written.count >= 2, written.allSatisfy({ $0 == " " }) {
+            self = .spaces
+        } else if let tag = HTMLTag(written), tag.name == "br", !tag.isClosing, !written.contains(where: \.isNewline) {
+            self = .html(written)
+        } else {
+            return nil
+        }
     }
 }

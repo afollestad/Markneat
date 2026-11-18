@@ -166,12 +166,29 @@ struct HTMLConversionTests {
         ("<p><code>a <img src=\"x.png\" alt=\"pic\"> b</code></p>", "`a `![pic](x.png)` b`\n"),
         ("<p><code>a<br>b</code></p>", "`a`\\\n`b`\n"),
         ("<p><code><b>a <img src=\"x.png\"> b</b></code></p>", "**`a `![](x.png)` b`**\n"),
-        ("<p><code>see <a href=\"https://u.dev\">x <img src=\"x.png\"></a></code></p>", "`see x `![](x.png)\n"),
+        ("<p><code>see <a href=\"https://u.dev\">x <img src=\"x.png\"></a></code></p>", "`see `[`x `![](x.png)](https://u.dev)\n"),
         ("<table><tr><td>h</td></tr><tr><td><code>a <img src=\"x.png\"> b</code></td></tr></table>", "| h |\n| --- |\n| `a `![](x.png)` b` |\n")
     ])
     func importingEndsCodeAroundImagesAndBreaks(html: String, expected: String) throws {
         let fragment = try #require(HTMLImporter.fragment(from: html))
         #expect(String(utf8: fragment.markdown) == expected)
+    }
+
+    /// Code touching code reads as one run where the same spans cover both, as a browser shows it: written as two, their
+    /// backticks would meet as one longer run; under two bold spans, each keeps its bold. A link inside code parts it,
+    /// and goes around the part it covers, keeping its address.
+    @Test(arguments: [
+        ("<p>a <code>b</code><code>c</code> d</p>", "a `bc` d\n"),
+        ("<p><code>b</code><b><code>c</code></b></p>", "`b`**`c`**\n"),
+        ("<p><code>see <a href=\"https://u.dev\">x</a> now</code></p>", "`see `[`x`](https://u.dev)` now`\n"),
+        ("<p><b><code>a</code></b><b><code>b</code></b></p>", "<strong>`a`</strong><strong>`b`</strong>\n"),
+        ("<p><code>a<b>b</b></code><code>c</code></p>", "`abc`\n")
+    ])
+    func importingKeepsLinksAndTouchingCodeApartInCode(html: String, expected: String) throws {
+        let fragment = try #require(HTMLImporter.fragment(from: html))
+        #expect(String(utf8: fragment.markdown) == expected)
+        let reread = DocumentFragment(markdown: expected).document.content(at: 0).asInline
+        #expect(InlineSignature(reread) == InlineSignature(fragment.document.content(at: 0).asInline))
     }
 
     /// Plain paragraphs, or a lone `<pre>` (a browser showing a text file), say nothing the plain text doesn't; that

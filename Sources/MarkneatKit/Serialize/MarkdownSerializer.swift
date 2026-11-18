@@ -46,6 +46,8 @@ struct Writer {
     var comparesContent: [Bool] = []
     let verifiesContext: Bool
     var unverified: Set<BlockID> = []
+    /// Indented code written fenced (`MarkdownDocument.indentedCodeWrittenFenced`).
+    var writtenFenced: Set<BlockID> = []
     /// Indices in `leaves` of reference definitions, read once everything is written.
     var definitionLeaves: [Int] = []
     var numbering: ListNumbering
@@ -162,6 +164,9 @@ struct Writer {
         if case .raw(.referenceDefinition) = leaf.kind {
             definitionLeaves.append(leaves.count)
         }
+        if case .code(.fenced) = kind, document.indentedCodeWrittenFenced.contains(leaf.id) {
+            writtenFenced.insert(leaf.id)
+        }
         if verifiesContext, Self.changedBeyondTyping(leaf) {
             watchContainers(of: leaf)
         }
@@ -251,6 +256,7 @@ struct Writer {
             rebased = rebased.reparsedKeepingIdentities(writtenLeaves: leaves)
             isReparsed = true
         }
+        rebased.indentedCodeWrittenFenced = writtenFenced
         let ordered = leaves.map(\.id).filter(unverified.contains)
         return SerializedDocument(bytes: output, document: rebased, unverified: ordered, isReparsed: isReparsed)
     }

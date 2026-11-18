@@ -6,6 +6,9 @@ import MarkneatKit
 /// apps, made only when one asks for them.
 enum PasteboardWriter {
     static let fragmentType = NSPasteboard.PasteboardType("com.afollestad.markneat.fragment")
+    /// The line break a copy ended right after, which its Markdown leaves out (`DocumentFragment.trailingBreak`), as
+    /// written (`HardBreakStyle.written`): only Markneat's own paste puts it back.
+    static let trailingBreakType = NSPasteboard.PasteboardType("com.afollestad.markneat.trailing-break")
     static let markdownType = NSPasteboard.PasteboardType("net.daringfireball.markdown")
     /// Past this much Markdown, a copy offers no HTML or rich text: an app asking for them would wait on the main thread
     /// while they're made.
@@ -22,6 +25,9 @@ enum PasteboardWriter {
         item.setString(markdown, forType: .string)
         item.setString(markdown, forType: markdownType)
         item.setString(markdown, forType: fragmentType)
+        if let trailingBreak = fragment.trailingBreak {
+            item.setString(trailingBreak.written, forType: trailingBreakType)
+        }
         if bytes.count <= richTextLimit {
             item.setDataProvider(RichTextProvider(document: fragment.document, theme: theme), forTypes: [.html, .rtf])
         }
@@ -47,7 +53,8 @@ enum PasteboardReader {
 
     static func fragment(from pasteboard: NSPasteboard) -> DocumentFragment? {
         if let markdown = pasteboard.string(forType: PasteboardWriter.fragmentType) {
-            return DocumentFragment(markdown: markdown)
+            let trailingBreak = pasteboard.string(forType: PasteboardWriter.trailingBreakType).flatMap(HardBreakStyle.init(written:))
+            return DocumentFragment(markdown: markdown, trailingBreak: trailingBreak)
         }
         if let html = pasteboard.string(forType: .html), let fragment = HTMLImporter.fragment(from: html) {
             return fragment

@@ -211,3 +211,44 @@ extension MarkdownParserTests {
         }
     }
 }
+
+extension MarkdownParserTests {
+    /// A byte order mark starting the source (pasted text, or a file whose own mark came twice) is skipped, as cmark
+    /// skips it, not read as the first block's text; an untouched save keeps it, and an edit to that block drops it.
+    @Test(arguments: [("\u{FEFF}- a\n- b\n", "a", "- za\n- b\n"), ("\u{FEFF}# h\n", "h", "# zh\n"), ("\u{FEFF}text\n", "text", "ztext\n")])
+    func aByteOrderMarkStartingTheSourceIsNoText(source: String, text: String, edited: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        #expect(document.content(at: 0).asText == text)
+        #expect(document.leaves[0].summary.displayLength == text.utf16.count)
+        #expect(MarkdownSerializer.serialize(document).bytes == Array(source.utf8))
+        let typed = document.replaceText(in: 0..<0, ofLeaf: 0, with: "z")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == edited)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// One inside the document is text, as cmark reads it there: a paragraph starting with it, edited, is written as it
+    /// was, its check reading it where the file holds it.
+    @Test
+    func aByteOrderMarkInsideTheDocumentIsText() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro\n\n\u{FEFF}hello _world_ more\n"))
+        #expect(document.content(at: 1).asText == "\u{FEFF}hello world more")
+        let typed = document.replaceText(in: 17..<17, ofLeaf: 1, with: "!")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "Intro\n\n\u{FEFF}hello _world_ more!\n")
+        #expect(serialized.unverified.isEmpty && !serialized.isReparsed)
+    }
+
+    /// Pasted text starting with a byte order mark is read past it too, so its first block, landing inside a document
+    /// where cmark would read the mark as text, is written without it.
+    @Test
+    func aPastedByteOrderMarkGoes() {
+        var document = MarkdownParser.parse(SourceBuffer("Before.\n\nAfter.\n"))
+        document.paste(DocumentFragment(markdown: "\u{FEFF}<div>\nx\n</div>\n\nmore"), at: DocumentPosition(index: 1, offset: 0))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "Before.\n\n<div>\nx\n</div>\n\nmoreAfter.\n")
+        #expect(!serialized.isReparsed)
+    }
+}

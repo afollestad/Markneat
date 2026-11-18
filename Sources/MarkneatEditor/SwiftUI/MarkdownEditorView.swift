@@ -189,8 +189,13 @@ public final class EditorController {
                 view.reveal(view.index.firstItem(ofLeaf: start.index))
                 return
             }
+            // Its blocks mounted first: their views can show spaces a save dropped, a space or two along from the model's
+            // text the match was found in.
             view.placeCaret(at: start)
-            view.select(anchor: start, focus: end)
+            view.mountingInPlace(ofLeaf: end.index) {
+                let shownStart = view.shownPosition(ofModel: start)
+                view.select(anchor: shownStart, focus: end == start ? shownStart : view.shownPosition(ofModel: end, endingRange: true))
+            }
             view.reveal(view.index.firstItem(ofLeaf: end.index))
             view.reveal(view.index.firstItem(ofLeaf: start.index))
             return

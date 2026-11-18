@@ -1,0 +1,88 @@
+import Foundation
+
+/// Which blocks a delete across them joins (`delete(from:to:whole:)`), and what the join makes.
+extension MarkdownDocument {
+    /// Whether a delete of no more than the break after leaf `index` leaves it and the next as they are: a code or other
+    /// text block keeps a paragraph after it that shows links or images apart. The editor refuses such a delete rather
+    /// than record an undo step that changes nothing.
+    public func keepsNextApart(after index: Int) -> Bool {
+        guard index >= 0, index + 1 < leaves.count else {
+            return false
+        }
+        let (kind, next) = (leaves[index].kind, leaves[index + 1].kind)
+        return kind.holdsText && next.holdsText && Self.keepsApart(kind, from: next, tail: content(at: index + 1))
+    }
+
+    /// Whether a block of `kind` keeps the rest of one of `endKind` (`tail`) apart rather than join it: a code or other
+    /// text block takes it in as its display text, which a link's address or an image isn't part of, so those keep the
+    /// two apart, as Backspace keeps them.
+    static func keepsApart(_ kind: LeafKind, from endKind: LeafKind, tail: LeafContent) -> Bool {
+        !kind.holdsInlineText && endKind.holdsInlineText && tail.showsLinksOrImages
+    }
+
+    /// A delete from inside an HTML block's source, at `start`, to `end` in a later text block: what's left of the HTML,
+    /// with the rest of the other block (joined, in the HTML's containers, as any join is) or kept apart from it
+    /// (`apart`, a paragraph showing links, in the same containers), may no longer read as HTML (`<!-- note -->` cut to
+    /// `<!`), and then the file would read it as a paragraph the rest runs on in. The two become that paragraph, the
+    /// HTML's text taken as text and the rest keeping its links. Returns where the caret goes, or `nil` where the HTML
+    /// still reads as HTML, or it's kept apart from a block in other containers (`literalizingCutHTML`).
+    mutating func joiningCutHTML(
+        from start: DocumentPosition,
+        to end: DocumentPosition,
+        head: LeafContent,
+        tail: LeafContent,
+        apart: Bool
+    ) -> DocumentPosition? {
+        guard leaves[start.index].kind == .htmlBlock, head.length < content(at: start.index).length,
+              !apart || leaves[start.index].containers == leaves[end.index].containers,
+              !Self.readsAsHTMLBlock(apart ? head.asText : head.asText + tail.asText) else {
+            return nil
+        }
+        removeLeaves((start.index + 1)..<(end.index + 1))
+        literalizing(at: start.index, as: InlineContent(text: head.asText).appending(tail.asInline))
+        return DocumentPosition(index: start.index, offset: head.length)
+    }
+
+    /// What's left of an HTML block at `index`, `head`, a delete from inside its source kept apart from a block in other
+    /// containers (an item or quote, whose marker would part them anyway): where it no longer reads as HTML, it's a
+    /// paragraph of that text, as the file would read it, the other block staying where it is. `length` is the HTML's
+    /// before the cut. (Nothing left of it, it went already.)
+    mutating func literalizingCutHTML(at index: Int, head: LeafContent, cutFrom length: Int) {
+        guard leaves[index].kind == .htmlBlock, head.length < length, !Self.readsAsHTMLBlock(head.asText) else {
+            return
+        }
+        literalizing(at: index, as: InlineContent(text: head.asText))
+    }
+
+    /// The leaf at `index` made a paragraph holding `text`, its separator checked again: HTML can follow a paragraph's
+    /// line with no blank line between, where a paragraph would run on in it.
+    private mutating func literalizing(at index: Int, as text: InlineContent) {
+        setKind(at: index, .paragraph)
+        // As `changeKind` does: the HTML's lines' prefixes aren't the paragraph's.
+        replaceContent(at: index, with: .inline(text), keepingPrefixes: false)
+        separatorMayChange(at: index)
+    }
+
+    /// Whether `text`, read alone, is one HTML block.
+    private static func readsAsHTMLBlock(_ text: String) -> Bool {
+        let read = MarkdownParser.parse(SourceBuffer(text + "\n")).leaves
+        return read.count == 1 && read.first?.kind == .htmlBlock
+    }
+}
+
+private extension LeafContent {
+    /// Whether the content shows a link or an image, which the plain text a code block takes in can't hold.
+    var showsLinksOrImages: Bool {
+        guard case .inline(let inline) = self else {
+            return false
+        }
+        return inline.spans.contains { span in
+            switch span.style {
+            case .link, .image:
+                true
+            default:
+                false
+            }
+        }
+    }
+}

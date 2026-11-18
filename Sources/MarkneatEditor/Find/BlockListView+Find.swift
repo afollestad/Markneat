@@ -79,7 +79,9 @@ extension BlockListView {
         // it: a space or two along from the model's text, when it shows spaces a save dropped.
         _ = revealedView(ofLeaf: first.index)
         let start = shownPosition(ofModel: first)
-        let end = range.length == 0 ? start : shownPosition(ofModel: last, endingRange: true)
+        // Empty in the block (a match from its end on, past the break after it), it's empty where it shows: a range's end
+        // maps before spaces the view shows past the text, its start after them.
+        let end = range.length == 0 || last == first ? start : shownPosition(ofModel: last, endingRange: true)
         let responder = window?.firstResponder
         if responder === canvas || responder is TextBlockView {
             select(anchor: start, focus: end)

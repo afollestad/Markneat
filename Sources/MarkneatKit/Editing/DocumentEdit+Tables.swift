@@ -261,6 +261,21 @@ extension MarkdownDocument {
         replaceContent(at: index, with: .cells(cells))
     }
 
+    /// Pastes `fragment` in place of the text from `start` to `end` of the row at `index`, as one cell's text
+    /// (`DocumentFragment.cellContent`): with the line break the copy ended right after where the range lies in one
+    /// cell with text after it, as `paste(_:at:)` puts it back before text (`textFollows`). Returns where it ends.
+    @discardableResult
+    public mutating func paste(_ fragment: DocumentFragment, inRowAt index: Int, from start: Int, to end: Int) -> DocumentPosition {
+        let beforeText = cells(at: index).map { cells in
+            guard !cells.isEmpty else {
+                return false
+            }
+            let (first, last) = (CellPosition(min(start, end), in: cells), CellPosition(max(start, end), in: cells))
+            return first.column == last.column && Self.textFollows(last.offset, in: .inline(cells[last.column]))
+        } ?? false
+        return replaceInRow(from: start, to: end, at: index, with: fragment.cellContent(beforeText: beforeText))
+    }
+
     /// Puts `inserted` in place of the text from `start` to `end` of the row at `index`: what the range covers goes
     /// from each cell, and `inserted` goes into the cell `start` is in. Returns where it ends.
     @discardableResult
@@ -346,7 +361,13 @@ extension DocumentFragment {
     /// The fragment as one cell's text: a paragraph's inline content as it is, or each block's text in turn, apart by
     /// line breaks, since a cell holds one line of Markdown.
     public var cellContent: InlineContent {
-        let document = self.document
+        cellContent(beforeText: false)
+    }
+
+    /// `cellContent`, ending in the line break the copy ended right after where it goes before text in its cell
+    /// (`beforeText`, `MarkdownDocument.paste(_:inRowAt:from:to:)`), as `paste(_:at:)` puts it back.
+    func cellContent(beforeText: Bool) -> InlineContent {
+        let document = (beforeText ? restoringTrailingBreak : self).document
         var result = InlineContent.empty
         for index in document.leaves.indices {
             let content = document.content(at: index)

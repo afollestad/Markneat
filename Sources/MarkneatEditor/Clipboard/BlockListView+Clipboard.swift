@@ -175,6 +175,7 @@ extension BlockListView {
     /// holds one line of Markdown, so the blocks pasted become lines of it, `DocumentFragment.cellContent`).
     private func pasteIntoCell(_ target: (start: DocumentPosition, end: DocumentPosition), asPlainText: Bool) {
         let content: InlineContent?
+        var fragment: DocumentFragment?
         if asPlainText {
             // Every kind of line ending a break of the cell's line, as typed ones are, rather than text it shows as one;
             // but not the ones ending a line of text (a copied line's own), which would save as `<br>`s.
@@ -187,7 +188,8 @@ extension BlockListView {
                 return InlineContent(plain: lines.joined(separator: "\n"))
             }
         } else {
-            content = PasteboardReader.fragment(from: pasteboard)?.cellContent
+            fragment = PasteboardReader.fragment(from: pasteboard)
+            content = fragment?.cellContent
         }
         guard let content, content.length > 0 else {
             NSSound.beep()
@@ -197,7 +199,12 @@ extension BlockListView {
         var end: DocumentPosition?
         let committed = commitStructural(touching: row, named: "Paste") { document in
             reconcile([row], in: &document)
-            end = document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: content)
+            // A fragment's line break it ended after goes back before text in the cell, as the cell reads once reconciled.
+            end = if let fragment {
+                document.paste(fragment, inRowAt: row, from: target.start.offset, to: target.end.offset)
+            } else {
+                document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: content)
+            }
         }
         if committed, let end {
             placeCaret(at: end)

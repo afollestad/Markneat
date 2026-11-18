@@ -211,14 +211,18 @@ extension BlockListView {
 
     // MARK: - Laid-out text
 
-    /// `piece`, in one block, as a range of the view showing it, where that block is laid out with the caret's text.
+    /// `piece`, in one block, as a range of the view showing it, where that block is laid out with the caret's text: a
+    /// space or two along from the model's text, when the view shows spaces a save dropped.
     private func laidOutText(_ piece: NSRange) -> (view: TextBlockView, local: NSRange)? {
         guard let document, let (leafIndex, start) = DocumentText(document).leaf(containing: piece.location), holdsCaret(leafIndex),
               let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view else {
             return nil
         }
-        let location = Self.viewLocation(piece.location - start, in: view)
-        let end = Self.viewLocation(min(NSMaxRange(piece) - start, length(ofLeaf: leafIndex)), in: view)
+        let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: piece.location - start)).offset
+        let upper = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: min(NSMaxRange(piece) - start, length(ofLeaf: leafIndex))),
+                                  endingRange: true).offset
+        let location = Self.viewLocation(lower, in: view)
+        let end = Self.viewLocation(upper, in: view)
         return end > location ? (view, NSRange(location: location, length: end - location)) : nil
     }
 

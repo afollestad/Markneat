@@ -24,6 +24,66 @@ extension BlockListView {
         return DocumentPosition(index: position.index, offset: drift.shownOffset(ofModel: position.offset, endingRange: endingRange))
     }
 
+    /// Where leaf `leafIndex`'s text ends as its view shows it: past spaces a save dropped, so a selection ending there
+    /// takes in all it shows (the model's length where the view shows no more, or isn't mounted).
+    func shownLength(ofLeaf leafIndex: Int) -> Int {
+        shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: length(ofLeaf: leafIndex))).offset
+    }
+
+    /// The places in leaf `leafIndex`'s mounted `view` that count in what it shows (the list's selection's ends there,
+    /// and the view's own selection while it has the keyboard), as offsets in the model's text, before the block is
+    /// shown afresh (a new theme or text size, an image loaded): a render from the model shows none of the spaces a save
+    /// dropped that the view showed, so they're placed again in what it shows then (`placeHeld(_:inLeaf:in:)`). `nil`
+    /// where the view shows no more than the model holds, or holds none of them.
+    func heldPlaces(inLeaf leafIndex: Int, of view: TextBlockView) -> HeldPlaces? {
+        guard let storage = view.textStorage, Self.modelOffset(storage.length, in: view) > length(ofLeaf: leafIndex) else {
+            return nil
+        }
+        func model(_ offset: Int) -> Int {
+            modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: Self.modelOffset(offset, in: view))).offset
+        }
+        var held = HeldPlaces(shown: storage.string)
+        if let selection, selection.anchor.index == leafIndex || selection.focus.index == leafIndex {
+            let inModel = { (position: DocumentPosition) in position.index == leafIndex ? self.modelPosition(ofShown: position) : position }
+            held.selection = DocumentSelection(anchor: inModel(selection.anchor), focus: inModel(selection.focus))
+        }
+        // A composition's text is no more the model's than the spaces: the block keeps it as it is.
+        if window?.firstResponder === view, !view.hasMarkedText() {
+            let range = view.selectedRange()
+            let anchor = view.anchorLocation
+            held.own = (anchor: model(anchor), focus: model(anchor == range.location ? NSMaxRange(range) : range.location))
+        }
+        return held.selection == nil && held.own == nil ? nil : held
+    }
+
+    /// The places `held` holds (`heldPlaces(inLeaf:of:)`) put back in what leaf `leafIndex`'s `view` shows now, unless it
+    /// shows what it did (a render kept from before the save, with the spaces), where they stay as they were.
+    func placeHeld(_ held: HeldPlaces, inLeaf leafIndex: Int, in view: TextBlockView) {
+        guard view.string != held.shown else {
+            return
+        }
+        func shown(_ offset: Int, isEnd: Bool) -> Int {
+            shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: offset), endingRange: isEnd).offset
+        }
+        if let kept = held.selection {
+            let forward = kept.anchor <= kept.focus
+            func placed(_ position: DocumentPosition, isEnd: Bool) -> DocumentPosition {
+                guard position.index == leafIndex else {
+                    return position
+                }
+                return DocumentPosition(index: leafIndex, offset: shown(position.offset, isEnd: isEnd && !kept.isEmpty))
+            }
+            selection = DocumentSelection(anchor: placed(kept.anchor, isEnd: !forward), focus: placed(kept.focus, isEnd: forward))
+        }
+        if let own = held.own, window?.firstResponder === view {
+            let forward = own.anchor <= own.focus
+            let anchor = Self.viewLocation(shown(own.anchor, isEnd: !forward && own.anchor != own.focus), in: view)
+            let focus = Self.viewLocation(shown(own.focus, isEnd: forward && own.anchor != own.focus), in: view)
+            view.setSelectedRange(NSRange(location: min(anchor, focus), length: abs(focus - anchor)))
+            view.selectionAnchor = anchor
+        }
+    }
+
     /// How leaf `leafIndex`'s view shows more text than its model holds; `nil` where it shows the same, or isn't mounted.
     /// A block can mount showing such spaces, from a render made before the save, so callers mount it before mapping.
     private func shownDrift(ofLeaf leafIndex: Int) -> ShownDrift? {
@@ -47,6 +107,17 @@ extension BlockListView {
         shownDrifts[leaf.id] = KnownDrift(view: view, textVersion: view.textVersion, drift: drift)
         return drift
     }
+}
+
+/// Places in a block counted in what its view shows, held as offsets in the model's text while the block is shown
+/// afresh (`BlockListView.heldPlaces(inLeaf:of:)`).
+struct HeldPlaces {
+    /// What the view showed.
+    let shown: String
+    /// The list's selection, its ends in the block in the model's text.
+    var selection: DocumentSelection?
+    /// The view's own selection, while it has the keyboard: where it started, and where it was moved to.
+    var own: (anchor: Int, focus: Int)?
 }
 
 /// How a mounted block's view lines up with the document, worked out for the text it showed then.

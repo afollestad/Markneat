@@ -17,6 +17,10 @@ public struct MarkdownDocument: Sendable {
     /// The last Return's split, which Backspace or Delete joining it straight back takes back exactly
     /// (`DocumentEdit+Splits.swift`).
     var lastSplit: Split?
+    /// Indented code a save wrote fenced where indented code can't be (a blank first or last line, which the file would
+    /// read as the gap beside it, or an item opening on its line): an edit makes it indented again, for the next save to
+    /// write as it can (`DocumentEdit+FencedCode.swift`).
+    var indentedCodeWrittenFenced: Set<BlockID> = []
     private var nextIdentifier: UInt64
 
     public init(

@@ -104,8 +104,10 @@ extension BlockListView {
             placeCaretOrTakeKeyboard(at: shownPosition(ofModel: start))
         } else {
             // Its other end too, where it is.
+            // Empty once clamped to the document's end, it's empty where that shows (`selectFound`).
             mountingInPlace(ofLeaf: end.index) {
-                select(anchor: shownPosition(ofModel: start), focus: shownPosition(ofModel: end, endingRange: true))
+                let shownStart = shownPosition(ofModel: start)
+                select(anchor: shownStart, focus: end == start ? shownStart : shownPosition(ofModel: end, endingRange: true))
             }
         }
     }

@@ -224,6 +224,7 @@ extension Writer {
         var kind = leaf.kind
         if kind == .code(.indented), fenced || opensItem || closesItem || Self.hasBlankEdge(content) {
             kind = .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: ""))
+            writtenFenced.insert(leaf.id)
         }
         // Written with the runs' sources; failing that (a run's kept bytes can meet new text and read as syntax there: `a <`
         // and `b >` around a deleted space make a tag), with the literal punctuation where plain runs meet others written
@@ -347,20 +348,23 @@ extension Writer {
     }
 
     /// Whether a box a leaf of `kind` starts with would follow the marker of an item opening on its line (`frames`, the
-    /// frames that open there): a paragraph's would, and a setext heading's unless the item is a task, whose marker and
-    /// box go on a line of their own before a heading (`ownLineMarker`).
+    /// frames that open there): a paragraph's would, and a setext heading's or table header's unless the item is a task,
+    /// whose marker and box go on a line of their own before them (`ownLineMarker`).
     private static func boxFollowsMarker(_ kind: LeafKind, opening frames: ArraySlice<ContainerFrame>) -> Bool {
         switch kind {
         case .paragraph:
             return true
         case .heading(_, .setext):
-            for case .listItem(let item) in frames.reversed() {
-                return item.task == nil
-            }
-            return false
+            break
+        case .tableRow(let row) where row.role == .header:
+            break
         default:
             return false
         }
+        for case .listItem(let item) in frames.reversed() {
+            return item.task == nil
+        }
+        return false
     }
 
     static func isQuoted(_ containers: ContainerPath) -> Bool {

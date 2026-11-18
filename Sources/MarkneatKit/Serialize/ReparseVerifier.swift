@@ -11,7 +11,10 @@ enum ReparseVerifier {
             guard !InlineSignature(inline).isEmpty else {
                 return true
             }
-            let document = MarkdownParser.parse(SourceBuffer(lines.joined(separator: "\n") + "\n"))
+            // Read past a line before, as the file holds it after what comes before: alone, a byte order mark the text
+            // starts with would start the source, which cmark skips (`ContentExtractor`), and the file reads as text.
+            let written = lines.joined(separator: "\n")
+            let document = MarkdownParser.parse(SourceBuffer((written.unicodeScalars.first == "\u{FEFF}" ? "\n" : "") + written + "\n"))
             guard document.leaves.count == 1, let leaf = document.leaves.first, leaf.kind.matches(kind),
                   let text = LeafContentReader.extractedText(of: leaf, in: document) else {
                 return false
