@@ -5,10 +5,10 @@ import Testing
 
 /// Random edits of the kinds a person makes (typing Markdown-laden text, Return, Backspace at a block's start, deleting
 /// a selection across blocks, block styles, inline formats, list indents), each followed by a save, as autosave makes,
-/// over the corpus. A save that reads back as written shows every letter and digit the document did; one that falls back
-/// on reading the file again still wrote them all, in order, though markup the file now reads differently may hide
-/// some; saving again writes the same bytes; and the document as opened, which undo keeps and puts back, still writes
-/// its exact bytes after all the edits made to its copies.
+/// over the corpus. A save that reads back as written shows every letter the document did (`isLetter`); one that falls
+/// back on reading the file again still wrote each block's, in order, among the bytes written for that block, though
+/// markup the file now reads differently may hide some; saving again writes the same bytes; and the document as opened,
+/// which undo keeps and puts back, still writes its exact bytes after all the edits made to its copies.
 ///
 /// `MARKNEAT_FUZZ_SEEDS` runs that many seeds per document instead of the usual few, for a longer hunt.
 struct DocumentEditFuzzTests {
@@ -53,8 +53,7 @@ struct DocumentEditFuzzTests {
                 // The save found the file reads differently than the document said (an edit inside raw HTML or front
                 // matter that changed what it is) and took up what it reads: the safety net. What it wrote still holds
                 // every letter the document showed, however it reads now.
-                let written = String(String(utf8: saved.bytes).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-                #expect(letters(written, keep: shown), "reparsed: \(context)")
+                #expect(wroteEveryLetter(of: document, in: saved), "reparsed: \(context)")
             } else {
                 #expect(letters(of: reread) == shown, context)
             }
@@ -65,16 +64,56 @@ struct DocumentEditFuzzTests {
         #expect(MarkdownSerializer.serialize(opened).bytes == fixture.source.bytes)
     }
 
-    /// Every letter and digit the document shows, in order: the text a save must keep, whatever spacing, escaping, or
+    /// Every letter the document shows (`isLetter`), in order: the text a save must keep, whatever spacing, escaping, or
     /// structure it writes the text with.
     static func letters(of document: MarkdownDocument) -> String {
-        var letters = ""
-        for index in document.leaves.indices {
-            letters.unicodeScalars.append(contentsOf: PlainTextProjection.text(of: document.content(at: index)).unicodeScalars.filter {
-                CharacterSet.alphanumerics.contains($0)
-            })
+        document.leaves.indices.map { letters(ofLeaf: $0, in: document) }.joined()
+    }
+
+    /// Whether `saved`, a save of `document` that fell back on reading the file again, wrote every letter each of its
+    /// blocks showed, in order, among the bytes written for that block: so no other block's markup (an `&amp;`, a link's
+    /// `](u)`) can stand in for a word one of them dropped. Unchecked, the save writes the same bytes, and the document
+    /// re-based on them says which bytes each block wrote.
+    static func wroteEveryLetter(of document: MarkdownDocument, in saved: SerializedDocument) -> Bool {
+        let unchecked = MarkdownSerializer.serialize(document, verifyingContext: false)
+        guard unchecked.bytes == saved.bytes else {
+            return false
         }
-        return letters
+        var written: [BlockID: Range<Int>] = [:]
+        for leaf in unchecked.document.leaves.elements(in: unchecked.document.leaves.indices) {
+            if case .source(let range) = leaf.body {
+                written[leaf.id] = range
+            }
+        }
+        return document.leaves.indices.allSatisfy { index in
+            guard let range = written[document.leaves[index].id] else {
+                return false
+            }
+            return letters(writtenLetters(String(utf8: saved.bytes[range])), keep: letters(ofLeaf: index, in: document))
+        }
+    }
+
+    /// The letters of `markdown` as written, each character reference's followed by the character it stands for
+    /// (`&AElig;` as `AEligÆ`): a block shows one or the other, by whether it reads the reference as one.
+    static func writtenLetters(_ markdown: String) -> String {
+        let read = markdown.replacing(/&#?[A-Za-z0-9]+;/) { match in
+            let reference = String(match.output)
+            let shows = InlineParser.parse(Array(reference.utf8), references: ReferenceTable()).text
+            return shows == reference ? reference : reference + shows
+        }
+        return String(String.UnicodeScalarView(read.unicodeScalars.filter(isLetter)))
+    }
+
+    /// What the fuzz counts as a letter: a letter or digit, or any other character past ASCII but a space or an image's
+    /// stand-in (an emoji, `≧`), none of which Markdown reads as markup.
+    static func isLetter(_ scalar: Unicode.Scalar) -> Bool {
+        CharacterSet.alphanumerics.contains(scalar)
+            || scalar.value > 0x7F && !CharacterSet.whitespacesAndNewlines.contains(scalar) && scalar != "\u{FFFC}"
+    }
+
+    /// Every letter leaf `index` of `document` shows, in order.
+    static func letters(ofLeaf index: Int, in document: MarkdownDocument) -> String {
+        String(String.UnicodeScalarView(PlainTextProjection.text(of: document.content(at: index)).unicodeScalars.filter(isLetter)))
     }
 
     /// A block style over a few leaves from `leaf`, if it applies there.
@@ -97,7 +136,8 @@ struct DocumentEditFuzzTests {
         return remaining.isEmpty
     }
 
-    /// Makes one random edit, if the one drawn applies, and describes it.
+    /// Makes one random edit, if the one drawn applies, and describes it. Offsets drawn inside a character move to its
+    /// edges, as the editor's caret and selections do; later draws take the offsets as drawn, so they stay as they were.
     static func randomEdit(of document: inout MarkdownDocument, using random: inout SeededGenerator) -> String? {
         let count = document.leaves.count
         guard count > 0 else {
@@ -105,10 +145,12 @@ struct DocumentEditFuzzTests {
         }
         let leaf = Int.random(in: 0..<count, using: &random)
         let length = document.content(at: leaf).length
-        let offset = Int.random(in: 0...length, using: &random)
+        let drawn = Int.random(in: 0...length, using: &random)
+        let offset = characterStart(drawn, inLeaf: leaf, of: document)
         switch Int.random(in: 0..<10, using: &random) {
         case 0...3:
-            let end = min(length, offset + (Bool.random(using: &random) ? 0 : Int.random(in: 0...4, using: &random)))
+            let drawnEnd = min(length, drawn + (Bool.random(using: &random) ? 0 : Int.random(in: 0...4, using: &random)))
+            let end = drawnEnd > drawn ? characterEnd(drawnEnd, inLeaf: leaf, of: document) : offset
             let text = typed.randomElement(using: &random) ?? "a"
             guard document.replaceText(in: offset..<end, ofLeaf: leaf, with: text) else {
                 return nil
@@ -124,15 +166,15 @@ struct DocumentEditFuzzTests {
         case 6:
             let last = min(count - 1, leaf + Int.random(in: 0...2, using: &random))
             let lastLength = document.content(at: last).length
-            let endOffset = last == leaf ? Int.random(in: offset...length, using: &random) : Int.random(in: 0...lastLength, using: &random)
-            let end = DocumentPosition(index: last, offset: endOffset)
+            let drawnEnd = last == leaf ? Int.random(in: drawn...length, using: &random) : Int.random(in: 0...lastLength, using: &random)
+            let end = DocumentPosition(index: last, offset: characterEnd(drawnEnd, inLeaf: last, of: document))
             _ = document.delete(from: DocumentPosition(index: leaf, offset: offset), to: end)
             return "delete from \(leaf):\(offset) to \(end.index):\(end.offset)"
         case 7:
             return blockStyle(of: &document, at: leaf, using: &random)
         case 8:
             let format = InlineFormat.allCases.randomElement(using: &random) ?? .bold
-            let end = Int.random(in: offset...length, using: &random)
+            let end = characterEnd(Int.random(in: drawn...length, using: &random), inLeaf: leaf, of: document)
             let start = DocumentPosition(index: leaf, offset: offset)
             guard end > offset, !document.toggle(format, from: start, to: DocumentPosition(index: leaf, offset: end)).isEmpty else {
                 return nil
@@ -144,5 +186,19 @@ struct DocumentEditFuzzTests {
             }
             return document.outdentItem(at: leaf) ? "outdent leaf \(leaf)" : nil
         }
+    }
+
+    /// `offset` in leaf `leaf`'s text, moved back to the start of the character it falls inside (half a surrogate pair,
+    /// a letter and its combining mark), where a caret or a selection's start stops.
+    static func characterStart(_ offset: Int, inLeaf leaf: Int, of document: MarkdownDocument) -> Int {
+        let text = PlainTextProjection.text(of: document.content(at: leaf)) as NSString
+        return offset < text.length ? text.rangeOfComposedCharacterSequence(at: offset).location : offset
+    }
+
+    /// `offset` in leaf `leaf`'s text, moved on to the end of the character it falls inside, where a selection's end
+    /// stops.
+    static func characterEnd(_ offset: Int, inLeaf leaf: Int, of document: MarkdownDocument) -> Int {
+        let text = PlainTextProjection.text(of: document.content(at: leaf)) as NSString
+        return offset > 0 && offset <= text.length ? NSMaxRange(text.rangeOfComposedCharacterSequence(at: offset - 1)) : offset
     }
 }

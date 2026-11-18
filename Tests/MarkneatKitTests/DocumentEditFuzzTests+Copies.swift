@@ -4,9 +4,10 @@ import Testing
 @testable import MarkneatKit
 
 /// Random copies, pastes, and ⌘D duplicates over the corpus, each followed by a save, as autosave makes: a save that
-/// reads back as written shows every letter and digit the document did, its lists as the document has them (which
+/// reads back as written shows every letter the document did (`isLetter`), its lists as the document has them (which
 /// list each item is in, and the numbers it shows); one that falls back on reading the file again still wrote them
-/// all; and saving again writes the same bytes.
+/// all (`wroteEveryLetter`); and saving again writes the same bytes. Pastes take the copy as it is in memory, and again
+/// as the editor's paste reads it from the pasteboard (`throughPasteboard`), apart from the document it came from.
 extension DocumentEditFuzzTests {
     @Test(arguments: Fixtures.files)
     func copiesNeverChangeWhatTheDocumentShows(_ fixture: Fixtures.Document) {
@@ -22,12 +23,26 @@ extension DocumentEditFuzzTests {
         }
     }
 
-    static func fuzzCopies(_ fixture: Fixtures.Document, seed: UInt64) {
+    @Test(arguments: Fixtures.files)
+    func copiesPastedFromThePasteboardNeverChangeWhatTheDocumentShows(_ fixture: Fixtures.Document) {
+        for seed in Self.seeds {
+            Self.fuzzCopies(fixture, seed: seed, throughPasteboard: true)
+        }
+    }
+
+    @Test(arguments: specSample)
+    func copiesPastedFromThePasteboardNeverChangeWhatASpecExampleShows(_ fixture: Fixtures.Document) {
+        for seed in Self.seeds {
+            Self.fuzzCopies(fixture, seed: seed, throughPasteboard: true)
+        }
+    }
+
+    static func fuzzCopies(_ fixture: Fixtures.Document, seed: UInt64, throughPasteboard: Bool = false) {
         var random = SeededGenerator(seed: seed &* 0x51_7CC1 &+ UInt64(fixture.name.utf8.reduce(0) { $0 &* 31 &+ Int($1) }.magnitude))
         var document = MarkdownParser.parse(fixture.source)
         for step in 0..<20 {
             let before = String(utf8: MarkdownSerializer.serialize(document).bytes)
-            guard let edit = randomCopy(of: &document, using: &random) else {
+            guard let edit = randomCopy(of: &document, throughPasteboard: throughPasteboard, using: &random) else {
                 continue
             }
             let saved = MarkdownSerializer.serialize(document)
@@ -36,8 +51,7 @@ extension DocumentEditFuzzTests {
             #expect(emptiesFollowedInTheirContainers(document).isEmpty, context)
             if saved.isReparsed {
                 // Caught, the save still wrote every letter the document showed, however it reads now.
-                let written = String(String(utf8: saved.bytes).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-                #expect(letters(written, keep: letters(of: document)), "reparsed: \(context)")
+                #expect(wroteEveryLetter(of: document, in: saved), "reparsed: \(context)")
             } else {
                 #expect(letters(of: reread) == letters(of: document), context)
                 #expect(DocumentEditTests.lists(of: reread) == DocumentEditTests.lists(of: document), context)
@@ -64,8 +78,9 @@ extension DocumentEditFuzzTests {
         }
     }
 
-    /// Duplicates a few blocks, or copies a stretch of the document and pastes it somewhere, and describes it.
-    static func randomCopy(of document: inout MarkdownDocument, using random: inout SeededGenerator) -> String? {
+    /// Duplicates a few blocks, or copies a stretch of the document and pastes it somewhere (`throughPasteboard`, as read
+    /// back from the pasteboard), and describes it.
+    static func randomCopy(of document: inout MarkdownDocument, throughPasteboard: Bool = false, using random: inout SeededGenerator) -> String? {
         let count = document.leaves.count
         guard count > 0 else {
             return nil
@@ -76,15 +91,41 @@ extension DocumentEditFuzzTests {
             let copies = document.duplicate(first..<(last + 1))
             return "⌘D on leaves \(first)...\(last) (copies \(copies))"
         }
-        let start = DocumentPosition(index: first, offset: Int.random(in: 0...document.content(at: first).length, using: &random))
-        let endOffset = Int.random(in: (first == last ? start.offset : 0)...document.content(at: last).length, using: &random)
-        let fragment = Bool.random(using: &random)
+        // Offsets inside a character move to its edges, as the editor's selections and caret do (`randomEdit`).
+        let drawn = Int.random(in: 0...document.content(at: first).length, using: &random)
+        let start = DocumentPosition(index: first, offset: characterStart(drawn, inLeaf: first, of: document))
+        let drawnEnd = Int.random(in: (first == last ? drawn : 0)...document.content(at: last).length, using: &random)
+        let endOffset = characterEnd(drawnEnd, inLeaf: last, of: document)
+        let selected = Bool.random(using: &random)
+        let fragment = selected
             ? document.fragment(from: start, to: DocumentPosition(index: last, offset: endOffset))
             : document.fragment(blocks: first..<(last + 1))
+        // Text selected inside one code, HTML, raw or front-matter block, the editor copies as that text alone, and pastes
+        // as Markdown (`BlockListView.copiedContent()`).
+        let kind = document.leaves[first].kind
+        let copiedText = selected && first == last && start.offset < endOffset && kind.holdsText && !kind.holdsInlineText
+            ? (document.content(at: first).asText as NSString).substring(with: NSRange(start.offset..<endOffset))
+            : nil
         let target = Int.random(in: 0..<count, using: &random)
         // A divider has no text: offset 1 pastes after it.
-        let offset = Int.random(in: 0...(document.leaves[target].kind == .thematicBreak ? 1 : document.content(at: target).length), using: &random)
-        document.paste(fragment, at: DocumentPosition(index: target, offset: offset))
-        return "paste of \(String(utf8: fragment.markdown).prefix(200).debugDescription) at \(target):\(offset)"
+        let targetLength = document.leaves[target].kind == .thematicBreak ? 1 : document.content(at: target).length
+        let offset = characterStart(Int.random(in: 0...targetLength, using: &random), inLeaf: target, of: document)
+        let pasted = throughPasteboard ? copiedText.map { DocumentFragment(markdown: $0) } ?? Self.throughPasteboard(fragment) : fragment
+        document.paste(pasted, at: DocumentPosition(index: target, offset: offset))
+        return "paste of \(String(utf8: pasted.markdown).prefix(200).debugDescription) at \(target):\(offset)"
+    }
+
+    /// `fragment` as the editor's paste reads it back from what its copy put on the pasteboard, as
+    /// `Sources/MarkneatEditor/Clipboard/PasteboardWriter.swift` writes and reads it: the Markdown without its last line
+    /// endings, the line break the copy ended right after (as written), and its links' definitions. (Text copied from
+    /// inside a code, HTML, raw or front-matter block goes on the pasteboard as that text: `randomCopy`.)
+    static func throughPasteboard(_ fragment: DocumentFragment) -> DocumentFragment {
+        var markdown = String(utf8: fragment.markdown)
+        while markdown.last?.isNewline == true {
+            markdown.removeLast()
+        }
+        let definitions = fragment.linkDefinitions(in: fragment.markdown)
+        let trailingBreak = fragment.trailingBreak.flatMap { HardBreakStyle(written: $0.written) }
+        return DocumentFragment(markdown: markdown, trailingBreak: trailingBreak, definitions: definitions)
     }
 }

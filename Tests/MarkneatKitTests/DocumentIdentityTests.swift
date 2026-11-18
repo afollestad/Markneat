@@ -66,6 +66,24 @@ struct DocumentIdentityTests {
         #expect(next.makeBlockID().rawValue > fresh.rawValue)
     }
 
+    /// The same bytes read as another kind are another block: a paragraph that a delimiter row typed below it makes a
+    /// table's header, whose view can't be the paragraph's; a row that's now its table's header, or one whose columns
+    /// line up otherwise.
+    @Test
+    func aBlockReadAsAnotherKindTakesANewIdentity() {
+        let paragraph = parse("| a |\n")
+        let header = parse("| a |\n| - |\n").adoptingIdentities(from: paragraph)
+        #expect(!ids(paragraph).contains(ids(header)[0]))
+
+        let rows = parse("| a |\n| - |\n| - |\n")
+        let headerRow = parse("| - |\n| - |\n").adoptingIdentities(from: rows)
+        #expect(!ids(rows).contains(ids(headerRow)[0]))
+
+        let unaligned = parse("| a |\n| - |\n| 1 |\n")
+        let aligned = parse("| a |\n| :- |\n| 1 |\n").adoptingIdentities(from: unaligned)
+        #expect(Set(ids(aligned)).isDisjoint(with: ids(unaligned)))
+    }
+
     /// Unsaved edits have no bytes to compare, so an edited block never takes an identity from the file.
     @Test
     func editedBlocksDontMatch() {

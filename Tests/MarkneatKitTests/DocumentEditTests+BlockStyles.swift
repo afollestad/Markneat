@@ -280,6 +280,12 @@ extension DocumentEditTests {
         #expect(code.insert(.codeBlock, at: 1) == DocumentPosition(index: 1, offset: 0))
         #expect(written(code) == "- a\n- ```\n  ```\n- b\n")
         #expect(readsBack(code))
+        // An empty task item keeps its box on the marker's line, where cmark-gfm looks for it, with the quote under it.
+        var quote = MarkdownParser.parse(SourceBuffer("- [ ] a\n- [ ] b\n"))
+        _ = quote.split(at: DocumentPosition(index: 0, offset: 1))
+        #expect(quote.insert(.quote, at: 1) == DocumentPosition(index: 1, offset: 0))
+        #expect(written(quote) == "- [ ] a\n- [ ] \n  >\n- [ ] b\n")
+        #expect(readsBack(quote))
     }
 
     /// Front matter goes first, with the caret where its first key's value goes; a document has one at most.

@@ -193,11 +193,12 @@ extension DocumentEditTests {
         #expect(document.dropParents(at: 3, for: document.moveUnit(at: 0)).isEmpty)
     }
 
-    /// A document with every kind of container, for the exhaustive checks.
+    /// A document with every kind of container, blocks of most kinds (code fenced and indented, HTML, an image, a table,
+    /// a divider, a link definition), and links and images among its text, for the exhaustive checks.
     static let containers = """
         # Title
 
-        Intro
+        Intro with a [link](https://example.com "Example"), a [reference][r] and ![an icon](icon.png).
 
         - a
           - a1
@@ -205,15 +206,30 @@ extension DocumentEditTests {
 
           more
         - [ ] b
+          ```swift
+          let b = 1
+          ```
 
         > quoted
         >
         > - q1
         > - q2
 
+        <div align="center">
+        <b>HTML</b>
+        </div>
+
+        ![A picture](picture.png)
+
         1. one
         2. two
            1. two.one
+
+        ```
+        code
+        ```
+
+            indented code
 
         | h |
         | - |
@@ -222,6 +238,8 @@ extension DocumentEditTests {
         ---
 
         End
+
+        [r]: https://example.org
 
         """
 

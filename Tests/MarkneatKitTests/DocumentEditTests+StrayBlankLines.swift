@@ -190,5 +190,16 @@ extension DocumentEditTests {
         var divided = MarkdownParser.parse(SourceBuffer("- a\n  ***\n\n- b\n- c\n"))
         _ = divided.replaceText(in: 0..<0, ofLeaf: 2, with: "z")
         #expect(written(divided) == "- a\n  ***\n\n- zb\n- c\n")
+
+        // Code emptied in an item a paste left tight is written fenced after the blank line its indented form needed:
+        // saved, it keeps that line while another item is typed into.
+        var pasted = MarkdownParser.parse(SourceBuffer("- a\n- b\n"))
+        _ = pasted.split(at: DocumentPosition(index: 1, offset: 1))
+        _ = pasted.paste(DocumentFragment(markdown: "- item:\n\n      code\n"), at: DocumentPosition(index: 2, offset: 0))
+        pasted = MarkdownSerializer.serialize(pasted).document
+        _ = pasted.replaceText(in: 0..<4, ofLeaf: 3, with: "")
+        pasted = MarkdownSerializer.serialize(pasted).document
+        _ = pasted.replaceText(in: 0..<0, ofLeaf: 0, with: "z")
+        #expect(written(pasted) == "- za\n- b\n- item:\n\n  ```\n  ```\n")
     }
 }

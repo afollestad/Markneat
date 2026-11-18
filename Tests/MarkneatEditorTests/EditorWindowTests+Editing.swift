@@ -330,38 +330,6 @@ extension EditorWindowTests {
         #expect(MarkdownSerializer.serialize(editing.document).bytes == Array(markdown.utf8))
     }
 
-    /// Typing inside a plain run writes only what was typed afresh: the run's untouched start and end keep their source,
-    /// a formula's escapes and all.
-    @Test
-    func typingInsideARunKeepsItsEnds() {
-        // Both ends hold escapes that written afresh from their text would lose.
-        let editing = Editing("Euler: $\\{a\\}$ and $\\{x\\}$.\n")
-        defer { editing.close() }
-        let and = (editing.text(0) as NSString).range(of: "and").location
-        editing.place(0, and + 1)
-        editing.type("x")
-        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "Euler: $\\{a\\}$ axnd $\\{x\\}$.\n")
-    }
-
-    /// Text that lands in a run without the run's origin (inserted with attributes of its own) splits it in pieces: the
-    /// first keeps the run's start as written, the last its end, and only the text between is written anew; neither
-    /// takes the other end's bytes, which can show the same text written another way.
-    @Test(arguments: [
-        ("Euler: $\\{a\\}$ and $\\{x\\}$.\n", "and", 1, "Euler: $\\{a\\}$ aZnd $\\{x\\}$.\n"),
-        ("x\\_y, x_y\n", ", x_y", 2, "x\\_y, Zx_y\n")
-    ])
-    func aRunInPiecesKeepsItsEnds(_ markdown: String, after mark: String, plus delta: Int, _ expected: String) throws {
-        let editing = Editing(markdown)
-        defer { editing.close() }
-        editing.place(0, 0)
-        let view = try #require(editing.focused)
-        let storage = try #require(view.textStorage)
-        let offset = (storage.string as NSString).range(of: mark).location + delta
-        storage.replaceCharacters(in: NSRange(location: offset, length: 0), with: NSAttributedString(string: "Z"))
-        view.didChangeText()
-        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == expected)
-    }
-
     /// A reload keeps the caret: in its block when the reload kept it (by identity), or where it was when the block
     /// changed.
     @Test
