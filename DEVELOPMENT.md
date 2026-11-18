@@ -44,7 +44,7 @@ Markneat writes back every block nobody edited byte for byte, and regenerates on
 MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/test.sh RoundTripDirectoryTests
 ```
 
-`DocumentEditFuzzTests` makes random edits over the same corpus, the kinds a person makes (typing text full of Markdown syntax, Return, Backspace, deleting across blocks, block styles, inline formats, list indents), saving after each. A save that reads back as written must show every letter the document did, and one that falls back on reading the file again must still have written them all. Saving again with nothing changed must write the same bytes, and the document as opened must still write its exact bytes, as undoing every edit puts it back. It runs two seeds per document; for a longer hunt, ask for more:
+`DocumentEditFuzzTests` makes random edits over the same corpus, the kinds a person makes (typing text full of Markdown syntax, Return, Backspace, deleting across blocks, block styles, inline formats, list indents, and copies pasted both from memory and as the pasteboard carries them), saving after each. A save that reads back as written must show every letter the document did, and one that falls back on reading the file again must still have written each block's letters among that block's bytes. Saving again with nothing changed must write the same bytes, and the document as opened must still write its exact bytes, as undoing every edit puts it back. It runs two seeds per document; for a longer hunt, ask for more:
 
 ```sh
 MARKNEAT_FUZZ_SEEDS=200 ./scripts/test.sh DocumentEditFuzzTests
