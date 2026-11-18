@@ -17,6 +17,13 @@ extension BlockListView {
         return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsRenderedHTML(leaf)
     }
 
+    /// Whether a selection takes `leaf` whole or not at all, by the side of it an end is on, as its highlight shows:
+    /// rendered HTML, which shows other than its text, and a block too large to show whole, with no caret to end one
+    /// inside it. Deleting from a block before to the start of one, which would join it, leaves it be.
+    func selectsWhole(_ leaf: Leaf) -> Bool {
+        showsRenderedHTML(leaf) || segmented[leaf.id] != nil
+    }
+
     /// Whether leaf `index`'s block can be given the caret: one that holds it, or rendered HTML, which shows its source
     /// to take it (`placeCaret(at:)`, while the list is editable). A divider, a table's delimiter row, and a block too
     /// large to show whole take none.
@@ -239,8 +246,9 @@ extension BlockListView {
     // MARK: - Selecting
 
     /// Selects from `anchor` to `focus`: in the block's own text view when both are in one editable block and `natively`
-    /// allows, otherwise as the list's selection, with the canvas taking the keyboard, its ends `snapped`.
-    func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true) {
+    /// allows, with `affinity` (the start of the next line where a line wraps, unless a pointer aimed at the line
+    /// before), otherwise as the list's selection, with the canvas taking the keyboard, its ends `snapped`.
+    func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, affinity: NSSelectionAffinity = .downstream) {
         blockSelection = nil
         if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
            let view = mounted[index.firstItem(ofLeaf: anchor.index)]?.view, view.isEditable {
@@ -250,7 +258,8 @@ extension BlockListView {
             selection = nil
             let anchorLocation = Self.viewLocation(anchor.offset, in: view)
             let focusLocation = Self.viewLocation(focus.offset, in: view)
-            view.setSelectedRange(NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation)))
+            let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
+            view.setSelectedRange(range, affinity: affinity, stillSelecting: false)
             view.selectionAnchor = anchorLocation
             return
         }
@@ -356,7 +365,8 @@ extension BlockListView {
     /// block it started in, the selection is that block's own; once it leaves, the list draws it, until it ends back
     /// in one block. `extending` (a shift-click) keeps the selection's anchor and moves its other end.
     func trackSelection(from event: NSEvent, extending: Bool) {
-        guard let start = position(at: canvas.convert(event.locationInWindow, from: nil)) else {
+        let pressed = canvas.convert(event.locationInWindow, from: nil)
+        guard let start = position(at: pressed) else {
             return
         }
         commitMarkedText()
@@ -365,7 +375,7 @@ extension BlockListView {
         // Only this click's: the keyboard moving during the drag notes another, which no later click may take.
         defer { shiftClickAnchor = nil }
         var natively = anchor.index == start.index
-        select(anchor: anchor, focus: start, natively: natively)
+        select(anchor: anchor, focus: start, natively: natively, affinity: affinity(at: pressed, for: start))
         var point = event.locationInWindow
         // Each event of the drag, until the button comes up: returns whether to go on.
         let follow: (NSEvent) -> Bool = { [self] event in
@@ -377,19 +387,36 @@ extension BlockListView {
             } else {
                 point = event.locationInWindow
             }
-            if let focus = position(at: canvas.convert(point, from: nil)) {
+            let pointer = canvas.convert(point, from: nil)
+            if let focus = position(at: pointer) {
                 natively = natively && focus.index == anchor.index
-                select(anchor: anchor, focus: focus, natively: natively)
+                select(anchor: anchor, focus: focus, natively: natively, affinity: affinity(at: pointer, for: focus))
             }
             return true
         }
         followDrag(follow)
         if let selection, selection.anchor.index == selection.focus.index {
-            select(anchor: selection.anchor, focus: selection.focus)
+            select(anchor: selection.anchor, focus: selection.focus, affinity: affinity(at: canvas.convert(point, from: nil), for: selection.focus))
         }
         if !extending, let selection, selection.isEmpty {
-            clickedWholeBlock(at: selection.anchor)
+            if !takesCaret(selection.anchor.index), pressed.y > blockBottom(ofLeaf: selection.anchor.index, columnGeometry()) {
+                // In the gap below a divider (or a block too large to show whole), which the click didn't touch: nothing
+                // of it is selected, and the caret goes to the start of the block below, where the gap is, as a click
+                // into text puts it, without scrolling (where that block takes one, and the list is editable).
+                restoreCaret(at: DocumentPosition(index: selection.anchor.index + 1, offset: 0))
+            } else {
+                clickedWholeBlock(at: selection.anchor)
+            }
         }
+    }
+
+    /// The affinity for a caret or selection end at `position`, found under `point` in the canvas, in its block's view
+    /// (`affinity(of:aimedAtY:in:)`).
+    private func affinity(at point: NSPoint, for position: DocumentPosition) -> NSSelectionAffinity {
+        guard holdsCaret(position.index), let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
+            return .downstream
+        }
+        return Self.affinity(of: Self.viewLocation(position.offset, in: view), aimedAtY: view.convert(point, from: canvas).y, in: view)
     }
 
     /// Hands `follow` each event of a drag (and a periodic tick while the button is held, for scrolling) until it

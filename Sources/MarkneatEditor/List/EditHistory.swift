@@ -20,13 +20,16 @@ final class EditHistory {
         list?.controller?.undoManager
     }
 
-    /// Records the document before a keystroke, once per run of typing in `block`.
-    func recordTyping(in block: BlockID, before document: MarkdownDocument, start: Int, caret: DocumentPosition?) {
+    /// Records the document before a keystroke, once per run of typing in `block`, with the block's own selection it
+    /// replaced, if any.
+    func recordTyping(in block: BlockID, before document: MarkdownDocument, start: Int, caret: DocumentPosition?, selection: DocumentSelection?) {
         guard typingRun != block, !isRestoring else {
             return
         }
         typingRun = block
-        register(EditSnapshot(document: document, start: start, caret: caret), named: "Typing")
+        var snapshot = EditSnapshot(document: document, start: start, caret: caret)
+        snapshot.ownSelection = selection
+        register(snapshot, named: "Typing")
     }
 
     func recordStructural(_ snapshot: EditSnapshot, named name: String = "Typing") {
@@ -94,6 +97,7 @@ final class EditHistory {
         let caret = list.caretPosition()
         let selection = list.selection
         let blocks = list.blockSelection
+        let ownSelection = list.keyboardBlockSelection()
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
         // Across a save that read the file back as other blocks, either way, the two documents' blocks needn't line up.
         let showsWhole = snapshot.showsWhole || snapshot.rereads != list.controller?.rereads
@@ -117,18 +121,25 @@ final class EditHistory {
             blocks: blocks,
             touched: snapshot.touched
         )
+        reverse.ownSelection = ownSelection
         reverse.diffs = snapshot.diffs
         reverse.showsWhole = showsWhole
         reverse.changesFile = snapshot.changesFile
         // The same leaves, as they stand in the document this put back.
         reverse.span = snapshot.span.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
         register(reverse, named: name)
-        // What was selected comes back selected. A step noted without a caret (the canvas had the keyboard) still leaves
-        // one, at the start of its block, so typing goes on.
+        selectAgain(snapshot, in: list)
+    }
+
+    /// What was selected as `snapshot` was noted comes back selected, in view. A step noted without a caret (the canvas
+    /// had the keyboard) still leaves one, at the start of its block, so typing goes on.
+    private func selectAgain(_ snapshot: EditSnapshot, in list: BlockListView) {
         if let blocks = snapshot.blocks {
             list.selectBlocks(blocks)
         } else if let selection = snapshot.selection {
-            list.select(anchor: selection.anchor, focus: selection.focus)
+            list.reselect(selection, inItsBlock: false)
+        } else if let selection = snapshot.ownSelection {
+            list.reselect(selection, inItsBlock: true)
         } else {
             list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? DocumentPosition(index: snapshot.start, offset: 0))
         }
@@ -229,7 +240,10 @@ struct EditSnapshot {
     let document: MarkdownDocument
     let start: Int
     let caret: DocumentPosition?
+    /// The list's selection.
     var selection: DocumentSelection?
+    /// The selection in the text view of the block that had the keyboard, where the list had none.
+    var ownSelection: DocumentSelection?
     var blocks: BlockSelection?
     var touched: [Int]?
     /// Whether the edit could change leaves anywhere, so putting it back finds them by comparing documents
@@ -249,8 +263,57 @@ struct EditSnapshot {
     var changesFile = true
 }
 
-/// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's steps.
+/// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's
+/// steps, and the selections putting a step back selects again.
 extension BlockListView {
+    /// `view`'s own selection, when it has one rather than a caret, as places in the list: what undoing an edit that
+    /// replaces it selects again.
+    func ownSelection(in view: TextBlockView) -> DocumentSelection? {
+        let range = view.selectedRange()
+        guard range.length > 0, let item = item(of: view) else {
+            return nil
+        }
+        let leafIndex = index.leaf(ofItem: item)
+        let anchor = view.anchorLocation == NSMaxRange(range) ? NSMaxRange(range) : range.location
+        let focus = anchor == range.location ? NSMaxRange(range) : range.location
+        return DocumentSelection(
+            anchor: DocumentPosition(index: leafIndex, offset: Self.modelOffset(anchor, in: view)),
+            focus: DocumentPosition(index: leafIndex, offset: Self.modelOffset(focus, in: view))
+        )
+    }
+
+    /// The own selection of the block with the keyboard (`ownSelection(in:)`).
+    func keyboardBlockSelection() -> DocumentSelection? {
+        (window?.firstResponder as? TextBlockView).flatMap(ownSelection(in:))
+    }
+
+    /// Selects `selection` again, as undo puts a step back, its start's line scrolled into view (not the top of a block
+    /// taller than the view). One that was a block's own (`inItsBlock`) is its own again, in rendered HTML's source,
+    /// where it was made: as the list's selection, rendered HTML would be taken whole, and typing would replace all of
+    /// it. In a block too large to show whole by now (the step is from before a save), it's put back as a caret there,
+    /// which isn't one: a selection the list held there would be out of sight, yet typing would replace it.
+    func reselect(_ selection: DocumentSelection, inItsBlock: Bool) {
+        // Put back, not moved up or down: the next ↑ or ↓ starts from here.
+        stickyX = nil
+        if inItsBlock {
+            revealSource(ofLeaf: selection.anchor.index)
+            guard holdsCaret(selection.anchor.index) else {
+                placeCaretOrTakeKeyboard(at: selection.start)
+                return
+            }
+        }
+        let start = index.firstItem(ofLeaf: selection.start.index)
+        if mounted[start] == nil {
+            reveal(start)
+        }
+        select(anchor: selection.anchor, focus: selection.focus)
+        if holdsCaret(selection.start.index), let view = mounted[start]?.view {
+            view.scrollRangeToVisible(NSRange(location: Self.viewLocation(selection.start.offset, in: view), length: 0))
+        } else {
+            reveal(start)
+        }
+    }
+
     /// Edit ▸ Undo, from a block or the canvas. A composition is committed first rather than lost to the snapshot undo
     /// puts back: into the current run of typing when it's in that run's block (so this undo takes both), or else as
     /// a step of its own.

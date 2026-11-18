@@ -68,7 +68,7 @@ extension EditorWindowTests {
     }
 
     /// Code too large to show whole, which takes no caret.
-    nonisolated private static let hugeCode = "```\n" + (0..<2_500).map { "let line\($0) = \($0)" }.joined(separator: "\n") + "\n```"
+    nonisolated static let hugeCode = "```\n" + (0..<2_500).map { "let line\($0) = \($0)" }.joined(separator: "\n") + "\n```"
 
     /// Beside a block too large to show whole, the caret goes to the side of it the selection ends on, and from inside it
     /// nowhere: never across the block, so with that side shown, the view stays where it is.

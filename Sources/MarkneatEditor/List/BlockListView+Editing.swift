@@ -39,9 +39,13 @@ extension BlockListView {
 
     // MARK: - Typing
 
-    /// Notes the caret as an edit in `view` begins, for undo to put back.
+    /// Notes the caret, and the selection the edit replaces, as an edit in `view` begins, for undo to put back.
     func editWillBegin(in view: TextBlockView) {
         caretBeforeEdit = caretPosition(in: view)
+        // Unmarking re-inserts a composition, which began the edit over the selection noted then.
+        if !view.isUnmarking {
+            selectionBeforeEdit = ownSelection(in: view)
+        }
     }
 
     /// Commits what `view` now holds as its leaf's content: never marked text (an input method's composition), until
@@ -65,7 +69,9 @@ extension BlockListView {
             return
         }
         let caret = caretBeforeEdit
+        let selection = selectionBeforeEdit
         caretBeforeEdit = nil
+        selectionBeforeEdit = nil
         // A change that changes nothing (a composition cancelled) isn't an edit: nothing to save or undo.
         guard !Self.same(shown, document.content(at: leafIndex)) else {
             return
@@ -84,7 +90,7 @@ extension BlockListView {
         guard committed != nil else {
             return
         }
-        history.recordTyping(in: leaf.id, before: document, start: leafIndex, caret: caret)
+        history.recordTyping(in: leaf.id, before: document, start: leafIndex, caret: caret, selection: selection)
         if content != shown, let shownItem = self.item(of: view) {
             mounted[shownItem]?.generation = -1
             tileBlocks()
@@ -417,7 +423,10 @@ extension BlockListView {
         let isPlaceholder = view.textStorage.map { storage in
             storage.length > 0 && storage.attribute(SemanticAttributes.placeholder, at: 0, effectiveRange: nil) != nil
         } ?? false
-        view.setSelectedRange(NSRange(location: isPlaceholder ? 0 : min(max(offset, 0), length), length: 0))
+        // Downstream: where a line wraps, at the start of the next line, not the end of the one before (as ⌘→ may have
+        // left the view's affinity).
+        let location = isPlaceholder ? 0 : min(max(offset, 0), length)
+        view.setSelectedRange(NSRange(location: location, length: 0), affinity: .downstream, stillSelecting: false)
     }
 
     /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view.

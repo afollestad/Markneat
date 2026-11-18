@@ -27,6 +27,9 @@ extension BlockListView {
             return false
         }
         var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
+        if selection == nil, blocks == nil {
+            snapshot.ownSelection = keyboardBlockSelection()
+        }
         snapshot.touched = changed
         snapshot.diffs = diffing || known != nil
         snapshot.changesFile = changesFile

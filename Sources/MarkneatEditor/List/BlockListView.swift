@@ -122,6 +122,8 @@ public final class BlockListView: NSScrollView {
     var stickyX: CGFloat?
     /// The caret as an edit in a block began, before its text changed: where undoing the edit puts it back.
     var caretBeforeEdit: DocumentPosition?
+    /// The block's own selection the edit replaced, which undoing it selects again.
+    var selectionBeforeEdit: DocumentSelection?
     var index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: 15, width: 600)
     var segmented: [BlockID: SegmentedText] = [:]
     /// How the mounted blocks whose views show more text than the document holds line up with it, until the document

@@ -81,7 +81,7 @@ extension BlockListView {
         let anchor = DocumentPosition(index: leafIndex, offset: Self.modelOffset(anchorLocation, in: view))
         let focus = DocumentPosition(index: leafIndex, offset: Self.modelOffset(focusLocation, in: view))
         if case .line = move, stickyX == nil {
-            stickyX = caretRect(in: view, at: focusLocation).minX
+            stickyX = caretX(in: view, at: focusLocation)
         }
         moveFocus(of: DocumentSelection(anchor: anchor, focus: focus), by: move)
         return true
@@ -117,7 +117,15 @@ extension BlockListView {
             let column = stickyX ?? line.caretX
             stickyX = column
             let distance = max(contentView.bounds.height - theme.pointsPerEm * 1.5, theme.pointsPerEm)
-            return position(at: NSPoint(x: column, y: forward ? line.bottom + distance : line.top - distance)) ?? focus
+            guard let landed = position(at: NSPoint(x: column, y: forward ? line.bottom + distance : line.top - distance)) else {
+                return focus
+            }
+            // At the end of a block that isn't mounted, the model's end: its view, once it is, can show more (spaces a
+            // save dropped), which a selection ending there takes in.
+            if landed.offset > 0, holdsSelectionEnd(landed.index), mounted[index.firstItem(ofLeaf: landed.index)] == nil {
+                return DocumentPosition(index: landed.index, offset: revealedEnd(ofLeaf: landed.index))
+            }
+            return landed
         case .line(let forward):
             return movedVertically(from: focus, forward: forward)
         case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward):
@@ -257,11 +265,13 @@ extension BlockListView {
         guard !selection.isEmpty else {
             return false
         }
+        // The blocks the selection takes in, as Format ▸ Indent and Outdent find them.
+        let leaves = selectedLeaves() ?? selection.start.index..<(selection.end.index + 1)
         switch selector {
-        case #selector(NSResponder.insertTab(_:)) where !itemStarts(in: selection.start.index..<(selection.end.index + 1)).isEmpty,
-             #selector(NSResponder.insertBacktab(_:)) where !itemStarts(in: selection.start.index..<(selection.end.index + 1)).isEmpty:
+        case #selector(NSResponder.insertTab(_:)) where !itemStarts(in: leaves).isEmpty,
+             #selector(NSResponder.insertBacktab(_:)) where !itemStarts(in: leaves).isEmpty:
             // In list items, Tab and ⇧Tab indent and outdent the items the selection is in, as in one item.
-            if !shiftItems(in: selection.start.index..<(selection.end.index + 1), outward: selector == #selector(NSResponder.insertBacktab(_:))) {
+            if !shiftItems(in: leaves, outward: selector == #selector(NSResponder.insertBacktab(_:))) {
                 NSSound.beep()
             }
         case _ where Self.deletions.contains(selector):
@@ -318,7 +328,7 @@ extension BlockListView {
     /// What of the list's selection a delete takes: `nil` for only the space between blocks, or the break between two a
     /// delete keeps apart (code, and a paragraph after it showing links; empty code goes), which changes nothing.
     private func deletedRange(of selection: DocumentSelection, in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
-        guard let range = selection.deletable(in: document, shownWhole: showsRenderedHTML) else {
+        guard let range = selection.deletable(in: document, shownWhole: selectsWhole) else {
             return nil
         }
         let start = range.start.index
@@ -356,7 +366,16 @@ extension BlockListView {
         }
         self.selection = nil
         ensureABlock()
-        placeCaretOrTakeKeyboard(at: caret)
+        if let count = self.document?.leaves.count, count > 0, caret.index >= count {
+            // The blocks to the document's end went: the caret goes to the end of the block before them, where the
+            // selection started, or the nearest that takes it.
+            placeCaret(nearest: DocumentPosition(index: count - 1, offset: Int.max), backward: true)
+            if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
+                window?.makeFirstResponder(canvas)
+            }
+        } else {
+            placeCaretOrTakeKeyboard(at: caret)
+        }
         return caretPosition()
     }
 

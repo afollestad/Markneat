@@ -22,7 +22,7 @@ extension BlockListView {
         }
         let range: (start: DocumentPosition, end: DocumentPosition)?
         if let selection {
-            range = selection.deletable(in: document, shownWhole: showsRenderedHTML)
+            range = selection.deletable(in: document, shownWhole: selectsWhole)
         } else {
             range = selectedRange().flatMap { $0.start < $0.end ? $0 : nil }
         }
@@ -142,7 +142,7 @@ extension BlockListView {
 
     /// Where a paste goes: over the selection, or at the caret.
     func pasteTarget(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
-        selection.map { $0.deletable(in: document, shownWhole: showsRenderedHTML) ?? ($0.start, $0.start) } ?? selectedRange()
+        selection.map { $0.deletable(in: document, shownWhole: selectsWhole) ?? ($0.start, $0.start) } ?? selectedRange()
     }
 
     /// `fragment`'s blocks in place of the selection, or at the caret, as one undo step named `name`; the caret goes

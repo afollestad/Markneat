@@ -79,6 +79,55 @@ extension EditorWindowTests {
         #expect(last.focused?.selectedRange() == NSRange(location: 9, length: 3))
     }
 
+    /// ⇧Page Down landing in the lower half of a block a page down that isn't mounted (the window taller than what's
+    /// mounted beyond it) ends the selection past all the block shows once it is.
+    @Test
+    func shiftPageIntoABlockNotMountedTakesAllItShows() throws {
+        let filler = (1...60).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
+        let lines = (1...20).map { "line \($0)" }.joined(separator: "\n")
+        let editing = Editing(filler + "\n\nabc\ndef ghi\n" + lines + "\n\n" + filler + "\n", height: 900)
+        defer { editing.close() }
+        let target = 60
+        editing.place(target, 3)
+        editing.type(" ")
+        // Away, so its render, with the space, is kept, and back for the save.
+        editing.place(editing.document.leaves.count - 1, 0)
+        editing.list.tileBlocks()
+        editing.place(target - 1, 0)
+        Self.readBackAsSaved(editing, leaf: target)
+        let shownEnd = try #require(Self.view(editing, leaf: target)?.string.utf16.count)
+        try #require(shownEnd == editing.list.length(ofLeaf: target) + 1)
+        // Scrolled so that a page down from the last line on screen lands three quarters down the block, which is
+        // further below the screen than what's mounted.
+        let geometry = editing.list.columnGeometry()
+        let top = editing.list.blockTop(ofLeaf: target, geometry)
+        let height = editing.list.blockBottom(ofLeaf: target, geometry) - top
+        let distance = editing.list.contentView.bounds.height - editing.list.theme.pointsPerEm * 1.5
+        let visibleTop = top + height * 0.75 - distance - editing.list.contentView.bounds.height + 15
+        editing.list.contentView.scroll(to: NSPoint(x: 0, y: visibleTop))
+        editing.list.reflectScrolledClipView(editing.list.contentView)
+        editing.list.tileBlocks()
+        try #require(Self.view(editing, leaf: target) == nil)
+        let visibleBottom = editing.list.contentView.documentVisibleRect.maxY
+        let last = try #require((0..<target).last { leaf in (Self.view(editing, leaf: leaf)?.frameInList.maxY ?? .infinity) <= visibleBottom })
+        editing.place(last, 0)
+        editing.press(#selector(NSResponder.pageDownAndModifySelection(_:)))
+        #expect(editing.list.selection?.focus == DocumentPosition(index: target, offset: shownEnd))
+    }
+
+    /// ⇧Page Down landing inside a mounted block ends the selection where it lands, not at the block's end.
+    @Test
+    func shiftPageIntoAMountedBlockEndsWhereItLands() {
+        let long = String(repeating: "lantern harbor maple ", count: 120)
+        let editing = Editing("Intro.\n\n" + long + "\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        editing.press(#selector(NSResponder.pageDownAndModifySelection(_:)))
+        let focus = editing.list.selection?.focus
+        #expect(focus?.index == 1)
+        #expect((focus?.offset ?? 0) > 0 && (focus?.offset ?? .max) < editing.list.length(ofLeaf: 1))
+    }
+
     /// A selection held while a new text size shows its block afresh, from the model, without the space, keeps the text
     /// it had: a Delete then takes what was selected.
     @Test

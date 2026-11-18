@@ -164,12 +164,18 @@ extension BlockListView {
         }
     }
 
-    /// The leaves selected whole, or that the list's selection or the caret is in.
+    /// The leaves selected whole, or that the list's selection or the caret is in: not a block the selection reaches
+    /// only the start of, of which nothing shows selected (but a divider, whose start is its end, is in it).
     func selectedLeaves() -> Range<Int>? {
         if let blockSelection {
             return blockSelection.range
         }
-        return selectedRange().map { $0.start.index..<($0.end.index + 1) }
+        guard let range = selectedRange() else {
+            return nil
+        }
+        let end = range.end
+        let reachesOnlyStart = end.index > range.start.index && end.offset == 0 && (holdsCaret(end.index) || length(ofLeaf: end.index) > 0)
+        return range.start.index..<(end.index + (reachesOnlyStart ? 0 : 1))
     }
 
     /// Whether Format ▸ Indent (or, `outward`, Outdent) can act now.

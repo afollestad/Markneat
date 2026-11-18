@@ -258,7 +258,7 @@ extension BlockListView {
     /// or first line, as near the same horizontal place as that line allows. Past the document's ends it goes to the
     /// start or end of the block it's in, as in a text view.
     private func moveVertically(from item: Int, in view: TextBlockView, upward: Bool) {
-        let caretX = stickyX ?? caretRect(in: view).minX
+        let caretX = stickyX ?? caretX(in: view, at: view.selectedRange().location)
         stickyX = caretX
         guard let target = editableItem(from: item, step: upward ? -1 : 1), let targetView = mounted[target]?.view else {
             // ↓ on the last line of the last block, when it's code (or other text that isn't a paragraph), goes on to a
@@ -281,7 +281,9 @@ extension BlockListView {
         }
         let offset = targetView.characterIndexForInsertion(at: NSPoint(x: point.x, y: line.midY))
         window?.makeFirstResponder(targetView)
-        targetView.setSelectedRange(NSRange(location: min(offset, (targetView.string as NSString).length), length: 0))
+        let location = min(offset, (targetView.string as NSString).length)
+        let affinity = Self.affinity(of: location, aimedAtY: line.midY, in: targetView)
+        targetView.setSelectedRange(NSRange(location: location, length: 0), affinity: affinity, stillSelecting: false)
         targetView.scrollRangeToVisible(targetView.selectedRange())
     }
 
@@ -358,17 +360,59 @@ extension BlockListView {
         return canvas.convert(rect, from: view)
     }
 
-    /// On a table row, the first or last line of the caret's cell.
+    /// Whether the caret, or the moving end of `view`'s own selection, is on the block's first line: by default the
+    /// selection's start. On a table row, the first or last line of the caret's cell.
     func isOnFirstLine(_ view: TextBlockView, at location: Int? = nil) -> Bool {
-        let location = location ?? view.selectedRange().location
+        let location = lineLocation(location ?? view.selectedRange().location, in: view)
         let first = view.cell(at: location).flatMap { view.cellLines($0.column)?.first } ?? firstLineRect(in: view)
         return lineRect(at: location, in: view).minY <= first.minY + 0.5
     }
 
     func isOnLastLine(_ view: TextBlockView, at location: Int? = nil) -> Bool {
-        let location = location ?? view.selectedRange().location
+        let location = lineLocation(location ?? view.selectedRange().location, in: view)
         let last = view.cell(at: location).flatMap { view.cellLines($0.column)?.last } ?? lastLineRect(in: view)
         return lineRect(at: location, in: view).minY >= last.minY - 0.5
+    }
+
+    /// The caret's horizontal place in the canvas, where it is at `location` in `view`: at the end of a wrapped line
+    /// when it shows there (`showsAtWrapEnd`).
+    func caretX(in view: TextBlockView, at location: Int) -> CGFloat {
+        showsAtWrapEnd(location, in: view) ? caretRect(in: view, at: location - 1).maxX : caretRect(in: view, at: location).minX
+    }
+
+    /// `location`, as far as its line goes: the character before it where it shows at the end of a wrapped line.
+    private func lineLocation(_ location: Int, in view: TextBlockView) -> Int {
+        showsAtWrapEnd(location, in: view) ? location - 1 : location
+    }
+
+    /// Whether `location`, where `view`'s caret is or a selection it extended forward ends, shows at the end of a line
+    /// that wraps rather than at the start of the next, the same place in its text: AppKit puts it there with upstream
+    /// affinity (⌘→ or ⇧⌘→ on a wrapped line), and ↑ and ↓ go from the line it shows on. Any other location, such as a
+    /// selection's end the list holds (the view then has no keyboard), is on the line after.
+    private func showsAtWrapEnd(_ location: Int, in view: TextBlockView) -> Bool {
+        let text = view.string as NSString
+        guard view.window?.firstResponder === view, view.selectionAffinity == .upstream, location == NSMaxRange(view.selectedRange()),
+              location > 0, location < text.length, let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
+            return false
+        }
+        let glyph = layoutManager.glyphIndexForCharacter(at: location)
+        var line = NSRange()
+        layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        return line.location == glyph
+    }
+
+    /// The affinity for a caret at `location` in `view` found for a point at `aimedY` (in the view): upstream where the
+    /// point is on the line before the one `location` starts, right of a wrapped line's end, where AppKit finds the next
+    /// line's start, so the caret shows on the line aimed at, and ↑ and ↓ go from there (`showsAtWrapEnd`).
+    static func affinity(of location: Int, aimedAtY aimedY: CGFloat, in view: TextBlockView) -> NSSelectionAffinity {
+        guard location > 0, location < (view.string as NSString).length, let layoutManager = view.layoutManager,
+              layoutManager.numberOfGlyphs > 0 else {
+            return .downstream
+        }
+        let glyph = layoutManager.glyphIndexForCharacter(at: location)
+        var line = NSRange()
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        return line.location == glyph && aimedY < fragment.minY + view.textContainerOrigin.y ? .upstream : .downstream
     }
 
     /// The line fragment holding the caret at `location`, in the view.
