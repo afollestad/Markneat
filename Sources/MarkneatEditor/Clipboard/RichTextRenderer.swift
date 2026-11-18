@@ -11,10 +11,14 @@ nonisolated enum RichTextRenderer {
     static func rtf(of document: MarkdownDocument, theme: EditorTheme) -> Data? {
         let text = NSMutableAttributedString()
         var previous: Leaf?
-        for leaf in document.leaves {
+        for (index, leaf) in document.leaves.enumerated() {
             defer { previous = leaf }
             switch leaf.kind {
-            case .frontMatter, .raw(.referenceDefinition):
+            case .frontMatter:
+                continue
+            // Unless an edit left it not reading as one, which the file reads as a paragraph of its text.
+            case .raw(.referenceDefinition)
+                where MarkdownDocument.paragraphText(ofUnreadDefinition: leaf.kind, content: document.content(at: index)) == nil:
                 continue
             case .tableRow(let row) where row.role == .delimiter:
                 continue

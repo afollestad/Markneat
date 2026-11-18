@@ -111,7 +111,7 @@ final class OpenDocument {
                         guard let session, let renderedEditor, renderedEditor.documentGeneration != session.contentGeneration else {
                             return
                         }
-                        renderedEditor.show(session.document, generation: session.contentGeneration)
+                        renderedEditor.show(session.document, generation: session.contentGeneration, reread: session.rereadGeneration)
                     }
                     return nil
                 }

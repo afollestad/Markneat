@@ -27,7 +27,7 @@ enum MarkdownEscaper {
         let definable = definable ?? (before == nil && text.first == "[")
         while index < text.endIndex {
             let character = text[index]
-            let next = text.index(after: index) < text.endIndex ? text[text.index(after: index)] : after
+            let next = (text.index(after: index) < text.endIndex ? text[text.index(after: index)] : after).map(baseCharacter)
             if character.isNewline {
                 // A line break in the text itself (from `&#10;`), not one between source lines.
                 result += character.unicodeScalars.map { "&#\($0.value);" }.joined()
@@ -35,11 +35,13 @@ enum MarkdownEscaper {
                 index = text.index(after: index)
                 continue
             }
+            // As Markdown reads it: by its first scalar, which a combining mark after it (`*́`) leaves the same.
+            let read = baseCharacter(character)
             let escapes = if safe {
-                escapable.contains(character)
+                escapable.contains(read)
             } else {
-                (inLinkText && (character == "[" || character == "]"))
-                    || needsEscape(character, previous: previous, next: next, rest: text[index...], definable: definable)
+                (inLinkText && (read == "[" || read == "]"))
+                    || needsEscape(read, previous: previous, next: next, rest: text[index...], definable: definable)
             }
             if escapes {
                 result.append("\\")
@@ -101,6 +103,16 @@ enum MarkdownEscaper {
         }
     }
 
+    /// `character`'s first scalar when that's ASCII and marks follow it in the one character (`>` and a combining
+    /// acute): Markdown reads syntax byte by byte, so the mark doesn't change what it starts.
+    private static func baseCharacter(_ character: Character) -> Character {
+        let scalars = character.unicodeScalars
+        guard scalars.count > 1, let first = scalars.first, first.isASCII else {
+            return character
+        }
+        return Character(first)
+    }
+
     /// Whether `text` (starting with `&`) reads as an entity or numeric character reference.
     private static func startsEntity(_ text: Substring) -> Bool {
         let body = text.dropFirst().prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "#") }
@@ -112,7 +124,7 @@ enum MarkdownEscaper {
             return ""
         }
         let rest = line.dropFirst()
-        switch first {
+        switch baseCharacter(first) {
         case "#":
             // Only one to six `#`s and then a space or the line's end make a heading; a tag (`#daily`) stays as it is.
             let hashes = line.prefix { $0 == "#" }.count

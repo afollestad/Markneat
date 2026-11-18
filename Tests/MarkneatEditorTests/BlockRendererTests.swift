@@ -19,6 +19,20 @@ struct BlockRendererTests {
         (text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits ?? []
     }
 
+    /// A rich-text copy leaves out link definitions, which no renderer shows, but not one an edit left reading as a
+    /// paragraph (a title half typed), which the file shows as one.
+    @Test
+    func aRichTextCopyShowsADefinitionLeftUnfinished() throws {
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[foo]: /url \"title\"\n"))
+        func copied() throws -> String {
+            let rtf = try #require(RichTextRenderer.rtf(of: document, theme: theme))
+            return try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil).string
+        }
+        #expect(try copied() == "Intro.")
+        document.replaceContent(at: 1, with: .text("[foo]: /url \"ti"))
+        #expect(try copied() == "Intro.\n[foo]: /url \"ti")
+    }
+
     @Test
     func paragraphShowsItsInlineStylesWithoutTheirSyntax() {
         let text = render("**bold** *italic* ***both*** `code` ~~gone~~ [link](https://example.com)\n")

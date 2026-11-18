@@ -44,6 +44,10 @@ public final class EditorController {
     }()
     /// What the undo history's steps keep alive, which it bounds (`UndoMemory`).
     let undoMemory = UndoMemory()
+    /// Counts the saves that read the file back as other blocks while undo kept its steps (`takeUndo(from:to:reread:)`).
+    /// A step made before one puts its document back whole, as a reload shows a file (`EditHistory`): showing it from
+    /// the leaf it changed on assumes the blocks before that leaf are the ones it left, which a re-read can change.
+    private(set) var rereads = 0
     weak var listView: BlockListView?
     /// A caret to place once the view shows its document, as for a new file, or a range to select there, as for a
     /// workspace search's match.
@@ -83,6 +87,18 @@ public final class EditorController {
         listView?.history.breakTypingRun()
     }
 
+    /// Keeps the undo history as the view goes from showing generation `shown` to `generation`, when that only re-reads
+    /// the one before it (a save the file read back as other blocks, `reread`, `DocumentSession.rereadGeneration`): each
+    /// step is a whole earlier document, which still says what it said. Forgets it otherwise, as for a reload.
+    func takeUndo(from shown: Int?, to generation: Int, reread: Int?) {
+        if reread == generation, shown == generation - 1 {
+            rereads += 1
+            listView?.history.breakTypingRun()
+        } else {
+            resetUndo()
+        }
+    }
+
     /// Commits an input method's composition, so it isn't lost to a mode switch, a file switch, or a save before
     /// quitting. (A reload waits for it on its own: the composition counts as an uncommitted edit, `onComposingChange`.)
     public func finishComposition() {
@@ -91,12 +107,17 @@ public final class EditorController {
 
     /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
     /// block: what `commit` does when the document changed under the view. Undo goes, as for any document the view
-    /// didn't make: its steps, put back one range at a time, assume the blocks around them are the ones they left.
-    public func show(_ document: MarkdownDocument?, generation: Int) {
+    /// didn't make, unless it only re-reads the one the view showed (`reread`, `takeUndo(from:to:reread:)`).
+    public func show(_ document: MarkdownDocument?, generation: Int, reread: Int? = nil) {
+        // Read first: swapping can hand the keyboard on, which an input method answers while the run loop turns, and
+        // SwiftUI's update for the same generation would move it there.
+        let shown = documentGeneration
+        // Before undo's count of re-reads moves on: this ends a Writing Tools session, whose step, made against the
+        // blocks shown until now, must be put back whole.
         listView?.setDocument(document)
         // Only now: anything committed while the view swapped was made against the old blocks, and is refused.
         documentGeneration = generation
-        resetUndo()
+        takeUndo(from: shown, to: generation, reread: reread)
     }
 
     /// Puts the caret at the start of the document, now or once it's on screen, giving an empty one a paragraph to type
@@ -287,6 +308,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
     let imageDirectory: URL?
     /// Whether the person let this document load images from the web.
     let allowsRemoteImages: Bool
+    /// The last generation that only re-read the one before it (`DocumentSession.rereadGeneration`), which keeps undo.
+    let rereadGeneration: Int?
     let controller: EditorController
 
     public init(
@@ -297,10 +320,12 @@ public struct MarkdownEditorView: NSViewRepresentable {
         isEditable: Bool = false,
         imageDirectory: URL? = nil,
         allowsRemoteImages: Bool = false,
+        rereadGeneration: Int? = nil,
         controller: EditorController
     ) {
         self.document = document
         self.generation = generation
+        self.rereadGeneration = rereadGeneration
         self.isComplete = isComplete
         self.theme = theme
         self.isEditable = isEditable
@@ -336,16 +361,18 @@ public struct MarkdownEditorView: NSViewRepresentable {
             controller.attach(view)
             controller.restorePlace(in: view)
         } else if coordinator.generation != generation {
+            // What the view shows: the coordinator's lags behind the view's own commits and undos until this update.
+            let shownGeneration = controller.documentGeneration
             coordinator.generation = generation
             // The view's own edit, committed through `EditorController.commit`, arrives here as a new generation of
             // the document it already shows.
             if let document, let shown = view.document, document.leaves.isIdentical(to: shown.leaves) {
                 view.document = document
             } else {
-                // A reload, or a save the file read back differently from, or the whole of a file whose start showed;
-                // the history's steps don't fit it.
+                // A reload, or the whole of a file whose start showed, which the history's steps don't fit; or a save
+                // the file read back differently from, which they still do. Shown first, as `EditorController.show` does.
                 view.setDocument(document, complete: isComplete)
-                controller.resetUndo()
+                controller.takeUndo(from: shownGeneration, to: generation, reread: rereadGeneration)
             }
             // Only now: anything committed while the view swapped was made against the old blocks, and is refused.
             controller.documentGeneration = generation

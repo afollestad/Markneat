@@ -148,14 +148,17 @@ extension MarkdownSerializerTests {
 
     /// Text deleted from a paragraph leaves the rest reading as the view shows it: a bare URL that comes to follow a
     /// letter or a tag, where GFM wouldn't link it, or one whose `http://` went, is written as a link that holds
-    /// anywhere; touching runs of one style written with different delimiters are written as one; and where a run's
-    /// kept bytes meet and make syntax (a tag, a link), it's written afresh, not in safe mode.
+    /// anywhere; touching runs of one style are written as one where their delimiters would run together, as touching
+    /// code spans' fences would, and as they were where they read apart; and where a run's kept bytes meet and make
+    /// syntax (a tag, a link), it's written afresh, not in safe mode.
     @Test(arguments: [
         ("Docs at https://example.com/docs today\n", 7, 1, "Docs at<https://example.com/docs> today\n"),
         ("See www.example.com today\n", 3, 1, "See[www.example.com](http://www.example.com) today\n"),
         ("Visit http://localhost:8080/ today\n", 6, 7, "Visit [localhost:8080/](http://localhost:8080/) today\n"),
         ("<b>see www.example.com</b> more\n", 0, 4, "<b>[www.example.com](http://www.example.com)</b> more\n"),
-        ("*one* _two_\n", 3, 1, "*onetwo*\n"),
+        ("*one* *two*\n", 3, 1, "*onetwo*\n"),
+        ("*one* _two_\n", 3, 1, "*one*_two_\n"),
+        ("__a__ `x` y `z` __b__\n", 3, 3, "__a__ `xz` __b__\n"),
         ("If a < b and c > d, see *this*.\n", 6, 1, "If a \\<b and c > d, see *this*.\n"),
         ("Say [x] (y) now.\n", 7, 1, "Say [x\\](y) now.\n"),
         ("Calc a*(b) c* with $\\{x\\}$ and [[_inbox]] &amp;amp; done.\n", 0, 6, "\\*(b) c* with $\\{x\\}$ and [[_inbox]] &amp;amp; done.\n")

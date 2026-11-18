@@ -62,6 +62,8 @@ final class EditHistory {
         if grouped {
             undoManager.beginUndoGrouping()
         }
+        var snapshot = snapshot
+        snapshot.rereads = controller.rereads
         let step = controller.undoMemory.step(keeping: snapshot.document, onRedoStack: undoManager.isUndoing)
         undoManager.registerUndo(withTarget: step) { [weak controller, step] _ in
             withExtendedLifetime(step) {
@@ -93,7 +95,11 @@ final class EditHistory {
         let selection = list.selection
         let blocks = list.blockSelection
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
-        let committed = if snapshot.diffs {
+        // Across a save that read the file back as other blocks, either way, the two documents' blocks needn't line up.
+        let showsWhole = snapshot.showsWhole || snapshot.rereads != list.controller?.rereads
+        let committed = if showsWhole {
+            list.commitEdit(replacingWhole: { $0 = snapshot.document })
+        } else if snapshot.diffs {
             list.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)?.document
         } else if let touched = snapshot.touched {
             list.commitEdit(changing: touched) { $0 = snapshot.document }
@@ -112,6 +118,7 @@ final class EditHistory {
             touched: snapshot.touched
         )
         reverse.diffs = snapshot.diffs
+        reverse.showsWhole = showsWhole
         // The same leaves, as they stand in the document this put back.
         reverse.span = snapshot.span.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
         register(reverse, named: name)
@@ -230,6 +237,11 @@ struct EditSnapshot {
     /// For an edit that `diffs`, the leaves putting it back shows afresh, in the document it's put back over: found once,
     /// as the edit was made, since a save in between would make comparing the documents find every leaf changed.
     var span: Range<Int>?
+    /// `EditorController.rereads` when the step was recorded: a step from before a save read the file back as other
+    /// blocks is put back whole.
+    var rereads = 0
+    /// Whether putting the step back shows the document afresh whole: the opposite of one that was.
+    var showsWhole = false
 }
 
 /// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's steps.

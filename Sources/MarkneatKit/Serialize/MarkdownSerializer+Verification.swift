@@ -26,6 +26,17 @@ extension Writer {
                     // An empty paragraph kept from an earlier save: its blank line (or bare marker) reads as nothing.
                     content = .inline(.empty)
                 }
+                // The paragraph the file reads a definition an edit left unfinished as.
+                if case .raw = leaves[index].kind, let paragraph = MarkdownDocument.paragraphText(
+                    ofUnreadDefinition: leaves[index].kind,
+                    content: LeafContentReader.content(of: document.leaves[index], in: document)
+                ) {
+                    return BlockSignature.Block(
+                        kind: .paragraph,
+                        containers: leaves[index].containers,
+                        content: comparesContent[index] ? .inline(paragraph) : nil
+                    )
+                }
                 return BlockSignature.Block(kind: leaves[index].kind, containers: leaves[index].containers, content: content)
             })
             let parsedLeaves = Array(parsed.leaves)

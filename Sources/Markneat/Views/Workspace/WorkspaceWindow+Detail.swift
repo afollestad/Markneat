@@ -76,6 +76,7 @@ private struct SessionPane: View {
                         isEditable: session.isEditable,
                         imageDirectory: session.url.deletingLastPathComponent(),
                         allowsRemoteImages: model.allowsRemoteImages,
+                        rereadGeneration: session.rereadGeneration,
                         controller: document.renderedEditor
                     )
                     // A view per file: each session counts its own generations, so two files' counts can match.

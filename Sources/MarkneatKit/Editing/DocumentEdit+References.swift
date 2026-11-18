@@ -9,16 +9,8 @@ extension MarkdownDocument {
     /// (`Writer.references(in:)`), and updates the leaves whose links change with it: an untouched leaf's measures (its
     /// content follows `references` by itself), an edited one's reference links.
     mutating func definitionsChanged() {
-        var table = ReferenceTable()
-        var edited: [Int] = []
-        for (index, leaf) in leaves.enumerated() {
-            if leaf.kind == .raw(.referenceDefinition) {
-                table.add(CMarkReferences.leadingDefinitions(in: definitionText(of: leaf)[...]))
-            }
-            if case .edited = leaf.body {
-                edited.append(index)
-            }
-        }
+        let read = definitionLeaves()
+        let (table, edited) = (read.table, read.edited)
         let changed = table.labels(changedFrom: references)
         guard !changed.isEmpty else {
             return
@@ -45,10 +37,73 @@ extension MarkdownDocument {
         for (index, leaf) in updates {
             leaves[index] = leaf
         }
+        recheckUnfinishedDefinitions(read.unfinished, naming: shown)
+    }
+
+    /// The definitions the leaves hold, the leaves edited, and the definition leaves that may be left unfinished
+    /// (`paragraphText(ofUnreadDefinition:content:)`): a link's that defines nothing, and every footnote's.
+    private func definitionLeaves() -> DefinitionLeaves {
+        var read = DefinitionLeaves()
+        for (index, leaf) in leaves.enumerated() {
+            if leaf.kind == .raw(.referenceDefinition) {
+                let found = CMarkReferences.leadingDefinitions(in: definitionText(of: leaf)[...])
+                read.table.add(found)
+                if found.isEmpty {
+                    read.unfinished.append(index)
+                }
+            } else if leaf.kind == .raw(.footnoteDefinition) {
+                read.unfinished.append(index)
+            }
+            if case .edited = leaf.body {
+                read.edited.append(index)
+            }
+        }
+        return read
+    }
+
+    /// Marks edited each definition leaf of `candidates` left unfinished that names a label of `labels`, which just came
+    /// to be defined or stopped being: saved as the paragraph of its text the file read, it's clean, and the file now
+    /// reads a link there or none, which the next save, comparing it again, reads back as the file has it.
+    private mutating func recheckUnfinishedDefinitions(_ candidates: [Int], naming labels: Set<String>) {
+        guard !labels.isEmpty else {
+            return
+        }
+        for index in candidates {
+            let leaf = leaves[index]
+            let text = definitionText(of: leaf)
+            // A footnote is a candidate however it reads; most do read as one, which this tells cheaply. A link's reads
+            // as none (a blank one names no label).
+            guard leaf.kind != .raw(.footnoteDefinition) || !BlockWalker.startsFootnoteDefinition(text),
+                  InlineParser.namesLabel(in: text, where: labels.contains) else {
+                continue
+            }
+            // It defines nothing before or after, so the definitions stay as just read.
+            replaceContent(at: index, with: LeafContentReader.content(of: leaf, in: self), keepingPrefixes: true, rereadingDefinitions: false)
+        }
+    }
+
+    /// What a definition leaf of `kind` holding `content` shows in the file once an edit left it not reading as
+    /// definitions (a title half typed, `[a]: /u "ti`): a paragraph of its text, taken literally; `nil` for any other
+    /// leaf. The model keeps it a definition, shown as its source and written as it is, so the edit finished makes it
+    /// one again, where a paragraph's text would be escaped (`[a\]: /u "title"`). Saving checks that the file reads it
+    /// as this paragraph (one whose text reads otherwise, `&amp;` or a `\*`, reads the file again), and exports show it.
+    public static func paragraphText(ofUnreadDefinition kind: LeafKind, content: LeafContent) -> InlineContent? {
+        // One emptied reads as nothing at all, which the file then holds no block for: saving reads it again.
+        guard case .raw(let reason) = kind, reason == .referenceDefinition || reason == .footnoteDefinition,
+              content.asText.contains(where: { !$0.isWhitespace }), definitionReason(of: content) == nil else {
+            return nil
+        }
+        return InlineContent(text: content.asText)
+    }
+
+    /// What the file shows for a definition left unfinished (`paragraphText(ofUnreadDefinition:content:)`): its text as
+    /// a paragraph, which the save check found reads as that text, but for addresses GFM links in it.
+    public static func paragraph(ofUnreadDefinition content: LeafContent, references: ReferenceTable) -> InlineContent {
+        InlineParser.parse(definitionText(of: content.asText), references: references)
     }
 
     /// The sort of definition an edited footnote or reference definition leaf holding `content` is now, as parsing
-    /// would read it, or `nil` when it reads as neither (saving then finds a paragraph, and parses the file again).
+    /// would read it, or `nil` when it reads as neither (`paragraphText(ofUnreadDefinition:content:)`).
     static func definitionReason(of content: LeafContent) -> RawReason? {
         let text = definitionText(of: content.asText)
         if BlockWalker.startsFootnoteDefinition(text) {
@@ -223,4 +278,11 @@ private extension InlineContent {
             return nil
         }
     }
+}
+
+/// What `MarkdownDocument.definitionsChanged()` reads off the leaves.
+private struct DefinitionLeaves {
+    var table = ReferenceTable()
+    var edited: [Int] = []
+    var unfinished: [Int] = []
 }

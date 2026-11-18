@@ -124,6 +124,31 @@ extension BlockListView {
         return (new, span)
     }
 
+    /// `commitEdit` for an undo step from before a save read the file back as other blocks (`EditorController.rereads`),
+    /// and its opposite: the documents' blocks needn't line up anywhere, so the one put back is shown afresh whole, keeping
+    /// the place and the caret's block, as a reload is.
+    @discardableResult
+    func commitEdit(replacingWhole change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
+        guard let old = document else {
+            return nil
+        }
+        writingTools.personWillEdit()
+        let new: MarkdownDocument
+        if let commit = controller?.commit {
+            guard let committed = commit(change) else {
+                return nil
+            }
+            new = committed
+        } else {
+            var copy = old
+            change(&copy)
+            new = copy
+        }
+        setDocument(new)
+        controller?.onEdit?()
+        return new
+    }
+
     /// `span` of a document's leaves, in the document an edit made of it, whose leaf count differs by `delta`: what
     /// undoing the edit shows afresh.
     static func mirrored(_ span: Range<Int>, by delta: Int) -> Range<Int> {

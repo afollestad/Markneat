@@ -227,7 +227,14 @@ struct InlineSerializer {
         case .image(let image):
             return Atom(range: span.range, markdown: Self.image(image, safe: safe))
         case .code(let backticks):
-            return Atom(range: span.range, markdown: Self.code(string, backticks: backticks))
+            // In a link's text, a bracket would end it; a link over part of it is written around all of it.
+            let inLinkText = content.spans.contains { other in
+                guard case .link = other.style else {
+                    return false
+                }
+                return other.range.overlaps(span.range)
+            }
+            return Atom(range: span.range, markdown: Self.code(string, backticks: backticks, inLinkText: inLinkText))
         case .raw:
             return Atom(range: span.range, markdown: string)
         case .link(let link) where !safe && link.form == .autolink && string.hasPrefix("www.") && "http://" + string == link.destination:

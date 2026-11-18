@@ -253,8 +253,12 @@ struct InlineSignature: Equatable, CustomStringConvertible {
     /// doesn't link yet, in whichever autolink form fits. It mustn't have fewer, which happens where the text around a
     /// bare URL stops GFM from linking it (a `[` still open before it, a `-` typed onto an address's end).
     func readsBack(as model: InlineSignature) -> Bool {
-        guard text == model.text, styles == model.styles else {
+        guard text == model.text else {
             return false
+        }
+        guard styles == model.styles else {
+            // A raw run read as text links nothing of its own: an address in it would link the text after it too.
+            return Self.showsRawAsText(styles, model.styles) && selfLinks == model.selfLinks
         }
         var available = selfLinks
         for link in model.selfLinks {
@@ -305,6 +309,22 @@ struct InlineSignature: Equatable, CustomStringConvertible {
                 return covered.isEmpty ? nil : key + "|" + covered
             }
         }.sorted()
+    }
+
+    /// Whether the styles a file reads (`file`) are `model`'s but for raw runs it reads as the text they show. A raw run
+    /// is written as it is (`InlineSerializer`), so one an edit took out of reading as HTML (`<a hr"ef="u">` while its
+    /// quote is retyped) shows the same characters as text, here and in any renderer; the model keeps it raw, so the tag
+    /// finished reads as HTML again, rather than a re-read making it text, which would then escape it. Both are sorted.
+    private static func showsRawAsText(_ file: [String], _ model: [String]) -> Bool {
+        var fileIndex = 0
+        for style in model {
+            if fileIndex < file.count, file[fileIndex] == style {
+                fileIndex += 1
+            } else if !style.hasPrefix("raw|") {
+                return false
+            }
+        }
+        return fileIndex == file.count
     }
 
     private static func merged(_ ranges: [Range<Int>]) -> [Range<Int>] {

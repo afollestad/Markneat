@@ -97,9 +97,10 @@ extension InlineSerializer {
 
     /// A code span: backticks one longer than any run inside, padded when the text starts or ends with a backtick, or
     /// with a space on both ends (which CommonMark would strip). `backticks` 0 means it was an HTML `<code>` tag.
-    static func code(_ text: String, backticks: Int) -> String {
+    static func code(_ text: String, backticks: Int, inLinkText: Bool = false) -> String {
         guard backticks > 0 else {
-            return "<code>" + MarkdownEscaper.escapeInline(Substring(text), before: nil, after: nil, safe: false) + "</code>"
+            // Its text is Markdown's, which a bracket would end in a link's text.
+            return "<code>" + MarkdownEscaper.escapeInline(Substring(text), before: nil, after: nil, safe: false, inLinkText: inLinkText) + "</code>"
         }
         let longestRun = text.split(whereSeparator: { $0 != "`" }).map(\.count).max() ?? 0
         let fence = String(repeating: "`", count: max(backticks, longestRun + 1))

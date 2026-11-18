@@ -33,8 +33,9 @@ extension MarkdownDocument {
 
     /// Replaces the leaf's content, keeping the prefixes its lines were written with when `keepingPrefixes`. Callers
     /// that just changed the leaf's kind pass `false` unless both kinds keep them: code's indent, kept for a
-    /// paragraph, would make it code again.
-    mutating func replaceContent(at index: Int, with content: LeafContent, keepingPrefixes: Bool) {
+    /// paragraph, would make it code again. A caller that knows the definitions don't change passes
+    /// `rereadingDefinitions: false`.
+    mutating func replaceContent(at index: Int, with content: LeafContent, keepingPrefixes: Bool, rereadingDefinitions: Bool = true) {
         var leaf = leaves[index]
         // Empty as written, which a save leaves an emptied item's first block, not empty from an edit since.
         let wasWrittenEmpty = if case .edited = leaf.body { false } else { leaf.kind == .paragraph && leaf.summary.displayLength == 0 }
@@ -52,7 +53,7 @@ extension MarkdownDocument {
             separateFromEmptiedItem(after: index)
         }
         // A footnote, before and after, defines no link.
-        if wasReference || leaf.kind == .raw(.referenceDefinition) {
+        if rereadingDefinitions, wasReference || leaf.kind == .raw(.referenceDefinition) {
             definitionsChanged()
         }
     }

@@ -5,7 +5,8 @@ import Foundation
 extension InlineSerializer {
     /// `content` with touching runs of one style written in Markdown (the space between `*one* _two_` deleted) as one
     /// span: written apart, their delimiters would run together (`*one**two*`, the `_` taking `*` against a letter) and
-    /// read as something else. Only where nothing else is written between them (no other span starts or ends there):
+    /// read as something else, as two code spans' fences do (`` `one``two` `` is one span holding backticks). Only where
+    /// nothing else is written between them (no other span starts or ends there):
     /// after a link's `](…)`, or as HTML tags, they read apart. The origins they held then lie under a larger span, and
     /// aren't used (`usableOrigins`).
     static func joiningTouchingRuns(_ content: InlineContent) -> InlineContent {
@@ -27,7 +28,8 @@ extension InlineSerializer {
         for group in groups.values {
             var current: InlineSpan?
             for span in group.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
-                if let run = current, run.range.upperBound == span.range.lowerBound, edges[span.range.lowerBound] == 2 {
+                if let run = current, run.range.upperBound == span.range.lowerBound, edges[span.range.lowerBound] == 2,
+                   !readApart(run, span, in: content) {
                     current = InlineSpan(run.range.lowerBound..<span.range.upperBound, run.style)
                     joined = true
                 } else {
@@ -44,7 +46,22 @@ extension InlineSerializer {
         return InlineContent(text: content.text, spans: spans, origins: content.origins)
     }
 
-    /// Which runs read as one style however they're delimited (`*` or `_`, `~` or `~~`); HTML tags read apart anyway.
+    /// Whether touching runs `first` and `second` read as they do written as their sources, side by side (`*a*_b_`, as
+    /// a file had them): joined, both would be written afresh as one (`*ab*`), however far off the edit was.
+    private static func readApart(_ first: InlineSpan, _ second: InlineSpan, in content: InlineContent) -> Bool {
+        guard let before = content.origins.first(where: { $0.displayRange == first.range }),
+              let after = content.origins.first(where: { $0.displayRange == second.range }) else {
+            return false
+        }
+        let references = ReferenceTable()
+        func read(_ source: String) -> InlineContent {
+            InlineParser.parse(Array(source.utf8), references: references)
+        }
+        return InlineSignature(read(before.source + after.source)) == InlineSignature(read(before.source).appending(read(after.source)))
+    }
+
+    /// Which runs read as one style however they're delimited (`*` or `_`, `~` or `~~`, any fence); HTML tags read
+    /// apart anyway (`<code>` is `backticks` 0).
     private static func joinKind(_ style: InlineStyle) -> Int? {
         switch style {
         case .strong(let delimiter) where !delimiter.isHTML:
@@ -53,6 +70,8 @@ extension InlineSerializer {
             1
         case .strikethrough(let delimiter) where !delimiter.isHTML:
             2
+        case .code(let backticks) where backticks > 0:
+            3
         default:
             nil
         }
@@ -148,15 +167,18 @@ extension InlineSerializer {
 
     /// Whether `origin` opens or closes with an `_` delimiter (a span starting or ending at its edge) where a letter or
     /// digit now touches it, as once the space beside it is deleted or text is typed against it: within a word, `_`
-    /// neither opens nor closes emphasis. Written afresh, the emphasis takes `*`, which does. An `_` that's text (a
-    /// formula's subscript, a wiki link's `_inbox`) stays as written; should it pair with another, saving's next try
-    /// writes it afresh (`MarkdownSerializer+Body`).
+    /// neither opens nor closes emphasis. Written afresh, the emphasis takes `*`, which does. A run beside it whose
+    /// syntax ends or starts there (`*a*_b_`) stands between. An `_` that's text (a formula's subscript, a wiki link's
+    /// `_inbox`) stays as written; should it pair with another, saving's next try writes it afresh
+    /// (`MarkdownSerializer+Body`).
     private func underscoreTouchesAWord(_ origin: InlineOrigin, in units: [UInt16]) -> Bool {
         let range = origin.displayRange
         let opens = origin.source.hasPrefix("_") && content.spans.contains { $0.range.lowerBound == range.lowerBound && $0.style.isEmphasisLike }
         let closes = origin.source.hasSuffix("_") && content.spans.contains { $0.range.upperBound == range.upperBound && $0.style.isEmphasisLike }
-        return (opens && Self.isWordCharacter(at: range.lowerBound - 1, in: units))
-            || (closes && Self.isWordCharacter(at: range.upperBound, in: units))
+        let delimitedBefore = content.spans.contains { $0.range.upperBound == range.lowerBound && $0.style.writesSyntax(atEnd: true) }
+        let delimitedAfter = content.spans.contains { $0.range.lowerBound == range.upperBound && $0.style.writesSyntax(atEnd: false) }
+        return (opens && !delimitedBefore && Self.isWordCharacter(at: range.lowerBound - 1, in: units))
+            || (closes && !delimitedAfter && Self.isWordCharacter(at: range.upperBound, in: units))
     }
 
     /// For an origin that's a bare URL or address (GFM's extended autolink, not in angle brackets): the link as it holds
@@ -404,5 +426,23 @@ private extension InlineStyle {
             return true
         }
         return false
+    }
+
+    /// Whether a run of this style is written with syntax of its own at its end (`atEnd`) or start that keeps an `_`
+    /// beside it from touching the run's text: a `*` delimiter, a tag, a link's brackets. An `_` delimiter runs together
+    /// with it, and cmark-gfm lets no `_` open or close against a `~`. A bare autolink starts with its text wherever GFM
+    /// links one (an `_` before it doesn't stop it), and ends in brackets wherever its text would run on
+    /// (`endsBareLink`), as it would into an `_`; raw source is its text.
+    func writesSyntax(atEnd: Bool) -> Bool {
+        switch self {
+        case .strong(let delimiter), .emphasis(let delimiter), .strikethrough(let delimiter):
+            delimiter == .asterisk || delimiter.isHTML
+        case .underline, .code, .image:
+            true
+        case .link(let link):
+            atEnd || link.form != .autolink
+        case .softBreak, .hardBreak, .raw:
+            false
+        }
     }
 }

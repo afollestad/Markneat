@@ -9,7 +9,7 @@ public enum HTMLRenderer {
     /// The blocks of `document` as an HTML fragment, each image's source passed through `imageSource` when there is one
     /// (export points them at copies beside the page), in images and in HTML blocks' `<img>` tags alike.
     public static func html(of document: MarkdownDocument, imageSource: ((String) -> String)? = nil) -> String {
-        var writer = HTMLBlockWriter(imageSource: imageSource)
+        var writer = HTMLBlockWriter(imageSource: imageSource, references: document.references)
         for (index, leaf) in document.leaves.enumerated() {
             writer.write(leaf, content: document.content(at: index))
         }
@@ -59,6 +59,8 @@ private struct HTMLBlockWriter {
     }
 
     let imageSource: ((String) -> String)?
+    /// The document's link definitions, for a definition an edit left unfinished, shown as the paragraph the file reads.
+    let references: ReferenceTable
     var output = ""
     private var open: [Open] = []
     private var table: UInt64?
@@ -66,8 +68,9 @@ private struct HTMLBlockWriter {
     /// A task item just opened, whose box goes before its first block's text.
     private var pendingTask: Bool?
 
-    init(imageSource: ((String) -> String)?) {
+    init(imageSource: ((String) -> String)?, references: ReferenceTable) {
         self.imageSource = imageSource
+        self.references = references
     }
 
     mutating func write(_ leaf: Leaf, content: LeafContent) {
@@ -166,6 +169,13 @@ private struct HTMLBlockWriter {
     }
 
     private mutating func writeBlock(_ leaf: Leaf, content: LeafContent) {
+        if MarkdownDocument.paragraphText(ofUnreadDefinition: leaf.kind, content: content) != nil {
+            // As the file reads it.
+            var paragraph = leaf
+            paragraph.kind = .paragraph
+            writeBlock(paragraph, content: .inline(MarkdownDocument.paragraph(ofUnreadDefinition: content, references: references)))
+            return
+        }
         switch leaf.kind {
         case .paragraph:
             writePendingTask()

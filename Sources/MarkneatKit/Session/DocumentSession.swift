@@ -60,7 +60,7 @@ public final class DocumentSession {
                 heldReparse = nil
                 // Read back while they were pending; taken up now, unless an edit came since, whose save reads back.
                 if held.generation == generation {
-                    setDocument(held.document, saved: true)
+                    setDocument(held.document, saved: true, rereading: true)
                     hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
                 }
             }
@@ -104,6 +104,11 @@ public final class DocumentSession {
     /// Counts changes to `document`'s content: loads, reloads, and edits, but not a save's re-basing on what it wrote,
     /// which changes nothing shown. Read it beside `document`, whose changes it follows.
     public var contentGeneration: Int { generation }
+    /// The `contentGeneration` a save last made by reading back what it wrote, which the file reads as other blocks than
+    /// the document's (`SerializedDocument.isReparsed`). It holds the text of the one before it, read as the file reads
+    /// it, so an editor's undo steps, each a whole earlier document, still apply to it; a reload, or source mode's edit,
+    /// brings other text.
+    @ObservationIgnored public private(set) var rereadGeneration: Int?
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored var autosaveTask: Task<Void, Never>?
@@ -238,9 +243,12 @@ public final class DocumentSession {
         }
     }
 
-    func setDocument(_ document: MarkdownDocument, saved: Bool = false) {
+    func setDocument(_ document: MarkdownDocument, saved: Bool = false, rereading: Bool = false) {
         self.document = document
         generation += 1
+        if rereading {
+            rereadGeneration = generation
+        }
         let generation = generation
         state.update { values in
             values.document = document
@@ -263,7 +271,7 @@ public final class DocumentSession {
                 if hasUncommittedEdits {
                     heldReparse = (serialized.document, generation)
                 } else {
-                    setDocument(serialized.document, saved: true)
+                    setDocument(serialized.document, saved: true, rereading: true)
                 }
             } else {
                 document = serialized.document
