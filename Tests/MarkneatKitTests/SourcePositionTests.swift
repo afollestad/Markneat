@@ -13,6 +13,35 @@ struct SourcePositionTests {
         DocumentPosition(index: index, offset: offset)
     }
 
+    /// The empty paragraph the editor makes at the end for the caret, which writes nothing, stands at the source's end
+    /// both ways, so the caret carries between the modes; the blocks before it map as ever.
+    @Test(arguments: ["", "Intro.", "Intro.\n\n```\ncode\n```\n"])
+    func anUnwrittenParagraphAtTheEndStandsAtTheSourcesEnd(_ markdown: String) {
+        var document = parse(markdown)
+        let end = document.leaves.count
+        document.insert([(kind: .paragraph, content: .inline(.empty))], at: end, containers: .root)
+        #expect(document.sourceOffset(of: at(end, 0)) == markdown.utf8.count)
+        #expect(document.position(atSourceOffset: markdown.utf8.count) == at(end, 0))
+        if end > 0 {
+            #expect(document.sourceOffset(of: at(0, 2)) == 2)
+            #expect(document.position(atSourceOffset: 2) == at(0, 2))
+        }
+    }
+
+    /// Empty paragraphs at the end, more than one (Return twice there), have no bytes before which the blocks above them
+    /// could be missed: those map as ever, saved or not.
+    @Test
+    func blocksBeforeEmptyParagraphsAtTheEndMapAsEver() {
+        var document = parse("a\n\nb\n\nc\n\nd\n")
+        document.insert([(kind: .paragraph, content: .inline(.empty)), (kind: .paragraph, content: .inline(.empty))], at: 4, containers: .root)
+        for version in [document, MarkdownSerializer.serialize(document).document] {
+            #expect(version.position(atSourceOffset: 9) == at(3, 0))
+            #expect(version.position(atSourceOffset: 10) == at(3, 1))
+            #expect(version.position(atSourceOffset: 0) == at(0, 0))
+            #expect(version.position(atSourceOffset: 12) == at(4, 0))
+        }
+    }
+
     /// Bytes and UTF-16 units part ways at the first character outside ASCII.
     @Test
     func multibyteTextCountsInBothUnits() {

@@ -8,8 +8,10 @@ import SwiftUI
 public final class EditorController {
     /// Applies an edit to the file's document wherever the app keeps it, returning the document after it, or `nil` when
     /// it couldn't: the file stopped being editable, or its document is no longer `documentGeneration` (a reload
-    /// replaced it), so the edit's leaf indices don't fit. The rendered view edits only through this.
-    public var commit: ((_ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument?)?
+    /// replaced it), so the edit's leaf indices don't fit. The rendered view edits only through this. `changesFile` is
+    /// false for the empty paragraph the view makes at the document's end for the caret, which the file holds nothing
+    /// of until it's typed in (`DocumentSession.edit(_:changesFile:)`).
+    public var commit: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: Bool) -> MarkdownDocument?)?
     /// Called after each edit the rendered view commits.
     public var onEdit: (() -> Void)?
     /// Called as an input method starts or stops composing in a block, whose marked text isn't in the document yet.

@@ -68,12 +68,59 @@ extension WorkspaceWindowModelTests {
         let heading = LeafKind.heading(level: 1, style: .atx(closed: false))
         // As the view does once it shows the document; without a window here, it never mounts.
         document.renderedEditor.documentGeneration = session.contentGeneration
-        let committed = document.renderedEditor.commit? { model in
+        let committed = document.renderedEditor.commit?({ model in
             model.insert([(kind: heading, content: .inline(InlineContent(text: "Trip Plans")))], at: 0, containers: .root)
-        }
+        }, true)
         #expect(committed?.leaves.count == 1)
         await window.autoName()
         #expect(window.openFile == "Trip Plans.md")
+        await window.deactivate()
+    }
+
+    /// The empty paragraph the rendered view makes for the caret in a new, empty file (or at another file's end) is no
+    /// change to the file: the window isn't marked edited, and nothing is written; what's typed there then is.
+    @Test
+    func theParagraphMadeForTheCaretLeavesTheFileUnedited() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes), sourceMode: false)
+        await window.newFile()
+        let document = try #require(window.document)
+        let session = try #require(document.session)
+        try await waitUntil { session.phase == .ready }
+        document.renderedEditor.documentGeneration = session.contentGeneration
+        let made = document.renderedEditor.commit?({ model in
+            model.insert([(kind: .paragraph, content: .inline(.empty))], at: 0, containers: .root)
+        }, false)
+        #expect(made?.leaves.count == 1)
+        #expect(!session.hasUnsavedChanges)
+
+        let typed = document.renderedEditor.commit?({ $0.replaceContent(at: 0, with: .inline(InlineContent(text: "Typed"))) }, true)
+        #expect(typed != nil)
+        #expect(session.hasUnsavedChanges)
+        await window.deactivate()
+    }
+
+    /// A caret in the paragraph the rendered view made at the end for it, which the file holds nothing of, goes to the end
+    /// of source mode's text, rather than leaving the keyboard nowhere.
+    @Test
+    func aCaretInTheParagraphMadeAtTheEndGoesToTheTextsEnd() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes), sourceMode: false)
+        await window.open("Welcome.md")
+        let document = try #require(window.document)
+        let session = try #require(document.session)
+        try await waitUntil { session.phase == .ready }
+        document.renderedEditor.documentGeneration = session.contentGeneration
+        let end = try #require(session.document).leaves.count
+        let made = document.renderedEditor.commit?({ model in
+            model.insert([(kind: .paragraph, content: .inline(.empty))], at: end, containers: .root)
+        }, false)
+        #expect(made != nil)
+
+        await window.toggleSource()
+        #expect(document.sourceLocation(of: DocumentPosition(index: end, offset: 0)) == document.editor.currentText().utf16.count)
         await window.deactivate()
     }
 
@@ -150,12 +197,12 @@ extension WorkspaceWindowModelTests {
         let change: (inout MarkdownDocument) -> Void = { $0.replaceContent(at: 0, with: .inline(InlineContent(text: "Changed"))) }
 
         editor.documentGeneration = session.contentGeneration - 1
-        #expect(editor.commit?(change) == nil)
+        #expect(editor.commit?(change, true) == nil)
         // The view is shown the document as it is on the next turn, not inside the edit that was refused.
         try await waitUntil { editor.documentGeneration == session.contentGeneration }
         #expect(session.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Welcome to Markneat")
 
-        #expect(editor.commit?(change) != nil)
+        #expect(editor.commit?(change, true) != nil)
         #expect(editor.documentGeneration == session.contentGeneration)
         #expect(session.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Changed")
         await window.deactivate()

@@ -86,8 +86,9 @@ struct DocumentEditFuzzTests {
             }
         }
         return document.leaves.indices.allSatisfy { index in
+            // Blocks that write nothing at the end aren't written (`Writer.unwrittenStart`), and show no letters.
             guard let range = written[document.leaves[index].id] else {
-                return false
+                return letters(ofLeaf: index, in: document).isEmpty
             }
             return letters(writtenLetters(String(utf8: saved.bytes[range])), keep: letters(ofLeaf: index, in: document))
         }

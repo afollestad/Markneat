@@ -207,7 +207,7 @@ extension EditorWindowTests {
         let editing = Editing("A\n\nB\n\n- one\n- two\n\nC\n")
         defer { editing.close() }
         var session = editing.document
-        editing.controller.commit = { change in
+        editing.controller.commit = { change, _ in
             change(&session)
             return session
         }

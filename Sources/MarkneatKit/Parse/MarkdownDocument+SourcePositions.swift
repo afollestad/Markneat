@@ -5,28 +5,39 @@ import Foundation
 /// prefixes and leaf syntax it strips; inline text maps to its content through the top-level run (`InlineOrigin`)
 /// holding it, character by character, skipping the run's markup.
 extension MarkdownDocument {
-    /// The source byte `position` stands at, or `nil` when its leaf no longer points into the source (an edit since).
+    /// The source byte `position` stands at, or `nil` when its leaf no longer points into the source (an edit since). A
+    /// leaf that writes nothing at the end (`unwrittenStart`: the editor's paragraph for the caret there) stands at the
+    /// source's end.
     public func sourceOffset(of position: DocumentPosition) -> Int? {
-        guard position.index >= 0, position.index < leaves.count, let map = LeafSourceMap(leaves[position.index], in: self) else {
+        guard position.index >= 0, position.index < leaves.count else {
             return nil
+        }
+        guard let map = LeafSourceMap(leaves[position.index], in: self) else {
+            return position.index >= unwrittenStart ? source.bytes.count : nil
         }
         return map.source(ofContent: map.content(ofDisplay: position.offset))
     }
 
     /// The position the source byte `offset` stands at: in the last leaf starting at or before it, as far into that
-    /// leaf's content as the byte is. `nil` when no leaf there points into the source.
+    /// leaf's content as the byte is, or at the source's end, in the first leaf that writes nothing there. `nil` when no
+    /// leaf there points into the source.
     public func position(atSourceOffset offset: Int) -> DocumentPosition? {
-        guard let index = leafIndex(atSourceOffset: offset), let map = LeafSourceMap(leaves[index], in: self) else {
+        let unwritten = unwrittenStart
+        if unwritten < leaves.count, offset >= source.bytes.count {
+            return DocumentPosition(index: unwritten, offset: 0)
+        }
+        guard let index = leafIndex(atSourceOffset: offset, before: unwritten), let map = LeafSourceMap(leaves[index], in: self) else {
             return nil
         }
         return DocumentPosition(index: index, offset: map.display(ofContent: map.content(ofSource: offset)))
     }
 
-    /// The last leaf whose source starts at or before `offset`, by binary search over leaves in source order; a leaf
-    /// with no source of its own (an edit since) ends the search where it's found.
-    private func leafIndex(atSourceOffset offset: Int) -> Int? {
+    /// The last leaf before `end` whose source starts at or before `offset`, by binary search over leaves in source
+    /// order; a leaf with no source of its own (an edit since) ends the search where it's found, so the leaves that write
+    /// nothing at the end, which have none, are left out.
+    private func leafIndex(atSourceOffset offset: Int, before end: Int) -> Int? {
         var low = 0
-        var high = leaves.count - 1
+        var high = end - 1
         var found: Int?
         while low <= high {
             let middle = (low + high) / 2
@@ -40,7 +51,7 @@ extension MarkdownDocument {
                 high = middle - 1
             }
         }
-        return found ?? (leaves.isEmpty ? nil : 0)
+        return found ?? (end == 0 ? nil : 0)
     }
 }
 

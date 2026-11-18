@@ -225,7 +225,7 @@ extension DocumentEditTests {
     /// In an empty paragraph, the block takes its place; after one with text (or in a list item or quote), it goes right
     /// after it, in its containers.
     @Test(arguments: [
-        (InsertCommand.divider, "Intro\n\n---\n\n\n", 2),
+        (InsertCommand.divider, "Intro\n\n---\n", 2),
         (.codeBlock, "Intro\n\n```\n```\n", 1),
         (.taskList, "Intro\n\n- [ ] \n", 1),
         (.quote, "Intro\n\n>\n", 1)

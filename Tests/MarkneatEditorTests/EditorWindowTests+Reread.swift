@@ -179,7 +179,7 @@ private final class RereadFile {
 
     init(_ markdown: String) {
         document = MarkdownParser.parse(SourceBuffer(markdown))
-        controller.commit = { [unowned self] change in
+        controller.commit = { [unowned self] change, _ in
             guard controller.documentGeneration == generation else {
                 return nil
             }

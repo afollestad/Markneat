@@ -34,7 +34,7 @@ struct DocumentEditTests {
         let split = document.split(at: DocumentPosition(index: 0, offset: 5))
         let index = try #require(split)
         #expect(document.leaves[index].kind == .paragraph)
-        #expect(written(document) == "# Title\n\n\n")
+        #expect(written(document) == "# Title\n")
     }
 
     @Test

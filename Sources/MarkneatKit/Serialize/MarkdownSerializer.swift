@@ -3,7 +3,8 @@ import Foundation
 /// A document written out, and the same document re-based on what was written.
 public struct SerializedDocument: Sendable {
     public let bytes: [UInt8]
-    /// Every leaf clean again, pointing into `bytes`, with its identity kept.
+    /// Every leaf clean again, pointing into `bytes`, with its identity kept, but those that write nothing at the end,
+    /// which have no bytes there (`MarkdownSerializer+TrailingBlanks.swift`).
     public let document: MarkdownDocument
     /// Leaves whose Markdown didn't read back as what the model holds (their content, or the blocks and containers
     /// around them), even in safe mode; written anyway, as the closest rendering available.
@@ -66,8 +67,11 @@ struct Writer {
     /// Indices in `leaves` of those that wrote blank lines alone, which aren't `previousText` (few, so nothing is kept
     /// for each of the rest).
     var blankLeaves: [Int] = []
-    /// The leaves still to write, which code peeks into for the block after it (`codeRunOn(_:containers:at:)`).
+    /// The leaves still to write, which code peeks into for the block after it (`codeRunOn(_:containers:at:)`). It stops
+    /// at `unwrittenStart`: code before those sees no block after it, which an open fence would need closing for.
     var upcoming: PersistentBTree<Leaf>.Iterator
+    /// Where the blocks that write nothing at the document's end start (`MarkdownSerializer+TrailingBlanks.swift`).
+    let unwrittenStart: Int
     /// The frame index of the list item the last leaf written opened with its marker alone (`-`, or `- [ ] `), which
     /// reads as an item starting with a blank line: another blank line ends it, so none goes before more of it.
     var blankItemOpened: Int?
@@ -89,7 +93,10 @@ struct Writer {
     init(document: MarkdownDocument, verifiesContext: Bool) {
         self.document = document
         self.verifiesContext = verifiesContext
-        upcoming = document.leaves.makeIterator()
+        unwrittenStart = document.unwrittenStart
+        var written = document.leaves
+        written.removeSubrange(unwrittenStart..<written.count)
+        upcoming = written.makeIterator()
         lineEnding = Array(document.source.lineEnding.rawValue.utf8)
         numbering = ListNumbering(document)
         output.reserveCapacity(document.source.bytes.count + 1024)
@@ -247,9 +254,12 @@ struct Writer {
             output.replaceSubrange(0..<3, with: Array("***".utf8))
             source = SourceBuffer(bytes: output)
         }
+        let unwritten = unwrittenLeaves()
+        var rebasedLeaves = PersistentBTree(leaves)
+        rebasedLeaves.append(contentsOf: unwritten)
         var rebased = document.rebased(
             source: source,
-            leaves: PersistentBTree(leaves),
+            leaves: rebasedLeaves,
             references: references(in: source),
             epilogue: .source(epilogueStart..<output.count)
         )
@@ -262,6 +272,8 @@ struct Writer {
         if verifiesContext, reopensContainer() || !verifyRewrittenLeaves(references: rebased.references)
             || rebased.references.sources != document.references.sources {
             rebased = rebased.reparsedKeepingIdentities(writtenLeaves: leaves)
+            // The file's blocks, then the unwritten ones that open no container, which the file's may now name otherwise.
+            rebased.leaves.append(contentsOf: unwritten.filter { $0.containers.depth == 0 })
             isReparsed = true
         }
         rebased.indentedCodeWrittenFenced = writtenFenced

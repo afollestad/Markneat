@@ -8,7 +8,9 @@ extension BlockListView {
     /// Commits a structural edit (a split, a join, a new block) as an undo step of its own, recorded only once the app
     /// took the edit. Returns whether it did. `span`, the leaves the edit changes when the caller knows them, is shown
     /// afresh, doing it and undoing it: a delete from one leaf to another can change the last as well as the first,
-    /// where showing the leaves from `start` stops at the first one that's still the same block.
+    /// where showing the leaves from `start` stops at the first one that's still the same block. `changesFile` is false
+    /// for an edit the file holds nothing of, from `start` on (`addPlaceholder(inLastBlock:named:)`), which is committed
+    /// touching its leaves, as putting it back is.
     @discardableResult
     func commitStructural(
         touching start: Int,
@@ -18,6 +20,7 @@ extension BlockListView {
         changing changed: [Int]? = nil,
         diffing: Bool = false,
         span known: Range<Int>? = nil,
+        changesFile: Bool = true,
         _ change: (inout MarkdownDocument) -> Void
     ) -> Bool {
         guard let document else {
@@ -26,6 +29,8 @@ extension BlockListView {
         var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
         snapshot.touched = changed
         snapshot.diffs = diffing || known != nil
+        snapshot.changesFile = changesFile
+        assert(changesFile || (changed == nil && !snapshot.diffs), "Only an edit committed `touching` its leaves can change nothing the file holds")
         let committed: MarkdownDocument?
         if snapshot.diffs {
             let result = commitEdit(diffing: change, span: known)
@@ -35,7 +40,7 @@ extension BlockListView {
         } else if let changed {
             committed = commitEdit(changing: changed, change)
         } else {
-            committed = commitEdit(touching: start, change)
+            committed = commitEdit(touching: start, changesFile: changesFile, change)
         }
         guard committed != nil else {
             return false
@@ -54,7 +59,7 @@ extension BlockListView {
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit(change) else {
+            guard let committed = commit(change, true) else {
                 return nil
             }
             new = committed
@@ -108,7 +113,7 @@ extension BlockListView {
             guard let committed = commit({ document in
                 base = document
                 change(&document)
-            }) else {
+            }, true) else {
                 return nil
             }
             new = committed
@@ -135,7 +140,7 @@ extension BlockListView {
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit(change) else {
+            guard let committed = commit(change, true) else {
                 return nil
             }
             new = committed

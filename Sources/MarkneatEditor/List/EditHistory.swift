@@ -104,7 +104,7 @@ final class EditHistory {
         } else if let touched = snapshot.touched {
             list.commitEdit(changing: touched) { $0 = snapshot.document }
         } else {
-            list.commitEdit(touching: snapshot.start) { $0 = snapshot.document }
+            list.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
         }
         guard committed != nil else {
             return
@@ -119,6 +119,7 @@ final class EditHistory {
         )
         reverse.diffs = snapshot.diffs
         reverse.showsWhole = showsWhole
+        reverse.changesFile = snapshot.changesFile
         // The same leaves, as they stand in the document this put back.
         reverse.span = snapshot.span.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
         register(reverse, named: name)
@@ -242,6 +243,10 @@ struct EditSnapshot {
     var rereads = 0
     /// Whether putting the step back shows the document afresh whole: the opposite of one that was.
     var showsWhole = false
+    /// Whether the edit changed what the file holds: putting back one that didn't (the empty paragraph made for the caret
+    /// at the document's end, `BlockListView.addPlaceholder(inLastBlock:named:)`), or its opposite, doesn't either, so the
+    /// file isn't marked edited for it (`EditorController.commit`).
+    var changesFile = true
 }
 
 /// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's steps.

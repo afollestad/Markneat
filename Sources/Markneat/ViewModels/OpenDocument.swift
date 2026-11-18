@@ -97,7 +97,7 @@ final class OpenDocument {
             self?.textDidChange()
         }
         if case .session(let session) = content {
-            renderedEditor.commit = { [weak session, weak renderedEditor] change in
+            renderedEditor.commit = { [weak session, weak renderedEditor] change, changesFile in
                 guard let session, let renderedEditor, session.isEditable else {
                     return nil
                 }
@@ -115,7 +115,7 @@ final class OpenDocument {
                     }
                     return nil
                 }
-                session.edit(change)
+                session.edit(change, changesFile: changesFile)
                 renderedEditor.documentGeneration = session.contentGeneration
                 return session.document
             }

@@ -166,16 +166,22 @@ extension BlockListView {
     }
 
     /// Applies `change` to the document wherever the app keeps it (or here, with no controller), then updates the items
-    /// it touched, from leaf `start` on. `view`, the block being typed in, stays mounted with its caret.
+    /// it touched, from leaf `start` on. `view`, the block being typed in, stays mounted with its caret. `changesFile`
+    /// is false for a change the file holds nothing of (`addPlaceholder(inLastBlock:named:)`).
     @discardableResult
-    func commitEdit(touching start: Int, keeping view: TextBlockView? = nil, _ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
+    func commitEdit(
+        touching start: Int,
+        keeping view: TextBlockView? = nil,
+        changesFile: Bool = true,
+        _ change: (inout MarkdownDocument) -> Void
+    ) -> MarkdownDocument? {
         guard let old = document else {
             return nil
         }
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit(change) else {
+            guard let committed = commit(change, changesFile) else {
                 return nil
             }
             new = committed
@@ -339,36 +345,6 @@ extension BlockListView {
                 // drops any composition rather than committing it mid-edit).
                 window?.makeFirstResponder(canvas)
             }
-        }
-    }
-
-    /// Gives an empty document a paragraph, so the caret has a block to go to.
-    func ensureABlock() {
-        guard let document, document.leaves.isEmpty else {
-            return
-        }
-        commitEdit(touching: 0) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 0, containers: .root) }
-    }
-
-    /// A click below the last block: the caret goes to its end, or, after a block that doesn't take typing at its end
-    /// (code, a table, a divider, an image), to a new paragraph made there.
-    func clickedBelowLastBlock() {
-        ensureABlock()
-        guard let document, let last = document.leaves.last else {
-            return
-        }
-        let lastIndex = document.leaves.count - 1
-        // An image alone in its paragraph shows as a block of its own, which typing after would join.
-        let isImageBlock = if case .inline(let content) = document.content(at: lastIndex) { content.isLoneImage } else { false }
-        if Self.isInline(last.kind), !isImageBlock {
-            placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
-            return
-        }
-        let added = commitStructural(touching: lastIndex + 1) {
-            $0.insert([(kind: .paragraph, content: .inline(.empty))], at: lastIndex + 1, containers: .root)
-        }
-        if added {
-            placeCaret(at: DocumentPosition(index: lastIndex + 1, offset: 0))
         }
     }
 

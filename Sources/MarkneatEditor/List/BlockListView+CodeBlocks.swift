@@ -52,7 +52,8 @@ extension BlockListView {
     }
 
     /// The caret goes from leaf `leafIndex` to the empty paragraph after it, which is made (an undo step of its own) when
-    /// there's none.
+    /// there's none; after the document's last block, one the file holds nothing of until it's typed in
+    /// (`addPlaceholder(inLastBlock:named:)`).
     func leaveBlock(at leafIndex: Int) {
         commitMarkedText()
         guard let document else {
@@ -60,6 +61,12 @@ extension BlockListView {
         }
         if let next = document.emptyParagraph(after: leafIndex) {
             placeCaret(at: DocumentPosition(index: next, offset: 0))
+            return
+        }
+        if leafIndex == document.leaves.count - 1 {
+            if let made = addPlaceholder(inLastBlock: true, named: "Paragraph") {
+                placeCaret(at: DocumentPosition(index: made, offset: 0))
+            }
             return
         }
         var made: Int?

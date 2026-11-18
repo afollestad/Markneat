@@ -34,9 +34,10 @@ extension DocumentEditTests {
         ("Intro.\n\n> foo\n> bar\n", "Intro.\n\n>\n>\n> foo\n> bar\n"),
         ("- > foo\n", "- >\n  >\n  > foo\n"),
         ("> <div>\n> hi\n> </div>\n", ">\n>\n> <div>\n> hi\n> </div>\n"),
-        // A bare `>`, and an empty heading, leave two blank lines in a quote with nothing else.
+        // A bare `>` leaves two blank lines in a quote with nothing else; an empty heading, two empty paragraphs, the
+        // second at the file's end, which writes nothing there.
         (">\n", ">\n>\n>\n"),
-        ("> ##\n", ">\n>\n>\n")
+        ("> ##\n", ">\n")
     ])
     func returnAtAQuotesStart(source: String, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))

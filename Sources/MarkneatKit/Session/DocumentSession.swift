@@ -153,11 +153,25 @@ public final class DocumentSession {
     }
 
     /// Applies an edit and schedules an autosave. Ignored unless the document is editable.
-    public func edit(_ change: (inout MarkdownDocument) -> Void) {
+    ///
+    /// An edit the file holds nothing of (`changesFile` false: the empty paragraph an editor makes at the document's end
+    /// for the caret, which `MarkdownSerializer` leaves out) leaves nothing unsaved that wasn't: the file needn't be
+    /// written for it, nor marked edited. While anything is unsaved, uncommitted edits too (whose wait holds a save's
+    /// read-back for this generation, which the edit's would drop), it goes with the rest; so does one leaving a document
+    /// over other bytes than the file's (undoing the paragraph puts back the document from before it, and from before
+    /// any save since, whose bytes source mode would show and an edit there write).
+    public func edit(_ change: (inout MarkdownDocument) -> Void, changesFile: Bool = true) {
         guard isEditable, var document else {
             return
         }
+        // By the buffer's identity, which a change keeps unless it puts back another document: comparing bytes would read
+        // a whole file's worth where an undo puts back one from before a save of the same bytes.
+        let source = document.source.bytes.withUnsafeBufferPointer(\.baseAddress)
         change(&document)
+        guard changesFile || hasUnsavedChanges || document.source.bytes.withUnsafeBufferPointer(\.baseAddress) != source else {
+            setDocument(document, saved: true)
+            return
+        }
         setDocument(document)
         hasUnsavedEdits = true
         scheduleAutosave()
