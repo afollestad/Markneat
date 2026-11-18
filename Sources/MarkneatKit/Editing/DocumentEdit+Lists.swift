@@ -64,17 +64,19 @@ extension MarkdownDocument {
 
     /// After the leaf that opened `item` joined the block before, the item's later blocks (a nested list, more
     /// paragraphs) move into the item that block is in, when that's the item before it in the same list: the reverse of
-    /// `split`. Left behind, they'd make an item with no text of its own.
-    mutating func moveRest(of item: ListItemFrame, from start: Int, into target: ContainerPath, opener: ContainerPath) {
+    /// `split`. Left behind, they'd make an item with no text of its own. Returns the index past the blocks moved.
+    @discardableResult
+    mutating func moveRest(of item: ListItemFrame, from start: Int, into target: ContainerPath, opener: ContainerPath) -> Int {
         let depth = opener.depth
         guard target.frames.count >= depth, target.frames.prefix(depth - 1) == opener.frames.prefix(depth - 1),
               case .listItem = target.frames[depth - 1] else {
-            return
+            return start
         }
         var next = start
         while next < leaves.count, leaves[next].containers.frames.count >= depth, leaves[next].containers.frames[depth - 1].id == item.itemID {
             setContainers(at: next, ContainerPath(Array(target.frames.prefix(depth)) + leaves[next].containers.frames.dropFirst(depth)))
             next += 1
         }
+        return next
     }
 }

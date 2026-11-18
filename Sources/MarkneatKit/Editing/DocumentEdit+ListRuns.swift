@@ -174,7 +174,8 @@ extension MarkdownDocument {
               let firstItem = leaves[start].containers.frames[depth].listItem, firstItem.listID == list else {
             return
         }
-        let newStart = shownNumber ?? self.shownNumber(ofItemAt: depth, around: start) ?? 1
+        // A bullet list has no number to start at, nor a walk back over the list to find one.
+        let newStart = firstItem.marker.isOrdered ? shownNumber ?? self.shownNumber(ofItemAt: depth, around: start) ?? 1 : nil
         relabelList(list, atDepth: depth, from: start, as: makeIdentifier(), start: newStart)
     }
 

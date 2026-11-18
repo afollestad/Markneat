@@ -55,6 +55,30 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
+    /// Backspace at the start of an item of another list joins it to the item before, which takes the rest of its item:
+    /// the list after then meets the earlier one, and reads as one with it.
+    @Test(arguments: [
+        ("* a\n- b\n  > q\n\n* c\n", "* ab\n  > q\n* c\n"),
+        ("* a\n- b\n  - q\n* c\n", "* ab\n  - q\n* c\n")
+    ])
+    func aListMeetingAnItemsMovedRestJoinsIt(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        #expect(document.mergeWithPrevious(at: 1) == DocumentPosition(index: 0, offset: 1))
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(expected))))
+    }
+
+    /// Backspace joins no table row to the block before, as the editor's doesn't: the row would lose its cells, and
+    /// the rows after a header their header.
+    @Test
+    func aTableRowJoinsNothing() {
+        let source = "- y\n\n| a |\n| - |\n| 1 |\n"
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        #expect(document.mergeWithPrevious(at: 1) == nil)
+        #expect(written(document) == source)
+    }
+
     /// Code and a paragraph after it showing links stay apart under a delete of only the break between them.
     @Test
     func codeKeepsALinkedParagraphApart() {

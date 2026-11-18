@@ -223,4 +223,17 @@ struct HTMLConversionTests {
     func entitiesDecode() {
         #expect(HTMLEntities.decode("a &lt;b&gt; &#233;&#x1F600; &bogus; & &amp;") == "a <b> é😀 &bogus; & &")
     }
+
+    /// A language holding a backtick, which a backtick fence's info string can't, is fenced with tildes; classes apart by
+    /// a line ending give a language without it.
+    @Test
+    func codeWhoseLanguageHoldsABacktickIsFencedWithTildes() throws {
+        let backtick = try #require(HTMLImporter.fragment(from: "<pre><code class=\"language-a`b\">x</code></pre>"))
+        #expect(String(utf8: backtick.markdown) == "~~~a`b\nx\n~~~\n")
+        let tildes = try #require(HTMLImporter.fragment(from: "<pre><code class=\"language-a`b\">~~~\nx</code></pre>"))
+        #expect(tildes.document.leaves.first?.kind == .code(.fenced(character: UInt8(ascii: "~"), length: 4, info: "a`b")))
+        #expect(String(utf8: tildes.markdown) == "~~~~a`b\n~~~\nx\n~~~~\n")
+        let lines = try #require(HTMLImporter.fragment(from: "<pre><code class=\"language-js\nnumbers\">x</code></pre>"))
+        #expect(String(utf8: lines.markdown) == "```js\nx\n```\n")
+    }
 }

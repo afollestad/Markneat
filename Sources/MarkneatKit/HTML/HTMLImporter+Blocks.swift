@@ -145,8 +145,11 @@ extension HTMLBlockBuilder {
         if preLanguage != nil || preHasCode {
             isStyled = true
         }
-        let fence = max(3, Self.longestRun(of: "`", in: text) + 1)
-        emit(.code(.fenced(character: UInt8(ascii: "`"), length: fence, info: preLanguage ?? "")), .text(text))
+        // A backtick fence's info string holds no backtick (CommonMark reads such a line as inline code): tildes, then.
+        let info = preLanguage ?? ""
+        let character: Character = info.contains("`") ? "~" : "`"
+        let fence = max(3, Self.longestRun(of: character, in: text) + 1)
+        emit(.code(.fenced(character: character.asciiValue ?? UInt8(ascii: "`"), length: fence, info: info)), .text(text))
     }
 
     /// Inside `<pre>`, tags only break lines (a `<div>` per line, as code editors copy) or name the language.
@@ -162,7 +165,8 @@ extension HTMLBlockBuilder {
     }
 
     static func language(of tag: HTMLTag) -> String? {
-        for name in (tag.value(of: "class") ?? "").split(separator: " ") {
+        // Split at any space HTML allows there: a line ending kept in a name would end the fence's line.
+        for name in (tag.value(of: "class") ?? "").split(whereSeparator: \.isWhitespace) {
             for prefix in ["language-", "lang-"] where name.hasPrefix(prefix) && name.count > prefix.count {
                 return String(name.dropFirst(prefix.count))
             }

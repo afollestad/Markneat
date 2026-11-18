@@ -51,7 +51,7 @@ public enum InlineParser {
 
     /// The source of each reference definition `content` may refer to: one for every bracketed run (labels can't hold
     /// unescaped brackets) that names a definition. Looking up more than cmark will use is harmless.
-    private static func referencedDefinitions(in content: [UInt8], references: ReferenceTable) -> [[UInt8]] {
+    static func referencedDefinitions(in content: [UInt8], references: ReferenceTable) -> [[UInt8]] {
         guard !references.sources.isEmpty else {
             return []
         }

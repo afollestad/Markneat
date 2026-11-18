@@ -73,6 +73,30 @@ extension EditorWindowTests {
         #expect(target.controller.undoManager.redoMenuItemTitle == "Redo Paste")
     }
 
+    /// A copy of a reference link carries its definition, Markneat's own type beside the Markdown, so pasted it's still
+    /// the link: back in its document, written as the reference it was; in one that defines its label otherwise, where
+    /// it went.
+    @Test
+    func aCopiedReferenceLinkPastesAsTheLinkItWas() {
+        let source = Editing("See [a][foo] here.\n\nNext.\n\n[foo]: /u\n")
+        defer { source.close() }
+        let board = TestPasteboard()
+        source.list.pasteboard = board.pasteboard
+        source.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 11))
+        source.list.copySelection()
+        #expect(board.pasteboard.string(forType: PasteboardWriter.linkDefinitionsType) == "[foo]: /u\n")
+        source.place(1, 0)
+        source.focused?.paste(nil)
+        #expect(Self.markdown(source) == "See [a][foo] here.\n\nSee [a][foo] here.Next.\n\n[foo]: /u\n")
+
+        let target = Editing("Before.\n\n[foo]: /b\n")
+        defer { target.close() }
+        target.list.pasteboard = board.pasteboard
+        target.place(0, 0)
+        target.focused?.paste(nil)
+        #expect(Self.markdown(target) == "See [a](/u) here.Before.\n\n[foo]: /b\n")
+    }
+
     /// Plain text pastes as Markdown, except in code, where it's the code's own text.
     @Test
     func plainTextPastesAsMarkdownExceptInCode() {

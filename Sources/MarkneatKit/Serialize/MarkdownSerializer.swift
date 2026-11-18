@@ -238,7 +238,15 @@ struct Writer {
         default:
             output += document.bytes(of: document.epilogue)
         }
-        let source = SourceBuffer(bytes: output)
+        var source = SourceBuffer(bytes: output)
+        // A file opening on a `---` divider with text on the next line reads as front matter through the next `---` or
+        // `...` line (`FrontMatterScanner`), which an edit anywhere below may have written, and no check reads the
+        // untouched divider again: it's written `***`. (Only a divider is a first line of `---`; any other first block
+        // was rewritten, and is checked.)
+        if leaves.first?.kind == .thematicBreak, FrontMatterScanner.scan(source) != nil {
+            output.replaceSubrange(0..<3, with: Array("***".utf8))
+            source = SourceBuffer(bytes: output)
+        }
         var rebased = document.rebased(
             source: source,
             leaves: PersistentBTree(leaves),

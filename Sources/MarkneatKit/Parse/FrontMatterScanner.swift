@@ -6,21 +6,25 @@ enum FrontMatterScanner {
     /// very next line (or the closing `---` does, for empty front matter), which tells front matter from a document
     /// that opens with a `---` divider and a blank line.
     static func scan(_ source: SourceBuffer) -> ClosedRange<Int>? {
-        guard source.lineCount >= 2, lineContent(source, 0) == "---", !lineContent(source, 1).isEmpty else {
+        guard source.lineCount >= 2, lineContent(source, 0).elementsEqual("---".utf8), !lineContent(source, 1).isEmpty else {
             return nil
         }
-        for line in 1..<source.lineCount where ["---", "..."].contains(lineContent(source, line)) {
-            return 0...line
+        // Compared as bytes: saving looks for a closer in every line of a file opening on a divider (`Writer.finish`).
+        for line in 1..<source.lineCount {
+            let content = lineContent(source, line)
+            if content.elementsEqual("---".utf8) || content.elementsEqual("...".utf8) {
+                return 0...line
+            }
         }
         return nil
     }
 
-    /// A line's text without its line ending or trailing spaces.
-    static func lineContent(_ source: SourceBuffer, _ line: Int) -> String {
+    /// A line's bytes without its line ending or trailing spaces.
+    static func lineContent(_ source: SourceBuffer, _ line: Int) -> ArraySlice<UInt8> {
         var bytes = source.bytes[source.lineRange(line)]
         while let last = bytes.last, last == 10 || last == 13 || last == 32 || last == 9 {
             bytes.removeLast()
         }
-        return String(utf8: bytes)
+        return bytes
     }
 }

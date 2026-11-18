@@ -178,7 +178,12 @@ struct BlockSignature: Equatable, CustomStringConvertible {
         switch block.kind {
         case .heading(let level, _):
             return "h\(level)"
-        case .code:
+        case .code(let style):
+            // With its language, which the editor shows and highlights by: one written so it reads otherwise (spaces
+            // cmark trims) reads the file again.
+            if case .fenced(_, _, let info) = style, !info.isEmpty {
+                return "code " + info
+            }
             return "code"
         case .tableRow(let row):
             // Rows of one table, or the first row of another.

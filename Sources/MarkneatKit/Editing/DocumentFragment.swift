@@ -17,11 +17,25 @@ public struct DocumentFragment: Sendable {
         self.trailingBreak = trailingBreak
     }
 
-    /// `markdown`'s blocks, as Markneat's own copies paste back (with the break one ended after, which Markneat's own
-    /// pasteboard type carries beside them) and plain text pastes.
-    public init(markdown: String, trailingBreak: HardBreakStyle? = nil) {
-        document = MarkdownParser.parse(SourceBuffer(markdown))
+    /// `markdown`'s blocks, as Markneat's own copies paste back (with the break one ended after, and the definitions of
+    /// the labels its links name, which Markneat's own pasteboard types carry beside them, `linkDefinitions(in:)`) and
+    /// plain text pastes. Its links read through `definitions` first, as they did in the document they were copied
+    /// from, then through definitions it holds itself.
+    public init(markdown: String, trailingBreak: HardBreakStyle? = nil, definitions: String = "") {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        if !definitions.isEmpty {
+            document.references = MarkdownParser.parse(SourceBuffer(definitions)).references.filling(from: document.references)
+        }
+        self.document = document
         self.trailingBreak = trailingBreak
+    }
+
+    /// The definitions, as written, of the labels this fragment's links name in `markdown`, its Markdown: a copy's
+    /// Markdown holds no definition it didn't copy, so alone its reference links would paste as their brackets
+    /// (written escaped), or, in another document defining their labels, link elsewhere. Brackets that are text name no
+    /// definition (`[1]` where nothing defines `1`), so they stay text wherever the copy goes.
+    public func linkDefinitions(in markdown: [UInt8]) -> String {
+        InlineParser.referencedDefinitions(in: markdown, references: document.references).map { String(utf8: $0) }.joined(separator: "\n")
     }
 
     /// The fragment with its last block ending in its trailing break again, where that block shows inline text (a cell's

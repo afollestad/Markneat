@@ -74,4 +74,32 @@ extension DocumentEditTests {
         // An empty paragraph writes only blank lines.
         #expect(readsBack(document))
     }
+
+    /// A rewritten fence keeps its language as it reads: cmark takes backslash escapes and entities in it, so a `\`
+    /// before punctuation and a `&` starting an entity are escaped, and nothing else is.
+    @Test(arguments: [
+        ("~~~a\\\\*b\nx\n~~~\n", "~~~a\\\\*b\ny\n~~~\n"),
+        ("```a&amp;amp;b\nx\n```\n", "```a&amp;amp;b\ny\n```\n"),
+        ("```a&b c\\d\nx\n```\n", "```a&b c\\d\ny\n```\n"),
+        ("~~~a\\\\*\u{301}\nx\n~~~\n", "~~~a\\\\*\u{301}\ny\n~~~\n"),
+        ("```a&amp;amp;\u{301}\nx\n```\n", "```a&amp;amp;\u{301}\ny\n```\n")
+    ])
+    func aRewrittenFenceKeepsItsLanguage(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let kind = document.leaves[0].kind
+        document.replaceContent(at: 0, with: .text("y"))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes)).leaves[0].kind == kind)
+    }
+
+    /// A language that reads otherwise once written (spaces at its end, which cmark trims; a backtick in a backtick
+    /// fence's) is caught by the save check, which reads the file again.
+    @Test(arguments: ["a ", "a`b"])
+    func aLanguageWrittenOtherwiseIsCaught(language: String) {
+        var document = MarkdownParser.parse(SourceBuffer("```\nx\n```\n"))
+        document.changeKind(at: 0, to: .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: language)))
+        document.replaceContent(at: 0, with: .text("y"))
+        #expect(MarkdownSerializer.serialize(document).isReparsed)
+    }
 }

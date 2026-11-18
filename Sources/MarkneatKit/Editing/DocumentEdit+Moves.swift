@@ -13,18 +13,35 @@ public struct MoveUnit: Equatable, Sendable {
     }
 }
 
-/// Moving blocks. A moved list item joins the list it lands beside (its own, when that's on either side), or starts
-/// one; any other block landing between two items of a list cuts the list in two; and lists left or landed next to
-/// one Markdown reads as theirs join it (`joinAdjacentLists`).
+/// Moving blocks. A moved list item joins the list it lands beside (its own, when that's on either side; the one below
+/// only when nothing moves after it), or starts one; any other block landing between two items of a list cuts the list
+/// in two; and lists left or landed next to one Markdown reads as theirs join it (`joinAdjacentLists`).
 extension MarkdownDocument {
     /// The unit the leaf at `index` moves as.
     public func moveUnit(at index: Int) -> MoveUnit {
         moveUnit(covering: index..<(index + 1))
     }
 
-    /// The unit that moves `range` (selected blocks): widened to whole tables, and to the whole of every list item a
-    /// leaf in it starts.
+    /// The unit that moves `range` (selected blocks): widened to whole tables, to the whole of every list item a leaf in
+    /// it starts, and to the whole of every container its blocks take with them (one inside the containers they share)
+    /// that they fill only part of: the rest would stay behind as the same quote or item, in two places.
     public func moveUnit(covering range: Range<Int>) -> MoveUnit {
+        var span = widenedToItemsAndTables(range)
+        var depth = sharedDepth(of: span)
+        // Widened to whole containers, the span needs no more: they hold every item and table in them whole, and run on
+        // past nothing. Its leaves still share the same containers, which the ones it takes are inside.
+        if let wider = widenedToContainersTaken(span, atDepth: depth) {
+            span = wider
+        }
+        // A container holding nothing but the unit moves with it.
+        while depth > 0, extent(ofFrameAt: depth - 1, around: span.lowerBound) == span {
+            depth -= 1
+        }
+        return MoveUnit(range: span, depth: depth)
+    }
+
+    /// `range` widened to whole tables, and to the whole of every list item a leaf in it starts.
+    private func widenedToItemsAndTables(_ range: Range<Int>) -> Range<Int> {
         var lower = range.lowerBound
         var upper = range.upperBound
         if let table = leaves[lower].kind.tableID {
@@ -49,15 +66,36 @@ extension MarkdownDocument {
             }
             leaf += 1
         }
-        let first = leaves[lower].containers
-        var depth = (lower..<upper).reduce(first.depth) { depth, leaf in
+        return lower..<upper
+    }
+
+    /// The depth of the containers every leaf of `range` is inside.
+    private func sharedDepth(of range: Range<Int>) -> Int {
+        let first = leaves[range.lowerBound].containers
+        return range.reduce(first.depth) { depth, leaf in
             min(depth, ContainerPrefixes.sharedDepth(first, leaves[leaf].containers))
         }
-        // A container holding nothing but the unit moves with it.
-        while depth > 0, extent(ofFrameAt: depth - 1, around: lower) == lower..<upper {
-            depth -= 1
+    }
+
+    /// `range` widened to the whole of the outermost container its first or last leaf takes with it (the one at `depth`)
+    /// where that container runs on past the range, or `nil` when none does. A container runs on only through its edge
+    /// leaves, so those are the only ones to look at.
+    private func widenedToContainersTaken(_ range: Range<Int>, atDepth depth: Int) -> Range<Int>? {
+        func runsOn(from leaf: Int, to neighbor: Int) -> Bool {
+            guard leaves.indices.contains(neighbor) else {
+                return false
+            }
+            let (frames, others) = (leaves[leaf].containers.frames, leaves[neighbor].containers.frames)
+            return frames.count > depth && others.count > depth && frames[depth].id == others[depth].id
         }
-        return MoveUnit(range: lower..<upper, depth: depth)
+        var wider = range
+        if runsOn(from: range.lowerBound, to: range.lowerBound - 1) {
+            wider = extent(ofFrameAt: depth, around: range.lowerBound).lowerBound..<wider.upperBound
+        }
+        if runsOn(from: range.upperBound - 1, to: range.upperBound) {
+            wider = wider.lowerBound..<extent(ofFrameAt: depth, around: range.upperBound - 1).upperBound
+        }
+        return wider == range ? nil : wider
     }
 
     /// Whether `unit` can move: front matter stays at the top of the file, where alone it's front matter.
@@ -173,9 +211,13 @@ extension MarkdownDocument {
         }
         let moved = leaves.elements(in: range)
         let ownList = ownList(of: unit)
+        let itemsEnd = itemsEnd(of: unit, in: ownList)
         removeLeaves(range, rereadingDefinitions: false)
         joinAdjacentLists(at: range.lowerBound)
         let destination = slot >= range.upperBound ? slot - range.count : slot
+        // That join may have made the list the slot's items belong to another's: the unit lands in them as the leaf above
+        // the slot, which they're read from (`dropParents`, `step`), now holds them.
+        let parent = destination > 0 ? Self.containers(parent, asNow: leaves[destination - 1]) : parent
         let depth = parent.count
         let parentPath = ContainerPath(parent)
         // The items of a list on either side of the slot, at the depth the unit lands at.
@@ -191,13 +233,10 @@ extension MarkdownDocument {
         let belowIndex = visibleLeaf(from: destination, step: 1)
         let above = aboveIndex.flatMap(item)
         let below = belowIndex.flatMap(item)
-        // A block that isn't an item, landing between two items of one list, cuts it: the item after it starts a list
-        // at the number it shows now, while the list still runs on to it.
-        var cut: ListCut?
-        if ownList == nil, let above, let below, let belowIndex, above.listID == below.listID {
-            cut = ListCut(list: below.listID, index: belowIndex, number: displayNumbers(ofListAt: depth, around: belowIndex)[below.itemID])
-        }
-        var landed = relocated(moved, from: unit.depth, into: parent, ownList: ownList, beside: [above, below])
+        // A block that isn't an item, landing between two items of one list, cuts it. So do the blocks after the unit's
+        // own items, which part them from the list below.
+        let cut = itemsEnd < moved.count ? listCut(between: above, and: below, at: belowIndex, depth: depth) : nil
+        var landed = relocated(moved, from: unit.depth, into: parent, ownList: ownList, beside: [above, itemsEnd == moved.count ? below : nil])
         for index in landed.indices {
             landed[index].trivia = .automatic
             landed[index].body = Self.reprefixed(landed[index].body, from: moved[index].containers)
@@ -214,8 +253,47 @@ extension MarkdownDocument {
             settleEmptyLeaf(at: index)
         }
         joinAdjacentLists(at: destination)
+        // A list the unit took whole after its own items meets them there.
+        if itemsEnd > 0, itemsEnd < landed.count {
+            joinAdjacentLists(at: destination + itemsEnd)
+        }
         joinAdjacentLists(at: end)
         return destination..<end
+    }
+
+    /// Where a block landing between items `above` and `below` (at leaf `index`, both at `depth`) cuts their list when
+    /// they're of one: the item after it starts a list at the number it shows now, while the list still runs on to it.
+    private func listCut(between above: ListItemFrame?, and below: ListItemFrame?, at index: Int?, depth: Int) -> ListCut? {
+        guard let above, let below, let index, above.listID == below.listID else {
+            return nil
+        }
+        // A bullet list has no numbers to keep, nor a walk over the whole list to find them.
+        let number = below.marker.isOrdered ? displayNumbers(ofListAt: depth, around: index)[below.itemID] : nil
+        return ListCut(list: below.listID, index: index, number: number)
+    }
+
+    /// How many of `unit`'s leaves, from its first, its items of list `ownList` take, with any after them that write
+    /// nothing (the empty paragraphs Return leaves), which part them from no list: none when it moves no list's items.
+    private func itemsEnd(of unit: MoveUnit, in ownList: UInt64?) -> Int {
+        let range = unit.range
+        guard let ownList, let last = range.last(where: { leaf in
+            let frames = leaves[leaf].containers.frames
+            return frames.count > unit.depth && frames[unit.depth].listItem?.listID == ownList
+        }) else {
+            return 0
+        }
+        let rest = (last + 1)..<range.upperBound
+        return (rest.allSatisfy { writesNothing(at: $0) } ? range.upperBound : last + 1) - range.lowerBound
+    }
+
+    /// `frames` with each one `leaf` is in (the same container at the same depth) as it holds it now.
+    private static func containers(_ frames: [ContainerFrame], asNow leaf: Leaf) -> [ContainerFrame] {
+        var frames = frames
+        let now = leaf.containers.frames
+        for depth in frames.indices where depth < now.count && now[depth].id == frames[depth].id {
+            frames[depth] = now[depth]
+        }
+        return frames
     }
 
     /// `moved` with their outer `depth` frames replaced by `parent`: the items of `ownList` at the top of the unit

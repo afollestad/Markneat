@@ -160,9 +160,10 @@ extension InlineSerializer {
                     && !(other.range.lowerBound <= span.range.lowerBound && other.range.upperBound >= span.range.upperBound)
             }
             return isSelf && !safe && !holdsStyle && !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) ? .autolink : .inline
-        case .reference(let label) where label.isEmpty || safe || references.map({ $0.definition(for: label) == nil }) == true:
-            // Safe mode can't count on the label resolving where the text lands (a paste into another document), and a
-            // label the document doesn't define (its definition deleted, or renamed, since the link was read) doesn't.
+        case .reference(let label) where label.isEmpty || safe || references.map({ !$0.resolves(label, as: link) }) == true:
+            // Safe mode can't count on the label resolving where the text lands, and a label the document doesn't define
+            // (its definition deleted, or renamed, since the link was read) doesn't, nor one it defines otherwise (a link
+            // pasted from another document, keeping where it went there).
             return .inline
         case .html where safe:
             return .inline

@@ -13,7 +13,8 @@ extension DocumentEditTests {
         ("- p\n  - c\n- q\n", 1, true, "- p\n- c\n- q\n"),
         ("x\n\n> a\n>\n> b\n", 1, false, "x\n\na\n\n> b\n"),
         ("Before\n\n| a | b |\n| - | - |\n| 1 | 2 |\n", 3, false, "| a | b |\n| - | - |\n| 1 | 2 |\n\nBefore\n"),
-        ("1. a\n2. b\n3. c\n", 0, true, "1. b\n2. a\n3. c\n")
+        ("1. a\n2. b\n3. c\n", 0, true, "1. b\n2. a\n3. c\n"),
+        ("- x\n\n> q1\n>\n> q2\n", 2, false, "- x\n\n> q2\n>\n> q1\n")
     ])
     func stepsMoveTheBlockPastItsNeighbor(markdown: String, index: Int, down: Bool, expected: String) throws {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
@@ -87,6 +88,103 @@ extension DocumentEditTests {
         document.move(unit, to: 1, in: parent)
         #expect(written(document) == "- a\n  | h |\n  | - |\n  | 1 |\n")
         #expect(readsBack(document))
+    }
+
+    /// A block moved into or out of an item, where taking it away joins that item's list to the one before, lands in
+    /// the list as it is now: under the list's old identity, the file would read one list where the model held two.
+    @Test(arguments: [
+        ("- a\n- b\n\npara\n\n- c\n\n- d\n", 2, 4, "- a\n- b\n\n- c\n\n  para\n\n- d\n"),
+        ("- a\n\npara\n\n- b\n- c\n", 1, 3, "- a\n- b\n\n  para\n- c\n"),
+        ("p\n\n1. a\n2. b\n\nq\n\n1. c\n", 3, 5, "p\n\n1. a\n2. b\n3. c\n\n   q\n")
+    ])
+    func aBlockLandsInItsItemsListAsItIsNow(markdown: String, leaf: Int, slot: Int, expected: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let unit = document.moveUnit(at: leaf)
+        let parent = try #require(document.dropParents(at: slot, for: unit).last)
+        document.move(unit, to: slot, in: parent)
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(expected))))
+    }
+
+    /// Selected blocks that take a quote or an item with them, filling only part of it, take all of it: the rest left
+    /// behind would be the same quote or item in another place.
+    @Test(arguments: [
+        ("> q1\n>\n> q2\n\np\n\nz\n", 1..<3, 0..<3),
+        ("p\n\n> q1\n>\n> q2\n", 0..<2, 0..<3),
+        ("- a\n  - b\n- c\n\np\n", 1..<4, 0..<4),
+        ("- a\n\n  more\n- b\n", 1..<3, 0..<3)
+    ])
+    func selectedBlocksTakeTheirContainersWhole(markdown: String, selected: Range<Int>, moved: Range<Int>) {
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(document.moveUnit(covering: selected) == MoveUnit(range: moved, depth: 0))
+    }
+
+    @Test
+    func aQuotePartlySelectedMovesWhole() {
+        var document = MarkdownParser.parse(SourceBuffer("> q1\n>\n> q2\n\np\n\nz\n"))
+        document.move(document.moveUnit(covering: 1..<3), to: 4, in: [])
+        #expect(written(document) == "z\n\n> q1\n>\n> q2\n\np\n")
+        #expect(readsBack(document))
+    }
+
+    /// Items moved with a block after them stay apart from the list below: landing right above an item, they're a list
+    /// of their own, and joining the list they land in, they cut it there.
+    @Test
+    func itemsMovedWithABlockAfterThemStayApartFromTheListBelow() {
+        var document = MarkdownParser.parse(SourceBuffer("- [ ] t\n- u\n\np\n"))
+        document.move(document.moveUnit(covering: 1..<3), to: 0, in: [])
+        #expect(written(document) == "- u\n\np\n\n- [ ] t\n")
+        #expect(readsBack(document))
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer("- u\n\np\n\n- [ ] t\n"))))
+    }
+
+    @Test(arguments: [
+        ("- a\n- b\n- c\n\npara\n", 2..<4, 1, "- a\n- c\n\npara\n\n- b\n"),
+        ("- a\n- b\n\npara\n\n- c\n", 1..<3, 1, "- a\n- b\n\npara\n\n- c\n")
+    ])
+    func itemsMovedWithABlockAfterThemCutTheListTheyJoin(markdown: String, covering: Range<Int>, slot: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        document.move(document.moveUnit(covering: covering), to: slot, in: [])
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(expected))))
+    }
+
+    /// Items moved with a whole list after them that reads as theirs join it where they land.
+    @Test(arguments: [("1. a\n2. b\n3. c\n\n- x\n- y\n\n1. d\n", 4..<6), ("* a\n* b\n\n- x\n- y\n\n* d\n", 3..<5)])
+    func itemsMovedWithAListAfterThemJoinIt(markdown: String, covering: Range<Int>) throws {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let unit = document.moveUnit(covering: covering)
+        let step = try #require(document.step(unit, down: false))
+        document.move(unit, to: step.slot, in: step.parent)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(!serialized.isReparsed)
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
+    }
+
+    /// Ordered items moved with an empty paragraph after them keep counting on in the list they join.
+    @Test
+    func orderedItemsMovedWithAnEmptyParagraphKeepTheirNumbers() throws {
+        var document = MarkdownParser.parse(SourceBuffer("3. a\n4. b\n5. c\n"))
+        document.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root)
+        let unit = document.moveUnit(covering: 1..<3)
+        let step = try #require(document.step(unit, down: false))
+        document.move(unit, to: step.slot, in: step.parent)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes).hasPrefix("3. b\n"))
+        #expect(!serialized.isReparsed)
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
+    }
+
+    /// An empty paragraph after them (the one Return leaves) writes nothing, so it parts them from no list.
+    @Test
+    func itemsMovedWithAnEmptyParagraphAfterThemStayInTheListTheyJoin() {
+        var document = MarkdownParser.parse(SourceBuffer("- a\n- b\n- c\n\nq\n"))
+        document.insert([(kind: .paragraph, content: .inline(.empty))], at: 3, containers: .root)
+        document.move(document.moveUnit(covering: 2..<4), to: 1, in: [])
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: MarkdownSerializer.serialize(document).bytes))))
+        #expect(Set((0..<3).compactMap { document.leaves[$0].containers.listItem?.listID }).count == 1)
     }
 
     @Test

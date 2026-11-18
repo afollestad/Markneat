@@ -110,6 +110,32 @@ public struct ReferenceTable: Sendable, Equatable {
         definitions[Self.normalize(label)]
     }
 
+    /// Whether `label` resolves to `link`'s destination and title here, as a link naming it reads its definition: from
+    /// its source alone, where `definitions` can hold a title cmark scanned on the line after and then rejected.
+    func resolves(_ label: String, as link: LinkSpec) -> Bool {
+        let key = Self.normalize(label)
+        guard let definition = definitions[key], definition.destination == link.destination else {
+            return false
+        }
+        guard definition.title != link.title else {
+            return true
+        }
+        guard let source = sources[key], let read = CMarkReferences.leadingDefinitions(in: Array(source.utf8)[...]).first?.definition else {
+            return false
+        }
+        return read.destination == link.destination && read.title == link.title
+    }
+
+    /// This table with `other`'s definitions of the labels it doesn't define.
+    func filling(from other: ReferenceTable) -> ReferenceTable {
+        var table = self
+        for (key, definition) in other.definitions where table.definitions[key] == nil {
+            table.definitions[key] = definition
+            table.sources[key] = other.sources[key]
+        }
+        return table
+    }
+
     /// CommonMark's label matching: case-folded, with runs of whitespace treated as one space.
     public static func normalize(_ label: String) -> String {
         label.split(whereSeparator: \.isWhitespace).joined(separator: " ").folding(options: .caseInsensitive, locale: nil)

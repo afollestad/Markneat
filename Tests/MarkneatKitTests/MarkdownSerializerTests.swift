@@ -332,6 +332,32 @@ struct MarkdownSerializerTests {
         })
         return edited
     }
+
+    /// A file opening on a `---` divider with text right under it would read as front matter once a `---` or `...` line
+    /// comes anywhere below (a divider inserted, a line of code): the divider is written `***` then. One a blank line
+    /// follows stays as it was.
+    @Test(arguments: [
+        ("---\n# Title\n\ntext\n", 2, "***\n# Title\n\ntext\n\n---\n"),
+        ("---\n\n# Title\n\ntext\n", 2, "---\n\n# Title\n\ntext\n\n---\n")
+    ])
+    func aDividerOpeningTheFileNeverReadsAsFrontMatter(source: String, leaf: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        _ = document.insert(InsertCommand.divider, at: leaf)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes).hasPrefix(expected))
+        #expect(!serialized.isReparsed)
+        #expect(MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes)).leaves.first?.kind == .thematicBreak)
+    }
+
+    @Test
+    func aCodeLineOfDotsLeavesTheOpeningDividerOne() {
+        var document = MarkdownParser.parse(SourceBuffer("---\n# Title\n\n```\nx\n```\n"))
+        let typed = document.replaceText(in: 1..<1, ofLeaf: 2, with: "\n...")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "***\n# Title\n\n```\nx\n...\n```\n")
+        #expect(!serialized.isReparsed)
+    }
 }
 
 /// A document's structure and content, independent of how its Markdown was written (`BlockSignature`).

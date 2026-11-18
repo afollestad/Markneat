@@ -113,6 +113,33 @@ enum MarkdownEscaper {
         return Character(first)
     }
 
+    /// A code fence's info string as written: cmark reads backslash escapes and entities there too, byte by byte, so a
+    /// `\` before ASCII punctuation is escaped (the language read from `a\\*b` is `a\*b`), and a `&` starting an entity
+    /// is written `&amp;` (a backslash doesn't keep cmark from reading an entity there); the rest stays as typed.
+    static func escapeInfo(_ info: String) -> String {
+        let scalars = Array(info.unicodeScalars)
+        var result = String.UnicodeScalarView()
+        for (index, scalar) in scalars.enumerated() {
+            let rest = scalars[(index + 1)...]
+            if scalar == "\\", let next = rest.first, asciiPunctuation.contains(next) {
+                result.append("\\")
+            } else if scalar == "&", endsEntity(rest) {
+                result.append(contentsOf: "&amp;".unicodeScalars)
+                continue
+            }
+            result.append(scalar)
+        }
+        return String(result)
+    }
+
+    private static let asciiPunctuation = Set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".unicodeScalars)
+
+    /// Whether `scalars`, what follows a `&`, complete an entity or numeric character reference, read byte by byte.
+    private static func endsEntity(_ scalars: ArraySlice<Unicode.Scalar>) -> Bool {
+        let body = scalars.prefix { $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains($0) || $0 == "#") }
+        return !body.isEmpty && scalars.dropFirst(body.count).first == ";"
+    }
+
     /// Whether `text` (starting with `&`) reads as an entity or numeric character reference.
     private static func startsEntity(_ text: Substring) -> Bool {
         let body = text.dropFirst().prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "#") }

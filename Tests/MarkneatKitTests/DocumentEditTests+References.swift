@@ -175,4 +175,77 @@ extension DocumentEditTests {
         #expect(document.references.definition(for: "foo")?.destination == "/urls")
         #expect(!MarkdownSerializer.serialize(document).isReparsed)
     }
+
+    /// A copy carries the definitions its links name, which its Markdown holds only if they were copied too: pasted with
+    /// them, a reference link is the link it was, written as a reference where the document defines its label alike,
+    /// into text or a table cell.
+    @Test
+    func aCopiedReferenceLinkPastesThroughTheDefinitionsItCarries() throws {
+        var document = MarkdownParser.parse(SourceBuffer("See [a][foo] here.\n\n[foo]: /u\n\n| h |\n| - |\n| x |\n\nNext.\n"))
+        let carried = Self.carried(document, leaf: 0)
+        #expect(carried.definitions == "[foo]: /u\n")
+        document.paste(carried.fragment, at: DocumentPosition(index: 5, offset: 0))
+        document.paste(carried.fragment, inRowAt: 4, from: 0, to: 0)
+        let serialized = MarkdownSerializer.serialize(document)
+        let expected = "See [a][foo] here.\n\n[foo]: /u\n\n| h |\n| - |\n| See [a][foo] here.x |\n\nSee [a][foo] here.Next.\n"
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// In another document, a reference link keeps the destination and title it had, written inline where that document
+    /// defines its label otherwise; brackets that were text, naming no definition, stay text where the document defines their label.
+    @Test(arguments: [
+        ("See [a][foo] here.\n\n[foo]: /u\n", "/u", "See [a](/u) here.\n\nIntro.\n\n[foo]: /b\n\n[1]: /cite\n"),
+        ("See [a][foo] here.\n\n[foo]: /b \"t\"\n", "/b", "See [a](/b \"t\") here.\n\nIntro.\n\n[foo]: /b\n\n[1]: /cite\n"),
+        ("Notes say [1] here.\n", nil, "Notes say \\[1\\] here\\.\n\nIntro.\n\n[foo]: /b\n\n[1]: /cite\n")
+    ])
+    func aCopyPastedIntoAnotherDocumentKeepsItsLinks(source: String, destination: String?, expected: String) throws {
+        let carried = Self.carried(MarkdownParser.parse(SourceBuffer(source)), leaf: 0)
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[foo]: /b\n\n[1]: /cite\n"))
+        // Into an empty paragraph, as a paste over selected blocks goes.
+        document.insert([(kind: .paragraph, content: .inline(.empty))], at: 0, containers: .root)
+        document.paste(carried.fragment, at: DocumentPosition(index: 0, offset: 0))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+        let pasted = try #require(document.content(at: 0).inline)
+        #expect(pasted.spans.compactMap { span -> String? in
+            if case .link(let link) = span.style { link.destination } else { nil }
+        } == [destination].compactMap { $0 })
+    }
+
+    /// The definitions a copy carries come first in the fragment, as they're the ones its links read in the document
+    /// they came from: a later definition of the same label copied with them doesn't take them over there. (Pasted, that
+    /// definition lands in the document, whose own reading of the label the links then follow.)
+    @Test
+    func aCopysCarriedDefinitionsComeBeforeItsOwn() throws {
+        let document = MarkdownParser.parse(SourceBuffer("[foo]: /a\n\n[x][foo]\n\n[foo]: /b\n"))
+        let copied = document.fragment(blocks: 1..<3)
+        let markdown = copied.markdown
+        let fragment = DocumentFragment(markdown: String(utf8: markdown), definitions: copied.linkDefinitions(in: markdown))
+        let link = try #require(fragment.document.content(at: 0).inline?.spans.first)
+        #expect(link.style == .link(LinkSpec(destination: "/a", form: .reference(label: "foo"))))
+    }
+
+    /// A definition with a line after it that cmark scans as a title and then rejects still names the link written as a
+    /// reference: its links read the definition alone, without that title.
+    @Test
+    func aDefinitionsRejectedTitleKeepsItsLinksReferences() {
+        var document = MarkdownParser.parse(SourceBuffer("[c]: /c\n\"Quoted\" text here.\n\nSee [the docs][c] now.\n"))
+        let typed = document.replaceText(in: 6..<6, ofLeaf: 2, with: "x")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes).hasSuffix("See [thxe docs][c] now.\n"))
+        #expect(!serialized.isReparsed)
+    }
+
+    /// Leaf `leaf` of `document` copied whole, as the pasteboard carries it: its Markdown, read with the definitions its
+    /// links name.
+    private static func carried(_ document: MarkdownDocument, leaf: Int) -> (fragment: DocumentFragment, definitions: String) {
+        let end = DocumentPosition(index: leaf, offset: document.content(at: leaf).length)
+        let copied = document.fragment(from: DocumentPosition(index: leaf, offset: 0), to: end)
+        let markdown = copied.markdown
+        let definitions = copied.linkDefinitions(in: markdown)
+        return (DocumentFragment(markdown: String(utf8: markdown), definitions: definitions), definitions)
+    }
 }

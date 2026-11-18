@@ -92,7 +92,7 @@ extension MarkdownDocument {
     /// Joins the leaf at `index` onto the one before, as Backspace at a block's start does: the earlier leaf's kind
     /// wins. A divider before is deleted instead, and an empty container before takes the leaf in. Joining back what the
     /// last `split(at:)` cut, with nothing changed since, puts the leaves back as they were. Returns where the two meet,
-    /// or `nil` when the earlier leaf is a table row.
+    /// or `nil` when either leaf is a table row.
     @discardableResult
     public mutating func mergeWithPrevious(at index: Int) -> DocumentPosition? {
         guard index > 0 else {
@@ -101,10 +101,19 @@ extension MarkdownDocument {
         if let joint = undoingSplit(at: index) {
             return joint
         }
-        // Lists the joined blocks stood between now meet, and may read as one.
+        // A row's cells join nothing: it would lose them, and the rows after a header row their header.
+        if case .tableRow = leaves[index].kind {
+            return nil
+        }
+        // Lists the joined blocks stood between now meet, and may read as one, as may the lists either side of the rest
+        // of an item that joined the item before.
+        var restEnd: Int?
         defer {
             joinAdjacentLists(at: index - 1)
             joinAdjacentLists(at: index)
+            if let restEnd, restEnd > index {
+                joinAdjacentLists(at: restEnd)
+            }
         }
         let previous = leaves[index - 1]
         switch previous.kind {
@@ -142,7 +151,7 @@ extension MarkdownDocument {
             }
             removeLeaves(index..<(index + 1))
             if let opened {
-                moveRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
+                restEnd = moveRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
             }
             return DocumentPosition(index: index - 1, offset: joinedLength)
         }
