@@ -9,8 +9,16 @@ enum MarkdownEscaper {
     /// written where known (`after` is `nil` when nothing or unknown markup follows), which decide whether an `_` is
     /// intraword (and so literal) and a `\` text. `safe` escapes every punctuation mark.
     /// `definable` says whether a `]:` in the text could end a link definition's label (the paragraph opens with `[` and the
-    /// text is on its first line); by default, when the text itself opens the paragraph with `[`.
-    static func escapeInline(_ text: Substring, before: Character?, after: Character?, safe: Bool, definable: Bool? = nil) -> String {
+    /// text is on its first line); by default, when the text itself opens the paragraph with `[`. `inLinkText` says the
+    /// text is inside a link's or image's `[…]`, where any bracket could end the text or start another link.
+    static func escapeInline(
+        _ text: Substring,
+        before: Character?,
+        after: Character?,
+        safe: Bool,
+        definable: Bool? = nil,
+        inLinkText: Bool = false
+    ) -> String {
         var result = ""
         result.reserveCapacity(text.utf8.count)
         var previous = before
@@ -27,9 +35,12 @@ enum MarkdownEscaper {
                 index = text.index(after: index)
                 continue
             }
-            let escapes = safe
-                ? escapable.contains(character)
-                : needsEscape(character, previous: previous, next: next, rest: text[index...], definable: definable)
+            let escapes = if safe {
+                escapable.contains(character)
+            } else {
+                (inLinkText && (character == "[" || character == "]"))
+                    || needsEscape(character, previous: previous, next: next, rest: text[index...], definable: definable)
+            }
             if escapes {
                 result.append("\\")
             }

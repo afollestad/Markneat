@@ -41,9 +41,18 @@ extension MarkdownDocument {
         let prefixes = keepingPrefixes ? linePrefixes(of: leaf) : nil
         leaf.body = .edited(EditedBody(content: content, prefixes: prefixes, hiddenCells: hiddenCells(of: leaf), writtenIn: writtenIn(leaf)))
         leaf.summary = Self.summary(of: content)
+        let wasReference = leaf.kind == .raw(.referenceDefinition)
+        if wasReference || leaf.kind == .raw(.footnoteDefinition), let reason = Self.definitionReason(of: content) {
+            // `[^1]: note` typed into `[1]: note` is a link's definition now, and the other way round.
+            leaf.kind = .raw(reason)
+        }
         leaves[index] = leaf
         if wasWrittenEmpty {
             separateFromEmptiedItem(after: index)
+        }
+        // A footnote, before and after, defines no link.
+        if wasReference || leaf.kind == .raw(.referenceDefinition) {
+            definitionsChanged()
         }
     }
 
@@ -139,8 +148,11 @@ extension MarkdownDocument {
             leaf.containers = ContainerPath(containers.frames + leaf.containers.frames.dropFirst(depth))
             return leaf
         }
-        removeLeaves(range)
-        insertLeaves(moved, at: destination > range.upperBound ? destination - range.count : destination)
+        removeLeaves(range, rereadingDefinitions: false)
+        insertLeaves(moved, at: destination > range.upperBound ? destination - range.count : destination, rereadingDefinitions: false)
+        if moved.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
+            definitionsChanged()
+        }
     }
 
     /// Turns the leaf at `index` into another kind of block, converting its content: inline kinds get inline text,
@@ -259,8 +271,10 @@ extension MarkdownDocument {
         )
     }
 
-    /// Inserts leaves and rewrites the prefixes of the leaf after them.
-    mutating func insertLeaves(_ new: [Leaf], at index: Int) {
+    /// Inserts leaves and rewrites the prefixes of the leaf after them. A move, which removes the leaves first, reads the
+    /// definitions once, past both (`rereadingDefinitions: false`): in between, a moved one is undefined, and reading
+    /// that would update every block naming it twice over.
+    mutating func insertLeaves(_ new: [Leaf], at index: Int, rereadingDefinitions: Bool = true) {
         if index == leaves.count {
             documentEndChanged()
         }
@@ -268,9 +282,12 @@ extension MarkdownDocument {
         leaves.insert(contentsOf: new, at: index)
         markRestructuredLists(changing: new.map(\.containers), besides: neighbors)
         predecessorChanged(at: index + new.count)
+        if rereadingDefinitions, new.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
+            definitionsChanged()
+        }
     }
 
-    mutating func removeLeaves(_ range: Range<Int>) {
+    mutating func removeLeaves(_ range: Range<Int>, rereadingDefinitions: Bool = true) {
         guard !range.isEmpty else {
             return
         }
@@ -288,6 +305,9 @@ extension MarkdownDocument {
             var leaf = leaves[last]
             leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
             leaves[last] = leaf
+        }
+        if rereadingDefinitions, removed.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
+            definitionsChanged()
         }
     }
 
@@ -315,8 +335,12 @@ extension MarkdownDocument {
             return
         }
         var leaf = leaves[index]
+        let definition = leaf.kind == .raw(.referenceDefinition) || kind == .raw(.referenceDefinition)
         leaf.kind = kind
         leaves[index] = leaf
+        if definition {
+            definitionsChanged()
+        }
     }
 
     mutating func setContainers(at index: Int, _ containers: ContainerPath) {
@@ -447,28 +471,6 @@ extension MarkdownDocument {
     }
 }
 
-extension LeafKind {
-    /// Whether the kind holds text an edit can join onto, as opposed to a divider, a table row, or an empty container.
-    public var holdsText: Bool {
-        switch self {
-        case .paragraph, .heading, .code, .raw, .htmlBlock, .frontMatter:
-            true
-        case .tableRow, .thematicBreak, .empty:
-            false
-        }
-    }
-
-    /// Whether the kind's text is inline Markdown (a paragraph's or heading's), as opposed to a text block's source.
-    var holdsInlineText: Bool {
-        switch self {
-        case .paragraph, .heading:
-            true
-        case .code, .raw, .htmlBlock, .frontMatter, .tableRow, .thematicBreak, .empty:
-            false
-        }
-    }
-}
-
 private extension LeafContent {
     /// Whether the content shows a link or an image, which the plain text a code block takes in can't hold.
     var showsLinksOrImages: Bool {
@@ -482,19 +484,6 @@ private extension LeafContent {
             default:
                 false
             }
-        }
-    }
-}
-
-extension LeafKind {
-    /// Whether an edited leaf of this kind keeps the prefixes its lines were written with: a paragraph's or heading's,
-    /// whose own syntax isn't in them.
-    var keepsLinePrefixes: Bool {
-        switch self {
-        case .paragraph, .heading:
-            true
-        default:
-            false
         }
     }
 }

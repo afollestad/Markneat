@@ -79,6 +79,17 @@ extension BlockListView {
         return Anchor(item: item, offset: top - index.y(ofItem: item))
     }
 
+    /// `anchor`, captured before the items `old` were replaced with `count` others: one past them moves by the
+    /// difference, and one among them stays on its item, within the list.
+    func shifted(_ anchor: Anchor?, replacing old: Range<Int>, with count: Int) -> Anchor? {
+        anchor.map { anchor in
+            if anchor.item >= old.upperBound {
+                return Anchor(item: anchor.item + count - old.count, offset: anchor.offset)
+            }
+            return anchor.item >= old.lowerBound ? Anchor(item: min(anchor.item, max(index.count - 1, 0)), offset: anchor.offset) : anchor
+        }
+    }
+
     /// Scrolls so the anchor's item is where it was, unless the person is dragging the knob.
     func restore(_ anchor: Anchor?, _ geometry: ColumnGeometry) {
         guard let anchor, anchor.item < index.count, (verticalScroller as? BlockListScroller)?.isTrackingKnob != true else {

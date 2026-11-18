@@ -403,16 +403,21 @@ extension MarkdownSerializerTests {
         #expect(!saved.isReparsed)
     }
 
-    /// A save that changes the link definitions (one joined onto the block before, no longer a definition) reads the
-    /// file again: links in blocks nobody touched now read differently. One that leaves them as they were doesn't, even
-    /// where cmark read a title it then rejected past a definition's line.
+    /// A save whose link definitions read back otherwise than the model holds them reads the file again: links in blocks
+    /// nobody touched read differently. A definition joined onto the block before (no longer one) unlinks those blocks
+    /// in the model already, and one that leaves the definitions as they were doesn't, even where cmark read a title it
+    /// then rejected past a definition's line.
     @Test
-    func changedDefinitionsReadTheFileAgain() {
+    func definitionsTheModelMissesReadTheFileAgain() {
         var document = MarkdownParser.parse(SourceBuffer("See [the docs][d] here.\n\nA note.\n\n[d]: /docs\n"))
         let last = document.leaves.count - 1
         #expect(MarkdownSerializer.serialize(document).isReparsed == false)
+        var stale = document
+        stale.references = ReferenceTable()
+        #expect(MarkdownSerializer.serialize(stale).isReparsed)
         document.mergeWithPrevious(at: last)
-        #expect(MarkdownSerializer.serialize(document).isReparsed)
+        #expect(document.content(at: 0).asInline.text == "See [the docs][d] here.")
+        #expect(MarkdownSerializer.serialize(document).isReparsed == false)
 
         var titled = MarkdownParser.parse(SourceBuffer("[c]: /c\n\"Quoted\" text here.\n\nSee [c].\n"))
         let paragraph = titled.leaves.count - 1

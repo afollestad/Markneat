@@ -90,7 +90,8 @@ extension InlineSerializer {
             }
             return tag + ">"
         }
-        let alt = MarkdownEscaper.escapeInline(Substring(image.alt), before: nil, after: nil, safe: safe)
+        // Its alt sits in brackets, which one of its own would end early (`shot [draft.png`, inserted by name).
+        let alt = MarkdownEscaper.escapeInline(Substring(image.alt), before: nil, after: nil, safe: safe, inLinkText: true)
         return "![" + alt + "](" + destination(image.source) + title(image.title) + ")"
     }
 
@@ -158,8 +159,9 @@ extension InlineSerializer {
                     && !(other.range.lowerBound <= span.range.lowerBound && other.range.upperBound >= span.range.upperBound)
             }
             return isSelf && !safe && !holdsStyle && !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) ? .autolink : .inline
-        case .reference(let label) where label.isEmpty || safe:
-            // Safe mode can't count on the label resolving where the text lands (a paste into another document).
+        case .reference(let label) where label.isEmpty || safe || references.map({ $0.definition(for: label) == nil }) == true:
+            // Safe mode can't count on the label resolving where the text lands (a paste into another document), and a
+            // label the document doesn't define (its definition deleted, or renamed, since the link was read) doesn't.
             return .inline
         case .html where safe:
             return .inline

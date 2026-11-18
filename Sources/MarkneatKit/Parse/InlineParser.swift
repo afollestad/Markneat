@@ -57,6 +57,18 @@ public enum InlineParser {
         }
         var found: Set<String> = []
         var result: [[UInt8]] = []
+        _ = namesLabel(in: content) { label in
+            if let source = references.sources[label], found.insert(label).inserted {
+                result.append(Array(source.utf8))
+            }
+            return false
+        }
+        return result
+    }
+
+    /// Whether a bracketed run in `content` (labels can't hold unescaped brackets) names a label, normalized, that
+    /// `matches`; stops at the first that does.
+    static func namesLabel(in content: [UInt8], where matches: (String) -> Bool) -> Bool {
         var open: Int?
         var index = 0
         while index < content.count {
@@ -66,11 +78,8 @@ public enum InlineParser {
             case UInt8(ascii: "["):
                 open = index + 1
             case UInt8(ascii: "]"):
-                if let start = open {
-                    let label = ReferenceTable.normalize(String(utf8: content[start..<index]))
-                    if let source = references.sources[label], found.insert(label).inserted {
-                        result.append(Array(source.utf8))
-                    }
+                if let start = open, matches(ReferenceTable.normalize(String(utf8: content[start..<index]))) {
+                    return true
                 }
                 open = nil
             default:
@@ -78,7 +87,7 @@ public enum InlineParser {
             }
             index += 1
         }
-        return result
+        return false
     }
 
     /// Each line break's line ending, and where each line starts as cmark's inline parser counts lines, which its

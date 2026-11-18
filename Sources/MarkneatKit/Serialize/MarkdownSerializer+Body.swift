@@ -238,7 +238,8 @@ extension Writer {
         attempts.append((content, true))
         var lines: [String] = []
         for (index, attempt) in attempts.enumerated() {
-            lines = Self.escapingBox(LeafRenderer.lines(kind: kind, content: attempt.0, safe: attempt.1), escaping: escapesBox)
+            let rendered = LeafRenderer.lines(kind: kind, content: attempt.0, safe: attempt.1, references: document.references)
+            lines = Self.escapingBox(rendered, escaping: escapesBox)
             if ReparseVerifier.readsBack(lines, as: kind, content: content, references: document.references) {
                 break
             }

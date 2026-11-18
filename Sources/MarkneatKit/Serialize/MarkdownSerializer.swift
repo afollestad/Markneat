@@ -241,8 +241,9 @@ struct Writer {
             epilogue: .source(epilogueStart..<output.count)
         )
         var isReparsed = false
-        // The file reads differently than the model said, or its link definitions changed (one joined onto the block
-        // before, or edited), which changes links in blocks nobody touched: from here on, the model follows the file.
+        // The file reads differently than the model said, or its link definitions do (edits keep the model's in step,
+        // `MarkdownDocument.definitionsChanged`), which changes links in blocks nobody touched: from here on, the model
+        // follows the file.
         // Their sources, which links resolve from, not their parsed titles: cmark keeps a title it scanned past a
         // definition's line and then rejected, which reading the definition alone doesn't, and every save would reparse.
         if verifiesContext, reopensContainer() || !verifyRewrittenLeaves(references: rebased.references)

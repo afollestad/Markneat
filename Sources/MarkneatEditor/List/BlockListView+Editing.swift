@@ -249,13 +249,8 @@ extension BlockListView {
             mounted[item]?.height = measured.height
         }
         refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
-        let shifted = anchor.map { anchor -> Anchor in
-            if anchor.item >= oldItems.upperBound {
-                return Anchor(item: anchor.item + entries.count - oldItems.count, offset: anchor.offset)
-            }
-            return anchor.item >= oldItems.lowerBound ? Anchor(item: min(anchor.item, max(index.count - 1, 0)), offset: anchor.offset) : anchor
-        }
-        tileBlocks(keeping: shifted)
+        reshowRelinked(from: old, to: new)
+        tileBlocks(keeping: shifted(anchor, replacing: oldItems, with: entries.count))
     }
 
     /// `leaves` as runs of neighbors, in order.

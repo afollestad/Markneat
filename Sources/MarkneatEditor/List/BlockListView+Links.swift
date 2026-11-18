@@ -217,3 +217,29 @@ extension TextBlockView {
         return nil
     }
 }
+
+extension BlockListView {
+    /// After an edit to a link's reference definition (its label, destination, or title), shows the blocks that name the
+    /// labels it changed anew, though the edit didn't touch them, and drops kept renders, any of which may show the old
+    /// links: `new` reads them through its definitions already (`MarkdownDocument.definitionsChanged`).
+    func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument) {
+        let labels = new.references.labels(changedFrom: old.references)
+        guard !labels.isEmpty else {
+            return
+        }
+        renderCache.removeAll()
+        // A segmented block's items share one leaf, read once. A block already waiting to be shown afresh is gone
+        // through too: its table's columns stay as they were until forgotten.
+        var names: [Int: Bool] = [:]
+        for (item, block) in mounted {
+            let leaf = index.leaf(ofItem: item)
+            let named = names[leaf] ?? new.namesReference(to: labels, at: leaf)
+            names[leaf] = named
+            if named {
+                mounted[item]?.generation = -1
+                // A row's cells may run wider or narrower now, and its table's columns with them.
+                _ = forgetTableColumns(ofRow: block)
+            }
+        }
+    }
+}

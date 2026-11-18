@@ -19,11 +19,15 @@ struct InlineSerializer {
     let content: InlineContent
     let context: Context
     let safe: Bool
+    /// The definitions of the document the content is written into, which a reference link's label must be among to be
+    /// written as one; `nil` writes each as it is.
+    let references: ReferenceTable?
 
-    init(content: InlineContent, context: Context, safe: Bool) {
+    init(content: InlineContent, context: Context, safe: Bool, references: ReferenceTable? = nil) {
         self.content = Self.joiningTouchingRuns(content)
         self.context = context
         self.safe = safe
+        self.references = references
     }
 
     func markdown() -> String {
@@ -305,7 +309,8 @@ struct InlineSerializer {
                     before: before,
                     after: after,
                     safe: safe,
-                    definable: opensWithBracket
+                    definable: opensWithBracket,
+                    inLinkText: open.contains { opensBrackets($0, text: text) }
                 )
                 output.write(fitted(escaped, before: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text))
             }
@@ -314,6 +319,20 @@ struct InlineSerializer {
             output.write(closing(span, text: text))
         }
         return output
+    }
+
+    /// Whether `span` is a link written in brackets (`[text](…)`, `[text][label]`), whose text a bracket would end early
+    /// or split into another link.
+    private func opensBrackets(_ span: InlineSpan, text: [UInt16]) -> Bool {
+        guard case .link(let link) = span.style else {
+            return false
+        }
+        switch linkForm(link, span: span, text: text) {
+        case .inline, .reference:
+            return true
+        case .autolink, .html:
+            return false
+        }
     }
 
     /// A heading or cell is one line: a line ending inside a piece written whole (raw HTML or a tag on two lines, joined

@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+/// Link reference definitions follow edits to them: links elsewhere resolve through them as edited, and a save writes
+/// them without parsing the file again.
+extension DocumentEditTests {
+    /// An edit to a definition's destination, title, or label links the paragraph naming it as the file then reads it,
+    /// down to the length it shows, and the save keeps the document's blocks.
+    @Test(arguments: [
+        ("/url", "/other", "See a and foo.", ReferenceTable.Definition(destination: "/other", title: "t"), "[foo]: /other \"t\""),
+        ("\"t\"", "\"new\"", "See a and foo.", ReferenceTable.Definition(destination: "/url", title: "new"), "[foo]: /url \"new\""),
+        ("foo", "bar", "See [a][foo] and [foo].", nil, "[bar]: /url \"t\"")
+    ])
+    func aDefinitionEditedRelinksWhatNamesIt(old: String, new: String, shown: String, link: ReferenceTable.Definition?, written: String) throws {
+        let source = "[foo]: /url \"t\"\n\nSee [a][foo] and [foo].\n"
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let range = try #require(source.range(of: old))
+        let start = source.utf16.distance(from: source.startIndex, to: range.lowerBound)
+        let replaced = document.replaceText(in: start..<(start + old.utf16.count), ofLeaf: 0, with: new)
+        #expect(replaced)
+        let content = document.content(at: 1).asInline
+        #expect(content.text == shown)
+        #expect(document.leaves[1].summary.displayLength == shown.utf16.count)
+        let links = content.spans.compactMap { span -> ReferenceTable.Definition? in
+            if case .link(let link) = span.style {
+                return ReferenceTable.Definition(destination: link.destination, title: link.title)
+            }
+            return nil
+        }
+        #expect(links == (link.map { [$0, $0] } ?? []))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == written + "\n\nSee [a][foo] and [foo].\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A paragraph edited since the last save holds its links as resolved then: an edit to their definition after it
+    /// still reaches them, and the save writes them as they were written.
+    @Test(arguments: [
+        (7..<11, "/new", LinkSpec(destination: "/new", title: "t", form: .reference(label: "foo")), "[foo]: /new \"t\""),
+        (13..<14, "u", LinkSpec(destination: "/url", title: "u", form: .reference(label: "foo")), "[foo]: /url \"u\"")
+    ])
+    func aDefinitionEditedAfterItsLinkRelinksIt(range: Range<Int>, typed: String, link: LinkSpec, written: String) {
+        var document = MarkdownParser.parse(SourceBuffer("[foo]: /url \"t\"\n\nSee [a][foo].\n"))
+        let edited = document.replaceText(in: 0..<3, ofLeaf: 1, with: "Look at")
+        let retyped = document.replaceText(in: range, ofLeaf: 0, with: typed)
+        #expect(edited && retyped)
+        #expect(document.content(at: 1).asInline.spans.first?.style == .link(link))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == written + "\n\nLook at [a][foo].\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A reference image in a paragraph edited since the last save follows an edit to its definition too, and is
+    /// written as it was, also at the paragraph's end, past spaces the line ends with.
+    @Test(arguments: [("A ![x][i] b.", "The ![x][i] b."), ("A ![x][i]  ", "The ![x][i]")])
+    func aDefinitionEditedAfterItsImageRelinksIt(paragraph: String, written: String) {
+        var document = MarkdownParser.parse(SourceBuffer("[i]: /old.png\n\n\(paragraph)\n\nSee ![y][i].\n"))
+        let edited = document.replaceText(in: 0..<1, ofLeaf: 1, with: "The")
+        let retyped = document.replaceText(in: 6..<9, ofLeaf: 0, with: "new")
+        #expect(edited && retyped)
+        let image = document.content(at: 1).asInline.spans.first { if case .image = $0.style { true } else { false } }
+        #expect(image?.style == .image(ImageSpec(source: "/new.png", alt: "x")))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "[i]: /new.png\n\n\(written)\n\nSee ![y][i].\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A link in a paragraph edited since the last save keeps its destination when its definition goes, written inline,
+    /// with the rest of the paragraph as it was.
+    @Test
+    func aDefinitionDeletedAfterItsLinkWritesItInline() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[foo]: /url\n\nSee [a][foo] and *em* here.\n"))
+        let edited = document.replaceText(in: 0..<3, ofLeaf: 2, with: "Look at")
+        #expect(edited)
+        document.delete(1..<2)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "Intro.\n\nLook at [a](/url) and *em* here.\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A link joined onto another block by a delete that takes its definition with it is written inline, with the rest
+    /// of the block as it was.
+    @Test
+    func aLinkJoinedPastItsDeletedDefinitionWritesItInline() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro text here.\n\n[foo]: /url\n\nMore [a][foo] end.\n"))
+        _ = document.delete(from: DocumentPosition(index: 0, offset: 5), to: DocumentPosition(index: 2, offset: 5))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "Intro[a](/url) end.\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A label retyped before the save, undefined for a moment, leaves a link naming it a reference, though the link's
+    /// text was edited, so it's written afresh rather than as it was.
+    @Test
+    func aLabelRetypedKeepsItsLinksReferences() {
+        var document = MarkdownParser.parse(SourceBuffer("[foo]: /url\n\nSee [ab][foo].\n"))
+        let edited = document.replaceText(in: 5..<5, ofLeaf: 1, with: "x")
+        let cut = document.replaceText(in: 3..<4, ofLeaf: 0, with: "")
+        #expect(edited && cut)
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "[fo]: /url\n\nSee [axb](/url).\n")
+        let retyped = document.replaceText(in: 3..<3, ofLeaf: 0, with: "o")
+        #expect(retyped)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "[foo]: /url\n\nSee [axb][foo].\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A definition deleted with the blocks around it unlinks what named it.
+    @Test
+    func aDefinitionDeletedUnlinksWhatNamedIt() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro\n\n[foo]: /url\n\nMore\n\nSee [foo].\n"))
+        _ = document.delete(from: DocumentPosition(index: 0, offset: 5), to: DocumentPosition(index: 2, offset: 0))
+        #expect(document.references.definition(for: "foo") == nil)
+        #expect(document.content(at: 1).asInline.text == "See [foo].")
+        #expect(document.leaves[1].summary.displayLength == 10)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "IntroMore\n\nSee [foo].\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A footnote's `^` taken out makes it a link's definition, as the file reads it, and typed back in makes it a
+    /// footnote again, which defines no link.
+    @Test
+    func aFootnoteEditedIntoADefinitionLinks() {
+        var document = MarkdownParser.parse(SourceBuffer("[^1]: note\n\nSee [1].\n"))
+        #expect(document.leaves[0].kind == .raw(.footnoteDefinition))
+        let removed = document.replaceText(in: 1..<2, ofLeaf: 0, with: "")
+        #expect(removed)
+        #expect(document.leaves[0].kind == .raw(.referenceDefinition))
+        #expect(document.content(at: 1).asInline.text == "See 1.")
+        var serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "[1]: note\n\nSee [1].\n")
+        #expect(!serialized.isReparsed)
+        document = serialized.document
+        let restored = document.replaceText(in: 1..<1, ofLeaf: 0, with: "^")
+        #expect(restored)
+        #expect(document.leaves[0].kind == .raw(.footnoteDefinition))
+        #expect(document.content(at: 1).asInline.text == "See [1].")
+        serialized = MarkdownSerializer.serialize(document)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A definition moved above another of the same label takes over its links: the first definition wins.
+    @Test(arguments: [true, false])
+    func aDefinitionMovedFirstWins(asUnit: Bool) {
+        var document = MarkdownParser.parse(SourceBuffer("[a]: /one\n\n[a]: /two\n\nSee [a].\n"))
+        if asUnit {
+            document.move(document.moveUnit(at: 1), to: 0, in: [])
+        } else {
+            document.move(1..<2, to: 0, replacingFrames: 0, with: ContainerPath([]))
+        }
+        #expect(document.references.definition(for: "a")?.destination == "/two")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "[a]: /two\n\n[a]: /one\n\nSee [a].\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A definition made another kind of block defines nothing anymore.
+    @Test
+    func aDefinitionMadeAParagraphUnlinks() {
+        var document = MarkdownParser.parse(SourceBuffer("[foo]: /url\n\nSee [foo].\n"))
+        document.changeKind(at: 0, to: .paragraph)
+        #expect(document.references.definition(for: "foo") == nil)
+        #expect(!MarkdownSerializer.serialize(document).isReparsed)
+    }
+
+    /// A definition's later lines, indented, read without their indentation, as saving reads them back.
+    @Test
+    func aDefinitionsIndentedLinesReadAsSaved() {
+        var document = MarkdownParser.parse(SourceBuffer("[foo]:\n   /url\n   \"t\"\n\nSee [foo].\n"))
+        let typed = document.replaceText(in: 14..<14, ofLeaf: 0, with: "s")
+        #expect(typed)
+        #expect(document.references.definition(for: "foo")?.destination == "/urls")
+        #expect(!MarkdownSerializer.serialize(document).isReparsed)
+    }
+}

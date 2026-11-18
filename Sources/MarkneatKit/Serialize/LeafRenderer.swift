@@ -2,17 +2,18 @@ import Foundation
 
 /// Writes an edited leaf's content as Markdown lines, without container prefixes or line endings.
 enum LeafRenderer {
-    static func lines(kind: LeafKind, content: LeafContent, safe: Bool) -> [String] {
+    /// `references`, the document's definitions, decides which reference links can be written as such.
+    static func lines(kind: LeafKind, content: LeafContent, safe: Bool, references: ReferenceTable? = nil) -> [String] {
         switch (kind, content) {
         case (.paragraph, .inline(let inline)):
-            return InlineSerializer(content: inline, context: .paragraph, safe: safe).markdown().components(separatedBy: "\n")
+            return InlineSerializer(content: inline, context: .paragraph, safe: safe, references: references).markdown().components(separatedBy: "\n")
         case let (.heading(level, .atx(closed)), .inline(inline)):
-            let text = InlineSerializer(content: inline, context: .heading, safe: safe).markdown()
+            let text = InlineSerializer(content: inline, context: .heading, safe: safe, references: references).markdown()
             let hashes = String(repeating: "#", count: min(max(level, 1), 6))
             let closing = closed ? " " + hashes : ""
             return [text.isEmpty ? hashes + closing : hashes + " " + text + closing]
         case let (.heading(level, .setext), .inline(inline)):
-            let markdown = InlineSerializer(content: inline, context: .paragraph, safe: safe).markdown()
+            let markdown = InlineSerializer(content: inline, context: .paragraph, safe: safe, references: references).markdown()
             // A setext heading that writes nothing (empty, or only spaces and breaks) is just its underline, which reads
             // as text or a divider.
             guard !markdown.isEmpty else {
@@ -32,7 +33,7 @@ enum LeafRenderer {
         case (.thematicBreak, _):
             return ["---"]
         case (.tableRow, .cells(let cells)):
-            let written = cells.map { InlineSerializer(content: $0, context: .tableCell, safe: safe).markdown() }
+            let written = cells.map { InlineSerializer(content: $0, context: .tableCell, safe: safe, references: references).markdown() }
             return ["| " + written.joined(separator: " | ") + " |"]
         case let (.tableRow(row), _) where row.role == .delimiter:
             return [delimiterRow(row.table.alignments)]

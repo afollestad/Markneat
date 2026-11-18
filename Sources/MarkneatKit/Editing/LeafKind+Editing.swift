@@ -1,0 +1,34 @@
+import Foundation
+
+extension LeafKind {
+    /// Whether the kind holds text an edit can join onto, as opposed to a divider, a table row, or an empty container.
+    public var holdsText: Bool {
+        switch self {
+        case .paragraph, .heading, .code, .raw, .htmlBlock, .frontMatter:
+            true
+        case .tableRow, .thematicBreak, .empty:
+            false
+        }
+    }
+
+    /// Whether the kind's text is inline Markdown (a paragraph's or heading's), as opposed to a text block's source.
+    var holdsInlineText: Bool {
+        switch self {
+        case .paragraph, .heading:
+            true
+        case .code, .raw, .htmlBlock, .frontMatter, .tableRow, .thematicBreak, .empty:
+            false
+        }
+    }
+
+    /// Whether an edited leaf of this kind keeps the prefixes its lines were written with: a paragraph's or heading's,
+    /// whose own syntax isn't in them.
+    var keepsLinePrefixes: Bool {
+        switch self {
+        case .paragraph, .heading:
+            true
+        default:
+            false
+        }
+    }
+}

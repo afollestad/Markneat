@@ -173,7 +173,7 @@ extension MarkdownDocument {
         }
         let moved = leaves.elements(in: range)
         let ownList = ownList(of: unit)
-        removeLeaves(range)
+        removeLeaves(range, rereadingDefinitions: false)
         joinAdjacentLists(at: range.lowerBound)
         let destination = slot >= range.upperBound ? slot - range.count : slot
         let depth = parent.count
@@ -202,7 +202,10 @@ extension MarkdownDocument {
             landed[index].trivia = .automatic
             landed[index].body = Self.reprefixed(landed[index].body, from: moved[index].containers)
         }
-        insertLeaves(landed, at: destination)
+        insertLeaves(landed, at: destination, rereadingDefinitions: false)
+        if moved.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
+            definitionsChanged()
+        }
         let end = destination + landed.count
         if let cut, (destination..<end).contains(where: { !writesNothing(at: $0) }) {
             splitList(cut.list, atDepth: depth, from: cut.index + landed.count, shownNumber: cut.number)

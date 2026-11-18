@@ -258,6 +258,30 @@ extension DocumentEditTests {
         let edited = try #require(document.content(at: 0).inline)
         #expect(InlineSerializer(content: edited, context: .paragraph, safe: false).markdown() + "\n" == expected)
     }
+
+    /// A bracket typed into a link's text is escaped there, where it would end the text or start another link, rather
+    /// than the save falling back on escaping the whole paragraph.
+    @Test(arguments: [("]", "[d\\]ocs](u) here.\n"), ("[", "[d\\[ocs](u) here.\n")])
+    func aBracketInALinksTextIsEscaped(typed: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("[docs](u) here.\n"))
+        let replaced = document.replaceText(in: 1..<1, ofLeaf: 0, with: typed)
+        #expect(replaced)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// An image whose alt holds a bracket (one named after its file, `shot [draft.png`) has it escaped, so the alt
+    /// doesn't end early and leave the rest a link.
+    @Test(arguments: [("shot [draft", "See ![shot \\[draft](u).\n"), ("a]b", "See ![a\\]b](u).\n")])
+    func aBracketInAnImagesAltIsEscaped(alt: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("See it.\n"))
+        let image = InlineSpan(4..<5, .image(ImageSpec(source: "u", alt: alt)))
+        document.replaceContent(at: 0, with: .inline(InlineContent(text: "See \u{FFFC}.", spans: [image])))
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
 }
 
 /// A bare `www.` link over `link` of `text` (with `extra` spans), written afresh, and the Markdown written.
