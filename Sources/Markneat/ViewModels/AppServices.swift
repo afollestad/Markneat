@@ -31,6 +31,7 @@ final class AppServices {
     let sessions: DocumentSessionRegistry
     let files: FileOperations
     let windows = WindowDirectory()
+    let menuTracking = MenuTracking()
     private(set) lazy var router = WorkspaceRouter(services: self)
     private(set) lazy var lifecycle = AppLifecycle(services: self)
     private let updateManager: AppUpdateManager

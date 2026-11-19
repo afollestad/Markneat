@@ -142,6 +142,16 @@ extension BlockListView {
         guard isEditable, let range = commandRange(), let document else {
             return false
         }
+        // Aligning reads the row's cells, a parse of the whole row (`isTooLongToValidate`), asked as any menu opens: past
+        // that the menu says it would act, and it beeps if the column already has that alignment.
+        switch command {
+        case .alignLeft, .alignCenter, .alignRight:
+            if case .tableRow = document.leaves[range.start.index].kind, isTooLongToValidate(range.start.index) {
+                return true
+            }
+        default:
+            break
+        }
         return document.canApply(command, at: range.start)
     }
 

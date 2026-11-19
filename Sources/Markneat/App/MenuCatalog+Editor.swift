@@ -50,6 +50,16 @@ extension MenuCommand {
         NSApp.sendAction(action.selector, to: nil, from: CommandSender(action: action.selector, tag: action.tag))
     }
 
+    /// Whether the rendered view in `window` would act on the command now, as AppKit asks of a menu item before it
+    /// shows: what the menus show as they open (`MenuTracking`). True for a command that isn't the view's.
+    @MainActor
+    func isValid(in window: NSWindow) -> Bool {
+        guard let action = editorAction else {
+            return true
+        }
+        return window.validates(action.selector, tag: action.tag)
+    }
+
     /// The command as a context menu's item: its title, key equivalent, action, and tag.
     @MainActor
     func contextMenuItem(showingShortcut: Bool = true) -> NSMenuItem {
@@ -88,6 +98,28 @@ extension TableCommand {
     func sendToEditor() {
         let action = #selector(MarkdownEditorActions.tableCommand(_:))
         NSApp.sendAction(action, to: nil, from: CommandSender(action: action, tag: EditorCommandTag.of(self)))
+    }
+
+    /// Whether the rendered view in `window` would act on the command now (`MenuCommand.isValid(in:)`).
+    @MainActor
+    func isValid(in window: NSWindow) -> Bool {
+        window.validates(#selector(MarkdownEditorActions.tableCommand(_:)), tag: EditorCommandTag.of(self))
+    }
+}
+
+extension NSWindow {
+    /// Whether the responder chain from the keyboard takes `selector`, with a sender tagged `tag`, and would act on it
+    /// now: the first responder in it that answers `selector` validates it, as AppKit validates a menu item sent there.
+    @MainActor
+    func validates(_ selector: Selector, tag: Int) -> Bool {
+        var responder = firstResponder
+        while let current = responder {
+            if current.responds(to: selector) {
+                return (current as? NSUserInterfaceValidations)?.validateUserInterfaceItem(CommandSender(action: selector, tag: tag)) ?? true
+            }
+            responder = current.nextResponder
+        }
+        return false
     }
 }
 

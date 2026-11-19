@@ -23,11 +23,23 @@ extension BlockListView {
         return document.moveUnit(covering: range)
     }
 
+    /// Whether Format ▸ Move Block Up (or, `down`, Down) can act now. Asked as any menu opens (`validateEditItem`), it
+    /// reads only the selection's edges: what moves (`unitToMove()`) can take in a whole list, table, or quote, and where
+    /// it goes (`MarkdownDocument.step`) the whole list beside it. Those can't move at the document's edge, past front
+    /// matter, or with front matter in them (`isMovable`), which its edges tell; anywhere else they can, unless what
+    /// moves reaches an edge itself (an item whose nested list ends the file), and the command beeps.
     func canMoveBlock(down: Bool) -> Bool {
-        guard isEditable, let document, let unit = unitToMove() else {
+        guard isEditable, let document, let range = selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
             return false
         }
-        return document.step(unit, down: down) != nil
+        // Front matter only opens a document, so it's in the selection only as its first block.
+        guard document.leaves[range.lowerBound].kind != .frontMatter else {
+            return false
+        }
+        if down {
+            return range.upperBound < document.leaves.count
+        }
+        return range.lowerBound > 1 || (range.lowerBound == 1 && document.leaves[0].kind != .frontMatter)
     }
 
     /// ⌥⌘↑ or ⌥⌘↓: the blocks move past the one beside them, and what was selected (or the caret) goes along.

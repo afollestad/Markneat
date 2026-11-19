@@ -73,6 +73,9 @@ final class WorkspaceWindowModel {
     var exportProgress: Double?
     /// The folder import or workspace export under way, which the window's progress sheet shows.
     var folderTransfer: FolderTransferProgress?
+    /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it:
+    /// the sidebar, Quick Open, a link's card.
+    private(set) var keyboard: DocumentKeyboard?
 
     /// The crawl or index update under way, the latest of a chain each waits on, and a count telling stale ones apart.
     @ObservationIgnored var indexing: Task<Void, Never>?
@@ -89,6 +92,9 @@ final class WorkspaceWindowModel {
     /// The mode the latest ⌘/ asked for while a switch waits on source mode's commit, so a second press undoes the
     /// first rather than repeating it.
     @ObservationIgnored var requestedShowsSource: Bool?
+    /// Follows the window's first responder (`followKeyboard(in:)`).
+    @ObservationIgnored private var keyboardObservation: NSKeyValueObservation?
+    @ObservationIgnored private weak var keyboardWindow: NSWindow?
 
     @ObservationIgnored let services: AppServices
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
@@ -125,6 +131,57 @@ final class WorkspaceWindowModel {
             return nil
         }
         return WorkspacePaths.url(of: openFile, in: root)
+    }
+
+    // MARK: - Keyboard
+
+    /// Where the window's keyboard is, as the open file's commands see it.
+    enum DocumentKeyboard: Equatable {
+        /// The rendered view's text: its blocks or its canvas.
+        case rendered
+        case source
+        /// Either view's find bar.
+        case findBar
+    }
+
+    /// Whether the rendered view has the keyboard, so Format, Insert, and its Edit items (`MarkdownEditorActions`)
+    /// reach it. Off anywhere else, where their shortcuts belong to what has the keyboard, or beep, rather than doing
+    /// nothing.
+    var takesEditorCommands: Bool {
+        keyboard == .rendered && !showsSource
+    }
+
+    /// The window `keyboard` follows, as it's recorded (`attach(_:)`).
+    func followKeyboard(in window: NSWindow) {
+        guard keyboardWindow !== window else {
+            return
+        }
+        keyboardWindow = window
+        keyboardObservation = window.observe(\.firstResponder) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.keyboardMoved()
+            }
+        }
+        keyboardMoved()
+    }
+
+    /// Reads where the keyboard is afresh. Each block's view takes the keyboard in turn as the caret crosses them, so the
+    /// value changes, and what shows it updates, only as it leaves the file's text or comes back.
+    func keyboardMoved() {
+        let rendered = document?.renderedEditor.keyboard
+        let source = document?.editor.keyboard
+        let place: DocumentKeyboard? = if rendered == .text {
+            .rendered
+        } else if source == .text {
+            .source
+        } else if rendered == .findBar || source == .findBar {
+            .findBar
+        } else {
+            nil
+        }
+        if place != keyboard {
+            keyboard = place
+        }
     }
 
     // MARK: - Lifecycle

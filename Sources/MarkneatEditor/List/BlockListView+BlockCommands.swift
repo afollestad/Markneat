@@ -59,6 +59,28 @@ extension BlockListView {
 
     /// The most blocks a menu reads to tell whether a block command would act on them.
     static let validatedBlocks = 1_000
+    /// The longest block, in UTF-16 units shown or bytes written, whose content a menu reads to tell whether a command
+    /// would act on it (`isTooLongToValidate(_:)`).
+    static let validatedLength = 65_536
+
+    /// Whether reading leaf `index`'s content, a parse of its source for a block the file holds as written, costs more
+    /// than a menu should spend as it opens: it shows or is written past `validatedLength` (a large file's one paragraph,
+    /// or an image embedded as data, which shows little but is all parsed). The menu then says the command would act,
+    /// and it beeps if it can't.
+    func isTooLongToValidate(_ index: Int) -> Bool {
+        guard let leaf = document?.leaves[index] else {
+            return false
+        }
+        switch leaf.body {
+        case .source(let range), .moved(let range, prefixedFor: _):
+            if range.count > Self.validatedLength {
+                return true
+            }
+        case .edited:
+            break
+        }
+        return leaf.summary.displayLength > Self.validatedLength
+    }
 
     /// Insert ▸ and the slash menu: the block `command` makes at the caret's block (an empty paragraph becomes it), the
     /// caret going into it. A link is edited in its card instead, and images are chosen in a panel.
@@ -96,6 +118,10 @@ extension BlockListView {
         }
         guard isEditable, let leaves = commandLeaves(), let document else {
             return false
+        }
+        // A task list reads the block's content, to tell an empty task item it would only repeat.
+        if command == .taskList, isTooLongToValidate(leaves.upperBound - 1) {
+            return true
         }
         return document.canInsert(command, at: leaves.upperBound - 1)
     }

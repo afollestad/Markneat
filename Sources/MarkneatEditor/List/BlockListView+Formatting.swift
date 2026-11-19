@@ -71,6 +71,14 @@ extension BlockListView {
         guard let document else {
             return false
         }
+        // Only a paragraph's, a heading's, or a table row's text takes a style: a code block's isn't read at all, nor
+        // is a block too long to parse as any menu opens (`isTooLongToValidate`): the toggle beeps if nothing takes it.
+        guard Self.holdsStyledText(document.leaves[range.start.index].kind) else {
+            return false
+        }
+        guard !isTooLongToValidate(range.start.index) else {
+            return true
+        }
         switch document.content(at: range.start.index) {
         case .inline(let content):
             return content.canToggle(format, in: range.start.offset..<range.end.offset)
@@ -80,6 +88,14 @@ extension BlockListView {
         case .text, .none:
             return false
         }
+    }
+
+    /// Whether a block of `kind` holds text styles go on: a paragraph's or heading's, or a table row's cells.
+    private static func holdsStyledText(_ kind: LeafKind) -> Bool {
+        if case .tableRow = kind {
+            return true
+        }
+        return isInline(kind)
     }
 
     /// At a caret, the text typed next takes `format`, or, when it would have it, doesn't. Code isn't typed this way:

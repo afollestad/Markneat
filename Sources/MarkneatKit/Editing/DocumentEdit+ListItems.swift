@@ -12,19 +12,26 @@ extension MarkdownDocument {
     /// The leaves of the container at `depth` in leaf `index`'s path: every leaf around it that shares that frame.
     public func extent(ofFrameAt depth: Int, around index: Int) -> Range<Int> {
         let id = leaves[index].containers.frames[depth].id
-        func inside(_ leaf: Int) -> Bool {
-            let frames = leaves[leaf].containers.frames
-            return frames.count > depth && frames[depth].id == id
-        }
-        var lower = index
-        while lower > 0, inside(lower - 1) {
-            lower -= 1
-        }
         var upper = index + 1
-        while upper < leaves.count, inside(upper) {
+        while upper < leaves.count, Self.isIn(leaves[upper], frame: id, at: depth) {
             upper += 1
         }
-        return lower..<upper
+        return start(ofFrameAt: depth, around: index)..<upper
+    }
+
+    /// The first leaf of the container at `depth` in leaf `index`'s path, read back from `index` alone.
+    func start(ofFrameAt depth: Int, around index: Int) -> Int {
+        let id = leaves[index].containers.frames[depth].id
+        var lower = index
+        while lower > 0, Self.isIn(leaves[lower - 1], frame: id, at: depth) {
+            lower -= 1
+        }
+        return lower
+    }
+
+    private static func isIn(_ leaf: Leaf, frame id: UInt64, at depth: Int) -> Bool {
+        let frames = leaf.containers.frames
+        return frames.count > depth && frames[depth].id == id
     }
 
     /// The depth of the innermost list item the leaf at `index` is in.
@@ -74,13 +81,13 @@ extension MarkdownDocument {
 
     // MARK: Indenting
 
-    /// Whether Tab can indent the item the leaf at `index` is in: it's not its list's first.
+    /// Whether Tab can indent the item the leaf at `index` is in: it's not its list's first. Reads back only to the
+    /// item's first leaf, so asked there (as Format ▸ Indent's menu item asks), it reads two leaves.
     public func canIndentItem(at index: Int) -> Bool {
         guard let depth = itemDepth(at: index) else {
             return false
         }
-        let start = extent(ofFrameAt: depth, around: index).lowerBound
-        return previousSibling(ofItemAt: depth, startingAt: start) != nil
+        return previousSibling(ofItemAt: depth, startingAt: start(ofFrameAt: depth, around: index)) != nil
     }
 
     /// Tab in a list item: the item, with everything in it, goes into the item before it, as the next item of the list

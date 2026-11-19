@@ -79,8 +79,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Records the window this model shows in.
+    /// Records the window this model shows in, and follows its keyboard.
     func attach(_ window: NSWindow) {
         services.windows.attach(window, to: self)
+        followKeyboard(in: window)
     }
 }

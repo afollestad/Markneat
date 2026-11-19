@@ -49,13 +49,100 @@ extension SnapshotTests {
         await window.deactivate()
     }
 
-    /// `DocumentPane` in a window, showing Welcome.md in source mode with its text loaded.
-    private static func hostDocumentPane() async throws -> HostedPane {
+    /// Format, Insert, and Find follow the keyboard as the window's first responder moves: on while the file's rendered
+    /// text has it (Find in source mode and the find bar too), off while anything else does, where their shortcuts would
+    /// do nothing.
+    @Test
+    @MainActor
+    func editorCommandsFollowTheKeyboard() async throws {
+        let pane = try await Self.hostDocumentPane(markdown: "Intro.\n\n- one\n")
+        let (window, host) = (pane.window, pane.host)
+        defer { pane.close() }
+        window.attach(host)
+        let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
+        try await waitUntil { list.document != nil }
+        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        try await waitUntil { window.keyboard == .rendered }
+        #expect(window.takesEditorCommands)
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
+        host.contentView?.addSubview(field)
+        #expect(host.makeFirstResponder(field))
+        try await waitUntil { window.keyboard == nil }
+        #expect(!window.takesEditorCommands)
+
+        let show = NSMenuItem()
+        show.tag = NSTextFinder.Action.showFindInterface.rawValue
+        list.performFindAction(show)
+        let search = try #require(list.findBarView.flatMap { Self.find(NSTextField.self, in: $0) })
+        #expect(host.makeFirstResponder(search))
+        try await waitUntil { window.keyboard == .findBar }
+        #expect(!window.takesEditorCommands)
+
+        await window.toggleSource()
+        let source = try await Self.sourceView(of: window, in: host)
+        #expect(host.makeFirstResponder(source))
+        try await waitUntil { window.keyboard == .source }
+        #expect(!window.takesEditorCommands)
+        await window.deactivate()
+    }
+
+    /// As a menu opens, Format's items ask the rendered view whether they'd act there: Indent and Move Block Up only
+    /// where there's an item to indent or a block to pass, a table's commands only in a table, and none while the
+    /// keyboard is elsewhere.
+    @Test
+    @MainActor
+    func formatItemsAskTheRenderedViewAsAMenuOpens() async throws {
+        let pane = try await Self.hostDocumentPane(markdown: "Intro.\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n")
+        let (window, host) = (pane.window, pane.host)
+        defer { pane.close() }
+        let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
+        try await waitUntil { list.document != nil }
+        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        #expect(MenuCommand.bold.isValid(in: host))
+        #expect(MenuCommand.moveBlockDown.isValid(in: host))
+        for command in [MenuCommand.indent, .outdent, .moveBlockUp, .exitCodeBlock] {
+            #expect(!command.isValid(in: host), "\(command)")
+        }
+        #expect(!TableCommand.addRowBelow.isValid(in: host))
+
+        list.placeCaret(at: DocumentPosition(index: 2, offset: 1))
+        for command in [MenuCommand.indent, .outdent, .moveBlockUp] {
+            #expect(command.isValid(in: host), "\(command)")
+        }
+
+        // In a table's body row, its commands act, deleting the row among them; in its header, every one but that.
+        list.placeCaret(at: DocumentPosition(index: 5, offset: 0))
+        #expect(TableCommand.addRowBelow.isValid(in: host))
+        #expect(TableCommand.deleteRow.isValid(in: host))
+        list.placeCaret(at: DocumentPosition(index: 3, offset: 0))
+        #expect(TableCommand.addRowBelow.isValid(in: host))
+        #expect(!TableCommand.deleteRow.isValid(in: host))
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
+        host.contentView?.addSubview(field)
+        #expect(host.makeFirstResponder(field))
+        #expect(!MenuCommand.bold.isValid(in: host))
+        #expect(!MenuCommand.indent.isValid(in: host))
+        await window.deactivate()
+    }
+
+    /// `DocumentPane` in a window, showing Welcome.md in source mode with its text loaded; or, given `markdown`, a note
+    /// holding it in the rendered view.
+    private static func hostDocumentPane(markdown: String? = nil) async throws -> HostedPane {
         let app = TestApp()
-        let window = await app.window(.internal(.notes))
-        await window.open("Welcome.md")
+        if let markdown {
+            let notes = try #require(app.services.workspaces.directory(for: .notes))
+            try Data(markdown.utf8).write(to: notes.appendingPathComponent("Note.md"))
+        }
+        let window = await app.window(.internal(.notes), sourceMode: markdown == nil)
+        await window.open(markdown == nil ? "Welcome.md" : "Note.md")
         let document = try #require(window.document)
-        try await waitUntil { document.isTextLoaded }
+        if markdown == nil {
+            try await waitUntil { document.isTextLoaded }
+        } else {
+            try await waitUntil { document.session?.phase == .ready }
+        }
         let host = NSWindow(
             contentRect: CGRect(x: -3000, y: -3000, width: 600, height: 500),
             styleMask: [.titled],
@@ -66,6 +153,13 @@ extension SnapshotTests {
         host.contentView = NSHostingView(rootView: DocumentPane(model: window))
         _ = await settled(host) { find(NSTextView.self, in: $0) }
         return HostedPane(app: app, window: window, host: host)
+    }
+
+    /// Source mode's text view, once the window shows it.
+    private static func sourceView(of window: WorkspaceWindowModel, in host: NSWindow) async throws -> NSTextView {
+        let editor = try #require(window.document?.editor)
+        _ = await settled(host) { _ in editor.textView }
+        return try #require(editor.textView)
     }
 
     /// Lays the window out until `find` turns something up in it, or gives up after a few tries.

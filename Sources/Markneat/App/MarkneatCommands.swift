@@ -43,16 +43,16 @@ struct MarkneatCommands: Commands {
             PrintCommands(window: window)
         }
         CommandGroup(after: .pasteboard) {
-            EditCommands(window: window)
+            EditCommands(window: window, menus: services.menuTracking)
         }
         // The Format menu macOS places after Edit, with only Markneat's items in it: no Font or Text submenus, whose
         // styling the model can't hold.
         TextFormattingCommands()
         CommandGroup(replacing: .textFormatting) {
-            FormatCommands(window: window)
+            FormatCommands(window: window, menus: services.menuTracking)
         }
         CommandMenu("Insert") {
-            InsertCommands(window: window)
+            InsertCommands(window: window, menus: services.menuTracking)
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
@@ -175,13 +175,19 @@ private struct FileCommands: View {
 }
 
 /// The Edit items SwiftUI's menu lacks: Paste and Match Style, the rendered view's block commands, and Find. Each goes
-/// down the responder chain as AppKit's own items do, so whichever editor has the keyboard answers it.
+/// down the responder chain as AppKit's own items do, so whichever editor has the keyboard answers it; the rendered
+/// view's are on only while it has the keyboard, and Find's while an editor or its find bar does.
 private struct EditCommands: View {
     let window: WorkspaceWindowModel?
+    /// Whether a menu is open, when the items the rendered view validates ask it. Read here, not by the menu bar's
+    /// body, so only these items update as menus open and close.
+    let menus: MenuTracking
 
     var body: some View {
         let hasDocument = window?.document?.session != nil
-        let isRendered = hasDocument && window?.showsSource == false
+        let takesEditorCommands = window?.takesEditorCommands == true
+        let validatingIn = menus.isTracking ? window?.hostWindow : nil
+        let selectBlock = #selector(MarkdownEditorActions.selectBlock(_:))
         Button(MenuCommand.pasteAndMatchStyle.title) {
             NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil)
         }
@@ -189,15 +195,15 @@ private struct EditCommands: View {
         .disabled(!hasDocument)
         Divider()
         Button(MenuCommand.selectBlock.title) {
-            NSApp.sendAction(#selector(MarkdownEditorActions.selectBlock(_:)), to: nil, from: nil)
+            NSApp.sendAction(selectBlock, to: nil, from: nil)
         }
-        .disabled(!isRendered)
+        .disabled(!takesEditorCommands || validatingIn?.validates(selectBlock, tag: 0) == false)
         .help(MenuCommand.selectBlock.viewHandledKey ?? "")
         Button(MenuCommand.duplicate.title) {
             NSApp.sendAction(#selector(MarkdownEditorActions.duplicate(_:)), to: nil, from: nil)
         }
         .menuShortcut(.duplicate)
-        .disabled(!isRendered || window?.document?.hasBlockSelection != true)
+        .disabled(!takesEditorCommands || window?.document?.hasBlockSelection != true)
         Divider()
         Menu("Find") {
             ForEach([MenuCommand.find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind], id: \.self) { command in
@@ -207,7 +213,7 @@ private struct EditCommands: View {
                     }
                 }
                 .menuShortcut(command)
-                .disabled(!hasDocument)
+                .disabled(window?.keyboard == nil)
             }
             Divider()
             Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
@@ -246,25 +252,28 @@ private struct PrintCommands: View {
 }
 
 /// The Format menu: inline styles, block styles and lists, list items in and out a level, blocks moved past their
-/// neighbors, the caret out of a code block, and a table's rows, columns, and alignment. Each goes to the rendered view (`MenuCommand.sendToEditor`).
+/// neighbors, the caret out of a code block, and a table's rows, columns, and alignment. Each goes to the rendered view
+/// (`MenuCommand.sendToEditor`), on while it has the keyboard; as the menu opens, only those it would act on.
 private struct FormatCommands: View {
     let window: WorkspaceWindowModel?
+    /// Whether a menu is open, when the items ask the rendered view whether they'd act (as `EditCommands`'s do).
+    let menus: MenuTracking
 
     var body: some View {
-        let isRendered = window?.document?.session != nil && window?.showsSource == false
+        let validatingIn = menus.isTracking ? window?.hostWindow : nil
         Group {
-            EditorCommandButtons(commands: [.bold, .italic, .underline, .strikethrough, .inlineCode])
+            EditorCommandButtons(commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], validatingIn: validatingIn)
             Divider()
             Menu("Block Style") {
-                EditorCommandButtons(commands: EditorContextMenu.blockStyleCommands)
+                EditorCommandButtons(commands: EditorContextMenu.blockStyleCommands, validatingIn: validatingIn)
             }
-            EditorCommandButtons(commands: EditorContextMenu.listCommands)
+            EditorCommandButtons(commands: EditorContextMenu.listCommands, validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.indent, .outdent])
+            EditorCommandButtons(commands: [.indent, .outdent], validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.moveBlockUp, .moveBlockDown])
+            EditorCommandButtons(commands: [.moveBlockUp, .moveBlockDown], validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.exitCodeBlock])
+            EditorCommandButtons(commands: [.exitCodeBlock], validatingIn: validatingIn)
             Menu("Table") {
                 ForEach(EditorContextMenu.tableCommands.indices, id: \.self) { group in
                     if group > 0 {
@@ -274,31 +283,38 @@ private struct FormatCommands: View {
                         Button(command.title) {
                             command.sendToEditor()
                         }
+                        .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
                     }
                 }
             }
         }
-        .disabled(!isRendered)
+        .disabled(window?.takesEditorCommands != true)
     }
 }
 
-/// The Insert menu: links and the blocks the rendered view makes at the caret.
+/// The Insert menu: links and the blocks the rendered view makes at the caret, enabled as Format's items are.
 private struct InsertCommands: View {
     let window: WorkspaceWindowModel?
+    let menus: MenuTracking
 
     var body: some View {
-        let isRendered = window?.document?.session != nil && window?.showsSource == false
+        let validatingIn = menus.isTracking ? window?.hostWindow : nil
         Group {
-            EditorCommandButtons(commands: [.link, .insertImage])
+            EditorCommandButtons(commands: [.link, .insertImage], validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter])
+            EditorCommandButtons(
+                commands: [.insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter],
+                validatingIn: validatingIn
+            )
         }
-        .disabled(!isRendered)
+        .disabled(window?.takesEditorCommands != true)
     }
 }
 
 private struct EditorCommandButtons: View {
     let commands: [MenuCommand]
+    /// The window whose rendered view says which commands would act, while a menu opens; `nil` leaves them all on.
+    let validatingIn: NSWindow?
 
     var body: some View {
         ForEach(commands, id: \.self) { command in
@@ -306,6 +322,7 @@ private struct EditorCommandButtons: View {
                 command.sendToEditor()
             }
             .menuShortcut(command)
+            .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
         }
     }
 }

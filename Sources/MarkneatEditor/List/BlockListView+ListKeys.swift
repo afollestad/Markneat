@@ -178,13 +178,53 @@ extension BlockListView {
         return range.start.index..<(end.index + (reachesOnlyStart ? 0 : 1))
     }
 
-    /// Whether Format ▸ Indent (or, `outward`, Outdent) can act now.
+    /// Whether Format ▸ Indent (or, `outward`, Outdent) can act now: Outdent takes any item a selected block is in
+    /// (`itemStarts(in:)`), Indent one that isn't its list's first. Asked as any menu opens (`validateEditItem`), it reads
+    /// the selected blocks, `validatedBlocks` at most, and back from them to their items' first leaves, as many again at
+    /// most, never a whole item or list; past either, it says yes. It also says yes for an item nested in another the
+    /// selection takes, which Indent leaves to the outer one. Either way the command beeps if no item takes it.
     func canShiftSelectedItems(outward: Bool) -> Bool {
         guard isEditable, let document, let range = selectedLeaves() else {
             return false
         }
-        let starts = itemStarts(in: range)
-        return outward ? !starts.isEmpty : starts.contains { document.canIndentItem(at: $0) }
+        let selected = range.clamped(to: 0..<document.leaves.count)
+        guard selected.count <= Self.validatedBlocks else {
+            return true
+        }
+        var budget = Self.validatedBlocks
+        var previous: (depth: Int, id: UInt64)?
+        for leaf in selected {
+            guard let depth = document.itemDepth(at: leaf) else {
+                previous = nil
+                continue
+            }
+            if outward {
+                return true
+            }
+            let id = document.leaves[leaf].containers.frames[depth].id
+            defer { previous = (depth, id) }
+            // The block before is in the same item, whose first leaf was read from there.
+            if let previous, previous.depth == depth, previous.id == id {
+                continue
+            }
+            var start = leaf
+            while start > 0, Self.isIn(document.leaves[start - 1], frame: id, at: depth) {
+                start -= 1
+                budget -= 1
+                if budget < 0 {
+                    return true
+                }
+            }
+            if document.canIndentItem(at: start) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isIn(_ leaf: Leaf, frame id: UInt64, at depth: Int) -> Bool {
+        let frames = leaf.containers.frames
+        return frames.count > depth && frames[depth].id == id
     }
 
     // MARK: - Shortcuts
