@@ -326,6 +326,13 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         super.doCommand(by: selector)
     }
 
+    /// `doCommand(by:)` for a key another view took (the canvas, over a selection), with that key's `modifiers`.
+    func doCommand(by selector: Selector, modifiers: NSEvent.ModifierFlags?) {
+        keyModifiers = modifiers
+        defer { keyModifiers = nil }
+        doCommand(by: selector)
+    }
+
     /// None: the text system files its own typing undo with whatever manager a text view reports, whatever
     /// `allowsUndo` says, and undoing that would replay edits against whatever block the view shows by then. Edit ▸
     /// Undo reaches the document's history (`EditHistory`) through `undo(_:)` and `redo(_:)` instead.

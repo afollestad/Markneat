@@ -97,13 +97,19 @@ final class OpenDocument {
             self?.textDidChange()
         }
         if case .session(let session) = content {
+            renderedEditor.acceptsEdits = { [weak session, weak renderedEditor] in
+                guard let session, let renderedEditor else {
+                    return false
+                }
+                return session.isEditable && renderedEditor.documentGeneration == session.contentGeneration
+            }
             renderedEditor.commit = { [weak session, weak renderedEditor] change, changesFile in
                 guard let session, let renderedEditor, session.isEditable else {
                     return nil
                 }
                 // The view's blocks are the document of the generation it last showed. A reload, or a save the file
                 // read back differently from, has replaced them since; the edit's leaf indices would land on other
-                // blocks, so it's refused and the view shows the document as it is.
+                // blocks, so it's refused and the view shows the document as it is (`acceptsEdits` says the same).
                 guard renderedEditor.documentGeneration == session.contentGeneration else {
                     // On the next turn, not inside the keystroke (or undo) that asked: that would recycle the view
                     // AppKit is still editing.

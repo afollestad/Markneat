@@ -281,11 +281,7 @@ extension BlockListView {
                 NSSound.beep()
             }
         case _ where Self.insertions.contains(selector):
-            guard isEditable, replaceSelection() != nil, let view = window?.firstResponder as? TextBlockView else {
-                NSSound.beep()
-                return true
-            }
-            view.doCommand(by: selector)
+            insertOverSelection(selector)
         case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.moveBackward(_:)), #selector(NSResponder.moveUp(_:)),
              #selector(NSResponder.moveWordLeft(_:)), #selector(NSResponder.moveToBeginningOfLine(_:)),
              #selector(NSResponder.moveToBeginningOfParagraph(_:)):
@@ -298,6 +294,23 @@ extension BlockListView {
             return false
         }
         return true
+    }
+
+    /// Return, ⇧Return, or Tab over the list's selection: it goes, and the key acts at the caret left, in its block, as
+    /// one undo step.
+    private func insertOverSelection(_ selector: Selector) {
+        // A Writing Tools session under way becomes its own step first, not part of the key's.
+        if isEditable {
+            writingTools.personWillEdit()
+        }
+        history.asOneStep {
+            guard isEditable, replaceSelection() != nil, let view = window?.firstResponder as? TextBlockView else {
+                NSSound.beep()
+                return
+            }
+            // With the key's modifiers, as the block takes it from its own key: ⇧Return is a line break there.
+            view.doCommand(by: selector, modifiers: canvas.keyEvent?.modifierFlags)
+        }
     }
 
     private static let deletions: Set<Selector> = [

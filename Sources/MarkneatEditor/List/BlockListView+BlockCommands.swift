@@ -5,9 +5,12 @@ import MarkneatKit
 /// (`BlockStyle`, `InsertCommand`), each an undo step of its own.
 extension BlockListView {
     /// The leaves the block commands act on: the blocks selected whole, or those of the list's selection, or the
-    /// caret's block.
+    /// caret's block (`selectedLeaves()`).
     func commandLeaves() -> Range<Int>? {
-        commandRange().map { $0.start.index..<($0.end.index + 1) }
+        guard let leaves = selectedLeaves(), let document, leaves.upperBound <= document.leaves.count else {
+            return nil
+        }
+        return leaves
     }
 
     func applyBlockStyle(_ style: BlockStyle) {

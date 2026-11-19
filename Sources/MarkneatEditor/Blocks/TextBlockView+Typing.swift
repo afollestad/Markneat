@@ -75,6 +75,12 @@ extension TextBlockView {
     /// `typedClosingCharacter`).
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let wasComposing = hasMarkedText()
+        // Keypad Enter with modifiers no key binding names (⇧) arrives as its character, U+0003, which would go into the
+        // file unseen: it's Return, ⇧ and all.
+        if !wasComposing, (string as? String) == "\u{3}" {
+            doCommand(by: #selector(insertNewline(_:)))
+            return
+        }
         super.insertText(string, replacementRange: replacementRange)
         guard !wasComposing, let text = (string as? String) ?? (string as? NSAttributedString)?.string else {
             return
@@ -98,7 +104,7 @@ extension TextBlockView {
         }
         if keys.isEmpty {
             Self.typedSpans += 1
-            attributes[SemanticAttributes.spanKey(Self.typedSpans)] = SpanToken(format.style)
+            attributes[SemanticAttributes.spanKey(Self.typedSpans)] = SpanToken(format.style, isTurnedOn: true)
         } else {
             for key in keys {
                 attributes[key] = nil
@@ -136,6 +142,9 @@ extension TextBlockView {
             removeBareObjects()
             normalizeLineBreaks()
             removePlaceholderOnceTyped()
+            if !isUnmarking, let deleted = pendingInsertion, deleted.length == 0, pendingRemoval > 0 {
+                dropStylesDeletedWhole(at: deleted.location)
+            }
             if rendered?.language != nil {
                 CodeHighlighting.highlight(self)
             }
@@ -233,11 +242,38 @@ extension TextBlockView {
         typingAttributes = storage.attributes(at: min(max(location - 1, 0), storage.length - 1), effectiveRange: nil)
     }
 
+    /// After a deletion AppKit leaves the deleted text's attributes for typing at `location`, where it was: of its styles,
+    /// only those the text either side still carries go on (a bold word cut short), so a bold word deleted whole isn't
+    /// typed on bold. A style turned on at the caret (⌘B) stays on, as it would with nothing typed and deleted.
+    private func dropStylesDeletedWhole(at location: Int) {
+        guard let storage = textStorage else {
+            return
+        }
+        var attributes = typingAttributes
+        var dropped = false
+        for (key, value) in attributes where SemanticAttributes.isSpanKey(key) {
+            let token = value as? SpanToken
+            let carried = [location - 1, location].contains { offset in
+                offset >= 0 && offset < storage.length && (storage.attribute(key, at: offset, effectiveRange: nil) as? SpanToken) === token
+            }
+            if !carried, token?.isTurnedOn != true {
+                attributes[key] = nil
+                dropped = true
+            }
+        }
+        guard dropped else {
+            return
+        }
+        // Its run no longer reads as written.
+        attributes[SemanticAttributes.origin] = nil
+        typingAttributes = list?.presented(attributes, in: self) ?? attributes
+    }
+
     /// What text typed over `range` carries: the spans it lies inside, and never the placeholder marker. Bold and the
     /// like extend from the character before, or right after a deletion from the text deleted (what AppKit leaves as the
-    /// typing attributes), as in any editor; a link, code, or raw run takes only text typed inside it; and a line break
-    /// or an image, each a single character, takes nothing, since saving writes it as its own syntax whatever text it
-    /// covers.
+    /// typing attributes, less a style deleted whole, `dropStylesDeletedWhole(at:)`), as in any editor; a link, code, or
+    /// raw run takes only text typed inside it; and a line break or an image, each a single character, takes nothing,
+    /// since saving writes it as its own syntax whatever text it covers.
     ///
     /// The origin before it stays on while every span does: its run then no longer reads as it did, so saving writes
     /// that run afresh. Text that leaves a span behind leaves the origin too, or retyping what was deleted (the `y` of

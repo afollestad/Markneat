@@ -151,7 +151,7 @@ extension MarkdownDocument {
             }
             removeLeaves(index..<(index + 1))
             if let opened {
-                restEnd = moveRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
+                restEnd = settleRest(of: opened, from: index, into: leaves[index - 1].containers, opener: opener)
             }
             return DocumentPosition(index: index - 1, offset: joinedLength)
         }

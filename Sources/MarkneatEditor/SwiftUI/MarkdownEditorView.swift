@@ -12,6 +12,9 @@ public final class EditorController {
     /// false for the empty paragraph the view makes at the document's end for the caret, which the file holds nothing
     /// of until it's typed in (`DocumentSession.edit(_:changesFile:)`).
     public var commit: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: Bool) -> MarkdownDocument?)?
+    /// Whether `commit` would take an edit now. Undo and Redo ask first: the undo manager hands its step over whether
+    /// or not the edit lands, so a step `commit` refused would be gone.
+    public var acceptsEdits: (() -> Bool)?
     /// Called after each edit the rendered view commits.
     public var onEdit: (() -> Void)?
     /// Called as an input method starts or stops composing in a block, whose marked text isn't in the document yet.

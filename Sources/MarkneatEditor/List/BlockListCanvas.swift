@@ -58,6 +58,9 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
     /// Where the pointer is over the canvas, in the window, so the handle follows the blocks as they scroll under it.
     var pointerInWindow: NSPoint?
+    /// The key event being handled, whose modifiers a key over the list's selection hands on to the caret's block with
+    /// its command (`TextBlockView.doCommand(by:modifiers:)`).
+    private(set) var keyEvent: NSEvent?
     var hoverArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
@@ -254,6 +257,8 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     override func keyDown(with event: NSEvent) {
+        keyEvent = event
+        defer { keyEvent = nil }
         interpretKeyEvents([event])
     }
 
@@ -268,6 +273,11 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     /// Typing replaces the list's selection. Otherwise Space pages down and ⇧Space up, as in other documents that don't
     /// take typing.
     override func insertText(_ insertString: Any) {
+        // Keypad Enter with modifiers no key binding names (⇧) arrives as its character, U+0003: it's Return, as in a block.
+        if (insertString as? String) == "\u{3}" {
+            doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            return
+        }
         if let list, list.selection?.isEmpty == false {
             let text = (insertString as? String) ?? (insertString as? NSAttributedString)?.string ?? ""
             list.typeOverSelection(text, event: NSApp.currentEvent)

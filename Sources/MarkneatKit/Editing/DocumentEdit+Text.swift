@@ -183,7 +183,8 @@ extension MarkdownDocument {
         if edited.leaves[start.index].kind == .empty {
             edited.changeKind(at: start.index, to: .paragraph)
         }
-        var caret = edited.delete(from: start, to: end)
+        var ended: ContainerPath?
+        var caret = edited.delete(from: start, to: end, whole: [], settling: false, ended: &ended)
         for (number, line) in lines.enumerated() {
             if number > 0 {
                 // The next part goes right after this one, or the text no longer reads as `string` lays it out (at a list
@@ -199,6 +200,13 @@ extension MarkdownDocument {
             }
             caret.offset += line.utf16.count
         }
+        // What's left of the items the end was in follows the last line, as after typing the lines over the selection;
+        // then lists the deleted blocks stood between join, at the first line and after the last.
+        if let ended {
+            edited.settleItems(of: ended, joinedInto: caret.index)
+        }
+        edited.joinLists(meetingAt: start.index)
+        edited.joinAdjacentLists(at: caret.index + 1)
         self = edited
         return caret
     }

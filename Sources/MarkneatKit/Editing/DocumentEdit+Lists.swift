@@ -63,13 +63,13 @@ extension MarkdownDocument {
     }
 
     /// After the leaf that opened `item` joined the block before, the item's later blocks (a nested list, more
-    /// paragraphs) move into the item that block is in, when that's the item before it in the same list: the reverse of
-    /// `split`. Left behind, they'd make an item with no text of its own. Returns the index past the blocks moved.
+    /// paragraphs) move into the item that block is in, when that's an item at the same depth, in the same containers
+    /// (the item before it, or the last of a list ending right above): the reverse of `split`. Left behind, they'd make
+    /// an item with no text of its own. Returns the index past the blocks moved.
     @discardableResult
     mutating func moveRest(of item: ListItemFrame, from start: Int, into target: ContainerPath, opener: ContainerPath) -> Int {
         let depth = opener.depth
-        guard target.frames.count >= depth, target.frames.prefix(depth - 1) == opener.frames.prefix(depth - 1),
-              case .listItem = target.frames[depth - 1] else {
+        guard Self.takesRest(into: target, opener: opener) else {
             return start
         }
         var next = start
@@ -78,5 +78,94 @@ extension MarkdownDocument {
             next += 1
         }
         return next
+    }
+
+    /// Whether a block in `target` is in an item that takes the rest of the one `opener` opened
+    /// (`moveRest(of:from:into:opener:)`).
+    static func takesRest(into target: ContainerPath, opener: ContainerPath) -> Bool {
+        let depth = opener.depth
+        return target.frames.count >= depth && target.frames.prefix(depth - 1) == opener.frames.prefix(depth - 1)
+            && target.frames[depth - 1].listItem != nil
+    }
+
+    /// Joins the lists that meet at the leaf at `index`, or after it, once blocks between them went.
+    mutating func joinLists(meetingAt index: Int) {
+        joinAdjacentLists(at: index)
+        joinAdjacentLists(at: index + 1)
+    }
+
+    /// What's left of the items in `containers`, a delete's joined end's, settles into the leaf at `index`
+    /// (`settleItems`), or, not `now`, goes in `ended` for the caller to settle.
+    mutating func settle(_ containers: ContainerPath, joinedInto index: Int, now: Bool, ended: inout ContainerPath?) {
+        if now {
+            settleItems(of: containers, joinedInto: index)
+        } else {
+            ended = containers
+        }
+    }
+
+    /// After a delete joined a block in `ended` into the leaf at `index`, the items of `ended` that leaf isn't in lost
+    /// the block that opened them (the joined one, or one deleted before it): what's left of each, from `index + 1`,
+    /// settles as after a join (`settleRest`), innermost first, rather than staying an item with no text of its own.
+    mutating func settleItems(of ended: ContainerPath, joinedInto index: Int) {
+        let kept = Set(leaves[index].containers.frames.map(\.id))
+        // An emptied paragraph first in the item that would take the rest doesn't: with more after it in its item, it
+        // would end the item (`1.` alone on its line, then a blank line), and the rest would read as something else.
+        let emptiedFirst = leaves[index].kind == .paragraph && content(at: index).length == 0 && opensInnermostContainer(at: index)
+        var ends: [Int] = []
+        for depth in ended.frames.indices.reversed() {
+            guard let item = ended.frames[depth].listItem, !kept.contains(item.itemID) else {
+                continue
+            }
+            let opener = ContainerPath(Array(ended.frames.prefix(depth + 1)))
+            let taking = !(emptiedFirst && leaves[index].containers.depth == opener.depth)
+            ends.append(settleRest(of: item, from: index + 1, into: leaves[index].containers, taking: taking, opener: opener))
+        }
+        // Lists that now meet join once every item has settled (a join between passes could merge lists an outer pass
+        // then lifts blocks between), at either end of what moved.
+        for end in ends {
+            joinAdjacentLists(at: end)
+        }
+        joinAdjacentLists(at: index + 1)
+    }
+
+    /// `moveRest(of:from:into:opener:)` into `target`, unless not `taking`. Where no item takes the rest (the block
+    /// joined isn't in the item before) and it starts with a nested item, the rest leaves `item` for its place: left in
+    /// it, the nested item would show under an empty marker (`- - child`). An item before that won't take it (emptied)
+    /// keeps it where it is, since lifted between that item and its list's next, it would cut the list in two. A rest
+    /// that starts with text of its own stays the item's, that block written afresh as its first: its indent was for a
+    /// line under the block that opened the item, which the marker's line would read as more (`-     more`, code).
+    /// Returns the index past the blocks moved or lifted.
+    @discardableResult
+    mutating func settleRest(of item: ListItemFrame, from start: Int, into target: ContainerPath, taking: Bool = true, opener: ContainerPath) -> Int {
+        let canTake = Self.takesRest(into: target, opener: opener)
+        if canTake, taking {
+            return moveRest(of: item, from: start, into: target, opener: opener)
+        }
+        let depth = opener.depth - 1
+        guard start < leaves.count else {
+            return start
+        }
+        let first = leaves[start].containers.frames
+        guard first.count > depth, first[depth].id == item.itemID else {
+            return start
+        }
+        guard first.count > depth + 1, first[depth + 1].listItem != nil else {
+            if leaves[start].kind.holdsText {
+                replaceContent(at: start, with: content(at: start))
+            }
+            return start
+        }
+        guard !canTake else {
+            return start
+        }
+        var end = start
+        while end < leaves.count, leaves[end].containers.frames.count > depth, leaves[end].containers.frames[depth].id == item.itemID {
+            end += 1
+        }
+        rewriteContainers(in: start..<end) { frames in
+            Array(frames[..<depth]) + frames[(depth + 1)...]
+        }
+        return end
     }
 }

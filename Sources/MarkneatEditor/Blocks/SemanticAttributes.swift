@@ -29,9 +29,14 @@ nonisolated enum SemanticAttributes {
 /// One inline span's style, the value of its span key. Compared by identity, so a run of it is one span.
 nonisolated final class SpanToken: NSObject, @unchecked Sendable {
     let style: InlineStyle
+    /// Whether it was turned on for typing at the caret (Format ▸ with nothing selected): a deletion of what was typed
+    /// with it leaves it for typing on, as AppKit does (`TextBlockView.dropStylesDeletedWhole(at:)`), until the block is
+    /// shown afresh from the model.
+    let isTurnedOn: Bool
 
-    init(_ style: InlineStyle) {
+    init(_ style: InlineStyle, isTurnedOn: Bool = false) {
         self.style = style
+        self.isTurnedOn = isTurnedOn
     }
 }
 

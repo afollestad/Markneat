@@ -183,7 +183,7 @@ extension WorkspaceWindowModelTests {
     }
 
     /// The rendered view's edit is refused, and the view shown the document as it is, when the document changed under
-    /// it (a reload, or a save that read back differently) since the generation it shows.
+    /// it (a reload, or a save that read back differently) since the generation it shows; `acceptsEdits` says so first.
     @Test
     func editsAgainstAReplacedDocumentAreRefused() async throws {
         let app = TestApp()
@@ -197,10 +197,13 @@ extension WorkspaceWindowModelTests {
         let change: (inout MarkdownDocument) -> Void = { $0.replaceContent(at: 0, with: .inline(InlineContent(text: "Changed"))) }
 
         editor.documentGeneration = session.contentGeneration - 1
+        // Undo and Redo ask this first, keeping the step they'd otherwise hand over to a refused edit.
+        #expect(editor.acceptsEdits?() == false)
         #expect(editor.commit?(change, true) == nil)
         // The view is shown the document as it is on the next turn, not inside the edit that was refused.
         try await waitUntil { editor.documentGeneration == session.contentGeneration }
         #expect(session.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Welcome to Markneat")
+        #expect(editor.acceptsEdits?() == true)
 
         #expect(editor.commit?(change, true) != nil)
         #expect(editor.documentGeneration == session.contentGeneration)

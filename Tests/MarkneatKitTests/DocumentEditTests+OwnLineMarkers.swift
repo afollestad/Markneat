@@ -63,10 +63,24 @@ extension DocumentEditTests {
     /// A marker alone on its line right under a paragraph still open gets a blank line before it: it would underline
     /// the paragraph into a heading (`-`) or continue it (`1.`), as an empty item can't interrupt one.
     @Test(arguments: [
-        ("- a\n  - b\n    - [ ] c\n", "- ab\n\n  -\n    - [ ] c\n"),
-        ("- a\n  1. b\n     - [ ] c\n", "- ab\n\n  1.\n     - [ ] c\n")
+        ("- a\n  - b\n    - [ ] c\n", "- a\n\n  -\n    - [ ] c\n"),
+        ("- a\n  1. b\n     - [ ] c\n", "- a\n\n  1.\n     - [ ] c\n")
     ])
     func aMarkerAloneUnderAParagraphIsKeptApartFromIt(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        document.delete(1..<2)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// An item joined into the paragraph of the item it's nested in, whose own blocks start with a nested item, leaves
+    /// no marker alone above that: the nested item takes its place.
+    @Test(arguments: [
+        ("- a\n  - b\n    - [ ] c\n", "- ab\n  - [ ] c\n"),
+        ("- a\n  1. b\n     - [ ] c\n", "- ab\n  - [ ] c\n")
+    ])
+    func anItemJoinedIntoItsParentLeavesNoMarkerAlone(source: String, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))
         let merged = document.mergeWithPrevious(at: 1)
         #expect(merged != nil)

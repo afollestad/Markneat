@@ -15,6 +15,8 @@ final class EditHistory {
     private(set) var typingRun: BlockID?
     /// Set while a step is put back, whose own changes aren't steps.
     private var isRestoring = false
+    /// Set while `asOneStep` runs: whether the group its steps join is open yet.
+    private var joinsOneStep: Bool?
 
     var undoManager: UndoManager? {
         list?.controller?.undoManager
@@ -49,6 +51,26 @@ final class EditHistory {
         typingRun = block
     }
 
+    /// The steps `edits` records undo and redo as one: a key over a selection deletes it, then acts at the caret
+    /// left (Return splits there), each a step of its own, which one undo would only take back half of. The group
+    /// opens with the first step, since the manager keeps an empty one as a step that undoes nothing.
+    func asOneStep(_ edits: () -> Void) {
+        guard joinsOneStep == nil, let undoManager, !undoManager.isUndoing, !undoManager.isRedoing else {
+            edits()
+            return
+        }
+        joinsOneStep = false
+        defer {
+            // Unless undo was forgotten meanwhile (`EditorController.resetUndo()`, as the keyboard moved), which closed it.
+            if joinsOneStep == true, undoManager.groupingLevel > 0 {
+                undoManager.endUndoGrouping()
+                list?.controller?.undoMemory.trim(undoManager, current: list?.document)
+            }
+            joinsOneStep = nil
+        }
+        edits()
+    }
+
     /// Each step is a group of its own (the manager doesn't group by event: two edits in one turn of the run loop,
     /// as a script or a test makes, are still two steps). Restoring a snapshot registers the document it replaces,
     /// which the manager, mid-undo, files as the redo.
@@ -63,6 +85,10 @@ final class EditHistory {
         let undoManager = controller.undoManager
         let grouped = !undoManager.isUndoing && !undoManager.isRedoing
         if grouped {
+            if joinsOneStep == false {
+                undoManager.beginUndoGrouping()
+                joinsOneStep = true
+            }
             undoManager.beginUndoGrouping()
         }
         var snapshot = snapshot
@@ -76,7 +102,10 @@ final class EditHistory {
         undoManager.setActionName(name)
         if grouped {
             undoManager.endUndoGrouping()
-            controller.undoMemory.trim(undoManager, current: list?.document)
+            // Once the step is whole: `asOneStep` trims as it closes its group.
+            if joinsOneStep == nil {
+                controller.undoMemory.trim(undoManager, current: list?.document)
+            }
         }
     }
 
@@ -101,14 +130,19 @@ final class EditHistory {
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
         // Across a save that read the file back as other blocks, either way, the two documents' blocks needn't line up.
         let showsWhole = snapshot.showsWhole || snapshot.rereads != list.controller?.rereads
-        let committed = if showsWhole {
-            list.commitEdit(replacingWhole: { $0 = snapshot.document })
+        // The span shown afresh, as `commitEdit(diffing:span:)` clamped it to the leaves the view had.
+        var shown = snapshot.span
+        let committed: MarkdownDocument?
+        if showsWhole {
+            committed = list.commitEdit(replacingWhole: { $0 = snapshot.document })
         } else if snapshot.diffs {
-            list.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)?.document
+            let result = list.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)
+            committed = result?.document
+            shown = result?.span
         } else if let touched = snapshot.touched {
-            list.commitEdit(changing: touched) { $0 = snapshot.document }
+            committed = list.commitEdit(changing: touched) { $0 = snapshot.document }
         } else {
-            list.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
+            committed = list.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
         }
         guard committed != nil else {
             return
@@ -126,7 +160,7 @@ final class EditHistory {
         reverse.showsWhole = showsWhole
         reverse.changesFile = snapshot.changesFile
         // The same leaves, as they stand in the document this put back.
-        reverse.span = snapshot.span.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
+        reverse.span = shown.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
         register(reverse, named: name)
         selectAgain(snapshot, in: list)
     }
@@ -148,8 +182,9 @@ final class EditHistory {
 
 /// What the undo history keeps alive, one file's worth. Each save re-bases the document on the bytes it wrote, so a step
 /// from before a save holds the file as it was then; unbounded, a long session on a large file would keep a copy per
-/// save. Past `budget` bytes of such earlier versions, the oldest steps go, as many as it takes, though the latest earlier
-/// version always stays, so a step back across the last save still works however large the file.
+/// save. Past `budget` bytes of such earlier versions, the oldest steps go, as many as it takes (fewer, where steps undo
+/// as one, `EditHistory.asOneStep`, which the manager counts once), though the latest earlier version always stays, so a
+/// step back across the last save still works however large the file.
 @MainActor
 final class UndoMemory {
     /// Bytes of earlier versions of the file undo may keep: dozens of saves' worth of an ordinary note, one of a file of
@@ -192,8 +227,9 @@ final class UndoMemory {
 
     /// Drops the oldest steps while the versions of the file they keep, other than `current`'s, cost more than the
     /// budget: how many is worked out in one pass, oldest first, each version's cost going with its last step, and then
-    /// they go at once. Each group on the undo stack is one step (`EditHistory.register`), so dropping the bottom groups
-    /// drops the oldest steps; the manager lets go of what it drops at once.
+    /// they go at once. Each group on the undo stack is one step (`EditHistory.register`), or a few undone as one
+    /// (`EditHistory.asOneStep`), so dropping the bottom groups drops the oldest steps, as many as counted here at
+    /// most; the manager lets go of what it drops at once.
     func trim(_ manager: UndoManager, current: MarkdownDocument?) {
         steps.removeAll { $0.step == nil }
         let currentVersion = current.map(Self.version(of:))
@@ -322,6 +358,11 @@ extension BlockListView {
             return
         }
         commitMarkedText()
+        // After the composition lands, which can let a change the app held for it land too.
+        guard controller?.acceptsEdits?() != false else {
+            NSSound.beep()
+            return
+        }
         // A Writing Tools session under way becomes its step first, so this undoes it.
         writingTools.personWillEdit()
         manager.undo()
@@ -332,6 +373,10 @@ extension BlockListView {
             return
         }
         commitMarkedText()
+        guard controller?.acceptsEdits?() != false else {
+            NSSound.beep()
+            return
+        }
         writingTools.personWillEdit()
         manager.redo()
     }

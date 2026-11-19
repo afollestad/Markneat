@@ -178,11 +178,27 @@ extension MarkdownDocument {
     /// another block's text, nor another block's text its source.
     @discardableResult
     public mutating func delete(from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int> = []) -> DocumentPosition {
+        var ended: ContainerPath?
+        return delete(from: start, to: end, whole: whole, settling: true, ended: &ended)
+    }
+
+    /// `delete(from:to:whole:)`, which settles what's left of the items the joined end was in (`settleItems`) and joins
+    /// the lists that meet, unless not `settling`: the end's containers go in `ended` instead, for a caller typing more
+    /// lines at the joint (`replaceText`) to settle once they're in, so the rest follows the last, and join the lists.
+    mutating func delete(
+        from start: DocumentPosition,
+        to end: DocumentPosition,
+        whole: Set<Int>,
+        settling: Bool,
+        ended: inout ContainerPath?
+    ) -> DocumentPosition {
         let (start, end) = (min(start, end), max(start, end))
-        // Lists the deleted blocks stood between now meet, and may read as one.
+        // Lists the deleted blocks stood between now meet, and may read as one: once what's left of the end's items has
+        // settled, which may lift a list between them (the caller joins them then, not `settling`).
         defer {
-            joinAdjacentLists(at: start.index)
-            joinAdjacentLists(at: start.index + 1)
+            if settling {
+                joinLists(meetingAt: start.index)
+            }
         }
         guard start.index < end.index else {
             return delete(within: start.index, from: start.offset, to: end.offset, shownWhole: whole.contains(start.index))
@@ -229,8 +245,10 @@ extension MarkdownDocument {
             }
             return DocumentPosition(index: start.index, offset: head.length)
         }
+        let endContainers = leaves[end.index].containers
         removeLeaves((start.index + 1)..<(end.index + 1))
         replaceContent(at: start.index, with: Self.join(head, tail, as: kind))
+        settle(endContainers, joinedInto: start.index, now: settling, ended: &ended)
         return DocumentPosition(index: start.index, offset: head.length)
     }
 

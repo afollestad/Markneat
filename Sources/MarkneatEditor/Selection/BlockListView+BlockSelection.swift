@@ -18,12 +18,12 @@ extension BlockListView {
         selectBlocks(BlockSelection(anchor: leafIndex, focus: leafIndex))
     }
 
-    /// Edit ▸ Select Block: the blocks the selection or caret is in.
+    /// Edit ▸ Select Block: the blocks the selection or caret is in (`selectedLeaves()`).
     func selectBlock() {
-        guard let range = selectedRange() else {
+        guard blockSelection == nil, let leaves = selectedLeaves() else {
             return
         }
-        selectBlocks(BlockSelection(anchor: range.start.index, focus: range.end.index))
+        selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
     }
 
     func selectBlocks(_ blocks: BlockSelection) {
@@ -41,12 +41,13 @@ extension BlockListView {
         updateSelectionOverlay()
     }
 
-    /// Esc with the list's selection: the blocks it touches become the selection. Returns whether there was one.
+    /// Esc with the list's selection: the blocks it shows selected in (`selectedLeaves()`) become the selection. Returns
+    /// whether there was one.
     func selectBlocksOfSelection() -> Bool {
-        guard let selection else {
+        guard selection != nil, let leaves = selectedLeaves() else {
             return false
         }
-        selectBlocks(BlockSelection(anchor: selection.start.index, focus: selection.end.index))
+        selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
         return true
     }
 
