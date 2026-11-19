@@ -38,7 +38,7 @@ extension EditorWindowTests {
     @Test
     func undoForgottenDuringAKeyOverASelectionLeavesGroupsWhole() {
         let list = BlockListView(theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent))
-        let window = ForgettingWindow(
+        let window = HandoffWindow(
             contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400),
             styleMask: [.titled],
             backing: .buffered,
@@ -278,18 +278,6 @@ extension EditorWindowTests {
         editing.list.redo()
         #expect(editing.markdown == "Alpha.\n")
         #expect(editing.controller.undoManager.canRedo)
-    }
-}
-
-/// A window that runs `onMove`, once, as the keyboard moves.
-private final class ForgettingWindow: NSWindow {
-    var onMove: (() -> Void)?
-
-    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
-        let move = onMove
-        onMove = nil
-        move?()
-        return super.makeFirstResponder(responder)
     }
 }
 

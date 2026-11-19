@@ -104,6 +104,35 @@ extension MarkdownDocument {
         }
     }
 
+    /// Deletes selected blocks (Delete, Cut): what's left of an item whose first block went settles as after a join into
+    /// the block before (`settleItems`), taken by the item that block is in or its nested items lifted into its place,
+    /// rather than staying under a marker with nothing of its own.
+    public mutating func deleteBlocks(_ range: Range<Int>) {
+        guard !range.isEmpty else {
+            return
+        }
+        // An item that lost its first block and goes on past the range holds every leaf from there, the last one too.
+        let ended = leaves[range.upperBound - 1].containers
+        removeLeaves(range)
+        if range.lowerBound > 0 {
+            settleItems(of: ended, joinedInto: range.lowerBound - 1)
+        } else {
+            // Nothing before takes the rest of any: each is lifted, innermost first.
+            var ends: [Int] = []
+            for depth in ended.frames.indices.reversed() {
+                if let item = ended.frames[depth].listItem {
+                    let opener = ContainerPath(Array(ended.frames.prefix(depth + 1)))
+                    ends.append(settleRest(of: item, from: 0, into: .root, opener: opener))
+                }
+            }
+            for end in ends {
+                joinAdjacentLists(at: end)
+            }
+        }
+        // Lists meeting where the blocks went joined as they settled (`settleItems`, or none before the first).
+        repairTables(near: range.lowerBound)
+    }
+
     /// After a delete joined a block in `ended` into the leaf at `index`, the items of `ended` that leaf isn't in lost
     /// the block that opened them (the joined one, or one deleted before it): what's left of each, from `index + 1`,
     /// settles as after a join (`settleRest`), innermost first, rather than staying an item with no text of its own.

@@ -371,16 +371,27 @@ extension BlockListView {
         }
         commitMarkedText()
         caretMovedByHand()
-        let anchor = extending ? shiftClickAnchor ?? selectionAnchorPosition() ?? start : start
+        var anchor = extending ? shiftClickAnchor ?? selectionAnchorPosition() ?? start : start
         // Only this click's: the keyboard moving during the drag notes another, which no later click may take.
         defer { shiftClickAnchor = nil }
         var natively = anchor.index == start.index
         select(anchor: anchor, focus: start, natively: natively, affinity: affinity(at: pressed, for: start))
         var point = event.locationInWindow
-        // Each event of the drag, until the button comes up: returns whether to go on.
+        var shown = document?.leaves
+        let anchorBlock = document.flatMap { anchor.index < $0.leaves.count ? $0.leaves[anchor.index].id : nil }
+        // Each event of the drag, until the button comes up: returns whether to go on. A reload (the file changed on disk,
+        // or a large file's rest arrived) replaces the blocks the anchor is a place in: the drag goes on from its block
+        // where that is now, by identity, which a reload keeps for blocks it didn't change, or ends with it gone.
         let follow: (NSEvent) -> Bool = { [self] event in
             guard event.type != .leftMouseUp else {
                 return false
+            }
+            if let blocks = shown, document?.leaves.isIdentical(to: blocks) != true {
+                guard let moved = anchorBlock.flatMap({ leafIndex(of: $0) }) else {
+                    return false
+                }
+                anchor.index = moved
+                shown = document?.leaves
             }
             if event.type == .periodic {
                 autoscroll(toward: canvas.convert(point, from: nil))

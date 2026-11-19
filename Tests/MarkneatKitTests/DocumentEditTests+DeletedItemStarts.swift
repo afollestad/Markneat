@@ -124,6 +124,27 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
+    /// Selected blocks deleted (Esc, Delete) that take an item's first block leave what's left of it as a text delete
+    /// through them does: its nested items lifted into its place, or its text taken by the item before, never under a
+    /// marker of its own with nothing on its line.
+    @Test(arguments: zip(
+        [
+            ("- a\n  - b\n    - [ ] c\n", 1..<2),
+            ("- a\n  1. b\n     - [ ] c\n", 1..<2),
+            ("- b\n  - c\n", 0..<1),
+            ("- a\n- b\n\n  more\n", 1..<2),
+            ("Para\n\n- b\n  - c\n", 1..<2)
+        ],
+        ["- a\n  - [ ] c\n", "- a\n  - [ ] c\n", "- c\n", "- a\n\n  more\n", "Para\n\n- c\n"]
+    ))
+    func selectedBlocksDeletedSettleWhatsLeftOfTheirItems(_ deleted: (String, Range<Int>), expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(deleted.0))
+        document.deleteBlocks(deleted.1)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
     /// The same for a join (fn-Delete at the end of the block before the item).
     @Test
     func aBlockLeftFirstByAJoinIsWrittenAsItsFirstLine() {

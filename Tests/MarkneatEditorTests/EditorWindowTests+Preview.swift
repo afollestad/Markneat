@@ -133,6 +133,7 @@ extension EditorWindowTests {
         defer { hosted.window.close() }
         let controller = EditorController()
         controller.attach(list)
+        controller.restorePlace(in: list)
         controller.focus(at: DocumentPosition(index: 0, offset: 0))
         #expect(!(hosted.window.firstResponder is TextBlockView))
 
@@ -141,6 +142,77 @@ extension EditorWindowTests {
         controller.attach(list)
         #expect(hosted.window.firstResponder is TextBlockView)
         #expect(list.caretPosition() == DocumentPosition(index: 0, offset: 0))
+    }
+
+    /// A person who scrolls while the rest parses keeps their place once it arrives: the caret asked for goes to the
+    /// first block in view, rather than taking the view back to where it was asked for.
+    @Test
+    func focusAskedForGoesInViewOnceThePersonHasScrolled() throws {
+        let hosted = try Self.hostPreview()
+        let list = hosted.list
+        defer { hosted.window.close() }
+        let controller = EditorController()
+        controller.attach(list)
+        controller.restorePlace(in: list)
+        controller.focus(at: DocumentPosition(index: 0, offset: 0))
+        list.scroll(toLeaf: hosted.preview.leaves.count / 2, offset: 6)
+        let place = try #require(list.topPlace())
+
+        list.isEditable = true
+        list.setDocument(hosted.whole, complete: true)
+        controller.attach(list)
+        let after = try #require(list.topPlace())
+        #expect(after.leaf == place.leaf)
+        #expect(abs(after.offset - place.offset) < 0.5)
+        let caret = try #require(list.caretPosition())
+        #expect(caret.offset == 0)
+        let view = try #require(hosted.window.firstResponder as? TextBlockView)
+        #expect(view.frameInList.minY >= list.visibleTop)
+        let above = list.mounted.values.filter { $0.leaf < caret.index && list.holdsCaret($0.leaf) }
+        #expect(above.allSatisfy { $0.view.frameInList.minY < list.visibleTop })
+    }
+
+    /// A caret asked for while the view stays where it was put (source mode's, as the rendered view comes back) goes
+    /// where it was asked for, scrolling to it.
+    @Test
+    func focusAskedForGoesWhereAskedWhileThePersonHasntScrolled() {
+        let editing = Editing((0..<60).map { "Paragraph \($0)." }.joined(separator: "\n\n") + "\n")
+        defer { editing.close() }
+        editing.controller.restorePlace(in: editing.list)
+        editing.controller.focus(at: DocumentPosition(index: 40, offset: 3))
+        #expect(editing.caret == DocumentPosition(index: 40, offset: 3))
+    }
+
+    /// A short file shown afresh (source mode's caret, as the rendered view comes back) takes the caret where it was
+    /// asked for, though the view, put at its place before it had a size, settles at its top once sized.
+    @Test
+    func focusAskedForInAShortFileGoesWhereAsked() {
+        let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
+        list.isEditable = true
+        list.setDocument(MarkdownParser.parse(SourceBuffer("One.\n\nTwo.\n\nThree, and more.\n")))
+        let controller = EditorController()
+        controller.adopt(generation: 1)
+        controller.attach(list)
+        controller.restorePlace(in: list)
+        let window = NSWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400), styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = list
+        window.layoutIfNeeded()
+        list.tile()
+        controller.focus(at: DocumentPosition(index: 2, offset: 3))
+        #expect(list.caretPosition() == DocumentPosition(index: 2, offset: 3))
+    }
+
+    /// The first block in view that takes the caret gets it: not a divider at the top.
+    @Test
+    func theCaretInViewSkipsBlocksThatHoldNone() {
+        let editing = Editing("---\n\nAfter.\n")
+        defer { editing.close() }
+        editing.list.placeCaretInView()
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
     }
 
     /// The height standing in for the rest follows the start's own: a narrower window wraps the start taller, and the

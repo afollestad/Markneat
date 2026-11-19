@@ -253,6 +253,11 @@ extension BlockListView {
         // loop).
         stopMeasuringForEdit(forgettingMeasured: editedOffScreen)
         release(released)
+        // A reload that landed as `release` turned the run loop showed its own document afresh, and `new`'s items and
+        // the anchor no longer fit what's mounted.
+        guard document?.leaves.isIdentical(to: new.leaves) == true else {
+            return
+        }
         if let keptView, let item = item(of: keptView), let block = mounted[item] {
             // The index holds an estimate for the block being typed in; tiling against it would move the blocks below,
             // and the anchor, until the next keystroke measured it.
@@ -392,6 +397,23 @@ extension BlockListView {
     /// keyboard, so the scroll keys still work.
     func placeCaretOrTakeKeyboard(at position: DocumentPosition) {
         placeCaret(at: position)
+        if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
+            window?.makeFirstResponder(canvas)
+        }
+    }
+
+    /// Puts the caret at the start of the first block whose top is in view and that holds one, without scrolling, where
+    /// a person who scrolled is reading; with none, the canvas takes the keyboard, so the scroll keys still work.
+    func placeCaretInView() {
+        let shownTop = visibleTop
+        let shownBottom = contentView.bounds.maxY
+        let first = mounted.values.filter { block in
+            let top = block.view.frameInList.minY
+            return top >= shownTop - 0.5 && top < shownBottom && holdsCaret(block.leaf)
+        }.min { $0.leaf < $1.leaf }
+        if let first {
+            restoreCaret(at: DocumentPosition(index: first.leaf, offset: 0))
+        }
         if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
             window?.makeFirstResponder(canvas)
         }

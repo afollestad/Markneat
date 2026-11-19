@@ -27,7 +27,10 @@ extension MarkdownDocument {
         // that's empty joins back from either side: Backspace in it, or Delete at its end.
         let pushedDown = created == position.index + 1 && leaves[created].id == before[position.index].id ? created : nil
         let joins: Set<Int> = pushedDown == nil && content(at: created).length == 0 ? [created, created + 1] : [created]
-        lastSplit = Split(before: before, epilogue: epilogue, restructuredLists: lists, after: leaves, joins: joins, pushedDown: pushedDown)
+        lastSplit = Split(
+            before: before, epilogue: epilogue, restructuredLists: lists, after: leaves, joins: joins, pushedDown: pushedDown,
+            pressed: position.index
+        )
         return created
     }
 
@@ -167,6 +170,16 @@ extension MarkdownDocument {
         return split.pushedDown
     }
 
+    /// Where Return was pressed for the last split, while joining at `index` (`mergeWithPrevious(at:)`) would take it
+    /// straight back: that puts the pressed block back as it was too (its text, or the hard break Return replaced), and
+    /// it can stand well before the join, above an item's nested blocks the new item went after.
+    public func splitPress(undoneByJoiningAt index: Int) -> Int? {
+        guard let split = lastSplit, split.joins.contains(index), leaves.isIdentical(to: split.after) else {
+            return nil
+        }
+        return split.pressed
+    }
+
     /// The leaves as they were before the last split, when joining at `index` takes that split straight back (Backspace
     /// or Delete right after Return, the leaves the same tree it made): the split's new block took the separator of the
     /// block after it and had its prefixes rewritten, which a plain join can't give back. Returns where the two meet.
@@ -196,4 +209,6 @@ struct Split: Sendable {
     let joins: Set<Int>
     /// The block Return at its start pushed down, after the empty block it left.
     let pushedDown: Int?
+    /// The block Return was pressed in, by its index before the split: after a push-down, the empty block above it.
+    let pressed: Int
 }

@@ -327,7 +327,7 @@ public final class BlockListView: NSScrollView {
     }
 
     /// Where block `id` is now, by looking: done once per reload, never per keystroke.
-    private func leafIndex(of id: BlockID) -> Int? {
+    func leafIndex(of id: BlockID) -> Int? {
         document?.leaves.enumerated().first { $0.element.id == id }?.offset
     }
 

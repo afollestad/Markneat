@@ -208,8 +208,9 @@ extension EditorWindowTests.Editing {
     }
 
     /// A press at `start`, dragged through `points` (in the window), and released, with `ticks` periodic events (the
-    /// timer that scrolls a drag held past the edge) before the release.
-    func drag(from start: NSPoint, through points: [NSPoint], ticks: Int = 0) throws {
+    /// timer that scrolls a drag held past the edge) before the release. `midway` runs once the first point is reached,
+    /// as something landing while the button is held.
+    func drag(from start: NSPoint, through points: [NSPoint], ticks: Int = 0, midway: (() -> Void)? = nil) throws {
         var events = try points.map { try mouse(.leftMouseDragged, at: $0) }
         for _ in 0..<ticks {
             events.append(try #require(NSEvent.otherEvent(
@@ -219,8 +220,13 @@ extension EditorWindowTests.Editing {
         }
         events.append(try mouse(.leftMouseUp, at: points.last ?? start))
         list.dragEvents = { follow in
-            for event in events where !follow(event) {
-                return
+            for (number, event) in events.enumerated() {
+                guard follow(event) else {
+                    return
+                }
+                if number == 0 {
+                    midway?()
+                }
             }
         }
         defer { list.dragEvents = nil }

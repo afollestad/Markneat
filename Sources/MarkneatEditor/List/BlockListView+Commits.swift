@@ -45,7 +45,8 @@ extension BlockListView {
         } else {
             committed = commitEdit(touching: start, changesFile: changesFile, change)
         }
-        guard committed != nil else {
+        // A reload that landed as the edit was shown (`apply`) forgot undo, and the step would put back what it replaced.
+        guard let committed, self.document?.leaves.isIdentical(to: committed.leaves) == true else {
             return false
         }
         history.recordStructural(snapshot, named: name)
@@ -80,7 +81,8 @@ extension BlockListView {
             for run in runs {
                 forgetListNumbers(from: old, to: new, start: run.lowerBound, oldEnd: run.upperBound, newCount: run.count)
             }
-            for run in runs.reversed() {
+            // Unless a reload lands as a run is shown (`apply`), leaving the rest nothing to show.
+            for run in runs.reversed() where document?.leaves.isIdentical(to: shown.leaves) == true {
                 apply(new, from: shown, start: run.lowerBound, through: run.upperBound)
                 shown = new
             }

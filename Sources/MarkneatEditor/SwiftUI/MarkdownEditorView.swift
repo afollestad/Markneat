@@ -63,6 +63,18 @@ public final class EditorController {
     /// Where the view's top was in a preview's stand-in for the rest of the file, past every block, when it was last
     /// shown: no block to come back to, only how far down.
     private var restTop: CGFloat?
+    /// Where `restorePlace(in:)` put the view showing the file (`BlockListView.topPlace()`), to tell whether the person
+    /// has scrolled since (`placeWaitingCaret(_:waited:in:)`).
+    private var placeShown: (leaf: Int, offset: Double)?
+    /// Whether `pendingCaret`, and `pendingFocusCaret`, waited while a large file's start showed
+    /// (`BlockListView.isComplete`), which the person may have scrolled through meanwhile. Only then does `placeShown`
+    /// tell a scroll: a view put at its place before it had a size moves as it gets one, and a short file then settles
+    /// at its top.
+    private var caretWaited = false
+    private var focusCaretWaited = false
+    /// Set when undo was forgotten while the manager was putting a step back (`resetUndo()`): the rest of the step (a
+    /// group's other actions) puts back nothing over what replaced the document (`EditHistory.restore`).
+    private(set) var forgetsUndoAfterStep = false
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
     private var pendingFocus = false
     private var pendingFocusCaret: DocumentPosition?
@@ -86,10 +98,25 @@ public final class EditorController {
         documentGeneration = generation
     }
 
-    /// Forgets the undo history, as after a reload or a switch from source mode, whose snapshots no longer apply.
+    /// Forgets the undo history, as after a reload or a switch from source mode, whose snapshots no longer apply. In the
+    /// middle of undo or redo (a reload landing as the step is shown, where an input method turns the run loop), the
+    /// manager can't drop its steps, which would throw as the step ends: it drops them once it has (`stepDidEnd()`).
     public func resetUndo() {
-        undoManager.removeAllActions()
         listView?.history.breakTypingRun()
+        guard !undoManager.isUndoing, !undoManager.isRedoing else {
+            forgetsUndoAfterStep = true
+            return
+        }
+        undoManager.removeAllActions()
+    }
+
+    /// Undo or redo is over: forgets the history, if a reload asked to meanwhile (`resetUndo()`). `BlockListView.undo()`
+    /// and `redo()`, the manager's only callers, call it; one that didn't would leave every later step put back as nothing.
+    func stepDidEnd() {
+        if forgetsUndoAfterStep {
+            forgetsUndoAfterStep = false
+            undoManager.removeAllActions()
+        }
     }
 
     /// Keeps the undo history as the view goes from showing generation `shown` to `generation`, when that only re-reads
@@ -135,6 +162,7 @@ public final class EditorController {
     public func placeCaret(at position: DocumentPosition) {
         pendingSelection = nil
         pendingCaret = position
+        caretWaited = false
         applyPendingCaret()
     }
 
@@ -192,6 +220,9 @@ public final class EditorController {
     }
 
     func applyPendingCaret() {
+        if pendingCaret != nil, listView?.isComplete == false {
+            caretWaited = true
+        }
         // A preview's blocks stop short of the file, where the caret or selection may be.
         guard pendingCaret != nil || pendingSelection != nil, let view = listView, view.window != nil, view.isComplete,
               let document = view.document else {
@@ -231,7 +262,19 @@ public final class EditorController {
         }
         pendingCaret = nil
         view.ensureABlock()
-        view.placeCaretOrTakeKeyboard(at: caret)
+        placeWaitingCaret(caret, waited: caretWaited, in: view)
+        caretWaited = false
+    }
+
+    /// Puts a caret asked for before the view could take it at `caret`, scrolling to it, unless the person has scrolled
+    /// since the view showed the file (through a large file's start while the rest parsed): then at the start of the
+    /// first block in view, where they're reading, with no scroll back (`BlockListView.placeCaretInView()`).
+    private func placeWaitingCaret(_ caret: DocumentPosition, waited: Bool, in view: BlockListView) {
+        if waited, let shown = placeShown, let top = view.topPlace(), top.leaf != shown.leaf || abs(top.offset - shown.offset) >= 1 {
+            view.placeCaretInView()
+        } else {
+            view.placeCaretOrTakeKeyboard(at: caret)
+        }
     }
 
     /// Gives the rendered view the keyboard, with the caret at `caret` when there is one, now or once it's on screen, as
@@ -244,6 +287,7 @@ public final class EditorController {
         }
         pendingFocus = true
         pendingFocusCaret = caret
+        focusCaretWaited = false
         applyPendingFocus()
     }
 
@@ -251,6 +295,9 @@ public final class EditorController {
     /// before it removes the one it replaces, so the outgoing source editor still has it. One more look, once that
     /// update is done, tells it from the sidebar or a field that keeps it.
     func applyPendingFocus(lookingAgain: Bool = true) {
+        if pendingFocus, pendingFocusCaret != nil, listView?.isComplete == false {
+            focusCaretWaited = true
+        }
         // A preview of a large file's start takes no caret; the whole file, once it's shown, does (`attach`).
         guard pendingFocus, let view = listView, view.isComplete, let window = view.window else {
             return
@@ -267,11 +314,12 @@ public final class EditorController {
         }
         pendingFocus = false
         if let caret = pendingFocusCaret, view.isEditable, view.document != nil {
-            view.placeCaretOrTakeKeyboard(at: caret)
+            placeWaitingCaret(caret, waited: focusCaretWaited, in: view)
         } else {
             window.makeFirstResponder(view.canvas)
         }
         pendingFocusCaret = nil
+        focusCaretWaited = false
     }
 
     func detach(_ view: BlockListView) {
@@ -285,6 +333,7 @@ public final class EditorController {
         view.writingTools.personWillEdit()
         place = view.topPlace()
         restTop = view.isInRest ? view.contentView.bounds.minY : nil
+        placeShown = nil
         listView = nil
     }
 
@@ -296,6 +345,7 @@ public final class EditorController {
         } else {
             view.scroll(toLeaf: place?.leaf ?? 0, offset: place?.offset ?? 0)
         }
+        placeShown = view.topPlace()
     }
 }
 

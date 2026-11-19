@@ -315,6 +315,21 @@ extension EditorWindowTests {
         #expect(editing.list.blockSelection?.range == 0..<2)
         #expect(editing.markdown == "- a\n  - b\n- c\n")
     }
+
+    /// Esc then Delete on an item's first block lifts its nested items into its place, as deleting the same text does,
+    /// rather than leaving them under a marker with nothing on its line.
+    @Test
+    func deletingAnItemsFirstBlockWholeLiftsItsNestedItems() {
+        let editing = Editing("- a\n  - b\n    - [ ] c\n")
+        defer { editing.close() }
+        editing.place(1, 0)
+        editing.focused?.cancelOperation(nil)
+        #expect(editing.list.blockSelection?.range == 1..<2)
+        editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == "- a\n  - [ ] c\n")
+        editing.list.undo()
+        #expect(editing.markdown == "- a\n  - b\n    - [ ] c\n")
+    }
 }
 
 extension EditorWindowTests.Editing {

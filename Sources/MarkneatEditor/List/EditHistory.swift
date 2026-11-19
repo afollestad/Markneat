@@ -113,7 +113,9 @@ final class EditHistory {
     /// committed first, into that document, not as a step of its own. A restore the app refuses (the file stopped
     /// being editable, or was reloaded) registers nothing, since nothing changed.
     private func restore(_ snapshot: EditSnapshot) {
-        guard let list else {
+        // Nor once a reload landed as an earlier action of the same step was put back: what it shows replaced the
+        // document the rest of the step was made against (`EditorController.resetUndo()`).
+        guard let list, list.controller?.forgetsUndoAfterStep != true else {
             return
         }
         isRestoring = true
@@ -144,7 +146,9 @@ final class EditHistory {
         } else {
             committed = list.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
         }
-        guard committed != nil else {
+        // A reload that landed as the step was shown (`BlockListView.apply`) forgot undo, and the opposite step would put
+        // back what it replaced.
+        guard let committed, list.document?.leaves.isIdentical(to: committed.leaves) == true else {
             return
         }
         var reverse = EditSnapshot(
@@ -354,31 +358,35 @@ extension BlockListView {
     /// puts back: into the current run of typing when it's in that run's block (so this undo takes both), or else as
     /// a step of its own.
     func undo() {
-        guard isEditable, let manager = controller?.undoManager else {
+        guard isEditable, let controller else {
             return
         }
+        let manager = controller.undoManager
         commitMarkedText()
         // After the composition lands, which can let a change the app held for it land too.
-        guard controller?.acceptsEdits?() != false else {
+        guard controller.acceptsEdits?() != false else {
             NSSound.beep()
             return
         }
         // A Writing Tools session under way becomes its step first, so this undoes it.
         writingTools.personWillEdit()
         manager.undo()
+        controller.stepDidEnd()
     }
 
     func redo() {
-        guard isEditable, let manager = controller?.undoManager else {
+        guard isEditable, let controller else {
             return
         }
+        let manager = controller.undoManager
         commitMarkedText()
-        guard controller?.acceptsEdits?() != false else {
+        guard controller.acceptsEdits?() != false else {
             NSSound.beep()
             return
         }
         writingTools.personWillEdit()
         manager.redo()
+        controller.stepDidEnd()
     }
 
     /// Whether Edit ▸ Undo or Redo can run here, titled for the step it would undo; `nil` for any other item.

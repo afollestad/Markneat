@@ -105,7 +105,7 @@ extension BlockListView {
             return
         }
         let range = blocks.range
-        guard commitStructural(touching: range.lowerBound, named: name, blocks: blocks, { $0.delete(range) }) else {
+        guard commitStructural(touching: range.lowerBound, named: name, blocks: blocks, { $0.deleteBlocks(range) }) else {
             return
         }
         blockSelection = nil
@@ -125,8 +125,8 @@ extension BlockListView {
             return
         }
         var copies: Range<Int>?
-        commitStructural(touching: blocks.range.lowerBound, named: "Duplicate", blocks: blocks) { copies = $0.duplicate(blocks.range) }
-        if let copies, !copies.isEmpty {
+        let landed = commitStructural(touching: blocks.range.lowerBound, named: "Duplicate", blocks: blocks) { copies = $0.duplicate(blocks.range) }
+        if landed, let copies, !copies.isEmpty {
             selectBlocks(BlockSelection(anchor: copies.lowerBound, focus: copies.upperBound - 1))
         }
     }

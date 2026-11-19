@@ -109,11 +109,12 @@ extension BlockListView {
             return false
         }
         var joined: DocumentPosition?
-        commitStructural(touching: pushed - 1) { document in
+        // Only where the edit landed and still shows: `joined` is a place in its document.
+        let landed = commitStructural(touching: pushed - 1) { document in
             reconcile([leafIndex], in: &document)
             joined = document.mergeWithPrevious(at: pushed)
         }
-        if let joined {
+        if landed, let joined {
             placeCaret(at: joined)
         }
         return true
@@ -163,7 +164,7 @@ extension BlockListView {
         let start = Self.modelOffset(selection.location, in: view)
         let end = Self.modelOffset(NSMaxRange(selection), in: view)
         var created: Int?
-        commitStructural(touching: leafIndex) { document in
+        let landed = commitStructural(touching: leafIndex) { document in
             // The offsets are the view's.
             reconcile([leafIndex], in: &document)
             if end > start {
@@ -171,7 +172,7 @@ extension BlockListView {
             }
             created = document.split(at: DocumentPosition(index: leafIndex, offset: start), replacingBreak: true)
         }
-        if let created {
+        if landed, let created {
             placeCaret(at: DocumentPosition(index: created, offset: 0))
         }
     }
@@ -212,11 +213,13 @@ extension BlockListView {
             return
         }
         var joined: DocumentPosition?
-        commitStructural(touching: leafIndex - 1) { document in
+        // Taking a split back puts back the block Return was pressed in, which may stand above the one before.
+        let start = min(leafIndex - 1, document.splitPress(undoneByJoiningAt: leafIndex) ?? leafIndex)
+        let landed = commitStructural(touching: start) { document in
             reconcile([leafIndex - 1, leafIndex], in: &document)
             joined = document.mergeWithPrevious(at: leafIndex)
         }
-        if let joined {
+        if landed, let joined {
             placeCaret(at: joined)
         }
     }
@@ -243,11 +246,13 @@ extension BlockListView {
             return
         }
         var joined: DocumentPosition?
-        commitStructural(touching: leafIndex) { document in
+        // Taking a split back puts back the block Return was pressed in, before this one.
+        let start = min(leafIndex, document.splitPress(undoneByJoiningAt: leafIndex + 1) ?? leafIndex)
+        let landed = commitStructural(touching: start) { document in
             reconcile([leafIndex, leafIndex + 1], in: &document)
             joined = document.mergeWithPrevious(at: leafIndex + 1)
         }
-        if let joined {
+        if landed, let joined {
             placeCaret(nearest: joined, backward: true)
         }
     }
