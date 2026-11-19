@@ -220,31 +220,28 @@ extension Writer {
             return .lines(.thematicBreak, [], comparesContent: false)
         }
         let (opensItem, closesItem) = (containers.frames.dropFirst(opening).contains(where: Self.isItem), itemCloses(before: containers))
-        let content = LeafContentReader.content(of: leaf, in: document)
+        let read = LeafContentReader.content(of: leaf, in: document)
+        var content = settlesBareLinks ? read.settlingStaleAutolinks() : read
         var kind = leaf.kind
         if kind == .code(.indented), fenced || opensItem || closesItem || Self.hasBlankEdge(content) {
             kind = .code(.fenced(character: UInt8(ascii: "`"), length: 3, info: ""))
             writtenFenced.insert(leaf.id)
         }
-        // Written with the runs' sources; failing that (a run's kept bytes can meet new text and read as syntax there: `a <`
-        // and `b >` around a deleted space make a tag), with the literal punctuation where plain runs meet others written
-        // afresh; then without the runs that meet new text, the ones past them keeping theirs; then all afresh from the
-        // text; and last, in safe mode.
-        var attempts = [(content, false)]
-        // Which runs meet new text is told from punctuation trimmed only where runs meet each other: trimmed at the
-        // block's ends too, a run there would seem to meet some.
-        let besideNewText = Self.withoutOriginsBesideNewText(Self.trimmingPunctuation(content, atBlockEnds: false) ?? content)
-        let fallbacks = [Self.trimmingPunctuation(content, atBlockEnds: true), besideNewText, Self.withoutOrigins(content)]
-        attempts += fallbacks.compactMap { $0.map { ($0, false) } }
-        attempts.append((content, true))
-        var lines: [String] = []
-        for (index, attempt) in attempts.enumerated() {
-            let rendered = LeafRenderer.lines(kind: kind, content: attempt.0, safe: attempt.1, references: document.references)
-            lines = Self.escapingBox(rendered, escaping: escapesBox)
-            if ReparseVerifier.readsBack(lines, as: kind, content: content, references: document.references) {
-                break
+        var (lines, readsBack) = written(content, as: kind, escapesBox: escapesBox)
+        if content != read {
+            // A bare link goes to the address its text shows only where that's written without safe mode: otherwise as it
+            // was, an inline link to its old address.
+            if !readsBack {
+                content = read
+                (lines, readsBack) = written(content, as: kind, escapesBox: escapesBox)
+            } else {
+                settledContent[leaf.id] = content
             }
-            if index == attempts.count - 1 {
+        }
+        if !readsBack {
+            let rendered = LeafRenderer.lines(kind: kind, content: content, safe: true, references: document.references)
+            lines = Self.escapingBox(rendered, escaping: escapesBox)
+            if !ReparseVerifier.readsBack(lines, as: kind, content: content, references: document.references) {
                 unverified.insert(leaf.id)
             }
         }
@@ -269,6 +266,27 @@ extension Writer {
             droppingContinuingIndent(&written, containers: containers)
         }
         return .lines(kind, written, comparesContent: true)
+    }
+
+    /// `content` written as `kind`, short of safe mode: with the runs' sources; failing that (a run's kept bytes can meet
+    /// new text and read as syntax there: `a <` and `b >` around a deleted space make a tag), with the literal
+    /// punctuation where plain runs meet others written afresh; then without the runs that meet new text, the ones past
+    /// them keeping theirs; then all afresh from the text. Returns the last lines tried, and whether they read back.
+    private func written(_ content: LeafContent, as kind: LeafKind, escapesBox: Bool) -> (lines: [String], readsBack: Bool) {
+        var attempts = [content]
+        // Which runs meet new text is told from punctuation trimmed only where runs meet each other: trimmed at the
+        // block's ends too, a run there would seem to meet some.
+        let besideNewText = Self.withoutOriginsBesideNewText(Self.trimmingPunctuation(content, atBlockEnds: false) ?? content)
+        attempts += [Self.trimmingPunctuation(content, atBlockEnds: true), besideNewText, Self.withoutOrigins(content)].compactMap(\.self)
+        var lines: [String] = []
+        for attempt in attempts {
+            let rendered = LeafRenderer.lines(kind: kind, content: attempt, safe: false, references: document.references)
+            lines = Self.escapingBox(rendered, escaping: escapesBox)
+            if ReparseVerifier.readsBack(lines, as: kind, content: content, references: document.references) {
+                return (lines, true)
+            }
+        }
+        return (lines, false)
     }
 
     /// `content` with its plain runs' literal punctuation at their edges written afresh: punctuation kept beside an edit

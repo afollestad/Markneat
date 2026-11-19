@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 
+import MarkneatTestSupport
+
 @testable import MarkneatKit
 
 /// Formatting toggled over a selection, links set and inserted, the Markdown typed inline that converts as it closes
@@ -72,6 +74,23 @@ extension DocumentEditTests {
         #expect(readsBack(document))
     }
 
+    /// A link the card puts in is one line, takes on styles the text it goes in is in (bold around a caret, or the
+    /// link's own text), and keeps the title of the link it replaces the text of.
+    @Test(arguments: [
+        ("# See docs\n", 4..<4, "new\npage", "# See [new page](https://x.example)docs\n"),
+        ("**See docs**\n", 4..<4, "new", "**See [new](https://x.example)docs**\n"),
+        ("See [**old**](https://a.example).\n", 4..<7, "new", "See **[new](https://x.example)**.\n"),
+        ("See [old](https://a.example \"Title\").\n", 4..<7, "new", "See [new](https://x.example \"Title\").\n"),
+        ("**See** docs\n", 3..<3, "new", "**See**[new](https://x.example) docs\n"),
+        ("[a](https://a.example)[b](https://b.example \"T\")\n", 1..<2, "c", "[a](https://a.example)[c](https://x.example \"T\")\n")
+    ])
+    func insertedLinksKeepToOneLineAndTheStylesAround(source: String, range: Range<Int>, text: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        document.insertLink(text: text, destination: "https://x.example", replacing: range, in: 0)
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+    }
+
     @Test(arguments: [
         ("**bold**", "bold", InlineStyle.strong(.asterisk)),
         ("a *it*", "a it", .emphasis(.asterisk)),
@@ -125,5 +144,33 @@ extension DocumentEditTests {
         #expect(LinkTarget(destination: "run.command", document: document) == .confirm(URL(fileURLWithPath: "/notes/trip/run.command")))
         #expect(LinkTarget(destination: "#plan", document: document) == .none)
         #expect(LinkTarget(destination: "notes.md", document: nil) == .none)
+        // A browser may run script from XML.
+        #expect(LinkTarget(destination: "feed.xml", document: document) == .confirm(URL(fileURLWithPath: "/notes/trip/feed.xml")))
+    }
+
+    /// A folder or package named as a document or a Markdown file is still a folder, or an app: it asks first.
+    @Test
+    func linkTargetsAskBeforeOpeningAFolderNamedAsADocument() throws {
+        let temp = try TemporaryFolder()
+        defer { temp.cleanUp() }
+        let document = try temp.write("# Plan\n", to: "Plan.md")
+        _ = try temp.folder("Scan.pdf")
+        _ = try temp.folder("Notes.md")
+        try temp.write("text", to: "Read.txt")
+        // By kind and path: a folder's URL may or may not end in `/`.
+        func target(_ destination: String) -> String {
+            switch LinkTarget(destination: destination, document: document) {
+            case .web(let url): "web " + url.path
+            case .markdownFile(let url): "markdown " + url.path
+            case .file(let url): "file " + url.path
+            case .confirm(let url): "confirm " + url.path
+            case .none: "none"
+            }
+        }
+        let folder = temp.url.standardizedFileURL.path
+        #expect(target("Scan.pdf") == "confirm \(folder)/Scan.pdf")
+        #expect(target("Scan.pdf/") == "confirm \(folder)/Scan.pdf")
+        #expect(target("Notes.md") == "confirm \(folder)/Notes.md")
+        #expect(target("Read.txt") == "file \(folder)/Read.txt")
     }
 }

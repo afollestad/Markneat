@@ -5,8 +5,14 @@ import MarkneatKit
 /// blocks, Duplicate (⌘D) copies them below, Copy, Cut, and Paste act on them, Tab and ⇧Tab indent and outdent the
 /// list items among them, and Return goes back to editing.
 extension BlockListView {
-    /// Esc in a block: the find bar closes first, when it's open; otherwise the block is selected whole.
+    /// Esc in a block: a link's card a click showed closes first, then the find bar, when they're open; otherwise the
+    /// block is selected whole.
     func escape(in view: TextBlockView) {
+        // A link's card a click showed, the keyboard still in the text: it goes, the caret staying put.
+        if linkCard != nil {
+            closeLinkCard()
+            return
+        }
         if isFindBarVisible {
             textFinder.performAction(.hideFindInterface)
             return

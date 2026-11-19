@@ -70,6 +70,115 @@ extension InlineContent {
         return result
     }
 
+    /// This content, just typed in where `typed` now lies in place of `removed` characters, with its autolinks
+    /// following the typing (`followingAutolinks(typed:replacing:)`), less one the typing replaced whole: one whose text
+    /// is now only what was typed (its text selected, and a key typed over it), showing no address. What's typed is no
+    /// more of it, and an address typed on is plain text, which GFM links once written, as any typed address is. One
+    /// that does show an address (a pasted one) follows it where it can (`followingAutolinks`: an address of its kind);
+    /// a Replace keeps one, its text taking the link (`replacing(_:with:)`).
+    public func followingTyping(typed: Range<Int>, replacing removed: Int) -> InlineContent {
+        var content = self
+        // One character, a key: text put in whole (a transformation, dictation) is the link's text, kept as a Replace keeps it.
+        if removed > 0, !typed.isEmpty, typed.upperBound <= length, spans.contains(where: { $0.range == typed && $0.style.autolink != nil }),
+           String(decoding: Array(text.utf16)[typed], as: UTF16.self).count == 1 {
+            content.spans.removeAll { $0.range == typed && $0.style.autolink != nil }
+        }
+        return content.followingAutolinks(typed: typed, replacing: removed)
+    }
+
+    /// This content as a save writes it: each autolink cut short, its text the start of the address it showed but no
+    /// longer showing it (backspaced mid-edit to `https://example.`, or its end deleted), goes to the address GFM reads
+    /// at the start of its own text, written bare where GFM ends it there; one whose text GFM links nothing in
+    /// (`me@example.`) goes, its text written plain. Written as an inline link instead, it would keep an
+    /// address its text never showed for good, and read back, no longer follow typing. The editor's view goes on showing
+    /// the link as it was, which typing on follows (`followingAutolinks(typed:replacing:)`) and the next save settles
+    /// again.
+    ///
+    /// Only its own text, and only where a blank, `<`, or the block's end follows it: text right after it (a paste inside
+    /// it) is part of the address the person sees. Left as it is (written as an inline link to its old address): text
+    /// holding a blank (a Replace's words, which keep the link by design, or a space typed inside it), showing no
+    /// address (words), or more past the address than punctuation GFM leaves off (a character typed inside it); text
+    /// another style starts or ends in or the parse reads as more than text; one beside another link; an address the
+    /// `<…>` form a bare link falls back to can't hold (`ownAddress(_:)`); and a destination whose scheme GFM's address
+    /// wouldn't keep (an `https://` link edited to `www.` text).
+    public func settlingStaleAutolinks() -> InlineContent {
+        guard spans.contains(where: { $0.style.autolink != nil }) else {
+            return self
+        }
+        let units = Array(text.utf16)
+        var result = self
+        var settled: [Int: InlineSpan?] = [:]
+        for number in spans.indices {
+            guard let written = settledAutolink(number, in: units) else {
+                continue
+            }
+            settled[number] = written
+            if let span = written {
+                // Bare, as typing on joins only a link written so (where GFM wouldn't end it there, it's written in `<…>`).
+                result.origins.removeAll { $0.displayRange.overlaps(span.range) }
+                result.origins.append(InlineOrigin(displayRange: span.range, source: String(decoding: units[span.range], as: UTF16.self)))
+                result.origins.sort { $0.displayRange.lowerBound < $1.displayRange.lowerBound }
+            }
+        }
+        for (number, span) in settled.sorted(by: { $0.key > $1.key }) {
+            if let span {
+                result.spans[number] = span
+            } else {
+                result.spans.remove(at: number)
+            }
+        }
+        return result
+    }
+
+    /// What a save writes for span `number` of `units` (`settlingStaleAutolinks()`): the link it goes to, or `.some(nil)`
+    /// where it goes; `nil` where it's written as it is (not an autolink whose text no longer shows its destination, or
+    /// one that keeps it).
+    private func settledAutolink(_ number: Int, in units: [UInt16]) -> InlineSpan?? {
+        let span = spans[number]
+        guard span.range.upperBound <= units.count, !span.range.isEmpty, var link = span.style.autolink,
+              case let shown = String(decoding: units[span.range], as: UTF16.self), link.ownAddressScheme(showing: shown) == nil else {
+            return nil
+        }
+        let others = spans.indices.filter { $0 != number }.map { spans[$0] }
+        let inside = { (edge: Int) in edge > span.range.lowerBound && edge < span.range.upperBound }
+        // Cut short at its end: its text the start of the address it showed (an edit inside it, a `)` typed, is the
+        // person's), and text right after it (a paste inside it, `456` over `123`) part of what they see as the address.
+        let forms = [link.destination, String(link.destination.trimmingPrefix("mailto:")), String(link.destination.trimmingPrefix("http://"))]
+        guard forms.contains(where: { $0.hasPrefix(shown) }),
+              span.range.upperBound == units.count || Self.endsLink(units[span.range.upperBound]),
+              !shown.contains(where: { $0.isWhitespace || $0.isNewline }),
+              !others.contains(where: { inside($0.range.lowerBound) || inside($0.range.upperBound) }),
+              // Beside another link too (part of it cut and pasted back): the two read as one there.
+              !others.contains(where: { $0.style.isLink && ($0.range.overlaps(span.range) || $0.range.upperBound == span.range.lowerBound
+                  || $0.range.lowerBound == span.range.upperBound) }) else {
+            return nil
+        }
+        let read = InlineParser.parse(Array(shown.utf8), references: ReferenceTable())
+        guard read.text == shown else {
+            return nil
+        }
+        guard let found = read.spans.first(where: { $0.range.lowerBound == 0 && $0.style.isLink }) else {
+            // Still the start of an address (`me@example.`), not a bare scheme (`mail`), and of one GFM links bare, which
+            // typed on links again (not an app's, `obsidian://`); `www.` alone, which GFM links in the sentence around
+            // it, stays a link.
+            let comesBack = forms.contains { $0.hasPrefix(shown) && Self.ownAddress($0) != nil }
+            return (shown.contains("@") || shown.contains("://")) && comesBack ? .some(nil) : nil
+        }
+        // Over all of its text but punctuation GFM leaves off a link's end (cut short past its dot): text past an address
+        // otherwise (`me@example.c+om`, a character typed inside) is the person's, kept in the link they see.
+        guard units[(span.range.lowerBound + found.range.count)..<span.range.upperBound].allSatisfy(Self.trailingPunctuation.contains) else {
+            return nil
+        }
+        let range = span.range.lowerBound..<(span.range.lowerBound + found.range.count)
+        let linked = String(decoding: units[range], as: UTF16.self)
+        guard case .link(let address) = found.style, Self.ownAddress(linked) == address.destination,
+              link.destination.hasPrefix(address.destination.dropLast(linked.count)) else {
+            return nil
+        }
+        link.destination = address.destination
+        return InlineSpan(range, .link(link))
+    }
+
     /// Text an autolink might cover once it follows an edit: `range`, or less of it down to `least`; one that `joins`
     /// text typed against the link.
     private struct Candidate {
@@ -174,6 +283,20 @@ extension InlineContent {
 
     private static func link(_ destination: String, holds shown: String) -> Bool {
         soleLink(in: InlineSerializer.linkHoldingAnywhere(shown, destination: destination), showing: shown) == destination
+    }
+}
+
+extension LeafContent {
+    /// This content as a save writes it (`InlineContent.settlingStaleAutolinks()`), cell by cell in a table row.
+    func settlingStaleAutolinks() -> LeafContent {
+        switch self {
+        case .inline(let inline):
+            .inline(inline.settlingStaleAutolinks())
+        case .cells(let cells):
+            .cells(cells.map { $0.settlingStaleAutolinks() })
+        case .text, .none:
+            self
+        }
     }
 }
 

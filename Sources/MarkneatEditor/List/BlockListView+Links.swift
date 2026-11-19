@@ -3,7 +3,8 @@ import MarkneatKit
 import SwiftUI
 
 /// Links: ⌘K (Insert ▸ Link…) edits the link at the caret or selection, or makes one, in a card over the document
-/// (`LinkCard`); a click on a link opens its card too, and ⌘-click opens the link itself (`EditorController.onOpenLink`).
+/// (`LinkCard`), which takes the keyboard; a click on a link shows its card too, leaving the keyboard in the text, and
+/// ⌘-click opens the link itself (`EditorController.onOpenLink`).
 extension BlockListView {
     /// The card being shown: what it edits (leaf `leaf`'s text in `range`, empty at a caret, where a new link's text
     /// goes; the link already there, if any), and its view.
@@ -15,6 +16,12 @@ extension BlockListView {
         let existing: LinkSpec?
         /// The block's text as the card opened, which a change under it (a Replace from the find bar) leaves stale.
         let text: String
+        /// What was selected in the block as the card opened (the click's caret, or ⌘K's selection), which Cancel puts
+        /// back.
+        let selected: Range<Int>
+        /// Whether one of its fields has had the keyboard (⌘K, or a click into one): it holds what's typed there then,
+        /// wherever the keyboard goes next (`isLinkCardPassive`).
+        var tookKeyboard = false
     }
 
     /// ⌘K: the card for the link at the caret or the selection, or for a new one over the selection (or at the caret).
@@ -26,9 +33,9 @@ extension BlockListView {
         }
         let selected = range.start.offset..<range.end.offset
         if let found = content.link(at: selected.lowerBound), selected.isEmpty || found.range.overlaps(selected) {
-            showLinkCard(leaf: leafIndex, range: found.range, existing: found.link)
+            showLinkCard(leaf: leafIndex, range: found.range, existing: found.link, selected: selected, takingKeyboard: true)
         } else {
-            showLinkCard(leaf: leafIndex, range: selected, existing: nil)
+            showLinkCard(leaf: leafIndex, range: selected, existing: nil, selected: selected, takingKeyboard: true)
         }
     }
 
@@ -41,17 +48,64 @@ extension BlockListView {
         return range.start.index
     }
 
-    /// A click, with no drag, on a link's text in `view`: its card opens, the caret where the click put it.
+    /// A click, with no drag, on a link's text in `view`: its card shows, the caret staying where the click put it, and
+    /// the keyboard in the text (`isLinkCardPassive`).
     func clickedLink(in view: TextBlockView, at offset: Int) {
         guard isEditable, window?.firstResponder === view, view.selectedRange().length == 0, view.link(at: offset) != nil,
-              let item = item(of: view) else {
+              let document, let item = item(of: view) else {
             return
         }
         let leafIndex = index.leaf(ofItem: item)
-        guard case .inline(let content) = shownContent(of: leafIndex), let found = content.link(at: offset), found.range.contains(offset) else {
+        // A split block's card would follow its first segment.
+        guard segmented[document.leaves[leafIndex].id] == nil, case .inline(let content) = shownContent(of: leafIndex),
+              let found = content.link(at: offset), found.range.contains(offset) else {
             return
         }
-        showLinkCard(leaf: leafIndex, range: found.range, existing: found.link)
+        let caret = Self.modelOffset(view.selectedRange().location, in: view)
+        showLinkCard(leaf: leafIndex, range: found.range, existing: found.link, selected: caret..<caret, takingKeyboard: false)
+    }
+
+    /// A card a click showed, which left the keyboard in the text, goes once the caret leaves its link, or a selection
+    /// reaches past it.
+    func linkCardFollowSelection() {
+        guard let card = linkCard, isLinkCardPassive else {
+            return
+        }
+        guard let view = window?.firstResponder as? TextBlockView, let item = item(of: view), index.leaf(ofItem: item) == card.leaf else {
+            closeLinkCard()
+            return
+        }
+        let range = view.selectedRange()
+        let start = Self.modelOffset(range.location, in: view)
+        let end = Self.modelOffset(NSMaxRange(range), in: view)
+        if start < card.range.lowerBound || end > card.range.upperBound {
+            closeLinkCard()
+        }
+    }
+
+    /// A card a click showed goes as an edit lands (`apply`): it's over the text as it was. One with the keyboard stays,
+    /// and refuses its change if the text under it changed (`applyLink`).
+    func closeClickedLinkCard() {
+        if isLinkCardPassive {
+            closeLinkCard()
+        }
+    }
+
+    /// Whether the card shows as a click leaves it, its fields never having had the keyboard: once one has (⌘K, or a
+    /// click into one), the card holds what's typed there, wherever the keyboard goes next.
+    var isLinkCardPassive: Bool {
+        guard let card = linkCard else {
+            return false
+        }
+        return !card.tookKeyboard && !linkCardHasKeyboard
+    }
+
+    /// Whether the card's fields have the keyboard.
+    var linkCardHasKeyboard: Bool {
+        guard let card = linkCard, let responder = window?.firstResponder as? NSView else {
+            return false
+        }
+        return responder.isDescendant(of: card.host)
     }
 
     /// Leaf `leafIndex`'s content as its view shows it, where the view's offsets count (`reconcile`): a save can leave a
@@ -73,7 +127,7 @@ extension BlockListView {
         return true
     }
 
-    private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?) {
+    private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?, selected: Range<Int>, takingKeyboard: Bool) {
         closeLinkCard()
         guard let document, case .inline(let content) = shownContent(of: leafIndex) else {
             return
@@ -94,7 +148,8 @@ extension BlockListView {
                     self?.controller?.onOpenLink?(destination)
                 }
             },
-            onCancel: { [weak self] in self?.closeLinkCard(returningCaret: true) }
+            onCancel: { [weak self] in self?.closeLinkCard(returningCaret: true) },
+            onFocus: { [weak self] in self?.linkCard?.tookKeyboard = true }
         )
         let host = NSHostingView(rootView: card)
         host.setFrameSize(host.fittingSize)
@@ -105,36 +160,74 @@ extension BlockListView {
             block: document.leaves[leafIndex].id,
             range: range,
             existing: existing,
-            text: content.text
+            text: content.text,
+            selected: selected
         )
+        if takingKeyboard {
+            // From here, not the card's own focus as it appears, which SwiftUI was seen not to give (the pointer resting
+            // where a card just showed a tooltip): its field is the first, where it takes a new link's text, or else
+            // the address.
+            host.layoutSubtreeIfNeeded()
+            let fields = Self.textFields(in: host).filter(\.isEditable)
+            if let field = text.isEmpty ? fields.first : fields.last {
+                window?.makeFirstResponder(field)
+            }
+            // Read before the assignment, which holds `linkCard` while it runs.
+            let tookKeyboard = linkCardHasKeyboard
+            linkCard?.tookKeyboard = tookKeyboard
+        }
         positionLinkCard()
     }
 
-    /// Keeps the card beside its link's text as the blocks move (below it, or above when there's no room), or closes it
-    /// once the text scrolls out of view.
+    private static func textFields(in view: NSView) -> [NSTextField] {
+        (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(textFields(in:))
+    }
+
+    /// Keeps the card beside its link's text as the blocks move (below it, or above when there's no room). Its block
+    /// stays mounted while it shows (`mountVisible`): scrolled out of view, a card with the keyboard, holding what's
+    /// typed in it, stays at the view's edge, and one a click showed (`isLinkCardPassive`) goes. A card whose link is
+    /// gone (its paragraph moved or deleted under it; a reload closes it first) goes, the canvas taking the keyboard it
+    /// had.
     func positionLinkCard() {
         guard let card = linkCard else {
             return
         }
         guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
               let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view else {
+            let hadKeyboard = linkCardHasKeyboard
             closeLinkCard()
+            if hadKeyboard {
+                window?.makeFirstResponder(canvas)
+            }
             return
         }
         let location = Self.viewLocation(card.range.lowerBound, in: view)
         let anchor = convert(caretRect(in: view, at: location), from: canvas)
+        // What shows is below the find bar, while it's over the top.
+        var visible = contentView.frame
+        visible.size.height -= contentView.contentInsets.top
+        if isFlipped {
+            visible.origin.y += contentView.contentInsets.top
+        }
+        let end = convert(caretRect(in: view, at: Self.viewLocation(card.range.upperBound, in: view)), from: canvas)
+        guard !isLinkCardPassive || anchor.union(end).intersects(visible) else {
+            closeLinkCard()
+            return
+        }
         let size = card.host.frame.size
         let gap: CGFloat = 6
         var origin = NSPoint(x: anchor.minX - 12, y: isFlipped ? anchor.maxY + gap : anchor.minY - gap - size.height)
-        let below = isFlipped ? origin.y + size.height <= bounds.maxY : origin.y >= bounds.minY
+        let below = isFlipped ? origin.y + size.height <= visible.maxY : origin.y >= visible.minY
         if !below {
             origin.y = isFlipped ? anchor.minY - gap - size.height : anchor.maxY + gap
         }
         origin.x = min(max(origin.x, bounds.minX + 8), bounds.maxX - size.width - 8)
+        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
         card.host.setFrameOrigin(origin)
     }
 
-    /// Takes the card away; `returningCaret`, the keyboard goes back to the text it was opened from.
+    /// Takes the card away; `returningCaret`, the keyboard goes back to the text it was opened from, selecting what
+    /// was selected there then.
     func closeLinkCard(returningCaret: Bool = false) {
         guard let card = linkCard else {
             return
@@ -142,31 +235,57 @@ extension BlockListView {
         linkCard = nil
         card.host.removeFromSuperview()
         if returningCaret {
-            placeCaret(at: DocumentPosition(index: card.leaf, offset: card.range.upperBound))
+            if card.selected.isEmpty {
+                placeCaret(at: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound))
+            } else {
+                // Scrolled into view, as `placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
+                reveal(index.firstItem(ofLeaf: card.leaf))
+                select(
+                    anchor: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
+                    focus: DocumentPosition(index: card.leaf, offset: card.selected.upperBound)
+                )
+                if let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view {
+                    view.scrollRangeToVisible(view.selectedRange())
+                }
+            }
         }
     }
 
     /// The card's Add or Done: the link as the card says (its text, when the card set it, and address); with no address
-    /// (Remove Link), the links there go.
+    /// (Remove Link), the links there go. Refused, the keyboard the card had goes to the document.
     private func applyLink(text: String?, destination: String?) {
         guard let card = linkCard else {
             return
         }
+        let hadKeyboard = linkCardHasKeyboard
         closeLinkCard()
+        let refuse = { [self] in
+            NSSound.beep()
+            if hadKeyboard {
+                window?.makeFirstResponder(canvas)
+            }
+        }
         guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
               case .inline(let content) = shownContent(of: card.leaf), content.text == card.text else {
-            NSSound.beep()
+            refuse()
             return
         }
-        let address = destination?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // An address pasted across lines is one address.
+        let address = (destination?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").filter { !$0.isNewline }
         // Text Markdown links by itself would come back linked on reload (the card offers no Remove Link there).
         guard !address.isEmpty || content.canRemoveLink(in: card.range, references: document.references) else {
-            NSSound.beep()
+            refuse()
             return
         }
         let units = Array(content.text.utf16)
         let original = String(decoding: units[card.range.clamped(to: 0..<units.count)], as: UTF16.self)
         var caret = card.range.upperBound
+        // Done with nothing changed changes nothing: setting the link would write it afresh, a reference or `<…>` one
+        // as an inline link.
+        if destination != nil, let existing = card.existing, existing.destination == address, (text ?? "").isEmpty || text == original {
+            placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
+            return
+        }
         commitStructural(touching: card.leaf, named: "Link", changing: [card.leaf]) { document in
             // The card's range is in the view's offsets.
             reconcile([card.leaf], in: &document)

@@ -28,9 +28,9 @@ public enum MarkdownSerializer {
     }
 
     /// Writes `document`. `verifyingContext` re-parses around every changed leaf to catch Markdown that reads back
-    /// differently; text bound for the clipboard rather than a file skips it.
-    public static func serialize(_ document: MarkdownDocument, verifyingContext: Bool = true) -> SerializedDocument {
-        var writer = Writer(document: document, verifiesContext: verifyingContext)
+    /// differently; a clipboard's text skips it, and keeps bare links cut short at the address pasting puts back.
+    public static func serialize(_ document: MarkdownDocument, verifyingContext: Bool = true, settlingBareLinks: Bool = true) -> SerializedDocument {
+        var writer = Writer(document: document, verifiesContext: verifyingContext, settlesBareLinks: settlingBareLinks)
         writer.writeLeaves()
         return writer.finish()
     }
@@ -49,6 +49,9 @@ struct Writer {
     var unverified: Set<BlockID> = []
     /// Indented code written fenced (`MarkdownDocument.indentedCodeWrittenFenced`).
     var writtenFenced: Set<BlockID> = []
+    /// What leaves whose bare links were settled were written as, which the check compares the file with.
+    var settledContent: [BlockID: LeafContent] = [:]
+    let settlesBareLinks: Bool
     /// Indices in `leaves` of reference definitions, read once everything is written.
     var definitionLeaves: [Int] = []
     var numbering: ListNumbering
@@ -90,9 +93,10 @@ struct Writer {
     /// (`separatorOnlyLoosens`): a leaf written as it was is then read back in context like a rewritten one.
     var droppedBlankLines = false
 
-    init(document: MarkdownDocument, verifiesContext: Bool) {
+    init(document: MarkdownDocument, verifiesContext: Bool, settlesBareLinks: Bool = true) {
         self.document = document
         self.verifiesContext = verifiesContext
+        self.settlesBareLinks = settlesBareLinks
         unwrittenStart = document.unwrittenStart
         var written = document.leaves
         written.removeSubrange(unwrittenStart..<written.count)

@@ -21,7 +21,8 @@ extension Writer {
             let expected = BlockSignature.sequence(window.map { index in
                 var content: LeafContent?
                 if comparesContent[index] {
-                    content = LeafContentReader.content(of: document.leaves[index], in: document)
+                    // As it was written (`regenerated`).
+                    content = settledContent[leaves[index].id] ?? LeafContentReader.content(of: document.leaves[index], in: document)
                 } else if leaves[index].kind == .paragraph, isBlank(leaves[index]) {
                     // An empty paragraph kept from an earlier save: its blank line (or bare marker) reads as nothing.
                     content = .inline(.empty)

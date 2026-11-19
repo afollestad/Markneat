@@ -135,7 +135,10 @@ extension BlockListView {
         let ends = (isEditable ? selection.map { [$0.anchor.index, $0.focus.index] } ?? [] : []).filter { leafIndex in
             leafIndex < document.leaves.count && segmented[document.leaves[leafIndex].id] == nil
         }
-        for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf) {
+        // A link's card follows its block (`positionLinkCard()`), and would close with it, losing what's typed in it.
+        let card = linkCard.map { index.firstItem(ofLeaf: $0.leaf) }
+        for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf)
+            && item != card {
             pool.enqueue(block.view)
             mounted[item] = nil
         }

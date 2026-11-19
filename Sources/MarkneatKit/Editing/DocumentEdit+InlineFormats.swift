@@ -377,16 +377,35 @@ extension MarkdownDocument {
 
     /// `text` linked to `destination`, in place of leaf `index`'s text in `range` (empty, to put it at a caret). Returns
     /// the linked text's range.
+    ///
+    /// The text goes in as one line, its line breaks spaces: a link's text can't end a block's line. It takes on the
+    /// bold, italic, strikethrough, or underline the whole range lies in (a caret inside bold, or a link's own text), as
+    /// typing there would; at a caret on such a run's edge, it's left out of it. The link the range is, whole, keeps its
+    /// title.
     @discardableResult
     public mutating func insertLink(text: String, destination: String, replacing range: Range<Int>, in index: Int) -> Range<Int> {
         guard case .inline(let content) = content(at: index) else {
             return range
         }
         let range = range.clamped(to: 0..<content.length)
-        let linked = InlineContent(text: text, spans: [InlineSpan(0..<text.utf16.count, .link(LinkSpec(destination: destination)))])
+        let line = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ")
+        let count = line.utf16.count
+        let title = content.spans.lazy.compactMap { span -> String? in
+            guard span.range == range, case .link(let link) = span.style else {
+                return nil
+            }
+            return link.title
+        }.first
+        var spans = [InlineSpan(0..<count, .link(LinkSpec(destination: destination, title: title)))]
+        for span in content.spans where span.style.isEmphasisLike && span.range.lowerBound <= range.lowerBound
+            && range.upperBound <= span.range.upperBound
+            && (!range.isEmpty || (span.range.lowerBound < range.lowerBound && range.upperBound < span.range.upperBound)) {
+            spans.append(InlineSpan(0..<count, span.style))
+        }
+        let linked = InlineContent(text: line, spans: spans)
         let joined = content.slice(0..<range.lowerBound).appending(linked).appending(content.slice(range.upperBound..<content.length))
         replaceContent(at: index, with: .inline(joined))
-        return range.lowerBound..<(range.lowerBound + text.utf16.count)
+        return range.lowerBound..<(range.lowerBound + count)
     }
 }
 

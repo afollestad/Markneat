@@ -20,7 +20,8 @@ extension SnapshotTests {
             onApply: { _, _ in },
             onRemove: {},
             onOpen: {},
-            onCancel: {}
+            onCancel: {},
+            onFocus: {}
         )
         assertBothAppearances(card.padding(24), size: CGSize(width: 400, height: 170))
     }

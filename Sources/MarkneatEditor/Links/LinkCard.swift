@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The card a link is edited in, over the document beside it: its address, and its text when the link is new with no
-/// text selected to take it. Return applies, Esc cancels; an existing link can also be opened or taken off.
+/// text selected to take it. Return applies, Esc cancels, while one of its fields has the keyboard; an existing link
+/// can also be opened or taken off.
 struct LinkCard: View {
     enum Field {
         case text
@@ -21,7 +22,19 @@ struct LinkCard: View {
     let onRemove: () -> Void
     let onOpen: () -> Void
     let onCancel: () -> Void
+    /// One of its fields took the keyboard.
+    let onFocus: () -> Void
     @FocusState private var focus: Field?
+
+    private var canApply: Bool {
+        !destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func apply() {
+        if canApply {
+            onApply(text, destination)
+        }
+    }
 
     private var removeHelp: String {
         removable ? "Take the link off this text" : "Markdown links web and email addresses by itself, so this one can't be removed"
@@ -44,13 +57,14 @@ struct LinkCard: View {
                         .disabled(destination.isEmpty)
                 }
                 Spacer()
+                // Key equivalents reach the card from the text too, where a click on the link leaves the keyboard: there,
+                // Return and Esc are the text's. (Esc in a field goes to its own `cancelOperation:`, past `onExitCommand`.)
                 Button("Cancel", action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button(exists ? "Done" : "Add") {
-                    onApply(text, destination)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(destination.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .keyboardShortcut(focus == nil ? nil : .cancelAction)
+                Button(exists ? "Done" : "Add", action: apply)
+                    .keyboardShortcut(focus == nil ? nil : .defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canApply)
             }
         }
         .textFieldStyle(.roundedBorder)
@@ -59,9 +73,11 @@ struct LinkCard: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-        .onAppear {
-            focus = editsText && text.isEmpty ? .text : .destination
-        }
         .onExitCommand(perform: onCancel)
+        .onChange(of: focus) { _, field in
+            if field != nil {
+                onFocus()
+            }
+        }
     }
 }

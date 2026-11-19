@@ -253,12 +253,13 @@ public final class BlockListView: NSScrollView {
         stickyX = nil
         selection = nil
         blockSelection = nil
-        // Its blocks are the document's before.
+        // Its blocks are the document's before; the keyboard a link's card had stays in the document.
+        let cardHadKeyboard = linkCardHasKeyboard
         closeLinkCard()
         closeSlashMenu()
         // A run of typing names its block by identity, which another document's blocks can share.
         history.breakTypingRun()
-        let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
+        let hadKeyboard = cardHadKeyboard || (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
         renderCache.removeAll()
         listNumbers.removeAll()
         rendersHTML.removeAll()

@@ -56,8 +56,9 @@ public struct DocumentFragment: Sendable {
     }
 
     /// The fragment as Markdown. Each regenerated block is still checked to read back, but not the context around it:
-    /// a clipboard isn't a file, and copying a long list shouldn't re-parse it.
-    public var markdown: [UInt8] { MarkdownSerializer.serialize(document, verifyingContext: false).bytes }
+    /// a clipboard isn't a file, and copying a long list shouldn't re-parse it. A bare link it cuts short keeps its
+    /// address, which pasting the part back puts back.
+    public var markdown: [UInt8] { MarkdownSerializer.serialize(document, verifyingContext: false, settlingBareLinks: false).bytes }
 
     public var blockCount: Int { document.leaves.count }
 }

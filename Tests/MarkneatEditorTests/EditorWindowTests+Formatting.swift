@@ -59,6 +59,23 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See <https://example.org> now\n")
     }
 
+    /// Typed over whole (selected, then a key at a time), a bare link leaves nothing of it behind: a new address is
+    /// plain text as it's typed, which GFM links once written, rather than its first key staying in the old link.
+    @Test
+    func typingOverABareLinkLeavesNoLinkBehind() {
+        let editing = Editing("See https://old.example now\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        Self.typeEach("https://new.example", in: editing)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See https://new.example now\n")
+        // Put in whole, an address takes the link along.
+        let pasting = Editing("See https://old.example now\n")
+        defer { pasting.close() }
+        pasting.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        pasting.type("https://other.example")
+        #expect(String(utf8: MarkdownSerializer.serialize(pasting.document).bytes) == "See <https://other.example> now\n")
+    }
+
     /// Typed on into a link that has followed its address, a character joins the spans the block now shows: a typo fixed
     /// in a URL or an address stays one link, and text typed against a link in bold stays one bold run.
     @Test(arguments: [

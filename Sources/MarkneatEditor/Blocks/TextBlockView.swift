@@ -241,7 +241,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         if let list, event.clickCount == 1, modifiers.isEmpty, !isOnSelection(event) {
             let extending = event.modifierFlags.contains(.shift)
             list.trackSelection(from: event, extending: extending)
-            // A click (no drag) on a link opens its card.
+            // A click (no drag) on a link shows its card, the keyboard staying here.
             if !extending, let offset = characterIndex(under: event) {
                 list.clickedLink(in: self, at: offset)
             }
@@ -448,8 +448,8 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         return pboard.setString(text, forType: .string)
     }
 
-    /// Esc: the find bar closes, or the block is selected whole (`BlockListView.escape(in:)`). An input method composing
-    /// takes Esc first, to cancel the composition.
+    /// Esc: a link's card or the find bar closes, or the block is selected whole (`BlockListView.escape(in:)`). An input
+    /// method composing takes Esc first, to cancel the composition.
     override func cancelOperation(_ sender: Any?) {
         list?.escape(in: self)
     }

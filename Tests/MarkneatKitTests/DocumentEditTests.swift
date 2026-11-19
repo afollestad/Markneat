@@ -159,10 +159,18 @@ struct DocumentEditTests {
     }
 
     /// Whether saving `document` writes Markdown that reads back as the same structure and content, and leaves a
-    /// re-based document that still reads as `document` did (which the next save writes from).
+    /// re-based document that still reads as `document` did (which the next save writes from). A bare link whose text
+    /// no longer shows its address is written as its text reads (`InlineContent.settlingStaleAutolinks()`).
     func readsBack(_ document: MarkdownDocument) -> Bool {
         let serialized = MarkdownSerializer.serialize(document)
-        let expected = DocumentSignature(document)
+        var settled = document
+        for index in 0..<document.leaves.count {
+            let content = document.content(at: index)
+            if case let written = content.settlingStaleAutolinks(), written != content {
+                settled.replaceContent(at: index, with: written)
+            }
+        }
+        let expected = DocumentSignature(settled)
         return serialized.unverified.isEmpty
             && DocumentSignature(MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))) == expected
             && DocumentSignature(serialized.document) == expected

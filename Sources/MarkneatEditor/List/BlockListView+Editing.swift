@@ -100,12 +100,12 @@ extension BlockListView {
     }
 
     /// `content`, `view`'s, with its bare links following an edit that put text at `typed` of the view
-    /// in place of `removed` characters (`InlineContent.followingAutolinks(typed:replacing:)`): in a table row, the
+    /// in place of `removed` characters (`InlineContent.followingTyping(typed:replacing:)`): in a table row, the
     /// cell's, at its place in that cell.
     static func following(_ content: LeafContent, typed: NSRange, replacing removed: Int, in view: TextBlockView) -> LeafContent {
         switch content {
         case .inline(let inline):
-            return .inline(inline.followingAutolinks(typed: typed.location..<NSMaxRange(typed), replacing: removed))
+            return .inline(inline.followingTyping(typed: typed.location..<NSMaxRange(typed), replacing: removed))
         case .cells(var row):
             let cells = view.cellRanges
             guard row.count == cells.count,
@@ -113,7 +113,7 @@ extension BlockListView {
                 return content
             }
             let start = cells[column].location
-            row[column] = row[column].followingAutolinks(typed: (typed.location - start)..<(NSMaxRange(typed) - start), replacing: removed)
+            row[column] = row[column].followingTyping(typed: (typed.location - start)..<(NSMaxRange(typed) - start), replacing: removed)
             return .cells(row)
         default:
             return content
@@ -213,6 +213,7 @@ extension BlockListView {
     ) {
         selection = nil
         blockSelection = nil
+        closeClickedLinkCard()
         let delta = new.leaves.count - old.leaves.count
         // The leaf that ends up at `start` is shown afresh whatever its identity: an undo putting back a block that a
         // split kept the identity of (the text of a selection deleted with it) changes its text, which `unchanged`

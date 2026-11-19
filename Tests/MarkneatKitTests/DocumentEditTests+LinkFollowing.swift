@@ -235,7 +235,8 @@ extension DocumentEditTests {
             source: "see https://example.com. now\n", range: 20..<24, replacement: "org.", expected: "see <https://example.org>. now\n",
             destinations: ["https://example.org"]
         ),
-        // A link's end replaced: it keeps the address it had over what's left, rather than one cut short.
+        // A link's end replaced: it keeps the address it had over what's left, rather than one cut short, and a save
+        // keeps it too, as text right after a link may be a paste inside it (`settlingStaleAutolinks()`).
         LinkEditCase(
             source: "see https://example.com now\n", range: 20..<27, replacement: "org later",
             expected: "see [https://example.](https://example.com)org later\n", destinations: ["https://example.com"]
@@ -287,6 +288,117 @@ extension DocumentEditTests {
         let autolinks = content.spans.compactMap { if case .link(let link) = $0.style, link.form == .autolink { link.destination } else { nil } }
         #expect(autolinks == edit.destinations)
     }
+
+    /// A save writes a bare link cut short past its dot as the address its own text shows, written bare, which text
+    /// typed on after the save still joins; cut short to text GFM links nothing in (an address), it's plain. Text right
+    /// after it (CJK, with no blank), text holding a blank (a space typed in, as a Replace's words), and text showing no
+    /// address (`mail`) keep the link as it was.
+    @Test(arguments: [
+        StaleLinkSave(
+            "See https://example.com now\n", 20..<23, "", saved: "See https://example. now\n", typed: "org", "See <https://example.org> now\n"
+        ),
+        StaleLinkSave(
+            "詳細は<https://example.com>を参照\n", 19..<22, "", saved: "詳細は[https://example.](https://example.com)を参照\n", typed: "",
+            "詳細は[https://example.](https://example.com)を参照\n"
+        ),
+        // Plain, the address typed on is linked by GFM as the file's read, as any typed address is.
+        StaleLinkSave("Mail me@example.com now\n", 16..<19, "", saved: "Mail me@example. now\n", typed: "org", "Mail me@example.org now\n"),
+        StaleLinkSave(
+            "See https://y.com/ab now\n", 19..<19, " ", saved: "See [https://y.com/a b](https://y.com/ab) now\n", typed: "",
+            "See [https://y.com/a b](https://y.com/ab) now\n"
+        ),
+        StaleLinkSave(
+            "Mail me@x.com now\n", 5..<13, "mail", saved: "Mail [mail](mailto:me@x.com) now\n", typed: "", "Mail [mail](mailto:me@x.com) now\n"
+        ),
+        // A character typed inside an address, and the start of one that text follows with no blank, which written plain
+        // would join it, keep the link as it is.
+        StaleLinkSave(
+            "Mail me@example.com now\n", 17..<17, "+", saved: "Mail [me@example.c+om](mailto:me@example.com) now\n", typed: "",
+            "Mail [me@example.c+om](mailto:me@example.com) now\n"
+        ),
+        StaleLinkSave(
+            "Mail <me@example.com>abc now\n", 16..<19, "", saved: "Mail [me@example.](mailto:me@example.com)abc now\n", typed: "",
+            "Mail [me@example.](mailto:me@example.com)abc now\n"
+        ),
+        // An app's address, which GFM doesn't link bare, cut short keeps its link: written plain, it would never link
+        // again.
+        StaleLinkSave(
+            "See <obsidian://vault/note> now\n", 21..<25, "", saved: "See [obsidian://vault/](obsidian://vault/note) now\n", typed: "",
+            "See [obsidian://vault/](obsidian://vault/note) now\n"
+        ),
+        // Not cut short at its end: a `)` typed inside, a typo fixed inside, and `www.` alone (which GFM links in the
+        // sentence) keep the link as it was.
+        StaleLinkSave(
+            "See https://en.wikipedia.org/wiki/Mercury_(planet) now\n", 46..<46, ")",
+            saved: "See [https://en.wikipedia.org/wiki/Mercury\\_(pla)net)](https://en.wikipedia.org/wiki/Mercury_(planet)) now\n", typed: "",
+            "See [https://en.wikipedia.org/wiki/Mercury\\_(pla)net)](https://en.wikipedia.org/wiki/Mercury_(planet)) now\n"
+        ),
+        StaleLinkSave(
+            "See <https://exmaple.com/a.> now\n", 14..<16, "am", saved: "See [https://example.com/a.](https://exmaple.com/a.) now\n", typed: "",
+            "See [https://example.com/a.](https://exmaple.com/a.) now\n"
+        ),
+        StaleLinkSave(
+            "See www.example.com now\n", 8..<19, "", saved: "See [www.](http://www.example.com) now\n", typed: "",
+            "See [www.](http://www.example.com) now\n"
+        )
+    ])
+    func savesWriteABareLinkAsTheAddressItsTextShows(_ edit: StaleLinkSave) {
+        var document = MarkdownParser.parse(SourceBuffer(edit.source))
+        let replaced = document.replaceText(in: edit.range, ofLeaf: 0, with: edit.replacement)
+        #expect(replaced)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == edit.saved)
+        #expect(serialized.unverified.isEmpty)
+        #expect(readsBack(document))
+        var rebased = serialized.document
+        let end = edit.range.lowerBound + edit.replacement.utf16.count
+        for (offset, key) in edit.typed.enumerated() {
+            let typed = rebased.replaceText(in: (end + offset)..<(end + offset), ofLeaf: 0, with: String(key))
+            #expect(typed)
+        }
+        #expect(written(rebased) == edit.expected)
+    }
+
+    /// A bare link cut short beside another link (its end cut and pasted back) keeps its address, as the view shows the
+    /// two as one.
+    @Test
+    func aBareLinkBesideAnotherLinkIsntSettled() {
+        var document = MarkdownParser.parse(SourceBuffer("See https://example.com now\n"))
+        let cut = document.replaceText(in: 20..<23, ofLeaf: 0, with: "")
+        #expect(cut)
+        document.insertLink(text: "com", destination: "https://example.com", replacing: 20..<20, in: 0)
+        #expect(written(document) == "See [https://example.](https://example.com)[com](https://example.com) now\n")
+    }
+
+    /// Typed over whole, a bare link goes only for a key: text put in whole (Make Upper Case, dictation) takes the link,
+    /// as a Replace's does.
+    @Test
+    func onlyAKeyTypedOverABareLinkDropsIt() {
+        let link = InlineStyle.link(LinkSpec(destination: "http://www.example.com", form: .autolink))
+        let key = InlineContent(text: "See W now", spans: [InlineSpan(4..<5, link)])
+        #expect(key.followingTyping(typed: 4..<5, replacing: 15).spans.isEmpty)
+        let whole = InlineContent(text: "See WWW.EXAMPLE.COM now", spans: [InlineSpan(4..<19, link)])
+        #expect(whole.followingTyping(typed: 4..<19, replacing: 15).spans == [InlineSpan(4..<19, link)])
+    }
+
+    /// Plain text pasted inside a bare link (the paste path follows no link) leaves its start as it was: the person sees
+    /// one address, not a dead one cut where the paste went.
+    @Test
+    func aPasteInsideABareLinkLeavesItsStartAlone() {
+        var document = MarkdownParser.parse(SourceBuffer("Fixed in https://jira.example.com/browse/ABC-123 today\n"))
+        let caret = document.delete(from: DocumentPosition(index: 0, offset: 45), to: DocumentPosition(index: 0, offset: 48))
+        _ = document.paste(DocumentFragment(markdown: "456"), at: caret)
+        #expect(written(document) == "Fixed in [https://jira.example.com/browse/ABC-](https://jira.example.com/browse/ABC-123)456 today\n")
+    }
+
+    /// A copy keeps a bare link it cuts short at its address, which pasting the part back puts back; only a file writes
+    /// it as the address its text shows.
+    @Test
+    func copiesKeepABareLinkTheyCutShort() {
+        let document = MarkdownParser.parse(SourceBuffer("See https://example.com now\n"))
+        let fragment = document.fragment(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 0, offset: 22))
+        #expect(String(utf8: fragment.markdown) == "See [https://example.co](https://example.com)\n")
+    }
 }
 
 /// Text typed at offsets of `source`'s first paragraph, one save after each, the Markdown written, and the link's
@@ -307,4 +419,20 @@ struct TypingCase: Sendable, CustomTestStringConvertible {
     }
 
     var testDescription: String { "\(String(reflecting: source)) \(typing.map(\.text))" }
+}
+
+/// A replacement in `source`'s first paragraph, the Markdown a save writes after it, and after `typed` past it.
+struct StaleLinkSave: Sendable, CustomTestStringConvertible {
+    let source: String
+    let range: Range<Int>
+    let replacement: String
+    let saved: String
+    let typed: String
+    let expected: String
+
+    init(_ source: String, _ range: Range<Int>, _ replacement: String, saved: String, typed: String, _ expected: String) {
+        (self.source, self.range, self.replacement, self.saved, self.typed, self.expected) = (source, range, replacement, saved, typed, expected)
+    }
+
+    var testDescription: String { "\(String(reflecting: source)) \(range)" }
 }
