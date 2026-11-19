@@ -6,7 +6,8 @@ import MarkneatKit
 /// whole, front matter put first).
 extension BlockListView {
     /// Commits a structural edit (a split, a join, a new block) as an undo step of its own, recorded only once the app
-    /// took the edit. Returns whether it did. `span`, the leaves the edit changes when the caller knows them, is shown
+    /// took the edit. Returns whether it did and the edit is still shown: false after a reload that lands as views are
+    /// pooled, whose caret callers leave be. `span`, the leaves the edit changes when the caller knows them, is shown
     /// afresh, doing it and undoing it: a delete from one leaf to another can change the last as well as the first,
     /// where showing the leaves from `start` stops at the first one that's still the same block. `changesFile` is false
     /// for an edit the file holds nothing of, from `start` on (`addPlaceholder(inLastBlock:named:)`), which is committed
