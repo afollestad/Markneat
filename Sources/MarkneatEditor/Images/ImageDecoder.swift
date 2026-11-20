@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import MarkneatKit
+import Synchronization
 
 /// Reads and decodes an image off the main actor: ImageIO for bitmaps, scaled down so a huge photo costs no more than a
 /// wide window can show and turned as its EXIF orientation says, and `NSImage` for what ImageIO doesn't read (SVG, PDF).
@@ -23,12 +24,27 @@ nonisolated enum ImageDecoder {
         return fits(size.width) && fits(size.height) ? size : nil
     }
 
+    /// The image `reference` names, decoded, or `nil` with whether trying again later could load it: only a web image
+    /// whose server couldn't be reached (offline, say), not one it answered with something that isn't an image.
     @concurrent
-    static func decode(_ reference: ImageReference) async -> DecodedImage? {
-        guard let data = await data(for: reference) else {
-            return nil
+    static func decode(_ reference: ImageReference) async -> (image: DecodedImage?, retriable: Bool) {
+        let data: Data?
+        switch reference {
+        case .file(let url):
+            data = readableImageFile(url, local: false).flatMap { try? Data(contentsOf: $0.url, options: .mappedIfSafe) }
+        case .data(let url):
+            data = try? Data(contentsOf: url)
+        case .remote(let url):
+            switch await remoteData(url, limit: maxRemoteBytes) {
+            case .body(let body):
+                data = body
+            case .refused:
+                return (nil, false)
+            case .unreachable:
+                return (nil, true)
+            }
         }
-        return decode(data)
+        return (data.flatMap(decode), false)
     }
 
     static func decode(_ data: Data) -> DecodedImage? {
@@ -109,24 +125,30 @@ nonisolated enum ImageDecoder {
         return (file, bytes)
     }
 
-    private static func data(for reference: ImageReference) async -> Data? {
-        switch reference {
-        case .file(let url):
-            guard let file = readableImageFile(url, local: false) else {
-                return nil
+    /// What a web read came to.
+    enum RemoteRead: Equatable, Sendable {
+        case body(Data)
+        /// The server answered, with an error, or with more than the limit.
+        case refused
+        /// No answer: offline, or the server can't be reached.
+        case unreachable
+    }
+
+    /// The body at `url`, read only while it stays within `limit` bytes: a larger one is dropped as soon as its
+    /// declared length or what has arrived passes the limit, never downloaded whole into memory first.
+    static func remoteData(_ url: URL, limit: Int) async -> RemoteRead {
+        let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30)
+        let read = CappedRead(limit: limit)
+        // `URLSession.shared`, whose loading tests stand in for: the read is this task's own delegate.
+        let task = URLSession.shared.dataTask(with: request)
+        task.delegate = read
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                read.wait(continuation)
+                task.resume()
             }
-            return try? Data(contentsOf: file.url, options: .mappedIfSafe)
-        case .data(let url):
-            return try? Data(contentsOf: url)
-        case .remote(let url):
-            let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30)
-            guard let (data, response) = try? await URLSession.shared.data(for: request), data.count <= maxRemoteBytes else {
-                return nil
-            }
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                return nil
-            }
-            return data
+        } onCancel: {
+            task.cancel()
         }
     }
 
@@ -144,5 +166,77 @@ nonisolated enum ImageDecoder {
             return nil
         }
         return DecodedImage(image: NSImage(cgImage: decoded, size: size), size: size, bytes: decoded.bytesPerRow * decoded.height)
+    }
+}
+
+/// One web read that gives up once its body passes `limit`, as it arrives, in pieces (not byte by byte, which a
+/// debug build takes seconds a megabyte over), resuming its waiter once with what it came to.
+private nonisolated final class CappedRead: NSObject, URLSessionDataDelegate, Sendable {
+    private struct State {
+        var data = Data()
+        var waiter: CheckedContinuation<ImageDecoder.RemoteRead, Never>?
+        var result: ImageDecoder.RemoteRead?
+    }
+
+    private let limit: Int
+    private let state = Mutex(State())
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    func wait(_ waiter: CheckedContinuation<ImageDecoder.RemoteRead, Never>) {
+        state.withLock { state in
+            if let result = state.result {
+                waiter.resume(returning: result)
+            } else {
+                state.waiter = waiter
+            }
+        }
+    }
+
+    private func finish(_ result: ImageDecoder.RemoteRead) {
+        state.withLock { state in
+            guard state.result == nil else {
+                return
+            }
+            state.result = result
+            state.data = Data()
+            state.waiter?.resume(returning: result)
+            state.waiter = nil
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
+    ) {
+        let refused = (response as? HTTPURLResponse).map { !(200..<300).contains($0.statusCode) } ?? false
+        guard !refused, response.expectedContentLength <= Int64(limit) else {
+            finish(.refused)
+            completionHandler(.cancel)
+            return
+        }
+        if response.expectedContentLength > 0 {
+            state.withLock { $0.data.reserveCapacity(Int(response.expectedContentLength)) }
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let isOver = state.withLock { state in
+            state.data.append(data)
+            return state.data.count > limit
+        }
+        if isOver {
+            finish(.refused)
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        finish(error == nil ? .body(state.withLock { $0.data }) : .unreachable)
     }
 }

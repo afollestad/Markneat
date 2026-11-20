@@ -9,6 +9,11 @@ import Synchronization
 /// that lets them go under memory pressure, after which drawing one loads it again, unless something still holds it (a
 /// print, `loadNow(_:)`). When a load finishes, `didLoad` is posted on the main actor, and lists lay out again the blocks
 /// that show it (`BlockListView+Images.swift`). One load of an image runs at a time, which everyone asking for it shares.
+///
+/// Nothing is final: a block shown afresh checks its file's image against the file (`FileStamp.of(_:)`), loading it again
+/// once it was edited, added after a load found nothing, or deleted, and tries a web image whose server couldn't be
+/// reached again after `remoteRetryDelay`. A print (`loadNow(_:)`) tries a file's image that failed again, and a web
+/// image as a block shown afresh would, then cuts its pages around a `snapshot(of:)` of them, which nothing changes.
 nonisolated public final class ImageStore: Sendable {
     public static let shared = ImageStore()
     /// Posted on the main actor with the loaded image's key under `keyInfo`, whether it loaded or failed.
@@ -29,6 +34,16 @@ nonisolated public final class ImageStore: Sendable {
         /// Loads since a block showing it was last shown afresh. A cache too small for the images on screen (or under
         /// memory pressure) lets each go as another arrives, and drawing would load them in turn forever.
         var reloads = 0
+        /// A file's stamp as its last load found it (`nil` with no file there), which a block shown afresh checks the
+        /// file against.
+        var stamp: FileStamp?
+        /// Whether that check is under way.
+        var isChecking = false
+        /// When its last load failed (`elapsed`): a web image's server that couldn't be reached is tried again after
+        /// `remoteRetryDelay` (`isRetriable`).
+        var failedAt: Duration?
+        /// Whether its load failed only for want of a server to answer, not for an answer that isn't an image.
+        var isRetriable = false
 
         var isLoading: Bool {
             loading != nil
@@ -40,8 +55,33 @@ nonisolated public final class ImageStore: Sendable {
 
     private let entries = Mutex<[String: Entry]>([:])
     private let images = DecodedImages()
+    /// How long a web image that failed for want of an answer (offline, say) waits before it's tried again.
+    static let remoteRetryDelay: Duration = .seconds(30)
+    /// The time since the store was made, on its clock.
+    private let elapsed: @Sendable () -> Duration
+    /// Whether this is a `snapshot(of:)`, which loads and checks nothing.
+    private let isFrozen: Bool
+    /// A snapshot's images, held for as long as it is: its cache could let them go, and nothing would load them again.
+    private let pinned: [DecodedImage]
+    /// Where files are checked against their images: off Swift's shared threads, which a stat stuck on a network volume
+    /// that stopped answering would hold, and side by side, so one stuck holds up no other.
+    private static let checks = DispatchQueue(label: "Markneat image checks", qos: .utility, attributes: .concurrent)
 
-    init() {}
+    convenience init(clock: some Clock<Duration> & Sendable = ContinuousClock()) {
+        self.init(clock: clock, pinning: nil)
+    }
+
+    /// `pinning` makes a frozen store, holding those images.
+    private init(clock: some Clock<Duration> & Sendable, pinning pinned: [DecodedImage]?) {
+        elapsed = Self.elapsed(on: clock)
+        isFrozen = pinned != nil
+        self.pinned = pinned ?? []
+    }
+
+    private static func elapsed<C: Clock<Duration> & Sendable>(on clock: C) -> @Sendable () -> Duration {
+        let start = clock.now
+        return { start.duration(to: clock.now) }
+    }
 
     func entry(for key: String) -> Entry? {
         entries.withLock { $0[key] }
@@ -52,8 +92,9 @@ nonisolated public final class ImageStore: Sendable {
     /// below it. Any thread; web images, and files iCloud hasn't downloaded, wait for their load instead.
     func naturalSize(of reference: ImageReference) -> CGSize? {
         let key = reference.key
-        if let entry = entries.withLock({ $0[key] }), entry.size != nil || entry.isProbed || entry.failed {
-            return entry.size
+        let known = entries.withLock { $0[key] }
+        if isFrozen || known.map({ $0.size != nil || $0.isProbed || $0.failed }) == true {
+            return known?.size
         }
         let probed = ImageDecoder.probeSize(reference)
         return entries.withLock { entries in
@@ -85,8 +126,12 @@ nonisolated public final class ImageStore: Sendable {
     }
 
     /// Starts loading `reference`, unless it's loading, failed, or loaded and still cached. `afresh` is a block showing
-    /// it being shown anew (mounted), which lets an image the cache let go of load again.
+    /// it being shown anew (mounted), which lets an image the cache let go of load again, checks a file's image against
+    /// its file, and tries a failed web image again once `remoteRetryDelay` has passed.
     func load(_ reference: ImageReference, afresh: Bool = false) {
+        guard !isFrozen else {
+            return
+        }
         let key = reference.key
         entries.withLock { entries in
             var entry = entries[key] ?? Entry()
@@ -95,7 +140,24 @@ nonisolated public final class ImageStore: Sendable {
                 entry.reloads = 0
                 entries[key] = entry
             }
-            guard !entry.isLoading, !entry.failed else {
+            // Drawing an image the cache let go of loads it again while a check of its file is under way, which could take
+            // as long as a network volume that stopped answering; the check then leaves it to that load.
+            guard !entry.isLoading, !(afresh && entry.isChecking) else {
+                return
+            }
+            if afresh, case .file(let url) = reference, entry.failed || (entry.hasLoaded && entry.stamp != nil) {
+                entry.isChecking = true
+                entries[key] = entry
+                check(url, of: reference)
+                return
+            }
+            if afresh, entry.failed, mayRetry(entry) {
+                entry.failed = false
+                entry.loading = startLoading(reference)
+                entries[key] = entry
+                return
+            }
+            guard !entry.failed else {
                 return
             }
             if entry.hasLoaded {
@@ -119,8 +181,15 @@ nonisolated public final class ImageStore: Sendable {
             if let loading = entry.loading {
                 return (nil, loading)
             }
-            guard !entry.failed else {
-                return (nil, nil)
+            if isFrozen {
+                return (images.image(for: key).flatMap { image in entry.size.map { DecodedImage(image: image, size: $0, bytes: 0) } }, nil)
+            }
+            // Its pages are cut around what this finds, so an image that failed is tried again first: a file's as it is now.
+            if entry.failed {
+                guard !reference.isRemote || mayRetry(entry) else {
+                    return (nil, nil)
+                }
+                entry.failed = false
             }
             if let image = images.image(for: key), let size = entry.size {
                 return (DecodedImage(image: image, size: size, bytes: 0), nil)
@@ -140,10 +209,76 @@ nonisolated public final class ImageStore: Sendable {
     private func startLoading(_ reference: ImageReference) -> Task<DecodedImage?, Never> {
         let key = reference.key
         return Task.detached(priority: .utility) { [self] in
-            let decoded = await ImageDecoder.decode(reference)
-            finish(key, decoded)
+            let file: URL? = if case .file(let url) = reference { url } else { nil }
+            // Read before the file, so an edit made while it's read shows as a change at the next check.
+            var stamp = file.flatMap(FileStamp.of)
+            let (decoded, retriable) = await ImageDecoder.decode(reference)
+            if decoded != nil, stamp == nil, let file {
+                // The file arrived as it was read: without a stamp, nothing would check it again.
+                stamp = FileStamp.of(file)
+            }
+            finish(key, decoded, stamp: stamp, retriable: retriable)
             return decoded
         }
+    }
+
+    /// Whether a web image that failed may be tried again: its server couldn't be reached, long enough ago.
+    private func mayRetry(_ entry: Entry) -> Bool {
+        guard entry.isRetriable, let failedAt = entry.failedAt else {
+            return false
+        }
+        return elapsed() - failedAt >= Self.remoteRetryDelay
+    }
+
+    /// Compares `url`'s file with what the last load of its image found, off the main actor, and loads it again if it
+    /// changed, or if it hasn't and the cache let go of the image. Started inside the lock that notes the check.
+    private func check(_ url: URL, of reference: ImageReference) {
+        let key = reference.key
+        Self.checks.async { [self] in
+            let stamp = FileStamp.of(url)
+            entries.withLock { entries in
+                // Forgotten meanwhile (a file just written there), which leaves it to the next load.
+                guard var entry = entries[key], entry.isChecking else {
+                    return
+                }
+                entry.isChecking = false
+                // A load started meanwhile (a print's `loadNow(_:)`) reads the file as it is now.
+                if !entry.isLoading, stamp != entry.stamp {
+                    entry.failed = false
+                    entry.loading = startLoading(reference)
+                } else if !entry.isLoading, !entry.failed, images.image(for: key) == nil, entry.reloads < Self.maxReloads {
+                    entry.reloads += 1
+                    entry.loading = startLoading(reference)
+                }
+                entries[key] = entry
+            }
+        }
+    }
+
+    /// A store of `references`' images as this one has them now, which never loads or checks anything: a print's pages,
+    /// cut around these sizes, keep them whatever another window showing them afresh loads meanwhile.
+    func snapshot(of references: some Sequence<ImageReference>) -> ImageStore {
+        let known = entries.withLock { entries in
+            references.map { reference in
+                let key = reference.key
+                let size = entries[key]?.size
+                return (key, size, images.image(for: key).flatMap { image in size.map { DecodedImage(image: image, size: $0, bytes: 0) } })
+            }
+        }
+        let copy = ImageStore(clock: ContinuousClock(), pinning: known.compactMap(\.2))
+        copy.entries.withLock { copied in
+            for (key, size, decoded) in known {
+                var entry = Entry()
+                entry.size = size
+                entry.isProbed = true
+                if let decoded {
+                    entry.hasLoaded = true
+                    copy.images.insert(decoded, for: key)
+                }
+                copied[key] = entry
+            }
+        }
+        return copy
     }
 
     /// `load`'s result, or `nil` as soon as the waiting task is cancelled, the load itself going on.
@@ -164,18 +299,29 @@ nonisolated public final class ImageStore: Sendable {
         }
     }
 
-    /// Records a load's result and tells the lists; a test's way to load an image without waiting on one.
-    func finish(_ key: String, _ decoded: DecodedImage?) {
+    /// Records a load's result, with the stamp of the file it read (`nil` for none, or a test's result, which no
+    /// check then reloads) and whether a failure is worth trying again later, and tells the lists; a test's way to
+    /// load an image without waiting on one.
+    func finish(_ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false) {
         entries.withLock { entries in
             var entry = entries[key] ?? Entry()
             entry.loading = nil
+            let changed = stamp != entry.stamp
+            entry.stamp = stamp
             if let decoded {
                 entry.size = decoded.size
                 entry.hasLoaded = true
                 images.insert(decoded, for: key)
             } else {
-                // For good, or drawing would ask again forever; a size its header gave keeps the space it takes.
+                // Kept, or drawing would ask again forever, until its file changes or its server can be reached again
+                // (`load(_:afresh:)`); a size its header gave keeps the space it takes.
                 entry.failed = true
+                entry.failedAt = elapsed()
+                entry.isRetriable = retriable
+                if changed {
+                    // Deleted or broken since it loaded: it shows as missing, not as it was.
+                    images.remove(key)
+                }
             }
             entries[key] = entry
         }

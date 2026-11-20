@@ -38,16 +38,16 @@ struct ImageTests {
         let shot = elsewhere.appendingPathComponent("Screen Shot (1).PNG")
         try Data([1, 2, 3]).write(to: shot)
 
-        #expect(try AssetImporter.importFile(shot, into: documents) == "assets/Screen-Shot-1.png")
-        #expect(try AssetImporter.importFile(shot, into: documents) == "assets/Screen-Shot-1-2.png")
+        #expect(try AssetImporter.importFile(shot, into: documents).source == "assets/Screen-Shot-1.png")
+        #expect(try AssetImporter.importFile(shot, into: documents).source == "assets/Screen-Shot-1-2.png")
         #expect(try Data(contentsOf: documents.appendingPathComponent("assets/Screen-Shot-1.png")) == Data([1, 2, 3]))
 
         // Already beside the document: pointed at, not copied.
         let local = documents.appendingPathComponent("pics/Local One.png")
         try Data([4]).write(to: local)
-        #expect(try AssetImporter.importFile(local, into: documents) == "pics/Local One.png")
+        #expect(try AssetImporter.importFile(local, into: documents).source == "pics/Local One.png")
 
-        #expect(try AssetImporter.importData(Data([5]), named: "", pathExtension: "PNG", into: documents) == "assets/image.png")
+        #expect(try AssetImporter.importData(Data([5]), named: "", pathExtension: "PNG", into: documents).source == "assets/image.png")
     }
 
     @Test
@@ -204,13 +204,34 @@ struct ImageTests {
             == "<div><pre><img src=\"a.png\"></pre><img src=\"a.png\" width=\"9\" height=\"9\"></div>\n")
     }
 
+    /// A dropped symlink is copied as the file it points at: its relative target would point nowhere from `assets`.
+    @Test
+    func aSymlinkIsCopiedAsItsFile() throws {
+        let root = try TemporaryFolder()
+        defer { root.cleanUp() }
+        let documents = root.url.appendingPathComponent("Notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        _ = try root.write("png", to: "Desktop/real.png")
+        let link = root.url.appendingPathComponent("Desktop/link.png")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "real.png")
+        let imported = try AssetImporter.importFile(link, into: documents)
+        #expect(imported.source == "assets/link.png")
+        let copy = documents.appendingPathComponent(imported.source)
+        #expect(try FileManager.default.attributesOfItem(atPath: copy.path)[.type] as? FileAttributeType == .typeRegular)
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "png")
+        // A link named without an extension takes the one of the file it points at.
+        let bare = root.url.appendingPathComponent("Desktop/photo")
+        try FileManager.default.createSymbolicLink(atPath: bare.path, withDestinationPath: "real.png")
+        #expect(try AssetImporter.importFile(bare, into: documents).source == "assets/photo.png")
+    }
+
     /// A file beside the document whose name holds `#` or `?` is pointed at with them encoded, and resolves back to it.
     @Test
     func specialCharactersInALocalNameSurvive() throws {
         let root = try TemporaryFolder()
         defer { root.cleanUp() }
         let file = try root.write("x", to: "pics/shot #1?.png")
-        let source = try AssetImporter.importFile(file, into: root.url)
+        let source = try AssetImporter.importFile(file, into: root.url).source
         #expect(source == "pics/shot %231%3F.png")
         #expect(ImageReference(source: source, relativeTo: root.url) == .file(file.standardizedFileURL))
     }

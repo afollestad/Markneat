@@ -146,16 +146,18 @@ extension BlockListView {
     }
 
     /// `fragment`'s blocks in place of the selection, or at the caret, as one undo step named `name`; the caret goes
-    /// after them. Returns whether they went in.
+    /// after them. Returns whether they went in; `refused` runs only when they didn't and the file can't hold them
+    /// (`commitStructural`).
     @discardableResult
-    func pasteFragment(_ fragment: DocumentFragment, named name: String) -> Bool {
+    func pasteFragment(_ fragment: DocumentFragment, named name: String, refused: (() -> Void)? = nil) -> Bool {
         guard let document, let target = pasteTarget(in: document) else {
+            refused?()
             NSSound.beep()
             return false
         }
         var end: DocumentPosition?
         let whole = shownWhole(target)
-        let committed = commitStructural(touching: target.start.index, named: name, selection: selection) { document in
+        let committed = commitStructural(touching: target.start.index, named: name, selection: selection, refused: refused) { document in
             reconcile([target.start.index, target.end.index], in: &document)
             var position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
             if position.index >= document.leaves.count {

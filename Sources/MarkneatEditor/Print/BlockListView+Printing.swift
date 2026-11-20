@@ -41,6 +41,10 @@ extension BlockListView {
             progress(0.9 * Double(min(start, count)) / Double(count))
         }
         let images = try await loadForPrint(Array(references)) { progress(0.9 + 0.1 * $0) }
+        // From here on the pages are cut around these sizes, which another window showing an image afresh mustn't change
+        // (`ImageStore.load(_:afresh:)`); blocks rendered so far drew from the shared store.
+        imageStore = imageStore.snapshot(of: references)
+        renderCache.removeAll()
         if !withImages.isEmpty {
             apply(await measureForPrint(withImages, document, geometry))
         }

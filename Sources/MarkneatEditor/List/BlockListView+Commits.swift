@@ -11,7 +11,8 @@ extension BlockListView {
     /// afresh, doing it and undoing it: a delete from one leaf to another can change the last as well as the first,
     /// where showing the leaves from `start` stops at the first one that's still the same block. `changesFile` is false
     /// for an edit the file holds nothing of, from `start` on (`addPlaceholder(inLastBlock:named:)`), which is committed
-    /// touching its leaves, as putting it back is.
+    /// touching its leaves, as putting it back is. `refused` runs only when the app didn't take the edit, not when it
+    /// did and a reload replaced it: the file may hold it.
     @discardableResult
     func commitStructural(
         touching start: Int,
@@ -22,9 +23,11 @@ extension BlockListView {
         diffing: Bool = false,
         span known: Range<Int>? = nil,
         changesFile: Bool = true,
+        refused: (() -> Void)? = nil,
         _ change: (inout MarkdownDocument) -> Void
     ) -> Bool {
         guard let document else {
+            refused?()
             return false
         }
         var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
@@ -46,8 +49,12 @@ extension BlockListView {
         } else {
             committed = commitEdit(touching: start, changesFile: changesFile, change)
         }
+        guard let committed else {
+            refused?()
+            return false
+        }
         // A reload that landed as the edit was shown (`apply`) forgot undo, and the step would put back what it replaced.
-        guard let committed, self.document?.leaves.isIdentical(to: committed.leaves) == true else {
+        guard self.document?.leaves.isIdentical(to: committed.leaves) == true else {
             return false
         }
         history.recordStructural(snapshot, named: name)

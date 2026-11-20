@@ -4,7 +4,9 @@ import Synchronization
 
 /// A made-up web host of a test's own, serving one image to `URLSession.shared` (which web images load through), so
 /// they load without the network. While `holds` is set, each request waits unanswered until `release()`: a print or a
-/// screen can be caught mid-load. `requests` counts the requests it has seen, observably, for `waitUntil`.
+/// screen can be caught mid-load; `holdsEnd` sends the headers (with any `headers` given) and the body at once, but not
+/// its end; `isOffline` fails each request as an unreachable server would, and `status` answers with another status.
+/// `requests` counts the requests it has seen, observably, for `waitUntil`.
 @MainActor
 @Observable
 public final class TestImageHost {
@@ -12,8 +14,26 @@ public final class TestImageHost {
     public private(set) var requests = 0
     private let core: TestImageHostCore
 
-    public init(serving data: Data, holds: Bool = false) {
-        core = TestImageHostCore(data: data, holds: holds)
+    /// What every path serves from the next request on.
+    public var serving: Data {
+        get { core.data }
+        set { core.data = newValue }
+    }
+
+    /// Whether requests from now on fail with no answer, as they do offline.
+    public var isOffline: Bool {
+        get { core.isOffline }
+        set { core.isOffline = newValue }
+    }
+
+    /// The status requests from now on are answered with.
+    public var status: Int {
+        get { core.status }
+        set { core.status = newValue }
+    }
+
+    public init(serving data: Data, holds: Bool = false, holdsEnd: Bool = false, headers: [String: String] = [:]) {
+        core = TestImageHostCore(data: data, holds: holds, holdsEnd: holdsEnd, headers: headers)
         core.onRequest = { [weak self] in
             Task { @MainActor in self?.requests += 1 }
         }
@@ -40,31 +60,56 @@ public final class TestImageHost {
 /// The host's state, which the URL loading system's thread reads.
 private final class TestImageHostCore: @unchecked Sendable {
     private struct State {
+        var data: Data
+        var isOffline = false
+        var status = 200
         var holds: Bool
+        var holdsEnd: Bool
         var held: [HeldRequest] = []
     }
 
-    let data: Data
+    let headers: [String: String]
     /// Set once, before the host is registered.
     var onRequest: @Sendable () -> Void = {}
     private let state: Mutex<State>
 
-    init(data: Data, holds: Bool) {
-        self.data = data
-        state = Mutex(State(holds: holds))
+    var data: Data {
+        get { state.withLock { $0.data } }
+        set { state.withLock { $0.data = newValue } }
+    }
+
+    var isOffline: Bool {
+        get { state.withLock { $0.isOffline } }
+        set { state.withLock { $0.isOffline = newValue } }
+    }
+
+    var status: Int {
+        get { state.withLock { $0.status } }
+        set { state.withLock { $0.status = newValue } }
+    }
+
+    init(data: Data, holds: Bool, holdsEnd: Bool, headers: [String: String]) {
+        self.headers = headers
+        state = Mutex(State(data: data, holds: holds, holdsEnd: holdsEnd))
     }
 
     func received(_ request: HeldRequest) {
         onRequest()
-        let answersNow = state.withLock { state in
-            guard state.holds else {
-                return true
-            }
-            state.held.append(request)
-            return false
+        guard !isOffline else {
+            request.fail()
+            return
         }
-        if answersNow {
-            request.answer(with: data)
+        let (data, holds, holdsEnd) = state.withLock { state in
+            if state.holds || state.holdsEnd {
+                state.held.append(request)
+            }
+            return (state.data, state.holds, state.holdsEnd)
+        }
+        if !holds {
+            request.send(data, status: status, headers: headers)
+        }
+        if !holds, !holdsEnd {
+            request.end()
         }
     }
 
@@ -73,12 +118,19 @@ private final class TestImageHostCore: @unchecked Sendable {
     }
 
     func release() {
-        let held = state.withLock { state in
+        let (held, data, sent) = state.withLock { state in
+            let sent = !state.holds
             state.holds = false
+            state.holdsEnd = false
             defer { state.held = [] }
-            return state.held
+            return (state.held, state.data, sent)
         }
-        held.forEach { $0.answer(with: data) }
+        for request in held {
+            if !sent {
+                request.send(data, status: status, headers: headers)
+            }
+            request.end()
+        }
     }
 }
 
@@ -87,8 +139,30 @@ private struct HeldRequest: @unchecked Sendable {
     let request: TestImageHostProtocol
     let thread: Thread
 
-    func answer(with data: Data) {
-        request.perform(#selector(TestImageHostProtocol.answer(_:)), on: thread, with: data, waitUntilDone: false)
+    func send(_ data: Data, status: Int, headers: [String: String]) {
+        let answer = Answer(data: data, status: status, headers: headers)
+        request.perform(#selector(TestImageHostProtocol.send(_:)), on: thread, with: answer, waitUntilDone: false)
+    }
+
+    func end() {
+        request.perform(#selector(TestImageHostProtocol.end), on: thread, with: nil, waitUntilDone: false)
+    }
+
+    func fail() {
+        request.perform(#selector(TestImageHostProtocol.fail), on: thread, with: nil, waitUntilDone: false)
+    }
+}
+
+/// A response's status, headers, and body, handed to the loading thread.
+private final class Answer: NSObject, @unchecked Sendable {
+    let data: Data
+    let status: Int
+    let headers: [String: String]
+
+    init(data: Data, status: Int, headers: [String: String]) {
+        self.data = data
+        self.status = status
+        self.headers = headers
     }
 }
 
@@ -132,12 +206,20 @@ private final class TestImageHostProtocol: URLProtocol {
         Self.core(for: request)?.stopped(self)
     }
 
-    @objc func answer(_ data: Data) {
-        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else {
+    @objc func send(_ answer: Answer) {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers) else {
             return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocol(self, didLoad: answer.data)
+    }
+
+    @objc func end() {
         client?.urlProtocolDidFinishLoading(self)
+    }
+
+    @objc func fail() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
     }
 }

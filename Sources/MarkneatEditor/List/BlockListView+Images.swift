@@ -55,6 +55,19 @@ extension BlockListView {
         }
     }
 
+    /// Back from another app, where an image on screen may have been edited, added, or deleted: the mounted blocks'
+    /// images check their files, as blocks shown afresh do (`ImageStore.load(_:afresh:)`).
+    @objc func applicationDidBecomeActive(_ notification: Notification) {
+        for block in mounted.values {
+            guard let storage = block.view.textStorage else {
+                continue
+            }
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.load(afresh: true)
+            }
+        }
+    }
+
     /// An image finished loading (or failed): the mounted blocks showing it lay out again at its size.
     @objc func imageDidLoad(_ notification: Notification) {
         // A page laid out for print measured its images before it was paginated, and a height changing now would move

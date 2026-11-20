@@ -165,6 +165,8 @@ public final class BlockListView: NSScrollView {
     public internal(set) var imageDirectory: URL?
     /// Where images are kept: every window's, or a test's own.
     var imageStore = ImageStore.shared
+    /// The drag last asked about, by sequence number, and whether it brings images (`dragHoldsImages(_:)`).
+    var imageDrag: (sequence: Int, holdsImages: Bool)?
     /// The outline and handle over the image under the pointer, while there's one (`BlockListView+ImageResize.swift`).
     var imageOverlay: ImageResizeOverlay?
     /// Whether this document may load images from the web, which the person allows document by document.
@@ -219,6 +221,9 @@ public final class BlockListView: NSScrollView {
         index.scales = TextScales(theme)
         setUpWritingTools()
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(applicationDidBecomeActive(_:)), name: NSApplication.didBecomeActiveNotification, object: nil
+        )
     }
 
     @available(*, unavailable)

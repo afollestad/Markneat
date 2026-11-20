@@ -12,29 +12,34 @@ extension BlockListView {
         case data(Data, pathExtension: String)
     }
 
-    private static let imageFiles: [NSPasteboard.ReadingOptionKey: Any] = [
-        .urlReadingFileURLsOnly: true,
-        .urlReadingContentsConformToTypes: [UTType.image.identifier]
-    ]
-
-    /// Whether `pasteboard` holds images rather than text, by its types alone, for a drag passing over: reading the
-    /// data would make the app it came from produce it again with every move.
+    /// Whether `pasteboard` holds images rather than text, as `images(on:)` finds, without reading its image data,
+    /// for a drag passing over: reading that would make the app it came from produce it again.
     static func holdsImages(_ pasteboard: NSPasteboard) -> Bool {
-        if pasteboard.canReadObject(forClasses: [NSURL.self], options: imageFiles) {
-            return true
+        if let files = imageFiles(on: pasteboard) {
+            return !files.isEmpty
         }
-        let types = pasteboard.types ?? []
-        return holdsImageData(types)
+        return holdsImageData(pasteboard.types ?? []) && pasteboard.string(forType: .string).map(isAddress) ?? true
+    }
+
+    /// Whether the drag `sender` brings images (`holdsImages(_:)`), worked out once a drag: reading its files' types
+    /// at every move of a drag of many would cost as much each time.
+    func dragHoldsImages(_ sender: any NSDraggingInfo) -> Bool {
+        if let imageDrag, imageDrag.sequence == sender.draggingSequenceNumber {
+            return imageDrag.holdsImages
+        }
+        let holds = Self.holdsImages(sender.draggingPasteboard)
+        imageDrag = (sender.draggingSequenceNumber, holds)
+        return holds
     }
 
     /// The images on `pasteboard`, when it holds images rather than text: image files, or image data with no rich text
-    /// beside it (an image copied in a browser may bring its address as plain text). `nil` otherwise, so text with
-    /// pictures in it (a web page's) pastes as text.
+    /// beside it, nor plain text but an address (an image copied in a browser may bring its own). `nil` otherwise, so
+    /// text with pictures in it (a web page's) pastes as text, and so do files that aren't all images, as their names.
     static func images(on pasteboard: NSPasteboard) -> [ImageImport]? {
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: imageFiles) as? [URL], !urls.isEmpty {
-            return urls.map(ImageImport.file)
+        if let files = imageFiles(on: pasteboard) {
+            return files.isEmpty ? nil : files.map(ImageImport.file)
         }
-        guard holdsImageData(pasteboard.types ?? []) else {
+        guard holdsImageData(pasteboard.types ?? []), pasteboard.string(forType: .string).map(isAddress) ?? true else {
             return nil
         }
         if let png = pasteboard.data(forType: .png) {
@@ -48,6 +53,41 @@ extension BlockListView {
             return [.data(png, pathExtension: "png")]
         }
         return nil
+    }
+
+    /// The files on `pasteboard` when there are any: all of them when every one is an image (through any symlink),
+    /// and none otherwise, so one that isn't doesn't vanish: a paste puts in their names, and a drop is declined. `nil`
+    /// with no files.
+    private static func imageFiles(on pasteboard: NSPasteboard) -> [URL]? {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else {
+            return nil
+        }
+        // A file reference URL (`/.file/id=…`) has no name to give the copy, nor a path to resolve.
+        let files = urls.map { ($0 as NSURL).filePathURL ?? $0 }
+        let images = files.allSatisfy { file in
+            (try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.contentTypeKey]))?.contentType?.conforms(to: .image) == true
+        }
+        return images ? files : []
+    }
+
+    /// Whether `text` is nothing but where the image beside it came from, as an image copied or dragged from a web page
+    /// or a file brings: one address of any scheme (a web app's `blob:` and inline `data:` ones too), or on one line, a
+    /// path or a name with an image's extension, spaces and all (a screenshot's).
+    private static func isAddress(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return true
+        }
+        guard !trimmed.contains(where: \.isNewline) else {
+            return false
+        }
+        let pathExtension = (trimmed as NSString).pathExtension
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~/")
+            || !pathExtension.isEmpty && UTType(filenameExtension: pathExtension)?.conforms(to: .image) == true {
+            return true
+        }
+        return !trimmed.contains(where: \.isWhitespace) && URL(string: trimmed)?.scheme != nil
     }
 
     private static func holdsImageData(_ types: [NSPasteboard.PasteboardType]) -> Bool {
@@ -86,16 +126,17 @@ extension BlockListView {
         return Self.isInline(document.leaves[target.start.index].kind)
     }
 
-    /// Asks for image files and puts them in at the caret, if the document is still the one asked about.
+    /// Asks for image files and puts them in at the caret, if the view still shows the file asked about: shown afresh
+    /// meanwhile (a save reading it back, a reload) it still is, and the caret is back where it was.
     func chooseImagesToInsert() {
-        guard canInsertImages, let choose = controller?.chooseImages else {
+        guard canInsertImages, let controller, let choose = controller.chooseImages else {
             NSSound.beep()
             return
         }
-        let asked = generation
-        Task { [weak self] in
+        Task { [weak self, weak controller] in
             let files = await choose()
-            guard let self, !files.isEmpty, generation == asked else {
+            // Another file has another controller; a view put away keeps its last.
+            guard let self, !files.isEmpty, let controller, self.controller === controller, controller.listView === self else {
                 return
             }
             insertImages(files)
@@ -109,32 +150,39 @@ extension BlockListView {
             NSSound.beep()
             return false
         }
+        var imported: [AssetImporter.Imported] = []
         var paragraphs: [String] = []
         for image in images {
             do {
-                let spec = try Self.imported(image, into: directory)
+                let (spec, copy) = try Self.imported(image, into: directory)
+                imported.append(copy)
                 // A file now where an earlier load found nothing: it loads afresh.
                 if let reference = ImageReference(source: spec.source, relativeTo: directory) {
                     imageStore.forget(reference.key)
                 }
                 paragraphs.append(MarkdownSerializer.markdown(of: spec))
             } catch {
+                AssetImporter.discard(imported)
                 NSSound.beep()
                 return false
             }
         }
-        return pasteFragment(DocumentFragment(markdown: paragraphs.joined(separator: "\n\n") + "\n"), named: "Insert Image")
+        // Taken back only when nothing points at them: an edit the app took that a reload then replaced may be in the file.
+        return pasteFragment(DocumentFragment(markdown: paragraphs.joined(separator: "\n\n") + "\n"), named: "Insert Image") {
+            AssetImporter.discard(imported)
+        }
     }
 
-    /// The image `image` becomes once it's beside the document: its source there, and its name as the description.
-    private static func imported(_ image: ImageImport, into directory: URL) throws -> ImageSpec {
+    /// The image `image` becomes once it's beside the document (its source there, and its name as the description),
+    /// and what bringing it there made.
+    private static func imported(_ image: ImageImport, into directory: URL) throws -> (ImageSpec, AssetImporter.Imported) {
         switch image {
         case .file(let url):
-            let source = try AssetImporter.importFile(url, into: directory)
-            return ImageSpec(source: source, alt: url.deletingPathExtension().lastPathComponent)
+            let imported = try AssetImporter.importFile(url, into: directory)
+            return (ImageSpec(source: imported.source, alt: url.deletingPathExtension().lastPathComponent), imported)
         case let .data(data, pathExtension):
-            let source = try AssetImporter.importData(data, named: "image", pathExtension: pathExtension, into: directory)
-            return ImageSpec(source: source, alt: "")
+            let imported = try AssetImporter.importData(data, named: "image", pathExtension: pathExtension, into: directory)
+            return (ImageSpec(source: imported.source, alt: ""), imported)
         }
     }
 }
@@ -169,7 +217,7 @@ extension TextBlockView {
     /// the drag to the text view, as text.
     private func dropOperation(for sender: any NSDraggingInfo) -> NSDragOperation? {
         let pasteboard = sender.draggingPasteboard
-        if takesImageDrops, BlockListView.holdsImages(pasteboard) {
+        if takesImageDrops, let list, list.dragHoldsImages(sender) {
             return .copy
         }
         return pasteboard.types?.contains(.string) == true ? nil : []
