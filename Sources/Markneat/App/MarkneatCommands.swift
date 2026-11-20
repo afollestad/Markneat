@@ -239,15 +239,17 @@ private struct PrintCommands: View {
         Divider()
         Button(MenuCommand.exportHTML.title) { Task { await window?.exportHTML() } }
             .disabled(!hasDocument)
+        // One print or PDF at a time; Export as HTML… runs beside one.
+        let isPrinting = window?.isPrinting == true
         Button(MenuCommand.exportPDF.title) { Task { await window?.exportPDF() } }
-            .disabled(!hasDocument)
+            .disabled(!hasDocument || isPrinting)
         Divider()
         Button(MenuCommand.pageSetup.title) { Task { await window?.pageSetup() } }
             .menuShortcut(.pageSetup)
             .disabled(window == nil)
         Button(MenuCommand.printDocument.title) { Task { await window?.printDocument() } }
             .menuShortcut(.printDocument)
-            .disabled(!hasDocument)
+            .disabled(!hasDocument || isPrinting)
     }
 }
 

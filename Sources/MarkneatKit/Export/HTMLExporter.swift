@@ -58,7 +58,7 @@ public enum HTMLExporter {
                     let existing = assetsDirectory.appendingPathComponent(name)
                     // Compared byte for byte only when it's an image file export could have copied there itself.
                     return !FileManager.default.fileExists(atPath: existing.path)
-                        || existing.resolvingSymlinksInPath() == url.resolvingSymlinksInPath()
+                        || isSameFile(existing, url)
                         || isCopyableImage(existing) && FileManager.default.contentsEqual(atPath: existing.path, andPath: url.path)
                 }
                 names[url] = name
@@ -89,7 +89,8 @@ public enum HTMLExporter {
     }
 
     /// Writes the page to `destination` and copies its images into the folder beside it, replacing files of the same
-    /// names from an earlier export.
+    /// names from an earlier export. An image already there, the document showing it from that folder, is left as it is:
+    /// writing a copy over it would drop its tags and other attributes, and part it from its hard links.
     public static func write(_ page: Page, to destination: URL) throws {
         try CoordinatedFiles.write(Data(page.html.utf8), to: destination)
         guard !page.assets.isEmpty else {
@@ -98,8 +99,23 @@ public enum HTMLExporter {
         let folder = destination.deletingLastPathComponent().appendingPathComponent(assetsFolderName(for: destination), isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for asset in page.assets {
-            try CoordinatedFiles.write(try Data(contentsOf: asset.source.resolvingSymlinksInPath()), to: folder.appendingPathComponent(asset.name))
+            let target = folder.appendingPathComponent(asset.name)
+            guard !isSameFile(target, asset.source) else {
+                continue
+            }
+            try CoordinatedFiles.write(try Data(contentsOf: asset.source.resolvingSymlinksInPath()), to: target)
         }
+    }
+
+    /// Whether `first` and `second` are one file, past symlinks and through hard links; by path where the volume gives
+    /// files no identity.
+    private static func isSameFile(_ first: URL, _ second: URL) -> Bool {
+        let (first, second) = (first.resolvingSymlinksInPath(), second.resolvingSymlinksInPath())
+        let identity = { (url: URL) in try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier }
+        guard let firstIdentity = identity(first), let secondIdentity = identity(second) else {
+            return first.standardizedFileURL == second.standardizedFileURL
+        }
+        return firstIdentity.isEqual(secondIdentity)
     }
 
     /// The largest image file export copies, as the rendered view shows no larger (`ImageDecoder.maxFileBytes`).

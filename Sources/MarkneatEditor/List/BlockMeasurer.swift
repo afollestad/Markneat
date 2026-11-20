@@ -48,10 +48,10 @@ nonisolated enum BlockMeasurer {
     }
 
     /// Where each of `block`'s lines ends, down from the block's top (its top padding included), laid out as `measure`
-    /// lays it out: the places a page may cut a block taller than a page (`PrintPagination`). None for a table row, whose
-    /// cells' lines don't line up.
+    /// lays it out: the places a page may cut a block taller than a page (`PrintPagination`). A table row's cells' lines
+    /// sit side by side and needn't line up, so only where a line ends inside no other cell's line.
     static func lineBottoms(of block: RenderedBlock, width: CGFloat) -> [CGFloat] {
-        guard block.table == nil, block.appearance != .tableDelimiter else {
+        guard block.appearance != .tableDelimiter else {
             return []
         }
         let storage = NSTextStorage(attributedString: block.text)
@@ -61,11 +61,23 @@ nonisolated enum BlockMeasurer {
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
         layoutManager.ensureLayout(for: container)
-        var bottoms: [CGFloat] = []
+        var lines: [CGRect] = []
         layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { rect, _, _, _, _ in
-            bottoms.append(block.topPadding + rect.maxY)
+            lines.append(rect)
         }
-        return bottoms
+        guard block.table != nil else {
+            return lines.map { block.topPadding + $0.maxY }
+        }
+        // The ends of the stretches lines cover, overlapping ones joined: a cut there goes through no line.
+        var bottoms: [CGFloat] = []
+        for line in lines.sorted(by: { $0.minY < $1.minY }) {
+            if let last = bottoms.last, line.minY < last {
+                bottoms[bottoms.count - 1] = max(last, line.maxY)
+            } else {
+                bottoms.append(line.maxY)
+            }
+        }
+        return bottoms.map { block.topPadding + $0 }
     }
 
     /// How wide `block`'s text is laid out in a block `width` points wide: inside its padding; wider than any line, for

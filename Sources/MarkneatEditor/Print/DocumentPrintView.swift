@@ -15,6 +15,11 @@ public final class DocumentPrintView: NSView {
     public let title: String
     let list: BlockListView
     private let printInfo: NSPrintInfo
+    /// The page the layout and its pages are cut for: Page Setup's, until the print panel changes the paper.
+    private var laidOutPage: NSSize
+    private var isPrepared = false
+    /// The images the pages draw, held so the store's cache can't let go of them before they do.
+    private var images: [DecodedImage] = []
     /// Each page's stretch of the layout, top to bottom.
     private(set) var pages: [Range<CGFloat>] = []
 
@@ -44,6 +49,7 @@ public final class DocumentPrintView: NSView {
             columnWidth: nil
         ))
         let page = Self.pageSize(of: info)
+        laidOutPage = page
         super.init(frame: NSRect(origin: .zero, size: page))
         appearance = NSAppearance(named: .aqua)
         list.isPrintLayout = true
@@ -75,12 +81,13 @@ public final class DocumentPrintView: NSView {
     /// Measures every block and loads every image, then breaks the layout into pages. Reports the share done, for a long
     /// document's progress; throws `CancellationError` when its task is cancelled.
     public func prepare(progress: (Double) -> Void = { _ in }) async throws {
-        try await list.measureEverything { progress(0.9 * $0) }
+        images = try await list.measureEverything { progress(0.9 * $0) }
         guard let document = list.document, list.index.count > 0 else {
             pages = []
+            isPrepared = true
             return
         }
-        let height = Self.pageSize(of: printInfo).height
+        let height = laidOutPage.height
         let items = await BlockListView.printItems(of: list.index, in: document)
         try Task.checkCancellation()
         let tall = items.indices.filter { items[$0].bottom - items[$0].top > height }
@@ -88,12 +95,40 @@ public final class DocumentPrintView: NSView {
         pages = await Self.paginate(items, pageHeight: height, lineBottoms: lines)
         try Task.checkCancellation()
         setFrameSize(NSSize(width: frame.width, height: pages.last?.upperBound ?? frame.height))
+        isPrepared = true
         progress(1)
     }
 
     @concurrent
     private static func paginate(_ items: [PrintPagination.Item], pageHeight: CGFloat, lineBottoms: [Int: [CGFloat]]) async -> [Range<CGFloat>] {
         PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: pageHeight, lineBottoms: { lineBottoms[$0] ?? [] })
+    }
+
+    /// Lays the document out again for `info`'s page, when it isn't the one the pages were cut for: the print panel can
+    /// change the operation's paper (a printer chosen there that lacks it, or paper controls should the panel show them;
+    /// Markneat's asks for none, `NSPrintPanel.Options`, leaving them to Page Setup), and AppKit asks for the pages again
+    /// at once, so this measures on the main actor, every block for a new width: about a second per megabyte (debug).
+    private func layOutAgain(for info: NSPrintInfo) {
+        let page = Self.pageSize(of: info)
+        guard isPrepared, page != laidOutPage else {
+            return
+        }
+        let widthChanged = page.width != laidOutPage.width
+        laidOutPage = page
+        setFrameSize(NSSize(width: page.width, height: frame.height))
+        list.frame = NSRect(origin: .zero, size: page)
+        if widthChanged {
+            list.measureEverythingNow()
+        }
+        guard let document = list.document, list.index.count > 0 else {
+            pages = []
+            return
+        }
+        let items = BlockListView.printItemsNow(of: list.index, in: document)
+        let tall = items.indices.filter { items[$0].bottom - items[$0].top > page.height }
+        let lines = list.lineBottomsNow(ofItems: tall)
+        pages = PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: page.height, lineBottoms: { lines[$0] ?? [] })
+        setFrameSize(NSSize(width: page.width, height: pages.last?.upperBound ?? page.height))
     }
 
     /// An operation printing this view, with the print panel; or, given `pdf`, saving it there as a PDF without one.
@@ -110,6 +145,9 @@ public final class DocumentPrintView: NSView {
     }
 
     public override func knowsPageRange(_ range: NSRangePointer) -> Bool {
+        if let info = NSPrintOperation.current?.printInfo {
+            layOutAgain(for: info)
+        }
         range.pointee = NSRange(location: 1, length: max(pages.count, 1))
         return true
     }

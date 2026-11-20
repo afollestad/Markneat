@@ -5,8 +5,9 @@ import UniformTypeIdentifiers
 
 /// The outline inspector's jumps, and the open file printed, saved as a PDF, or exported as a web page (File menu).
 extension WorkspaceWindowModel {
-    /// Documents with more blocks than this show their progress laying out for print, with a way to cancel.
-    static let printProgressThreshold = 2_000
+    /// Laying a document out for print shows its progress, with a way to cancel, once it has taken this long: a long
+    /// document's blocks, or web images slow to answer.
+    static let printProgressDelay = Duration.milliseconds(500)
 
     // MARK: - Outline
 
@@ -71,12 +72,16 @@ extension WorkspaceWindowModel {
 
     /// File ▸ Export as HTML…: a page beside a folder of its images, wherever the person saves it.
     func exportHTML() async {
-        guard let (document, folder) = await exportedDocument(),
-              let url = await chooseDestination(extension: "html", type: .html) else {
+        guard let (document, folder) = await exportedDocument() else {
+            return
+        }
+        // The file's name as its document was read: another file may open while the person picks where it goes.
+        let title = exportTitle
+        guard let url = await chooseDestination(extension: "html", type: .html) else {
             return
         }
         do {
-            try await HTMLExporter.export(document, title: exportTitle, css: ExportStyle.css(for: exportTheme), imagesIn: folder, to: url)
+            try await HTMLExporter.export(document, title: title, css: ExportStyle.css(for: exportTheme), imagesIn: folder, to: url)
         } catch {
             self.error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error)
         }
@@ -84,15 +89,18 @@ extension WorkspaceWindowModel {
 
     /// File ▸ Export as PDF…: the document as it prints, saved where the person says.
     func exportPDF() async {
-        guard let url = await chooseDestination(extension: "pdf", type: .pdf) else {
-            return
-        }
-        await runPrint(savingPDFTo: url)
+        await runPrint(savingPDF: true)
     }
 
     /// File ▸ Print…: the print panel, over the document laid out on the paper Page Setup chose.
     func printDocument() async {
-        await runPrint(savingPDFTo: nil)
+        await runPrint(savingPDF: false)
+    }
+
+    /// Whether a print or PDF is under way, from asking where a PDF goes until the print panel closes: File ▸ Print… and
+    /// Export as PDF… are off meanwhile, as one runs at a time.
+    var isPrinting: Bool {
+        exporting != nil
     }
 
     /// File ▸ Page Setup….
@@ -114,43 +122,38 @@ extension WorkspaceWindowModel {
         exporting?.cancel()
     }
 
-    /// Lays the document out for print, showing progress for a long one, then prints it or saves it as `pdf`. One at a
-    /// time: a second ⌘P while the first lays out (or commits what was typed) does nothing.
-    private func runPrint(savingPDFTo pdf: URL?) async {
+    /// Lays the document out for print, then prints it, or saves it as a PDF where the person says. One at a time: a
+    /// second while one runs (`isPrinting`) does nothing.
+    private func runPrint(savingPDF: Bool) async {
         guard exporting == nil else {
             return
         }
         let task = Task { [weak self] in
             defer {
-                self?.exportProgress = nil
                 self?.exporting = nil
             }
             guard let self, let (document, folder) = await exportedDocument() else {
                 return
             }
+            // The file as ⌘P found it: another may open while the person picks where its PDF goes.
+            let title = exportTitle
+            let allowsRemoteImages = allowsRemoteImages
+            var pdf: URL?
+            if savingPDF {
+                guard let url = await chooseDestination(extension: "pdf", type: .pdf), !Task.isCancelled else {
+                    return
+                }
+                pdf = url
+            }
             let view = DocumentPrintView(
                 document: document,
-                title: exportTitle,
+                title: title,
                 theme: exportTheme,
                 imageDirectory: folder,
                 allowsRemoteImages: allowsRemoteImages,
                 printInfo: NSPrintInfo.shared
             )
-            let showsProgress = document.leaves.count > Self.printProgressThreshold
-            if showsProgress {
-                exportProgress = 0
-            }
-            do {
-                try await view.prepare { [weak self] fraction in
-                    if showsProgress {
-                        self?.exportProgress = fraction
-                    }
-                }
-            } catch {
-                return
-            }
-            exportProgress = nil
-            guard isActive, !Task.isCancelled else {
+            guard await prepare(view), isActive, !Task.isCancelled else {
                 return
             }
             let ran = await services.system.run(view.operation(savingPDFTo: pdf), in: services.windows.window(of: self))
@@ -160,5 +163,37 @@ extension WorkspaceWindowModel {
         }
         exporting = task
         await task.value
+    }
+
+    /// Lays `view` out, showing how far it has got once that takes longer than `printProgressDelay`, where the person
+    /// can cancel it (`cancelExport()`). `false` once cancelled.
+    private func prepare(_ view: DocumentPrintView) async -> Bool {
+        printPrepared = 0
+        let clock = services.clock
+        let showing = Task { [weak self] in
+            guard (try? await clock.sleep(for: Self.printProgressDelay)) != nil, let self, let share = printPrepared else {
+                return
+            }
+            exportProgress = share
+        }
+        defer {
+            showing.cancel()
+            printPrepared = nil
+            exportProgress = nil
+        }
+        do {
+            try await view.prepare { [weak self] share in
+                guard let self else {
+                    return
+                }
+                printPrepared = share
+                if exportProgress != nil {
+                    exportProgress = share
+                }
+            }
+            return true
+        } catch {
+            return false
+        }
     }
 }

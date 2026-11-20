@@ -7,14 +7,20 @@ extension BlockListView {
     /// Items measured per trip off the main actor: big enough to keep the trips few, small enough to stop soon when
     /// cancelled.
     static let printMeasureRun = 256
+    /// Images loaded for print at once: a web image that doesn't answer takes 30 seconds to give up on, and one after
+    /// another, a few would hold the print up for minutes.
+    static let printImageLoads = 6
 
     /// Measures every item, a run at a time off the main actor (those the list mounted as it took the document too, for
     /// the images they show), then loads the images any of them show and measures those items again at their images'
     /// sizes (a web image's comes only with it). The blocks mounted so far are shown afresh by the pages that draw them,
     /// at those sizes. Reports the share done; throws `CancellationError` when its task is cancelled.
-    func measureEverything(progress: (Double) -> Void) async throws {
+    ///
+    /// Returns the images, which the caller holds until the pages are drawn: the store's cache may let go of any of them
+    /// as the rest load (`ImageStore.loadNow(_:)`), and a page would draw a placeholder for it.
+    func measureEverything(progress: (Double) -> Void) async throws -> [DecodedImage] {
         guard let document, index.count > 0 else {
-            return
+            return []
         }
         let geometry = columnGeometry()
         if abs(index.width - Double(geometry.width)) > 0.25 {
@@ -34,11 +40,7 @@ extension BlockListView {
             // Images and their blocks take the last tenth.
             progress(0.9 * Double(min(start, count)) / Double(count))
         }
-        for reference in references {
-            try Task.checkCancellation()
-            await imageStore.loadNow(reference)
-        }
-        try Task.checkCancellation()
+        let images = try await loadForPrint(Array(references)) { progress(0.9 + 0.1 * $0) }
         if !withImages.isEmpty {
             apply(await measureForPrint(withImages, document, geometry))
         }
@@ -46,6 +48,53 @@ extension BlockListView {
         generation += 1
         unmountAll()
         progress(1)
+        return images
+    }
+
+    /// Measures every item again now, on the main actor, at the width the list has now: the print panel changed the paper
+    /// as it showed, and asks for the pages at once (`DocumentPrintView.knowsPageRange(_:)`). The images are loaded and
+    /// held since `measureEverything(progress:)`, so their sizes are known.
+    func measureEverythingNow() {
+        guard let document, index.count > 0 else {
+            return
+        }
+        let geometry = columnGeometry()
+        if abs(index.width - Double(geometry.width)) > 0.25 {
+            index.width = Double(geometry.width)
+        }
+        let requests = (0..<index.count).map { prefetchRequest(for: $0, document, geometry) }
+        apply(Self.measuredForPrint(requests, in: document, theme: theme, images: imageContext))
+        generation += 1
+        unmountAll()
+    }
+
+    /// Loads `references`, `printImageLoads` at a time, reporting the share loaded. Returns those that loaded.
+    private func loadForPrint(_ references: [ImageReference], progress: (Double) -> Void) async throws -> [DecodedImage] {
+        let store = imageStore
+        var loaded: [DecodedImage] = []
+        await withTaskGroup(of: DecodedImage?.self) { group in
+            var next = 0
+            while next < min(Self.printImageLoads, references.count) {
+                let reference = references[next]
+                group.addTask { await store.loadNow(reference) }
+                next += 1
+            }
+            var done = 0
+            for await decoded in group {
+                if let decoded {
+                    loaded.append(decoded)
+                }
+                done += 1
+                progress(Double(done) / Double(references.count))
+                if next < references.count, !Task.isCancelled {
+                    let reference = references[next]
+                    group.addTask { await store.loadNow(reference) }
+                    next += 1
+                }
+            }
+        }
+        try Task.checkCancellation()
+        return loaded
     }
 
     /// Every item as pages see it, in one pass over the index and the leaves off the main actor (looking each item up
@@ -53,6 +102,10 @@ extension BlockListView {
     /// which keeps with what follows.
     @concurrent
     static func printItems(of index: BlockHeightIndex, in document: MarkdownDocument) async -> [PrintPagination.Item] {
+        printItemsNow(of: index, in: document)
+    }
+
+    nonisolated static func printItemsNow(of index: BlockHeightIndex, in document: MarkdownDocument) -> [PrintPagination.Item] {
         var items: [PrintPagination.Item] = []
         items.reserveCapacity(index.count)
         var leaves = document.leaves.makeIterator()
@@ -92,6 +145,15 @@ extension BlockListView {
         return bottoms
     }
 
+    /// `lineBottoms(ofItems:)`, on the main actor (`measureEverythingNow()`).
+    func lineBottomsNow(ofItems items: [Int]) -> [Int: [CGFloat]] {
+        guard let document else {
+            return [:]
+        }
+        let geometry = columnGeometry()
+        return Self.lineBottomsNow(items.map { prefetchRequest(for: $0, document, geometry) }, in: document, theme: theme, images: imageContext)
+    }
+
     @concurrent
     private static func lineBottoms(
         _ requests: [PrefetchRequest],
@@ -99,6 +161,15 @@ extension BlockListView {
         theme: EditorTheme,
         images: ImageContext
     ) async -> [Int: [CGFloat]] {
+        lineBottomsNow(requests, in: document, theme: theme, images: images)
+    }
+
+    private nonisolated static func lineBottomsNow(
+        _ requests: [PrefetchRequest],
+        in document: MarkdownDocument,
+        theme: EditorTheme,
+        images: ImageContext
+    ) -> [Int: [CGFloat]] {
         var bottoms: [Int: [CGFloat]] = [:]
         for request in requests where !Task.isCancelled {
             bottoms[request.item] = BlockMeasurer.lineBottoms(of: request.render(in: document, theme: theme, images: images), width: request.width)
@@ -123,6 +194,15 @@ extension BlockListView {
         theme: EditorTheme,
         images: ImageContext
     ) async -> PrintMeasurement {
+        measuredForPrint(requests, in: document, theme: theme, images: images)
+    }
+
+    private nonisolated static func measuredForPrint(
+        _ requests: [PrefetchRequest],
+        in document: MarkdownDocument,
+        theme: EditorTheme,
+        images: ImageContext
+    ) -> PrintMeasurement {
         var measurement = PrintMeasurement()
         for request in requests where !Task.isCancelled {
             let block = request.render(in: document, theme: theme, images: images)

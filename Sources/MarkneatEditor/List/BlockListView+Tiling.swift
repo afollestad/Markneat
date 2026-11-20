@@ -295,7 +295,7 @@ extension BlockListView {
         if let cached = renderCache[key], cached.table?.layout == table {
             return cached
         }
-        let block = BlockRenderer.render(
+        var block = BlockRenderer.render(
             leaf,
             segment: segment,
             segments: text?.segmentCount ?? 1,
@@ -306,6 +306,9 @@ extension BlockListView {
             images: imageContext,
             table: table
         )
+        if isPrintLayout {
+            block.wrapForPaper()
+        }
         if renderCache.count >= 4_096 {
             renderCache.removeAll(keepingCapacity: true)
         }

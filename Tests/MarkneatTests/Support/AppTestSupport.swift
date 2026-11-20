@@ -54,12 +54,18 @@ final class FakeSystem: AppSystem {
         exportFolder
     }
 
-    /// Where an export goes, or `nil` to cancel it, and the print operations run, which save PDFs without a panel.
+    /// Where an export goes, or `nil` to cancel it, how many times that was asked, and the print operations run, which
+    /// save PDFs without a panel.
     var exportDestination: URL?
+    var exportDestinationQuestions = 0
+    /// What happens while the person picks where an export goes, as another file opening from Finder.
+    var whileChoosingExportDestination: (@MainActor () async -> Void)?
     var printOperations: [NSPrintOperation] = []
 
     func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL? {
-        exportDestination
+        exportDestinationQuestions += 1
+        await whileChoosingExportDestination?()
+        return exportDestination
     }
 
     func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool {

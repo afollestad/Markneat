@@ -83,8 +83,10 @@ final class WorkspaceWindowModel {
     /// they're discarded (`discardUnsavedEdits(then:)`).
     @ObservationIgnored var quickOpenPickAsked: String?
     @ObservationIgnored weak var keyboardForPick: NSResponder?
-    /// How far a long document's print or PDF has got laying itself out, while it does.
+    /// How far a print or PDF has got laying itself out, once it has taken long enough to show (`printProgressDelay`).
     var exportProgress: Double?
+    /// How far a print or PDF has got laying itself out, shown or not yet.
+    @ObservationIgnored var printPrepared: Double?
     /// The folder import or workspace export under way, which the window's progress sheet shows.
     var folderTransfer: FolderTransferProgress?
     /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it:
@@ -101,7 +103,8 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var searchMatchOpenings = 0
     /// Counts clicks on outline headings, so only the latest takes source mode's caret (`jump(to:)`).
     @ObservationIgnored var outlineJumps = 0
-    @ObservationIgnored var exporting: Task<Void, Never>?
+    /// The print or PDF under way (`isPrinting`), from asking where a PDF goes until the print panel closes.
+    var exporting: Task<Void, Never>?
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
     /// The move or copy under way, which the next one waits for (`transfer(_:to:copying:)`).
     @ObservationIgnored var transferring: Task<Void, Never>?

@@ -19,6 +19,14 @@ nonisolated struct RenderedBlock: @unchecked Sendable {
     var language: String?
     /// A table row's columns and role, which its text is laid out in and its grid drawn from.
     var table: TableRowLook?
+
+    /// Wraps code's lines too, as a page can't scroll sideways and would cut them off at its edge. A table row's are laid
+    /// out in its columns, which print fits to the page (`BlockListView.tableLayout(ofLeaf:width:)`).
+    mutating func wrapForPaper() {
+        if table == nil {
+            wraps = true
+        }
+    }
 }
 
 /// How a block's frame is drawn behind its text.

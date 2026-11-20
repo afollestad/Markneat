@@ -144,6 +144,28 @@ struct DocumentOutlineTests {
         #expect(html.contains(#"<img src="Trip_files/a-2.png" alt="x">"#) && html.contains(#"<img src="Trip_files/a.png" alt="y">"#))
     }
 
+    /// An image the document already shows from the folder the page's images go in stays as it is, not copied over
+    /// itself, which would drop its tags and part it from its hard links.
+    @Test
+    func exportingLeavesAnImageAlreadyBesideThePageAsItIs() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        var image = try folder.write("mine", to: "Trip_files/a.png")
+        try FileManager.default.linkItem(at: image, to: folder.url.appendingPathComponent("linked.png"))
+        var tags = URLResourceValues()
+        tags.tagNames = ["Kept"]
+        try image.setResourceValues(tags)
+        let file = { try FileManager.default.attributesOfItem(atPath: image.path)[.systemFileNumber] as? Int }
+        let before = try file()
+        try folder.write("![y](Trip_files/a.png)\n", to: "Trip.md")
+        let document = MarkdownParser.parse(SourceBuffer(try contents(of: folder.url.appendingPathComponent("Trip.md"))))
+        try await HTMLExporter.export(document, title: "Trip", css: "", imagesIn: folder.url, to: folder.url.appendingPathComponent("Trip.html"))
+        #expect(try file() == before)
+        let read = try URL(fileURLWithPath: image.path).resourceValues(forKeys: [.tagNamesKey, .linkCountKey])
+        #expect(read.tagNames == ["Kept"] && read.linkCount == 2)
+        #expect(try contents(of: folder.url.appendingPathComponent("Trip.html")).contains(#"<img src="Trip_files/a.png" alt="y">"#))
+    }
+
     /// Only image files are copied: not a device, which would never finish reading, nor a file of another kind a document
     /// names as an image, which mustn't end up in a folder made for sharing.
     @Test

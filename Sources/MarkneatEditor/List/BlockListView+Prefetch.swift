@@ -164,7 +164,8 @@ extension BlockListView {
             text: text,
             width: width,
             revealsSource: leaf.id == revealedBlock,
-            table: tableLayout(ofLeaf: leafIndex, width: width)
+            table: tableLayout(ofLeaf: leafIndex, width: width),
+            isPrintLayout: isPrintLayout
         )
     }
 
@@ -203,10 +204,11 @@ struct PrefetchRequest: Sendable {
     let width: CGFloat
     let revealsSource: Bool
     let table: TableLayout?
+    let isPrintLayout: Bool
 
     /// The item's block as its mounted view would show it, on any thread.
     nonisolated func render(in document: MarkdownDocument, theme: EditorTheme, images: ImageContext) -> RenderedBlock {
-        BlockRenderer.render(
+        var block = BlockRenderer.render(
             leaf,
             segment: segment,
             segments: text?.segmentCount ?? 1,
@@ -217,6 +219,10 @@ struct PrefetchRequest: Sendable {
             images: images,
             table: table
         )
+        if isPrintLayout {
+            block.wrapForPaper()
+        }
+        return block
     }
 }
 

@@ -39,8 +39,11 @@ nonisolated struct TableLayout: Sendable, Equatable {
         return max(columns.count - 1, 0)
     }
 
-    /// Columns whose cells' text runs `natural` points wide unwrapped, in a block `available` points wide.
-    static func fitting(natural: [CGFloat], available: CGFloat, theme: EditorTheme) -> TableLayout {
+    /// Columns whose cells' text runs `natural` points wide unwrapped, in a block `available` points wide. Columns shrink
+    /// no narrower than their floors, past which the table runs wider than the block and scrolls sideways; `squeezes`
+    /// (paper, which can't scroll) shares the block among them by their floors instead, their text wrapping inside a
+    /// word where it must.
+    static func fitting(natural: [CGFloat], available: CGFloat, theme: EditorTheme, squeezes: Bool = false) -> TableLayout {
         let pointsPerEm = theme.pointsPerEm
         let sidePadding = (pointsPerEm * EditorMetrics.tableCellSidePadding).rounded()
         let verticalPadding = (pointsPerEm * EditorMetrics.tableCellVerticalPadding).rounded()
@@ -56,7 +59,12 @@ nonisolated struct TableLayout: Sendable, Equatable {
         let excess = total - floors.reduce(0, +)
         let removed = total - budget
         guard excess > 0, removed < excess else {
-            return TableLayout(columns: floors, sidePadding: sidePadding, verticalPadding: verticalPadding)
+            let least = floors.reduce(0, +)
+            guard squeezes, least > budget, least > 0 else {
+                return TableLayout(columns: floors, sidePadding: sidePadding, verticalPadding: verticalPadding)
+            }
+            let columns = floors.map { max(Foundation.floor($0 * max(budget, 0) / least), 1) }
+            return TableLayout(columns: columns, sidePadding: sidePadding, verticalPadding: verticalPadding)
         }
         // Down to whole points, so the columns together never run past the block.
         let columns = zip(wanted, floors).map { width, floor in Foundation.floor(width - (width - floor) * removed / excess) }

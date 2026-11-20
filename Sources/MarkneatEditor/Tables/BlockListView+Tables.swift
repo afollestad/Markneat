@@ -15,7 +15,7 @@ extension BlockListView {
             return nil
         }
         let natural = naturalColumnWidths(of: row.table, near: leafIndex, in: document)
-        return TableLayout.fitting(natural: natural, available: width, theme: theme)
+        return TableLayout.fitting(natural: natural, available: width, theme: theme, squeezes: isPrintLayout)
     }
 
     /// How wide each of `table`'s columns' text runs, over its first `sampledTableRows` rows.

@@ -160,7 +160,7 @@ private struct OutlineToolbarButton: ToolbarContent {
     }
 }
 
-/// A long document laying itself out for print or a PDF, which can be stopped.
+/// A print or PDF laying itself out, once that has taken a moment (a long document, slow web images), which can be stopped.
 private struct PrintProgressSheet: View {
     let model: WorkspaceWindowModel
 
