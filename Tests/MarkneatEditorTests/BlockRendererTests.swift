@@ -77,6 +77,20 @@ struct BlockRendererTests {
         #expect((block.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.isFixedPitch == true)
     }
 
+    /// Rendered HTML runs the way its `dir` says, whatever its first letter (a right-to-left sentence opening with a
+    /// Latin name), on the side that direction gives it; without `dir`, the way its first letter's script runs.
+    @Test(arguments: [
+        ("<p dir=\"rtl\">React یک کتابخانه است.</p>\n", NSWritingDirection.rightToLeft, NSTextAlignment.right),
+        ("<p dir=\"ltr\">שלום</p>\n", .leftToRight, .natural),
+        ("<p align=\"center\">שלום</p>\n", .natural, .center)
+    ])
+    func renderedHTMLRunsAsItsDirSays(html: String, direction: NSWritingDirection, alignment: NSTextAlignment) throws {
+        let text = render(html)
+        let style = try #require(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.baseWritingDirection == direction)
+        #expect(style.alignment == alignment)
+    }
+
     /// An empty block still has a line in the block's font, wherever it's laid out.
     @Test
     func emptyBlockHasOneLine() {

@@ -21,12 +21,13 @@ extension HTMLBlockBuilder {
         case "td", "th":
             carryOpenStyles()
             _ = inline.finish(asCell: true)
-            let align = (tag.value(of: "align") ?? declarations["text-align"] ?? "").lowercased()
-            let alignment: TableShape.Alignment = switch align {
-            case "left", "start": .left
-            case "center": .center
-            case "right", "end": .right
-            default: .none
+            // A column no colon aligns starts each cell where its text does, as `start` does.
+            let alignment: TableShape.Alignment = switch (tag.value(of: "align") ?? declarations["text-align"]).flatMap(WrittenAlignment.init) {
+            case .left: .left
+            case .center: .center
+            case .right: .right
+            case .end: direction == .rightToLeft ? .left : .right
+            case .start, .natural, nil: .none
             }
             table?.beginCell(header: tag.name == "th", alignment: alignment)
             return [.cell]

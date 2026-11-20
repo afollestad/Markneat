@@ -76,7 +76,14 @@ extension BlockListView {
             return nil
         }
         let item = index.item(at: top)
-        return Anchor(item: item, offset: top - index.y(ofItem: item))
+        let offset = top - index.y(ofItem: item)
+        // Under half a point of a block left at the top (where anchor correction's rounding can leave the view) is a
+        // block gone from view: the one below holds still, or a resize rewrapping the sliver's block taller would show
+        // more of it.
+        if item + 1 < index.count, index.height(ofItem: item) - offset < 0.5 {
+            return Anchor(item: item + 1, offset: offset - index.height(ofItem: item))
+        }
+        return Anchor(item: item, offset: offset)
     }
 
     /// `anchor`, captured before the items `old` were replaced with `count` others: one past them moves by the
@@ -369,6 +376,47 @@ extension BlockListView {
         }
     }
 
+    /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view. The
+    /// distance is from estimates where blocks aren't measured, and blocks measured as they come into view hold the top
+    /// one still (anchor correction), so `item` can land elsewhere: it looks again, a few times at most, before the
+    /// view draws.
+    func reveal(_ item: Int) {
+        var looks = 1
+        while revealOnce(item), looks < 3 {
+            looks += 1
+        }
+    }
+
+    /// One look of `reveal(_:)`; whether it scrolled or tiled, which may have measured blocks and moved `item`.
+    private func revealOnce(_ item: Int) -> Bool {
+        let geometry = columnGeometry()
+        let top = geometry.top + CGFloat(index.y(ofItem: item))
+        let bottom = top + CGFloat(index.height(ofItem: item))
+        // What shows is below the find bar, while it's over the top.
+        let inset = contentView.contentInsets.top
+        let shownTop = contentView.bounds.minY + inset
+        let shownHeight = contentView.bounds.height - inset
+        var target = shownTop
+        if bottom > shownTop + shownHeight {
+            target = bottom - shownHeight
+        }
+        if top < target {
+            target = top
+        }
+        if target != shownTop {
+            let limits = scrollLimits
+            let top = min(max(target - inset, limits.lower), limits.upper)
+            let moves = abs(top - contentView.bounds.minY) > 0.5
+            contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: top))
+            reflectScrolledClipView(contentView)
+            return moves
+        } else if mounted[item] == nil {
+            tileBlocks()
+            return true
+        }
+        return false
+    }
+
     /// Frames a code block's host, its text as wide as its widest line (or `contentWidth`, its widest segment's), and
     /// scrolled sideways where the block was.
     private func place(_ host: CodeBlockHost, at frame: NSRect, contentWidth: CGFloat, leaf: Int) {
@@ -387,4 +435,12 @@ extension BlockListView {
             host.scroll(toX: Self.tableID(of: kind).map { tableScrollOffsets[$0] ?? 0 } ?? codeScrollOffsets[document.leaves[leaf].id] ?? 0)
         }
     }
+}
+
+/// A place in a document's view to come back to (`BlockListView.topPlace()`): the leaf at the view's top, which of its
+/// segments (a long block shows in several), and how far into that segment the view is scrolled.
+public struct BlockListPlace: Sendable, Equatable {
+    public let leaf: Int
+    public let segment: Int
+    public let offset: Double
 }

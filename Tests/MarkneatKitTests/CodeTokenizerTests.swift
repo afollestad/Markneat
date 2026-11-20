@@ -137,7 +137,30 @@ struct CodeTokenizerTests {
         ("ruby", "puts :sym, A::B, key: 1", ["keyword::sym", "number:1"]),
         ("go", "s := `raw\n\\n` // c", ["string:`raw\n\\n`", "comment:// c"]),
         ("tsx", "const t = `a ${b}\nc`; <p>Don't</p>", ["keyword:const", "string:`a ${b}\nc`"]),
-        ("kotlin", "@JvmStatic fun f() = \"\"\"raw \\\"\"\"", ["attribute:@JvmStatic", "keyword:fun", #"string:"""raw \""""#])
+        ("kotlin", "@JvmStatic fun f() = \"\"\"raw \\\"\"\"", ["attribute:@JvmStatic", "keyword:fun", #"string:"""raw \""""#]),
+        // A regular expression where a value starts, read whole, so its `/*` and quotes open nothing. After a value, `/`
+        // divides; after JSX's `<`, it closes a tag.
+        ("javascript", #"let re = /\/*/g; f(/"[/]/) // c"#, ["keyword:let", #"string:/\/*/g"#, #"string:/"[/]/"#, "comment:// c"]),
+        ("javascript", "x = a / b / 2; return /x/i", ["number:2", "keyword:return", "string:/x/i"]),
+        ("jsx", "<b>a</b> is <i>b</i> /* c */", ["comment:/* c */"]),
+        // A self-closing tag after an expression, an element's text, TypeScript's non-null `!`, and `++` all end a
+        // value, which `/` then divides; `!` before a value and an arrow's `>` start one.
+        ("tsx", #"<Icon name={x} /> <a href="/docs">Docs</a> {/* note */}"#, [#"string:"/docs""#, "comment:/* note */"]),
+        ("jsx", "<Trans>/settings</Trans> x => /re/", ["string:/re/"]),
+        // A word JSX text shares with a keyword that takes a value, and a `//` comment the `/` before can't close on.
+        ("jsx", "<button>Sign in / Register</button> {/* note */}", ["keyword:in", "comment:/* note */"]),
+        ("javascript", "x = a + / 2; // half", ["number:2", "comment:// half"]),
+        // A shebang's `!` ends no value.
+        ("javascript", "#!/usr/bin/env node\nconst x = 1", ["keyword:const", "number:1"]),
+        ("typescript", "const mid = width! / 2; // center", ["keyword:const", "number:2", "comment:// center"]),
+        ("javascript", #"if (!/^\d+$/.test(v)) i++ / n / 2"#, ["keyword:if", #"string:/^\d+$/"#, "number:2"]),
+        // Unclosed on its line it divides, and the line after reads as ever.
+        ("javascript", "f(/a\\\nb/ 'x')", ["string:'x'"]),
+        // A character literal, which a lifetime or label isn't.
+        ("rust", #"let q = '"'; let e = '\''; fn f<'a>(s: &'a u8) { 'outer: loop {} }"#, [
+            "keyword:let", #"string:'"'"#, "keyword:let", #"string:'\''"#, "keyword:fn", "keyword:loop"
+        ]),
+        ("rust", #"let u = '\u{1F600}'; let p = '👋';"#, ["keyword:let", #"string:'\u{1F600}'"#, "keyword:let", "string:'👋'"])
     ])
     func languageSpecificConstructs(language: String, source: String, expected: [String]) {
         #expect(tokens(source, language) == expected)
@@ -155,23 +178,35 @@ struct CodeTokenizerTests {
         ])
     }
 
+    /// Every language, over every prefix of text holding each one's constructs (so each is cut off at every point), a
+    /// `\r\n`, a lone `\` at the end, and a surrogate a prefix leaves unpaired: tokens stay sorted, disjoint, and within
+    /// the text.
     @Test(arguments: CodeLanguage.Name.allCases)
     func tokensAreSortedAndDisjoint(name: CodeLanguage.Name) {
         let source = """
-            #include <x> // c
-            @attr "s\\"" 'q' `t` 0x1F 2.5 key: v
-            <tag a="1">&amp;</tag> <!-- m -->
+            #include <x> // c\r
+            @attr "s\\"" 'q' `t` 0x1F 2.5 key: v '"' 'a /\\/*/g x / 2
+            <tag a="1">&amp;</tag> <!-- m --> f(/[/]/)
             [table] k = \"""multi
-            line\""" /* block */ $VAR #[rust] :sym -- sql
-            日本 👋 a { b: #abc; }
+            line\""" /* block */ $VAR #[rust] :sym -- sql '\\u{1F600}'
+            日本 👋 a { b: #abc; } \\
             """
-        let found = CodeTokenizer.tokens(in: source, language: CodeLanguage(name: name))
-        #expect(!found.isEmpty)
-        let length = (source as NSString).length
-        for (previous, next) in zip(found, found.dropFirst()) {
-            #expect(NSMaxRange(previous.range) <= next.range.location)
+        let units = Array(source.utf16)
+        #expect(units.contains(where: UTF16.isLeadSurrogate))
+        var tokenized = 0
+        for end in 1...units.count {
+            // The units as they are, unpaired surrogate and all, as a text view's storage holds them.
+            let text = NSString(characters: units, length: end) as String
+            let found = CodeTokenizer.tokens(in: text, language: CodeLanguage(name: name))
+            for (previous, next) in zip(found, found.dropFirst()) where NSMaxRange(previous.range) > next.range.location {
+                Issue.record("\(name): tokens overlap at \(next.range) in the first \(end) units")
+            }
+            if !found.allSatisfy({ $0.range.length > 0 && NSMaxRange($0.range) <= end }) {
+                Issue.record("\(name): a token reaches past the first \(end) units")
+            }
+            tokenized += found.isEmpty ? 0 : 1
         }
-        #expect(found.allSatisfy { $0.range.length > 0 && NSMaxRange($0.range) <= length })
+        #expect(tokenized > units.count / 2)
     }
 
     /// A ~40 KB block, the size a keystroke in a long code block retokenizes; no timing assertion, which would flake.

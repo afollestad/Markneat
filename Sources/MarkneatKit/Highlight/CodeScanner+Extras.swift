@@ -18,6 +18,10 @@ extension CodeScanner {
             return scanTableHeader()
         case ASCII.tilde where features.has(.yamlNull):
             return scanYAMLNull()
+        case ASCII.slash where features.has(.regexLiterals):
+            return scanRegularExpression()
+        case ASCII.apostrophe where features.has(.characterLiterals):
+            return scanCharacterLiteral()
         case ASCII.leftBrace where features.has(.css):
             ruleDepth += 1
             index += 1
@@ -189,6 +193,113 @@ extension CodeScanner {
         return true
     }
 
+    /// A JavaScript regular expression literal (`/\/*/g`), read whole with its flags so a `/*` or quote inside it opens
+    /// nothing: only where a value can start (`valueCanStart(before:)`), and only closed on its line, past escapes and
+    /// `[…]` classes. Anywhere else `/` divides. One that never closes leaves the rest of its line to division, so a
+    /// line of unclosed `(/` is read once, not once per slash.
+    private mutating func scanRegularExpression() -> Bool {
+        guard index >= regexAllowedFrom, valueCanStart(before: index) else {
+            return false
+        }
+        var position = index + 1
+        var inClass = false
+        while position < length, !ASCII.isLineBreak(units[position]) {
+            let unit = units[position]
+            if unit == ASCII.backslash {
+                // Not past the line's end: a literal never runs on to the next line.
+                if position + 1 < length, ASCII.isLineBreak(units[position + 1]) {
+                    break
+                }
+                position += 2
+                continue
+            }
+            if unit == ASCII.leftBracket {
+                inClass = true
+            } else if unit == ASCII.rightBracket {
+                inClass = false
+            } else if unit == ASCII.slash, !inClass {
+                // A closer a `/` or `*` follows is a comment's opener, after a `/` that wasn't a literal's.
+                if position + 1 < length, units[position + 1] == ASCII.slash || units[position + 1] == ASCII.asterisk {
+                    break
+                }
+                emit(.string, from: index, to: alphanumericEnd(from: position + 1))
+                return true
+            }
+            position += 1
+        }
+        regexAllowedFrom = lineEnd(from: index)
+        return false
+    }
+
+    /// Whether a value can start at `position`, which a regular expression is, rather than `/` dividing the value
+    /// before it (`a / b`, `f(x) / 2`, `"s" / 2`, `i++ / 2`, TypeScript's `x! / 2`): at the text's start, after an
+    /// operator, a comma, or an opening bracket, or after a keyword that takes a value (`return /x/`). Not after JSX's
+    /// `<`, `}`, or `>`, which a closing tag (`</p>`), a self-closing one (`{x} />`), or an element's text (`<p>/docs`)
+    /// follows; an arrow's `>` does take one.
+    private func valueCanStart(before position: Int) -> Bool {
+        var previous = position - 1
+        while previous >= 0, ASCII.isBlank(units[previous]) || ASCII.isLineBreak(units[previous]) {
+            previous -= 1
+        }
+        guard previous >= 0 else {
+            return true
+        }
+        let unit = units[previous]
+        guard isIdentifierPart(unit) else {
+            let before = previous > 0 ? units[previous - 1] : ASCII.space
+            switch unit {
+            case ASCII.greaterThan:
+                return before == ASCII.equals
+            case ASCII.bang:
+                // Not a shebang's (`#!/usr/bin/env node`).
+                return !isIdentifierPart(before) && before != ASCII.rightParen && before != ASCII.rightBracket && before != ASCII.hash
+            case ASCII.plus, ASCII.minus:
+                return before != unit
+            default:
+                return ASCII.valueOpeners.contains(unit)
+            }
+        }
+        var start = previous
+        while start > 0, isIdentifierPart(units[start - 1]) {
+            start -= 1
+        }
+        return Self.valueKeywords.contains(units, from: start, to: previous + 1)
+    }
+
+    /// The JavaScript keywords a regular expression follows in practice. Not the rest that take a value (`in`, `of`,
+    /// `do`, `else`…), which JSX text holds as words (`Sign in / Register`).
+    private static let valueKeywords = KeywordSet(["return", "typeof", "case", "throw", "yield", "await"])
+
+    /// A Rust character literal (`'"'`, `'\''`, `'\u{1F600}'`), which Rust's lifetimes and labels (`'a`, `'outer:`)
+    /// keep a `'` string rule from reading: those have no closing `'` right after their one character.
+    private mutating func scanCharacterLiteral() -> Bool {
+        let content = index + 1
+        guard content < length, !ASCII.isLineBreak(units[content]) else {
+            return false
+        }
+        if units[content] == ASCII.backslash {
+            // `\'` escapes the quote, and the longest escape is `\u{10FFFF}`.
+            guard content + 1 < length, !ASCII.isLineBreak(units[content + 1]) else {
+                return false
+            }
+            var position = content + 2
+            while position < min(length, content + 11), !ASCII.isLineBreak(units[position]) {
+                if units[position] == ASCII.apostrophe {
+                    emit(.string, from: index, to: position + 1)
+                    return true
+                }
+                position += 1
+            }
+            return false
+        }
+        let close = content + (UTF16.isLeadSurrogate(units[content]) ? 2 : 1)
+        guard close < length, units[close] == ASCII.apostrophe else {
+            return false
+        }
+        emit(.string, from: index, to: close + 1)
+        return true
+    }
+
     /// YAML's `~` null, standing alone as a value; `~/path` is text.
     private mutating func scanYAMLNull() -> Bool {
         let next = index + 1
@@ -206,4 +317,7 @@ extension ASCII {
     static let specialParameters: [UInt16] = [0x40, 0x2A, 0x23, 0x3F, 0x24, 0x21, 0x2D]
     /// `,`, `]`, and `}`, which end a YAML flow value.
     static let flowEnds: [UInt16] = [0x2C, 0x5D, 0x7D]
+    /// What a JavaScript value can follow besides `!`, `+`, `-`, and `=>` (`CodeScanner.valueCanStart`): `(`, `,`, `=`,
+    /// `:`, `[`, `&`, `|`, `?`, `{`, `;`, `*`, `%`, `~`, and `^`.
+    static let valueOpeners: [UInt16] = [0x28, 0x2C, 0x3D, 0x3A, 0x5B, 0x26, 0x7C, 0x3F, 0x7B, 0x3B, 0x2A, 0x25, 0x7E, 0x5E]
 }

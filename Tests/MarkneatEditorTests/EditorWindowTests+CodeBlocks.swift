@@ -84,6 +84,67 @@ extension EditorWindowTests {
         #expect(editing.list.mounted[0]?.view.host?.contentView.bounds.minX == 60)
     }
 
+    /// A tile landing while code bounces past either edge (idle measuring, an image loading) leaves it to spring back,
+    /// rather than cutting the bounce short.
+    @Test
+    func aTileLeavesASidewaysBounceToSpringBack() throws {
+        let editing = Editing("```\n\(String(repeating: "word ", count: 60))\n```\n\nAfter.\n")
+        defer { editing.close() }
+        let host = try #require(editing.list.mounted[0]?.view.host)
+        let clip = ElasticClipView()
+        clip.drawsBackground = false
+        host.contentView = clip
+        host.documentView = host.textView
+        editing.list.tileBlocks()
+        let limit = host.textView.frame.width - clip.bounds.width
+        #expect(limit > 20)
+        for overshoot in [-20, limit + 20] {
+            clip.scroll(to: NSPoint(x: overshoot, y: 0))
+            host.reflectScrolledClipView(clip)
+            editing.list.tileBlocks()
+            #expect(clip.bounds.minX == overshoot)
+        }
+    }
+
+    /// Code is estimated as tall as its lines, which don't wrap however long (a minified line), and a long block's last
+    /// segment as the lines it holds: each about what it measures, so the view doesn't jump as they're shown.
+    @Test
+    func codeIsEstimatedAsTallAsItsLines() throws {
+        let minified = (0..<3).map { _ in String(repeating: "a=1;", count: 150) }.joined(separator: "\n")
+        let long = (0..<(BlockRenderer.segmentLines * 2 + 10)).map { "let line\($0) = compute(\($0)) // a comment" }.joined(separator: "\n")
+        let editing = Editing("```\n\(minified)\n```\n\n```\n\(long)\n```\n")
+        defer { editing.close() }
+        let list = editing.list
+        #expect(list.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
+        let estimates = BlockEstimator.build(editing.document, pointsPerEm: list.theme.pointsPerEm, width: list.columnGeometry().width).index
+        let last = list.index.count - 1
+        list.scroll(toTop: .greatestFiniteMagnitude)
+        list.tileBlocks()
+        for item in [0, last] {
+            #expect(list.index.isMeasured(item))
+            let (estimated, measured) = (estimates.height(ofItem: item), list.index.height(ofItem: item))
+            #expect(estimated / measured > 0.8 && estimated / measured < 1.25, "item \(item): \(estimated) estimated, \(measured) measured")
+        }
+    }
+
+    /// A place past a long block's first segment comes back to that segment through a reload, however tall the ones
+    /// before it are estimated, and a sliver of the segment above, under half a point, comes back as it was.
+    @Test(arguments: [100.0, -0.2])
+    func aPlaceInALongBlocksSegmentComesBack(offset: Double) throws {
+        let lines = (0..<(BlockRenderer.segmentLines * 3)).map { "let line\($0) = compute(\($0)) // a comment" }
+        let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
+        defer { editing.close() }
+        let list = editing.list
+        #expect(list.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
+        list.scroll(toLeaf: 1, segment: 1, offset: offset)
+        let place = try #require(list.topPlace())
+        #expect(place.leaf == 1 && place.segment == 1 && abs(place.offset - offset) < 0.5)
+        list.setDocument(editing.document)
+        let item = list.index.firstItem(ofLeaf: 1) + 1
+        let shown = Double(list.visibleTop - list.columnGeometry().top) - list.index.y(ofItem: item)
+        #expect(abs(shown - offset) < 0.5)
+    }
+
     /// An HTML block shows what it renders to until the caret goes into it (by arrow or click), when it shows its source
     /// to edit, and shows rendered again once the caret's gone.
     @Test
@@ -316,3 +377,10 @@ extension EditorWindowTests {
 
 /// A centered HTML paragraph, which shows rendered until the caret goes in.
 nonisolated private let renderedHTML = "<p align=\"center\"><b>Hi</b> there</p>"
+
+/// A clip view that goes past its document's edges, as AppKit's does while a scroll view bounces.
+private final class ElasticClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        proposedBounds
+    }
+}

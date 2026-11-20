@@ -452,31 +452,6 @@ extension BlockListView {
         view.setSelectedRange(NSRange(location: location, length: 0), affinity: .downstream, stillSelecting: false)
     }
 
-    /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view.
-    func reveal(_ item: Int) {
-        let geometry = columnGeometry()
-        let top = geometry.top + CGFloat(index.y(ofItem: item))
-        let bottom = top + CGFloat(index.height(ofItem: item))
-        // What shows is below the find bar, while it's over the top.
-        let inset = contentView.contentInsets.top
-        let shownTop = contentView.bounds.minY + inset
-        let shownHeight = contentView.bounds.height - inset
-        var target = shownTop
-        if bottom > shownTop + shownHeight {
-            target = bottom - shownHeight
-        }
-        if top < target {
-            target = top
-        }
-        if target != shownTop {
-            let limits = scrollLimits
-            contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: min(max(target - inset, limits.lower), limits.upper)))
-            reflectScrolledClipView(contentView)
-        } else if mounted[item] == nil {
-            tileBlocks()
-        }
-    }
-
     /// A caret offset in `view` as an offset in its leaf's content: an empty block's placeholder isn't content, nor is a
     /// table row's last cell's break.
     static func modelOffset(_ offset: Int, in view: TextBlockView) -> Int {

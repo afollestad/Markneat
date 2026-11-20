@@ -91,7 +91,7 @@ final class LanguageSpec: Sendable {
     private static let featureStarts: [(Features, [UInt16])] = [
         (.rustAttributes, [ASCII.hash]), (.preprocessor, [ASCII.hash]), (.css, [ASCII.hash, ASCII.leftBrace, ASCII.rightBrace]),
         (.bashVariables, [ASCII.dollar]), (.rubySymbols, [ASCII.colon]), (.tableHeaders, [ASCII.leftBracket]),
-        (.yamlNull, [ASCII.tilde])
+        (.yamlNull, [ASCII.tilde]), (.regexLiterals, [ASCII.slash]), (.characterLiterals, [ASCII.apostrophe])
     ]
 
     struct Features: OptionSet, Sendable {
@@ -122,6 +122,10 @@ final class LanguageSpec: Sendable {
         static let dates = Features(rawValue: 1 << 11)
         /// Rule depth, properties, hex colors, and `%` units.
         static let css = Features(rawValue: 1 << 12)
+        /// JavaScript's `/…/` regular expressions.
+        static let regexLiterals = Features(rawValue: 1 << 13)
+        /// Rust's `'c'` characters.
+        static let characterLiterals = Features(rawValue: 1 << 14)
     }
 }
 
@@ -239,10 +243,10 @@ extension LanguageSpec {
         lineComments: slashComments, blockComments: starComments,
         strings: [StringRule("`", escapes: false, multiline: true), double, single], keywords: KeywordSet(Keywords.golang)
     )
-    /// No `'` strings: a lifetime (`'a`) would open one.
+    /// No `'` strings: a lifetime (`'a`) would open one. Character literals are read by hand.
     static let rust = LanguageSpec(
         lineComments: slashComments, blockComments: starComments, strings: [double],
-        keywords: KeywordSet(Keywords.rust), features: .rustAttributes
+        keywords: KeywordSet(Keywords.rust), features: [.rustAttributes, .characterLiterals]
     )
     /// Kotlin's `"""` strings are raw.
     static let kotlin = LanguageSpec(
@@ -289,7 +293,8 @@ extension LanguageSpec {
         LanguageSpec(
             lineComments: slashComments, blockComments: starComments,
             strings: [double, StringRule("'", needsBoundary: true), StringRule("`", multiline: true)],
-            keywords: KeywordSet(keywords), identifierStarts: [ASCII.dollar], identifierParts: [ASCII.dollar]
+            keywords: KeywordSet(keywords), identifierStarts: [ASCII.dollar], identifierParts: [ASCII.dollar],
+            features: .regexLiterals
         )
     }
 

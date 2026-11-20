@@ -36,6 +36,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
     /// span the text was composed in or add one it wasn't (`TextBlockView+Typing.swift`).
     var compositionAttributes: [NSAttributedString.Key: Any]?
+    /// What typing at the caret takes once a mark that joined the character before it is in: what it would have taken
+    /// had the mark not joined (a style turned off at the caret stays off), as the mark took that character's
+    /// (`TextBlockView+Typing.swift`).
+    var typingAfterJoining: [NSAttributedString.Key: Any]?
     /// A table row's columns and role, as its text is laid out now (`BlockListView+Tables.swift`); `nil` for other blocks.
     var tableLook: TableRowLook?
     /// The edit across a table row's cells just spliced (`spliceCells`), which AppKit can ask about again.
@@ -200,6 +204,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         isInline = false
         pendingInsertion = nil
         compositionAttributes = nil
+        typingAfterJoining = nil
         tableLook = nil
         isLastTableRow = false
         splicedEdit = nil

@@ -50,7 +50,9 @@ struct HTMLBlockBuilder {
         /// A block inside a table cell, which a cell holds as words: a space separates what follows.
         case wordBreak
         /// An `align` attribute or `text-align` style, the alignment before it put back as it closes (`HTMLDisplay`).
-        case alignment(previous: HTMLDisplay.Alignment)
+        case alignment(previous: WrittenAlignment)
+        /// A `dir` attribute or `direction` style, likewise.
+        case direction(previous: WrittenDirection?)
 
         var style: InlineStyle? {
             if case .style(let style, _) = self {
@@ -98,9 +100,12 @@ struct HTMLBlockBuilder {
     var table: TableBuilder?
     /// Leaves made so far, to tell an item that got none (an empty item) from one that did.
     private var leafCount = 0
-    /// The alignment the elements open around the text say, and each leaf's, as it was made (`HTMLDisplay`).
-    var alignment = HTMLDisplay.Alignment.natural
+    /// The alignment and direction the elements open around the text say (`nil`, nothing), and each leaf's alignment
+    /// and direction, as it was made (`HTMLDisplay`).
+    var alignment = WrittenAlignment.natural
+    var direction: WrittenDirection?
     private(set) var alignments: [HTMLDisplay.Alignment] = []
+    private(set) var directions: [HTMLDisplay.Direction] = []
 
     // MARK: Tags
 
@@ -338,6 +343,8 @@ struct HTMLBlockBuilder {
             table?.endCell(inline.finish(asCell: true) ?? .empty)
         case .alignment(let previous):
             alignment = previous
+        case .direction(let previous):
+            direction = previous
         }
     }
 
@@ -461,7 +468,9 @@ struct HTMLBlockBuilder {
             isStyled = true
         }
         document.insert([(kind: kind, content: content)], at: document.leaves.count, containers: ContainerPath(containers))
-        alignments.append(alignment)
+        let layout = layoutOfNextBlock(content)
+        alignments.append(layout.alignment)
+        directions.append(layout.direction)
         leafCount += 1
     }
 

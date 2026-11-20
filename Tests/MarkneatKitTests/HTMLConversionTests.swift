@@ -160,6 +160,18 @@ struct HTMLConversionTests {
         #expect(String(utf8: fragment.markdown) == "| a | b |\n| --- | --: |\n| **1** | 2 3 |\n")
     }
 
+    /// A pasted column aligned to `start`, as browsers copy every cell, gets no colon, which renderers show at each cell
+    /// text's start; `end` takes the side the direction gives it.
+    @Test
+    func importingATableAlignsLogicalSidesByDirection() throws {
+        let cells = #"<td style="text-align: start">a</td><td align="end">b</td><td style="text-align: center !important">c</td>"#
+        let ltr = try #require(HTMLImporter.fragment(from: "<table><tr>\(cells)</tr><tr><td>1</td><td>2</td><td>3</td></tr></table>"))
+        #expect(String(utf8: ltr.markdown) == "| a | b | c |\n| --- | --: | :-: |\n| 1 | 2 | 3 |\n")
+        let table = #"<table><tr><td align="end">א</td></tr><tr><td>ב</td></tr></table>"#
+        let rtl = try #require(HTMLImporter.fragment(from: #"<div dir="rtl">\#(table)</div>"#))
+        #expect(String(utf8: rtl.markdown) == "| א |\n| :-- |\n| ב |\n")
+    }
+
     /// Markdown can't hold an image or a line break inside code: the code ends before one and starts again after, as a
     /// browser shows it, instead of saving the image's or the break's stand-in character as code text.
     @Test(arguments: [

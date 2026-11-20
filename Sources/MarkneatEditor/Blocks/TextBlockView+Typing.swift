@@ -16,6 +16,7 @@ extension TextBlockView {
         }
         // Across a table row's cells, the cells stay (`spliceCells`).
         splicedEdit = nil
+        typingAfterJoining = nil
         if !hasMarkedText(), spliceCells(affectedCharRange, with: replacementString) {
             return false
         }
@@ -28,8 +29,17 @@ extension TextBlockView {
                 compositionAttributes = nil
             }
         }
-        typingAttributes = typingAttributes(replacing: affectedCharRange)
+        let typing = typingAttributes(replacing: affectedCharRange)
+        // A composition carries the attributes it began with (`compositionAttributes`), committed or not.
+        if !hasMarkedText(), !isUnmarking, let joined = attributes(joining: replacementString, at: affectedCharRange.location) {
+            typingAttributes = joined
+            typingAfterJoining = typing
+        } else {
+            typingAttributes = typing
+        }
         guard super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else {
+            typingAttributes = typing
+            typingAfterJoining = nil
             return false
         }
         // A composition's commit replaces its marked text: what it inserts is the final text alone.
@@ -144,6 +154,10 @@ extension TextBlockView {
             }
             if rendered?.language != nil {
                 CodeHighlighting.highlight(self)
+            }
+            if let typing = typingAfterJoining {
+                typingAttributes = typing
+                typingAfterJoining = nil
             }
         }
         // Where the text just went, for the list to follow links typed against (none for marked text, not yet text).
@@ -291,6 +305,39 @@ extension TextBlockView {
         // How the text looks follows from what it is, as everywhere else.
         let presented = list?.presented(attributes, in: self) ?? attributes
         return tableLook == nil ? presented : cellTypingAttributes(at: range.location, base: presented)
+    }
+
+    /// What `text` carries, typed at `location`, when it's a mark that joins the character before into one (a combining
+    /// accent, a Thai vowel or tone mark, an emoji's skin tone): that character's spans, a link's or code's too, as a
+    /// span edge between the two would cut what shows as one character in two (half of it code). A line break, image,
+    /// or raw HTML tag doesn't pass on its own span: each is saved as its own syntax, which the mark would join. `nil`
+    /// when any of `text` is a character of its own (a paste of `´xyz`), which goes where typing would.
+    private func attributes(joining text: String, at location: Int) -> [NSAttributedString.Key: Any]? {
+        // Past the longest sequence that joins into one character (an emoji's), not read through a long paste.
+        guard isInline, location > 0, let storage = textStorage, location <= storage.length, !text.isEmpty,
+              text.utf8.count <= 128 else {
+            return nil
+        }
+        let string = storage.string as NSString
+        let before = string.rangeOfComposedCharacterSequence(at: location - 1)
+        let previous = string.substring(with: before)
+        guard (previous + text).count == 1 else {
+            return nil
+        }
+        var attributes = storage.attributes(at: before.location, effectiveRange: nil)
+        attributes[SemanticAttributes.placeholder] = nil
+        attributes[.attachment] = nil
+        for (key, value) in attributes where SemanticAttributes.isSpanKey(key) {
+            switch (value as? SpanToken)?.style {
+            case .softBreak, .hardBreak, .image, .raw:
+                attributes[key] = nil
+                attributes[SemanticAttributes.origin] = nil
+            default:
+                break
+            }
+        }
+        let presented = list?.presented(attributes, in: self) ?? attributes
+        return tableLook == nil ? presented : cellTypingAttributes(at: location, base: presented)
     }
 
     private static func extends(_ token: SpanToken, under key: NSAttributedString.Key, over range: NSRange, in storage: NSTextStorage) -> Bool {

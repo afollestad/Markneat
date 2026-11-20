@@ -71,11 +71,13 @@ final class CodeBlockHost: NSScrollView {
         textView.list?.codeBlockDidScroll(self)
     }
 
-    /// Scrolls sideways to `offset`, as far as the code goes.
+    /// Scrolls sideways to `offset`, as far as the code goes. Code pulled past that edge already, as a sideways
+    /// rubber-band bounce pulls it, is left to spring back: a tile landing mid-bounce places every host again
+    /// (`BlockListView.place`), which would cut the bounce short.
     func scroll(toX offset: CGFloat) {
         let limit = max(textView.frame.width - contentView.bounds.width, 0)
         let target = min(max(offset, 0), limit)
-        guard abs(contentView.bounds.minX - target) > 0.5 else {
+        guard abs(min(max(contentView.bounds.minX, 0), limit) - target) > 0.5 else {
             return
         }
         contentView.scroll(to: NSPoint(x: target, y: 0))

@@ -142,6 +142,31 @@ extension EditorWindowTests {
         #expect((font?.pointSize ?? 0) >= 17)
     }
 
+    /// A sliver of a block left at the view's top, under half a point (where anchor correction's rounding leaves it),
+    /// is gone from view: through a resize that rewraps it taller, the block below stays at the top.
+    @Test
+    func aSliverAtTheTopDoesntHoldThePlace() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        let document = try #require(list.document)
+        let leaf = try #require((0..<document.leaves.count).first { leaf in
+            PlainTextProjection.text(of: document.content(at: leaf)).hasPrefix("Paragraph 8:")
+        })
+        let item = list.index.firstItem(ofLeaf: leaf)
+        list.scroll(toLeaf: leaf)
+        let geometry = list.columnGeometry()
+        Self.scroll(list, to: geometry.top + CGFloat(list.index.y(ofItem: item + 1)) - 0.2)
+        let anchor = try #require(list.captureAnchor(list.columnGeometry()))
+        #expect(anchor.item == item + 1)
+        let height = list.index.height(ofItem: item)
+        window.setContentSize(NSSize(width: 360, height: 400))
+        window.layoutIfNeeded()
+        list.tile()
+        #expect(list.index.height(ofItem: item) > height)
+        let shown = Double(list.visibleTop - list.columnGeometry().top) - list.index.y(ofItem: item + 1)
+        #expect(abs(shown + 0.2) < 0.5)
+    }
+
     /// A reload keeps the same leaf at the top, though every block is new.
     @Test
     func blockListKeepsItsPlaceThroughAReload() throws {

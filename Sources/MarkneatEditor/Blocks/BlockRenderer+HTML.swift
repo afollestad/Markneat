@@ -2,8 +2,8 @@ import AppKit
 import MarkneatKit
 
 /// An HTML block rendered: the blocks its elements stand for (`HTMLDisplay`), one paragraph each in the block's text,
-/// styled as those kinds of block are elsewhere, aligned as the HTML says, list items with their markers, and lists and
-/// quotes indented. The view doesn't take typing while it shows this: editing shows the source (`revealsSource`).
+/// styled as those kinds of block are elsewhere, aligned and running the way the HTML says, list items with their
+/// markers, and lists and quotes indented. The view doesn't take typing while it shows this: editing shows the source (`revealsSource`).
 nonisolated extension BlockRenderer {
     static func htmlText(_ display: HTMLDisplay, theme: EditorTheme, images: ImageContext? = nil) -> NSAttributedString {
         let document = display.document
@@ -33,6 +33,7 @@ nonisolated extension BlockRenderer {
                 style.setParagraphStyle(existing)
             }
             style.alignment = textAlignment(display.alignments[index])
+            style.baseWritingDirection = writingDirection(display.directions[index])
             style.headIndent = indent
             style.firstLineHeadIndent = opened == nil ? indent : max(indent - (theme.pointsPerEm * EditorMetrics.listIndent).rounded(), 0)
             style.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
@@ -78,6 +79,17 @@ nonisolated extension BlockRenderer {
         containers.frames.reduce(0) { total, frame in
             let ems = frame.listItem == nil ? EditorMetrics.quoteIndent : EditorMetrics.listIndent
             return total + (theme.pointsPerEm * ems).rounded()
+        }
+    }
+
+    private static func writingDirection(_ direction: HTMLDisplay.Direction) -> NSWritingDirection {
+        switch direction {
+        case .natural:
+            .natural
+        case .leftToRight:
+            .leftToRight
+        case .rightToLeft:
+            .rightToLeft
         }
     }
 

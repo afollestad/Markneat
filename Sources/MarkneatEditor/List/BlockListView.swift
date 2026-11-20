@@ -290,7 +290,7 @@ public final class BlockListView: NSScrollView {
         if let restTop {
             scroll(toTop: restTop)
         } else if let place {
-            scroll(toLeaf: placeBlock.flatMap { leafIndex(of: $0) } ?? place.leaf, offset: place.offset)
+            scroll(toLeaf: placeBlock.flatMap { leafIndex(of: $0) } ?? place.leaf, segment: place.segment, offset: place.offset)
         }
         tileBlocks()
         if let caret {
@@ -351,22 +351,29 @@ public final class BlockListView: NSScrollView {
         tileBlocks(keeping: anchor)
     }
 
-    /// The leaf at the top of the view and how far into its first item the view is scrolled, to come back to.
-    public func topPlace() -> (leaf: Int, offset: Double)? {
+    /// The leaf at the top of the view, which of its segments (a long block shows in several), and how far into that
+    /// segment the view is scrolled, to come back to (`scroll(toLeaf:segment:offset:)`): by segment, since the heights
+    /// of the ones before it are estimates again once the document is shown afresh.
+    public func topPlace() -> BlockListPlace? {
         guard index.count > 0 else {
             return nil
         }
-        let anchor = captureAnchor(columnGeometry())
-        return anchor.map { (index.leaf(ofItem: $0.item), $0.offset) }
+        return captureAnchor(columnGeometry()).map { anchor in
+            let leaf = index.leaf(ofItem: anchor.item)
+            return BlockListPlace(leaf: leaf, segment: anchor.item - index.firstItem(ofLeaf: leaf), offset: anchor.offset)
+        }
     }
 
-    /// Scrolls so leaf `leaf`'s first item is `offset` points above the top of the view.
-    public func scroll(toLeaf leaf: Int, offset: Double = 0) {
+    /// Scrolls so segment `segment` of leaf `leaf` (its last, when it has fewer) is `offset` points above the top of the
+    /// view.
+    public func scroll(toLeaf leaf: Int, segment: Int = 0, offset: Double = 0) {
         guard index.count > 0 else {
             return
         }
-        let item = index.firstItem(ofLeaf: min(max(leaf, 0), index.leafCount - 1))
-        tileBlocks(keeping: Anchor(item: item, offset: offset))
+        let leaf = min(max(leaf, 0), index.leafCount - 1)
+        let first = index.firstItem(ofLeaf: leaf)
+        let end = leaf + 1 < index.leafCount ? index.firstItem(ofLeaf: leaf + 1) : index.count
+        tileBlocks(keeping: Anchor(item: min(first + max(segment, 0), max(end - 1, first)), offset: offset))
     }
 
     public override func viewDidMoveToWindow() {

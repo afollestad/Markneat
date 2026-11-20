@@ -56,7 +56,9 @@ enum LayoutArtifacts {
         var counts = ArtifactCounts()
         let visible = layout.items.filter { $0.frame.maxY > layout.visible.minY && $0.slotTop < layout.visible.maxY }
         for (above, below) in zip(layout.items, layout.items.dropFirst()) {
-            if below.item != above.item + 1 || below.frame.minY < above.frame.minY {
+            // Within the tolerance as for overlaps: AppKit snaps a text view's frame to the pixel grid, which can put a
+            // row a fraction of a point above the zero-height delimiter row its slot shares.
+            if below.item != above.item + 1 || below.frame.minY < above.frame.minY - tolerance {
                 counts.outOfOrder += 1
             } else if below.frame.minY < above.frame.maxY - tolerance {
                 counts.overlaps += 1

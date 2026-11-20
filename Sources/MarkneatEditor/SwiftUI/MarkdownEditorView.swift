@@ -58,14 +58,15 @@ public final class EditorController {
     /// workspace search's match.
     private var pendingCaret: DocumentPosition?
     private var pendingSelection: (start: DocumentPosition, end: DocumentPosition)?
-    /// The leaf at the top of the last view shown, and how far into it that view was scrolled.
-    private var place: (leaf: Int, offset: Double)?
+    /// The leaf at the top of the last view shown, and how far into it (which segment, and into that) the view was
+    /// scrolled.
+    private var place: BlockListPlace?
     /// Where the view's top was in a preview's stand-in for the rest of the file, past every block, when it was last
     /// shown: no block to come back to, only how far down.
     private var restTop: CGFloat?
     /// Where `restorePlace(in:)` put the view showing the file (`BlockListView.topPlace()`), to tell whether the person
     /// has scrolled since (`placeWaitingCaret(_:waited:in:)`).
-    private var placeShown: (leaf: Int, offset: Double)?
+    private var placeShown: BlockListPlace?
     /// Whether `pendingCaret`, and `pendingFocusCaret`, waited while a large file's start showed
     /// (`BlockListView.isComplete`), which the person may have scrolled through meanwhile. Only then does `placeShown`
     /// tell a scroll: a view put at its place before it had a size moves as it gets one, and a short file then settles
@@ -270,7 +271,8 @@ public final class EditorController {
     /// since the view showed the file (through a large file's start while the rest parsed): then at the start of the
     /// first block in view, where they're reading, with no scroll back (`BlockListView.placeCaretInView()`).
     private func placeWaitingCaret(_ caret: DocumentPosition, waited: Bool, in view: BlockListView) {
-        if waited, let shown = placeShown, let top = view.topPlace(), top.leaf != shown.leaf || abs(top.offset - shown.offset) >= 1 {
+        if waited, let shown = placeShown, let top = view.topPlace(),
+           top.leaf != shown.leaf || top.segment != shown.segment || abs(top.offset - shown.offset) >= 1 {
             view.placeCaretInView()
         } else {
             view.placeCaretOrTakeKeyboard(at: caret)
@@ -343,7 +345,7 @@ public final class EditorController {
         if let restTop {
             view.scroll(toTop: restTop)
         } else {
-            view.scroll(toLeaf: place?.leaf ?? 0, offset: place?.offset ?? 0)
+            view.scroll(toLeaf: place?.leaf ?? 0, segment: place?.segment ?? 0, offset: place?.offset ?? 0)
         }
         placeShown = view.topPlace()
     }

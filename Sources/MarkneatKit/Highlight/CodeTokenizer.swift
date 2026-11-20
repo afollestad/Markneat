@@ -81,6 +81,9 @@ struct CodeScanner {
     var lineHasContent = false
     /// CSS rule nesting: inside braces a name before `:` is a property; outside, a selector before a pseudo-class.
     var ruleDepth = 0
+    /// Where a JavaScript regular expression literal can next start: one that found no closer on its line leaves the
+    /// rest of that line to division (`scanRegularExpression`).
+    var regexAllowedFrom = 0
 
     init(units: [UInt16], spec: LanguageSpec) {
         self.units = units
@@ -379,6 +382,8 @@ enum ASCII {
     static let ampersand: UInt16 = 0x26
     static let apostrophe: UInt16 = 0x27
     static let leftParen: UInt16 = 0x28
+    static let rightParen: UInt16 = 0x29
+    static let asterisk: UInt16 = 0x2A
     static let plus: UInt16 = 0x2B
     static let comma: UInt16 = 0x2C
     static let minus: UInt16 = 0x2D

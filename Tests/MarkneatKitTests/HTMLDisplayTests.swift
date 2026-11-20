@@ -38,6 +38,34 @@ struct HTMLDisplayTests {
         #expect(HTMLDisplay(html: html) == nil)
     }
 
+    /// `start` and `end` take their sides from the direction `dir` gives, as does a block nothing aligns (CSS's initial
+    /// `start`); `dir="auto"` takes each block's from its text. Values carry `!important` or a browser's prefix.
+    @Test(arguments: [
+        (#"<p align="start">a</p><p align="end">b</p><p>c</p>"#, [HTMLDisplay.Alignment.left, .right, .natural]),
+        (
+            #"<div dir="rtl"><p align="end">א</p><p>ב</p><p style="text-align: start">c</p><p dir="ltr">d</p></div>"#,
+            [.left, .right, .right, .natural]
+        ),
+        (#"<p dir="auto">שלום</p><p dir="auto">hello</p><p dir="auto" align="end">123 مرحبا</p>"#, [.right, .natural, .left]),
+        (#"<div style="direction: rtl" dir="ltr"><p align="start">x</p></div>"#, [.right]),
+        (#"<p style="text-align: center !important">a</p><p style="text-align:-webkit-right">b</p>"#, [.center, .right]),
+        // Digits have no direction of their own (Arabic-Indic ones too); a direction mark does.
+        (#"<p dir="auto">٣ apples</p><p dir="auto">\#u{200F}123</p>"#, [.natural, .right]),
+        (#"<div style="direction: rtl !important"><p align="end">x</p></div>"#, [.left])
+    ])
+    func alignmentTakesItsSideFromTheDirection(html: String, expected: [HTMLDisplay.Alignment]) throws {
+        let display = try #require(HTMLDisplay(html: html))
+        #expect(display.alignments == expected)
+    }
+
+    /// Each block runs the way the `dir` or `direction` around it says (`auto`, its text's way), or as nothing says.
+    @Test
+    func directionFollowsTheElementsAroundEachBlock() throws {
+        let html = #"<div dir="rtl"><p>א</p><p dir="ltr">b</p><p dir="auto">c</p><p dir="auto">ד</p></div><p>e</p>"#
+        let display = try #require(HTMLDisplay(html: html))
+        #expect(display.directions == [.rightToLeft, .leftToRight, .leftToRight, .rightToLeft, .natural])
+    }
+
     /// A README's centered logo: the `<picture>`'s `<img>` shows, sized as written, and the `<source>` for dark mode
     /// doesn't add a second.
     @Test

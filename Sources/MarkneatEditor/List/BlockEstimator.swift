@@ -14,8 +14,8 @@ nonisolated enum BlockEstimator {
     /// Body text's average character width and line height, in em, from the system font and `EditorTheme.defaultLineSpacing`.
     static let bodyCharacterWidth = 0.5
     static let bodyLineHeight = 1.2 + Double(EditorTheme.defaultLineSpacing)
-    /// Monospaced code text's line height, and how many characters an average code line holds, for blocks whose lines
-    /// aren't counted.
+    /// Monospaced code text's line height, and how many characters an average line of a raw or HTML block holds before
+    /// it wraps. Code doesn't wrap: it has a line per line break, however long.
     static let codeLineHeight = Double(EditorTheme.codeScale) * 1.2 + 0.2
     static let codeCharactersPerLine = 40.0
     /// The width of a first line, in em, past which body text is taken to wrap.
@@ -94,9 +94,14 @@ nonisolated enum BlockEstimator {
             let area = max(textWidth - firstLineWidth, 0) * lineHeight
             return HeightEntry(fixed: gap + lineHeight, area: area, gap: gap, isMeasured: false, startsLeaf: true)
         case .code, .frontMatter:
-            let lines = max((characters / codeCharactersPerLine).rounded(.up), 1)
+            let lines = Double(leaf.summary.breaks + 1)
             return HeightEntry(fixed: gap + lines * codeLineHeight + panelPadding, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
-        case .raw, .htmlBlock:
+        case .raw:
+            // Wrapped: at least a line per line break.
+            let lines = max(Double(leaf.summary.breaks + 1), (characters / codeCharactersPerLine).rounded(.up))
+            return HeightEntry(fixed: gap + lines * codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+        case .htmlBlock:
+            // Shown rendered, as it usually is, its source's lines say little about the text's.
             let lines = max((characters / codeCharactersPerLine).rounded(.up), 1)
             return HeightEntry(fixed: gap + lines * codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
         case .tableRow(let row):
@@ -119,7 +124,11 @@ nonisolated enum BlockEstimator {
         default:
             break
         }
-        let lines = Double(BlockRenderer.segmentLines)
+        // Every segment but the last holds `segmentLines` lines (`SegmentedText`), and code's last what's left; a raw or
+        // HTML block's lines wrap, which `segmentLines` stands in for.
+        let lines = segment < segments - 1 || !isPanel(leaf.kind)
+            ? Double(BlockRenderer.segmentLines)
+            : Double(max(leaf.summary.breaks + 1 - (segments - 1) * BlockRenderer.segmentLines, 1))
         var fixed = gap + lines * codeLineHeight
         if isPanel(leaf.kind) {
             fixed += (segment == 0 ? panelPadding / 2 : 0) + (segment == segments - 1 ? panelPadding / 2 : 0)
