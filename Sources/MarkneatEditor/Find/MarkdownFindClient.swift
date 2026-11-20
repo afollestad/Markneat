@@ -31,20 +31,32 @@ final class MarkdownFindClient: NSObject, NSTextFinderClient {
     }
 
     /// The block holding `characterIndex`, with the break after it: no match runs on into the next block.
+    ///
+    /// Past the end (a search began over a longer document, which an edit has since replaced: its results are dropped,
+    /// `noteClientStringWillChange()`), line breaks, reaching as far back as forward from `characterIndex` (but not
+    /// before the end), so a search going either way gets past them in strides; a match there selects and replaces
+    /// nothing, being past the end. Never an empty range: AppKit's search asks again at the same index, and again, until
+    /// it throws, ending the app.
     nonisolated func string(
         at characterIndex: Int,
         effectiveRange outRange: NSRangePointer,
         endsWithSearchBoundary outFlag: UnsafeMutablePointer<ObjCBool>
     ) -> String {
         outFlag.pointee = true
+        let text = text
         guard let text, let (leaf, start) = text.leaf(containing: characterIndex) else {
-            outRange.pointee = NSRange(location: characterIndex, length: 0)
-            return ""
+            let length = Self.pastTheEnd.utf16.count
+            outRange.pointee = NSRange(location: min(max(characterIndex - length / 2, text?.length ?? 0), characterIndex), length: length)
+            return Self.pastTheEnd
         }
         let string = text.text(ofLeaf: leaf) + "\n"
         outRange.pointee = NSRange(location: start, length: string.utf16.count)
         return string
     }
+
+    /// What a search past the end reads, in runs this long: a search that began over 100 MB more than there is now gets
+    /// past it within a few thousand asks.
+    private nonisolated static let pastTheEnd = String(repeating: "\n", count: 1 << 16)
 
     var isSelectable: Bool {
         true
@@ -59,7 +71,7 @@ final class MarkdownFindClient: NSObject, NSTextFinderClient {
     }
 
     var firstSelectedRange: NSRange {
-        list?.findSelectedRange() ?? NSRange(location: 0, length: 0)
+        list?.findSelectedRange(orLastCaret: true) ?? NSRange(location: 0, length: 0)
     }
 
     var selectedRanges: [NSValue] {
@@ -77,15 +89,18 @@ final class MarkdownFindClient: NSObject, NSTextFinderClient {
         list?.revealFound(range)
     }
 
+    /// Whether any of `ranges` can be replaced: Replace All replaces those, and leaves the rest
+    /// (`BlockListView.willReplaceFound(_:)`).
     func shouldReplaceCharacters(inRanges ranges: [NSValue], with strings: [String]) -> Bool {
-        guard let list else {
-            return false
-        }
-        return ranges.allSatisfy { list.canReplace($0.rangeValue) }
+        list?.willReplaceFound(ranges.map(\.rangeValue)) ?? false
     }
 
     func replaceCharacters(in range: NSRange, with string: String) {
         list?.replaceFound(range, with: string)
+    }
+
+    func didReplaceCharacters() {
+        list?.endReplacingFound()
     }
 
     func contentView(at index: Int, effectiveCharacterRange outRange: NSRangePointer) -> NSView {

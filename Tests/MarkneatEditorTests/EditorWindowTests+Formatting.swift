@@ -235,7 +235,7 @@ extension EditorWindowTests {
 
     /// Every block on screen shows what its leaf renders to: a command that changed leaves away from the caret (a list
     /// restyled whole, front matter put first) left no view showing an old one.
-    private static func expectViewsMatchModel(_ editing: Editing, sourceLocation: SourceLocation = #_sourceLocation) {
+    static func expectViewsMatchModel(_ editing: Editing, sourceLocation: SourceLocation = #_sourceLocation) {
         let list = editing.list
         for (item, block) in list.mounted {
             let leafIndex = list.index.leaf(ofItem: item)

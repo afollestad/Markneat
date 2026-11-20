@@ -75,23 +75,58 @@ extension BlockListView {
         }
         if new.leaves.count == old.leaves.count {
             // From the last, so each run's items are where `old` put them; each pass shows one run of neighboring leaves
-            // afresh.
+            // afresh, and the list tiles once, after the last: a tile each would take seconds over thousands of runs.
             var shown = old
-            let runs = Self.runs(of: changed).filter { $0.upperBound <= new.leaves.count }
+            let runs = Self.widened(Self.runs(of: changed).filter { $0.upperBound <= new.leaves.count }, from: old, to: new)
             // Each pass after the first compares `new` with itself, which tells it no list changed.
             for run in runs {
                 forgetListNumbers(from: old, to: new, start: run.lowerBound, oldEnd: run.upperBound, newCount: run.count)
             }
+            var anchor = captureAnchor(columnGeometry())
             // Unless a reload lands as a run is shown (`apply`), leaving the rest nothing to show.
             for run in runs.reversed() where document?.leaves.isIdentical(to: shown.leaves) == true {
-                apply(new, from: shown, start: run.lowerBound, through: run.upperBound)
+                anchor = apply(new, from: shown, start: run.lowerBound, through: run.upperBound, holding: .some(anchor))
                 shown = new
+            }
+            if document?.leaves.isIdentical(to: new.leaves) == true {
+                reshowRelinked(from: old, to: new)
+                tileBlocks(keeping: anchor)
             }
         } else {
             setDocument(new)
         }
         controller?.onEdit?()
         return new
+    }
+
+    /// `runs`, in order, widened over the neighbors their edits changed too, as an emptied paragraph joins the lists around
+    /// it (`settleLists`): those are shown afresh, and their lists' numbers forgotten, though nothing was edited in them.
+    /// Each run but the first shown compares `new` with itself (`apply`), which would find none.
+    ///
+    /// No leaf is compared twice: a run within what the last one widened over is already in it, and a run walks back only
+    /// as far as that reaches. A thousand matches in a renumbered list of thousands would otherwise take seconds.
+    static func widened(_ runs: [Range<Int>], from old: MarkdownDocument, to new: MarkdownDocument) -> [Range<Int>] {
+        var widened: [Range<Int>] = []
+        for run in runs {
+            let reached = widened.last?.upperBound ?? 0
+            guard run.upperBound > reached else {
+                continue
+            }
+            var lower = max(run.lowerBound, reached)
+            var upper = run.upperBound
+            while lower > reached, !unchanged(old.leaves[lower - 1], new.leaves[lower - 1]) {
+                lower -= 1
+            }
+            while upper < new.leaves.count, !unchanged(old.leaves[upper], new.leaves[upper]) {
+                upper += 1
+            }
+            if let last = widened.last, last.upperBound >= lower {
+                widened[widened.count - 1] = last.lowerBound..<upper
+            } else {
+                widened.append(lower..<upper)
+            }
+        }
+        return widened
     }
 
     /// `commitEdit` for an edit that can change leaves anywhere (a list restyled whole, front matter put first, a block

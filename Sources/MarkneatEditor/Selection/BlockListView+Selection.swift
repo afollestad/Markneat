@@ -297,7 +297,12 @@ extension BlockListView {
         if let selection {
             return (selection.start, selection.end)
         }
-        guard let view = window?.firstResponder as? TextBlockView, let item = item(of: view) else {
+        return (window?.firstResponder as? TextBlockView).flatMap(selectedRange(in:))
+    }
+
+    /// The selection or caret in `view`, a mounted block's.
+    func selectedRange(in view: TextBlockView) -> (start: DocumentPosition, end: DocumentPosition)? {
+        guard let item = item(of: view) else {
             return nil
         }
         let leafIndex = index.leaf(ofItem: item)
@@ -369,6 +374,12 @@ extension BlockListView {
         let pressed = canvas.convert(event.locationInWindow, from: nil)
         guard let start = position(at: pressed) else {
             return
+        }
+        if !isEditable, !extending {
+            // Rendered HTML whose source find showed shows rendered again, as a click elsewhere would by taking the keyboard
+            // in an editable file, with the clicked block held still under the pointer; a Shift-click extends from the
+            // source, which stays showing for it.
+            concealSource(unlessShowing: start.index, keepingStill: mounted.values.first { $0.leaf == start.index }?.view)
         }
         commitMarkedText()
         caretMovedByHand()

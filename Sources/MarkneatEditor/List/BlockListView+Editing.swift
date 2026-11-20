@@ -204,13 +204,19 @@ extension BlockListView {
     /// Updates the items of the leaves `new` changed from `old`, which begin at leaf `start`: their entries in the
     /// index, the render cache, and the mounted views, whose keys shift by however many items were added or removed.
     /// The list's selection goes: its positions are `old`'s.
+    ///
+    /// Then tiles, holding the top of what shows still, unless `holding` is given: the caller tiles once it's shown all
+    /// its edits (scattered leaves, the last first), holding the anchor it took before the first, which each returns
+    /// shifted past its own items; nil once a reload lands.
+    @discardableResult
     func apply(
         _ new: MarkdownDocument,
         from old: MarkdownDocument,
         start: Int,
         through end: Int? = nil,
-        keeping keptView: TextBlockView? = nil
-    ) {
+        keeping keptView: TextBlockView? = nil,
+        holding held: Anchor?? = nil
+    ) -> Anchor? {
         selection = nil
         blockSelection = nil
         closeClickedLinkCard()
@@ -228,7 +234,7 @@ extension BlockListView {
         }
         let newCount = max(oldEnd - start + delta, 0)
         forgetListNumbers(from: old, to: new, start: start, oldEnd: oldEnd, newCount: newCount)
-        let anchor = captureAnchor(columnGeometry())
+        let anchor = held ?? captureAnchor(columnGeometry())
         let oldItems = items(ofLeaves: start..<oldEnd, leafCount: old.leaves.count)
         for leafIndex in start..<oldEnd {
             forget(old.leaves[leafIndex].id)
@@ -257,18 +263,27 @@ extension BlockListView {
         // A reload that landed as `release` turned the run loop showed its own document afresh, and `new`'s items and
         // the anchor no longer fit what's mounted.
         guard document?.leaves.isIdentical(to: new.leaves) == true else {
+            return nil
+        }
+        measureInPlace(keptView)
+        refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
+        let shiftedAnchor = shifted(anchor, replacing: oldItems, with: entries.count)
+        if held == nil {
+            reshowRelinked(from: old, to: new)
+            tileBlocks(keeping: shiftedAnchor)
+        }
+        return shiftedAnchor
+    }
+
+    /// Measures the block being typed in, if any, whose index entry an edit left an estimate: tiling against it would
+    /// move the blocks below, and the anchor, until the next keystroke measured it.
+    private func measureInPlace(_ view: TextBlockView?) {
+        guard let view, let item = item(of: view), let block = mounted[item] else {
             return
         }
-        if let keptView, let item = item(of: keptView), let block = mounted[item] {
-            // The index holds an estimate for the block being typed in; tiling against it would move the blocks below,
-            // and the anchor, until the next keystroke measured it.
-            let measured = keptView.layOut(width: block.width)
-            index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
-            mounted[item]?.height = measured.height
-        }
-        refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
-        reshowRelinked(from: old, to: new)
-        tileBlocks(keeping: shifted(anchor, replacing: oldItems, with: entries.count))
+        let measured = view.layOut(width: block.width)
+        index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
+        mounted[item]?.height = measured.height
     }
 
     /// `leaves` as runs of neighbors, in order.

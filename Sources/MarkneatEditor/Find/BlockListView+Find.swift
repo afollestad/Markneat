@@ -47,9 +47,11 @@ extension BlockListView {
 
     // MARK: - Selecting matches
 
-    /// The selection, or the caret, in find's offsets: where Find Next looks from.
-    func findSelectedRange() -> NSRange {
-        guard let document, let range = selectedRange() else {
+    /// The selection, or the caret, in find's offsets: what VoiceOver reads as selected, and where Find Next looks from.
+    /// With neither (the find bar has the keyboard), `orLastCaret` takes where the person last was
+    /// (`lastSelectedRange()`), which a search goes on from rather than the top.
+    func findSelectedRange(orLastCaret: Bool = false) -> NSRange {
+        guard let document, let range = selectedRange() ?? (orLastCaret ? lastSelectedRange() : nil) else {
             return NSRange(location: 0, length: 0)
         }
         let text = DocumentText(document)
@@ -63,6 +65,20 @@ extension BlockListView {
         return NSRange(location: start, length: found(range.end) - start)
     }
 
+    /// The blocks selected whole, or the selection or caret in the block that last had the keyboard, while that still
+    /// shows text that takes one: rendered HTML shown again, in the view that showed its source, has the caret at its
+    /// rendered text's end, which counts in source.
+    private func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
+        if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
+            let last = blockSelection.range.upperBound - 1
+            return (DocumentPosition(index: blockSelection.range.lowerBound, offset: 0), DocumentPosition(index: last, offset: length(ofLeaf: last)))
+        }
+        guard let block = keyboardBlock, let item = item(of: block), holdsCaret(index.leaf(ofItem: item)) else {
+            return nil
+        }
+        return selectedRange(in: block)
+    }
+
     /// Selects a match: in its block while the document has the keyboard, or as the list's selection while the find
     /// bar does, which keeps typing in its field.
     func selectFound(_ range: NSRange) {
@@ -73,8 +89,9 @@ extension BlockListView {
         if last.index != first.index {
             last = DocumentPosition(index: first.index, offset: length(ofLeaf: first.index))
         }
-        // A match in rendered HTML shows in its source, where it can be selected as it is.
-        revealSource(ofLeaf: first.index)
+        // A match in rendered HTML shows in its source, where it can be selected as it is, in a read-only file too (where
+        // the block would be selected whole, which Find Next would go on from the end of).
+        revealSource(ofLeaf: first.index, forFind: true)
         // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows
         // it: a space or two along from the model's text, when it shows spaces a save dropped.
         _ = revealedView(ofLeaf: first.index)
@@ -90,6 +107,9 @@ extension BlockListView {
             selection = DocumentSelection(anchor: start, focus: end)
             collapseBlockSelections()
         }
+        // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
+        // it: while the find bar keeps the keyboard, no block takes it to say so.
+        concealSource(unlessShowing: first.index)
     }
 
     func revealFound(_ range: NSRange) {
@@ -248,59 +268,97 @@ extension BlockListView {
 
     // MARK: - Replacing
 
-    /// Replaces a match. Replacements made in one turn of the run loop (Replace All makes them all, last first) undo as
-    /// one step, recorded once they're done.
+    /// Answers whether any of `ranges` can be replaced, as AppKit asks before replacing them: Replace All asks once, with
+    /// every match, then hands each over, last first, and says it's done. Its replacements are gathered and made in one
+    /// commit then (`endReplacingFound()`), as a commit and a refresh each would take minutes over 100,000 matches.
+    func willReplaceFound(_ ranges: [NSRange]) -> Bool {
+        guard ranges.contains(where: canReplace) else {
+            return false
+        }
+        if ranges.count > 1 {
+            pendingReplacements = []
+            // Made by the end of this turn of the run loop even should AppKit not say it's done, unless another document
+            // has come (a reload), where the offsets gathered would land elsewhere.
+            let leaves = document?.leaves
+            Task { @MainActor [weak self] in
+                guard let self, pendingReplacements != nil else {
+                    return
+                }
+                if let leaves, document?.leaves.isIdentical(to: leaves) == true {
+                    endReplacingFound()
+                } else {
+                    pendingReplacements = nil
+                }
+            }
+        }
+        return true
+    }
+
+    /// Replaces a match, or gathers it while Replace All hands them over; one that can't be replaced is left.
+    func replaceFound(_ range: NSRange, with string: String) {
+        guard canReplace(range) else {
+            return
+        }
+        if pendingReplacements != nil {
+            pendingReplacements?.append((range, string))
+        } else {
+            replace([(range, string)], named: "Replace")
+        }
+    }
+
+    /// Makes the replacements Replace All handed over, as one edit and one undo step.
+    func endReplacingFound() {
+        guard let pending = pendingReplacements else {
+            return
+        }
+        pendingReplacements = nil
+        if !pending.isEmpty {
+            replace(pending, named: "Replace All")
+        }
+    }
+
+    /// Whether a match can be replaced: within one block (one cell of a row) that has text, and not in a block too large to
+    /// show whole (`segmented`), which an edit would have laid out at once.
+    func canReplace(_ range: NSRange) -> Bool {
+        guard isEditable, let document, let (leafIndex, local) = Self.found(range, in: document),
+              segmented[document.leaves[leafIndex].id] == nil else {
+            return false
+        }
+        return document.canReplaceText(in: local, ofLeaf: leafIndex)
+    }
+
+    /// Makes `replacements`, each in its block, the last first, so each one's offsets hold until it's made.
     ///
     /// The offsets are the model's, as find searched it, so the model's text is what's replaced, never the view's: a
     /// save can leave a block showing a space its re-read model lacks, which would shift them.
-    func replaceFound(_ range: NSRange, with string: String) {
-        guard isEditable, canReplace(range), let document,
-              let (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
+    private func replace(_ replacements: [(range: NSRange, string: String)], named name: String) {
+        guard let document else {
             return
         }
-        let length = length(ofLeaf: leafIndex)
-        let local = min(range.location - start, length)..<min(NSMaxRange(range) - start, length)
-        let before = document
-        let caret = caretPosition()
-        let selection = selection
-        let replaced = commitEdit(touching: leafIndex) { document in
-            document.replaceText(in: local, ofLeaf: leafIndex, with: string)
-        }
-        guard replaced != nil else {
+        let edits = replacements.compactMap { replacement in
+            Self.found(replacement.range, in: document).map { (leaf: $0.leaf, range: $0.local, string: replacement.string) }
+        }.sorted { ($0.leaf, $0.range.lowerBound) > ($1.leaf, $1.range.lowerBound) }
+        guard let first = edits.last?.leaf else {
             return
         }
-        if replaceBatch == nil {
-            replaceBatch = EditSnapshot(document: before, start: leafIndex, caret: caret, selection: selection, touched: [])
-            Task { @MainActor [weak self] in
-                self?.endReplaceBatch()
+        var leaves: [Int] = []
+        for edit in edits.reversed() where leaves.last != edit.leaf {
+            leaves.append(edit.leaf)
+        }
+        commitStructural(touching: first, named: name, selection: selection, changing: leaves) { document in
+            for edit in edits {
+                document.replaceText(in: edit.range, ofLeaf: edit.leaf, with: edit.string)
             }
         }
-        replaceBatch?.touched?.append(leafIndex)
     }
 
-    /// Whether a match can be replaced: not in a block too large to show whole (`segmented`), which an edit would have
-    /// laid out at once.
-    func canReplace(_ range: NSRange) -> Bool {
-        guard isEditable, let document, let (leafIndex, _) = DocumentText(document).leaf(containing: range.location) else {
-            return false
+    /// `range` of find's string as the leaf holding its start and a range of that leaf's text, ending at most at the
+    /// text's end: a match can run on over the break after it.
+    private static func found(_ range: NSRange, in document: MarkdownDocument) -> (leaf: Int, local: Range<Int>)? {
+        guard let (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
+            return nil
         }
-        return segmented[document.leaves[leafIndex].id] == nil
-    }
-
-    /// Records the replacements just made as one undo step.
-    func endReplaceBatch() {
-        guard let batch = replaceBatch, let touched = batch.touched, let first = touched.min() else {
-            replaceBatch = nil
-            return
-        }
-        replaceBatch = nil
-        let snapshot = EditSnapshot(
-            document: batch.document,
-            start: first,
-            caret: batch.caret,
-            selection: batch.selection,
-            touched: Array(Set(touched))
-        )
-        history.recordStructural(snapshot, named: touched.count > 1 ? "Replace All" : "Replace")
+        let length = document.leaves[leafIndex].summary.displayLength
+        return (leafIndex, min(range.location - start, length)..<min(NSMaxRange(range) - start, length))
     }
 }

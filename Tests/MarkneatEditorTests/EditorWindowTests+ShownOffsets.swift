@@ -18,7 +18,7 @@ extension EditorWindowTests {
         return editing
     }
 
-    private static func view(_ editing: Editing, leaf: Int) -> TextBlockView? {
+    static func view(_ editing: Editing, leaf: Int) -> TextBlockView? {
         editing.list.mounted[editing.list.index.firstItem(ofLeaf: leaf)]?.view
     }
 

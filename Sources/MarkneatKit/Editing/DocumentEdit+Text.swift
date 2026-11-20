@@ -21,22 +21,46 @@ extension MarkdownDocument {
             units.replaceSubrange(range, with: Array(string.utf16))
             replaceContent(at: index, with: .text(String(decoding: units, as: UTF16.self)))
         case .cells(var cells):
-            let separator = PlainTextProjection.cellSeparator.utf16.count
-            var start = 0
-            for (cell, inline) in cells.enumerated() {
-                let end = start + inline.length
-                if range.lowerBound >= start, range.upperBound <= end {
-                    cells[cell] = inline.replacing((range.lowerBound - start)..<(range.upperBound - start), with: string)
-                    replaceContent(at: index, with: .cells(cells))
-                    return true
-                }
-                start = end + separator
+            guard let (cell, start) = Self.cell(holding: range, in: cells) else {
+                return false
             }
-            return false
+            cells[cell] = cells[cell].replacing((range.lowerBound - start)..<(range.upperBound - start), with: string)
+            replaceContent(at: index, with: .cells(cells))
         case .none:
             return false
         }
         return true
+    }
+
+    /// Whether `replaceText(in:ofLeaf:with:)` would replace `range`: asked before committing, so a replacement it would
+    /// leave alone neither marks the file edited nor leaves an undo step.
+    public func canReplaceText(in range: Range<Int>, ofLeaf index: Int) -> Bool {
+        let content = content(at: index)
+        guard range.lowerBound >= 0, range.upperBound <= content.length else {
+            return false
+        }
+        switch content {
+        case .inline, .text:
+            return true
+        case .cells(let cells):
+            return Self.cell(holding: range, in: cells) != nil
+        case .none:
+            return false
+        }
+    }
+
+    /// The cell whose text holds all of `range` of a row's display text, and where its text starts.
+    private static func cell(holding range: Range<Int>, in cells: [InlineContent]) -> (Int, Int)? {
+        let separator = PlainTextProjection.cellSeparator.utf16.count
+        var start = 0
+        for (cell, inline) in cells.enumerated() {
+            let end = start + inline.length
+            if range.lowerBound >= start, range.upperBound <= end {
+                return (cell, start)
+            }
+            start = end + separator
+        }
+        return nil
     }
 }
 

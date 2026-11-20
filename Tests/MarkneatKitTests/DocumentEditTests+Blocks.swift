@@ -86,12 +86,19 @@ extension DocumentEditTests {
         #expect(readsBack(document))
     }
 
+    /// `canReplaceText` answers as `replaceText` would act: within one cell, or any text, but not across cells, in a
+    /// leaf with no text, or past a leaf's end.
     @Test
     func replacingTextInACellStaysInTheCell() {
-        var document = MarkdownParser.parse(SourceBuffer("| ab | cd |\n| - | - |\n"))
+        var document = MarkdownParser.parse(SourceBuffer("| ab | cd |\n| - | - |\n\n***\n\nText\n"))
+        #expect(document.canReplaceText(in: 3..<4, ofLeaf: 0))
+        #expect(!document.canReplaceText(in: 1..<4, ofLeaf: 0))
+        #expect(!document.canReplaceText(in: 0..<0, ofLeaf: 2))
+        #expect(document.canReplaceText(in: 4..<4, ofLeaf: 3))
+        #expect(!document.canReplaceText(in: 4..<5, ofLeaf: 3))
         let replaced4 = document.replaceText(in: 3..<4, ofLeaf: 0, with: "X")
         #expect(replaced4)
-        #expect(written(document) == "| ab | Xd |\n| - | - |\n")
+        #expect(written(document) == "| ab | Xd |\n| - | - |\n\n***\n\nText\n")
         let replaced5 = document.replaceText(in: 1..<4, ofLeaf: 0, with: "Y")
         #expect(!replaced5)
     }

@@ -57,8 +57,9 @@ public final class BlockListView: NSScrollView {
     /// Find's view of the document (`MarkdownFindClient`), and the finder showing its bar above the list.
     let findClient = MarkdownFindClient()
     let textFinder = NSTextFinder()
-    /// Replacements Find is making in one turn of the run loop (Replace All), which undo as one step.
-    var replaceBatch: EditSnapshot?
+    /// Replace All's replacements, gathered as AppKit hands them over, until they're made in one commit
+    /// (`willReplaceFound(_:)`).
+    var pendingReplacements: [(range: NSRange, string: String)]?
     /// Incremental search's matches, in find's offsets, sorted: the canvas highlights those on screen.
     var findMatches: [NSRange] = []
     /// The numbers ordered lists show, by list and item (`displayNumber`), counted as their items are first drawn.

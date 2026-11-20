@@ -28,10 +28,11 @@ extension BlockListView {
         return Set([range.start.index, range.end.index].filter { $0 < document.leaves.count && showsRenderedHTML(document.leaves[$0]) })
     }
 
-    /// Shows leaf `leafIndex`'s HTML source to be edited, when it shows rendered, before the caret goes into it; the block
-    /// that showed its source before goes back to rendered.
-    func revealSource(ofLeaf leafIndex: Int) {
-        guard isEditable, let document, leafIndex >= 0, leafIndex < document.leaves.count,
+    /// Shows leaf `leafIndex`'s HTML source to be edited, when it shows rendered, before the caret goes into it, or to show
+    /// a match find selects in it (`forFind`), in a read-only file too; the block that showed its source before goes back
+    /// to rendered.
+    func revealSource(ofLeaf leafIndex: Int, forFind: Bool = false) {
+        guard isEditable || forFind, let document, leafIndex >= 0, leafIndex < document.leaves.count,
               showsRenderedHTML(document.leaves[leafIndex]) else {
             return
         }
@@ -43,10 +44,16 @@ extension BlockListView {
     /// `view`'s block took the keyboard: the HTML block being edited, when it's another, shows rendered again. `view`'s
     /// block stays where it is on screen, under the click that may have moved the keyboard there.
     func concealSource(keepingStill view: TextBlockView) {
+        concealSource(unlessShowing: item(of: view).map { index.leaf(ofItem: $0) }, keepingStill: view)
+    }
+
+    /// The HTML block showing its source shows rendered again, unless it's leaf `leafIndex`: find went on to a match in
+    /// another block, or a click did in a read-only file, where no block takes the keyboard to say so.
+    func concealSource(unlessShowing leafIndex: Int?, keepingStill view: TextBlockView? = nil) {
         guard let revealed = revealedBlock, let document else {
             return
         }
-        if let item = item(of: view), document.leaves[index.leaf(ofItem: item)].id == revealed {
+        if let leafIndex, leafIndex >= 0, leafIndex < document.leaves.count, document.leaves[leafIndex].id == revealed {
             return
         }
         revealedBlock = nil

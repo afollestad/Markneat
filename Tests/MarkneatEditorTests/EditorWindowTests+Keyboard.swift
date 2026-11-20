@@ -87,7 +87,7 @@ extension EditorWindowTests {
         editing.list.validateEditItem(NSMenuItem(title: "", action: action, keyEquivalent: ""), inBlock: false) == true
     }
 
-    private static func firstView<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
+    static func firstView<View: NSView>(_ type: View.Type, in view: NSView) -> View? {
         (view as? View) ?? view.subviews.lazy.compactMap { firstView(type, in: $0) }.first
     }
 }

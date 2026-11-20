@@ -378,15 +378,18 @@ extension EditorWindowTests {
         editing.list.document = saved
     }
 
-    /// Replace All's replacements, made last first in one turn, undo as one step.
+    /// Replace All's replacements, as AppKit hands them over (asking first, then the last first), undo as one step.
     @Test
-    func replaceAllUndoesAsOneStep() async {
+    func replaceAllUndoesAsOneStep() {
         let editing = Editing("A cat.\n\nNo cats here.\n\nThe cat.\n")
         defer { editing.close() }
-        for location in [25, 10, 2] {
-            editing.list.replaceFound(NSRange(location: location, length: 3), with: "dog")
+        let client = editing.list.findClient
+        let ranges = [25, 10, 2].map { NSRange(location: $0, length: 3) }
+        #expect(client.shouldReplaceCharacters(inRanges: ranges.map { NSValue(range: $0) }, with: ["dog", "dog", "dog"]))
+        for range in ranges {
+            client.replaceCharacters(in: range, with: "dog")
         }
-        await Task { @MainActor in }.value
+        client.didReplaceCharacters()
         #expect(Self.markdown(editing) == "A dog.\n\nNo dogs here.\n\nThe dog.\n")
         #expect(editing.controller.undoManager.undoMenuItemTitle == "Undo Replace All")
         editing.controller.undoManager.undo()
