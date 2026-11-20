@@ -61,8 +61,9 @@ final class OpenDocument {
     @ObservationIgnored private var inFlightCommit: Task<Bool, Never>?
     /// Numbers commits, so one clears `inFlightCommit` only while it's still the one in flight.
     @ObservationIgnored private var commitNumber = 0
-    /// Counts keystrokes, so a commit knows whether more came while it parsed.
-    @ObservationIgnored private var revision = 0
+    /// Counts keystrokes and loads of the text, so a commit knows whether more came while it parsed, and a search match
+    /// whether the text it was placed in is still the editor's.
+    @ObservationIgnored private(set) var revision = 0
     /// Source mode's typing that hasn't reached the session yet, which only a commit of the editor's text lands.
     @ObservationIgnored private var hasPendingText = false {
         didSet { updateUncommitted() }

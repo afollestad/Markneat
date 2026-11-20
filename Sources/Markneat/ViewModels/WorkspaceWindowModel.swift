@@ -91,11 +91,14 @@ final class WorkspaceWindowModel {
     /// the sidebar, Quick Open, a link's card.
     private(set) var keyboard: DocumentKeyboard?
 
-    /// The crawl or index update under way, the latest of a chain each waits on, and a count telling stale ones apart.
-    @ObservationIgnored var indexing: Task<Void, Never>?
+    /// The crawl and index updates under way, in order, each waiting on the one before, and a count telling stale ones
+    /// apart.
+    @ObservationIgnored var indexingChain: [Task<Void, Never>] = []
     @ObservationIgnored var indexGeneration = 0
     @ObservationIgnored var folderDestinationCache: FolderDestinationCache?
     @ObservationIgnored var searching: Task<Void, Never>?
+    /// Counts clicks on search matches, so only the latest selects its match (`openSearchMatch(_:in:)`).
+    @ObservationIgnored var searchMatchOpenings = 0
     @ObservationIgnored var exporting: Task<Void, Never>?
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
     /// The move or copy under way, which the next one waits for (`transfer(_:to:copying:)`).
@@ -264,25 +267,28 @@ final class WorkspaceWindowModel {
         }
     }
 
-    /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place.
+    /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place, where the
+    /// files inside keep their paths, so a search keeps its query.
     func rootMoved() {
         guard isActive else {
             return
         }
-        startShowingRoot(selecting: nil)
+        startShowingRoot(selecting: nil, keepingSearch: true)
         if let url = document?.session?.url {
             openFileRealPath = FileTreeLister.realPath(of: url)
         }
     }
 
-    /// Lists the root, watches it, and reveals `file`.
+    /// Lists the root, watches it, and reveals `file`. Unless `keepingSearch` (the same folder, moved), the search field
+    /// empties: results found under another folder name paths that may not be there.
     @discardableResult
-    private func startShowingRoot(selecting file: String?) -> Task<Void, Never>? {
+    private func startShowingRoot(selecting file: String?, keepingSearch: Bool = false) -> Task<Void, Never>? {
         monitor?.stop()
         monitor = nil
         forgetFileIndex()
-        // Results found under the folder before name paths that may not be there now.
-        searchQuery = ""
+        if !keepingSearch {
+            searchQuery = ""
+        }
         root = services.root(of: workspace)
         guard let root else {
             tree = nil
@@ -293,6 +299,10 @@ final class WorkspaceWindowModel {
         treeRevision += 1
         monitor = services.monitorFactory(root) { [weak self] events in
             self?.filesChanged(events)
+        }
+        // A search kept searches again in the new place, its index crawled straight away.
+        if !searchQuery.isEmpty {
+            searchQueryChanged()
         }
         return Task {
             await loadTree()

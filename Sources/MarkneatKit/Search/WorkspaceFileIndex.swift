@@ -26,7 +26,8 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
     }
 
     /// The index after `events`: files created, removed, or renamed come and go, a folder that appeared is crawled, and
-    /// events FSEvents coalesced or dropped crawl everything again.
+    /// events FSEvents coalesced or dropped crawl everything again. Each path is listed as a crawl would list it
+    /// (`listing(at:relative:unlisted:)`), so the two never disagree.
     @concurrent
     public func updated(for events: [WorkspaceFileEvent]) async -> WorkspaceFileIndex {
         if events.contains(where: { !$0.flags.isDisjoint(with: [.mustRescan, .rootChanged]) }) {
@@ -35,29 +36,31 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
         var files = Set(self.files)
         var folders = Set(self.folders)
         var changed = false
+        var unlisted: [String: Bool] = [:]
         for event in events where event.changesListing {
             guard let relative = relativePath(of: event.path), !relative.isEmpty, !Self.isSkipped(relative) else {
                 continue
             }
-            var isDirectory: ObjCBool = false
-            let exists = FileManager.default.fileExists(atPath: event.path, isDirectory: &isDirectory)
-            let isPackage = isDirectory.boolValue
-                && (try? URL(fileURLWithPath: event.path).resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
-            if !exists || (isDirectory.boolValue && !isPackage) {
-                // Gone, or a folder: whatever was listed below it goes, and a folder's contents come back from a crawl.
+            let listing = listing(at: event.path, relative: relative, unlisted: &unlisted)
+            if listing == .folder || folders.contains(relative) {
+                // A folder, or one no longer listed: whatever was listed below it goes, and a folder's contents come back
+                // from a crawl.
                 let below = relative + "/"
                 let removed = files.filter { $0 == relative || $0.hasPrefix(below) }
                 let removedFolders = folders.filter { $0 == relative || $0.hasPrefix(below) }
                 files.subtract(removed)
                 folders.subtract(removedFolders)
                 changed = changed || !removed.isEmpty || !removedFolders.isEmpty
-                if exists {
+                if listing == .folder {
                     let found = Self.items(below: URL(fileURLWithPath: event.path), prefix: below)
                     files.formUnion(found.files)
                     folders.formUnion(found.folders)
                     changed = folders.insert(relative).inserted || !found.files.isEmpty || !found.folders.isEmpty || changed
+                } else if listing == .file {
+                    // A folder named like Markdown, replaced by a file.
+                    changed = files.insert(relative).inserted || changed
                 }
-            } else if Self.isMarkdownFile(at: URL(fileURLWithPath: event.path)) {
+            } else if listing == .file {
                 changed = files.insert(relative).inserted || changed
             } else {
                 changed = files.remove(relative) != nil || changed
@@ -99,6 +102,48 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
         }
         let prefix = rootRealPath.hasSuffix("/") ? rootRealPath : rootRealPath + "/"
         return realPath.hasPrefix(prefix) ? String(realPath.dropFirst(prefix.count)) : nil
+    }
+
+    /// What a crawl lists at `path` (`relative` below the root): nothing for an item not there by that spelling (a
+    /// case-only rename leaves the old one finding the new where case is ignored), hidden by its flag, a package, or in
+    /// a folder the crawl doesn't enter; a symlink only if it names a Markdown file, as the crawl follows no symlinked
+    /// folder. `unlisted` keeps each folder's answer across a batch, whose events often share them.
+    private func listing(at path: String, relative: String, unlisted: inout [String: Bool]) -> Listing {
+        let url = URL(fileURLWithPath: path)
+        let keys: Set<URLResourceKey> = [.nameKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey]
+        guard let values = try? url.resourceValues(forKeys: keys), values.name == url.lastPathComponent, values.isHidden != true,
+              !isInUnlistedFolder(relative, unlisted: &unlisted) else {
+            return .unlisted
+        }
+        if values.isSymbolicLink == true {
+            return Self.isMarkdownFile(at: url) ? .file : .unlisted
+        }
+        if values.isDirectory == true {
+            return values.isPackage == true ? .unlisted : .folder
+        }
+        return MarkdownFileTypes.isMarkdown(url) ? .file : .unlisted
+    }
+
+    /// Whether a folder above `relative` is one the crawl doesn't enter: a package, whose contents are the file's, a
+    /// folder hidden by its flag, or one not there by that spelling (renamed in case only since the event).
+    private func isInUnlistedFolder(_ relative: String, unlisted: inout [String: Bool]) -> Bool {
+        var folder = rootRealPath.hasSuffix("/") ? String(rootRealPath.dropLast()) : rootRealPath
+        for name in relative.split(separator: "/").dropLast() {
+            folder += "/" + name
+            if let known = unlisted[folder] {
+                if known {
+                    return true
+                }
+                continue
+            }
+            let values = try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.nameKey, .isPackageKey, .isHiddenKey])
+            let isUnlisted = values?.name != String(name) || values?.isPackage == true || values?.isHidden == true
+            unlisted[folder] = isUnlisted
+            if isUnlisted {
+                return true
+            }
+        }
+        return false
     }
 
     /// The Markdown files and folders below `folder`, named from the root by `prefix`.
@@ -151,4 +196,11 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
     private static func sorted(_ files: [String]) -> [String] {
         files.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
+}
+
+/// What the index lists at a path.
+private enum Listing {
+    case unlisted
+    case file
+    case folder
 }

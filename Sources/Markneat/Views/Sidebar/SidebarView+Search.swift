@@ -15,7 +15,7 @@ struct SidebarSearchResults: View {
                     ForEach(result.matches) { match in
                         // A button, so the keyboard and VoiceOver can take it too.
                         Button {
-                            Task { await model.openSearchMatch(match, in: result.path) }
+                            Task { await model.openSearchMatch(match, in: result) }
                         } label: {
                             SidebarSearchMatchRow(match: match, accent: accent)
                                 .frame(maxWidth: .infinity, alignment: .leading)

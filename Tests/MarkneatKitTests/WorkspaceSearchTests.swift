@@ -81,6 +81,88 @@ struct WorkspaceSearchTests {
         #expect(index.files == ["b.md", "c.md", "New/x.md"])
     }
 
+    /// A case-only rename, of a file or a folder, leaves only the new spelling: on a volume that ignores case, the old
+    /// spelling still finds the item.
+    @Test
+    func aCaseOnlyRenameListsItsItemOnce() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("", to: "Notes.md")
+        try folder.write("", to: "Trips/Japan.md")
+        var index = await WorkspaceFileIndex.crawl(folder.url)
+        let real = index.rootRealPath
+        try FileManager.default.moveItem(at: folder.url.appendingPathComponent("Notes.md"), to: folder.url.appendingPathComponent("notes.md"))
+        try FileManager.default.moveItem(at: folder.url.appendingPathComponent("Trips"), to: folder.url.appendingPathComponent("trips"))
+        index = await index.updated(for: [
+            WorkspaceFileEvent(path: real + "/Notes.md", flags: [.renamed]),
+            WorkspaceFileEvent(path: real + "/notes.md", flags: [.renamed]),
+            WorkspaceFileEvent(path: real + "/Trips", flags: [.renamed, .isDirectory]),
+            WorkspaceFileEvent(path: real + "/trips", flags: [.renamed, .isDirectory])
+        ])
+        #expect(index.files == ["notes.md", "trips/Japan.md"])
+        #expect(index.folders == ["trips"])
+        #expect(index == (await WorkspaceFileIndex.crawl(folder.url)))
+    }
+
+    /// A folder renamed in case only before its events were read, or one named like Markdown replaced by a file, lists
+    /// as a crawl would.
+    @Test
+    func foldersChangingCaseOrKindListAsACrawlWould() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("", to: "Notes.md/x.md")
+        var index = await WorkspaceFileIndex.crawl(folder.url)
+        let real = index.rootRealPath
+        try folder.write("", to: "Fresh/in.md")
+        try FileManager.default.moveItem(at: folder.url.appendingPathComponent("Fresh"), to: folder.url.appendingPathComponent("fresh"))
+        try FileManager.default.removeItem(at: folder.url.appendingPathComponent("Notes.md"))
+        try folder.write("", to: "Notes.md")
+        // In the order FSEvents reports them, the file inside under the folder's first spelling.
+        index = await index.updated(for: [
+            WorkspaceFileEvent(path: real + "/Fresh/in.md", flags: [.created]),
+            WorkspaceFileEvent(path: real + "/Fresh", flags: [.created, .renamed, .isDirectory]),
+            WorkspaceFileEvent(path: real + "/fresh", flags: [.renamed, .isDirectory]),
+            WorkspaceFileEvent(path: real + "/Notes.md", flags: [.removed, .created])
+        ])
+        #expect(index.files == ["fresh/in.md", "Notes.md"])
+        #expect(index.folders == ["fresh"])
+        #expect(index == (await WorkspaceFileIndex.crawl(folder.url)))
+    }
+
+    /// FSEvents' changes list only what a crawl would: nothing inside a package or a folder hidden by its flag, nothing
+    /// hidden by its flag, nothing through a symlinked folder, which the crawl doesn't follow, and no symlink named like
+    /// Markdown to a folder or to nothing.
+    @Test
+    func eventsListOnlyWhatACrawlWould() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("", to: "Real/x.md")
+        var index = await WorkspaceFileIndex.crawl(folder.url)
+        let real = index.rootRealPath
+        try folder.write("", to: "Tool.app/Contents/README.md")
+        try folder.write("", to: "Flagged/in.md")
+        try folder.write("", to: "flagged.md")
+        for path in ["Flagged", "flagged.md"] {
+            #expect(chflags(folder.url.appendingPathComponent(path).path, UInt32(UF_HIDDEN)) == 0)
+        }
+        for (link, destination) in [("Link", "Real"), ("Folder.md", "Real"), ("Gone.md", "Missing.md")] {
+            try FileManager.default.createSymbolicLink(atPath: folder.url.appendingPathComponent(link).path, withDestinationPath: destination)
+        }
+        index = await index.updated(for: [
+            WorkspaceFileEvent(path: real + "/Tool.app", flags: [.created, .isDirectory]),
+            WorkspaceFileEvent(path: real + "/Tool.app/Contents/README.md", flags: [.created]),
+            WorkspaceFileEvent(path: real + "/Flagged", flags: [.created, .isDirectory]),
+            WorkspaceFileEvent(path: real + "/Flagged/in.md", flags: [.created]),
+            WorkspaceFileEvent(path: real + "/flagged.md", flags: [.created]),
+            WorkspaceFileEvent(path: real + "/Link", flags: [.created]),
+            WorkspaceFileEvent(path: real + "/Folder.md", flags: [.created]),
+            WorkspaceFileEvent(path: real + "/Gone.md", flags: [.created])
+        ])
+        #expect(index.files == ["Real/x.md"])
+        #expect(index.folders == ["Real"])
+        #expect(index == (await WorkspaceFileIndex.crawl(folder.url)))
+    }
+
     /// Matches ignore case and accents, and carry the line, a preview around them, and their bytes in the file.
     @Test
     func searchFindsMatchesLineByLine() throws {

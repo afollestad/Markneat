@@ -90,7 +90,7 @@ extension WorkspaceWindowModelTests {
         #expect(result.matches.map(\.line) == [0, 2])
 
         // Source mode selects the match in the file's text, "plan" after "A café ".
-        await window.openSearchMatch(result.matches[1], in: result.path)
+        await window.openSearchMatch(result.matches[1], in: result)
         #expect(window.openFile == "Plans.md")
         let document = try #require(window.document)
         try await waitUntil { document.isTextLoaded }

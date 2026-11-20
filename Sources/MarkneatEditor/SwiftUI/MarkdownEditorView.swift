@@ -57,7 +57,7 @@ public final class EditorController {
     /// A caret to place once the view shows its document, as for a new file, or a range to select there, as for a
     /// workspace search's match.
     private var pendingCaret: DocumentPosition?
-    private var pendingSelection: (start: DocumentPosition, end: DocumentPosition)?
+    private(set) var pendingSelection: (start: DocumentPosition, end: DocumentPosition)?
     /// The leaf at the top of the last view shown, and how far into it (which segment, and into that) the view was
     /// scrolled.
     private var place: BlockListPlace?
@@ -77,7 +77,7 @@ public final class EditorController {
     /// group's other actions) puts back nothing over what replaced the document (`EditHistory.restore`).
     private(set) var forgetsUndoAfterStep = false
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
-    private var pendingFocus = false
+    private(set) var pendingFocus = false
     private var pendingFocusCaret: DocumentPosition?
 
     public init() {}
@@ -175,6 +175,15 @@ public final class EditorController {
     /// Where the caret is, when a block in the view has it.
     public func caret() -> DocumentPosition? {
         listView?.caretPosition()
+    }
+
+    /// Where the caret was in the block that last had the keyboard, while its view still shows that block: what a click
+    /// elsewhere (the sidebar's search results) leaves behind, which `caret()`, reading the keyboard's holder, misses.
+    public func lastCaret() -> DocumentPosition? {
+        guard let view = listView, let block = view.keyboardBlock else {
+            return nil
+        }
+        return view.caretPosition(in: block)
     }
 
     /// The selected range of the document, when there is one; `nil` for a bare caret, or no view.

@@ -31,6 +31,11 @@ extension WorkspaceWindowModel {
 
     // MARK: - File index
 
+    /// The crawl or index update under way last, which the next one waits for.
+    var indexing: Task<Void, Never>? {
+        indexingChain.last
+    }
+
     /// Crawls the workspace the first time Quick Open or search needs its files; FSEvents keep it current after.
     func loadFileIndex() {
         guard fileIndex == nil, indexing == nil, let root else {
@@ -47,21 +52,25 @@ extension WorkspaceWindowModel {
         enqueueIndexing { index in await index?.updated(for: events) }
     }
 
-    /// Drops the index, as the window's folder changes or the window closes, stopping a crawl under way.
+    /// Drops the index, as the window's folder changes or the window closes, stopping every crawl and update under way:
+    /// an update queued behind a crawl doesn't stop the crawl it waits on.
     func forgetFileIndex() {
         indexGeneration += 1
-        indexing?.cancel()
-        indexing = nil
+        indexingChain.forEach { $0.cancel() }
+        indexingChain = []
         fileIndex = nil
     }
 
-    /// Waits for the crawl or update under way.
+    /// Waits for the crawl or update under way as it's called, and, while there's no index yet, for the crawl that
+    /// makes one; not for updates queued after, which files changing all the time (a build writing into the workspace)
+    /// would keep coming.
     func fileIndexSettled() async -> WorkspaceFileIndex? {
-        while let task = indexing {
+        var waited = indexing
+        await waited?.value
+        // Each task once: one finished stays in the chain until its clean-up runs.
+        while fileIndex == nil, let task = indexing, task != waited {
+            waited = task
             await task.value
-            if indexing == task {
-                break
-            }
         }
         return fileIndex
     }
@@ -81,12 +90,10 @@ extension WorkspaceWindowModel {
             }
             fileIndex = updated
         }
-        indexing = task
+        indexingChain.append(task)
         Task { [weak self] in
             await task.value
-            if self?.indexing == task {
-                self?.indexing = nil
-            }
+            self?.indexingChain.removeAll { $0 == task }
         }
     }
 
@@ -344,8 +351,13 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Opens `path` and selects `match` in it, in whichever mode shows it, once the file has loaded.
-    func openSearchMatch(_ match: WorkspaceSearchMatch, in path: String) async {
+    /// Opens `result`'s file and selects `match` in it, in whichever mode shows it, once the file has loaded: where its
+    /// text is now, which edits since the search, saved or not, may have moved (`WorkspaceSearcher.relocated`). A match
+    /// whose text is gone only gives the file the keyboard; a later click wins over this one.
+    func openSearchMatch(_ match: WorkspaceSearchMatch, in result: WorkspaceSearchResult) async {
+        let path = result.path
+        searchMatchOpenings += 1
+        let opening = searchMatchOpenings
         // The match takes the keyboard once its file is ready, unless the person has given it to something else by then
         // (`EditorController.select(from:to:)`); the results list's hold on it isn't that.
         hostWindow?.makeFirstResponder(nil)
@@ -359,20 +371,41 @@ extension WorkspaceWindowModel {
             guard await textLoaded(document) else {
                 return
             }
-            // Source mode shows the file's text: its UTF-8 offsets as the text view's UTF-16 ones.
+            // Source mode shows the text as typed: the match's UTF-8 offsets there, as the text view's UTF-16 ones.
             let text = document.editor.currentText()
-            let utf8 = text.utf8
-            guard let start = utf8.index(utf8.startIndex, offsetBy: match.sourceRange.lowerBound, limitedBy: utf8.endIndex),
-                  let end = utf8.index(utf8.startIndex, offsetBy: match.sourceRange.upperBound, limitedBy: utf8.endIndex) else {
+            let revision = document.revision
+            let range = await Self.relocated(match, query: result.query, in: text)
+            // Typing or a reload meanwhile would move the match from where it was found.
+            guard opening == searchMatchOpenings, self.document === document, showsSource, document.revision == revision else {
                 return
             }
-            let location = text.utf16.distance(from: text.utf16.startIndex, to: start)
-            document.editor.select(location, length: text.utf16.distance(from: start, to: end))
+            let utf8 = text.utf8
+            if let range, let start = utf8.index(utf8.startIndex, offsetBy: range.lowerBound, limitedBy: utf8.endIndex),
+               let end = utf8.index(start, offsetBy: range.count, limitedBy: utf8.endIndex) {
+                let location = text.utf16.distance(from: text.utf16.startIndex, to: start)
+                document.editor.select(location, length: text.utf16.distance(from: start, to: end))
+            }
             document.editor.focusIfFree()
-        } else if let start = loaded.position(atSourceOffset: match.sourceRange.lowerBound),
-                  let end = loaded.position(atSourceOffset: match.sourceRange.upperBound) {
-            document.renderedEditor.select(from: start, to: max(end, start))
+        } else {
+            // Placed in the document as it is now, which a reload or an edit meanwhile would make stale.
+            let generation = session.contentGeneration
+            let place = await WorkspaceSearcher.place(of: match, query: result.query, in: loaded, isEdited: session.hasUnsavedChanges)
+            guard opening == searchMatchOpenings, self.document === document, !showsSource, session.contentGeneration == generation else {
+                return
+            }
+            if let place {
+                document.renderedEditor.select(from: place.start, to: place.end)
+            } else {
+                // Where the caret was in this file, or one at its start, as a file opened any other way gets.
+                document.renderedEditor.focus(at: document.renderedEditor.lastCaret() ?? DocumentPosition(index: 0, offset: 0))
+            }
         }
+    }
+
+    /// `WorkspaceSearcher.relocated(_:query:in:)`, off the main actor, since a file it moved in is searched again whole.
+    @concurrent
+    private static func relocated(_ match: WorkspaceSearchMatch, query: String, in text: String) async -> Range<Int>? {
+        WorkspaceSearcher.relocated(match, query: query, in: text)
     }
 
     /// Waits for source mode's editor to hold `document`'s text; `false` when the window moved on to another file or
