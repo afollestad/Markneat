@@ -69,42 +69,91 @@ public enum DocumentOutline {
     }
 
     /// The words between `start` and `end`, wherever they are: the leaves wholly between from their summaries, so a
-    /// selection of a whole 100 MB document costs as little as one of a line; the leaves at either end from their
-    /// text. A word cut by either end counts.
-    public static func wordCount(of document: MarkdownDocument, from start: DocumentPosition, to end: DocumentPosition) -> Int {
+    /// selection of a whole 100 MB document costs as little as one of a line; the leaves at either end from their text,
+    /// a long one's kept in `cache` for the counts that follow it as a selection grows one key at a time (and let go of
+    /// once neither end reads one), or a long one selected whole from its summary. A word cut by either end counts.
+    public static func wordCount(
+        of document: MarkdownDocument,
+        from start: DocumentPosition,
+        to end: DocumentPosition,
+        cache: LeafTextCache? = nil
+    ) -> Int {
         let (lower, upper) = start <= end ? (start, end) : (end, start)
         guard lower.index >= 0, upper.index < document.leaves.count else {
             return 0
         }
+        var reader = LeafReader(document: document, cache: cache)
+        defer {
+            if !reader.readLongLeaf {
+                cache?.removeAll()
+            }
+        }
         if lower.index == upper.index {
-            return words(inLeaf: lower.index, of: document, from: lower.offset, to: upper.offset)
+            return words(inLeaf: lower.index, from: lower.offset, to: upper.offset, reading: &reader)
         }
         let between = upper.index > lower.index + 1
             ? document.leaves.prefixSummary(upTo: upper.index).words - document.leaves.prefixSummary(upTo: lower.index + 1).words
             : 0
-        return words(inLeaf: lower.index, of: document, from: lower.offset, to: nil) + between
-            + words(inLeaf: upper.index, of: document, from: 0, to: upper.offset)
+        return words(inLeaf: lower.index, from: lower.offset, to: nil, reading: &reader) + between
+            + words(inLeaf: upper.index, from: 0, to: upper.offset, reading: &reader)
     }
 
-    /// The words in part of a leaf's text (to its end when `upper` is `nil`); none in a leaf whose summary doesn't
-    /// count words (code), so a selection's count agrees with the document's.
-    private static func words(inLeaf index: Int, of document: MarkdownDocument, from lower: Int, to upper: Int?) -> Int {
+    /// The words in part of a leaf's text, to its end when `upper` is `nil` or reaches its length; none in a leaf whose
+    /// summary doesn't count words (code), so a selection's count agrees with the document's.
+    private static func words(inLeaf index: Int, from lower: Int, to upper: Int?, reading reader: inout LeafReader) -> Int {
+        let leaf = reader.document.leaves[index]
+        let length = leaf.summary.displayLength
+        let isLong = length >= LeafTextCache.threshold
+        // `nil` to the end: blocks selected whole end at the summary's length, short of a footnote reference's text.
+        let end = upper.flatMap { $0 < length ? $0 : nil }
+        // None of it (a selection ending at a block's start, or starting at its end), so none of it read.
+        if let end, end <= lower {
+            return 0
+        }
+        if end == nil, lower >= length {
+            return 0
+        }
+        // A long one whole (blocks selected whole, ⌘A in one long block) from its summary, no text read. A short one's
+        // text is read whole too: a summary counts some words apart (`**` inside a word, an image's), which would make
+        // the count jump as a selection reached the block's end.
+        if lower <= 0, end == nil, isLong {
+            return leaf.summary.words
+        }
         // Only prose is read: a code block's text can run to megabytes, and none of it counts.
-        switch document.leaves[index].kind {
+        switch leaf.kind {
         case .paragraph, .heading, .tableRow:
             break
         case .code, .thematicBreak, .htmlBlock, .raw, .frontMatter, .empty:
             return 0
         }
-        let content = document.content(at: index)
-        switch content {
-        case .inline, .cells:
-            let units = Array(PlainTextProjection.text(of: content).utf16)
-            let start = min(max(lower, 0), units.count)
-            let end = min(max(upper ?? units.count, start), units.count)
-            return InlineMeasure.countWords(in: String(decoding: units[start..<end], as: UTF16.self).utf8)
-        case .text, .none:
-            return 0
+        let units = reader.units(ofLeaf: index)
+        let start = min(max(lower, 0), units.count)
+        let stop = min(max(end ?? units.count, start), units.count)
+        return InlineMeasure.countWords(in: String(decoding: units[start..<stop], as: UTF16.self).utf8)
+    }
+}
+
+/// A selection's ends' text, a long leaf's through the cache, noting whether one was read (the cache is let go of
+/// otherwise).
+///
+/// The text is the leaf's projection as it shows, not `DocumentText`'s, which is cut to the summary's length: that
+/// measures a footnote reference short of the `[^1]` showing, so a count reading it would drop the leaf's last words.
+private struct LeafReader {
+    let document: MarkdownDocument
+    let cache: LeafTextCache?
+    private(set) var readLongLeaf = false
+
+    init(document: MarkdownDocument, cache: LeafTextCache?) {
+        self.document = document
+        self.cache = cache
+    }
+
+    mutating func units(ofLeaf index: Int) -> [UInt16] {
+        let read = { [document] in Array(PlainTextProjection.text(of: document.content(at: index)).utf16) }
+        guard let cache, document.leaves[index].summary.displayLength >= LeafTextCache.threshold else {
+            return read()
         }
+        readLongLeaf = true
+        return cache.units(ofLeaf: index, reading: read)
     }
 }

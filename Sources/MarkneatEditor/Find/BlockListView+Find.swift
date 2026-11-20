@@ -67,8 +67,9 @@ extension BlockListView {
 
     /// The blocks selected whole, or the selection or caret in the block that last had the keyboard, while that still
     /// shows text that takes one: rendered HTML shown again, in the view that showed its source, has the caret at its
-    /// rendered text's end, which counts in source.
-    private func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
+    /// rendered text's end, which counts in source. What shows selected with the keyboard elsewhere, which the status
+    /// bar counts.
+    func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
         if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1
             return (DocumentPosition(index: blockSelection.range.lowerBound, offset: 0), DocumentPosition(index: last, offset: length(ofLeaf: last)))

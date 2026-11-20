@@ -41,7 +41,7 @@ private struct OutlineList: View {
                 ForEach(headings) { heading in
                     // A button, so the keyboard and VoiceOver can take it too.
                     Button {
-                        model.jump(to: heading)
+                        Task { await model.jump(to: heading) }
                     } label: {
                         OutlineRow(heading: heading, indent: CGFloat(heading.level - top) * OutlineRow.indentPerLevel)
                             .frame(maxWidth: .infinity, alignment: .leading)

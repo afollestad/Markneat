@@ -64,6 +64,27 @@ struct DocumentOutlineTests {
         #expect(DocumentOutline.wordCount(of: document, from: DocumentPosition(index: 2, offset: 0), to: DocumentPosition(index: 2, offset: 10)) == 0)
     }
 
+    /// A selection to the end of a paragraph with a footnote reference counts its last words, though the paragraph's
+    /// summary measures the reference shorter than the `[^1]` showing.
+    @Test
+    func aSelectionToTheEndOfAParagraphWithAFootnoteCountsItsLastWords() {
+        let document = MarkdownParser.parse(SourceBuffer("See this[^1] or a\n\n[^1]: note\n"))
+        let shown = DocumentPosition(index: 0, offset: PlainTextProjection.text(of: document.content(at: 0)).utf16.count)
+        // "this[^1] or a", the reference a word of its own, as in the document's total.
+        #expect(DocumentOutline.wordCount(of: document, from: DocumentPosition(index: 0, offset: 4), to: shown) == 4)
+    }
+
+    /// A selection growing to a block's end counts on as its text reads, where the block's summary counts a word split by
+    /// emphasis as two.
+    @Test
+    func aSelectionReachingABlocksEndCountsItsText() {
+        let document = MarkdownParser.parse(SourceBuffer("foo**bar** baz\n"))
+        let shown = PlainTextProjection.text(of: document.content(at: 0)).utf16.count
+        let start = DocumentPosition(index: 0, offset: 0)
+        #expect(DocumentOutline.wordCount(of: document, from: start, to: DocumentPosition(index: 0, offset: shown - 1)) == 2)
+        #expect(DocumentOutline.wordCount(of: document, from: start, to: DocumentPosition(index: 0, offset: shown)) == 2)
+    }
+
     /// The page holds the document's HTML (a hard break as `<br>`) under the style given, its local images pointed into
     /// the folder beside it, once each, and web images left as they are.
     @Test

@@ -99,6 +99,8 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var searching: Task<Void, Never>?
     /// Counts clicks on search matches, so only the latest selects its match (`openSearchMatch(_:in:)`).
     @ObservationIgnored var searchMatchOpenings = 0
+    /// Counts clicks on outline headings, so only the latest takes source mode's caret (`jump(to:)`).
+    @ObservationIgnored var outlineJumps = 0
     @ObservationIgnored var exporting: Task<Void, Never>?
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
     /// The move or copy under way, which the next one waits for (`transfer(_:to:copying:)`).

@@ -166,7 +166,8 @@ public struct DocumentText: Sendable {
 
 /// The text of the last long leaf a `DocumentText` read, kept for the queries that follow one another (VoiceOver reads
 /// line after line): reading a 100 MB code block's text takes a few hundred milliseconds each time. Its leaf is named by
-/// index, so whoever keeps one empties it as their document changes (`removeAll()`).
+/// index, so whoever keeps one empties it as their document changes (`removeAll()`). A selection's word count keeps its
+/// own (`DocumentOutline.wordCount(of:from:to:cache:)`): its text isn't cut to the leaf's summary as `DocumentText`'s is.
 public final class LeafTextCache: Sendable {
     /// Leaves at least this long, in UTF-16 units, are kept.
     public static let threshold = 32_768

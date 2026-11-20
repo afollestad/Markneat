@@ -22,6 +22,7 @@ public final class BlockListView: NSScrollView {
         didSet {
             findClient.document = document
             shownDrifts.removeAll()
+            selectionTextCache.removeAll()
             accessibilityValueDidChange()
         }
     }
@@ -50,6 +51,9 @@ public final class BlockListView: NSScrollView {
     /// edit (`BlockListView+Accessibility.swift`).
     var accessibilityValueCache: String?
     let accessibilityTextCache = LeafTextCache()
+    /// A long block's text as the selection's word count last read it (`EditorController.selectedWordCount()`), until
+    /// the next edit or a count that reads no long block.
+    let selectionTextCache = LeafTextCache()
     /// Writing Tools over the document, which the canvas's coordinator works through (`WritingToolsSession`).
     let writingTools = WritingToolsSession()
     /// VoiceOver's Headings rotor, whose search this view answers.
@@ -90,8 +94,14 @@ public final class BlockListView: NSScrollView {
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
     var shiftClickAnchor: DocumentPosition?
-    /// The block that has, or last had, the keyboard.
-    weak var keyboardBlock: TextBlockView?
+    /// The block that has, or last had, the keyboard, whose selection still shows while the keyboard is elsewhere.
+    weak var keyboardBlock: TextBlockView? {
+        didSet {
+            if keyboardBlock !== oldValue {
+                shownSelectionDidChange()
+            }
+        }
+    }
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = NSPasteboard.general
     /// Where a drag's events come from, in place of the window's queue: a test's own. (A test can't post events, since

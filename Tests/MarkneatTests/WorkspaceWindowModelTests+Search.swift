@@ -117,8 +117,74 @@ extension WorkspaceWindowModelTests {
         try await waitUntil { document.isTextLoaded }
         await document.refreshHeadings(waiting: true)
         #expect(document.headings.map(\.title) == ["One", "Two"])
-        window.jump(to: document.headings[1])
+        await window.jump(to: document.headings[1])
         #expect(document.editor.selectedLocation() == ("# One\n\nText.\n\n## " as NSString).length)
+        await window.deactivate()
+    }
+
+    /// A heading clicked in source mode takes the caret to it in the text as typed, before the typing above it has
+    /// reached the session (the outline's places are read from the text as last committed), and to a heading typed
+    /// into since, which the commit makes a new block.
+    @Test
+    func aHeadingTakesSourceModesCaretPastTypingNotYetCommitted() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# One\n\nText.\n\n## Two\n\nMore.\n".utf8).write(to: notes.appendingPathComponent("Doc.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open("Doc.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        await document.refreshHeadings(waiting: true)
+        let two = try #require(document.headings.last)
+        // A keystroke, as the source editor reports one.
+        document.editor.load("Added.\n\n# One\n\nText.\n\n## Two\n\nMore.\n")
+        document.editor.onTextChange?()
+
+        await window.jump(to: two)
+        #expect(document.editor.selectedLocation() == ("Added.\n\n# One\n\nText.\n\n## " as NSString).length)
+
+        document.editor.load("Added.\n\n# One\n\nText.\n\n## Two!\n\nMore.\n")
+        document.editor.onTextChange?()
+        document.editor.select(0)
+        await window.jump(to: two)
+        #expect(document.editor.selectedLocation() == ("Added.\n\n# One\n\nText.\n\n## " as NSString).length)
+        await window.deactivate()
+    }
+
+    /// A heading clicked in source mode while typing commits (a large file's commit parses for seconds), then typed on
+    /// from, or the caret put elsewhere, leaves the caret there.
+    @Test
+    func aHeadingClickedThenTypedPastLeavesTheCaret() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# One\n\nText.\n\n## Two\n\nMore.\n".utf8).write(to: notes.appendingPathComponent("Doc.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open("Doc.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        await document.refreshHeadings(waiting: true)
+        let two = try #require(document.headings.last)
+        document.editor.load("Added.\n\n# One\n\nText.\n\n## Two\n\nMore.\n")
+        document.editor.onTextChange?()
+
+        document.editor.select(5)
+        var jump = Task { await window.jump(to: two) }
+        // The next keystroke lands while the jump waits on the commit: a forward delete, leaving the caret.
+        await Task.yield()
+        document.editor.load("Added\n\n# One\n\nText.\n\n## Two\n\nMore.\n")
+        document.editor.onTextChange?()
+        await jump.value
+        #expect(document.editor.selectedLocation() == 5)
+
+        document.editor.load("Added!\n\n# One\n\nText.\n\n## Two\n\nMore.\n")
+        document.editor.onTextChange?()
+        jump = Task { await window.jump(to: two) }
+        await Task.yield()
+        document.editor.select(3)
+        await jump.value
+        #expect(document.editor.selectedLocation() == 3)
         await window.deactivate()
     }
 

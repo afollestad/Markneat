@@ -374,6 +374,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         }
         if window?.firstResponder === self {
             list?.selectionDidChange()
+        } else if list?.keyboardBlock === self {
+            // Selected into with the keyboard elsewhere (find collapsing it for a match), where it still shows.
+            list?.shownSelectionDidChange()
         }
     }
 

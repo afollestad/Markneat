@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatKit
+@testable import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
@@ -43,6 +43,82 @@ extension EditorWindowTests {
         // Within one block, the block's own selection.
         editing.controller.select(from: DocumentPosition(index: 2, offset: 0), to: DocumentPosition(index: 2, offset: 9))
         #expect(editing.list.selection == nil && editing.controller.selectedWordCount() == 1)
+    }
+
+    /// The words counted are those that show selected, with the keyboard elsewhere too (the find bar, the sidebar), and
+    /// the app hears as that changes without it: find collapsing the selection for a match, or its block scrolled away
+    /// and let go of.
+    @Test
+    func theCountFollowsWhatShowsSelectedWithTheKeyboardElsewhere() throws {
+        let editing = Editing(Self.navigatedMarkdown)
+        defer { editing.close() }
+        var moves = 0
+        editing.controller.onSelectionChange = { moves += 1 }
+        let paragraph = (DocumentPosition(index: 2, offset: 0), DocumentPosition(index: 2, offset: 9))
+        editing.controller.select(from: paragraph.0, to: paragraph.1)
+        #expect(editing.focused != nil)
+        editing.window.makeFirstResponder(nil)
+        #expect(editing.controller.selectedWordCount() == 1)
+
+        var before = moves
+        editing.list.collapseBlockSelections()
+        #expect(moves > before)
+        #expect(editing.controller.selectedWordCount() == nil)
+
+        editing.controller.select(from: paragraph.0, to: paragraph.1)
+        editing.window.makeFirstResponder(nil)
+        #expect(editing.controller.selectedWordCount() == 1)
+        before = moves
+        editing.list.scroll(toLeaf: 55)
+        editing.list.tile()
+        #expect(moves > before)
+        #expect(editing.controller.selectedWordCount() == nil)
+    }
+
+    /// Counting a selection in a long block reads the block's text once, for every move of the selection after it (a
+    /// Shift-arrow at a time), not again for each: a multi-megabyte paragraph's takes a good part of a second. The
+    /// whole block selected reads none of it: its summary has its words.
+    @Test
+    func aSelectionInALongBlockReadsItsTextOnce() {
+        let editing = Editing("# Title\n\n" + String(repeating: "word ", count: LeafTextCache.threshold / 5 + 1) + "end\n")
+        defer { editing.close() }
+        let cache = editing.list.selectionTextCache
+        func isCached() -> Bool {
+            var read = false
+            _ = cache.units(ofLeaf: 1) {
+                read = true
+                return []
+            }
+            cache.removeAll()
+            return !read
+        }
+        let length = editing.document.leaves[1].summary.displayLength
+        editing.controller.select(from: DocumentPosition(index: 1, offset: 0), to: DocumentPosition(index: 1, offset: length))
+        #expect(editing.controller.selectedWordCount() == LeafTextCache.threshold / 5 + 2)
+        #expect(!isCached())
+
+        let start = DocumentPosition(index: 1, offset: 0)
+        editing.controller.select(from: start, to: DocumentPosition(index: 1, offset: 9))
+        #expect(editing.controller.selectedWordCount() == 2)
+        #expect(isCached())
+
+        // Kept only while a selection grows in it, and only for the text it was read from.
+        _ = editing.controller.selectedWordCount()
+        editing.controller.select(from: start, to: start)
+        #expect(editing.controller.selectedWordCount() == nil)
+        #expect(!isCached())
+        editing.controller.select(from: start, to: DocumentPosition(index: 1, offset: 9))
+        _ = editing.controller.selectedWordCount()
+        editing.controller.select(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 0, offset: 3))
+        #expect(editing.controller.selectedWordCount() == 1)
+        #expect(!isCached())
+        editing.controller.select(from: start, to: DocumentPosition(index: 1, offset: 9))
+        _ = editing.controller.selectedWordCount()
+        editing.place(1, 0)
+        editing.type("a b c ")
+        editing.controller.select(from: start, to: DocumentPosition(index: 1, offset: 9))
+        // "a b c wor".
+        #expect(editing.controller.selectedWordCount() == 4)
     }
 }
 

@@ -15,19 +15,34 @@ extension WorkspaceWindowModel {
     }
 
     /// Takes the open file to `heading`: scrolled to the top of the rendered view with the caret at its start, or the
-    /// caret on its line in source mode.
-    func jump(to heading: OutlineHeading) {
+    /// caret on its line in source mode, once what was typed there has reached the session: the heading's place is
+    /// read from the text as last committed, and typing above it since would put the caret that far short.
+    func jump(to heading: OutlineHeading) async {
         guard let document else {
             return
         }
-        if showsSource {
-            if let location = document.sourceLocation(ofBlock: heading.id, near: heading.leaf) {
-                document.editor.select(location)
-                document.editor.focus()
-            }
-        } else {
+        outlineJumps += 1
+        let jump = outlineJumps
+        guard showsSource else {
             document.renderedEditor.jump(toBlock: heading.id, near: heading.leaf)
+            return
         }
+        // A heading typed into since is a new block once committed, which only the text before can still find.
+        let uncommitted = document.session?.hasUncommittedEdits == true ? document.sourceLocation(ofBlock: heading.id, near: heading.leaf) : nil
+        document.editor.finishComposition()
+        let revision = document.revision
+        let caret = document.editor.selectedLocation()
+        let keyboard = Self.keyboardHolder(hostWindow?.firstResponder)
+        await document.commitPendingText()
+        // A large file's commit parses for seconds, in which the person may have typed on, put the caret elsewhere (or
+        // begun composing there), or the keyboard.
+        guard jump == outlineJumps, self.document === document, showsSource, document.revision == revision,
+              document.editor.selectedLocation() == caret, Self.keyboardHolder(hostWindow?.firstResponder) === keyboard,
+              let location = document.sourceLocation(ofBlock: heading.id, near: heading.leaf) ?? uncommitted else {
+            return
+        }
+        document.editor.select(location)
+        document.editor.focus()
     }
 
     // MARK: - Export

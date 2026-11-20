@@ -321,6 +321,13 @@ extension BlockListView {
         controller?.onSelectionChange?()
     }
 
+    /// What shows selected may have changed without the keyboard in the document's text: the block that last had it was
+    /// selected into, or let go of. The app's count follows what shows (`EditorController.selectedWordCount()`), which
+    /// would otherwise stay as it was when the keyboard left.
+    func shownSelectionDidChange() {
+        controller?.onSelectionChange?()
+    }
+
     /// A block took the keyboard (a click, the caret placed), so the list's selection is over.
     func blockDidTakeKeyboard(_ view: TextBlockView) {
         closeLinkCard()
