@@ -189,7 +189,7 @@ nonisolated enum BlockRenderer {
 
     private static func raw(_ text: String, panel: Bool, theme: EditorTheme, segment: Int, segments: Int, wraps: Bool = true) -> RenderedBlock {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = (theme.pointsPerEm * 0.2).rounded()
+        style.lineSpacing = (theme.pointsPerEm * EditorMetrics.codeLineSpacing).rounded()
         if !wraps {
             // Laid out in a container wider than any line (`BlockMeasurer.unwrappedWidth`), a line starting in a
             // right-to-left script would align to its far edge, out of reach.

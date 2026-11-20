@@ -8,6 +8,7 @@ struct AppearanceSettingsPage: View {
 
     var body: some View {
         let current = model.settings
+        let fonts = model.fonts
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
             SettingsFormSection("Theme") {
                 SettingsFormRow(showsDivider: false) {
@@ -17,9 +18,9 @@ struct AppearanceSettingsPage: View {
                 }
             }
             SettingsFormSection("Fonts") {
-                fontRow("Body", selection: binding(\.bodyFont), options: FontFamilies.choices(including: current.bodyFont))
-                fontRow("Headings", selection: binding(\.headingFont), options: FontFamilies.choices(including: current.headingFont))
-                fontRow("Code", selection: binding(\.codeFont), options: FontFamilies.codeChoices(including: current.codeFont), isCode: true)
+                fontRow("Body", selection: binding(\.bodyFont), options: fonts.choices(including: current.bodyFont))
+                fontRow("Headings", selection: binding(\.headingFont), options: fonts.choices(including: current.headingFont))
+                fontRow("Code", selection: binding(\.codeFont), options: fonts.codeChoices(including: current.codeFont), isCode: true)
             }
             SettingsFormSection("Layout") {
                 SettingsFormRow {
@@ -58,7 +59,7 @@ struct AppearanceSettingsPage: View {
             }
             SettingsFormSection("Preview") {
                 let shape = RoundedRectangle(cornerRadius: SettingsScreenLayout.settingsSectionCornerRadius, style: .continuous)
-                AppearancePreview(settings: current)
+                AppearancePreview(settings: current, fontsGeneration: fonts.generation)
                     .frame(height: 230)
                     .clipShape(shape)
                     // The rendered view's background matches the window's, so without an edge the note floats unframed.
@@ -71,7 +72,7 @@ struct AppearanceSettingsPage: View {
     private func fontRow(_ title: String, selection: Binding<FontChoice>, options: [FontChoice], isCode: Bool = false) -> some View {
         SettingsFormRow(showsDivider: !isCode) {
             SettingsResponsiveControlRow(title, horizontalControlSizing: .intrinsic) {
-                SettingsMenuPicker(title, selection: selection, options: options) { FontFamilies.title(for: $0, isCode: isCode) }
+                SettingsMenuPicker(title, selection: selection, options: options) { model.fonts.title(for: $0, isCode: isCode) }
             }
         }
     }
@@ -170,43 +171,6 @@ enum LineSpacingPreset {
     }
 }
 
-/// The font families a font picker offers: every installed family for text, the fixed-pitch ones for code. Read once,
-/// as the Settings window first shows them.
-@MainActor
-enum FontFamilies {
-    static let text: [String] = NSFontManager.shared.availableFontFamilies.filter { !$0.hasPrefix(".") }.sorted()
-    /// `text`, for telling every option's title apart from a missing family's without a scan per option.
-    private static let installed = Set(text)
-
-    static let monospaced: [String] = Array(Set((NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []).compactMap { name in
-        NSFont(name: name, size: 12)?.familyName
-    })).filter { !$0.hasPrefix(".") }.sorted()
-
-    /// The system's, New York, and every installed family, with `current` when it isn't installed (chosen on another Mac).
-    static func choices(including current: FontChoice) -> [FontChoice] {
-        including(current, in: [.system, .newYork] + text.map(FontChoice.family))
-    }
-
-    static func codeChoices(including current: FontChoice) -> [FontChoice] {
-        including(current, in: [.system] + monospaced.map(FontChoice.family))
-    }
-
-    static func title(for choice: FontChoice, isCode: Bool = false) -> String {
-        switch choice {
-        case .system:
-            isCode ? "SF Mono" : "System"
-        case .newYork:
-            "New York"
-        case .family(let name):
-            installed.contains(name) ? name : "\(name) (Not Installed)"
-        }
-    }
-
-    private static func including(_ current: FontChoice, in choices: [FontChoice]) -> [FontChoice] {
-        choices.contains(current) ? choices : choices + [current]
-    }
-}
-
 /// A short note in the rendered view, drawn with the settings being chosen: what the Appearance page changes, live.
 private struct AppearancePreview: NSViewRepresentable {
     static let markdown = """
@@ -222,6 +186,8 @@ private struct AppearancePreview: NSViewRepresentable {
     """
 
     let settings: AppSettings
+    /// `InstalledFonts.generation`: a family installed or removed resolves anew.
+    let fontsGeneration: Int
     @Environment(\.appAccent) private var accent
 
     func makeNSView(context: Context) -> BlockListView {

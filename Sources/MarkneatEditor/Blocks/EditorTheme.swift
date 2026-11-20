@@ -4,8 +4,9 @@ import MarkneatKit
 /// How the rendered view looks: the text size and accent everything else derives from, the fonts of body text,
 /// headings, and code, the space between lines, and how wide the column runs. Colors are dynamic system colors that
 /// resolve at draw time, so one theme serves light and dark alike, and an appearance change never re-measures; a change
-/// of anything else here re-renders the blocks on screen and measures them again (`BlockListView.setTheme`), while blocks
-/// off screen keep their heights until they show.
+/// of anything else here re-renders the blocks on screen and measures them again (`BlockListView.setTheme`), while
+/// blocks off screen rescale with the text size, the column's width, and the fonts and line spacing (`TextScales`)
+/// until they're measured again.
 ///
 /// Nonisolated, so `BlockRenderer` and `BlockMeasurer` can build and measure text off the main actor.
 nonisolated public struct EditorTheme: Sendable, Equatable {
@@ -41,7 +42,7 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
         let body = Self.font(bodyFont, size: textSize, weight: .regular)
         fonts = ResolvedFonts(
             body: body,
-            boldBody: BlockRenderer.font(base: body, bold: true, italic: false),
+            boldBody: BlockRenderer.styledFont(base: body, bold: true, italic: false).font,
             code: Self.codeFont(codeFont, size: (textSize * Self.codeScale).rounded()),
             headings: Self.headingScales.enumerated().map { level, scale in
                 Self.font(headingFont, size: (textSize * scale).rounded(), weight: level < 2 ? .bold : .semibold)
@@ -49,11 +50,17 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
         )
     }
 
-    /// Two themes look alike when what they're made from does; the fonts follow from it.
+    /// Two themes look alike when what they're made from does, and their fonts resolved to the same faces: a family
+    /// installed or removed in between resolves to another.
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.textSize == rhs.textSize && lhs.accent == rhs.accent && lhs.bodyFontChoice == rhs.bodyFontChoice
             && lhs.headingFontChoice == rhs.headingFontChoice && lhs.codeFontChoice == rhs.codeFontChoice
-            && lhs.lineSpacing == rhs.lineSpacing && lhs.columnWidth == rhs.columnWidth
+            && lhs.lineSpacing == rhs.lineSpacing && lhs.columnWidth == rhs.columnWidth && lhs.fonts.faces == rhs.fonts.faces
+    }
+
+    /// Whether text lays out in `other` as in this theme, but for its size: in the same faces, the same line spacing.
+    func laysOutLike(_ other: EditorTheme) -> Bool {
+        lineSpacing == other.lineSpacing && fonts.faces == other.fonts.faces
     }
 
     /// Line spacing, in em, unless a theme says otherwise; estimates (`BlockEstimator`) assume it.
@@ -122,4 +129,9 @@ nonisolated private struct ResolvedFonts: @unchecked Sendable {
     let code: NSFont
     /// Levels 1 through 6.
     let headings: [NSFont]
+
+    /// Each font's face, whatever its size.
+    var faces: [String] {
+        ([body, boldBody, code] + headings).map(\.fontName)
+    }
 }

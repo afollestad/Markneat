@@ -32,6 +32,7 @@ final class AppServices {
     let files: FileOperations
     let windows = WindowDirectory()
     let menuTracking = MenuTracking()
+    let installedFonts: InstalledFonts
     private(set) lazy var router = WorkspaceRouter(services: self)
     private(set) lazy var lifecycle = AppLifecycle(services: self)
     private let updateManager: AppUpdateManager
@@ -67,9 +68,11 @@ final class AppServices {
         storage: any DocumentStorage = FileSystemDocumentStorage(),
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
         updates: AppUpdateManager? = nil,
-        updateHelper: PendingUpdateHelper = PendingUpdateHelper()
+        updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
+        fontChanges: NotificationCenter = .default
     ) {
         self.profile = profile
+        installedFonts = InstalledFonts(center: fontChanges)
         self.system = system
         self.clock = clock
         self.monitorFactory = monitorFactory

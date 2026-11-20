@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import MarkneatEditor
 import MarkneatKit
 
@@ -316,6 +316,13 @@ extension WorkspaceWindowModel {
     /// What the editor shows text with.
     var editorSettings: AppSettings {
         services.settings.settings
+    }
+
+    /// The rendered view's look, from `editorSettings`, with its families looked up among the fonts installed now: a
+    /// view that reads it builds it again as fonts are installed or removed (`InstalledFonts.generation`).
+    func editorTheme(accent: NSColor) -> EditorTheme {
+        _ = services.installedFonts.generation
+        return EditorTheme(editorSettings, accent: accent)
     }
 
     /// Saves now (⌘S, Retry), with whatever was just typed.

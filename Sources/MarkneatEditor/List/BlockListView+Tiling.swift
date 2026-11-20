@@ -376,6 +376,31 @@ extension BlockListView {
         }
     }
 
+    /// The leaf at the top of the view, which of its segments (a long block shows in several), and how far into that
+    /// segment the view is scrolled, to come back to (`scroll(toLeaf:segment:offset:)`): by segment, since the heights
+    /// of the ones before it are estimates again once the document is shown afresh.
+    public func topPlace() -> BlockListPlace? {
+        guard index.count > 0 else {
+            return nil
+        }
+        return captureAnchor(columnGeometry()).map { anchor in
+            let leaf = index.leaf(ofItem: anchor.item)
+            return BlockListPlace(leaf: leaf, segment: anchor.item - index.firstItem(ofLeaf: leaf), offset: anchor.offset)
+        }
+    }
+
+    /// Scrolls so segment `segment` of leaf `leaf` (its last, when it has fewer) is `offset` points above the top of the
+    /// view.
+    public func scroll(toLeaf leaf: Int, segment: Int = 0, offset: Double = 0) {
+        guard index.count > 0 else {
+            return
+        }
+        let leaf = min(max(leaf, 0), index.leafCount - 1)
+        let first = index.firstItem(ofLeaf: leaf)
+        let end = leaf + 1 < index.leafCount ? index.firstItem(ofLeaf: leaf + 1) : index.count
+        tileBlocks(keeping: Anchor(item: min(first + max(segment, 0), max(end - 1, first)), offset: offset))
+    }
+
     /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view. The
     /// distance is from estimates where blocks aren't measured, and blocks measured as they come into view hold the top
     /// one still (anchor correction), so `item` can land elsewhere: it looks again, a few times at most, before the

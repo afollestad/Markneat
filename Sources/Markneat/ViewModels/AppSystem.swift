@@ -22,9 +22,14 @@ protocol AppSystem: AnyObject {
     /// Page Setup, changing `info`, as a sheet on `window`.
     func runPageSetup(_ info: NSPrintInfo, in window: NSWindow?) async
     var isDefaultMarkdownApp: Bool { get }
+    /// Throws only when the change fails: macOS may ask the person first, and their keeping another app is no failure.
     func makeDefaultMarkdownApp() async throws
     /// Asks, once, whether Markneat should open Markdown files.
     func askToBecomeDefaultMarkdownApp() -> Bool
+    /// Says Markneat already opens Markdown files.
+    func showAlreadyDefaultMarkdownApp()
+    /// Says Markneat couldn't be made the app that opens Markdown files, and why.
+    func showDefaultMarkdownAppFailure(reason: String)
     /// Asks what to do with edits to `fileName` that couldn't be saved as its window closed: `true` does what
     /// `situation` allows to save them (try again, keep this version, restore the file), `false` discards them.
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool
@@ -167,7 +172,19 @@ final class LiveSystem: AppSystem {
     }
 
     func makeDefaultMarkdownApp() async throws {
-        try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: Self.markdownType)
+        do {
+            try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: Self.markdownType)
+        } catch where Self.isDeclined(error) {
+            // They kept their app when macOS asked.
+        }
+    }
+
+    /// Whether `error` is the person declining macOS's own question rather than the change failing: a cancellation,
+    /// in Cocoa's terms or as `userCanceledErr`.
+    static func isDeclined(_ error: any Error) -> Bool {
+        let error = error as NSError
+        return (error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError)
+            || (error.domain == NSOSStatusErrorDomain && error.code == userCanceledErr)
     }
 
     func askToBecomeDefaultMarkdownApp() -> Bool {
@@ -177,6 +194,21 @@ final class LiveSystem: AppSystem {
         alert.addButton(withTitle: "Make Default")
         alert.addButton(withTitle: "Not Now")
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func showAlreadyDefaultMarkdownApp() {
+        let alert = NSAlert()
+        alert.messageText = "Markneat is already your default Markdown app."
+        alert.informativeText = "Markdown files you open from Finder open in Markneat."
+        alert.runModal()
+    }
+
+    func showDefaultMarkdownAppFailure(reason: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Markneat couldn't become your default Markdown app."
+        alert.informativeText = reason
+        alert.runModal()
     }
 
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {

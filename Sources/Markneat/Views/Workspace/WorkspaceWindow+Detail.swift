@@ -72,7 +72,7 @@ private struct SessionPane: View {
                         document: isReady ? session.document : session.preview,
                         generation: session.contentGeneration,
                         isComplete: isReady,
-                        theme: EditorTheme(settings, accent: accent),
+                        theme: model.editorTheme(accent: accent),
                         isEditable: session.isEditable,
                         imageDirectory: session.url.deletingLastPathComponent(),
                         allowsRemoteImages: model.allowsRemoteImages,

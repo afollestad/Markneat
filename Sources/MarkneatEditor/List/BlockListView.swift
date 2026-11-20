@@ -205,6 +205,7 @@ public final class BlockListView: NSScrollView {
             }
         }
         index.pointsPerEm = theme.pointsPerEm
+        index.scales = TextScales(theme)
         setUpWritingTools()
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
     }
@@ -301,11 +302,11 @@ public final class BlockListView: NSScrollView {
     /// Builds the height index for `document` from estimates.
     private func estimate(_ document: MarkdownDocument?, width: CGFloat) {
         if let document {
-            let built = BlockEstimator.build(document, pointsPerEm: theme.pointsPerEm, width: width)
+            let built = BlockEstimator.build(document, pointsPerEm: theme.pointsPerEm, width: width, scales: index.scales)
             index = built.index
             segmented = built.segmented
         } else {
-            index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: theme.pointsPerEm, width: width)
+            index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: theme.pointsPerEm, width: width, scales: index.scales)
             segmented = [:]
         }
     }
@@ -340,6 +341,16 @@ public final class BlockListView: NSScrollView {
         commitMarkedText()
         let geometry = columnGeometry()
         let anchor = captureAnchor(geometry)
+        // Every height is in em, so another text size only rescales; other faces or line spacing lay text out anew, and
+        // what was measured is a guess until measured again, around the view as it's left alone (`schedulePrefetch`).
+        let laysOutAlike = theme.laysOutLike(self.theme)
+        if !laysOutAlike {
+            index.relayOut()
+        }
+        if !laysOutAlike || theme.textSize != self.theme.textSize {
+            // Measured from fonts: not for a change of accent or column width alone.
+            index.scales = TextScales(theme)
+        }
         self.theme = theme
         index.pointsPerEm = theme.pointsPerEm
         renderCache.removeAll()
@@ -349,31 +360,6 @@ public final class BlockListView: NSScrollView {
         prefetch = nil
         generation += 1
         tileBlocks(keeping: anchor)
-    }
-
-    /// The leaf at the top of the view, which of its segments (a long block shows in several), and how far into that
-    /// segment the view is scrolled, to come back to (`scroll(toLeaf:segment:offset:)`): by segment, since the heights
-    /// of the ones before it are estimates again once the document is shown afresh.
-    public func topPlace() -> BlockListPlace? {
-        guard index.count > 0 else {
-            return nil
-        }
-        return captureAnchor(columnGeometry()).map { anchor in
-            let leaf = index.leaf(ofItem: anchor.item)
-            return BlockListPlace(leaf: leaf, segment: anchor.item - index.firstItem(ofLeaf: leaf), offset: anchor.offset)
-        }
-    }
-
-    /// Scrolls so segment `segment` of leaf `leaf` (its last, when it has fewer) is `offset` points above the top of the
-    /// view.
-    public func scroll(toLeaf leaf: Int, segment: Int = 0, offset: Double = 0) {
-        guard index.count > 0 else {
-            return
-        }
-        let leaf = min(max(leaf, 0), index.leafCount - 1)
-        let first = index.firstItem(ofLeaf: leaf)
-        let end = leaf + 1 < index.leafCount ? index.firstItem(ofLeaf: leaf + 1) : index.count
-        tileBlocks(keeping: Anchor(item: min(first + max(segment, 0), max(end - 1, first)), offset: offset))
     }
 
     public override func viewDidMoveToWindow() {

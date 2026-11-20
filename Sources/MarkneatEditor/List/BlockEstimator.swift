@@ -11,17 +11,18 @@ nonisolated enum BlockEstimator {
         var segmented: [BlockID: SegmentedText]
     }
 
-    /// Body text's average character width and line height, in em, from the system font and `EditorTheme.defaultLineSpacing`.
+    /// Body text's average character width and line height, in em, in the default theme (the system font and
+    /// `EditorTheme.defaultLineSpacing`), which the index's `TextScales` take to the theme shown.
     static let bodyCharacterWidth = 0.5
     static let bodyLineHeight = 1.2 + Double(EditorTheme.defaultLineSpacing)
     /// Monospaced code text's line height, and how many characters an average line of a raw or HTML block holds before
     /// it wraps. Code doesn't wrap: it has a line per line break, however long.
-    static let codeLineHeight = Double(EditorTheme.codeScale) * 1.2 + 0.2
+    static let codeLineHeight = Double(EditorTheme.codeScale) * 1.2 + Double(EditorMetrics.codeLineSpacing)
     static let codeCharactersPerLine = 40.0
     /// The width of a first line, in em, past which body text is taken to wrap.
     static let firstLineWidth = 40.0
 
-    static func build(_ document: MarkdownDocument, pointsPerEm: Double, width: Double) -> Built {
+    static func build(_ document: MarkdownDocument, pointsPerEm: Double, width: Double, scales: TextScales = .assumed) -> Built {
         var entries: [HeightEntry] = []
         entries.reserveCapacity(document.leaves.count)
         var segmented: [BlockID: SegmentedText] = [:]
@@ -32,7 +33,8 @@ nonisolated enum BlockEstimator {
             }
             previous = leaf
         }
-        return Built(index: BlockHeightIndex(entries: PersistentBTree(entries), pointsPerEm: pointsPerEm, width: width), segmented: segmented)
+        let index = BlockHeightIndex(entries: PersistentBTree(entries), pointsPerEm: pointsPerEm, width: width, scales: scales)
+        return Built(index: index, segmented: segmented)
     }
 
     /// Appends one leaf's estimated items, after `previous`, to `entries`: one, or one per segment of a long raw block,
@@ -92,26 +94,29 @@ nonisolated enum BlockEstimator {
             let lineHeight = bodyLineHeight * scale
             let textWidth = characters * bodyCharacterWidth * scale
             let area = max(textWidth - firstLineWidth, 0) * lineHeight
-            return HeightEntry(fixed: gap + lineHeight, area: area, gap: gap, isMeasured: false, startsLeaf: true)
+            return HeightEntry(gap: gap, fixed: lineHeight, area: area, role: leaf.kind == .paragraph ? .body : .heading, startsLeaf: true)
         case .code, .frontMatter:
             let lines = Double(leaf.summary.breaks + 1)
-            return HeightEntry(fixed: gap + lines * codeLineHeight + panelPadding, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+            return HeightEntry(gap: gap, fixed: lines * codeLineHeight + panelPadding, area: 0, role: .code, startsLeaf: true)
         case .raw:
             // Wrapped: at least a line per line break.
             let lines = max(Double(leaf.summary.breaks + 1), (characters / codeCharactersPerLine).rounded(.up))
-            return HeightEntry(fixed: gap + lines * codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+            return HeightEntry(gap: gap, fixed: lines * codeLineHeight, area: 0, role: .code, startsLeaf: true)
         case .htmlBlock:
-            // Shown rendered, as it usually is, its source's lines say little about the text's.
+            // Shown rendered, as it usually is, as body text, its source's lines say little about the text's.
             let lines = max((characters / codeCharactersPerLine).rounded(.up), 1)
-            return HeightEntry(fixed: gap + lines * codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+            return HeightEntry(gap: gap, fixed: lines * codeLineHeight, area: 0, role: .body, startsLeaf: true)
         case .tableRow(let row):
-            // A delimiter row shows nothing; a row is a line of body text between its cells' padding.
-            let height = row.role == .delimiter ? 0 : bodyLineHeight + 2 * Double(EditorMetrics.tableCellVerticalPadding)
-            return HeightEntry(fixed: gap + height, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+            // A delimiter row shows nothing, with no line to scale; a row is a line of body text between its cells' padding.
+            guard row.role != .delimiter else {
+                return HeightEntry(gap: gap, fixed: 0, area: 0, role: .other, startsLeaf: true)
+            }
+            let height = bodyLineHeight + 2 * Double(EditorMetrics.tableCellVerticalPadding)
+            return HeightEntry(gap: gap, fixed: height, area: 0, role: .body, startsLeaf: true, endsSpaced: true)
         case .empty:
-            return HeightEntry(fixed: gap + codeLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+            return HeightEntry(gap: gap, fixed: codeLineHeight, area: 0, role: .body, startsLeaf: true)
         case .thematicBreak:
-            return HeightEntry(fixed: gap + bodyLineHeight, area: 0, gap: gap, isMeasured: false, startsLeaf: true)
+            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: 0, role: .other, startsLeaf: true)
         }
     }
 
@@ -120,7 +125,7 @@ nonisolated enum BlockEstimator {
         case .paragraph, .heading:
             // A huge paragraph's segments are plain body text, about as long as each other.
             let area = Double(BlockRenderer.paragraphSegmentLength) * bodyCharacterWidth * bodyLineHeight
-            return HeightEntry(fixed: gap + bodyLineHeight, area: area, gap: gap, isMeasured: false, startsLeaf: segment == 0)
+            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: area, role: .body, startsLeaf: segment == 0)
         default:
             break
         }
@@ -129,11 +134,11 @@ nonisolated enum BlockEstimator {
         let lines = segment < segments - 1 || !isPanel(leaf.kind)
             ? Double(BlockRenderer.segmentLines)
             : Double(max(leaf.summary.breaks + 1 - (segments - 1) * BlockRenderer.segmentLines, 1))
-        var fixed = gap + lines * codeLineHeight
+        var fixed = lines * codeLineHeight
         if isPanel(leaf.kind) {
             fixed += (segment == 0 ? panelPadding / 2 : 0) + (segment == segments - 1 ? panelPadding / 2 : 0)
         }
-        return HeightEntry(fixed: fixed, area: 0, gap: gap, isMeasured: false, startsLeaf: segment == 0)
+        return HeightEntry(gap: gap, fixed: fixed, area: 0, role: .code, startsLeaf: segment == 0)
     }
 
     private static func isPanel(_ kind: LeafKind) -> Bool {

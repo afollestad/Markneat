@@ -107,7 +107,7 @@ extension BlockListView {
             )
         }
         var measured = 0
-        for entry in index.entries where entry.isMeasured {
+        for entry in index.entries where index.isMeasured(entry) {
             measured += 1
         }
         return BlockListLayout(

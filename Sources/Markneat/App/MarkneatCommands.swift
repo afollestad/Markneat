@@ -67,11 +67,11 @@ struct MarkneatCommands: Commands {
             .menuShortcut(.toggleOutline)
             .disabled(window == nil)
             Divider()
-            Button(MenuCommand.zoomIn.title) { services.settings.update { $0.textSize += 1 } }
+            Button(MenuCommand.zoomIn.title) { services.settings.zoomIn() }
                 .menuShortcut(.zoomIn)
-            Button(MenuCommand.zoomOut.title) { services.settings.update { $0.textSize -= 1 } }
+            Button(MenuCommand.zoomOut.title) { services.settings.zoomOut() }
                 .menuShortcut(.zoomOut)
-            Button(MenuCommand.actualSize.title) { services.settings.update { $0.textSize = AppSettings.defaultTextSize } }
+            Button(MenuCommand.actualSize.title) { services.settings.resetZoom() }
                 .menuShortcut(.actualSize)
             Toggle(MenuCommand.showAllFiles.title, isOn: Binding(
                 get: { services.settings.settings.showsAllFiles },

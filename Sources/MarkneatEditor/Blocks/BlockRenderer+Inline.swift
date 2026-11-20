@@ -48,11 +48,11 @@ nonisolated extension BlockRenderer {
         let base = baseFont(for: kind, theme: theme)
         let style = NSMutableParagraphStyle()
         if case .heading = kind {
-            style.lineSpacing = (theme.pointsPerEm * 0.15).rounded()
+            style.lineSpacing = (theme.pointsPerEm * EditorMetrics.headingLineSpacing).rounded()
         } else {
             style.lineSpacing = (theme.pointsPerEm * theme.lineSpacing).rounded()
         }
-        for key: NSAttributedString.Key in [.backgroundColor, .strikethroughStyle, .underlineStyle, .attachment, .toolTip] {
+        for key: NSAttributedString.Key in [.backgroundColor, .strikethroughStyle, .underlineStyle, .attachment, .toolTip, .obliqueness] {
             text.removeAttribute(key, range: whole)
         }
         text.addAttributes([.font: base, .foregroundColor: NSColor.labelColor, .paragraphStyle: style], range: whole)
@@ -104,9 +104,13 @@ nonisolated extension BlockRenderer {
         }
         if bold || italic || code {
             let combination = (bold ? 1 : 0) | (italic ? 2 : 0) | (code ? 4 : 0)
-            let styled = fonts.variants[combination] ?? font(base: code ? monospaced(like: base, theme: theme) : base, bold: bold, italic: italic)
+            let styled = fonts.variants[combination]
+                ?? styledFont(base: code ? monospaced(like: base, theme: theme) : base, bold: bold, italic: italic)
             fonts.variants[combination] = styled
-            text.addAttribute(.font, value: styled, range: range)
+            text.addAttribute(.font, value: styled.font, range: range)
+            if styled.isSlanted {
+                text.addAttribute(.obliqueness, value: slant, range: range)
+            }
         }
     }
 
@@ -131,19 +135,26 @@ nonisolated extension BlockRenderer {
         theme.codeFont(ofSize: (base.pointSize * EditorTheme.codeScale).rounded())
     }
 
-    /// `base` made bold, italic, or both. A family without the pair (Futura has no bold italic) matches its plain face
-    /// instead, so that falls back to whichever of the two the family has.
-    static func font(base: NSFont, bold: Bool, italic: Bool) -> NSFont {
+    /// `base` made bold, italic, or both, keeping its bold (a heading's). A family without the face asked for
+    /// (Futura and Didot have no bold italic) gives the one without the italic, which is slanted instead
+    /// (`isSlanted`), as browsers slant a face a family lacks: shown upright, the emphasis wouldn't show at all. One
+    /// without a bold at all gives its italic for both.
+    static func styledFont(base: NSFont, bold: Bool, italic: Bool) -> (font: NSFont, isSlanted: Bool) {
+        let kept = base.fontDescriptor.symbolicTraits.intersection(.bold)
         let wanted: NSFontDescriptor.SymbolicTraits = [bold ? .bold : [], italic ? .italic : []]
         let attempts: [NSFontDescriptor.SymbolicTraits] = bold && italic ? [wanted, .bold, .italic] : [wanted]
-        for traits in attempts {
+        for traits in attempts where !traits.isEmpty {
             let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(traits))
-            if let font = NSFont(descriptor: descriptor, size: base.pointSize), font.fontDescriptor.symbolicTraits.isSuperset(of: traits) {
-                return font
+            if let font = NSFont(descriptor: descriptor, size: base.pointSize),
+               font.fontDescriptor.symbolicTraits.isSuperset(of: traits.union(kept)) {
+                return (font, italic && !font.fontDescriptor.symbolicTraits.contains(.italic))
             }
         }
-        return base
+        return (base, italic && !base.fontDescriptor.symbolicTraits.contains(.italic))
     }
+
+    /// The skew of an italic a family has no face for: about 11 degrees, near a typical italic's.
+    private static let slant = 0.2
 
 }
 
@@ -154,5 +165,5 @@ nonisolated extension BlockRenderer {
 private nonisolated struct RunPresentation {
     let base: NSFont
     let images: ImageContext?
-    var variants: [Int: NSFont] = [:]
+    var variants: [Int: (font: NSFont, isSlanted: Bool)] = [:]
 }

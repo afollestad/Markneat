@@ -1,3 +1,4 @@
+import AppKit
 import MarkneatKit
 import SwiftUI
 
@@ -14,7 +15,14 @@ struct SettingsWindow: View {
     var body: some View {
         SettingsScreen(model: model)
             .frame(minWidth: 420, minHeight: 360)
+            .background(WindowConfigurator(representedURL: nil, isDocumentEdited: false, onWindow: Self.joinActiveSpace))
             .onDisappear { model.windowClosed() }
+    }
+
+    /// Settings comes to whichever Space the person is in, onto a workspace window's full-screen one too (checked by
+    /// hand), rather than switching to the Space it was left open in.
+    static func joinActiveSpace(_ window: NSWindow) {
+        window.collectionBehavior.insert(.moveToActiveSpace)
     }
 }
 

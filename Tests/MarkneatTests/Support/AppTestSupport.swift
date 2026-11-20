@@ -18,6 +18,9 @@ final class FakeSystem: AppSystem {
     /// What making Markneat the default throws, if anything; otherwise it becomes the default.
     var makeDefaultError: (any Error)?
     var answersBecomeDefault = false
+    /// How many times becoming the default was asked about, and what was said about it after.
+    var becomeDefaultQuestions = 0
+    var defaultAppNotices: [String] = []
     /// Answers for each question about a closed window's unsaved edits, in order; `false` once they run out.
     var orphanAnswers: [Bool] = []
     var orphanSituations: [UnsavedEditsSituation] = []
@@ -77,7 +80,16 @@ final class FakeSystem: AppSystem {
     }
 
     func askToBecomeDefaultMarkdownApp() -> Bool {
-        answersBecomeDefault
+        becomeDefaultQuestions += 1
+        return answersBecomeDefault
+    }
+
+    func showAlreadyDefaultMarkdownApp() {
+        defaultAppNotices.append("already")
+    }
+
+    func showDefaultMarkdownAppFailure(reason: String) {
+        defaultAppNotices.append("failed: \(reason)")
     }
 
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {
@@ -113,6 +125,8 @@ struct TestApp {
     let services: AppServices
     /// Every workspace the router asked SwiftUI to open a window for.
     let opened = OpenedWindows()
+    /// Where a test says the installed fonts changed, rather than to the whole process.
+    let fontChanges = NotificationCenter()
 
     /// `updates` stands in for the updater, which is otherwise an offline one (`AppUpdateStubs`), and holds its install
     /// helper in `updateHelper`.
@@ -123,7 +137,8 @@ struct TestApp {
             clock: clock,
             monitorFactory: { _, _ in nil },
             updates: updates,
-            updateHelper: updateHelper
+            updateHelper: updateHelper,
+            fontChanges: fontChanges
         )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }

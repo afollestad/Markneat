@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import MarkneatKit
 import Testing
 
@@ -17,6 +18,18 @@ struct BlockRendererTests {
 
     private func traits(_ text: NSAttributedString, at index: Int) -> NSFontDescriptor.SymbolicTraits {
         (text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits ?? []
+    }
+
+    private nonisolated static let terminalFont = "/System/Applications/Utilities/Terminal.app/Contents/Resources/Fonts/SFMono-Terminal.ttf"
+
+    /// Whether the font at `path` is there to install, and its `family` isn't installed already.
+    private nonisolated static func canInstall(_ path: String, family: String) -> Bool {
+        // CoreText's list, safe off the main thread, where test traits are read.
+        FileManager.default.fileExists(atPath: path) && !(CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).contains(family)
+    }
+
+    private func slant(_ text: NSAttributedString, at index: Int) -> Double {
+        (text.attribute(.obliqueness, at: index, effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0
     }
 
     /// A rich-text copy leaves out link definitions, which no renderer shows, but not one an edit left reading as a
@@ -133,14 +146,62 @@ struct BlockRendererTests {
         #expect(traits(heading, at: 0).contains(.bold))
     }
 
-    /// Futura, which macOS ships, has a bold face but no bold italic: `***both***` still shows bold rather than plain.
+    /// Futura, which macOS ships, has a bold face but no bold italic: `***both***` shows bold, slanted as browsers slant
+    /// a face a family lacks, rather than plain.
     @Test
     func boldItalicFallsBackToBoldInAFamilyWithoutIt() {
-        let document = MarkdownParser.parse(SourceBuffer("***both***\n"))
+        let document = MarkdownParser.parse(SourceBuffer("***both*** *just*\n"))
         let futura = EditorTheme(bodyFont: .family("Futura"))
         let text = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: futura).text
         #expect((text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.familyName == "Futura")
         #expect(traits(text, at: 0).contains(.bold))
+        #expect(slant(text, at: 0) > 0)
+        // Futura has a medium italic, which needs no slant.
+        #expect(traits(text, at: 6).contains(.italic))
+        #expect(slant(text, at: 6) == 0)
+    }
+
+    /// A family with an italic but no bold (PT Serif Caption, which macOS ships) shows `***both***` in its real italic,
+    /// not its regular face slanted.
+    @Test
+    func boldItalicInAFamilyWithoutBoldIsItsItalic() throws {
+        try #require(NSFontManager.shared.availableFontFamilies.contains("PT Serif Caption"))
+        let document = MarkdownParser.parse(SourceBuffer("***both***\n"))
+        let theme = EditorTheme(bodyFont: .family("PT Serif Caption"))
+        let text = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme).text
+        #expect(traits(text, at: 0).contains(.italic))
+        #expect(slant(text, at: 0) == 0)
+    }
+
+    /// Emphasis in a heading in a family without its bold italic (Didot, Futura) keeps the heading's weight and slants,
+    /// rather than showing upright and so not at all.
+    @Test(arguments: ["Didot", "Futura"])
+    func emphasisInAHeadingKeepsItsWeightAndSlants(_ family: String) {
+        let document = MarkdownParser.parse(SourceBuffer("# Big *word*\n"))
+        let theme = EditorTheme(headingFont: .family(family))
+        let text = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme).text
+        #expect((text.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)?.familyName == family)
+        #expect(traits(text, at: 5).contains(.bold))
+        #expect(slant(text, at: 5) > 0)
+        #expect(slant(text, at: 0) == 0)
+    }
+
+    /// A family installed while the app runs resolves in a theme built afterwards, which differs from one built before
+    /// though the settings are the same, and lays text out otherwise, so the view shows it and measures again.
+    @Test(.enabled(if: Self.canInstall(terminalFont, family: "SF Mono Terminal"), "installed on this Mac, or not shipped"))
+    func aThemeBuiltAfterAFamilyIsInstalledDiffers() throws {
+        // Terminal's own font, which macOS ships but doesn't install; registered for this process only.
+        let url = URL(fileURLWithPath: Self.terminalFont)
+        let before = EditorTheme(codeFont: .family("SF Mono Terminal"))
+        #expect(before.codeFont.familyName != "SF Mono Terminal")
+        try #require(CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil))
+        defer { CTFontManagerUnregisterFontsForURL(url as CFURL, .process, nil) }
+        let after = EditorTheme(codeFont: .family("SF Mono Terminal"))
+        #expect(after.codeFont.familyName == "SF Mono Terminal")
+        #expect(after != before)
+        #expect(!after.laysOutLike(before))
+        #expect(after == EditorTheme(codeFont: .family("SF Mono Terminal")))
+        #expect(EditorTheme(textSize: 20).laysOutLike(EditorTheme()))
     }
 
     /// `BlockMeasurer`'s private TextKit stack and a view on screen measure a block the same, so heights measured off the

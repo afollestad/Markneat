@@ -10,6 +10,8 @@ final class SettingsModel {
     var page = SettingsPage.appearance
     @ObservationIgnored let updates: UpdatesModel
     @ObservationIgnored let iCloud: ICloudSyncModel
+    /// The families the Appearance page's font pickers offer.
+    @ObservationIgnored let fonts: InstalledFonts
     private(set) var isDefaultMarkdownApp: Bool
     /// While macOS is making Markneat the default, so Make Default can't ask twice.
     private(set) var isMakingDefault = false
@@ -24,6 +26,7 @@ final class SettingsModel {
         system = services.system
         updates = services.updates
         self.iCloud = iCloud ?? services.iCloud
+        fonts = services.installedFonts
         isDefaultMarkdownApp = services.system.isDefaultMarkdownApp
     }
 
