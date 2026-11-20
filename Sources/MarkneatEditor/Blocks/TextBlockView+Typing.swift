@@ -7,9 +7,6 @@ extension TextBlockView {
     private static let lineBreaks = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}")
     /// Span keys for breaks and styles typed here, numbered apart from the ones a block renders with (from 0).
     private static var typedSpans = 1 << 40
-    /// The characters that can close Markdown written inline (`InputRules`): its delimiters, and the space or punctuation
-    /// that closes `_x_` after it.
-    private static let closingCharacters: Set<String> = ["*", "`", "~", ")", ".", ",", "!", "?", ";", ":", "\"", "'", "”", "’"]
 
     /// Text changes only: a change of attributes alone (the Font panel, Paste Style) would show styling no semantic
     /// attribute stands for, which the model can't hold.
@@ -91,7 +88,7 @@ extension TextBlockView {
             list?.typedClosingCharacter(in: self)
         } else if text == "/" {
             list?.typedSlash(in: self)
-        } else if Self.closingCharacters.contains(text) {
+        } else if InputRules.mayClose(text) {
             list?.typedClosingCharacter(in: self)
         }
     }

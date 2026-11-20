@@ -141,6 +141,63 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "Start **bold**")
     }
 
+    /// Markdown typed inside a bold run nests in it, the run going on through it; and punctuation past ASCII typed after
+    /// `_x_` closes it, as `.` does.
+    @Test
+    func typedMarkdownNestsInTheRunItsTypedIn() {
+        let editing = Editing("**Start end**\n")
+        defer { editing.close() }
+        editing.place(0, 5)
+        Self.typeEach(" *it*", in: editing)
+        #expect(editing.markdown == "**Start *it* end**\n")
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 8))
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "**Start \\*it\\* end**\n")
+
+        let quoted = Editing("Say\n")
+        defer { quoted.close() }
+        quoted.place(0, Int.max)
+        Self.typeEach(" \u{AB}_so_\u{BB}", in: quoted)
+        guard case .inline(let content) = quoted.document.content(at: 0) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        #expect(content.text == "Say \u{AB}so\u{BB}")
+        #expect(content.spans == [InlineSpan(5..<7, .emphasis(.underscore))])
+    }
+
+    /// Delimiters the file wrote escaped inside a styled run stay text when Markdown typed beside them would close
+    /// them, though the edit took the run's origin.
+    @Test(arguments: [
+        ("*call \\_\\_init\\_\\_ now*\n", 13, ","),
+        ("**see \\*a b**\n", 6, "*"),
+        ("[the \\_\\_init\\_\\_ method](https://x.example)\n", 12, ",")
+    ])
+    func typedMarkdownLeavesTheFilesDelimitersAlone(markdown: String, offset: Int, typed: String) {
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        let styles = editing.document.content(at: 0).inlineStyles
+        editing.place(0, offset)
+        editing.type(typed)
+        #expect(editing.document.content(at: 0).inlineStyles == styles)
+        #expect(MarkdownSerializer.serialize(editing.document).unverified.isEmpty)
+    }
+
+    /// Markdown typed into a run read from the file converts, though its last characters are the ones before it
+    /// (`)` closing both).
+    @Test(arguments: [
+        ("See (note)\n", Int.max, " [l](https://x.example)", "See (note) [l](https://x.example)\n"),
+        ("foo (bar) baz\n", 9, " ![](i.png)", "foo (bar) ![](i.png) baz\n"),
+        ("Rated 5\\*\n", Int.max, " **bold**", "Rated 5\\* **bold**\n")
+    ])
+    func typedMarkdownConvertsAfterTheFilesText(markdown: String, offset: Int, typed: String, expected: String) {
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        editing.place(0, offset)
+        Self.typeEach(typed, in: editing)
+        #expect(editing.markdown == expected)
+    }
+
     @Test
     func formatTogglesOverASelectionAndAtTheCaret() {
         let editing = Editing("Make this bold.\n")
@@ -328,5 +385,15 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 11))
         editing.focused?.paste(nil)
         #expect(editing.markdown == "A [link](https://a.example) [here](https://b.example).\n")
+    }
+}
+
+private extension LeafContent {
+    /// The styles the content shows, in order.
+    var inlineStyles: [InlineStyle] {
+        guard case .inline(let content) = self else {
+            return []
+        }
+        return content.spans.map(\.style)
     }
 }

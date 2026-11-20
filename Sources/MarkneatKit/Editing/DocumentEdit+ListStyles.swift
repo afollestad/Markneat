@@ -1,7 +1,8 @@
 import Foundation
 
 /// The list block styles: bulleted, numbered, and task lists. Bullets or numbers belong to a whole list (Markdown starts
-/// a new list where they meet), so restyling one item restyles its list; a task box belongs to its item alone.
+/// a new list where they meet), so restyling one item restyles its list; a task box belongs to its item alone, and goes
+/// on an item of either kind of list (`1. [ ]`).
 extension MarkdownDocument {
     /// A list style's fit: a leaf whose innermost container is a list item has its item's style, and a paragraph or empty
     /// container's block outside one takes a new item.
@@ -45,11 +46,14 @@ extension MarkdownDocument {
     }
 
     /// Puts the paragraph or empty container's block at `index` in a new item of list style `style`, which joins a list
-    /// beside it that reads as one with it (`makeItem`).
+    /// beside it that reads as one with it (`makeItem`). A task item joins the list beside it whatever its kind.
     mutating func makeListItem(at index: Int, style: BlockStyle) {
-        let marker: ListMarker = style == .numberedList
+        var marker: ListMarker = style == .numberedList
             ? .ordered(start: 1, number: 1, delimiter: UInt8(ascii: "."))
             : .bullet(UInt8(ascii: "-"))
+        if style == .taskList, let beside = itemBeside(index, step: -1) ?? itemBeside(index, step: 1) {
+            marker = beside.marker
+        }
         makeItem(at: index, marker: marker, task: style == .taskList ? false : nil)
         settleOpeningParagraph(at: index)
         settleLists(around: index)
@@ -62,10 +66,9 @@ extension MarkdownDocument {
             return
         }
         let depth = leaves[index].containers.depth - 1
-        // A task item is a bulleted one with a box.
-        let ordered = style == .numberedList
-        if item.marker.isOrdered != ordered {
-            convertList(atDepth: depth, around: index, ordered: ordered)
+        // A task box keeps the list's bullets or numbers.
+        if style != .taskList, item.marker.isOrdered != (style == .numberedList) {
+            convertList(atDepth: depth, around: index, ordered: style == .numberedList)
         }
         if leaves[index].containers.frames[depth].listItem?.blockStyle != style {
             setTask(style == .taskList ? false : nil, ofItemAt: depth, around: index)
@@ -107,7 +110,7 @@ extension MarkdownDocument {
 
     /// The leaves from the first item of list `list` at `depth` around leaf `index` to its last, past blocks that write
     /// nothing, which don't part it.
-    private func listSpan(_ list: UInt64, atDepth depth: Int, around index: Int) -> Range<Int> {
+    func listSpan(_ list: UInt64, atDepth depth: Int, around index: Int) -> Range<Int> {
         func inList(_ leaf: Int) -> Bool {
             let frames = leaves[leaf].containers.frames
             return frames.count > depth && frames[depth].listItem?.listID == list

@@ -9,8 +9,9 @@ extension DocumentEditTests {
         ("# Title\n", BlockStyle.paragraph, 0..<1, "Title\n"),
         ("Some *text*\n", .heading(2), 0..<1, "## Some *text*\n"),
         ("### T\n", .heading(1), 0..<1, "# T\n"),
-        // A heading is one line: its line breaks become spaces.
+        // A heading is one line: its soft breaks become spaces, as they show, and a hard break is written `<br>`.
         ("a\nb\n", .heading(1), 0..<1, "# a b\n"),
+        ("a\\\nb  \nc\n", .heading(1), 0..<1, "# a<br>b<br>c\n"),
         ("# T\n\nbody\n", .heading(2), 0..<2, "## T\n\n## body\n"),
         ("```\nx\n\ny\n```\n", .paragraph, 0..<1, "x\\\n\\\ny\n"),
         ("- a\n-\n", .heading(3), 1..<2, "- a\n- ###\n")
@@ -73,7 +74,13 @@ extension DocumentEditTests {
         ("- a\n- b\n", .numberedList, 0..<1, "1. a\n2. b\n"),
         ("1. a\n2. b\n", .bulletedList, 1..<2, "- a\n- b\n"),
         ("- [ ] a\n- [ ] b\n", .bulletedList, 0..<1, "- a\n- [ ] b\n"),
-        ("1. a\n2. b\n", .taskList, 0..<1, "- [ ] a\n- b\n"),
+        // A task box goes on a numbered item as on a bulleted one.
+        ("1. a\n2. b\n", .taskList, 0..<1, "1. [ ] a\n2. b\n"),
+        ("1. [ ] a\n2. b\n", .numberedList, 0..<1, "1. a\n2. b\n"),
+        ("1. [ ] a\n2. b\n", .bulletedList, 0..<1, "- a\n- b\n"),
+        // A new task item joins the list beside it, whatever its kind.
+        ("1. a\n\nx\n", .taskList, 1..<2, "1. a\n2. [ ] x\n"),
+        ("3) a\n\nx\n", .taskList, 1..<2, "3) a\n4) [ ] x\n"),
         // An item and a paragraph: the paragraph joins the item's list.
         ("- a\n\nx\n", .bulletedList, 0..<2, "- a\n- x\n")
     ])
@@ -166,7 +173,13 @@ extension DocumentEditTests {
 
     @Test(arguments: [
         ("a\n\nb\n", 0..<2, "> a\n>\n> b\n", 1),
-        ("- a\n- b\n", 0..<2, "- > a\n- > b\n", 2),
+        // A list taken whole goes in one quote, as its items go together; part of one, its blocks are quoted in place.
+        ("- a\n- b\n", 0..<2, "> - a\n> - b\n", 1),
+        ("- a\n- b\n", 1..<2, "- a\n- > b\n", 1),
+        ("a\n\n- b\n  - c\n\nd\n", 0..<4, "> a\n>\n> - b\n>   - c\n>\n> d\n", 1),
+        ("- a\n  - b\n  - c\n", 1..<3, "- a\n  > - b\n  > - c\n", 1),
+        // A list holding a quoted block is quoted in place, the block keeping its one quote.
+        ("- a\n- > q\n", 0..<2, "- > a\n- > q\n", 2),
         // A block already in a quote keeps it.
         ("a\n\n> b\n", 0..<2, "> a\n\n> b\n", 2)
     ])
@@ -175,7 +188,7 @@ extension DocumentEditTests {
         #expect(document.apply(.quote, to: range) == range)
         #expect(written(document) == expected)
         #expect(readsBack(document))
-        let quoteIDs = Set(document.leaves.compactMap { $0.containers.frames.last?.id })
+        let quoteIDs = Set(document.leaves.flatMap { $0.containers.frames.filter { $0.listItem == nil }.map(\.id) })
         #expect(quoteIDs.count == quotes)
     }
 

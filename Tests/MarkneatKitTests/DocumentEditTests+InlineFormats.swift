@@ -98,7 +98,16 @@ extension DocumentEditTests {
         ("(__b__)", "(b)", .strong(.underscore)),
         ("~~gone~~", "gone", .strikethrough(.tilde(count: 2))),
         ("`x = 1`", "x = 1", .code(backticks: 1)),
-        ("go [here](https://x.example)", "go here", .link(LinkSpec(destination: "https://x.example")))
+        ("go [here](https://x.example)", "go here", .link(LinkSpec(destination: "https://x.example"))),
+        // Punctuation past ASCII goes around delimiters as ASCII's does, and in scripts written without spaces between
+        // words, `*` and `~` open between letters.
+        ("\u{AB}_q_\u{BB}", "\u{AB}q\u{BB}", .emphasis(.underscore)),
+        ("_q_\u{3002}", "q\u{3002}", .emphasis(.underscore)),
+        ("\u{300C}**\u{5F37}\u{8ABF}**", "\u{300C}\u{5F37}\u{8ABF}", .strong(.asterisk)),
+        ("\u{4E2D}*\u{6587}*", "\u{4E2D}\u{6587}", .emphasis(.asterisk)),
+        ("\u{20000}~~\u{5B57}~~", "\u{20000}\u{5B57}", .strikethrough(.tilde(count: 2))),
+        ("\u{4EBA}\u{3005}*\u{6587}*", "\u{4EBA}\u{3005}\u{6587}", .emphasis(.asterisk)),
+        ("\u{3000}*\u{6587}*", "\u{3000}\u{6587}", .emphasis(.asterisk))
     ])
     func inputRulesConvertAsTheyClose(typed: String, text: String, style: InlineStyle) throws {
         let match = try #require(InputRules.match(InlineContent(text: typed), caret: typed.utf16.count))
@@ -109,9 +118,12 @@ extension DocumentEditTests {
     }
 
     /// Not yet, or not at all: a closer still being typed (`**bold*`, `_it_` until what follows it), spaces inside the
-    /// delimiters, a word or number running into them, no letter between them, an image's source with a space.
+    /// delimiters, a word or number running into them (in any script but between letters of one written without spaces,
+    /// and never for `_`), no letter between them, an image's source with a space, punctuation opening text after a
+    /// letter.
     @Test(arguments: [
-        "**bold*", "_it_", "a * b *", "snake_case_", "_load_c", "2*3*", "x*y*", "2*(3+4)*", "*_*", "^_^ a ^_^", "**", "![a](b c)"
+        "**bold*", "_it_", "a * b *", "snake_case_", "_load_c", "2*3*", "x*y*", "2*(3+4)*", "*_*", "^_^ a ^_^", "**", "![a](b c)",
+        "\u{E9}*b*", "\u{4E2D}_\u{6587}_\u{3002}", "(*\u{2267}\u{25BD}\u{2266}*)", "\u{4E2D}*\u{AB}\u{6587}\u{BB}*", "*\u{3000}\u{6587}*"
     ])
     func inputRulesLeaveOtherTextAlone(typed: String) {
         #expect(InputRules.match(InlineContent(text: typed), caret: typed.utf16.count) == nil)
@@ -128,6 +140,49 @@ extension DocumentEditTests {
         #expect(InputRules.match(content, caret: content.length) == nil)
         let coded = InlineContent(text: "*a*", spans: [InlineSpan(0..<1, .code(backticks: 1))])
         #expect(InputRules.match(coded, caret: 3) == nil)
+    }
+
+    /// Markdown typed inside bold, italic, strikethrough, underline, or a link's text nests in it, and the run goes on
+    /// through what it styles; not inside a run of its own kind, a bare link's address, or code, nor across a run's edge.
+    @Test(arguments: [
+        ("a *b*| c", [InlineSpan(0..<7, .strong(.asterisk))], "**a *b* c**"),
+        ("go **b**|", [InlineSpan(0..<8, .link(LinkSpec(destination: "https://x.example")))], "[go **b**](https://x.example)"),
+        ("see `x`|", [InlineSpan(0..<7, .strikethrough(.tilde(count: 2)))], "~~see `x`~~"),
+        ("see [x](https://y.example)| now", [InlineSpan(0..<30, .emphasis(.asterisk))], "*see [x](https://y.example) now*"),
+        ("see ![](i.png)| now", [InlineSpan(0..<18, .strong(.asterisk))], "**see ![](i.png) now**"),
+        ("a **b**|", [InlineSpan(0..<7, .strong(.asterisk))], nil),
+        ("a *b*|", [InlineSpan(0..<3, .strong(.asterisk))], nil),
+        ("x.example/*b*|", [InlineSpan(0..<13, .link(LinkSpec(destination: "http://x.example/*b*", form: .autolink)))], nil),
+        ("a *b*|", [InlineSpan(0..<5, .code(backticks: 1))], nil)
+    ])
+    func inputRulesNestInTheRunsTheyreTypedIn(typed: String, spans: [InlineSpan], expected: String?) throws {
+        // `|` marks the caret.
+        let caret = try #require(typed.firstIndex(of: "|")).utf16Offset(in: typed)
+        let content = InlineContent(text: typed.replacingOccurrences(of: "|", with: ""), spans: spans)
+        guard let expected else {
+            #expect(InputRules.match(content, caret: caret) == nil)
+            return
+        }
+        let match = try #require(InputRules.match(content, caret: caret))
+        var document = MarkdownParser.parse(SourceBuffer("x\n"))
+        document.replaceContent(at: 0, with: .inline(match.content))
+        #expect(written(document) == expected + "\n")
+        #expect(readsBack(document))
+        // The run is one again, around what the rule styled.
+        #expect(match.content.spans.filter { $0.style == spans[0].style }.map(\.range) == [0..<match.content.length])
+    }
+
+    /// A delimiter still as the file had it (`untouched`, which the editor knows though an edit took the run's origin)
+    /// is the author's, escaped or not; one typed beside it closes nothing with it.
+    @Test
+    func inputRulesLeaveDelimitersAsTheFileHadThem() {
+        // `**see \*a* b**` as read, with `*` typed after `a`.
+        let typed = InlineContent(text: "see *a* b", spans: [InlineSpan(0..<9, .strong(.asterisk))])
+        #expect(InputRules.match(typed, caret: 7, untouched: [0..<6, 7..<9]) == nil)
+        #expect(InputRules.match(typed, caret: 7) != nil)
+        // `*call \_\_init\_\_ now*` as read, with `,` typed after `__init__`.
+        let underscores = InlineContent(text: "call __init__, now", spans: [InlineSpan(0..<18, .emphasis(.asterisk))])
+        #expect(InputRules.match(underscores, caret: 14, untouched: [0..<13, 14..<18]) == nil)
     }
 
     @Test

@@ -171,18 +171,25 @@ extension MarkdownDocument {
     // MARK: Kinds
 
     /// Turns the heading or code block at `index` into a paragraph. A code block's lines become hard-broken lines, less
-    /// the blank lines at its ends: a paragraph's Markdown can't start or end with a line break.
+    /// the blank lines at its ends (breaks with nothing on one side, which nobody typed), each read as Markdown: what
+    /// Code Block made of a paragraph (`LeafContent.codeText(references:)`) comes back as it was.
     private mutating func makeParagraph(at index: Int) {
-        if case .code = leaves[index].kind {
-            replaceContent(at: index, with: .text(content(at: index).asText.trimmingCharacters(in: .newlines)))
+        let code: String? = if case .code = leaves[index].kind {
+            content(at: index).asText.trimmingCharacters(in: .newlines)
+        } else {
+            nil
         }
         changeKind(at: index, to: .paragraph)
+        if let code {
+            replaceContent(at: index, with: .inline(InlineContent(markdownLines: code, references: references)))
+        }
         settleOpeningParagraph(at: index)
         settleLists(around: index)
     }
 
     /// Turns the paragraph, heading, or empty container's block at `index` into an ATX heading (a closed one stays
-    /// closed), its line breaks spaces: Markdown ends a heading at the end of its line.
+    /// closed), its soft breaks spaces, as they show: Markdown ends a heading at the end of its line. A hard break
+    /// stays, written `<br>`.
     private mutating func makeHeading(at index: Int, level: Int) {
         var closed = false
         if case .heading(_, .atx(let isClosed)) = leaves[index].kind {
@@ -210,7 +217,7 @@ extension MarkdownDocument {
         if run.count == 1, case .code = leaves[first].kind {
             return 0
         }
-        let text = run.map { content(at: $0).asSourceText }.joined(separator: "\n")
+        let text = run.map { content(at: $0).codeText(references: references) }.joined(separator: "\n")
         var style = CodeStyle.fenced(character: UInt8(ascii: "`"), length: 3, info: "")
         for index in run {
             if case .code(let fenced) = leaves[index].kind, case .fenced = fenced {
@@ -247,17 +254,9 @@ enum StyleFit {
 }
 
 extension InlineContent {
-    /// This content on one line, as a heading holds it: each line break a space. Both kinds of break are one character,
-    /// so every other span keeps its range.
+    /// This content on one line, as a heading holds it: each soft break a space. A break is one character, so every
+    /// other span keeps its range.
     var onOneLine: InlineContent {
-        let breaks = spans.filter { span in
-            switch span.style {
-            case .softBreak, .hardBreak:
-                true
-            default:
-                false
-            }
-        }
-        return breaks.reduce(self) { $0.replacing($1.range, with: " ") }
+        spans.filter { $0.style == .softBreak }.reduce(self) { $0.replacing($1.range, with: " ") }
     }
 }

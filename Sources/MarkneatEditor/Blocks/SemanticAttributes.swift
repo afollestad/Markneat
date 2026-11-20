@@ -158,6 +158,45 @@ nonisolated enum InlineExtractor {
         }
     }
 
+    /// The text in `text` still showing as a run read from the file showed it: each run's untouched start and end, as
+    /// `inlineOrigins` keeps a plain-text run's, for a styled run too, whose origin an edit inside drops. A delimiter
+    /// there is the author's, escaped or not, which input rules leave as it is (`InputRules.match`).
+    static func untouchedText(in text: NSAttributedString) -> [Range<Int>] {
+        var origins = Runs<OriginToken>()
+        text.enumerateAttribute(SemanticAttributes.origin, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if let token = value as? OriginToken {
+                origins.extend(token, range.location..<NSMaxRange(range))
+            }
+        }
+        let units = Array(text.string.utf16)
+        var pieces: [ObjectIdentifier: (first: Int, last: Int)] = [:]
+        for (index, run) in origins.list.enumerated() {
+            let key = ObjectIdentifier(run.token)
+            pieces[key] = (pieces[key]?.first ?? index, index)
+        }
+        var starts: [ObjectIdentifier: Int] = [:]
+        return origins.list.enumerated().flatMap { index, run -> [Range<Int>] in
+            let key = ObjectIdentifier(run.token)
+            let shown = Array(run.token.text.utf16)
+            let piece = units[run.range]
+            var untouched: [Range<Int>] = []
+            // The first piece holds the run's start, and the last its end, which stops short of the start: text typed
+            // into the run can end as the run's text before it did (`(note)` + ` [l](u)`), and is the person's.
+            var start = 0
+            if pieces[key]?.first == index {
+                start = zip(shown, piece).prefix { $0 == $1 }.count
+                starts[key] = start
+                untouched.append(run.range.lowerBound..<(run.range.lowerBound + start))
+            }
+            if pieces[key]?.last == index {
+                let limit = min(shown.count - (starts[key] ?? 0), piece.count - start)
+                let end = zip(shown.reversed(), piece.reversed()).prefix(limit).prefix { $0 == $1 }.count
+                untouched.append((run.range.upperBound - end)..<run.range.upperBound)
+            }
+            return untouched.filter { !$0.isEmpty }
+        }
+    }
+
     /// The spans lying wholly inside each of `ranges` (sorted and apart, as origins are), relative to its start: what
     /// an origin's source reads as, which its run must still be for the source to stand for it. A binary search per
     /// span, since a long paragraph has thousands of both.

@@ -121,7 +121,14 @@ extension BlockListView {
         let leafIndex = index.leaf(ofItem: item)
         guard Self.isInline(document.leaves[leafIndex].kind), segmented[document.leaves[leafIndex].id] == nil,
               case .inline(let content) = document.content(at: leafIndex),
-              let match = InputRules.match(content, caret: Self.modelOffset(view.selectedRange().location, in: view)) else {
+              let storage = view.textStorage else {
+            return
+        }
+        // Text as the file had it, whose delimiters are the author's, though an edit in a styled run took its origin.
+        let untouched = InlineExtractor.untouchedText(in: storage).map { range in
+            Self.modelOffset(range.lowerBound, in: view)..<Self.modelOffset(range.upperBound, in: view)
+        }
+        guard let match = InputRules.match(content, caret: Self.modelOffset(view.selectedRange().location, in: view), untouched: untouched) else {
             return
         }
         let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: match.style)) { document in

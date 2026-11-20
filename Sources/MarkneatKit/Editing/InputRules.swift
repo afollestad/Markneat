@@ -4,10 +4,16 @@ import Foundation
 /// `_italic_`, `` `code` ``, `~~strikethrough~~`, `[text](url)`, and `![alt](source)`, which becomes the image. The
 /// delimiters go, and the text between them takes the style, as the paragraph would read once saved and opened again.
 ///
-/// Only plain characters make a rule: a delimiter inside a span (code, a link) or written escaped (an origin covers it)
-/// is text the author meant, and so is one a word or number runs into (`snake_case_name`, `2*3*4`), or one around no
-/// letter or digit (`*_*`). `_` closes only once the character after it is typed, a space or punctuation: until then,
-/// `_load_` could still be `_load_config`.
+/// Only plain characters make a rule: a delimiter in code or a bare link's address, written escaped (an origin covers
+/// it), or still as the file had it (`untouched`), is text the author meant, and so is one a word or number runs into
+/// (`snake_case_name`, `2*3*4`), or one around no letter or digit (`*_*`). Typed inside bold, italic, strikethrough,
+/// underline, or a link's text, Markdown nests in it, as `**a *b* c**` reads, when the run holds all of the syntax and
+/// isn't the style made (`**` in bold). `_` closes only once the character after it is typed, a space or punctuation:
+/// until then, `_load_` could still be `_load_config`.
+///
+/// Past ASCII, punctuation goes before an opener or after `_` as ASCII's does (`«_q_»`, `「**q**」`), and in scripts
+/// written without spaces between words (Chinese, Japanese, Thai) every `*` or `~` delimiter falls between letters,
+/// which GFM reads as emphasis (`中*文*`); `_` never opens there.
 public enum InputRules {
     /// What a rule makes of a paragraph's content: the content converted, and where the caret goes in it (after the
     /// styled text).
@@ -17,36 +23,51 @@ public enum InputRules {
         public let style: InlineStyle
     }
 
-    /// The rule the text before `caret` (just after a typed character) completes, if any.
-    public static func match(_ content: InlineContent, caret: Int) -> Match? {
+    /// The rule the text before `caret` (just after a typed character) completes, if any. `untouched` is text the editor
+    /// still shows as it was read from the file, which an origin no longer covers once an edit inside a styled run drops
+    /// the run's.
+    public static func match(_ content: InlineContent, caret: Int, untouched: [Range<Int>] = []) -> Match? {
         let units = Array(content.text.utf16)
         guard caret > 0, caret <= units.count else {
             return nil
         }
-        let scanner = RuleScanner(content: content, units: units, caret: caret)
+        let scanner = RuleScanner(content: content, units: units, caret: caret, untouched: untouched)
         switch units[caret - 1] {
         case Unit.asterisk, Unit.tilde, Unit.backtick:
             return scanner.delimited(units[caret - 1])
         case Unit.underscore:
             return nil
         case Unit.closeParen:
-            return scanner.image() ?? scanner.link() ?? closedUnderscore(content, units: units, caret: caret)
+            return scanner.image() ?? scanner.link() ?? closedUnderscore(content, units: units, caret: caret, untouched: untouched)
         default:
-            return closedUnderscore(content, units: units, caret: caret)
+            return closedUnderscore(content, units: units, caret: caret, untouched: untouched)
         }
+    }
+
+    /// Whether `text`, typed, can close a rule: a delimiter, or punctuation or a space, which closes `_x_` before it.
+    public static func mayClose(_ text: String) -> Bool {
+        let units = Array(text.utf16)
+        guard text.count == 1, let last = units.last else {
+            return false
+        }
+        return [Unit.asterisk, Unit.tilde, Unit.backtick, Unit.closeParen].contains(last)
+            || Unit.endsUnderscore(Unit.scalar(endingAt: units.count, in: units))
     }
 
     /// `_x_` or `__x__` closed by the space or punctuation just typed after it, which stays after the styled text.
-    private static func closedUnderscore(_ content: InlineContent, units: [UInt16], caret: Int) -> Match? {
-        guard caret >= 2, units[caret - 2] == Unit.underscore, Unit.endsUnderscore(units[caret - 1]) else {
+    private static func closedUnderscore(_ content: InlineContent, units: [UInt16], caret: Int, untouched: [Range<Int>]) -> Match? {
+        // The character typed, a pair of units past the Basic Multilingual Plane.
+        let typed = Unit.scalar(endingAt: caret, in: units)
+        let width = typed.utf16.count
+        guard caret > width, units[caret - width - 1] == Unit.underscore, Unit.endsUnderscore(typed) else {
             return nil
         }
-        let scanner = RuleScanner(content: content, units: units, caret: caret - 1)
-        return scanner.delimited(Unit.underscore).map { Match(content: $0.content, caret: $0.caret + 1, style: $0.style) }
+        let scanner = RuleScanner(content: content, units: units, caret: caret - width, untouched: untouched)
+        return scanner.delimited(Unit.underscore).map { Match(content: $0.content, caret: $0.caret + width, style: $0.style) }
     }
 }
 
-/// The ASCII units the rules read.
+/// The units the rules read, and what the characters around a delimiter allow.
 private enum Unit {
     static let asterisk: UInt16 = 0x2A
     static let underscore: UInt16 = 0x5F
@@ -63,22 +84,75 @@ private enum Unit {
         unit == 0x20 || unit == 0x09 || unit == 0xA0 || unit == hardBreak
     }
 
-    static func isWordCharacter(_ unit: UInt16) -> Bool {
-        isAlphanumeric(unit) || unit >= 0x80 && !isSpace(unit)
+    /// A space, or one past ASCII (the ideographic space).
+    static func isSpace(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value <= 0xFFFF && isSpace(UInt16(scalar.value)) || scalar.properties.generalCategory == .spaceSeparator
     }
 
-    static func isAlphanumeric(_ unit: UInt16) -> Bool {
-        (0x30...0x39).contains(unit) || (0x41...0x5A).contains(unit) || (0x61...0x7A).contains(unit)
+    /// The character starting at `start`, a surrogate pair read as one.
+    static func scalar(startingAt start: Int, in units: [UInt16]) -> Unicode.Scalar {
+        let first = units[start]
+        if UTF16.isLeadSurrogate(first), start + 1 < units.count, UTF16.isTrailSurrogate(units[start + 1]) {
+            return UTF16.decode(UTF16.EncodedScalar([first, units[start + 1]]))
+        }
+        return Unicode.Scalar(first) ?? "\u{FFFD}"
     }
 
-    /// What an opening delimiter may follow: nothing (the line's start), a space, or an opening bracket or quote.
-    static func opensAfter(_ unit: UInt16) -> Bool {
-        isSpace(unit) || [0x28, 0x5B, 0x7B, 0x22, 0x27, 0x201C, 0x2018].contains(unit)
+    /// The character whose last unit is just before `end`, a surrogate pair read as one.
+    static func scalar(endingAt end: Int, in units: [UInt16]) -> Unicode.Scalar {
+        let last = units[end - 1]
+        if UTF16.isTrailSurrogate(last), end >= 2, UTF16.isLeadSurrogate(units[end - 2]) {
+            return UTF16.decode(UTF16.EncodedScalar([units[end - 2], last]))
+        }
+        return Unicode.Scalar(last) ?? "\u{FFFD}"
+    }
+
+    /// A letter or digit, in any script.
+    static func isLetterOrDigit(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isAlphabetic || scalar.properties.numericType != nil
+    }
+
+    /// Punctuation past ASCII, which Markdown reads around a delimiter as it does ASCII's.
+    static func isUnicodePunctuation(_ scalar: Unicode.Scalar) -> Bool {
+        guard scalar.value >= 0x80 else {
+            return false
+        }
+        switch scalar.properties.generalCategory {
+        case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation,
+             .finalPunctuation, .otherPunctuation:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// A letter of a script written without spaces between words: Han (with its marks, `々`), kana, Thai, Lao, Myanmar,
+    /// Khmer.
+    static func isUnspaced(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3005...0x3007, 0x3021...0x3029, 0x3038...0x303B, 0x3040...0x30FF,
+             0x31F0...0x31FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFF66...0xFF9F, 0x20000...0x323AF:
+            scalar.properties.isAlphabetic
+        default:
+            false
+        }
+    }
+
+    /// What an opening delimiter may follow: nothing (the line's start), a space, an opening bracket or quote, or
+    /// punctuation past ASCII; and `*` or `~`, a letter of a script written without spaces.
+    static func opensAfter(_ scalar: Unicode.Scalar, delimiter: UInt16) -> Bool {
+        if scalar.value < 0x80 {
+            return isSpace(scalar) || [0x28, 0x5B, 0x7B, 0x22, 0x27].contains(scalar.value)
+        }
+        return isSpace(scalar) || isUnicodePunctuation(scalar) || delimiter != underscore && isUnspaced(scalar)
     }
 
     /// What, typed after a `_`, ends it: a space or punctuation, never a letter or digit (`_load_config`).
-    static func endsUnderscore(_ unit: UInt16) -> Bool {
-        isSpace(unit) || [0x2E, 0x2C, 0x21, 0x3F, 0x3B, 0x3A, 0x29, 0x22, 0x27, 0x201D, 0x2019].contains(unit)
+    static func endsUnderscore(_ scalar: Unicode.Scalar) -> Bool {
+        if scalar.value < 0x80 {
+            return isSpace(scalar) || [0x2E, 0x2C, 0x21, 0x3F, 0x3B, 0x3A, 0x29, 0x22, 0x27].contains(scalar.value)
+        }
+        return isSpace(scalar) || isUnicodePunctuation(scalar)
     }
 }
 
@@ -86,6 +160,7 @@ private struct RuleScanner {
     let content: InlineContent
     let units: [UInt16]
     let caret: Int
+    let untouched: [Range<Int>]
 
     /// `*x*`, `**x**`, `_x_`, `__x__`, `~~x~~`, or `` `x` `` closed by the run of `delimiter` ending at the caret.
     func delimited(_ delimiter: UInt16) -> InputRules.Match? {
@@ -98,7 +173,8 @@ private struct RuleScanner {
             return nil
         }
         let inner = open.upperBound..<close.lowerBound
-        guard isPlain(open), isPlain(close), fits(delimiter, inner: inner, open: open, close: close) else {
+        guard isTyped([open, close], making: style, over: open.lowerBound..<close.upperBound),
+              fits(delimiter, inner: inner, open: open, close: close) else {
             return nil
         }
         return converting(open: open, close: close, inner: inner, to: style)
@@ -122,14 +198,16 @@ private struct RuleScanner {
             return nil
         }
         let syntax = (bracketOpen - 1)..<caret
-        guard isPlain(syntax), !hasHardBreak(in: syntax) else {
-            return nil
-        }
         let spec = ImageSpec(
             source: String(decoding: units[destination], as: UTF16.self),
             alt: String(decoding: units[(bracketOpen + 1)..<bracketClose], as: UTF16.self)
         )
-        let image = InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(spec))])
+        guard isTyped([syntax], making: .image(spec), over: syntax), !hasHardBreak(in: syntax) else {
+            return nil
+        }
+        // In the runs the syntax was typed in, which go on through it.
+        let runs = content.spans.filter { $0.range.overlaps(syntax) }.map { InlineSpan(0..<1, $0.style) }
+        let image = InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(spec))] + runs)
         let converted = content.slice(0..<syntax.lowerBound).appending(image).appending(content.slice(syntax.upperBound..<units.count))
         return InputRules.Match(content: converted, caret: syntax.lowerBound + 1, style: .image(spec))
     }
@@ -152,14 +230,14 @@ private struct RuleScanner {
             return nil
         }
         let text = (bracketOpen + 1)..<bracketClose
-        let syntax = [bracketOpen..<text.lowerBound, bracketClose..<caret]
+        let link = InlineStyle.link(LinkSpec(destination: String(decoding: units[destination], as: UTF16.self)))
         // A link in a link wouldn't read back.
         let holdsLink = content.spans.contains { $0.style.isLink && $0.range.overlaps(text) }
-        guard syntax.allSatisfy(isPlain), !hasHardBreak(in: bracketOpen..<caret), !holdsLink else {
+        guard isTyped([bracketOpen..<text.lowerBound, bracketClose..<caret], making: link, over: bracketOpen..<caret),
+              !hasHardBreak(in: bracketOpen..<caret), !holdsLink else {
             return nil
         }
-        let url = String(decoding: units[destination], as: UTF16.self)
-        return converting(open: bracketOpen..<text.lowerBound, close: bracketClose..<caret, inner: text, to: .link(LinkSpec(destination: url)))
+        return converting(open: bracketOpen..<text.lowerBound, close: bracketClose..<caret, inner: text, to: link)
     }
 
     private func style(for delimiter: UInt16, count: Int) -> InlineStyle? {
@@ -203,20 +281,29 @@ private struct RuleScanner {
     }
 
     /// Whether the text between the delimiters reads as the style: not empty, and for all but code, starting and ending
-    /// with text, the opener not run into by a word before it when it's `_`.
+    /// with text that holds a letter or digit, the opener not run into by a word before it (`opensAfter`).
     private func fits(_ delimiter: UInt16, inner: Range<Int>, open: Range<Int>, close: Range<Int>) -> Bool {
         guard !inner.isEmpty, !hasHardBreak(in: inner) else {
             return false
         }
         if delimiter == Unit.backtick {
-            // Code shows its text literally: nothing in it may already be styled.
-            return !content.spans.contains { $0.range.overlaps(inner) }
+            // Code shows its text literally: nothing in it may already be styled, but for the runs it was typed in.
+            return !content.spans.contains { span in
+                span.range.overlaps(inner) && !(span.range.lowerBound <= open.lowerBound && close.upperBound <= span.range.upperBound)
+            }
         }
-        guard !Unit.isSpace(units[inner.lowerBound]), !Unit.isSpace(units[inner.upperBound - 1]),
-              units[inner].contains(where: { Unit.isAlphanumeric($0) || $0 >= 0x80 }) else {
+        let first = Unit.scalar(startingAt: inner.lowerBound, in: units)
+        guard !Unit.isSpace(first), !Unit.isSpace(Unit.scalar(endingAt: inner.upperBound, in: units)),
+              String(decoding: units[inner], as: UTF16.self).unicodeScalars.contains(where: Unit.isLetterOrDigit) else {
             return false
         }
-        return open.lowerBound == 0 || Unit.opensAfter(units[open.lowerBound - 1])
+        guard open.lowerBound > 0 else {
+            return true
+        }
+        let before = Unit.scalar(endingAt: open.lowerBound, in: units)
+        // Between letters, the opener reads as one only before more text: before punctuation it would need a space or
+        // punctuation ahead of it.
+        return Unit.opensAfter(before, delimiter: delimiter) && (!Unit.isUnspaced(before) || Unit.isLetterOrDigit(first))
     }
 
     private func runStart(of delimiter: UInt16, endingAt end: Int) -> Int {
@@ -227,16 +314,38 @@ private struct RuleScanner {
         return start
     }
 
-    /// Whether no span or origin covers `range`: its characters were typed as they are.
-    private func isPlain(_ range: Range<Int>) -> Bool {
-        !content.spans.contains { $0.range.overlaps(range) } && !content.origins.contains { $0.displayRange.overlaps(range) }
+    /// Whether the syntax at `delimiters` was typed as it is, to make `style` over `extent` (the syntax and what it
+    /// styles): no origin covers it (it wasn't written escaped), it isn't as the file had it, and any span over it is a
+    /// run the new style nests in.
+    private func isTyped(_ delimiters: [Range<Int>], making style: InlineStyle, over extent: Range<Int>) -> Bool {
+        !delimiters.contains { range in
+            content.origins.contains { $0.displayRange.overlaps(range) } || untouched.contains { $0.overlaps(range) }
+                || content.spans.contains { $0.range.overlaps(range) && !nests(style, in: $0, over: extent) }
+        }
+    }
+
+    /// Whether `style`, made over `extent`, goes inside `span`: bold, italic, strikethrough, underline, or a link's text
+    /// (not a bare link's address) holding all of `extent`, and not the style itself (`**` typed in bold).
+    private func nests(_ style: InlineStyle, in span: InlineSpan, over extent: Range<Int>) -> Bool {
+        guard span.range.lowerBound <= extent.lowerBound, extent.upperBound <= span.range.upperBound, !span.style.isKind(of: style) else {
+            return false
+        }
+        switch span.style {
+        case .strong, .emphasis, .strikethrough, .underline:
+            return true
+        case .link(let link):
+            return link.form != .autolink
+        case .code, .image, .softBreak, .hardBreak, .raw:
+            return false
+        }
     }
 
     private func hasHardBreak(in range: Range<Int>) -> Bool {
         units[range].contains(Unit.hardBreak)
     }
 
-    /// The content without `open` and `close`, `inner` taking `style`.
+    /// The content without `open` and `close`, `inner` taking `style`. A run it was typed in goes on through it, its
+    /// pieces joining again (`appending`).
     private func converting(open: Range<Int>, close: Range<Int>, inner: Range<Int>, to style: InlineStyle) -> InputRules.Match {
         let before = content.slice(0..<open.lowerBound)
         var middle = content.slice(inner)
@@ -246,5 +355,18 @@ private struct RuleScanner {
         middle.origins = []
         let converted = before.appending(middle).appending(after)
         return InputRules.Match(content: converted, caret: open.lowerBound + inner.count, style: style)
+    }
+}
+
+private extension InlineStyle {
+    /// Whether this is the same kind of style as `other`, however each is written.
+    func isKind(of other: InlineStyle) -> Bool {
+        switch (self, other) {
+        case (.strong, .strong), (.emphasis, .emphasis), (.strikethrough, .strikethrough), (.code, .code), (.underline, .underline),
+             (.link, .link), (.image, .image), (.softBreak, .softBreak), (.hardBreak, .hardBreak), (.raw, .raw):
+            true
+        default:
+            false
+        }
     }
 }

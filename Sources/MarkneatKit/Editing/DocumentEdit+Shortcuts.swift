@@ -124,20 +124,10 @@ extension MarkdownDocument {
     /// one after it) that reads as one with it, or a list of its own.
     mutating func makeItem(at index: Int, marker: ListMarker, task: Bool?) {
         let containers = leaves[index].containers
-        let depth = containers.depth
-        func neighbor(_ leaf: Int) -> ListItemFrame? {
-            guard leaves.indices.contains(leaf), leaves[leaf].containers.depth > depth,
-                  ContainerPrefixes.sharedDepth(leaves[leaf].containers, containers) == depth,
-                  let item = leaves[leaf].containers.frames[depth].listItem, item.marker.readsAsSameList(as: marker) else {
-                return nil
-            }
-            return item
-        }
-        // Past blocks that write nothing (more Returns), which don't part lists.
         let item: ListItemFrame
-        if let before = (index > 0 ? visibleLeaf(from: index - 1, step: -1) : nil).flatMap(neighbor) {
+        if let before = itemBeside(index, step: -1), before.marker.readsAsSameList(as: marker) {
             item = before.nextSibling(itemID: makeIdentifier(), task: task)
-        } else if let after = visibleLeaf(from: index + 1, step: 1).flatMap(neighbor) {
+        } else if let after = itemBeside(index, step: 1), after.marker.readsAsSameList(as: marker) {
             item = after.joining(itemID: makeIdentifier(), task: task)
         } else {
             item = ListItemFrame(
@@ -154,6 +144,18 @@ extension MarkdownDocument {
             restructuredLists.insert(item.listID)
         }
         joinAdjacentLists(at: index + 1)
+    }
+
+    /// The item of a list a new item at `index` would be in, in the leaf's own containers, before it (`step` -1) or
+    /// after it (1), past blocks that write nothing (more Returns), which don't part lists.
+    func itemBeside(_ index: Int, step: Int) -> ListItemFrame? {
+        let containers = leaves[index].containers
+        let depth = containers.depth
+        guard let leaf = visibleLeaf(from: index + step, step: step), leaves[leaf].containers.depth > depth,
+              ContainerPrefixes.sharedDepth(leaves[leaf].containers, containers) == depth else {
+            return nil
+        }
+        return leaves[leaf].containers.frames[depth].listItem
     }
 }
 

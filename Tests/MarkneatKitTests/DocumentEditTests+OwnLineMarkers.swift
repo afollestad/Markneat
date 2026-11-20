@@ -135,8 +135,8 @@ extension DocumentEditTests {
     }
 
     /// An item whose marker a save puts on its first block's line, unlike it was read, is recorded so on all its
-    /// blocks: they stay one item's to a block style, which quotes them as one. So is one whose marker goes onto a line
-    /// of its own (a task item now starting with a heading).
+    /// blocks: they stay one item's to a block style, which quotes them as one with its list. So is one whose marker
+    /// goes onto a line of its own (a task item now starting with a heading).
     @Test
     func anItemsBlocksAgreeOnWhereItsMarkerIs() {
         var document = MarkdownParser.parse(SourceBuffer("- x\n-\n  a\n\n  b\n"))
@@ -145,7 +145,7 @@ extension DocumentEditTests {
         #expect(saved.leaves[0].containers == saved.leaves[1].containers)
         saved.apply(.quote, to: 0..<2)
         let serialized = MarkdownSerializer.serialize(saved)
-        #expect(String(utf8: serialized.bytes) == "- > a\n  >\n  > b\n")
+        #expect(String(utf8: serialized.bytes) == "> - a\n>\n>   b\n")
         #expect(!serialized.isReparsed)
         var boxed = MarkdownParser.parse(SourceBuffer("- [ ] x\n  # h\n\n  more\n"))
         boxed.delete(0..<1)

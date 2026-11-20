@@ -5,13 +5,16 @@ extension InlineContent {
     public init(plain text: String) {
         var display = ""
         var spans: [InlineSpan] = []
+        // Counted as lines go in: the text so far counted afresh for each would take a long code block's square.
+        var offset = 0
         for line in text.components(separatedBy: "\n").enumerated() {
             if line.offset > 0 {
-                let offset = display.utf16.count
                 display += "\u{2028}"
                 spans.append(InlineSpan(offset..<(offset + 1), .hardBreak(.backslash)))
+                offset += 1
             }
             display += line.element
+            offset += line.element.utf16.count
         }
         self.init(text: display, spans: spans)
     }
