@@ -111,6 +111,62 @@ extension EditorWindowTests {
         #expect(range.end == DocumentPosition(index: leaf, offset: 3))
     }
 
+    /// A match waiting for the whole file leaves the keyboard in the view's own find bar, should the person have moved
+    /// there meanwhile: it's only scrolled to.
+    @Test
+    func aPendingSelectionLeavesTheKeyboardInTheFindBar() async throws {
+        let hosted = try Self.hostPreview()
+        let list = hosted.list
+        defer { hosted.window.close() }
+        let controller = EditorController()
+        controller.attach(list)
+        let leaf = hosted.preview.leaves.count + 5
+        controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
+        let show = NSMenuItem()
+        show.tag = NSTextFinder.Action.showFindInterface.rawValue
+        list.performFindAction(show)
+        let bar = try #require(list.findBarView)
+        let search = try #require(Self.firstView(NSTextField.self, in: bar))
+        #expect(hosted.window.makeFirstResponder(search))
+        let editor = hosted.window.firstResponder
+
+        list.isEditable = true
+        list.setDocument(hosted.whole, complete: true)
+        controller.attach(list)
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+        #expect(hosted.window.firstResponder === editor)
+        #expect(list.selectedRange() == nil)
+    }
+
+    /// A match waiting for the view while what had the keyboard is on its way out (source mode's text view, which
+    /// SwiftUI removes only after adding the rendered view) is selected once that's gone, not only scrolled to.
+    @Test
+    func aPendingSelectionWaitsOutTheViewLeaving() async throws {
+        let hosted = try Self.hostPreview()
+        let list = hosted.list
+        defer { hosted.window.close() }
+        let controller = EditorController()
+        controller.attach(list)
+        let leaf = hosted.preview.leaves.count + 5
+        controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
+        let outgoing = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
+        list.superview?.addSubview(outgoing)
+        #expect(hosted.window.makeFirstResponder(outgoing))
+
+        list.isEditable = true
+        list.setDocument(hosted.whole, complete: true)
+        controller.attach(list)
+        outgoing.removeFromSuperview()
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+        let range = try #require(list.selectedRange())
+        #expect(range.start == DocumentPosition(index: leaf, offset: 0))
+        #expect(range.end == DocumentPosition(index: leaf, offset: 3))
+    }
+
     /// At the very end of what stood in for the rest (End, ⌘↓), the view goes to the whole file's end.
     @Test
     func aViewAtTheEndOfThePreviewGoesToTheWholeFilesEnd() throws {

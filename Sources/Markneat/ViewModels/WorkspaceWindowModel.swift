@@ -66,9 +66,23 @@ final class WorkspaceWindowModel {
     /// Set by Find in Workspace… until the sidebar's search field takes the keyboard, which the sidebar may show only
     /// later (it was hidden).
     var wantsSearchFocus = false
-    /// Whether Quick Open closed by opening a file, which takes the keyboard itself: the keyboard mustn't go back to the
-    /// file being left, where typing meant for the next would land unseen.
-    @ObservationIgnored var quickOpenOpenedFile = false
+    /// Set by a Quick Open pick that shows a file another window has, until the sidebar's list takes the keyboard, as
+    /// when the file is picked there.
+    var wantsListFocus = false
+    /// Whether Quick Open closed by handing the keyboard on (a pick, Find in Workspace…) rather than back: it mustn't
+    /// go back to the file being left, where typing meant for the next would land unseen.
+    @ObservationIgnored var quickOpenHandsOnKeyboard = false
+    /// What had the keyboard as Quick Open took it, which gets it back when Quick Open closes or its pick opens nothing,
+    /// and, for a text field, where its caret was.
+    @ObservationIgnored weak var keyboardBeforeQuickOpen: NSResponder?
+    @ObservationIgnored var keyboardFieldSelection: NSRange?
+    /// The file a Quick Open pick is opening, until it's open, has opened nothing, or another switch is asked for.
+    @ObservationIgnored var quickOpenPick: String?
+    /// The pick that the question about discarding edits that won't save stands in the way of, and what the keyboard
+    /// went back to as the question showed (`closeDocument(switchingTo:)`), which the pick's file takes it from if
+    /// they're discarded (`discardUnsavedEdits(then:)`).
+    @ObservationIgnored var quickOpenPickAsked: String?
+    @ObservationIgnored weak var keyboardForPick: NSResponder?
     /// How far a long document's print or PDF has got laying itself out, while it does.
     var exportProgress: Double?
     /// The folder import or workspace export under way, which the window's progress sheet shows.
@@ -105,6 +119,8 @@ final class WorkspaceWindowModel {
     /// The file switch under way, which the next one waits for, and a count that lets only the latest go ahead.
     @ObservationIgnored var switching: Task<Void, Never>?
     @ObservationIgnored var switchGeneration = 0
+    /// How many switches are asked for and not yet done: while any is, the file open is the one being left.
+    @ObservationIgnored var switchesUnderway = 0
     /// Paths Markneat is renaming itself right now, so the session's move notice, which can arrive first, isn't taken
     /// for a rename someone made in Finder.
     @ObservationIgnored var renamingFrom: Set<String> = []

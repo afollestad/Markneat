@@ -220,7 +220,11 @@ public final class EditorController {
         return true
     }
 
-    func applyPendingCaret() {
+    /// Places the caret or selection asked for once the view shows the whole document. A selection finds the keyboard
+    /// held by something other than the document's text (the find bar, a link card's or the slash menu's field count as
+    /// other) only scrolled to, after one more look (`lookingAgain`), as for `applyPendingFocus(lookingAgain:)`: what
+    /// has it may be the view SwiftUI is removing.
+    func applyPendingCaret(lookingAgain: Bool = true) {
         if pendingCaret != nil, listView?.isComplete == false {
             caretWaited = true
         }
@@ -243,8 +247,15 @@ public final class EditorController {
             let start = clamped(range.start)
             let end = clamped(range.end)
             if let window = view.window, let responder = window.firstResponder, responder !== window,
-               (responder as? NSView)?.isDescendant(of: view) != true {
-                view.reveal(view.index.firstItem(ofLeaf: start.index))
+               (responder as? NSView)?.isDescendant(of: view.canvas) != true {
+                if lookingAgain {
+                    pendingSelection = range
+                    Task { @MainActor [weak self] in
+                        self?.applyPendingCaret(lookingAgain: false)
+                    }
+                } else {
+                    view.reveal(view.index.firstItem(ofLeaf: start.index))
+                }
                 return
             }
             // Its blocks mounted first: their views can show spaces a save dropped, a space or two along from the model's
@@ -291,6 +302,16 @@ public final class EditorController {
         pendingFocusCaret = caret
         focusCaretWaited = false
         applyPendingFocus()
+    }
+
+    /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
+    /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
+    /// view takes it then, with no caret, as after a reload. Anything else is `responder` itself.
+    public func keyboardReturn(for responder: NSView) -> NSView {
+        guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.keyboardBlock !== block else {
+            return responder
+        }
+        return view.canvas
     }
 
     /// Something else holding the keyboard when the view arrives may be on its way out: SwiftUI adds the new view

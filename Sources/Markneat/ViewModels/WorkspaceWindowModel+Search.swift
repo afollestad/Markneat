@@ -98,7 +98,9 @@ extension WorkspaceWindowModel {
     }
 
     func showQuickOpen() {
-        quickOpenOpenedFile = false
+        quickOpenHandsOnKeyboard = false
+        quickOpenPick = nil
+        quickOpenPickAsked = nil
         quickOpenQuery = ""
         showsQuickOpen = true
         loadFileIndex()
@@ -106,6 +108,80 @@ extension WorkspaceWindowModel {
 
     func closeQuickOpen() {
         showsQuickOpen = false
+    }
+
+    /// Quick Open appeared: the window lets go of the keyboard, for its field to take once the field is in the window.
+    /// The editor's text views hold the keyboard outside SwiftUI's focus, and keep it from a field focused as it
+    /// appears, where typing meant for the field would go into the document.
+    func quickOpenAppeared() {
+        let window = hostWindow
+        keyboardBeforeQuickOpen = Self.keyboardHolder(window?.firstResponder)
+        // A field taking the keyboard back selects all its text, where the next key would replace it.
+        keyboardFieldSelection = (window?.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.selectedRange() : nil }
+        window?.makeFirstResponder(nil)
+    }
+
+    /// What holds the keyboard as `responder`: a text field rather than the window's field editor it holds it through,
+    /// which another field (Quick Open's) takes over.
+    static func keyboardHolder(_ responder: NSResponder?) -> NSResponder? {
+        (responder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : nil } ?? responder
+    }
+
+    /// Quick Open closed: unless it handed the keyboard on, the keyboard goes back where it was, once the field (whose
+    /// editor holds it until the field leaves the window) is gone.
+    func quickOpenDisappeared() {
+        guard !quickOpenHandsOnKeyboard else {
+            return
+        }
+        Task { [weak self] in
+            self?.giveKeyboardBack()
+        }
+    }
+
+    /// Gives the keyboard back to what had it before Quick Open, if nothing has taken it since and Quick Open isn't
+    /// showing again: not to a view put away meanwhile (a block scrolled off, a reload), where typing would go nowhere,
+    /// nor to a block's view showing another block since (`EditorController.keyboardReturn(for:)`). Returns what took
+    /// it.
+    @discardableResult
+    func giveKeyboardBack() -> NSResponder? {
+        // A Quick Open showing again keeps what had the keyboard before it.
+        guard !showsQuickOpen else {
+            return nil
+        }
+        let responder = keyboardBeforeQuickOpen as? NSView
+        keyboardBeforeQuickOpen = nil
+        guard let window = hostWindow, window.firstResponder == nil || window.firstResponder === window,
+              let responder, responder.window === window, !responder.isHiddenOrHasHiddenAncestor else {
+            return nil
+        }
+        let returned = document?.renderedEditor.keyboardReturn(for: responder) ?? responder
+        guard window.makeFirstResponder(returned) else {
+            return nil
+        }
+        if let selection = keyboardFieldSelection, let editor = (returned as? NSTextField)?.currentEditor() {
+            let length = (editor.string as NSString).length
+            let location = min(selection.location, length)
+            editor.selectedRange = NSRange(location: location, length: min(selection.length, length - location))
+        }
+        return returned
+    }
+
+    /// The open file's editor takes the keyboard, with the caret at its start once the file has loaded, if nothing else
+    /// has it by then; for a file another window has, the sidebar's list does, as when the file is picked there.
+    func focusOpenFileIfFree() {
+        guard let document else {
+            return
+        }
+        switch document.content {
+        case .elsewhere:
+            wantsListFocus = true
+        case .session:
+            if showsSource {
+                document.editor.focusIfFree()
+            } else {
+                document.renderedEditor.focus(at: DocumentPosition(index: 0, offset: 0))
+            }
+        }
     }
 
     /// The files Quick Open lists for its query: with none, the files opened lately, then the rest by name; with one, the
@@ -126,24 +202,42 @@ extension WorkspaceWindowModel {
 
     /// Opens `path` with the caret at its start, once it's loaded, if nothing else has taken the keyboard by then: a
     /// file slow to load mustn't take typing meant for whatever the person moved on to. The file already open just keeps
-    /// its place.
+    /// its place, unless a switch away from it is under way, which the pick then takes back. A pick that opens nothing
+    /// (its file went, the file open wouldn't save) gives the keyboard back; discarding the edits that wouldn't save goes
+    /// on to the pick (`discardUnsavedEdits(then:)`), whose file takes it then.
     func openQuickly(_ path: String) {
-        guard path != openFile else {
+        guard path != openFile || switchesUnderway > 0 else {
             closeQuickOpen()
             return
         }
-        quickOpenOpenedFile = true
+        // The file being left gets the keyboard back at once, as on Escape: the switch back to it goes ahead, and typing
+        // meanwhile lands in the file the person is headed for.
+        quickOpenHandsOnKeyboard = path != openFile
         showsQuickOpen = false
+        quickOpenPick = path
+        let leaving = document
         let opening = reveal(path)
         Task { [weak self] in
             await opening.value
-            guard let self, openFile == path, let document else {
+            guard let self else {
                 return
             }
-            if showsSource {
-                document.editor.focusIfFree()
-            } else {
-                document.renderedEditor.focus(at: DocumentPosition(index: 0, offset: 0))
+            // The question about discarding edits that won't save decides where the keyboard goes.
+            if quickOpenPickAsked == path {
+                return
+            }
+            if quickOpenPick == path {
+                quickOpenPick = nil
+            }
+            // A pick of the file being left that stayed open (the switch away refused) keeps its caret where it was.
+            if openFile == path, leaving == nil || document !== leaving {
+                if !showsQuickOpen {
+                    keyboardBeforeQuickOpen = nil
+                }
+                focusOpenFileIfFree()
+            } else if switchesUnderway == 0 {
+                // Not while a newer switch (from Finder, a link) heads elsewhere.
+                giveKeyboardBack()
             }
         }
     }
@@ -192,8 +286,13 @@ extension WorkspaceWindowModel {
 
     // MARK: - Search
 
-    /// Puts the keyboard in the sidebar's search field, showing the sidebar first.
+    /// Puts the keyboard in the sidebar's search field, showing the sidebar first, and closing Quick Open, which hands it
+    /// on.
     func findInWorkspace() {
+        if showsQuickOpen {
+            quickOpenHandsOnKeyboard = true
+            closeQuickOpen()
+        }
         if columnVisibility == .detailOnly {
             columnVisibility = .all
         }

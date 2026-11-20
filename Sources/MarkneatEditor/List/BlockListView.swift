@@ -164,7 +164,7 @@ public final class BlockListView: NSScrollView {
     var isPrintLayout = false
     /// Whether `document` is the whole file, or only a large file's start while the rest parses (a preview,
     /// `MarkdownParser.preview(of:)`). A caret or selection waiting for the view waits for the whole file too
-    /// (`EditorController.applyPendingCaret()`).
+    /// (`EditorController.applyPendingCaret(lookingAgain:)`).
     public private(set) var isComplete = true
     /// Below a preview's blocks, about as much height as the rest of the file will take, so the scroller's knob keeps
     /// its size and place when the rest arrives: worked out from the start's heights as they stand, so it follows a

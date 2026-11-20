@@ -40,6 +40,33 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// Picking the file being left, while the switch away from it still saves, goes back to it: the pick is the latest
+    /// asked for, though the file is still open as it's made.
+    @Test
+    func aQuickOpenPickOfTheFileBeingLeftGoesBackToIt() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# C\n".utf8).write(to: notes.appendingPathComponent("C.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let welcome = try #require(window.document)
+        try await waitUntil { welcome.isTextLoaded }
+        // Unsaved typing makes leaving Welcome take a parse and a save, which keeps the switch away under way as the
+        // pick lands.
+        welcome.editor.load("# Welcome, edited\n")
+        welcome.editor.onTextChange?()
+
+        let leaving = Task { await window.open("C.md") }
+        await Task.yield()
+        #expect(window.openFile == "Welcome.md")
+        window.showQuickOpen()
+        window.openQuickly("Welcome.md")
+        await leaving.value
+        try await waitUntil { window.openFile == "Welcome.md" }
+        await window.deactivate()
+    }
+
     /// Typing in the search field searches once typing pauses; a match opens its file with the match selected, and an
     /// empty field clears the results.
     @Test

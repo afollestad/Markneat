@@ -40,6 +40,7 @@ struct SidebarView: View {
         .searchable(text: $model.searchQuery, placement: .sidebar, prompt: "Search Workspace")
         .searchFocused($isSearchFocused)
         .onChange(of: model.wantsSearchFocus, initial: true) { takeSearchFocus() }
+        .onChange(of: model.wantsListFocus, initial: true) { takeListFocus() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFooter(model: model)
         }
@@ -99,6 +100,20 @@ struct SidebarView: View {
             isSearchFocused = true
             model.wantsSearchFocus = false
         }
+    }
+
+    /// Gives the list the keyboard for a Quick Open pick that shows a file another window has, as picking it here
+    /// would, unless something has it or the list isn't showing (the sidebar hidden, search results in its place).
+    private func takeListFocus() {
+        guard model.wantsListFocus else {
+            return
+        }
+        model.wantsListFocus = false
+        guard let window = model.hostWindow, window.firstResponder == nil || window.firstResponder === window,
+              model.searchQuery.isEmpty, drag.listHost.isOnScreen else {
+            return
+        }
+        drag.listHost.focusTable()
     }
 }
 

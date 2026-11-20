@@ -115,6 +115,14 @@ extension WorkspaceWindowModel {
     /// One switch at a time: each waits for the one before, and only the latest asked for goes ahead, so picking files
     /// faster than they save never leaves the editor on one file and the sidebar on another.
     private func switchDocument(to path: String?, focusingEditor: Bool) async {
+        switchesUnderway += 1
+        defer { switchesUnderway -= 1 }
+        if path != quickOpenPick {
+            quickOpenPick = nil
+        }
+        if path != quickOpenPickAsked {
+            quickOpenPickAsked = nil
+        }
         switchGeneration += 1
         let generation = switchGeneration
         let previous = switching
@@ -211,6 +219,17 @@ extension WorkspaceWindowModel {
                 // The sidebar goes back to the file still open, so its keys act on that, not the one asked for.
                 selectedPath = openFile
                 confirmation = .discardUnsavedEdits(file: openFile, then: next)
+                if let next, next == quickOpenPick {
+                    // Before the question shows: a sheet over a window with nothing holding the keyboard (Quick Open
+                    // let go of it) gives the window's first key view the keyboard. It goes back where it was instead,
+                    // unless the person put it somewhere meanwhile.
+                    quickOpenPick = nil
+                    quickOpenPickAsked = next
+                    keyboardForPick = giveKeyboardBack()
+                } else {
+                    quickOpenPickAsked = nil
+                    keyboardForPick = nil
+                }
                 return false
             }
             services.windows.sessionReleased(at: session.url)
@@ -221,8 +240,17 @@ extension WorkspaceWindowModel {
 
     /// Lets go of the open file's unsaved edits and goes where the person was headed.
     func discardUnsavedEdits(then next: String?) async {
+        // A Quick Open pick's file takes the keyboard from where the pick put it back as the question showed
+        // (`keyboardForPick`), not from where the person has put it since.
+        let handsOnKeyboard = next != nil && quickOpenPickAsked == next && keyboardForPick != nil
+            && Self.keyboardHolder(hostWindow?.firstResponder) === keyboardForPick
+        quickOpenPickAsked = nil
+        keyboardForPick = nil
         guard let document else {
             return
+        }
+        if handsOnKeyboard {
+            hostWindow?.makeFirstResponder(nil)
         }
         let file = openFile
         if let session = document.session {
@@ -239,6 +267,9 @@ extension WorkspaceWindowModel {
             // The refused switch put the sidebar back on the file just let go; it follows to the one opening now.
             selectedPath = next
             await open(next)
+            if handsOnKeyboard, openFile == next {
+                focusOpenFileIfFree()
+            }
         }
     }
 

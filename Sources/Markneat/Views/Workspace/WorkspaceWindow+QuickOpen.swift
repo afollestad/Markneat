@@ -8,7 +8,6 @@ struct QuickOpenPanel: View {
     @Bindable var model: WorkspaceWindowModel
     @State private var selection = 0
     @FocusState private var isFieldFocused: Bool
-    @State private var returnFocus = ReturnFocus()
     @Environment(\.appAccent) private var accent
 
     var body: some View {
@@ -54,26 +53,12 @@ struct QuickOpenPanel: View {
         }
         .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
         .onAppear {
-            // The editor's text views hold the keyboard outside SwiftUI's focus, and keep it from a field focused as it
-            // appears: typing meant for the field would go into the document. The window lets go of it first, then the
-            // field takes it once it's in the window.
-            let window = model.hostWindow
-            returnFocus.responder = window?.firstResponder
-            window?.makeFirstResponder(nil)
+            // The window lets go of the keyboard first (`quickOpenAppeared()`), then the field takes it once it's in the
+            // window.
+            model.quickOpenAppeared()
             Task { isFieldFocused = true }
         }
-        .onDisappear {
-            // Closed without opening a file: the keyboard goes back where it was, once the field (whose editor holds it
-            // until the field leaves the window) is gone.
-            let responder = model.quickOpenOpenedFile ? nil : returnFocus.responder as? NSView
-            Task {
-                // Not to a view put away meanwhile (a block scrolled off, a reload): typing would go nowhere.
-                if let responder, let window = responder.window, !responder.isHiddenOrHasHiddenAncestor,
-                   window.firstResponder == nil || window.firstResponder === window {
-                    window.makeFirstResponder(responder)
-                }
-            }
-        }
+        .onDisappear { model.quickOpenDisappeared() }
         .onChange(of: model.quickOpenQuery) { selection = 0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick Open")
@@ -171,9 +156,4 @@ private struct QuickOpenRow: View, Equatable {
         }
         return attributed
     }
-}
-
-/// What had the keyboard before Quick Open took it, held weakly: a view that goes meanwhile isn't kept.
-private final class ReturnFocus {
-    weak var responder: NSResponder?
 }
