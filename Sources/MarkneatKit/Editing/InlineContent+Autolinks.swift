@@ -72,15 +72,17 @@ extension InlineContent {
 
     /// This content, just typed in where `typed` now lies in place of `removed` characters, with its autolinks
     /// following the typing (`followingAutolinks(typed:replacing:)`), less one the typing replaced whole: one whose text
-    /// is now only what was typed (its text selected, and a key typed over it), showing no address. What's typed is no
-    /// more of it, and an address typed on is plain text, which GFM links once written, as any typed address is. One
-    /// that does show an address (a pasted one) follows it where it can (`followingAutolinks`: an address of its kind);
-    /// a Replace keeps one, its text taking the link (`replacing(_:with:)`).
-    public func followingTyping(typed: Range<Int>, replacing removed: Int) -> InlineContent {
+    /// is now only what was typed (its text selected, and a key typed over it, or an input method's composition, which
+    /// is `composed`), showing no address. What's typed is no more of it, and an address typed on is plain text, which
+    /// GFM links once written, as any typed address is. One that does show an address (a pasted one) follows it where it
+    /// can (`followingAutolinks`: an address of its kind); a Replace keeps one, its text taking the link
+    /// (`replacing(_:with:)`).
+    public func followingTyping(typed: Range<Int>, replacing removed: Int, composed: Bool = false) -> InlineContent {
         var content = self
-        // One character, a key: text put in whole (a transformation, dictation) is the link's text, kept as a Replace keeps it.
+        // One character, a key, or a composition, typed a key at a time: text put in whole otherwise (a transformation,
+        // dictation) is the link's text, kept as a Replace keeps it.
         if removed > 0, !typed.isEmpty, typed.upperBound <= length, spans.contains(where: { $0.range == typed && $0.style.autolink != nil }),
-           String(decoding: Array(text.utf16)[typed], as: UTF16.self).count == 1 {
+           composed || String(decoding: Array(text.utf16)[typed], as: UTF16.self).count == 1 {
             content.spans.removeAll { $0.range == typed && $0.style.autolink != nil }
         }
         return content.followingAutolinks(typed: typed, replacing: removed)

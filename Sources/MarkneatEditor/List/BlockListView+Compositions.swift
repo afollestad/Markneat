@@ -29,6 +29,11 @@ extension BlockListView {
     /// text: a composition isn't committed, so `apply` doesn't measure it, as it grows or as it's cancelled.
     func compositionDidChange(in view: TextBlockView) {
         controller?.onComposingChange?(isComposing)
+        // A composition is typing, which takes away a card a click showed (`apply`): left showing, it would go as the
+        // composition lands, which a click into the card's field does too, leaving the keyboard nowhere.
+        if view.hasMarkedText() {
+            closeClickedLinkCard()
+        }
         guard let item = item(of: view), let block = mounted[item] else {
             return
         }

@@ -23,9 +23,11 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// typed styles follow it (`TextBlockView+Typing.swift`).
     var isInline = false
     /// What the edit under way inserts, for `didChangeText` to settle its line breaks, and in place of how many
-    /// characters, for bare links to follow (`InlineContent.followingAutolinks(typed:replacing:)`).
+    /// characters, for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:)`); and whether it's
+    /// a composition's commit, which is typed text however much it puts in.
     var pendingInsertion: NSRange?
     var pendingRemoval = 0
+    var pendingCommitsComposition = false
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
     private var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
@@ -47,6 +49,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// The text a composition reconverts (one the input method names a range of text for), as it was: committed as it
     /// was (Esc), it gets its own attributes back (`TextBlockView+Compositions.swift`).
     var reconvertedText: NSAttributedString?
+    /// The text the composition under way took the place of as it began (a selection, text reconverted), which its commit
+    /// replaces: AppKit takes it out of the view as it marks the composition, before the edit that lands it begins.
+    var replacedByComposition = ""
     /// What typing at the caret takes once a mark that joined the character before it is in: what it would have taken
     /// had the mark not joined (a style turned off at the caret stays off), as the mark took that character's
     /// (`TextBlockView+Typing.swift`).
@@ -217,8 +222,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         contentWidth = 0
         isInline = false
         pendingInsertion = nil
+        pendingCommitsComposition = false
         compositionAttributes = nil
         reconvertedText = nil
+        replacedByComposition = ""
         typingAfterJoining = nil
         tableLook = nil
         isLastTableRow = false
@@ -313,19 +320,6 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             list?.blockDidTakeKeyboard(self)
         }
         return became
-    }
-
-    /// A composition is committed as the keyboard leaves (a click in another block, the canvas): AppKit leaves it marked
-    /// in a text view that loses the keyboard to another, where no key reaches it again, so it would never land in the
-    /// document, and the app would hold autosave and reloads for it (`compositionDidChange`) until the next flush.
-    override func resignFirstResponder() -> Bool {
-        if hasMarkedText() {
-            unmarkText()
-            // The input method lets go of it too, or it would send it again with the next key.
-            inputContext?.discardMarkedText()
-        }
-        readBackEmptiedComposition()
-        return super.resignFirstResponder()
     }
 
     override func keyDown(with event: NSEvent) {

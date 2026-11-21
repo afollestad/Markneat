@@ -370,8 +370,8 @@ extension DocumentEditTests {
         #expect(written(document) == "See [https://example.](https://example.com)[com](https://example.com) now\n")
     }
 
-    /// Typed over whole, a bare link goes only for a key: text put in whole (Make Upper Case, dictation) takes the link,
-    /// as a Replace's does.
+    /// Typed over whole, a bare link goes only for a key, or a composition however long: text put in whole otherwise
+    /// (Make Upper Case, dictation) takes the link, as a Replace's does.
     @Test
     func onlyAKeyTypedOverABareLinkDropsIt() {
         let link = InlineStyle.link(LinkSpec(destination: "http://www.example.com", form: .autolink))
@@ -379,6 +379,7 @@ extension DocumentEditTests {
         #expect(key.followingTyping(typed: 4..<5, replacing: 15).spans.isEmpty)
         let whole = InlineContent(text: "See WWW.EXAMPLE.COM now", spans: [InlineSpan(4..<19, link)])
         #expect(whole.followingTyping(typed: 4..<19, replacing: 15).spans == [InlineSpan(4..<19, link)])
+        #expect(whole.followingTyping(typed: 4..<19, replacing: 15, composed: true).spans.isEmpty)
     }
 
     /// Plain text pasted inside a bare link (the paste path follows no link) leaves its start as it was: the person sees

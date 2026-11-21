@@ -23,6 +23,8 @@ extension TextBlockView {
             let resumes = resumesEmptiedComposition(at: range.location)
             if !resumes {
                 list?.editWillBegin(in: self)
+                let text = self.string as NSString
+                replacedByComposition = NSMaxRange(range) <= text.length ? text.substring(with: range) : ""
             }
             if !resumes || compositionAttributes == nil {
                 // Over text the input method names (a reconversion's), it carries what that text does, as over a
@@ -105,6 +107,19 @@ extension TextBlockView {
             }
         }
         storage.endEditing()
+    }
+
+    /// A composition is committed as the keyboard leaves (a click in another block, the canvas): AppKit leaves it marked
+    /// in a text view that loses the keyboard to another, where no key reaches it again, so it would never land in the
+    /// document, and the app would hold autosave and reloads for it (`compositionDidChange`) until the next flush.
+    override func resignFirstResponder() -> Bool {
+        if hasMarkedText() {
+            unmarkText()
+            // The input method lets go of it too, or it would send it again with the next key.
+            inputContext?.discardMarkedText()
+        }
+        readBackEmptiedComposition()
+        return super.resignFirstResponder()
     }
 
     /// AppKit unmarks by clearing the marked text, then inserting it as typed. In between, nothing is composing and

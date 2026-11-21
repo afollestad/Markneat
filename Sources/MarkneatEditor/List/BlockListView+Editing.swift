@@ -51,8 +51,8 @@ extension BlockListView {
     /// Commits what `view` now holds as its leaf's content: never marked text (an input method's composition), until
     /// committed, nor a view that takes no typing, which may show other than its block's text (rendered HTML).
     /// `inserted` is where the edit put its text in the view, when known, in place of `removed` characters, which bare
-    /// links follow.
-    func textDidChange(in view: TextBlockView, inserted: NSRange? = nil, removed: Int = 0) {
+    /// links follow; `composed` when it's an input method's composition committed.
+    func textDidChange(in view: TextBlockView, inserted: NSRange? = nil, removed: Int = 0, composed: Bool = false) {
         stickyX = nil
         guard view.isEditable, !view.hasMarkedText(), let document, let item = item(of: view), let storage = view.textStorage else {
             return
@@ -78,7 +78,7 @@ extension BlockListView {
         }
         // A bare link typed into or against goes on showing its own address, as the Markdown typed would; the view
         // shows it so once the edit lands.
-        let content = inserted.map { Self.following(shown, typed: $0, replacing: removed, in: view) } ?? shown
+        let content = inserted.map { Self.following(shown, typed: $0, replacing: removed, composed: composed, in: view) } ?? shown
         let committed = commitEdit(touching: leafIndex, keeping: view) { document in
             if document.leaves[leafIndex].kind == .empty, content.length > 0 {
                 document.changeKind(at: leafIndex, to: .paragraph)
@@ -100,12 +100,12 @@ extension BlockListView {
     }
 
     /// `content`, `view`'s, with its bare links following an edit that put text at `typed` of the view
-    /// in place of `removed` characters (`InlineContent.followingTyping(typed:replacing:)`): in a table row, the
+    /// in place of `removed` characters (`InlineContent.followingTyping(typed:replacing:composed:)`): in a table row, the
     /// cell's, at its place in that cell.
-    static func following(_ content: LeafContent, typed: NSRange, replacing removed: Int, in view: TextBlockView) -> LeafContent {
+    static func following(_ content: LeafContent, typed: NSRange, replacing removed: Int, composed: Bool, in view: TextBlockView) -> LeafContent {
         switch content {
         case .inline(let inline):
-            return .inline(inline.followingTyping(typed: typed.location..<NSMaxRange(typed), replacing: removed))
+            return .inline(inline.followingTyping(typed: typed.location..<NSMaxRange(typed), replacing: removed, composed: composed))
         case .cells(var row):
             let cells = view.cellRanges
             guard row.count == cells.count,
@@ -113,7 +113,8 @@ extension BlockListView {
                 return content
             }
             let start = cells[column].location
-            row[column] = row[column].followingTyping(typed: (typed.location - start)..<(NSMaxRange(typed) - start), replacing: removed)
+            let inCell = (typed.location - start)..<(NSMaxRange(typed) - start)
+            row[column] = row[column].followingTyping(typed: inCell, replacing: removed, composed: composed)
             return .cells(row)
         default:
             return content

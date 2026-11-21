@@ -14,6 +14,8 @@ extension TextBlockView {
         guard let replacementString else {
             return false
         }
+        // Asked before AppKit's own answer, which unmarks a composition the input method commits.
+        let commitsComposition = hasMarkedText() || isUnmarking
         // Across a table row's cells, the cells stay (`spliceCells`).
         splicedEdit = nil
         typingAfterJoining = nil
@@ -53,9 +55,13 @@ extension TextBlockView {
         }
         // A composition's commit replaces its marked text: what it inserts is the final text alone.
         pendingInsertion = NSRange(location: affectedCharRange.location, length: (replacementString as NSString).length)
-        // What the edit takes away, less what it puts back as it was: a composition's commit (AppKit unmarks it, then
-        // replaces it with itself) takes nothing the document had.
-        pendingRemoval = hasMarkedText() ? 0 : Self.changedLength(of: affectedCharRange, with: replacementString, in: string as NSString)
+        // What the edit takes away, less what it puts back as it was. A composition's commit (as an input method or
+        // unmarking lands it) takes what the composition replaced as it began, never its own marked text, which the
+        // document never had.
+        pendingCommitsComposition = commitsComposition
+        pendingRemoval = commitsComposition
+            ? Self.changedLength(of: replacedByComposition, with: replacementString)
+            : Self.changedLength(of: affectedCharRange, with: replacementString, in: string as NSString)
         return true
     }
 
@@ -87,8 +93,8 @@ extension TextBlockView {
     }
 
     /// A space typed (not composed, nor pasted) can turn the paragraph into the block the Markdown before it spells, and
-    /// a delimiter can close Markdown written inline, once it's in the text as typed (`BlockListView.typedSpace`,
-    /// `typedClosingCharacter`).
+    /// a delimiter typed, or ending what a composition commits, can close Markdown written inline, once it's in the text
+    /// as typed (`BlockListView.typedSpace`, `typedClosingCharacter`).
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let wasComposing = hasMarkedText()
         // Keypad Enter with modifiers no key binding names (⇧) arrives as its character, U+0003, which would go into the
@@ -98,7 +104,16 @@ extension TextBlockView {
             return
         }
         super.insertText(string, replacementRange: replacementRange)
-        guard !wasComposing, let text = (string as? String) ?? (string as? NSAttributedString)?.string else {
+        guard let text = (string as? String) ?? (string as? NSAttributedString)?.string else {
+            return
+        }
+        guard !wasComposing else {
+            // Its last character is the one typed last (Kotoeri's `。`, a `*` composed); a reconversion put back as it
+            // was, unit for unit, types nothing.
+            let putBack = (reconvertedText?.string as NSString?)?.isEqual(to: text) == true
+            if !hasMarkedText(), !putBack, let last = text.last, InputRules.mayClose(String(last)) {
+                list?.typedClosingCharacter(in: self)
+            }
             return
         }
         if text == " " {
@@ -192,8 +207,11 @@ extension TextBlockView {
         // Where the text just went, for the list to follow links typed against (none for marked text, not yet text).
         let inserted = hasMarkedText() ? nil : pendingInsertion
         pendingInsertion = nil
+        // Each edit's own: one that never asks `shouldChangeText` (a table row's cells spliced) commits no composition.
+        let composed = pendingCommitsComposition
+        pendingCommitsComposition = false
         super.didChangeText()
-        list?.textDidChange(in: self, inserted: inserted, removed: pendingRemoval)
+        list?.textDidChange(in: self, inserted: inserted, removed: pendingRemoval, composed: composed)
         list?.slashMenuTextDidChange(in: self)
         if !isUnmarking {
             list?.compositionDidChange(in: self)
@@ -206,7 +224,13 @@ extension TextBlockView {
         guard range.length > 0, NSMaxRange(range) <= text.length else {
             return range.length
         }
-        let replaced = Array(text.substring(with: range).utf16)
+        return changedLength(of: text.substring(with: range), with: replacement)
+    }
+
+    /// How many characters of `replacedText` putting `replacement` in its place changes: all but those it puts back as they
+    /// were at either end.
+    private static func changedLength(of replacedText: String, with replacement: String) -> Int {
+        let replaced = Array(replacedText.utf16)
         let typed = Array(replacement.utf16)
         let kept = zip(replaced, typed).prefix { $0 == $1 }.count
         let keptAfter = zip(replaced.dropFirst(kept).reversed(), typed.dropFirst(kept).reversed()).prefix { $0 == $1 }.count
