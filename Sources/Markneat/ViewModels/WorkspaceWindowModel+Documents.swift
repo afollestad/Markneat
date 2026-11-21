@@ -281,6 +281,8 @@ extension WorkspaceWindowModel {
         self.document = nil
         openFile = nil
         openFileRealPath = nil
+        // Its marks were its session's to carry, and it may have gone meanwhile (`checkMarkedFiles()`).
+        checkMarkedFiles()
     }
 
     // MARK: - Another window has it

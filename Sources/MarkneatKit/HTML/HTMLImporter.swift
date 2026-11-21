@@ -88,6 +88,9 @@ struct HTMLBlockBuilder {
     var document = MarkdownParser.parse(SourceBuffer(""))
     /// Whether anything beyond plain paragraphs was made.
     var isStyled = false
+    /// How many images have been taken in, none of which a later tag takes out: `HTMLDisplay` tells by this which tag
+    /// made each one it shows.
+    private(set) var imagesTaken = 0
     private var elements: [Element] = []
     private var containers: [ContainerFrame] = []
     private var lists: [ListState] = []
@@ -386,6 +389,7 @@ struct HTMLBlockBuilder {
             height: tag.value(of: "height").flatMap { Int($0) }
         )
         inline.appendImage(spec)
+        imagesTaken += 1
         isStyled = true
     }
 

@@ -23,24 +23,10 @@ struct HTMLTokenizer {
         index = html.startIndex
     }
 
-    /// `html`'s `<img>` tags with a source, outside `<pre>`, in order, each with where it's written: the images
-    /// `HTMLDisplay` shows from it, one for one (`HTMLImporter` skips those in `<pre>`).
+    /// `html`'s `<img>` tags with a source, in order, each with where it's written, those in `<pre>` too, where a browser
+    /// shows them as it does anywhere.
     static func imageTags(_ html: String) -> [(range: Range<String.Index>, tag: HTMLTag)] {
-        var tokenizer = HTMLTokenizer(html)
-        var images: [(range: Range<String.Index>, tag: HTMLTag)] = []
-        var preDepth = 0
-        while let token = tokenizer.next() {
-            guard case .tag(let tag) = token else {
-                continue
-            }
-            if tag.name == "pre" {
-                preDepth = max(preDepth + (tag.isClosing ? -1 : 1), 0)
-            } else if tag.name == "img", !tag.isClosing, preDepth == 0, tag.value(of: "src")?.isEmpty == false,
-                      let start = tokenizer.tagStart {
-                images.append((start..<tokenizer.index, tag))
-            }
-        }
-        return images
+        tags(html).filter { $0.tag.name == "img" && !$0.tag.isClosing && $0.tag.value(of: "src")?.isEmpty == false }
     }
 
     /// Every tag in `html`, in order, each with where it's written; those inside comments and hidden elements aren't.

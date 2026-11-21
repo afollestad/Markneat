@@ -85,8 +85,8 @@ struct DocumentOutlineTests {
         #expect(DocumentOutline.wordCount(of: document, from: start, to: DocumentPosition(index: 0, offset: shown)) == 2)
     }
 
-    /// The page holds the document's HTML (a hard break as `<br>`) under the style given, its local images pointed into
-    /// the folder beside it, once each, and web images left as they are.
+    /// The page holds the document's HTML (a hard break as `<br>`) under the style given, its local images (an HTML
+    /// block's in `<pre>` too) pointed into the folder beside it, once each, and web images left as they are.
     @Test
     func exportedPagesCarryTheirImages() async throws {
         let folder = try TemporaryFolder()
@@ -103,6 +103,8 @@ struct DocumentOutlineTests {
 
         <p align="center"><img src="other/photo one.png" width="20"></p>
 
+        <pre><img src="assets/photo one.png"></pre>
+
         """, to: "Notes/Trip.md")
         let directory = folder.url.appendingPathComponent("Notes")
         let document = MarkdownParser.parse(SourceBuffer(try contents(of: directory.appendingPathComponent("Trip.md"))))
@@ -117,6 +119,8 @@ struct DocumentOutlineTests {
         #expect(page.html.contains(#"<img src="https://example.com/x.png" alt="web">"#))
         #expect(page.html.contains(#"<img src="missing.png" alt="gone">"#))
         #expect(page.html.contains(#"<img src="Trip_files/photo%20one-2.png" width="20">"#))
+        // A browser shows an image in `<pre>` too.
+        #expect(page.html.contains(#"<pre><img src="Trip_files/photo%20one.png"></pre>"#))
         #expect(page.assets.map(\.name) == ["photo one.png", "photo one-2.png"])
 
         let destination = folder.url.appendingPathComponent("Export/Trip.html")

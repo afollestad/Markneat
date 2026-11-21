@@ -31,7 +31,9 @@ nonisolated enum ImageDecoder {
         let data: Data?
         switch reference {
         case .file(let url):
-            data = readableImageFile(url, local: false).flatMap { try? Data(contentsOf: $0.url, options: .mappedIfSafe) }
+            // Read whole, not mapped: a file another app rewrites in place as it's decoded would take mapped pages from
+            // under the decoder, which stops the app (`SIGBUS`).
+            data = readableImageFile(url, local: false).flatMap { try? Data(contentsOf: $0.url) }
         case .data(let url):
             data = try? Data(contentsOf: url)
         case .remote(let url):

@@ -194,14 +194,46 @@ struct ImageTests {
         }
     }
 
-    /// The images an HTML block shows skip those in `<pre>`, which it doesn't, so the one resized is the one shown.
-    @Test
-    func htmlImagesInPreDontCount() {
-        var document = MarkdownParser.parse(SourceBuffer("<div><pre><img src=\"a.png\"></pre><img src=\"a.png\"></div>\n"))
+    /// The image an HTML block's resize sizes is the one it shows, its first, however its HTML hides another before it
+    /// (in `<pre>`, in an element `white-space: pre` makes code, past the depth the view reads to) or ends a `<pre>`
+    /// (`<pre/>`, an element closing round it) before it.
+    @Test(arguments: [
+        "<div><pre><img src=\"a.png\"></pre><img src=\"a.png\"></div>\n",
+        "<div style=\"white-space: pre\"><img src=\"a.png\"></div><p><img src=\"a.png\"></p>\n",
+        String(repeating: "<div>", count: 256) + "<img src=\"a.png\">" + String(repeating: "</div>", count: 256) + "<p><img src=\"a.png\"></p>\n",
+        "<div><pre/><img src=\"a.png\"></div>\n",
+        "<div><pre>x</div><p><img src=\"a.png\"></p>\n"
+    ])
+    func anHTMLBlocksResizeSizesTheImageShown(html: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer(html))
+        let display = try #require(HTMLDisplay(html: html.trimmingCharacters(in: .newlines)))
+        let shown = display.document.leaves.indices.flatMap { index in
+            guard case .inline(let content) = display.document.content(at: index) else {
+                return [ImageSpec]()
+            }
+            return (0..<content.length).compactMap(content.image(at:))
+        }
+        #expect(shown.map(\.source) == ["a.png"])
         let resized = document.resizeImage(number: 0, source: "a.png", inHTMLBlockAt: 0, width: 9, height: 9)
         #expect(resized)
+        let last = try #require(html.range(of: "<img src=\"a.png\">", options: .backwards))
         #expect(String(utf8: MarkdownSerializer.serialize(document).bytes)
-            == "<div><pre><img src=\"a.png\"></pre><img src=\"a.png\" width=\"9\" height=\"9\"></div>\n")
+            == html.replacingCharacters(in: last, with: "<img src=\"a.png\" width=\"9\" height=\"9\">"))
+    }
+
+    /// An image alone in its paragraph as a tag that can't go on one line (a value holding a line break) stays a
+    /// paragraph, its tag across lines: on one line, the tag would start an HTML block, which across lines it doesn't.
+    @Test(arguments: ["\n", "\r\n", "\r"])
+    func aTagThatCantGoOnOneLineStaysAParagraph(lineBreak: String) {
+        var document = MarkdownParser.parse(SourceBuffer("<img src=\"x.png\" alt=\"two\(lineBreak)lines\">\(lineBreak)\(lineBreak)Next\(lineBreak)"))
+        #expect(document.leaves[0].kind == .paragraph)
+        let resized = document.resizeImage(at: 0, inLeaf: 0, width: 30, height: 20)
+        #expect(resized)
+        #expect(document.leaves[0].kind == .paragraph)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes)
+            == "<img src=\"x.png\" alt=\"two\(lineBreak)lines\" width=\"30\" height=\"20\">\(lineBreak)\(lineBreak)Next\(lineBreak)")
+        #expect(!saved.isReparsed && saved.unverified.isEmpty)
     }
 
     /// A dropped symlink is copied as the file it points at: its relative target would point nowhere from `assets`.

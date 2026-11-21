@@ -129,8 +129,8 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var switchGeneration = 0
     /// How many switches are asked for and not yet done: while any is, the file open is the one being left.
     @ObservationIgnored var switchesUnderway = 0
-    /// Paths Markneat is renaming itself right now, so the session's move notice, which can arrive first, isn't taken
-    /// for a rename someone made in Finder.
+    /// Paths Markneat is renaming or moving itself right now, so the session's move notice, which can arrive first, isn't
+    /// taken for a rename someone made in Finder, nor a path missing mid-move for a file gone (`checkMarkedFiles()`).
     @ObservationIgnored var renamingFrom: Set<String> = []
     /// Each folder's visible rows, kept until the tree or Show All Files changes.
     @ObservationIgnored private var childrenCache: [String: CachedRows] = [:]
@@ -305,6 +305,8 @@ final class WorkspaceWindowModel {
         monitor = services.monitorFactory(root) { [weak self] events in
             self?.filesChanged(events)
         }
+        // Files gone while no window watched.
+        checkMarkedFiles()
         // A search kept searches again in the new place, its index crawled straight away.
         if !searchQuery.isEmpty {
             searchQueryChanged()
@@ -414,8 +416,11 @@ final class WorkspaceWindowModel {
         }
     }
 
-    private func filesChanged(_ events: [WorkspaceFileEvent]) {
+    func filesChanged(_ events: [WorkspaceFileEvent]) {
         updateFileIndex(for: events)
+        if events.contains(where: { !$0.flags.isDisjoint(with: [.removed, .renamed, .mustRescan, .rootChanged]) }) {
+            checkMarkedFiles()
+        }
         if let tree {
             for folder in tree.foldersAffected(by: events) {
                 Task { await load(folder) }

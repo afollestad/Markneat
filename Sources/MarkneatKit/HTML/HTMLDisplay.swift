@@ -29,6 +29,10 @@ public struct HTMLDisplay: Sendable {
     public let alignments: [Alignment]
     /// Each of `document`'s leaves' direction, as `dir` or `direction` says.
     public let directions: [Direction]
+    /// The tag that wrote each image `document` shows, in order, as its number among the HTML's tags
+    /// (`HTMLTokenizer.tags(_:)`): resizing an image sizes the tag of the one shown, past those the view leaves out
+    /// before it (in `<pre>`, in an element `white-space: pre` makes code, past the depth it reads to).
+    let imageTags: [Int]
 
     /// The tags whose meaning the rendered view shows.
     static let renderedTags: Set<String> = [
@@ -51,6 +55,8 @@ public struct HTMLDisplay: Sendable {
         }
         var builder = HTMLBlockBuilder()
         var sawTag = false
+        var tags = 0
+        var imageTags: [Int] = []
         for token in HTMLTokenizer.tokens(html) {
             switch token {
             case .text(let text):
@@ -60,11 +66,16 @@ public struct HTMLDisplay: Sendable {
                     return nil
                 }
                 sawTag = true
+                let taken = builder.imagesTaken
                 if tag.isClosing {
                     builder.close(tag.name)
                 } else {
                     builder.open(tag)
                 }
+                if builder.imagesTaken > taken {
+                    imageTags.append(tags)
+                }
+                tags += 1
             }
         }
         builder.closeAll()
@@ -75,6 +86,7 @@ public struct HTMLDisplay: Sendable {
         document = builder.document
         alignments = builder.alignments
         directions = builder.directions
+        self.imageTags = imageTags
     }
 }
 

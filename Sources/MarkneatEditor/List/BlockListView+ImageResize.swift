@@ -76,10 +76,15 @@ extension BlockListView {
 
     /// Follows a drag of the handle, previewing the size, and resizes the image to it when the button comes up.
     func trackImageResize(from event: NSEvent) {
-        guard let overlay = imageOverlay, let target = overlay.target, isEditable else {
+        guard imageOverlay?.target != nil, isEditable else {
             return
         }
         commitMarkedText()
+        // The image as committing a composition left it, found again (`refreshImageTarget`): one that can no longer take
+        // a size has no handle.
+        guard let overlay = imageOverlay, let target = overlay.target, isEditable else {
+            return
+        }
         // The document takes the keyboard, as a press on its text would, so Undo reaches the resize.
         if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
             window?.makeFirstResponder(canvas)
@@ -129,38 +134,56 @@ extension BlockListView {
         min(max((width * aspect).rounded(), 1), ImageDecoder.maxSide)
     }
 
-    /// Gives the image `target` points at its new size, in the model. The caret, when it was in that text, stays.
+    /// Gives the image `target` points at its new size, in the model. The keyboard, when the caret was in that block,
+    /// stays on it (`keepKeyboard(at:)`), and blocks selected stay so: a resize moves no block.
     func resizeImage(_ target: ImageResizeTarget, width: Int, height: Int) {
         guard let document, target.leaf < document.leaves.count, document.leaves[target.leaf].id == target.block else {
             NSSound.beep()
             return
         }
         let caret = caretPosition()
-        defer {
-            if let caret, caret.index == target.leaf, let leaves = self.document?.leaves, caret.index < leaves.count,
-               Self.isInline(leaves[caret.index].kind) {
-                placeCaret(at: caret)
-            }
-        }
+        let blocks = blockSelection
+        let resized: Bool
         if let number = target.htmlImage {
             var trial = document
             guard trial.resizeImage(number: number, source: target.source, inHTMLBlockAt: target.leaf, width: width, height: height) else {
                 NSSound.beep()
                 return
             }
-            commitStructural(touching: target.leaf, named: "Resize Image", changing: [target.leaf]) { document in
+            resized = commitStructural(touching: target.leaf, named: "Resize Image", changing: [target.leaf]) { document in
                 document.resizeImage(number: number, source: target.source, inHTMLBlockAt: target.leaf, width: width, height: height)
             }
+        } else {
+            guard case .inline(let shown) = shownContent(of: target.leaf), shown.image(at: target.offset)?.source == target.source else {
+                NSSound.beep()
+                return
+            }
+            resized = commitStructural(touching: target.leaf, named: "Resize Image", changing: [target.leaf]) { document in
+                // The target's offset is in the view's offsets.
+                reconcile([target.leaf], in: &document)
+                document.resizeImage(at: target.offset, inLeaf: target.leaf, width: width, height: height)
+            }
+        }
+        guard resized else {
             return
         }
-        guard case .inline(let shown) = shownContent(of: target.leaf), shown.image(at: target.offset)?.source == target.source else {
-            NSSound.beep()
-            return
+        if let caret, caret.index == target.leaf {
+            keepKeyboard(at: caret)
+        } else if let blocks, blockSelection == nil {
+            selectBlocks(blocks, revealing: false)
         }
-        commitStructural(touching: target.leaf, named: "Resize Image", changing: [target.leaf]) { document in
-            // The target's offset is in the view's offsets.
-            reconcile([target.leaf], in: &document)
-            document.resizeImage(at: target.offset, inLeaf: target.leaf, width: width, height: height)
+    }
+
+    /// After a resize in the caret's block, shown afresh: the caret goes back where it was, without scrolling to it
+    /// (above a tall image, that would take the image from under the pointer), or, where the block no longer holds one
+    /// (an image alone, now an HTML block's tag), the block is selected, as a click on a divider selects it. Either way,
+    /// the next ↑ or ↓ starts from where the caret is now, as after any edit, not the column a run of them kept.
+    private func keepKeyboard(at caret: DocumentPosition) {
+        stickyX = nil
+        if holdsCaret(caret.index) {
+            restoreCaret(at: caret)
+        } else {
+            selectBlocks(BlockSelection(anchor: caret.index, focus: caret.index), revealing: false)
         }
     }
 

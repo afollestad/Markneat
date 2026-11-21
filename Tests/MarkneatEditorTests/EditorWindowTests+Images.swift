@@ -8,16 +8,22 @@ import Testing
 /// Images: decoding one, its block taking its size once it loads, the handle over it, resizing it to a tag and back in
 /// one undo step, a pasted image saved beside the file, and web images held back until the document is allowed them.
 extension EditorWindowTests {
-    /// `editing` over a fresh store, its file's folder `folder`, with `a.png` (120 by 80) arriving there once it shows,
-    /// and loaded as the list would.
+    /// `editing` over a fresh store, its file's folder `folder`, with `name` (`a.png`, 120 by 80, unless given) arriving
+    /// there once it shows, and loaded as the list would.
     @discardableResult
-    private static func loadImage(in editing: Editing, folder: URL) throws -> ImageStore {
+    private static func loadImage(
+        in editing: Editing,
+        folder: URL,
+        named name: String = "a.png",
+        width: Int = 120,
+        height: Int = 80
+    ) throws -> ImageStore {
         let store = ImageStore()
         editing.list.imageStore = store
         editing.list.setImageSource(directory: folder, allowsRemote: false)
-        let data = try png(width: 120, height: 80)
-        try data.write(to: folder.appendingPathComponent("a.png"))
-        let key = ImageReference.file(folder.appendingPathComponent("a.png").standardizedFileURL).key
+        let data = try png(width: width, height: height)
+        try data.write(to: folder.appendingPathComponent(name))
+        let key = ImageReference.file(folder.appendingPathComponent(name).standardizedFileURL).key
         store.finish(key, ImageDecoder.decode(data))
         editing.list.imageDidLoad(Notification(name: ImageStore.didLoad, userInfo: [ImageStore.keyInfo: key]))
         return store
@@ -114,6 +120,71 @@ extension EditorWindowTests {
             editing.controller.undoManager.undo()
         }
         #expect(editing.markdown == "![a](a.png)\n\nSee ![a](a.png) here.\n")
+    }
+
+    /// Resizing the image in the caret's block keeps the keyboard there without scrolling: the caret goes back where it
+    /// was, above a tall image whose handle the pointer is on too, and an image alone, now an HTML block, is selected,
+    /// and stays so as it's sized again.
+    @Test
+    func resizingAnImageKeepsTheKeyboardWhereItWas() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("Caption\\\n![t](t.png)\n\n![a](a.png)\n\n" + String(repeating: "After.\n\n", count: 30))
+        defer { editing.close() }
+        try Self.loadImage(in: editing, folder: folder.url, named: "t.png", width: 200, height: 1200)
+        let list = editing.list
+        editing.place(0, 0)
+        let top = try #require(list.mounted.values.first { $0.leaf == 0 }).view.frameInList.minY
+        list.contentView.scroll(to: NSPoint(x: 0, y: top + 900))
+        list.reflectScrolledClipView(list.contentView)
+        list.tile()
+        let scrolled = list.contentView.bounds.minY
+        let tall = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 8, htmlImage: nil,
+                                     source: "t.png", maxWidth: 400)
+        list.resizeImage(tall, width: 190, height: 1140)
+        #expect(editing.markdown.hasPrefix("Caption\\\n<img src=\"t.png\" alt=\"t\" width=\"190\" height=\"1140\">\n"))
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 0))
+        #expect(abs(list.contentView.bounds.minY - scrolled) < 1)
+
+        try Self.loadImage(in: editing, folder: folder.url)
+        editing.place(1, 1)
+        let alone = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: nil,
+                                      source: "a.png", maxWidth: 400)
+        list.resizeImage(alone, width: 60, height: 40)
+        #expect(editing.document.leaves[1].kind == .htmlBlock)
+        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        #expect(editing.window.firstResponder === list.canvas)
+        // Sized again at once, it stays selected.
+        let tag = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: 0,
+                                    source: "a.png", maxWidth: 400)
+        list.resizeImage(tag, width: 30, height: 20)
+        #expect(editing.markdown.contains(#"<img src="a.png" alt="a" width="30" height="20">"#))
+        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+    }
+
+    /// After a resize in the caret's block, ↓ goes on from where the caret now is, not the column the ↓ presses before
+    /// kept, which the image's new width moved the caret away from.
+    @Test
+    func aResizeEndsARunOfVerticalMoves() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing(
+            "A first line of text, long enough.\n\n![a](a.png) and words after the image here.\n\nThird line of text to land in, long enough too.\n"
+        )
+        defer { editing.close() }
+        try Self.loadImage(in: editing, folder: folder.url)
+        editing.place(0, 20)
+        editing.press(#selector(NSResponder.moveDown(_:)))
+        let landed = try #require(editing.caret)
+        let target = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: nil,
+                                       source: "a.png", maxWidth: 400)
+        editing.list.resizeImage(target, width: 30, height: 20)
+        #expect(editing.caret == landed)
+        editing.press(#selector(NSResponder.moveDown(_:)))
+        let after = editing.caret
+        editing.place(landed.index, landed.offset)
+        editing.press(#selector(NSResponder.moveDown(_:)))
+        #expect(after == editing.caret)
     }
 
     /// Pasted image data (a screenshot) is saved in the file's `assets` folder and goes in at the caret.

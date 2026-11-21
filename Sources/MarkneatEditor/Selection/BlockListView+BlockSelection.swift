@@ -32,7 +32,8 @@ extension BlockListView {
         selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
     }
 
-    func selectBlocks(_ blocks: BlockSelection) {
+    /// Selects `blocks` whole, scrolling the focus into view unless not `revealing` (blocks the person is looking at).
+    func selectBlocks(_ blocks: BlockSelection, revealing: Bool = true) {
         guard let document, blocks.range.upperBound <= document.leaves.count else {
             return
         }
@@ -43,7 +44,9 @@ extension BlockListView {
         if window?.firstResponder !== canvas {
             window?.makeFirstResponder(canvas)
         }
-        reveal(index.firstItem(ofLeaf: blocks.focus))
+        if revealing {
+            reveal(index.firstItem(ofLeaf: blocks.focus))
+        }
         updateSelectionOverlay()
     }
 

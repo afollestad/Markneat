@@ -103,6 +103,21 @@ public final class WorkspaceStateStore {
         update(workspace) { $0.remoteImageFiles.insert(path) }
     }
 
+    /// The files with a mark a new file at the same path would take: auto-naming, and web images allowed.
+    public func markedFiles(in workspace: WorkspaceRef) -> Set<String> {
+        let state = state(for: workspace)
+        return state.autoNamedFiles.union(state.remoteImageFiles)
+    }
+
+    /// Forgets the marks of `paths`, files gone without Markneat moving or deleting them (in Finder, by another app), so
+    /// that a new file made where one was isn't taken for it.
+    public func forgetMarks(of paths: Set<String>, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            state.autoNamedFiles.subtract(paths)
+            state.remoteImageFiles.subtract(paths)
+        }
+    }
+
     /// Puts `path` first among the workspace's recent files.
     public func noteOpened(_ path: String, in workspace: WorkspaceRef) {
         update(workspace) { state in
