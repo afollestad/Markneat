@@ -316,7 +316,7 @@ extension BlockListView {
     /// The caret or selection moved, in a block or across blocks: VoiceOver hears of it (the canvas is the text area it
     /// reads), and so does the app, whose status bar counts what's selected.
     func selectionDidChange() {
-        linkCardFollowSelection()
+        overlaysFollowSelection()
         NSAccessibility.post(element: canvas, notification: .selectedTextChanged)
         controller?.onSelectionChange?()
     }

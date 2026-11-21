@@ -364,19 +364,22 @@ extension MarkdownDocument {
         return changed
     }
 
-    /// Links `range` of leaf `index`'s text to `destination`, or, `nil`, takes the links there off.
+    /// Links `range` of leaf `index`'s text (a paragraph's or heading's, or one table cell's, `inlineText(at:covering:)`)
+    /// to `destination`, or, `nil`, takes the links there off.
     public mutating func setLink(_ destination: String?, in range: Range<Int>, at index: Int) {
-        guard case .inline(let content) = content(at: index) else {
+        guard let text = inlineText(at: index, covering: range) else {
             return
         }
+        let content = text.content
+        let range = text.local(range)
         // The title of a link the range is in, not of one that only ends where it starts.
         let title = content.link(at: range.lowerBound).flatMap { $0.range.contains(range.lowerBound) ? $0.link.title : nil }
         let link = destination.map { LinkSpec(destination: $0, title: title) }
-        replaceContent(at: index, with: .inline(content.settingLink(link, in: range)))
+        replaceInlineText(text, at: index, with: content.settingLink(link, in: range))
     }
 
-    /// `text` linked to `destination`, in place of leaf `index`'s text in `range` (empty, to put it at a caret). Returns
-    /// the linked text's range.
+    /// `text` linked to `destination`, in place of leaf `index`'s text in `range` (empty, to put it at a caret; in a table
+    /// row, within one cell). Returns the linked text's range.
     ///
     /// The text goes in as one line, its line breaks spaces: a link's text can't end a block's line. It takes on the
     /// bold, italic, strikethrough, or underline the whole range lies in (a caret inside bold, or a link's own text), as
@@ -384,10 +387,11 @@ extension MarkdownDocument {
     /// title.
     @discardableResult
     public mutating func insertLink(text: String, destination: String, replacing range: Range<Int>, in index: Int) -> Range<Int> {
-        guard case .inline(let content) = content(at: index) else {
+        guard let inline = inlineText(at: index, covering: range) else {
             return range
         }
-        let range = range.clamped(to: 0..<content.length)
+        let content = inline.content
+        let range = inline.local(range).clamped(to: 0..<content.length)
         let line = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ")
         let count = line.utf16.count
         let title = content.spans.lazy.compactMap { span -> String? in
@@ -404,8 +408,8 @@ extension MarkdownDocument {
         }
         let linked = InlineContent(text: line, spans: spans)
         let joined = content.slice(0..<range.lowerBound).appending(linked).appending(content.slice(range.upperBound..<content.length))
-        replaceContent(at: index, with: .inline(joined))
-        return range.lowerBound..<(range.lowerBound + count)
+        replaceInlineText(inline, at: index, with: joined)
+        return inline.leaf(range.lowerBound..<(range.lowerBound + count))
     }
 }
 

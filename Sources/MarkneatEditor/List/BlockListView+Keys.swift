@@ -386,7 +386,7 @@ extension BlockListView {
     }
 
     /// `location`, as far as its line goes: the character before it where it shows at the end of a wrapped line.
-    private func lineLocation(_ location: Int, in view: TextBlockView) -> Int {
+    func lineLocation(_ location: Int, in view: TextBlockView) -> Int {
         showsAtWrapEnd(location, in: view) ? location - 1 : location
     }
 

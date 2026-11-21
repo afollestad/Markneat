@@ -26,6 +26,8 @@ extension BlockListView {
             pressedReturnInTable(at: leafIndex, column: cell.column, in: view)
         case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             view.insertLineBreak(nil)
+        case #selector(NSResponder.moveUp(_:)) where !isOnFirstLine(view), #selector(NSResponder.moveDown(_:)) where !isOnLastLine(view):
+            return moveWithinCell(in: view, upward: selector == #selector(NSResponder.moveUp(_:)))
         case #selector(NSResponder.deleteBackward(_:)) where selection.length == 0 && selection.location == 0:
             // A row's first cell joins nothing before it.
             break
@@ -85,6 +87,44 @@ extension BlockListView {
         }
     }
 
+    /// ↑ or ↓ in a table cell onto the cell's line above or below. AppKit's own move looks for the line at a point just
+    /// past the caret's line (a point beyond its edge), finding lines as though a row's ran top to bottom in its text's
+    /// order, which its cells' don't: where that point is at or below the bottom of the row's last line (its last cell's
+    /// last), the move goes to the row's end. There the caret goes to the line instead, as near the same horizontal place
+    /// (`stickyX`) as it allows (`cellInsertionIndex(at:on:)`); anywhere else the move is AppKit's, which keeps its own
+    /// place across a run of moves: returns false.
+    func moveWithinCell(in view: TextBlockView, upward: Bool) -> Bool {
+        let caret = view.selectedRange().location
+        guard let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0, let cell = view.cell(at: caret) else {
+            return false
+        }
+        let origin = view.textContainerOrigin
+        let current = lineRect(at: lineLocation(caret, in: view), in: view).offsetBy(dx: -origin.x, dy: -origin.y)
+        // The cell's lines (in the text container), its break's (the last) too.
+        let withBreak = NSRange(location: cell.range.location, length: cell.range.length + 1)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: withBreak, actualCharacterRange: nil)
+        var lines: [(rect: NSRect, characters: NSRange)] = []
+        layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, line, _ in
+            lines.append((rect, layoutManager.characterRange(forGlyphRange: NSIntersectionRange(line, glyphs), actualGlyphRange: nil)))
+        }
+        let above = lines.last { $0.rect.minY < current.minY - 0.5 }
+        let rowEnd = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.numberOfGlyphs - 1, effectiveRange: nil).maxY
+        let probe = upward ? current.minY - 1 : current.maxY + 1
+        guard let target = upward ? above : lines.first(where: { $0.rect.minY > current.minY + 0.5 }), probe >= rowEnd else {
+            return false
+        }
+        let caretX = stickyX ?? caretX(in: view, at: caret)
+        stickyX = caretX
+        let aim = NSPoint(x: view.convert(NSPoint(x: caretX, y: 0), from: canvas).x - origin.x, y: target.rect.midY)
+        guard let location = view.cellInsertionIndex(at: aim, on: target.characters) else {
+            return false
+        }
+        let affinity = Self.affinity(of: location, aimedAtY: target.rect.midY + origin.y, in: view)
+        view.setSelectedRange(NSRange(location: location, length: 0), affinity: affinity, stillSelecting: false)
+        view.scrollRangeToVisible(view.selectedRange())
+        return true
+    }
+
     /// The header or body row before or after `leafIndex` in its table, past the delimiter row: found among its
     /// neighbors, never by walking a long table.
     private func adjacentRow(to leafIndex: Int, forward: Bool) -> Int? {
@@ -123,7 +163,7 @@ extension BlockListView {
     /// Format ▸ Table: `command` on the table the caret or selection starts in.
     func applyTableCommand(_ command: TableCommand) {
         commitMarkedText()
-        guard isEditable, let range = commandRange(), let document, document.canApply(command, at: range.start),
+        guard isEditable, let range = commandRange(), let document, shownCanApply(command, at: range.start, in: document),
               let rows = document.tableRows(around: range.start.index) else {
             NSSound.beep()
             return
@@ -152,7 +192,18 @@ extension BlockListView {
         default:
             break
         }
-        return document.canApply(command, at: range.start)
+        return shownCanApply(command, at: range.start, in: document)
+    }
+
+    /// Whether `command` acts at `position`, an offset in its row as the row shows it: aligning reads the caret's column
+    /// there, which a save can leave counted differently in the model (a cell's spaces at its ends, `reconcile`).
+    private func shownCanApply(_ command: TableCommand, at position: DocumentPosition, in document: MarkdownDocument) -> Bool {
+        guard command.alignsColumn, Self.holdsCells(document.leaves[position.index].kind) else {
+            return document.canApply(command, at: position)
+        }
+        var shown = document
+        reconcile([position.index], in: &shown)
+        return shown.canApply(command, at: position)
     }
 
     func performTableCommand(_ sender: Any?) {

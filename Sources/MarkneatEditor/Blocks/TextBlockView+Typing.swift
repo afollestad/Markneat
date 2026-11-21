@@ -4,7 +4,7 @@ import MarkneatKit
 /// Typing in a block, settled before `BlockListView` reads the text back into the model: which spans typed text joins,
 /// the empty block's placeholder, and line breaks a paste or a key brings in.
 extension TextBlockView {
-    private static let lineBreaks = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}")
+    static let lineBreaks = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}")
     /// Span keys for breaks and styles typed here, numbered apart from the ones a block renders with (from 0).
     private static var typedSpans = 1 << 40
 
@@ -37,7 +37,14 @@ extension TextBlockView {
         } else {
             typingAttributes = typing
         }
-        guard super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else {
+        // A table cell holds one line of Markdown, which writes a line break inside raw HTML (between a tag's attributes)
+        // as a space: the cell would show a line its file doesn't hold.
+        let breaksRawCell = tableLook != nil && !hasMarkedText() && Self.isRaw(typingAttributes)
+            && replacementString.rangeOfCharacter(from: Self.lineBreaks) != nil
+        if breaksRawCell {
+            NSSound.beep()
+        }
+        guard !breaksRawCell, super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else {
             typingAttributes = typing
             typingAfterJoining = nil
             return false
@@ -414,7 +421,7 @@ extension TextBlockView {
                 break
             }
             let range = Self.lineBreak(at: found, in: string, within: inserted)
-            let isBreak = isInline && !isRaw(at: range.location, in: storage)
+            let isBreak = isInline && !Self.isRaw(storage.attributes(at: range.location, effectiveRange: nil))
             let replacement = isBreak ? "\u{2028}" : "\n"
             if string.substring(with: range) != replacement {
                 storage.replaceCharacters(in: range, with: replacement)
@@ -469,8 +476,9 @@ extension TextBlockView {
         }
     }
 
-    private func isRaw(at offset: Int, in storage: NSTextStorage) -> Bool {
-        storage.attributes(at: offset, effectiveRange: nil).contains { key, value in
+    /// Whether `attributes` are raw HTML's, which a line break typed with them joins (`normalizeLineBreaks`).
+    private static func isRaw(_ attributes: [NSAttributedString.Key: Any]) -> Bool {
+        attributes.contains { key, value in
             SemanticAttributes.isSpanKey(key) && (value as? SpanToken)?.style == .raw
         }
     }

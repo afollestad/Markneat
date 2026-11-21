@@ -116,14 +116,15 @@ extension BlockListView {
         takesImages && controller?.chooseImages != nil
     }
 
-    /// Whether images can go where the caret is: in text (code would take their Markdown as code), in a file with a
-    /// folder to bring them to.
+    /// Whether images can go where the caret is: in text (code would take their Markdown as code), a table cell's too, in
+    /// a file with a folder to bring them to.
     var takesImages: Bool {
         guard isEditable, imageDirectory != nil, let document,
               let target = pasteTarget(in: document) else {
             return false
         }
-        return Self.isInline(document.leaves[target.start.index].kind)
+        let kind = document.leaves[target.start.index].kind
+        return Self.isInline(kind) || (Self.holdsCells(kind) && target.start.index == target.end.index)
     }
 
     /// Asks for image files and puts them in at the caret, if the view still shows the file asked about: shown afresh
@@ -143,10 +144,11 @@ extension BlockListView {
         }
     }
 
-    /// Brings `images` in and pastes their Markdown at the caret or over the selection, each its own paragraph.
+    /// Brings `images` in and pastes their Markdown at the caret or over the selection, each its own paragraph, or in a
+    /// table cell, its own line of the cell (the first joining the text at the caret, as a paragraph's does).
     @discardableResult
     func insert(_ images: [ImageImport]) -> Bool {
-        guard takesImages, let directory = imageDirectory, !images.isEmpty else {
+        guard takesImages, let directory = imageDirectory, !images.isEmpty, let document, let target = pasteTarget(in: document) else {
             NSSound.beep()
             return false
         }
@@ -167,10 +169,13 @@ extension BlockListView {
                 return false
             }
         }
+        let fragment = DocumentFragment(markdown: paragraphs.joined(separator: "\n\n") + "\n")
         // Taken back only when nothing points at them: an edit the app took that a reload then replaced may be in the file.
-        return pasteFragment(DocumentFragment(markdown: paragraphs.joined(separator: "\n\n") + "\n"), named: "Insert Image") {
-            AssetImporter.discard(imported)
+        let discard = { AssetImporter.discard(imported) }
+        if Self.holdsCells(document.leaves[target.start.index].kind) {
+            return pasteIntoCell(target, fragment: fragment, named: "Insert Image", refused: discard)
         }
+        return pasteFragment(fragment, named: "Insert Image", refused: discard)
     }
 
     /// The image `image` becomes once it's beside the document (its source there, and its name as the description),
@@ -223,9 +228,9 @@ extension TextBlockView {
         return pasteboard.types?.contains(.string) == true ? nil : []
     }
 
-    /// Whether this block takes dropped images: text that can change, in a file with a folder to bring them to, and not a
-    /// table row's (whose cells take none, `BlockListView.takesImages`).
+    /// Whether this block takes dropped images: text that can change (a table cell's too, `isInline`), in a file with a
+    /// folder to bring them to.
     private var takesImageDrops: Bool {
-        isEditable && isInline && tableLook == nil && list?.imageDirectory != nil
+        isEditable && isInline && list?.imageDirectory != nil
     }
 }

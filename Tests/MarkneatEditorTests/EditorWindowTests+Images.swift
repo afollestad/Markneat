@@ -11,7 +11,7 @@ extension EditorWindowTests {
     /// `editing` over a fresh store, its file's folder `folder`, with `name` (`a.png`, 120 by 80, unless given) arriving
     /// there once it shows, and loaded as the list would.
     @discardableResult
-    private static func loadImage(
+    static func loadImage(
         in editing: Editing,
         folder: URL,
         named name: String = "a.png",

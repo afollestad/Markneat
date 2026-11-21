@@ -119,25 +119,30 @@ extension BlockListView {
             return
         }
         let leafIndex = index.leaf(ofItem: item)
-        guard Self.isInline(document.leaves[leafIndex].kind), segmented[document.leaves[leafIndex].id] == nil,
-              case .inline(let content) = document.content(at: leafIndex),
-              let storage = view.textStorage else {
+        let kind = document.leaves[leafIndex].kind
+        let caret = Self.modelOffset(view.selectedRange().location, in: view)
+        // A paragraph's or heading's text, or the table cell's the caret is in.
+        guard Self.isInline(kind) || Self.holdsCells(kind), segmented[document.leaves[leafIndex].id] == nil,
+              let text = document.inlineText(at: leafIndex, covering: caret..<caret), let storage = view.textStorage else {
             return
         }
         // Text as the file had it, whose delimiters are the author's, though an edit in a styled run took its origin.
-        let untouched = InlineExtractor.untouchedText(in: storage).map { range in
-            Self.modelOffset(range.lowerBound, in: view)..<Self.modelOffset(range.upperBound, in: view)
+        let untouched = InlineExtractor.untouchedText(in: storage).compactMap { range -> Range<Int>? in
+            let lower = Self.modelOffset(range.lowerBound, in: view) - text.start
+            let upper = Self.modelOffset(range.upperBound, in: view) - text.start
+            let inText = (lower..<max(lower, upper)).clamped(to: 0..<text.content.length)
+            return inText.isEmpty ? nil : inText
         }
-        guard let match = InputRules.match(content, caret: Self.modelOffset(view.selectedRange().location, in: view), untouched: untouched) else {
+        guard let match = InputRules.match(text.content, caret: caret - text.start, untouched: untouched) else {
             return
         }
         let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: match.style)) { document in
-            document.replaceContent(at: leafIndex, with: .inline(match.content))
+            document.replaceInlineText(text, at: leafIndex, with: match.content)
         }
         guard committed else {
             return
         }
-        placeCaret(at: DocumentPosition(index: leafIndex, offset: match.caret))
+        placeCaret(at: DocumentPosition(index: leafIndex, offset: text.start + match.caret))
         (window?.firstResponder as? TextBlockView)?.stopTyping(match.style)
     }
 
@@ -164,13 +169,18 @@ extension BlockListView {
 
     // MARK: - Pasted links
 
-    /// A web or mail address pasted over text selected in one paragraph or heading links the text to it rather than
-    /// replacing it. Returns whether it did.
+    /// A web or mail address pasted over text selected in one paragraph or heading, or one table cell, links the text to
+    /// it rather than replacing it. Returns whether it did.
     func pasteLinkOverSelection() -> Bool {
         guard let string = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !string.contains(where: \.isWhitespace), case .web = LinkTarget(destination: string, document: nil),
               let range = selectedRange(), range.start.index == range.end.index, range.start.offset < range.end.offset,
-              let document, Self.isInline(document.leaves[range.start.index].kind) else {
+              let document else {
+            return false
+        }
+        let kind = document.leaves[range.start.index].kind
+        let inCell = { self.shownInlineText(of: range.start.index, covering: range.start.offset..<range.end.offset) != nil }
+        guard Self.isInline(kind) || (Self.holdsCells(kind) && inCell()) else {
             return false
         }
         let selection = selection

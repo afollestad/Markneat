@@ -208,4 +208,22 @@ extension DocumentEditTests {
         #expect(written(document) == "| o**ne** | **tw**o |\n| - | - |\n")
         #expect(document.has(.bold, from: DocumentPosition(index: 0, offset: 1), to: DocumentPosition(index: 0, offset: 6)))
     }
+
+    /// A link goes in one cell, where a range lies in one (its end counting as its own), and in none across cells.
+    @Test
+    func linksGoInTheCellTheirTextIsIn() {
+        var document = MarkdownParser.parse(SourceBuffer("| one | two |\n| - | - |\n"))
+        #expect(document.inlineText(at: 0, covering: 3..<6) == nil)
+        #expect(document.inlineText(at: 0, covering: 3..<3)?.column == 0)
+        #expect(document.inlineText(at: 0, covering: 4..<4)?.column == 1)
+        #expect(document.inlineText(at: 0, column: 1)?.start == 4 && document.inlineText(at: 0, column: nil) == nil)
+        document.setLink("https://a.example", in: 3..<6, at: 0)
+        #expect(written(document) == "| one | two |\n| - | - |\n")
+        document.setLink("https://a.example", in: 4..<7, at: 0)
+        #expect(written(document) == "| one | [two](https://a.example) |\n| - | - |\n")
+        let linked = document.insertLink(text: "a|b", destination: "https://b.example", replacing: 3..<3, in: 0)
+        #expect(linked == 3..<6)
+        #expect(written(document) == "| one[a\\|b](https://b.example) | [two](https://a.example) |\n| - | - |\n")
+        #expect(readsBack(document))
+    }
 }

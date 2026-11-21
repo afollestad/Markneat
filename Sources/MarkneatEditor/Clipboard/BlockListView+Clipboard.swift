@@ -123,7 +123,9 @@ extension BlockListView {
         }
         let kind = document.leaves[target.start.index].kind
         if Self.isTableRow(kind), target.start.index == target.end.index {
-            pasteIntoCell(target, asPlainText: asPlainText)
+            if asPlainText || !pasteImages() {
+                pasteIntoCell(target, asPlainText: asPlainText)
+            }
             return
         }
         if asPlainText || (!Self.isInline(kind) && kind.holdsText) {
@@ -176,41 +178,72 @@ extension BlockListView {
     /// A paste inside one table row: its text goes into the caret's cell, in place of what's selected of the row (a cell
     /// holds one line of Markdown, so the blocks pasted become lines of it, `DocumentFragment.cellContent`).
     private func pasteIntoCell(_ target: (start: DocumentPosition, end: DocumentPosition), asPlainText: Bool) {
-        let content: InlineContent?
-        var fragment: DocumentFragment?
         if asPlainText {
             // Every kind of line ending a break of the cell's line, as typed ones are, rather than text it shows as one;
             // but not the ones ending a line of text (a copied line's own), which would save as `<br>`s.
             let endings = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}\u{85}")
-            content = PasteboardReader.plainText(from: pasteboard).map { text in
+            let content = PasteboardReader.plainText(from: pasteboard).map { text in
                 var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: endings)
                 while lines.count > 1, lines.last?.isEmpty == true, lines.contains(where: { !$0.isEmpty }) {
                     lines.removeLast()
                 }
                 return InlineContent(plain: lines.joined(separator: "\n"))
             }
-        } else {
-            fragment = PasteboardReader.fragment(from: pasteboard)
-            content = fragment?.cellContent
-        }
-        guard let content, content.length > 0 else {
-            NSSound.beep()
-            return
-        }
-        let row = target.start.index
-        var end: DocumentPosition?
-        let committed = commitStructural(touching: row, named: "Paste") { document in
-            reconcile([row], in: &document)
-            // A fragment's line break it ended after goes back before text in the cell, as the cell reads once reconciled.
-            end = if let fragment {
-                document.paste(fragment, inRowAt: row, from: target.start.offset, to: target.end.offset)
-            } else {
-                document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: content)
+            guard let content else {
+                NSSound.beep()
+                return
             }
+            pasteIntoCell(target, named: "Paste") { _ in content }
+        } else {
+            guard let fragment = PasteboardReader.fragment(from: pasteboard) else {
+                NSSound.beep()
+                return
+            }
+            pasteIntoCell(target, fragment: fragment, named: "Paste")
+        }
+    }
+
+    /// `fragment` pasted inside one table row, into the cell `target` starts in, as one undo step named `name`: with the
+    /// line break the copy ended right after, where it goes before text (`MarkdownDocument.cellPaste`). Returns whether
+    /// it went in; `refused` runs only when it didn't and the file can't hold it (nothing to put in, or the app refused
+    /// the edit), not when the app took it and a reload then replaced it (`commitStructural`).
+    @discardableResult
+    func pasteIntoCell(
+        _ target: (start: DocumentPosition, end: DocumentPosition), fragment: DocumentFragment, named name: String, refused: (() -> Void)? = nil
+    ) -> Bool {
+        pasteIntoCell(target, named: name, refused: refused) { document in
+            document.cellPaste(fragment, inRowAt: target.start.index, from: target.start.offset, to: target.end.offset)
+        }
+    }
+
+    /// `content(document)`, worked out in the document with the row as it shows, in place of what's selected of the row;
+    /// nothing to put there beeps.
+    @discardableResult
+    private func pasteIntoCell(
+        _ target: (start: DocumentPosition, end: DocumentPosition), named name: String, refused: (() -> Void)? = nil,
+        content: (MarkdownDocument) -> InlineContent
+    ) -> Bool {
+        let row = target.start.index
+        guard var shown = document else {
+            refused?()
+            return false
+        }
+        reconcile([row], in: &shown)
+        let inserted = content(shown)
+        guard inserted.length > 0 else {
+            refused?()
+            NSSound.beep()
+            return false
+        }
+        var end: DocumentPosition?
+        let committed = commitStructural(touching: row, named: name, refused: refused) { document in
+            reconcile([row], in: &document)
+            end = document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: inserted)
         }
         if committed, let end {
             placeCaret(at: end)
         }
+        return committed
     }
 
     /// The pasteboard's plain text typed in at the caret, or over the selection: line breaks as the block takes them.

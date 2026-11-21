@@ -134,6 +134,14 @@ extension BlockListView {
         tableID(of: kind) != nil
     }
 
+    /// Whether `kind` is a table's header or body row, whose cells hold inline text (links, images, typed Markdown).
+    static func holdsCells(_ kind: LeafKind) -> Bool {
+        guard case .tableRow(let row) = kind else {
+            return false
+        }
+        return row.role != .delimiter
+    }
+
     /// Whether `block`, `width` points wide, scrolls sideways in a host (`CodeBlockHost`): code, and a table row whose
     /// columns run wider than the block. A table that fits needs none, and a host's scroll view costs a row's mount
     /// about a fifth more.

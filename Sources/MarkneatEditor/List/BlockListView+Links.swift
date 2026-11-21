@@ -14,8 +14,10 @@ extension BlockListView {
         let block: BlockID
         let range: Range<Int>
         let existing: LinkSpec?
-        /// The block's text as the card opened, which a change under it (a Replace from the find bar) leaves stale.
+        /// The text the link is in as the card opened (its paragraph's, or table cell's, and where that starts), which a
+        /// change under it (a Replace from the find bar) leaves stale.
         let text: String
+        let textStart: Int
         /// What was selected in the block as the card opened (the click's caret, or ⌘K's selection), which Cancel puts
         /// back.
         let selected: Range<Int>
@@ -27,25 +29,36 @@ extension BlockListView {
     /// ⌘K: the card for the link at the caret or the selection, or for a new one over the selection (or at the caret).
     func editLink() {
         commitMarkedText()
-        guard let leafIndex = linkableLeaf(), let range = commandRange(), case .inline(let content) = shownContent(of: leafIndex) else {
+        guard let leafIndex = linkableLeaf(), let range = commandRange(),
+              let text = shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) else {
             NSSound.beep()
             return
         }
         let selected = range.start.offset..<range.end.offset
-        if let found = content.link(at: selected.lowerBound), selected.isEmpty || found.range.overlaps(selected) {
-            showLinkCard(leaf: leafIndex, range: found.range, existing: found.link, selected: selected, takingKeyboard: true)
+        let local = text.local(selected)
+        if let found = text.content.link(at: local.lowerBound), local.isEmpty || found.range.overlaps(local) {
+            showLinkCard(leaf: leafIndex, range: text.leaf(found.range), existing: found.link, selected: selected, takingKeyboard: true)
         } else {
             showLinkCard(leaf: leafIndex, range: selected, existing: nil, selected: selected, takingKeyboard: true)
         }
     }
 
-    /// The paragraph or heading the caret or selection is in, when it's in one: the only blocks a link can be in.
+    /// The paragraph or heading the caret or selection is in, or the table row it's in within one cell: the only text a
+    /// link can be in. Finding the cell reads the row, which a menu asks about as it opens: past `isTooLongToValidate`,
+    /// it says a link can go there, and ⌘K beeps if it can't.
     func linkableLeaf() -> Int? {
         guard isEditable, blockSelection == nil, let document, let range = commandRange(), range.start.index == range.end.index,
-              Self.isInline(document.leaves[range.start.index].kind), segmented[document.leaves[range.start.index].id] == nil else {
+              segmented[document.leaves[range.start.index].id] == nil else {
             return nil
         }
-        return range.start.index
+        let leafIndex = range.start.index
+        let kind = document.leaves[leafIndex].kind
+        guard Self.isInline(kind)
+            || (Self.holdsCells(kind)
+                && (isTooLongToValidate(leafIndex) || shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
+            return nil
+        }
+        return leafIndex
     }
 
     /// A click, with no drag, on a link's text in `view`: its card shows, the caret staying where the click put it, and
@@ -57,12 +70,18 @@ extension BlockListView {
         }
         let leafIndex = index.leaf(ofItem: item)
         // A split block's card would follow its first segment.
-        guard segmented[document.leaves[leafIndex].id] == nil, case .inline(let content) = shownContent(of: leafIndex),
-              let found = content.link(at: offset), found.range.contains(offset) else {
+        guard segmented[document.leaves[leafIndex].id] == nil, let text = shownInlineText(of: leafIndex, covering: offset..<offset),
+              let found = text.content.link(at: offset - text.start), found.range.contains(offset - text.start) else {
             return
         }
         let caret = Self.modelOffset(view.selectedRange().location, in: view)
-        showLinkCard(leaf: leafIndex, range: found.range, existing: found.link, selected: caret..<caret, takingKeyboard: false)
+        showLinkCard(leaf: leafIndex, range: text.leaf(found.range), existing: found.link, selected: caret..<caret, takingKeyboard: false)
+    }
+
+    /// The link card and the slash menu, over the text, as the caret or selection moves.
+    func overlaysFollowSelection() {
+        linkCardFollowSelection()
+        slashMenuFollowSelection()
     }
 
     /// A card a click showed, which left the keyboard in the text, goes once the caret leaves its link, or a selection
@@ -118,6 +137,16 @@ extension BlockListView {
         return shown.content(at: leafIndex)
     }
 
+    /// The inline text of leaf `leafIndex` that `range`, in its view's offsets, lies in (`MarkdownDocument.inlineText`),
+    /// as the view shows it (`shownContent(of:)`).
+    func shownInlineText(of leafIndex: Int, covering range: Range<Int>) -> InlineText? {
+        guard var shown = document, leafIndex >= 0, leafIndex < shown.leaves.count else {
+            return nil
+        }
+        reconcile([leafIndex], in: &shown)
+        return shown.inlineText(at: leafIndex, covering: range)
+    }
+
     /// ⌘-click on a link's text in `view`: the app opens it. Returns whether there was a link there.
     func openLink(at offset: Int, in view: TextBlockView) -> Bool {
         guard let link = view.link(at: offset) else {
@@ -129,17 +158,19 @@ extension BlockListView {
 
     private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?, selected: Range<Int>, takingKeyboard: Bool) {
         closeLinkCard()
-        guard let document, case .inline(let content) = shownContent(of: leafIndex) else {
+        guard let document, let shown = shownInlineText(of: leafIndex, covering: range) else {
             return
         }
+        let content = shown.content
+        let local = shown.local(range)
         let units = Array(content.text.utf16)
-        let text = String(decoding: units[range.clamped(to: 0..<units.count)], as: UTF16.self)
+        let text = String(decoding: units[local.clamped(to: 0..<units.count)], as: UTF16.self)
         let card = LinkCard(
             text: text,
             destination: existing?.destination ?? "",
             editsText: existing != nil || range.isEmpty,
             exists: existing != nil,
-            removable: content.canRemoveLink(in: range, references: document.references),
+            removable: content.canRemoveLink(in: local, references: document.references),
             onApply: { [weak self] text, destination in self?.applyLink(text: text, destination: destination) },
             onRemove: { [weak self] in self?.applyLink(text: nil, destination: nil) },
             onOpen: { [weak self] in
@@ -161,6 +192,7 @@ extension BlockListView {
             range: range,
             existing: existing,
             text: content.text,
+            textStart: shown.start,
             selected: selected
         )
         if takingKeyboard {
@@ -266,19 +298,22 @@ extension BlockListView {
             }
         }
         guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
-              case .inline(let content) = shownContent(of: card.leaf), content.text == card.text else {
+              let shown = shownInlineText(of: card.leaf, covering: card.range), shown.content.text == card.text,
+              shown.start == card.textStart else {
             refuse()
             return
         }
+        let content = shown.content
+        let local = shown.local(card.range)
         // An address pasted across lines is one address.
         let address = (destination?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").filter { !$0.isNewline }
         // Text Markdown links by itself would come back linked on reload (the card offers no Remove Link there).
-        guard !address.isEmpty || content.canRemoveLink(in: card.range, references: document.references) else {
+        guard !address.isEmpty || content.canRemoveLink(in: local, references: document.references) else {
             refuse()
             return
         }
         let units = Array(content.text.utf16)
-        let original = String(decoding: units[card.range.clamped(to: 0..<units.count)], as: UTF16.self)
+        let original = String(decoding: units[local.clamped(to: 0..<units.count)], as: UTF16.self)
         var caret = card.range.upperBound
         // Done with nothing changed changes nothing: setting the link would write it afresh, a reference or `<…>` one
         // as an inline link.
@@ -314,9 +349,8 @@ extension TextBlockView {
         var point = convert(event.locationInWindow, from: nil)
         point.x -= textContainerOrigin.x
         point.y -= textContainerOrigin.y
-        var fraction: CGFloat = 0
-        let glyph = layoutManager.glyphIndex(for: point, in: textContainer, fractionOfDistanceThroughGlyph: &fraction)
-        guard glyph < layoutManager.numberOfGlyphs,
+        // In a table row, AppKit's own search can land off the line under the point (`glyphIndex(at:)`).
+        guard let glyph = glyphIndex(at: point), glyph < layoutManager.numberOfGlyphs,
               layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point) else {
             return nil
         }

@@ -28,6 +28,11 @@ public enum TableCommand: Int, Sendable, CaseIterable {
         }
     }
 
+    /// Whether it sets a column's alignment, which depends on the column the caret is in.
+    public var alignsColumn: Bool {
+        alignment != nil
+    }
+
     var alignment: TableShape.Alignment? {
         switch self {
         case .alignLeft: .left
@@ -266,6 +271,12 @@ extension MarkdownDocument {
     /// cell with text after it, as `paste(_:at:)` puts it back before text (`textFollows`). Returns where it ends.
     @discardableResult
     public mutating func paste(_ fragment: DocumentFragment, inRowAt index: Int, from start: Int, to end: Int) -> DocumentPosition {
+        replaceInRow(from: start, to: end, at: index, with: cellPaste(fragment, inRowAt: index, from: start, to: end))
+    }
+
+    /// What pasting `fragment` in place of the text from `start` to `end` of the row at `index` puts in its cell
+    /// (`paste(_:inRowAt:from:to:)`): empty when it says nothing there.
+    public func cellPaste(_ fragment: DocumentFragment, inRowAt index: Int, from start: Int, to end: Int) -> InlineContent {
         let beforeText = cells(at: index).map { cells in
             guard !cells.isEmpty else {
                 return false
@@ -273,7 +284,7 @@ extension MarkdownDocument {
             let (first, last) = (CellPosition(min(start, end), in: cells), CellPosition(max(start, end), in: cells))
             return first.column == last.column && Self.textFollows(last.offset, in: .inline(cells[last.column]))
         } ?? false
-        return replaceInRow(from: start, to: end, at: index, with: fragment.cellContent(beforeText: beforeText))
+        return fragment.cellContent(beforeText: beforeText)
     }
 
     /// Puts `inserted` in place of the text from `start` to `end` of the row at `index`: what the range covers goes
