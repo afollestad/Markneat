@@ -220,7 +220,7 @@ extension BlockListView {
         }
         let geometry = columnGeometry()
         let offsetY = Double(point.y - geometry.top)
-        let lastLeaf = document.leaves.count - 1
+        let lastLeaf = lastShownLeaf(in: document)
         guard offsetY >= 0 else {
             return DocumentPosition(index: 0, offset: 0)
         }

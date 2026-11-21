@@ -49,6 +49,48 @@ struct DocumentIdentityTests {
         #expect(Array(ids(new).suffix(3)) == Array(ids(old).suffix(3)))
     }
 
+    /// A table keeps its own identity too (what the editor keeps by table goes with it), and a table it can't take one
+    /// from gets one no other has: a parse numbers tables from the same start, so a new table above could otherwise take
+    /// the number the one below kept.
+    @Test
+    func tablesKeepTheirIdentities() throws {
+        let table = "| a | b |\n|---|---|\n| 1 | 2 |\n"
+        let old = parse("- one\n\n" + table)
+        let grown = parse("- one\n- two\n\n" + table).adoptingIdentities(from: old)
+        #expect(tables(grown) == tables(old))
+
+        let added = parse("| x |\n| - |\n\n" + table).adoptingIdentities(from: old)
+        let ids = tables(added)
+        #expect(ids.count == 2 && ids[1] == tables(old)[0])
+        #expect(ids[0] >= old.identifierWatermark)
+    }
+
+    /// A save the file reads otherwise reads it again, its tables keeping their identities as its blocks do.
+    @Test
+    func aTableKeepsItsIdentityThroughASaveReadAgain() throws {
+        var document = parse("- item\n\nSee <span title=\"&amp;\">x</span> now.\n\n| a |\n| - |\n| 1 |\n")
+        let before = tables(document)
+        document.removeLeaves(0..<1)
+        let content = try #require(document.content(at: 0).inline)
+        let entity = try #require(content.text.range(of: "&amp;")).lowerBound.utf16Offset(in: content.text)
+        // The title's closing quote: the file reads the tag as text.
+        document.replaceContent(at: 0, with: .inline(content.replacing((entity + 5)..<(entity + 6), with: "")))
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(saved.isReparsed)
+        #expect(tables(saved.document) == before)
+    }
+
+    /// Each table's identity, in order.
+    private func tables(_ document: MarkdownDocument) -> [UInt64] {
+        var ids: [UInt64] = []
+        for leaf in document.leaves {
+            if case .tableRow(let row) = leaf.kind, ids.last != row.table.id {
+                ids.append(row.table.id)
+            }
+        }
+        return ids
+    }
+
     /// A paragraph and a code block with the same text each keep their own identity, and new identities stay above
     /// every old one.
     @Test

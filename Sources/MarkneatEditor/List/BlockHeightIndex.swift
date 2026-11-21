@@ -109,6 +109,25 @@ nonisolated struct BlockHeightIndex {
         entries[index].gap = gap
     }
 
+    /// Takes the heights of the items in `range` for estimates again, as what they were laid out in changed (their
+    /// table's columns), so measuring comes back to them: in one pass, not an item at a time, which copies a path of the
+    /// tree for each.
+    mutating func forgetMeasured(in range: Range<Int>) {
+        guard !range.isEmpty else {
+            return
+        }
+        let current = entries.elements(in: range)
+        guard current.contains(where: isMeasured) else {
+            return
+        }
+        entries.removeSubrange(range)
+        entries.insert(contentsOf: current.map { entry in
+            var entry = entry
+            entry.layout = HeightEntry.estimated
+            return entry
+        }, at: range.lowerBound)
+    }
+
     /// Records item `index`'s block as laid out: `blockHeight` tall, of which `firstLine` doesn't wrap. Exact at the
     /// current `em`, `width`, and `scales`; another width rescales only the rest.
     mutating func setMeasured(item index: Int, blockHeight: Double, firstLine: Double) {

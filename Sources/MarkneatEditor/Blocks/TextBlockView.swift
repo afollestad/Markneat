@@ -12,8 +12,9 @@ import MarkneatKit
 final class TextBlockView: NSTextView, MarkdownEditorActions {
     private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
-    /// The scroll view a code block's text sits in, which this view lives in for good (`CodeBlockHost`); `nil` for any
-    /// other block, whose view is the canvas's own subview.
+    /// The scroll view a code block's or a wide table's row's text sits in (`CodeBlockHost`), which this view lives in
+    /// for good unless it took it in (`CodeBlockHost.adopt(_:)`); `nil` for any other block, whose view is the canvas's own
+    /// subview.
     weak var host: CodeBlockHost?
     /// How wide the text is laid out, padding included: the block's width, or for code, which doesn't wrap, its longest
     /// line's, which its host scrolls across.

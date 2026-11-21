@@ -17,17 +17,22 @@ final class BlockViewPool {
     /// A spare view, or a new one: in a host, for a block whose lines don't wrap (`hosted`).
     func dequeue(hosted: Bool = false) -> TextBlockView {
         if hosted {
-            let host = spareHosts.popLast() ?? CodeBlockHost()
-            host.isHidden = false
-            // A table's rows but its last show no scroller (`BlockListView.markLastTableRow`); code always does.
-            host.hasHorizontalScroller = true
-            return host.textView
+            return dequeueHost().textView
         }
         if let view = spare.popLast() {
             view.isHidden = false
             return view
         }
         return TextBlockView()
+    }
+
+    /// A spare host, or a new one, with its text view.
+    func dequeueHost() -> CodeBlockHost {
+        let host = spareHosts.popLast() ?? CodeBlockHost()
+        host.isHidden = false
+        // A table's rows but its last show no scroller (`BlockListView.markLastTableRow`); code always does.
+        host.hasHorizontalScroller = true
+        return host
     }
 
     /// Keeps `view` as a spare. A full pool lets its oldest spare go, out of the window on the next turn of the main

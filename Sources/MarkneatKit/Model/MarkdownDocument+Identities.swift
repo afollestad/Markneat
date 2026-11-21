@@ -8,21 +8,23 @@ extension MarkdownDocument {
     /// Leaves match on their kind and source bytes: first the unchanged runs at either end, compared byte for byte,
     /// then the rest in order (`Middle`), by a hash of each. Only leaves that still point into their source are
     /// compared, so `previous`'s unsaved edits never match. Every other leaf gets an identity above both documents'
-    /// counters, so none can collide with an adopted one. It reads every byte of both documents, so a whole file's worth
-    /// runs off the main actor (`adoptingIdentitiesInBackground(from:)`).
+    /// counters, so none can collide with an adopted one; tables keep theirs as `tableShapes(of:keptTable:next:)` says.
+    /// It reads every byte of both documents, so a whole file's worth runs off the main actor
+    /// (`adoptingIdentitiesInBackground(from:)`).
     public func adoptingIdentities(from previous: MarkdownDocument) -> MarkdownDocument {
         let old = previous.leaves.elements(in: previous.leaves.indices)
         var new = leaves.elements(in: leaves.indices)
-        var matches = [BlockID?](repeating: nil, count: new.count)
+        // The old leaf each new one reads the same as, by index.
+        var matches = [Int?](repeating: nil, count: new.count)
         var prefix = 0
         while prefix < old.count, prefix < new.count, sameSource(old[prefix], in: previous, as: new[prefix]) {
-            matches[prefix] = old[prefix].id
+            matches[prefix] = prefix
             prefix += 1
         }
         var oldEnd = old.count
         var newEnd = new.count
         while oldEnd > prefix, newEnd > prefix, sameSource(old[oldEnd - 1], in: previous, as: new[newEnd - 1]) {
-            matches[newEnd - 1] = old[oldEnd - 1].id
+            matches[newEnd - 1] = oldEnd - 1
             oldEnd -= 1
             newEnd -= 1
         }
@@ -38,19 +40,27 @@ extension MarkdownDocument {
         for (newIndex, oldIndex) in middle.matches(oldKeys: oldKeys, newKeys: newKeys, where: { oldIndex, newIndex in
             oldKeys[oldIndex] == newKeys[newIndex] && sameSource(old[oldIndex], in: previous, as: new[newIndex])
         }) {
-            matches[newIndex] = old[oldIndex].id
+            matches[newIndex] = oldIndex
         }
         var next = max(identifierWatermark, previous.identifierWatermark)
+        let tables = Self.tableShapes(of: new, keptTable: { matches[$0].flatMap { old[$0].kind.tableID } }, next: &next)
         for index in new.indices {
             let id: BlockID
             if let adopted = matches[index] {
-                id = adopted
+                id = old[adopted].id
             } else {
                 id = BlockID(rawValue: next)
                 next += 1
             }
             let leaf = new[index]
-            new[index] = Leaf(id: id, kind: leaf.kind, containers: leaf.containers, trivia: leaf.trivia, body: leaf.body, summary: leaf.summary)
+            new[index] = Leaf(
+                id: id,
+                kind: leaf.kind.inTable(from: tables),
+                containers: leaf.containers,
+                trivia: leaf.trivia,
+                body: leaf.body,
+                summary: leaf.summary
+            )
         }
         return MarkdownDocument(source: source, leaves: PersistentBTree(new), references: references, epilogue: epilogue, nextIdentifier: next)
     }
@@ -62,6 +72,40 @@ extension MarkdownDocument {
             return oldRow.role == newRow.role && oldRow.table.alignments == newRow.table.alignments
         }
         return old == new
+    }
+
+    /// New table identities for `leaves`, a fresh parse's, by the parse's: each table takes the identity of the table the
+    /// first of its rows to keep an old row's identity was in (`keptTable`, by leaf index), so what the editor keeps by
+    /// table (how far it's scrolled sideways) stays with it, unless an earlier table took it; any other takes one from
+    /// `next`. A parse numbers tables along with lists and quotes from the same start, so one kept as parsed could
+    /// share an identity another table kept from before.
+    static func tableShapes(of leaves: some Sequence<Leaf>, keptTable: (Int) -> UInt64?, next: inout UInt64) -> [UInt64: TableShape] {
+        var order: [TableShape] = []
+        var kept: [UInt64: UInt64] = [:]
+        for (index, leaf) in leaves.enumerated() {
+            guard case .tableRow(let row) = leaf.kind else {
+                continue
+            }
+            if order.last?.id != row.table.id {
+                order.append(row.table)
+            }
+            if kept[row.table.id] == nil, let table = keptTable(index) {
+                kept[row.table.id] = table
+            }
+        }
+        var taken: Set<UInt64> = []
+        var shapes: [UInt64: TableShape] = [:]
+        for table in order where shapes[table.id] == nil {
+            let id: UInt64
+            if let old = kept[table.id], taken.insert(old).inserted {
+                id = old
+            } else {
+                id = next
+                next += 1
+            }
+            shapes[table.id] = TableShape(id: id, alignments: table.alignments)
+        }
+        return shapes
     }
 
     /// `adoptingIdentities(from:)` on a background thread, or this document as it is with nothing to adopt from.
@@ -100,6 +144,17 @@ extension MarkdownDocument {
             }
         }
         return (equal ?? nil) ?? previous.source.bytes[oldRange].elementsEqual(source.bytes[newRange])
+    }
+}
+
+extension LeafKind {
+    /// This kind, a table row of a table `shapes` renumbers (`MarkdownDocument.tableShapes(of:keptTable:next:)`), in
+    /// that table's new shape.
+    func inTable(from shapes: [UInt64: TableShape]) -> LeafKind {
+        guard case .tableRow(let row) = self, let shape = shapes[row.table.id] else {
+            return self
+        }
+        return .tableRow(TableRowInfo(table: shape, role: row.role))
     }
 }
 

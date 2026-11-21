@@ -213,9 +213,11 @@ extension BlockListView {
         let segment: Int
         var held: HeldPlaces?
         if let block = mounted[item], block.generation == generation, !needsRehosting(block.view, leaf: leafIndex, width: width) {
-            // A table row takes its table's columns as they are now (an edit to another row can widen one).
+            // A table row takes its table's columns as they are now (an edit to another row can widen one), and the
+            // caret's goes into a host as its table comes to overflow.
+            let hosted = hostCaretRow(block.view, leaf: leafIndex, width: width)
             let refitted = refitTableRow(block.view, leaf: leafIndex, width: width)
-            guard block.width != width || refitted else {
+            guard block.width != width || refitted || hosted else {
                 return false
             }
             view = block.view
@@ -226,6 +228,7 @@ extension BlockListView {
             segment = segmented[leaf.id] == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
             held = mounted[item].flatMap { heldPlaces(inLeaf: leafIndex, of: $0.view) }
             (view, measured) = show(leafIndex, segment: segment, in: mounted[item]?.view, width: width, document)
+            _ = hostCaretRow(view, leaf: leafIndex, width: width)
         }
         let previous = leafIndex > 0 ? document.leaves[leafIndex - 1] : nil
         mounted[item] = MountedBlock(
@@ -266,7 +269,7 @@ extension BlockListView {
         var view = reused
         let hosted = Self.isHosted(block, width: width)
         // The caret's view keeps its sort (a table row moving into or out of a host) until it lets the keyboard go:
-        // pooling it would take the keyboard and any composition with it.
+        // pooling it would take the keyboard and any composition with it (`hostCaretRow` moves it into a host as it is).
         if let existing = view, (existing.host != nil) != hosted, !isPinned(existing) {
             pool.enqueue(existing)
             view = nil

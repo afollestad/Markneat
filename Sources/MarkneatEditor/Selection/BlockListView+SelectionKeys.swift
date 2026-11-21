@@ -110,7 +110,8 @@ extension BlockListView {
         let lastLeaf = document.leaves.count - 1
         switch move {
         case .document(let forward):
-            return forward ? DocumentPosition(index: lastLeaf, offset: revealedEnd(ofLeaf: lastLeaf)) : DocumentPosition(index: 0, offset: 0)
+            let last = lastShownLeaf(in: document)
+            return forward ? DocumentPosition(index: last, offset: revealedEnd(ofLeaf: last)) : DocumentPosition(index: 0, offset: 0)
         case .page(let forward):
             let geometry = columnGeometry()
             let line = caretLine(at: focus, isEnd: false, geometry)
@@ -220,6 +221,16 @@ extension BlockListView {
             return leafIndex
         }
         return leafIndex + (forward ? 1 : -1)
+    }
+
+    /// The document's last leaf that shows: its last, or the header above it when that's the delimiter row of a table with
+    /// no body, which shows nothing to end a selection on.
+    func lastShownLeaf(in document: MarkdownDocument) -> Int {
+        let last = document.leaves.count - 1
+        guard last > 0, case .tableRow(let row) = document.leaves[last].kind, row.role == .delimiter else {
+            return last
+        }
+        return last - 1
     }
 
     /// Whether the list's selection can end inside leaf `leafIndex`'s text: in a block holding a caret, but not a table

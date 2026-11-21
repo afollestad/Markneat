@@ -181,22 +181,39 @@ extension Writer {
 extension MarkdownDocument {
     /// This document parsed again from its own bytes, for when they don't read back as the model it was written from:
     /// the model then follows the file. Leaves whose bytes start where a written leaf's did keep that leaf's identity,
-    /// so an editor keeps its place.
+    /// so an editor keeps its place, and tables keep theirs as `tableShapes(of:keptTable:next:)` says.
     func reparsedKeepingIdentities(writtenLeaves: [Leaf]) -> MarkdownDocument {
         let parsed = MarkdownParser.parse(source)
-        var identities: [Int: BlockID] = [:]
+        // Each written leaf's identity and table, by where its bytes start.
+        var identities: [Int: (id: BlockID, table: UInt64?)] = [:]
         for leaf in writtenLeaves {
-            identities[leaf.bodyRange.lowerBound] = leaf.id
+            identities[leaf.bodyRange.lowerBound] = (leaf.id, leaf.kind.tableID)
         }
         var next = max(parsed.identifierWatermark, identifierWatermark)
         var used: Set<BlockID> = []
-        let leaves = parsed.leaves.map { leaf -> Leaf in
-            var id = identities[leaf.bodyRange.lowerBound]
-            if id == nil || !used.insert(id ?? BlockID(rawValue: 0)).inserted {
+        let kept = parsed.leaves.map { leaf -> (id: BlockID, table: UInt64?)? in
+            guard let written = identities[leaf.bodyRange.lowerBound], used.insert(written.id).inserted else {
+                return nil
+            }
+            return written
+        }
+        let tables = Self.tableShapes(of: parsed.leaves, keptTable: { kept[$0]?.table }, next: &next)
+        let leaves = parsed.leaves.enumerated().map { index, leaf -> Leaf in
+            let id: BlockID
+            if let written = kept[index] {
+                id = written.id
+            } else {
                 id = BlockID(rawValue: next)
                 next += 1
             }
-            return Leaf(id: id ?? leaf.id, kind: leaf.kind, containers: leaf.containers, trivia: leaf.trivia, body: leaf.body, summary: leaf.summary)
+            return Leaf(
+                id: id,
+                kind: leaf.kind.inTable(from: tables),
+                containers: leaf.containers,
+                trivia: leaf.trivia,
+                body: leaf.body,
+                summary: leaf.summary
+            )
         }
         return MarkdownDocument(
             source: source,

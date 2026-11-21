@@ -80,9 +80,10 @@ public final class BlockListView: NSScrollView {
     /// How far each table is scrolled sideways, by table: its rows scroll as one (`BlockListView+Tables.swift`).
     var tableScrollOffsets: [UInt64: CGFloat] = [:]
     /// How wide each table's columns' text runs, by table, and each row's cells', by block, which the columns are sized
-    /// from (`TableLayout`), until an edit to the table or a new theme.
+    /// from (`TableLayout`), until an edit to the table or a new theme; and how they change (`TableColumnChanges`).
     var tableColumnWidths: [UInt64: [CGFloat]] = [:]
     var tableRowWidths: [BlockID: [CGFloat]] = [:]
+    var columnChanges = TableColumnChanges()
     /// Set while the list scrolls code blocks itself (placing a reused host, one segment following another): those
     /// scrolls aren't the person's, and recorded, a reused host's would replace its new block's place.
     var isPlacingCode = false
@@ -280,8 +281,8 @@ public final class BlockListView: NSScrollView {
         renderCache.removeAll()
         listNumbers.removeAll()
         rendersHTML.removeAll()
-        tableColumnWidths.removeAll()
-        tableRowWidths.removeAll()
+        forgetTableWidths()
+        columnChanges = TableColumnChanges()
         if !keepingPlace {
             // Another file's blocks count identities from the same start.
             revealedBlock = nil
@@ -370,8 +371,7 @@ public final class BlockListView: NSScrollView {
         self.theme = theme
         index.pointsPerEm = theme.pointsPerEm
         renderCache.removeAll()
-        tableColumnWidths.removeAll()
-        tableRowWidths.removeAll()
+        forgetTableWidths()
         prefetch?.cancel()
         prefetch = nil
         generation += 1

@@ -2,9 +2,10 @@ import AppKit
 
 /// A code block's frame in the list: a scroll view that moves its text sideways, since code lines don't wrap. A gesture
 /// that's mostly vertical, or any while the code fits, goes on to the list, which scrolls the document as if the block
-/// weren't there. Its text view is its own for life (`TextBlockView.host`), and the two are pooled together.
+/// weren't there. Its text view is its own (`TextBlockView.host`), and the two are pooled together, until it takes in
+/// another (`adopt(_:)`).
 final class CodeBlockHost: NSScrollView {
-    let textView: TextBlockView
+    private(set) var textView: TextBlockView
     /// Which way the gesture under way goes, decided by its first event that moves: sideways, here, or not.
     private var isScrollingSideways = false
 
@@ -21,6 +22,19 @@ final class CodeBlockHost: NSScrollView {
         contentView.drawsBackground = false
         documentView = textView
         textView.host = self
+    }
+
+    /// Takes `view` in as its text view, from wherever in the window it is, which keeps the keyboard, the selection, and
+    /// any composition it has (moving a view within its window does): the caret's table row, as its table comes to
+    /// overflow. Returns the text view it had, now outside any host. Only once the host is in `view`'s window: moved out
+    /// of it, `view` would let the keyboard go.
+    func adopt(_ view: TextBlockView) -> TextBlockView {
+        let previous = textView
+        previous.host = nil
+        textView = view
+        view.host = self
+        documentView = view
+        return previous
     }
 
     @available(*, unavailable)

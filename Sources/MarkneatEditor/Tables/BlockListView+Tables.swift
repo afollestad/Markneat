@@ -15,7 +15,14 @@ extension BlockListView {
             return nil
         }
         let natural = naturalColumnWidths(of: row.table, near: leafIndex, in: document)
-        return TableLayout.fitting(natural: natural, available: width, theme: theme, squeezes: isPrintLayout)
+        let layout = TableLayout.fitting(natural: natural, available: width, theme: theme, squeezes: isPrintLayout)
+        if let before = columnChanges.forgotten.removeValue(forKey: row.table.id), before != natural,
+           TableLayout.fitting(natural: before, available: width, theme: theme, squeezes: isPrintLayout) != layout {
+            // Its rows off screen were measured in the old columns: idle measuring goes back to them.
+            columnChanges.resized.insert(row.table.id)
+            idleMeasured = nil
+        }
+        return layout
     }
 
     /// How wide each of `table`'s columns' text runs, over its first `sampledTableRows` rows.
@@ -64,7 +71,7 @@ extension BlockListView {
         let kept = Set(document.leaves.elements(in: changed).map(\.id))
         for leaf in replaced where !kept.contains(leaf.id) {
             if let table = Self.tableID(of: leaf.kind) {
-                tableColumnWidths[table] = nil
+                forgetColumns(of: table)
             }
         }
         for leafIndex in changed where leafIndex < document.leaves.count {
@@ -78,7 +85,7 @@ extension BlockListView {
                 above -= 1
             }
             if rowsAbove <= Self.sampledTableRows {
-                tableColumnWidths[table] = nil
+                forgetColumns(of: table)
             }
         }
     }
@@ -91,8 +98,23 @@ extension BlockListView {
             return false
         }
         tableRowWidths[document.leaves[block.leaf].id] = nil
-        tableColumnWidths[table] = nil
+        forgetColumns(of: table)
         return true
+    }
+
+    /// Forgets every table's columns and rows' widths, for another document or look. Not how they changed: a look that
+    /// lays text out alike leaves rows measured in a table's old columns as they were (`TableColumnChanges`).
+    func forgetTableWidths() {
+        tableColumnWidths.removeAll()
+        tableRowWidths.removeAll()
+    }
+
+    /// Forgets `table`'s columns, keeping the widths they were sized from until they're sized again, in case those
+    /// change (`TableColumnChanges.forgotten`).
+    private func forgetColumns(of table: UInt64) {
+        if let widths = tableColumnWidths.removeValue(forKey: table), columnChanges.forgotten[table] == nil {
+            columnChanges.forgotten[table] = widths
+        }
     }
 
     /// Gives a mounted row the columns its table has now, as typing widens one: its text stays, with its caret and any
@@ -153,12 +175,40 @@ extension BlockListView {
     }
 
     /// Whether mounted table row `view` (leaf `leafIndex`) is to move into a host, or out of one, at `width`, its table
-    /// having come to overflow its block or to fit it. Not while it has the caret: moving it would take the keyboard.
+    /// having come to overflow its block or to fit it. Not while it has the caret: pooled, it would take the keyboard
+    /// with it (`hostCaretRow` moves it into one as it is).
     func needsRehosting(_ view: TextBlockView, leaf leafIndex: Int, width: CGFloat) -> Bool {
         guard view.tableLook != nil, !isPinned(view), let layout = tableLayout(ofLeaf: leafIndex, width: width) else {
             return false
         }
         return (view.host != nil) != (layout.width > width + 0.5)
+    }
+
+    /// Moves mounted table row `view` (leaf `leafIndex`), which has the caret, into a host as its table comes to overflow
+    /// its block, `width` points wide (`moveIntoHost(_:)`). Returns whether it did. Not while an input method composes
+    /// in it; nor out of a host, as its table comes to fit: a row that fits shows the same in one, and it moves once it
+    /// lets the keyboard go (`needsRehosting`).
+    func hostCaretRow(_ view: TextBlockView, leaf leafIndex: Int, width: CGFloat) -> Bool {
+        guard view.tableLook != nil, view.host == nil, window?.firstResponder === view, !view.hasMarkedText(),
+              let layout = tableLayout(ofLeaf: leafIndex, width: width), layout.width > width + 0.5 else {
+            return false
+        }
+        moveIntoHost(view)
+        return true
+    }
+
+    /// Moves `view` into a spare host as it is, keeping the keyboard, its selection, and its text
+    /// (`CodeBlockHost.adopt(_:)`): pooled for a view in a host, as a row without the caret is, it would let the keyboard
+    /// go. The host joins the canvas first, since `view` taken out of the window would let it go too.
+    func moveIntoHost(_ view: TextBlockView) {
+        let host = pool.dequeueHost()
+        if host.superview !== canvas {
+            canvas.addSubview(host)
+        }
+        // Taking it in scrolls the host, which is no scroll of the table.
+        isPlacingCode = true
+        defer { isPlacingCode = false }
+        pool.enqueue(host.adopt(view))
     }
 
     /// Notes whether a mounted row is its table's last, which draws the table's bottom edge and its scroller.
@@ -204,4 +254,14 @@ extension BlockListView {
             other.view.host?.scroll(toX: offset)
         }
     }
+}
+
+/// How tables' columns change, for the rows measured off screen in the old ones (`BlockListView.tableLayout(ofLeaf:width:)`).
+struct TableColumnChanges {
+    /// The widths each table's columns' text ran before an edit or a loaded image forgot them, until they're sized again.
+    var forgotten: [UInt64: [CGFloat]] = [:]
+    /// The tables whose columns changed since their rows off screen were measured: once the view is left alone, idle
+    /// measuring takes those near it for estimates and measures them again (`BlockListView.forgetMeasuredRows(of:)`).
+    /// Not as they change, which typing in a column's widest cell does on every key.
+    var resized: Set<UInt64> = []
 }

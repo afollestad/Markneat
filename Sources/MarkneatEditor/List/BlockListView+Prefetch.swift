@@ -58,6 +58,9 @@ extension BlockListView {
             guard let self, !Task.isCancelled, let document = self.document else {
                 return
             }
+            if measuresResizedTables(document) {
+                return
+            }
             let geometry = columnGeometry()
             let shown = visibleItems(geometry)
             let items = unmeasured(around: shown, from: Self.nearReach + 1, to: Self.idleReach)
@@ -82,6 +85,48 @@ extension BlockListView {
         }
     }
 
+    /// Takes the rows of tables whose columns changed (`TableColumnChanges.resized`) for estimates, from idle measuring,
+    /// and measures those near the view first, as after a tile. Returns whether a batch of them took the idle one's place.
+    private func measuresResizedTables(_ document: MarkdownDocument) -> Bool {
+        guard !columnChanges.resized.isEmpty else {
+            return false
+        }
+        for table in columnChanges.resized {
+            forgetMeasuredRows(of: table)
+        }
+        columnChanges.resized.removeAll()
+        schedulePrefetch(document, columnGeometry())
+        return Task.isCancelled
+    }
+
+    /// Takes the heights of `table`'s rows measured off screen within `idleReach` of the view, as far as idle measuring
+    /// goes, for estimates, its columns having changed: they were laid out in the old ones (or in a batch in flight
+    /// then), and measuring comes back to them (a row further away stays as it was measured until it mounts).
+    private func forgetMeasuredRows(of table: UInt64) {
+        guard let document, index.count > 0 else {
+            return
+        }
+        let shown = visibleItems(columnGeometry())
+        let firstLeaf = index.leaf(ofItem: max(shown.lowerBound - Self.idleReach, 0))
+        let lastLeaf = index.leaf(ofItem: min(shown.upperBound + Self.idleReach, index.count - 1))
+        let leaves = document.leaves.elements(in: firstLeaf..<(lastLeaf + 1))
+        // A table's rows are neighbors, an item each.
+        guard let start = leaves.firstIndex(where: { Self.tableID(of: $0.kind) == table }) else {
+            return
+        }
+        let end = leaves[start...].firstIndex { Self.tableID(of: $0.kind) != table } ?? leaves.count
+        let firstItem = index.firstItem(ofLeaf: firstLeaf + start)
+        let rows = firstItem..<(firstItem + end - start)
+        // Not the mounted ones, which tiling measures as they take the new columns.
+        var from = rows.lowerBound
+        for item in mounted.keys.sorted() where rows.contains(item) {
+            index.forgetMeasured(in: from..<item)
+            from = item + 1
+        }
+        index.forgetMeasured(in: from..<rows.upperBound)
+        idleMeasured = nil
+    }
+
     /// Measures `items` off the main actor and applies their heights, unless the document, theme, or width changed
     /// meanwhile; a cancelled measurement leaves `prefetch` to whatever replaced it.
     private func measure(_ items: [Int], _ document: MarkdownDocument, _ geometry: ColumnGeometry) async {
@@ -101,7 +146,7 @@ extension BlockListView {
 
     /// The items on screen, and an overscan's worth either side: not the mounted range, which a block pinned far away
     /// (the caret's) would stretch.
-    private func visibleItems(_ geometry: ColumnGeometry) -> ClosedRange<Int> {
+    func visibleItems(_ geometry: ColumnGeometry) -> ClosedRange<Int> {
         let visible = contentView.bounds
         let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
         let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
