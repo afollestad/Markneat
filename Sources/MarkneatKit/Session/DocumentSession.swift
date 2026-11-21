@@ -49,21 +49,18 @@ public final class DocumentSession {
     /// Keystrokes an editor holds before committing them through `edit(_:)` (source mode does, to parse off the main
     /// actor; the rendered view does while an input method composes). While set, a change on disk becomes a conflict
     /// instead of a reload that would discard them, and `close()` refuses; the editor commits them before a flush, a
-    /// file switch, or quit. An autosave waits for them too: a save that read back differently would replace the
-    /// blocks they're on. It goes ahead once they land, or are taken back.
+    /// file switch, or quit. An autosave waits for them too (a save that read back differently would replace the
+    /// blocks they're on), and so does the file's turn to read-only, which would refuse them; each goes ahead once they
+    /// land, or are taken back.
+    ///
+    /// Clear it only from outside an editor's own call (an input method's, which AppKit is still in): what waited is
+    /// taken up at once, and a read-back taken up replaces the blocks the editor shows (`onDocumentReplaced`).
     public var hasUncommittedEdits = false {
         didSet {
             guard !hasUncommittedEdits else {
                 return
             }
-            if let held = heldReparse {
-                heldReparse = nil
-                // Read back while they were pending; taken up now, unless an edit came since, whose save reads back.
-                if held.generation == generation {
-                    setDocument(held.document, saved: true, rereading: true)
-                    hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
-                }
-            }
+            takeUpHeld()
             if isAutosaveWaiting {
                 isAutosaveWaiting = false
                 // A timer came due meanwhile, the deadline perhaps: the save is due now.
@@ -71,9 +68,17 @@ public final class DocumentSession {
             }
         }
     }
+    /// Called as the document is replaced by one no editor made (a reload, Use Theirs, a save read back as other blocks),
+    /// once the session has taken it, and never from inside an editor's own call: an editor showing the old blocks
+    /// takes the new ones then, before another keystroke can arrive, which it would otherwise make against blocks the
+    /// session no longer has (`contentGeneration`), to be refused.
+    @ObservationIgnored public var onDocumentReplaced: (@MainActor () -> Void)?
     /// A save's document, read back differently than written, that waits for uncommitted edits to land before it
     /// replaces the blocks they're on, with the generation it was written at.
     @ObservationIgnored private var heldReparse: (document: MarkdownDocument, generation: Int)?
+    /// Why the file stopped being writable, found while edits were uncommitted: editing goes on until they land
+    /// (`turnReadOnly(_:)`).
+    @ObservationIgnored private var heldReadOnlyReason: ReadOnlyReason?
     /// An autosave came due while edits were uncommitted, and waits for them.
     private(set) var isAutosaveWaiting = false
     /// Edits in the document that aren't on disk yet, or a conflict that awaits a choice.
@@ -278,6 +283,7 @@ public final class DocumentSession {
     /// the old blocks reload for; otherwise the blocks are the same, and only where their text lives changed.
     func applySaved(_ serialized: SerializedDocument, generation saved: Int) {
         saveFailure = nil
+        var replaced = false
         if saved == generation, phase == .ready {
             if serialized.isReparsed {
                 // An input method composing (or source mode's typing) on the blocks the views show would lose them; the
@@ -286,6 +292,7 @@ public final class DocumentSession {
                     heldReparse = (serialized.document, generation)
                 } else {
                     setDocument(serialized.document, saved: true, rereading: true)
+                    replaced = true
                 }
             } else {
                 document = serialized.document
@@ -293,6 +300,46 @@ public final class DocumentSession {
             }
         }
         hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
+        if replaced {
+            onDocumentReplaced?()
+        }
+    }
+
+    /// Takes up what waited for uncommitted edits, once they've landed or been taken back: the file's turn to read-only,
+    /// and a save's read-back, unless an edit came since (whose own save reads back).
+    private func takeUpHeld() {
+        guard phase == .ready else {
+            return
+        }
+        if let reason = heldReadOnlyReason {
+            turnReadOnly(reason)
+        }
+        if let held = heldReparse {
+            heldReparse = nil
+            if held.generation == generation {
+                setDocument(held.document, saved: true, rereading: true)
+                hasUnsavedEdits = state.snapshot.savedGeneration != generation || incoming != nil
+                onDocumentReplaced?()
+            }
+        }
+    }
+
+    /// The file stopped being writable (`reason`), or can be written again (`nil`). Saves stop at once, since a write
+    /// would only fail (and fail another app's coordinated read that asks for one); editing stops only once uncommitted
+    /// edits (an input method's composition, source mode's typing) have landed, which would otherwise be refused, and
+    /// lost, as a change on disk waits for them.
+    func turnReadOnly(_ reason: ReadOnlyReason?) {
+        if state.snapshot.isReadOnly != (reason != nil) {
+            state.update { $0.isReadOnly = reason != nil }
+        }
+        guard reason == nil || !hasUncommittedEdits else {
+            heldReadOnlyReason = reason
+            return
+        }
+        heldReadOnlyReason = nil
+        if readOnlyReason != reason {
+            readOnlyReason = reason
+        }
     }
 
     // MARK: - Autosave
@@ -388,6 +435,7 @@ public final class DocumentSession {
     /// so the editor keeps its place and caret.
     func adopt(_ parsed: MarkdownDocument, from file: LoadedMarkdownFile, digest: Data?) {
         readOnlyReason = file.readOnlyReason
+        heldReadOnlyReason = nil
         state.update { values in
             values.encoding = file.encoding
             values.isReadOnly = file.readOnlyReason != nil

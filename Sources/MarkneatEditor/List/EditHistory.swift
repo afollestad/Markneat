@@ -363,7 +363,7 @@ extension BlockListView {
         }
         let manager = controller.undoManager
         commitMarkedText()
-        // After the composition lands, which can let a change the app held for it land too.
+        // Asked once the composition has landed, an edit of its own: a step handed to a commit that refuses it is gone.
         guard controller.acceptsEdits?() != false else {
             NSSound.beep()
             return

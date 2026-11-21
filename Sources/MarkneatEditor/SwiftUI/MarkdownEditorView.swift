@@ -154,6 +154,17 @@ public final class EditorController {
         takeUndo(from: shown, to: generation, reread: reread)
     }
 
+    /// Shows `document`, of generation `generation`, as the app replaces the one the view shows (a reload, a save read
+    /// back as other blocks), rather than at SwiftUI's next update: a keystroke handled before then would be made against
+    /// the old blocks, and refused. Nothing to do while no view shows the file (one made takes the document SwiftUI hands
+    /// it), or once the view shows `generation`.
+    public func showReplacement(_ document: MarkdownDocument?, generation: Int, reread: Int?) {
+        guard listView != nil, documentGeneration != generation else {
+            return
+        }
+        show(document, generation: generation, reread: reread)
+    }
+
     /// Puts the caret at the start of the document, now or once it's on screen, giving an empty one a paragraph to type
     /// in.
     public func placeCaretAtStart() {
@@ -171,43 +182,6 @@ public final class EditorController {
     /// Whether an input method is composing in the view.
     public var isComposing: Bool {
         listView?.mounted.values.contains { $0.view.hasMarkedText() } ?? false
-    }
-
-    /// Where the caret is, when a block in the view has it.
-    public func caret() -> DocumentPosition? {
-        listView?.caretPosition()
-    }
-
-    /// Where the caret was in the block that last had the keyboard, while its view still shows that block: what a click
-    /// elsewhere (the sidebar's search results) leaves behind, which `caret()`, reading the keyboard's holder, misses.
-    public func lastCaret() -> DocumentPosition? {
-        guard let view = listView, let block = view.keyboardBlock else {
-            return nil
-        }
-        return view.caretPosition(in: block)
-    }
-
-    /// The selected range of the document, when there is one; `nil` for a bare caret, or no view.
-    public func selectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
-        guard let range = listView?.selectedRange(), range.start != range.end else {
-            return nil
-        }
-        return range
-    }
-
-    /// The words in what shows selected (`DocumentOutline.wordCount(of:from:to:cache:)`), in the document the view shows:
-    /// the selection, blocks selected whole, or, with the keyboard elsewhere (the find bar, the sidebar), the selection
-    /// the block that last had it still shows. `nil` for a caret.
-    public func selectedWordCount() -> Int? {
-        guard let view = listView else {
-            return nil
-        }
-        guard let range = view.selectedRange() ?? view.lastSelectedRange(), range.start != range.end, let document = view.document else {
-            // A long block's text is kept for a selection growing in it, not past the selection's end.
-            view.selectionTextCache.removeAll()
-            return nil
-        }
-        return DocumentOutline.wordCount(of: document, from: range.start, to: range.end, cache: view.selectionTextCache)
     }
 
     /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows
@@ -459,12 +433,13 @@ public struct MarkdownEditorView: NSViewRepresentable {
             let shownGeneration = controller.documentGeneration
             coordinator.generation = generation
             // The view's own edit, committed through `EditorController.commit`, arrives here as a new generation of
-            // the document it already shows.
+            // the document it already shows, as does a document the app replaced, shown as it was (`showReplacement`).
             if let document, let shown = view.document, document.leaves.isIdentical(to: shown.leaves) {
                 view.document = document
             } else {
-                // A reload, or the whole of a file whose start showed, which the history's steps don't fit; or a save
-                // the file read back differently from, which they still do. Shown first, as `EditorController.show` does.
+                // A document the view wasn't shown as the app took it: the whole of a file whose start showed, or a
+                // reload, which the history's steps don't fit; or a save the file read back differently from, which they
+                // still do. Shown first, as `EditorController.show` does.
                 view.setDocument(document, complete: isComplete)
                 controller.takeUndo(from: shownGeneration, to: generation, reread: rereadGeneration)
             }

@@ -42,6 +42,7 @@ extension DocumentSession {
         setIncoming(nil)
         adopt(parsed, from: version.file, digest: version.digest)
         reloadCount += 1
+        onDocumentReplaced?()
     }
 
     /// Writes a deleted file back where it was. The session stays deleted until the write is applied, so a check or
@@ -141,10 +142,7 @@ extension DocumentSession {
             break
         case .unchanged(let reason):
             restoreIfDeleted()
-            if readOnlyReason != reason {
-                readOnlyReason = reason
-                state.update { $0.isReadOnly = reason != nil }
-            }
+            turnReadOnly(reason)
         case .changed(let version):
             restoreIfDeleted()
             if duringSave {
@@ -174,6 +172,7 @@ extension DocumentSession {
         setIncoming(nil)
         adopt(parsed, from: version.file, digest: version.digest)
         reloadCount += 1
+        onDocumentReplaced?()
     }
 
     private func hold(_ version: DiskVersion) {

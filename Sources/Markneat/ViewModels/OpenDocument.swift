@@ -98,39 +98,23 @@ final class OpenDocument {
             self?.textDidChange()
         }
         if case .session(let session) = content {
-            renderedEditor.acceptsEdits = { [weak session, weak renderedEditor] in
-                guard let session, let renderedEditor else {
-                    return false
-                }
-                return session.isEditable && renderedEditor.documentGeneration == session.contentGeneration
-            }
-            renderedEditor.commit = { [weak session, weak renderedEditor] change, changesFile in
-                guard let session, let renderedEditor, session.isEditable else {
-                    return nil
-                }
-                // The view's blocks are the document of the generation it last showed. A reload, or a save the file
-                // read back differently from, has replaced them since; the edit's leaf indices would land on other
-                // blocks, so it's refused and the view shows the document as it is (`acceptsEdits` says the same).
-                guard renderedEditor.documentGeneration == session.contentGeneration else {
-                    // On the next turn, not inside the keystroke (or undo) that asked: that would recycle the view
-                    // AppKit is still editing.
-                    Task { @MainActor [weak session, weak renderedEditor] in
-                        guard let session, let renderedEditor, renderedEditor.documentGeneration != session.contentGeneration else {
-                            return
-                        }
-                        renderedEditor.show(session.document, generation: session.contentGeneration, reread: session.rereadGeneration)
-                    }
-                    return nil
-                }
-                session.edit(change, changesFile: changesFile)
-                renderedEditor.documentGeneration = session.contentGeneration
-                return session.document
-            }
+            connectEdits(to: session)
             renderedEditor.onEdit = onTextChange
             // An input method's composition isn't in the document yet; until it's committed, a change on disk is a
-            // conflict rather than a reload that would take it.
+            // conflict rather than a reload that would take it. Its end is told on the next turn, outside the input
+            // method's call: the session then takes up what waited for it (a save's read-back) and has the view show
+            // that at once (`onDocumentReplaced`), which it can't while AppKit is still editing the view.
             renderedEditor.onComposingChange = { [weak self] composing in
-                self?.isComposing = composing
+                guard composing else {
+                    Task { [weak self] in
+                        guard let self else {
+                            return
+                        }
+                        isComposing = renderedEditor.isComposing
+                    }
+                    return
+                }
+                self?.isComposing = true
             }
             renderedEditor.onBlockSelectionChange = { [weak self] selected in
                 self?.hasBlockSelection = selected
@@ -138,6 +122,45 @@ final class OpenDocument {
             renderedEditor.onSelectionChange = { [weak self] in
                 self?.selectionChanged()
             }
+        }
+    }
+
+    /// Routes the rendered view's edits to `session`, refused while they'd land on blocks it no longer has, and shows the
+    /// view each document the session takes that the view didn't make.
+    private func connectEdits(to session: DocumentSession) {
+        renderedEditor.acceptsEdits = { [weak session, weak renderedEditor] in
+            guard let session, let renderedEditor else {
+                return false
+            }
+            return session.isEditable && renderedEditor.documentGeneration == session.contentGeneration
+        }
+        renderedEditor.commit = { [weak session, weak renderedEditor] change, changesFile in
+            guard let session, let renderedEditor, session.isEditable else {
+                return nil
+            }
+            // The view's blocks are the document of the generation it last showed. A reload, or a save the file
+            // read back differently from, has replaced them since; the edit's leaf indices would land on other
+            // blocks, so it's refused and the view shows the document as it is (`acceptsEdits` says the same).
+            guard renderedEditor.documentGeneration == session.contentGeneration else {
+                // On the next turn, not inside the keystroke (or undo) that asked: that would recycle the view
+                // AppKit is still editing.
+                Task { @MainActor [weak session, weak renderedEditor] in
+                    guard let session, let renderedEditor, renderedEditor.documentGeneration != session.contentGeneration else {
+                        return
+                    }
+                    renderedEditor.show(session.document, generation: session.contentGeneration, reread: session.rereadGeneration)
+                }
+                return nil
+            }
+            session.edit(change, changesFile: changesFile)
+            renderedEditor.documentGeneration = session.contentGeneration
+            return session.document
+        }
+        session.onDocumentReplaced = { [weak session, weak renderedEditor] in
+            guard let session, let renderedEditor else {
+                return
+            }
+            renderedEditor.showReplacement(session.document, generation: session.contentGeneration, reread: session.rereadGeneration)
         }
     }
 
