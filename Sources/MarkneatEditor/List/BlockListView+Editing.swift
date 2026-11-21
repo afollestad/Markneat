@@ -138,24 +138,6 @@ extension BlockListView {
         }
     }
 
-    /// Tells the app whether an input method is composing in any block, which keeps a reload from taking the
-    /// composition (one block's ending, or typing elsewhere, says nothing of another's), and fits `view`'s block to its
-    /// text: a composition isn't committed, so `apply` doesn't measure it, as it grows or as it's cancelled.
-    func compositionDidChange(in view: TextBlockView) {
-        controller?.onComposingChange?(mounted.values.contains { $0.view.hasMarkedText() })
-        guard let item = item(of: view), let block = mounted[item] else {
-            return
-        }
-        let widthBefore = view.contentWidth
-        let measured = view.layOut(width: block.width)
-        // Code doesn't wrap: a composition past its edge widens it instead.
-        if abs(measured.height - block.height) > 0.25 || (view.host != nil && view.contentWidth != widthBefore) {
-            index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
-            mounted[item]?.height = measured.height
-            tileBlocks()
-        }
-    }
-
     /// `attributes` dressed as their span keys say, for text typed in `view`'s block.
     func presented(_ attributes: [NSAttributedString.Key: Any], in view: TextBlockView) -> [NSAttributedString.Key: Any] {
         guard let document, let item = item(of: view) else {

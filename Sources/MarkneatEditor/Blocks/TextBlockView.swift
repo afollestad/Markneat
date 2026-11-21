@@ -30,13 +30,23 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     private var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
     var isUnmarking = false
+    /// Where a composition emptied this turn left the caret, until what it left is read back on the next turn of the run
+    /// loop (`readBackEmptiedComposition()`); the block counts as composing meanwhile. An edit beginning there takes it up
+    /// again (`resumesEmptiedComposition(at:)`).
+    var emptiedCompositionEnd: Int?
+    var awaitsReadBack: Bool {
+        emptiedCompositionEnd != nil
+    }
     /// The end of the selection that stays put as Shift-moves extend it: where the caret was when it began. The list
     /// reads it to carry a selection on into other blocks from the same place (`BlockListView.extendSelection`).
     var selectionAnchor: Int?
     /// What the composition under way carries when committed: the typing attributes where it began. AppKit gives a
     /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
-    /// span the text was composed in or add one it wasn't (`TextBlockView+Typing.swift`).
+    /// span the text was composed in or add one it wasn't (`TextBlockView+Compositions.swift`).
     var compositionAttributes: [NSAttributedString.Key: Any]?
+    /// The text a composition reconverts (one the input method names a range of text for), as it was: committed as it
+    /// was (Esc), it gets its own attributes back (`TextBlockView+Compositions.swift`).
+    var reconvertedText: NSAttributedString?
     /// What typing at the caret takes once a mark that joined the character before it is in: what it would have taken
     /// had the mark not joined (a style turned off at the caret stays off), as the mark took that character's
     /// (`TextBlockView+Typing.swift`).
@@ -192,12 +202,15 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         if list?.keyboardBlock === self {
             list?.keyboardBlock = nil
         }
-        if hasMarkedText() {
+        if hasMarkedText() || awaitsReadBack {
             // The block is going, and its composition with it: nothing it commits is the document's.
             let owner = list
             list = nil
-            unmarkText()
-            inputContext?.discardMarkedText()
+            emptiedCompositionEnd = nil
+            if hasMarkedText() {
+                unmarkText()
+                inputContext?.discardMarkedText()
+            }
             owner?.compositionDidChange(in: self)
         }
         rendered = nil
@@ -205,6 +218,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         isInline = false
         pendingInsertion = nil
         compositionAttributes = nil
+        reconvertedText = nil
         typingAfterJoining = nil
         tableLook = nil
         isLastTableRow = false
@@ -310,6 +324,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             // The input method lets go of it too, or it would send it again with the next key.
             inputContext?.discardMarkedText()
         }
+        readBackEmptiedComposition()
         return super.resignFirstResponder()
     }
 

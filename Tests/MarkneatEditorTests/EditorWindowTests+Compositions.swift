@@ -183,23 +183,6 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "P字lain **b仮かold** end\n")
     }
 
-    /// A composition over a selection, emptied (backspaced out, or cancelled), leaves the selection's text gone from the
-    /// model too, as a step undo puts back.
-    @Test
-    func anEmptiedCompositionOverASelectionDeletesIt() throws {
-        let editing = Editing("Hello brave world\n")
-        defer { editing.close() }
-        editing.place(0, 0)
-        let view = try #require(editing.focused)
-        view.setSelectedRange(NSRange(location: 6, length: 6))
-        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        #expect(view.string == "Hello world")
-        #expect(editing.text(0) == "Hello world")
-        editing.list.undo()
-        #expect(editing.text(0) == "Hello brave world")
-    }
-
     /// Typing right after a composition the app committed (unmarking it, as a save does) stays in the span the
     /// composition joined.
     @Test

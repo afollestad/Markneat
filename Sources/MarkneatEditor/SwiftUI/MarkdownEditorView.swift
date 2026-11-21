@@ -179,9 +179,10 @@ public final class EditorController {
         applyPendingCaret()
     }
 
-    /// Whether an input method is composing in the view.
+    /// Whether an input method is composing in the view, or one just emptied left a change not yet in the document
+    /// (`BlockListView.isComposing`).
     public var isComposing: Bool {
-        listView?.mounted.values.contains { $0.view.hasMarkedText() } ?? false
+        listView?.isComposing ?? false
     }
 
     /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows

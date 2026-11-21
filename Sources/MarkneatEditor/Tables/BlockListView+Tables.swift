@@ -186,10 +186,11 @@ extension BlockListView {
 
     /// Moves mounted table row `view` (leaf `leafIndex`), which has the caret, into a host as its table comes to overflow
     /// its block, `width` points wide (`moveIntoHost(_:)`). Returns whether it did. Not while an input method composes
-    /// in it; nor out of a host, as its table comes to fit: a row that fits shows the same in one, and it moves once it
-    /// lets the keyboard go (`needsRehosting`).
+    /// in it (or what one emptied waits to be read back); nor out of a host, as its table comes to fit: a row that fits
+    /// shows the same in one, and it moves once it lets the keyboard go (`needsRehosting`).
     func hostCaretRow(_ view: TextBlockView, leaf leafIndex: Int, width: CGFloat) -> Bool {
         guard view.tableLook != nil, view.host == nil, window?.firstResponder === view, !view.hasMarkedText(),
+              !view.awaitsReadBack,
               let layout = tableLayout(ofLeaf: leafIndex, width: width), layout.width > width + 0.5 else {
             return false
         }

@@ -23,7 +23,9 @@ extension TextBlockView {
         // A composition's later updates and its commit replace its own marked text; the caret it started at is the one
         // undo goes back to.
         if !hasMarkedText() {
-            list?.editWillBegin(in: self)
+            if !resumesEmptiedComposition(at: affectedCharRange.location) {
+                list?.editWillBegin(in: self)
+            }
             // An edit outside a composition commits none (unmarking re-inserts the composition, which keeps them).
             if !isUnmarking {
                 compositionAttributes = nil
@@ -144,17 +146,33 @@ extension TextBlockView {
         // An input method's marked text isn't text yet: it's settled once committed.
         if !hasMarkedText() {
             // A committed composition takes the attributes of where it began, not the ones AppKit remembered.
+            var restored = false
             if let attributes = compositionAttributes, let range = pendingInsertion, range.length > 0, let storage = textStorage,
                NSMaxRange(range) <= storage.length {
-                storage.setAttributes(attributes, range: range)
-                // Typing on at the caret continues them, as it would after typed text.
-                typingAttributes = attributes
+                // Unit for unit: text equal only once normalized (`が` for `か\u{3099}`) is another length.
+                if let original = reconvertedText, original.length == range.length,
+                   (original.string as NSString).isEqual(to: (storage.string as NSString).substring(with: range)) {
+                    restored = true
+                    // A reconversion committed as it was (Esc) gets its own attributes back, run by run: one set can't
+                    // hold what text in two spans, or half a link, carried.
+                    original.enumerateAttributes(in: NSRange(location: 0, length: original.length)) { carried, run, _ in
+                        storage.setAttributes(carried, range: NSRange(location: range.location + run.location, length: run.length))
+                    }
+                    typingAttributes = original.attributes(at: original.length - 1, effectiveRange: nil)
+                } else {
+                    storage.setAttributes(attributes, range: range)
+                    // Typing on at the caret continues them, as it would after typed text.
+                    typingAttributes = attributes
+                }
                 compositionAttributes = nil
             } else if !isUnmarking {
                 compositionAttributes = nil
             }
             removeBareObjects()
-            normalizeLineBreaks()
+            // A reconversion committed as it was is the document's text again, its line breaks as they were.
+            if !restored {
+                normalizeLineBreaks()
+            }
             removePlaceholderOnceTyped()
             if !isUnmarking, let deleted = pendingInsertion, deleted.length == 0, pendingRemoval > 0 {
                 dropStylesDeletedWhole(at: deleted.location)
@@ -167,6 +185,10 @@ extension TextBlockView {
                 typingAfterJoining = nil
             }
         }
+        // Read back whole now, with what an emptied composition left.
+        if !hasMarkedText() {
+            emptiedCompositionEnd = nil
+        }
         // Where the text just went, for the list to follow links typed against (none for marked text, not yet text).
         let inserted = hasMarkedText() ? nil : pendingInsertion
         pendingInsertion = nil
@@ -176,65 +198,6 @@ extension TextBlockView {
         if !isUnmarking {
             list?.compositionDidChange(in: self)
         }
-    }
-
-    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        // A composition's first marked text begins the edit its commit lands: AppKit marks the view before it asks
-        // `shouldChangeText`, which would take the change for a composition's own update and note no caret for undo.
-        var replacementRange = replacementRange
-        if !hasMarkedText(), !isUnmarking {
-            // Over a selection across a table row's cells, the selected text goes first, leaving the cells: composed
-            // text goes into one cell, at the caret that leaves.
-            let replaced = replacementRange.location == NSNotFound ? self.selectedRange() : replacementRange
-            if spliceCells(replaced, with: "") {
-                replacementRange = NSRange(location: NSNotFound, length: 0)
-            }
-            list?.editWillBegin(in: self)
-            compositionAttributes = typingAttributes(replacing: replacementRange.location == NSNotFound ? self.selectedRange() : replacementRange)
-        }
-        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-        styleMarkedText()
-        if !isUnmarking {
-            // Emptied, the composition is over, and what it replaced (a selection) is gone; AppKit still reported marked
-            // text while `didChangeText` ran for it, so the change is read back now.
-            if !hasMarkedText() {
-                list?.textDidChange(in: self)
-            }
-            list?.compositionDidChange(in: self)
-        }
-    }
-
-    /// The marked text as it'll look committed (`compositionAttributes`), not as AppKit's remembered attributes say: their
-    /// paragraph style would become the block's (TextKit takes a paragraph's from its first character) and stay after
-    /// a cancel, and their font is another block's, or the text size before a change.
-    private func styleMarkedText() {
-        guard let attributes = compositionAttributes, hasMarkedText(), let storage = textStorage else {
-            return
-        }
-        let range = markedRange()
-        guard range.length > 0, NSMaxRange(range) <= storage.length else {
-            return
-        }
-        // The input method's underline is left alone: AppKit draws it, and it isn't the block's to take or keep.
-        storage.beginEditing()
-        for key: NSAttributedString.Key in [.font, .paragraphStyle, .foregroundColor, .backgroundColor, .strikethroughStyle] {
-            if let value = attributes[key] {
-                storage.addAttribute(key, value: value, range: range)
-            } else {
-                storage.removeAttribute(key, range: range)
-            }
-        }
-        storage.endEditing()
-    }
-
-    /// AppKit unmarks by clearing the marked text, then inserting it as typed. In between, nothing is composing and
-    /// nothing's typed yet; reported then, the composition's end would let a reload the app was holding back for it
-    /// replace the document before the text lands in it. So it's reported once, after.
-    override func unmarkText() {
-        isUnmarking = true
-        super.unmarkText()
-        isUnmarking = false
-        list?.compositionDidChange(in: self)
     }
 
     /// How many characters of `range` of `text` an edit putting `replacement` there changes: all but those it puts back
@@ -296,8 +259,9 @@ extension TextBlockView {
     /// The origin before it stays on while every span does: its run then no longer reads as it did, so saving writes
     /// that run afresh. Text that leaves a span behind leaves the origin too, or retyping what was deleted (the `y` of
     /// `` `xy` ``, outside the code now) would make the run read as it did, under spans that no longer fit its source.
-    func typingAttributes(replacing range: NSRange) -> [NSAttributedString.Key: Any] {
-        var attributes = typingAttributes
+    /// `base` is what to start from in place of the typing attributes: the replaced text's own, for a reconversion.
+    func typingAttributes(replacing range: NSRange, from base: [NSAttributedString.Key: Any]? = nil) -> [NSAttributedString.Key: Any] {
+        var attributes = base ?? typingAttributes
         attributes[SemanticAttributes.placeholder] = nil
         attributes[.attachment] = nil
         guard isInline, let storage = textStorage else {

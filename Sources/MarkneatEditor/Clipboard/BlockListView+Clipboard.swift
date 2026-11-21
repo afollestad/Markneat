@@ -61,7 +61,19 @@ extension BlockListView {
         }
     }
 
+    /// Cut of what shows selected in a composition (the clause an input method converts, which it selects in the view),
+    /// once the composition has landed, as before any edit: it stays selected, now text the document holds. Cut over the
+    /// composition would take the document's text as the view shows it, marked text and all, into a step of its own,
+    /// whose undo would take the composition too. A composition with only a caret in it is left be: nothing's cut.
     func cutSelection() {
+        if let view = window?.firstResponder as? TextBlockView,
+           view.hasMarkedText() ? view.selectedRange().length > 0 : view.awaitsReadBack {
+            let selected = view.selectedRange()
+            commitMarkedText()
+            if window?.firstResponder === view, NSMaxRange(selected) <= (view.string as NSString).length {
+                view.setSelectedRange(selected)
+            }
+        }
         guard isEditable, hasCopyableSelection else {
             NSSound.beep()
             return

@@ -200,7 +200,7 @@ extension BlockListView {
     /// A block holding the caret or an input method's composition stays mounted when it scrolls away, so the caret
     /// and the composition survive.
     func isPinned(_ view: TextBlockView) -> Bool {
-        view === window?.firstResponder || view.hasMarkedText()
+        view === window?.firstResponder || view.hasMarkedText() || view.awaitsReadBack
     }
 
     /// Mounts or refreshes `item` and records its height. Returns whether that changed the item's height in the index.

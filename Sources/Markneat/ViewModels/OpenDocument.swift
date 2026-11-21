@@ -106,6 +106,10 @@ final class OpenDocument {
             // that at once (`onDocumentReplaced`), which it can't while AppKit is still editing the view.
             renderedEditor.onComposingChange = { [weak self] composing in
                 guard composing else {
+                    // Every keystroke reports one's end.
+                    guard self?.isComposing == true else {
+                        return
+                    }
                     Task { [weak self] in
                         guard let self else {
                             return

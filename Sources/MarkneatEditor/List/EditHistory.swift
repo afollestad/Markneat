@@ -374,12 +374,17 @@ extension BlockListView {
         controller.stepDidEnd()
     }
 
+    /// Edit ▸ Redo, which waits for a composition to end, as TextEdit's does: landed first, the composition (or what one
+    /// emptied left, `TextBlockView.awaitsReadBack`) would be an edit of its own, which leaves nothing to redo.
     func redo() {
         guard isEditable, let controller else {
             return
         }
+        guard !isComposing else {
+            NSSound.beep()
+            return
+        }
         let manager = controller.undoManager
-        commitMarkedText()
         guard controller.acceptsEdits?() != false else {
             NSSound.beep()
             return
@@ -400,7 +405,7 @@ extension BlockListView {
             return isEditable && manager.canUndo
         case #selector(TextBlockView.redo(_:)):
             (item as? NSMenuItem)?.title = manager.redoMenuItemTitle
-            return isEditable && manager.canRedo
+            return isEditable && manager.canRedo && !isComposing
         default:
             return nil
         }

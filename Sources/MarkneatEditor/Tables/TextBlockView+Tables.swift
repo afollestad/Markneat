@@ -83,7 +83,9 @@ extension TextBlockView {
         var parts = Array(repeating: "", count: segments.count)
         let target = segments.firstIndex { $0.length > 0 } ?? 0
         parts[target] = replacement
-        list?.editWillBegin(in: self)
+        if !resumesEmptiedComposition(at: range.location) {
+            list?.editWillBegin(in: self)
+        }
         storage.beginEditing()
         // As typing over each part would carry (`typingAttributes(replacing:)`): the spans it lies inside, its cell's style.
         let attributes = segments.map { typingAttributes(replacing: $0) }

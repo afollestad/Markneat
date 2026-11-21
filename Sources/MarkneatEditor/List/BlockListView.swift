@@ -240,16 +240,6 @@ public final class BlockListView: NSScrollView {
         textFinder.findBarContainer = nil
     }
 
-    /// Commits an input method's composition in the block that has one, as before undo, a theme change, or a mode
-    /// switch: marked text never reaches the model, so it would be lost. A reload drops it instead (`setDocument`).
-    public func commitMarkedText() {
-        for block in mounted.values where block.view.hasMarkedText() {
-            block.view.unmarkText()
-            // The input method lets go of the composition too, or it would send it again with the next key.
-            block.view.inputContext?.discardMarkedText()
-        }
-    }
-
     /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as
     /// across a reload: by identity, which a reload keeps for blocks that didn't change (`adoptingIdentities(from:)`), or
     /// by position when the block is gone or changed. Another file (`keepingPlace` false) keeps neither: its blocks'
