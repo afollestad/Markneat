@@ -27,14 +27,14 @@ extension TextBlockView {
                 replacedByComposition = NSMaxRange(range) <= text.length ? text.substring(with: range) : ""
             }
             if !resumes || compositionAttributes == nil {
+                textComposedOver = range.length > 0 && NSMaxRange(range) <= (self.string as NSString).length
+                    ? textStorage?.attributedSubstring(from: range) : nil
                 // Over text the input method names (a reconversion's), it carries what that text does, as over a
                 // selection, not what typing where the caret happened to be would.
-                let named = replacementRange.location != NSNotFound && replacementRange.length > 0
-                    && NSMaxRange(replacementRange) <= (self.string as NSString).length
-                reconvertedText = named ? textStorage?.attributedSubstring(from: replacementRange) : nil
+                let named = replacementRange.location != NSNotFound
                 compositionAttributes = typingAttributes(
                     replacing: range,
-                    from: reconvertedText.map { $0.attributes(at: 0, effectiveRange: nil) }
+                    from: named ? textComposedOver.map { $0.attributes(at: 0, effectiveRange: nil) } : nil
                 )
             }
         }
@@ -45,6 +45,10 @@ extension TextBlockView {
             // still reported marked text while `didChangeText` ran for it, so the change is read back, once the run loop
             // turns.
             if !hasMarkedText() {
+                // What it replaced is deleted, as by a Delete: a style its text had whole goes on no further.
+                if !replacedByComposition.isEmpty {
+                    dropStylesDeletedWhole(at: self.selectedRange().location)
+                }
                 awaitReadBack()
             }
             list?.compositionDidChange(in: self)
@@ -81,6 +85,9 @@ extension TextBlockView {
         }
         emptiedCompositionEnd = nil
         if !hasMarkedText() {
+            // Over, the composition replaces nothing a later one goes on with; one taken up again still does.
+            replacedByComposition = ""
+            textComposedOver = nil
             list?.textDidChange(in: self)
         }
         list?.compositionDidChange(in: self)
@@ -107,6 +114,52 @@ extension TextBlockView {
             }
         }
         storage.endEditing()
+    }
+
+    /// A composition just committed takes the attributes of where it began (`compositionAttributes`), not the ones
+    /// AppKit remembered. Returns whether it put back the text it began over as it was (a reconversion cancelled with
+    /// Esc, a selection composed again), which gets its own back, run by run: one set can't hold what text in two
+    /// spans, or half a link, carried.
+    func settleCommittedAttributes() -> Bool {
+        guard let attributes = compositionAttributes, let range = pendingInsertion, range.length > 0, let storage = textStorage,
+              NSMaxRange(range) <= storage.length else {
+            if !isUnmarking {
+                compositionAttributes = nil
+            }
+            return false
+        }
+        compositionAttributes = nil
+        // Unit for unit: text equal only once normalized (`が` for `か\u{3099}`) is another length.
+        guard let original = textComposedOver, original.length == range.length,
+              (original.string as NSString).isEqual(to: (storage.string as NSString).substring(with: range)) else {
+            storage.setAttributes(attributes, range: range)
+            // Typing on at the caret continues them, as it would after typed text.
+            typingAttributes = attributes
+            return false
+        }
+        original.enumerateAttributes(in: NSRange(location: 0, length: original.length)) { carried, run, _ in
+            storage.setAttributes(carried, range: NSRange(location: range.location + run.location, length: run.length))
+        }
+        typingAttributes = original.attributes(at: original.length - 1, effectiveRange: nil)
+        return true
+    }
+
+    /// Whether the edit `didChangeText` reports, which put text at `inserted` (none while marked), is a composition's
+    /// commit; if so, it no longer replaces anything, and unless it put back text as it was (a reconversion cancelled,
+    /// a selection composed again, unit for unit) it leaves where it landed for `insertText`, which runs the rules it
+    /// closes, whether the input method committed it or the app unmarked it (`landedComposition`). Each edit's own: one
+    /// that never asks `shouldChangeText` (a table row's cells spliced) commits none.
+    func landComposition(at inserted: NSRange?) -> Bool {
+        let composed = inserted == nil ? nil : pendingComposedText
+        pendingComposedText = nil
+        guard let composed else {
+            return false
+        }
+        let putBack = (replacedByComposition as NSString).isEqual(to: composed)
+        landedComposition = putBack ? nil : inserted
+        replacedByComposition = ""
+        textComposedOver = nil
+        return true
     }
 
     /// A composition is committed as the keyboard leaves (a click in another block, the canvas): AppKit leaves it marked

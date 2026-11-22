@@ -14,8 +14,9 @@ extension TextBlockView {
         guard let replacementString else {
             return false
         }
-        // Asked before AppKit's own answer, which unmarks a composition the input method commits.
-        let commitsComposition = hasMarkedText() || isUnmarking
+        // A composition's marking, update, or commit: asked before AppKit's own answer, which unmarks one the input
+        // method commits.
+        let composing = hasMarkedText() || isUnmarking
         // Across a table row's cells, the cells stay (`spliceCells`).
         splicedEdit = nil
         typingAfterJoining = nil
@@ -55,13 +56,11 @@ extension TextBlockView {
         }
         // A composition's commit replaces its marked text: what it inserts is the final text alone.
         pendingInsertion = NSRange(location: affectedCharRange.location, length: (replacementString as NSString).length)
-        // What the edit takes away, less what it puts back as it was. A composition's commit (as an input method or
-        // unmarking lands it) takes what the composition replaced as it began, never its own marked text, which the
-        // document never had.
-        pendingCommitsComposition = commitsComposition
-        pendingRemoval = commitsComposition
-            ? Self.changedLength(of: replacedByComposition, with: replacementString)
-            : Self.changedLength(of: affectedCharRange, with: replacementString, in: string as NSString)
+        // What the edit takes away, less what it puts back as it was. A composition never takes its own marked text,
+        // which the document never had: its commit (as an input method or unmarking lands it) takes what it replaced as
+        // it began, worked out once it lands (`didChangeText`), not at each update.
+        pendingComposedText = composing ? replacementString : nil
+        pendingRemoval = composing ? 0 : Self.changedLength(of: affectedCharRange, with: replacementString, in: string as NSString)
         return true
     }
 
@@ -92,9 +91,10 @@ extension TextBlockView {
         return false
     }
 
-    /// A space typed (not composed, nor pasted) can turn the paragraph into the block the Markdown before it spells, and
-    /// a delimiter typed, or ending what a composition commits, can close Markdown written inline, once it's in the text
-    /// as typed (`BlockListView.typedSpace`, `typedClosingCharacter`).
+    /// A space typed (or landed alone as the app unmarks a composition, not pasted) can turn the paragraph into the block
+    /// the Markdown before it spells, and a delimiter typed, or one an input method commits, can close Markdown written
+    /// inline, once it's in the text as typed (`BlockListView.typedSpace`, `typedClosingCharacter`,
+    /// `typedClosingCharacters`).
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let wasComposing = hasMarkedText()
         // Keypad Enter with modifiers no key binding names (⇧) arrives as its character, U+0003, which would go into the
@@ -104,15 +104,21 @@ extension TextBlockView {
             return
         }
         super.insertText(string, replacementRange: replacementRange)
+        let landed = landedComposition
+        landedComposition = nil
         guard let text = (string as? String) ?? (string as? NSAttributedString)?.string else {
             return
         }
+        // A composition the app lands as it unmarks (a save, a command, the keyboard leaving: a dead key's `` ` `` still
+        // waiting as a click comes) is typed as a key is, below, unless it put back the text it began over.
+        if isUnmarking, landed == nil {
+            return
+        }
         guard !wasComposing else {
-            // Its last character is the one typed last (Kotoeri's `。`, a `*` composed); a reconversion put back as it
-            // was, unit for unit, types nothing.
-            let putBack = (reconvertedText?.string as NSString?)?.isEqual(to: text) == true
-            if !hasMarkedText(), !putBack, let last = text.last, InputRules.mayClose(String(last)) {
-                list?.typedClosingCharacter(in: self)
+            // Its first character (and a run repeating it) and its last close Markdown, as typed keys (Kotoeri's `。`
+            // with more composed after it, a dead key's `` `. ``); the ones between don't (a candidate picked whole).
+            if let landed, !hasMarkedText() {
+                list?.typedClosingCharacters(in: self, landed: landed)
             }
             return
         }
@@ -158,33 +164,15 @@ extension TextBlockView {
     }
 
     override func didChangeText() {
+        // A composition's commit takes what it replaced as it began, less what it put back as it was.
+        if !hasMarkedText(), pendingInsertion != nil, let composed = pendingComposedText {
+            pendingRemoval = Self.changedLength(of: replacedByComposition, with: composed)
+        }
         // An input method's marked text isn't text yet: it's settled once committed.
         if !hasMarkedText() {
-            // A committed composition takes the attributes of where it began, not the ones AppKit remembered.
-            var restored = false
-            if let attributes = compositionAttributes, let range = pendingInsertion, range.length > 0, let storage = textStorage,
-               NSMaxRange(range) <= storage.length {
-                // Unit for unit: text equal only once normalized (`が` for `か\u{3099}`) is another length.
-                if let original = reconvertedText, original.length == range.length,
-                   (original.string as NSString).isEqual(to: (storage.string as NSString).substring(with: range)) {
-                    restored = true
-                    // A reconversion committed as it was (Esc) gets its own attributes back, run by run: one set can't
-                    // hold what text in two spans, or half a link, carried.
-                    original.enumerateAttributes(in: NSRange(location: 0, length: original.length)) { carried, run, _ in
-                        storage.setAttributes(carried, range: NSRange(location: range.location + run.location, length: run.length))
-                    }
-                    typingAttributes = original.attributes(at: original.length - 1, effectiveRange: nil)
-                } else {
-                    storage.setAttributes(attributes, range: range)
-                    // Typing on at the caret continues them, as it would after typed text.
-                    typingAttributes = attributes
-                }
-                compositionAttributes = nil
-            } else if !isUnmarking {
-                compositionAttributes = nil
-            }
+            let restored = settleCommittedAttributes()
             removeBareObjects()
-            // A reconversion committed as it was is the document's text again, its line breaks as they were.
+            // Text a composition put back as it was is the document's text again, its line breaks as they were.
             if !restored {
                 normalizeLineBreaks()
             }
@@ -207,9 +195,7 @@ extension TextBlockView {
         // Where the text just went, for the list to follow links typed against (none for marked text, not yet text).
         let inserted = hasMarkedText() ? nil : pendingInsertion
         pendingInsertion = nil
-        // Each edit's own: one that never asks `shouldChangeText` (a table row's cells spliced) commits no composition.
-        let composed = pendingCommitsComposition
-        pendingCommitsComposition = false
+        let composed = landComposition(at: inserted)
         super.didChangeText()
         list?.textDidChange(in: self, inserted: inserted, removed: pendingRemoval, composed: composed)
         list?.slashMenuTextDidChange(in: self)
@@ -250,7 +236,7 @@ extension TextBlockView {
     /// After a deletion AppKit leaves the deleted text's attributes for typing at `location`, where it was: of its styles,
     /// only those the text either side still carries go on (a bold word cut short), so a bold word deleted whole isn't
     /// typed on bold. A style turned on at the caret (⌘B) stays on, as it would with nothing typed and deleted.
-    private func dropStylesDeletedWhole(at location: Int) {
+    func dropStylesDeletedWhole(at location: Int) {
         guard let storage = textStorage else {
             return
         }
@@ -357,7 +343,8 @@ extension TextBlockView {
     }
 
     /// The zero-width space an empty block shows goes once it has text, so the caret's offset in the view stays its
-    /// offset in the model; the marker goes from anything else in its run.
+    /// offset in the model, and the edit's insertion with it (a composition's commit walks it, `landedComposition`); the
+    /// marker goes from anything else in its run.
     private func removePlaceholderOnceTyped() {
         guard let storage = textStorage, storage.length > 1 else {
             return
@@ -380,6 +367,9 @@ extension TextBlockView {
                 storage.deleteCharacters(in: NSRange(location: offset, length: 1))
                 if offset < selection.location {
                     selection.location -= 1
+                }
+                if let inserted = pendingInsertion, offset < inserted.location {
+                    pendingInsertion = NSRange(location: inserted.location - 1, length: inserted.length)
                 }
             }
         }

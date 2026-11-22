@@ -280,7 +280,7 @@ extension EditorWindowTests {
     }
 
     /// Lets the main run loop turn once, as it does after an input method's call returns.
-    private static func turnRunLoop() async {
+    static func turnRunLoop() async {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async {
                 continuation.resume()

@@ -23,11 +23,16 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// typed styles follow it (`TextBlockView+Typing.swift`).
     var isInline = false
     /// What the edit under way inserts, for `didChangeText` to settle its line breaks, and in place of how many
-    /// characters, for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:)`); and whether it's
-    /// a composition's commit, which is typed text however much it puts in.
+    /// characters, for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:)`).
     var pendingInsertion: NSRange?
     var pendingRemoval = 0
-    var pendingCommitsComposition = false
+    /// The text a composition's marking, update, or commit puts in (nil for other edits): once committed, typed text
+    /// however much it is (`landComposition(at:)`).
+    var pendingComposedText: String?
+    /// Where a composition's commit just put text other than what it replaced, for `insertText`: the rules it closes
+    /// run, as an input method's commit or as a key typed when the app unmarked it; nil when it put back what it began
+    /// over, which types nothing (`TextBlockView+Compositions.swift`).
+    var landedComposition: NSRange?
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
     private var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
@@ -46,9 +51,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
     /// span the text was composed in or add one it wasn't (`TextBlockView+Compositions.swift`).
     var compositionAttributes: [NSAttributedString.Key: Any]?
-    /// The text a composition reconverts (one the input method names a range of text for), as it was: committed as it
-    /// was (Esc), it gets its own attributes back (`TextBlockView+Compositions.swift`).
-    var reconvertedText: NSAttributedString?
+    /// The text a composition began over (a selection, or text the input method names to reconvert), as it was: put
+    /// back as it was (Esc), it gets its own attributes back (`TextBlockView+Compositions.swift`).
+    var textComposedOver: NSAttributedString?
     /// The text the composition under way took the place of as it began (a selection, text reconverted), which its commit
     /// replaces: AppKit takes it out of the view as it marks the composition, before the edit that lands it begins.
     var replacedByComposition = ""
@@ -222,9 +227,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         contentWidth = 0
         isInline = false
         pendingInsertion = nil
-        pendingCommitsComposition = false
+        pendingComposedText = nil
+        landedComposition = nil
         compositionAttributes = nil
-        reconvertedText = nil
+        textComposedOver = nil
         replacedByComposition = ""
         typingAfterJoining = nil
         tableLook = nil

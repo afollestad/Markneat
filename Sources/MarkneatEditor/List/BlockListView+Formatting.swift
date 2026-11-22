@@ -112,7 +112,9 @@ extension BlockListView {
 
     /// A character typed that can close Markdown written inline (`InputRules`): what it closes takes its style, as an
     /// undo step after the typing's, which puts the Markdown typed back. The text typed next doesn't continue the style.
-    func typedClosingCharacter(in view: TextBlockView) {
+    /// `end` is where the character ends in the view when that isn't the caret (one an input method committed with more
+    /// after it), whose text up to the caret the rule leaves as it is, the caret after it.
+    func typedClosingCharacter(in view: TextBlockView, endingAt end: Int? = nil) {
         // The view is still the caret's: a space that made the paragraph another block can have pooled it.
         guard isEditable, !isPastingText, selection == nil, window?.firstResponder === view, let document, let item = item(of: view),
               view.selectedRange().length == 0 else {
@@ -120,7 +122,8 @@ extension BlockListView {
         }
         let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
-        let caret = Self.modelOffset(view.selectedRange().location, in: view)
+        let caret = Self.modelOffset(end ?? view.selectedRange().location, in: view)
+        let after = Self.modelOffset(view.selectedRange().location, in: view) - caret
         // A paragraph's or heading's text, or the table cell's the caret is in.
         guard Self.isInline(kind) || Self.holdsCells(kind), segmented[document.leaves[leafIndex].id] == nil,
               let text = document.inlineText(at: leafIndex, covering: caret..<caret), let storage = view.textStorage else {
@@ -142,8 +145,39 @@ extension BlockListView {
         guard committed else {
             return
         }
-        placeCaret(at: DocumentPosition(index: leafIndex, offset: text.start + match.caret))
+        placeCaret(at: DocumentPosition(index: leafIndex, offset: text.start + match.caret + after))
         (window?.firstResponder as? TextBlockView)?.stopTyping(match.style)
+    }
+
+    /// The characters an input method's commit put at `landed` (ending at the caret) that can close Markdown written
+    /// inline close what's before them, as typed keys do (`typedClosingCharacter(in:endingAt:)`), with what the commit
+    /// put after each already there for the rule to read: its first character, and a run repeating it (Kotoeri's `。`
+    /// with more composed after it, a dead key's `` `. ``, `**` or `*` with more after it), and its last. The ones between
+    /// don't: a candidate picked whole (a kaomoji's `(*^o^*)` or `（*＾3＾）`) isn't Markdown typed, nor paired with one
+    /// picked before it.
+    func typedClosingCharacters(in view: TextBlockView, landed: NSRange) {
+        guard window?.firstResponder === view, view.selectedRange() == NSRange(location: NSMaxRange(landed), length: 0) else {
+            return
+        }
+        // Counted back from the caret: a rule changes only the text before the character closing it.
+        var remaining = landed.length
+        var first: String?
+        var leading = true
+        while remaining > 0, let view = window?.firstResponder as? TextBlockView, view.selectedRange().length == 0 {
+            let caret = view.selectedRange().location
+            let string = view.string as NSString
+            guard caret >= remaining, caret <= string.length else {
+                return
+            }
+            let character = string.rangeOfComposedCharacterSequence(at: caret - remaining)
+            remaining = caret - NSMaxRange(character)
+            let text = string.substring(with: character)
+            first = first ?? text
+            leading = leading && text == first
+            if leading || remaining == 0, InputRules.mayClose(text) {
+                typedClosingCharacter(in: view, endingAt: NSMaxRange(character))
+            }
+        }
     }
 
     static func undoName(of style: InlineStyle) -> String {
