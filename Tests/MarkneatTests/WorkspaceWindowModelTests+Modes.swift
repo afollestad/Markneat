@@ -210,43 +210,4 @@ extension WorkspaceWindowModelTests {
         #expect(session.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Changed")
         await window.deactivate()
     }
-
-    /// A pause in source mode's typing commits what was typed, but not an input method's composition begun since: that
-    /// stays composing until the person chooses, and lands with the next commit once they have.
-    @Test
-    func aPauseLeavesASourceCompositionComposing() async throws {
-        let app = TestApp()
-        defer { app.cleanUp() }
-        let window = await app.window(.internal(.notes))
-        await window.open("Welcome.md")
-        let document = try #require(window.document)
-        try await waitUntil { document.isTextLoaded }
-        let textView = SourceTextView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
-        document.editor.textView = textView
-        let end = (textView.string as NSString).length
-        textView.setSelectedRange(NSRange(location: end, length: 0))
-        textView.insertText("日本", replacementRange: NSRange(location: end, length: 0))
-        document.editor.onTextChange?()
-        textView.setMarkedText("ご", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        await app.clock.waitForSleepers(1)
-        app.clock.advance(by: .milliseconds(300))
-        try await waitUntil { document.session?.hasUncommittedEdits == false }
-        #expect(textView.hasMarkedText())
-        let paused = String(utf8: MarkdownSerializer.serialize(try #require(document.session?.document)).bytes)
-        #expect(paused.contains("日本"))
-        #expect(!paused.contains("ご"))
-
-        // Autosave's timers sleep too by now: the pause's is one more.
-        let sleeping = app.clock.pendingSleepers
-        textView.insertText("語", replacementRange: NSRange(location: NSNotFound, length: 0))
-        document.editor.onTextChange?()
-        await app.clock.waitForSleepers(sleeping + 1)
-        app.clock.advance(by: .milliseconds(300))
-        try await waitUntil { document.session?.hasUncommittedEdits == false }
-        let saved = try #require(document.session?.document)
-        let text = String(utf8: MarkdownSerializer.serialize(saved).bytes)
-        #expect(text.contains("日本語"))
-        #expect(!text.contains("ご"))
-        await window.deactivate()
-    }
 }

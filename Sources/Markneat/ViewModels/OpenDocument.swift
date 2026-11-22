@@ -6,7 +6,7 @@ import Observation
 /// The file a window has open: its session, or word that another window has it, plus the source editor showing it.
 ///
 /// Source mode commits typing to the session by re-parsing the text off the main actor, a short pause after the last
-/// keystroke. Until a commit lands, and while an input method composes in the rendered view, the session holds
+/// keystroke. Until a commit lands, and while an input method composes in either mode, the session holds
 /// `hasUncommittedEdits`, so a change on disk becomes a conflict rather than a reload that would throw the typing away;
 /// `commitPendingText()` lands both at once before a flush, file switch, close, or quit.
 @MainActor
@@ -68,7 +68,7 @@ final class OpenDocument {
     @ObservationIgnored private var hasPendingText = false {
         didSet { updateUncommitted() }
     }
-    /// An input method composing in the rendered view, whose marked text isn't in the document yet.
+    /// An input method composing in either mode, whose marked text isn't in the document yet.
     @ObservationIgnored private var isComposing = false {
         didSet { updateUncommitted() }
     }
@@ -100,25 +100,19 @@ final class OpenDocument {
         if case .session(let session) = content {
             connectEdits(to: session)
             renderedEditor.onEdit = onTextChange
-            // An input method's composition isn't in the document yet; until it's committed, a change on disk is a
-            // conflict rather than a reload that would take it. Its end is told on the next turn, outside the input
-            // method's call: the session then takes up what waited for it (a save's read-back) and has the view show
-            // that at once (`onDocumentReplaced`), which it can't while AppKit is still editing the view.
             renderedEditor.onComposingChange = { [weak self] composing in
-                guard composing else {
-                    // Every keystroke reports one's end.
-                    guard self?.isComposing == true else {
-                        return
-                    }
-                    Task { [weak self] in
-                        guard let self else {
-                            return
-                        }
-                        isComposing = renderedEditor.isComposing
-                    }
+                self?.composingChanged(composing)
+            }
+            editor.onComposingChange = { [weak self] composing in
+                guard let self else {
                     return
                 }
-                self?.isComposing = true
+                // Typing a pause left for the composition (`commitPendingText(finishingCompositions:)`) lands with it,
+                // and with what it put in or took out, a pause from now.
+                if !composing, hasPendingText {
+                    scheduleCommit()
+                }
+                composingChanged(composing)
             }
             renderedEditor.onBlockSelectionChange = { [weak self] selected in
                 self?.hasBlockSelection = selected
@@ -229,14 +223,16 @@ final class OpenDocument {
 
     /// Commits whatever was typed and not yet committed, and returns once the session has it: source mode's text, and
     /// either mode's composition, unless `finishingCompositions` is off (a pause in typing, which leaves a composition
-    /// to the person and commits the text around it).
+    /// to the person). Source mode's text waits for its composition, which isn't chosen yet and has taken out what it
+    /// began over (a selection): its end commits them together. One begun while this waits stays open, and holds the
+    /// session (`hasUncommittedEdits`).
     func commitPendingText(finishingCompositions: Bool = true) async {
         if finishingCompositions {
             renderedEditor.finishComposition()
             editor.finishComposition()
         }
         // A composition the view no longer holds (its block gone) isn't coming back.
-        isComposing = renderedEditor.isComposing
+        isComposing = renderedEditor.isComposing || editor.isComposing
         commitTimer?.cancel()
         commitTimer = nil
         // One commit at a time: callers that arrive while one parses wait for it, then the first of them to look
@@ -246,13 +242,19 @@ final class OpenDocument {
                 _ = await inFlightCommit.value
                 continue
             }
-            guard let session, hasPendingText, session.isEditable else {
+            // The editor shows the version the session last loaded, or a reload's text hasn't reached it yet.
+            guard let session, hasPendingText, session.isEditable, !editor.isComposing, loadedReloadCount == session.reloadCount else {
                 return
             }
             commitNumber += 1
             let number = commitNumber
+            // Read now, with the keystroke and reload it's as of: the task starts on a later turn, after a key perhaps,
+            // or a composition's start.
+            let text = editor.currentText()
+            let target = revision
+            let reloads = session.reloadCount
             let commit = Task {
-                let committed = await commitOnce(to: session)
+                let committed = await commitOnce(text, at: target, of: reloads, to: session)
                 if commitNumber == number {
                     inFlightCommit = nil
                 }
@@ -264,6 +266,27 @@ final class OpenDocument {
                 return
             }
         }
+    }
+
+    /// An input method's composition opened or closed in either mode. Until it's committed, a change on disk is a
+    /// conflict rather than a reload that would take it. Its end is told on the next turn, outside the input method's
+    /// call: the session then takes up what waited for it (a save's read-back) and has the view show that at once
+    /// (`onDocumentReplaced`), which it can't while AppKit is still editing the view.
+    private func composingChanged(_ composing: Bool) {
+        guard composing else {
+            // Every keystroke in the rendered view reports one's end.
+            guard isComposing else {
+                return
+            }
+            Task { [weak self] in
+                guard let self else {
+                    return
+                }
+                isComposing = renderedEditor.isComposing || editor.isComposing
+            }
+            return
+        }
+        isComposing = true
     }
 
     /// Stops a commit that's waiting for typing to pause; what was typed stays uncommitted and tracked.
@@ -281,7 +304,7 @@ final class OpenDocument {
         if let session, hasPendingText, loadedReloadCount != session.reloadCount {
             hasPendingText = false
         }
-        // The rendered view is going, and any composition it held with it.
+        // The views are going, and any composition the rendered one held with them; source mode's landed as typed.
         isComposing = false
     }
 
@@ -405,6 +428,12 @@ final class OpenDocument {
         }
         revision += 1
         hasPendingText = true
+        scheduleCommit()
+        onTextChange()
+    }
+
+    /// Commits source mode's text once typing pauses.
+    private func scheduleCommit() {
         commitTimer?.cancel()
         commitTimer = Task { [weak self, clock] in
             do {
@@ -413,21 +442,14 @@ final class OpenDocument {
                 return
             }
             // A composition is left to the person: finishing it would cut it short (unconverted text, its candidates
-            // gone). Its commit is a change of its own, which comes back here.
+            // gone). Its end commits what waited for it.
             await self?.commitPendingText(finishingCompositions: false)
         }
-        onTextChange()
     }
 
-    /// Returns whether the text reached the session.
-    private func commitOnce(to session: DocumentSession) async -> Bool {
-        // The editor shows the version the session last loaded, or a reload's text hasn't reached it yet.
-        guard loadedReloadCount == session.reloadCount else {
-            return false
-        }
-        let target = revision
-        let reloads = session.reloadCount
-        let text = editor.committedText()
+    /// Commits `text`, the editor's as of keystroke `target` into the text of reload `reloads`; returns whether it
+    /// reached the session.
+    private func commitOnce(_ text: String, at target: Int, of reloads: Int, to session: DocumentSession) async -> Bool {
         // Blocks the typing didn't touch keep their identities, so the rendered view keeps its place on the way back.
         // Saves can rebase the document meanwhile, which keeps identities, so the one before the parse still serves.
         let previous = session.document

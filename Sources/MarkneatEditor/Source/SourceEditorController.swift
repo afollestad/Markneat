@@ -6,17 +6,29 @@ import AppKit
 public final class SourceEditorController {
     /// Called after each change the person makes; read the text with `currentText()` when it's needed.
     public var onTextChange: (() -> Void)?
+    /// Called as an input method's composition opens (`true`) and closes (`false`): from inside the input method's
+    /// call, an edit command, the app's own commit or load, the keyboard leaving, or SwiftUI's update as the view goes,
+    /// so whatever waited for the composition is taken up later. Marked text is no change (`onTextChange`) until it's
+    /// committed; while it's open, `currentText()` holds text the person hasn't chosen, and lacks what the composition
+    /// began over (a selection).
+    public var onComposingChange: ((Bool) -> Void)?
     /// Called when Edit ▸ Spelling and Grammar turns spell or grammar checking on or off in this editor.
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
 
     /// The view on screen. A new one takes over the old one's text: SwiftUI can make a replacement before it dismantles
-    /// the view it replaces (`detach(_:)` covers the other order).
+    /// the view it replaces (`detach(_:)` covers the other order). A view that goes while composing (its window closing)
+    /// lands its composition first, as the keyboard leaving does: AppKit leaves it marked there, where nothing would
+    /// commit it, and the app commits the text only after the view has gone.
     weak var textView: SourceTextView? {
         didSet {
-            if let oldValue, oldValue !== textView, pendingText == nil {
-                pendingText = oldValue.string
+            if let oldValue, oldValue !== textView {
+                finish(oldValue)
+                if pendingText == nil {
+                    pendingText = oldValue.string
+                }
             }
+            textView?.controller = self
             applyPendingLoad()
         }
     }
@@ -25,6 +37,8 @@ public final class SourceEditorController {
     /// Focus asked for only if nothing else has the keyboard once the view is on screen.
     private var pendingFocusIfFree = false
     private var pendingSelection: NSRange?
+    /// A selection made before the view was in its window, whose scroll into view did nothing there.
+    private var scrollsToSelectionOnScreen = false
 
     public init() {}
 
@@ -42,26 +56,33 @@ public final class SourceEditorController {
         textView?.hasMarkedText() ?? false
     }
 
-    /// The text in the editor without an input method's composition, which isn't chosen yet: what a pause in typing
-    /// commits, leaving the composition to land once the person chooses.
-    public func committedText() -> String {
-        guard let textView, textView.hasMarkedText() else {
-            return currentText()
-        }
-        return (textView.string as NSString).replacingCharacters(in: textView.markedRange(), with: "")
-    }
-
     /// Commits an input method's composition into the text, as the rendered view's `finishComposition()` does, so a
     /// commit of the text (a mode switch, file switch, flush, or quit) takes it: marked text is no change the app hears
-    /// of, and once the view goes, it's gone. Only where the text must land now: a pause in typing commits around it
-    /// (`committedText()`).
+    /// of (`onTextChange`) until it's committed. Only where the text must land now: a pause in typing waits for it.
     public func finishComposition() {
-        guard let textView, textView.hasMarkedText() else {
+        if let textView {
+            finish(textView)
+        }
+    }
+
+    /// Lands `view`'s composition as typed, reported as a change.
+    private func finish(_ view: SourceTextView) {
+        guard view.hasMarkedText() else {
             return
         }
-        textView.unmarkText()
+        view.unmarkText()
         // The input method lets go of it too, or it would send it again with the next key.
-        textView.inputContext?.discardMarkedText()
+        view.inputContext?.discardMarkedText()
+    }
+
+    /// Takes the keyboard from the editor, landing a composition, as it's about to go (⌘/): a key handled before SwiftUI
+    /// removes the view would be typed or composed there, and its commit land after the rendered view's first edits,
+    /// replacing them.
+    public func releaseKeyboard() {
+        guard let textView, let window = textView.window, window.firstResponder === textView else {
+            return
+        }
+        window.makeFirstResponder(nil)
     }
 
     /// Replaces the text wholesale, as when a file opens or reloads: the caret goes to the start and undo forgets
@@ -95,7 +116,7 @@ public final class SourceEditorController {
         applyPendingLoad()
     }
 
-    private func applyPendingLoad() {
+    private func applyPendingLoad(lookingAgain: Bool = true) {
         guard let textView else {
             return
         }
@@ -110,21 +131,40 @@ public final class SourceEditorController {
             let range = NSRange(location: location, length: min(max(selection.length, 0), length - location))
             textView.setSelectedRange(range)
             textView.scrollRangeToVisible(range)
+            scrollsToSelectionOnScreen = textView.window == nil
         }
         if pendingFocus, let window = textView.window {
             pendingFocus = false
             window.makeFirstResponder(textView)
         }
         if pendingFocusIfFree, let window = textView.window {
-            pendingFocusIfFree = false
             if window.firstResponder == nil || window.firstResponder === window {
+                pendingFocusIfFree = false
                 window.makeFirstResponder(textView)
+            } else if lookingAgain {
+                // What has the keyboard may be on its way out: SwiftUI adds this view before it removes the one it
+                // replaces, whose find bar or link card field still has it. One more look, once that update is done,
+                // tells it from the sidebar or a field that keeps it.
+                Task { @MainActor [weak self] in
+                    self?.applyPendingLoad(lookingAgain: false)
+                }
+            } else {
+                pendingFocusIfFree = false
             }
         }
     }
 
     func textViewMovedToWindow() {
         applyPendingLoad()
+        guard scrollsToSelectionOnScreen else {
+            return
+        }
+        scrollsToSelectionOnScreen = false
+        // Sized as it joins the window: a selection deep in the file (⌘/ from the rendered view's caret) would otherwise
+        // show the file's top.
+        if let textView {
+            textView.scrollRangeToVisible(textView.selectedRange())
+        }
     }
 
     /// Keeps a departing view's text for the next one, as when SwiftUI rebuilds the editor; its undo history goes.

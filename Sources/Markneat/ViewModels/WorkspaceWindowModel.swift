@@ -34,7 +34,9 @@ final class WorkspaceWindowModel {
     var columnVisibility = NavigationSplitViewVisibility.all {
         didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
     }
-    /// Whether the window shows files as their Markdown source rather than rendered (View ▸ Show Source, ⌘/).
+    /// Whether the window shows files as their Markdown source rather than rendered (View ▸ Show Source, ⌘/). Switch it
+    /// with an open file only through `toggleSource()`, which lands both modes' typing and compositions, takes the
+    /// keyboard from the view going, and carries the place over.
     var showsSource = false {
         didSet {
             services.workspaceState.update(workspace) { $0.showsSource = showsSource }

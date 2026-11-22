@@ -123,6 +123,113 @@ struct EditorWindowTests {
         #expect(changes > 0)
     }
 
+    /// AppKit reports no change for marked text, so the view tells the controller as a composition opens and closes,
+    /// however it does, and that one emptied over a selection took the selected text with it.
+    @Test
+    func sourceCompositionsReportTheirStartAndEnd() throws {
+        let controller = SourceEditorController()
+        controller.load("Hello world")
+        let window = Self.host(controller)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        var composing: [Bool] = []
+        var changes = 0
+        controller.onComposingChange = { composing.append($0) }
+        controller.onTextChange = { changes += 1 }
+        let none = NSRange(location: NSNotFound, length: 0)
+        view.setSelectedRange(NSRange(location: 11, length: 0))
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        view.setMarkedText("かん", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+        #expect(composing == [true])
+        #expect(changes == 0)
+        view.insertText("漢", replacementRange: none)
+        view.insertText("!", replacementRange: none)
+        #expect(composing == [true, false])
+        #expect(changes == 2)
+
+        // Emptied where it began, it changes nothing.
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
+        #expect(composing == [true, false, true, false])
+        #expect(changes == 2)
+
+        // Over a selection, it took the selection with it.
+        view.setSelectedRange(NSRange(location: 0, length: 6))
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
+        #expect(controller.currentText() == "world漢!")
+        #expect(composing == [true, false, true, false, true, false])
+        #expect(changes == 3)
+
+        // Over text an input method names (a reconversion's), the same.
+        view.setMarkedText("わ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 0, length: 5))
+        view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
+        #expect(controller.currentText() == "漢!")
+        #expect(changes == 4)
+
+        // Unmarked (a flush), it lands as typed.
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        controller.finishComposition()
+        #expect(controller.currentText() == "か漢!")
+        #expect(composing == [true, false, true, false, true, false, true, false, true, false])
+        #expect(changes == 5)
+
+        // Deleted by an edit command, its clause selected.
+        for command in [#selector(NSText.delete(_:)), #selector(NSResponder.uppercaseWord(_:))] {
+            composing = []
+            view.setMarkedText("かな", selectedRange: NSRange(location: 0, length: 2), replacementRange: none)
+            view.doCommand(by: command)
+            #expect(!view.hasMarkedText())
+            #expect(composing == [true, false])
+        }
+    }
+
+    /// A view that goes while composing (its window closing), whether replaced or let go, lands its composition as typed:
+    /// AppKit leaves it marked there, where nothing would commit it.
+    @Test(arguments: [false, true])
+    func aViewGoingLandsItsComposition(replaced: Bool) throws {
+        let controller = SourceEditorController()
+        controller.load("Hello")
+        let window = Self.host(controller)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        var composing: [Bool] = []
+        var changes = 0
+        controller.onComposingChange = { composing.append($0) }
+        controller.onTextChange = { changes += 1 }
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        if replaced {
+            controller.textView = SourceTextView(usingTextLayoutManager: false)
+        } else {
+            controller.detach(view)
+        }
+        #expect(!view.hasMarkedText())
+        #expect(controller.currentText() == "かHello")
+        #expect(composing == [true, false])
+        #expect(changes > 0)
+    }
+
+    /// Text loaded over a composition (Use Theirs) takes it, and the composition's end is told.
+    @Test
+    func loadingOverACompositionEndsIt() throws {
+        let controller = SourceEditorController()
+        controller.load("Hello")
+        let window = Self.host(controller)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        var composing: [Bool] = []
+        var changes = 0
+        controller.onComposingChange = { composing.append($0) }
+        controller.onTextChange = { changes += 1 }
+        view.setSelectedRange(NSRange(location: 0, length: 5))
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        controller.load("Theirs")
+        #expect(!controller.isComposing)
+        #expect(controller.currentText() == "Theirs")
+        #expect(composing == [true, false])
+        #expect(changes == 0)
+    }
+
     private static func key(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) throws -> NSEvent {
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,

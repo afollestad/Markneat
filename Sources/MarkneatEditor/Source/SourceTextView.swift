@@ -5,6 +5,11 @@ final class SourceTextView: NSTextView {
     weak var controller: SourceEditorController?
     var highlighter: SourceHighlighter?
     private let history = UndoManager()
+    /// Whether an input method's composition was open as last told (`SourceEditorController.onComposingChange`).
+    private var reportedComposing = false
+    /// Whether the composition began over text (a selection, text an input method reconverts), which leaves the view as
+    /// it begins: emptied, it takes that text with it.
+    private var compositionReplacesText = false
 
     override func viewWillDraw() {
         highlighter?.highlightIfNeeded()
@@ -23,8 +28,9 @@ final class SourceTextView: NSTextView {
     }
 
     /// A composition is committed as the keyboard leaves (the sidebar, a field): AppKit leaves it marked, where no key
-    /// reaches it again, and the app's commit of the text would wait on it (`SourceEditorController.isComposing`),
-    /// holding autosave until the next flush.
+    /// reaches it again, and the app holds autosave and reloads while one is open (`onComposingChange`) until the next
+    /// flush. Unmarking first is safe while nothing makes `super` refuse: the delegate implements no
+    /// `textShouldEndEditing(_:)`.
     override func resignFirstResponder() -> Bool {
         if hasMarkedText() {
             unmarkText()
@@ -34,7 +40,48 @@ final class SourceTextView: NSTextView {
         return super.resignFirstResponder()
     }
 
+    /// AppKit reports no change for marked text, as a composition begins, changes, or is emptied, though an emptied one
+    /// over a selection has taken the selected text out: that's reported here, and the composition's start and end are.
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if !hasMarkedText() {
+            let replaced = replacementRange.location == NSNotFound ? self.selectedRange() : replacementRange
+            compositionReplacesText = replaced.length > 0
+        }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        if !hasMarkedText() {
+            if compositionReplacesText {
+                controller?.onTextChange?()
+            }
+            compositionReplacesText = false
+        }
+        compositionDidChange()
+    }
+
+    /// A composition ends here as the input method commits it, or as an edit command takes its text out (Delete, Cut, a
+    /// change of case). `unmarkText()` ends it in `setMarkedText`, emptying it before it inserts the text.
+    override func didChangeText() {
+        super.didChangeText()
+        compositionDidChange()
+    }
+
+    /// Tells the controller when a composition opens or closes, however it does (committed, emptied, deleted).
+    private func compositionDidChange() {
+        let composing = hasMarkedText()
+        guard composing != reportedComposing else {
+            return
+        }
+        reportedComposing = composing
+        controller?.onComposingChange?(composing)
+    }
+
     func replaceAll(with text: String) {
+        // A composition goes with the text it was in (Use Theirs over it), unreported as a change, and the input method
+        // lets go of it too, or it would send it again with the next key.
+        if hasMarkedText() {
+            compositionReplacesText = false
+            setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            inputContext?.discardMarkedText()
+        }
         history.removeAllActions()
         string = text
         highlighter?.seed(text)

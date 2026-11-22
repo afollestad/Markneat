@@ -122,6 +122,8 @@ public struct SourceEditorView: NSViewRepresentable {
         coordinator.highlighter?.theme = theme
     }
 
+    /// Implements no `textShouldEndEditing(_:)`: `SourceTextView.resignFirstResponder` lands a composition before calling
+    /// `super`, so a refusal there would keep the keyboard in a view whose composition was already cut short.
     @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
         var controller: SourceEditorController

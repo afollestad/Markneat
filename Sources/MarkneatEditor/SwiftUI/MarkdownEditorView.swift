@@ -295,6 +295,17 @@ public final class EditorController {
         applyPendingFocus()
     }
 
+    /// Takes the keyboard from the view, landing a composition, as it's about to go (⌘/ to source mode): a key handled
+    /// before SwiftUI removes it would edit the document after source mode took its text, and source mode's next commit
+    /// would replace it.
+    public func releaseKeyboard() {
+        guard let view = listView, let window = view.window, let responder = window.firstResponder as? NSView,
+              responder.isDescendant(of: view.canvas) else {
+            return
+        }
+        window.makeFirstResponder(nil)
+    }
+
     /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
     /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
     /// view takes it then, with no caret, as after a reload. Anything else is `responder` itself.

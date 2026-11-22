@@ -24,6 +24,18 @@ extension EditorController {
         return range
     }
 
+    /// Where the person is in the view, for source mode to take up (⌘/): the caret, or the start of what shows selected
+    /// (a selection, blocks selected whole, or the selection the block that last had the keyboard still shows while the
+    /// find bar or the sidebar has it). `nil` when it shows none. A caret, not the range: mapped end for end into the
+    /// Markdown, a range would take a code block's or a link's markup on one side only, and typing over it would break
+    /// them.
+    public func shownPlace() -> DocumentPosition? {
+        guard let view = listView else {
+            return nil
+        }
+        return (view.selectedRange() ?? view.lastSelectedRange())?.start
+    }
+
     /// The words in what shows selected (`DocumentOutline.wordCount(of:from:to:cache:)`), in the document the view shows:
     /// the selection, blocks selected whole, or, with the keyboard elsewhere (the find bar, the sidebar), the selection
     /// the block that last had it still shows. `nil` for a caret.

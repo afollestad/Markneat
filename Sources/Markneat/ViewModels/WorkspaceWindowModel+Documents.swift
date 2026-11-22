@@ -71,11 +71,17 @@ extension WorkspaceWindowModel {
         }
         if !target {
             await document.commitPendingText()
+            // A key composed while that parsed lands now, not as the source view goes: its commit would come after the
+            // rendered view's first edits, and replace them with the text source mode had.
+            while document.editor.isComposing, requestedShowsSource == target, showsSource, self.document === document {
+                await document.commitPendingText()
+            }
             // A later ⌘/ took it back while the commit landed.
             guard requestedShowsSource == target, showsSource, self.document === document else {
                 return
             }
             let caret = document.renderedCaret(forSourceLocation: document.editor.selectedLocation())
+            document.editor.releaseKeyboard()
             showsSource = false
             document.renderedEditor.resetUndo()
             // The text view that may have had the keyboard is going; the rendered view takes it, with the caret where
@@ -83,13 +89,17 @@ extension WorkspaceWindowModel {
             document.renderedEditor.focus(at: caret)
         } else {
             document.renderedEditor.finishComposition()
-            let caret = document.renderedEditor.caret()
+            // Read before the keyboard goes: a caret or selection in a block is read from the block that has it.
+            let place = document.renderedEditor.shownPlace()
+            document.renderedEditor.releaseKeyboard()
             showsSource = true
             document.renderedEditor.resetUndo()
-            if let caret, let location = document.sourceLocation(of: caret) {
+            if let place, let location = document.sourceLocation(of: place) {
                 document.editor.select(location)
-                document.editor.focus()
             }
+            // The keyboard the rendered view let go of, or a field over it took with it (its find bar), unless something
+            // that stays has it (the sidebar, a field).
+            document.editor.focusIfFree()
         }
     }
 
