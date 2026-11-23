@@ -3,24 +3,27 @@ import Foundation
 @_spi(Benchmarks) import MarkneatEditor
 import MarkneatKit
 
-/// `MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] [--output DIR]`,
-/// run by `scripts/benchmark.sh`. Prints a JSON report and writes it to DIR, with frames when asked for. Exits 1 when the
-/// scroll benchmark finds a layout artifact.
+/// The arguments of `MarkneatBenchmarks` (`usage`), run by `scripts/benchmark.sh`. It prints a JSON report and writes it
+/// to DIR, with frames when asked for, and exits 1 when the run misses any of its targets (`Gates`), 2 on arguments it
+/// doesn't take.
 struct Options {
-    static let usage = "usage: MarkneatBenchmarks <scroll|source> [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] "
-        + "[--output DIR]"
+    static let usage = """
+        usage: MarkneatBenchmarks scroll [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] [--output DIR]
+               MarkneatBenchmarks source [--size MB] [--output DIR]
+               MarkneatBenchmarks edit [--size MB] [--scenario NAME] [--output DIR]
+        """
 
     var command: String
     var megabytes = 10
     var fixture = "rich"
     var frames = false
-    /// Only this scroll scenario, when set.
+    /// Only this scenario of the scroll or edit benchmark, when set.
     var scenario: String?
     var output = URL(fileURLWithPath: ".build/benchmarks", isDirectory: true)
 
     init(_ arguments: [String]) throws {
         // `fixture` is the scroll benchmark's own: it writes the fixture's file from a process of its own (`Fixtures.file`).
-        guard let command = arguments.first, ["scroll", "source", "fixture"].contains(command) else {
+        guard let command = arguments.first, ["scroll", "source", "edit", "fixture"].contains(command) else {
             throw UsageError()
         }
         self.command = command
@@ -41,7 +44,7 @@ struct Options {
                 fixture = value
             case "--scenario":
                 let value = try remaining.popFirst().orThrow()
-                guard ScrollBenchmark.scenarioNames.contains(value) else {
+                guard (command == "edit" ? EditBenchmark.scenarioNames : ScrollBenchmark.scenarioNames).contains(value) else {
                     throw UsageError()
                 }
                 scenario = value
@@ -52,6 +55,20 @@ struct Options {
             default:
                 throw UsageError()
             }
+        }
+        // Only the scroll benchmark has fixtures to choose among and frames to save, and source mode no scenarios: an
+        // option a benchmark would ignore is refused rather than run without.
+        switch command {
+        case "source":
+            guard fixture == "rich", !frames, scenario == nil else {
+                throw UsageError()
+            }
+        case "edit":
+            guard fixture == "rich", !frames else {
+                throw UsageError()
+            }
+        default:
+            break
         }
     }
 }
@@ -70,6 +87,7 @@ extension Optional {
 @MainActor
 func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
     let name = "scroll-\(options.fixture)-\(options.megabytes)mb"
+    let conditions = RunConditions.now()
     let recorder = options.frames ? FrameRecorder(directory: options.output.appendingPathComponent("\(name)-frames", isDirectory: true)) : nil
     let benchmark = ScrollBenchmark(recorder: recorder)
     // The fixture goes to a file, and its string goes, so the document is opened, and costs memory, as one from disk.
@@ -106,7 +124,8 @@ func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
         liveHeapAfterLoadMB: liveAfterLoad,
         liveHeapSettledMB: ScrollBenchmark.liveHeap(),
         scenarios: scenarios,
-        artifacts: scenarios.map(\.artifacts).reduce(ArtifactCounts(), +)
+        artifacts: scenarios.map(\.artifacts).reduce(ArtifactCounts(), +),
+        conditions: conditions.merged(with: .now())
     )
     report.gates = Gates.scroll(report)
     return (name, report)
@@ -135,13 +154,23 @@ if options.command == "fixture" {
     exit(0)
 }
 NSApplication.shared.setActivationPolicy(.prohibited)
-if options.command == "source" {
+switch options.command {
+case "source":
     let report = SourceBenchmark.run(megabytes: options.megabytes)
     write(report, named: "source-\(options.megabytes)mb", to: options.output)
+    report.conditions.print()
     Gates.print(report.gates)
-    exit(0)
+    exit(Gates.exitStatus(report.gates))
+case "edit":
+    let report = EditBenchmark.run(megabytes: options.megabytes, only: options.scenario)
+    write(report, named: "edit-\(options.megabytes)mb", to: options.output)
+    report.conditions.print()
+    Gates.print(report.gates)
+    exit(Gates.exitStatus(report.gates))
+default:
+    let scroll = runScroll(options)
+    write(scroll.report, named: scroll.name, to: options.output)
+    scroll.report.conditions.print()
+    Gates.print(scroll.report.gates)
+    exit(Gates.exitStatus(scroll.report.gates))
 }
-let scroll = runScroll(options)
-write(scroll.report, named: scroll.name, to: options.output)
-Gates.print(scroll.report.gates)
-exit(scroll.report.artifacts.total == 0 ? 0 : 1)

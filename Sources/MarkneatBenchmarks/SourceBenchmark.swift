@@ -26,10 +26,12 @@ enum SourceBenchmark {
         /// What the process keeps allocated at the same points, which the memory target counts (`ScrollBenchmark.liveHeap()`).
         var liveHeapBeforeLoadMB: Double
         var liveHeapSettledMB: Double
+        var conditions: RunConditions
         var gates: [GateResult] = []
     }
 
     static func run(megabytes: Int) -> Report {
+        let conditions = RunConditions.now()
         // The bytes a session holds, which switching to source mode decodes.
         let source = SourceBuffer(Fixtures.rich(megabytes: megabytes))
         let controller = SourceEditorController()
@@ -69,7 +71,8 @@ enum SourceBenchmark {
             memorySettledMB: ScrollBenchmark.memoryFootprint(),
             memoryPeakMB: ScrollBenchmark.memoryFootprint(peak: true),
             liveHeapBeforeLoadMB: liveBeforeLoad,
-            liveHeapSettledMB: ScrollBenchmark.liveHeap()
+            liveHeapSettledMB: ScrollBenchmark.liveHeap(),
+            conditions: conditions.merged(with: .now())
         )
         report.gates = Gates.source(report)
         withExtendedLifetime(source) {}

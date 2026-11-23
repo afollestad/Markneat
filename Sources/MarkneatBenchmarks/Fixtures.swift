@@ -92,12 +92,12 @@ enum Fixtures {
         return output + "\n"
     }
 
-    private static let words = [
+    static let words = [
         "garden", "river", "temple", "morning", "lantern", "harbor", "maple", "station", "quiet", "window", "bridge", "orchard",
         "the", "and", "of", "a", "to", "in", "slowly", "early", "across", "under", "between", "notes", "letters", "paper"
     ]
 
-    private static func sentence(_ generator: inout SplitMix, words count: Int) -> String {
+    static func sentence(_ generator: inout SplitMix, words count: Int) -> String {
         var parts: [String] = []
         for index in 0..<count {
             var word = words[generator.next(words.count)]

@@ -51,7 +51,7 @@ let package = Package(
             exclude: guidanceFiles(in: "App", "ViewModels", "Views", "Views/Settings", "Views/Sidebar/Drag"),
             swiftSettings: mainActorByDefault
         ),
-        // `scripts/benchmark.sh`: drives the rendered view through scroll scenarios and reports frame times and artifacts.
+        // `scripts/benchmark.sh`: the scroll, source-mode, and edit benchmarks, checked against Markneat's performance targets.
         .executableTarget(
             name: "MarkneatBenchmarks",
             dependencies: ["MarkneatKit", "MarkneatEditor"],
@@ -72,6 +72,11 @@ let package = Package(
         .testTarget(
             name: "MarkneatEditorTests",
             dependencies: ["MarkneatEditor", "MarkneatTestSupport"],
+            swiftSettings: mainActorByDefault
+        ),
+        .testTarget(
+            name: "MarkneatBenchmarksTests",
+            dependencies: ["MarkneatBenchmarks", "MarkneatEditor"],
             swiftSettings: mainActorByDefault
         ),
         .testTarget(

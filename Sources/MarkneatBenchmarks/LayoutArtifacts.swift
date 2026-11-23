@@ -6,7 +6,8 @@ struct ArtifactCounts: Codable {
     /// A block on screen in both frames moved by other than the scroll, or the block at the top drifted through a resize
     /// or theme change.
     var anchorJumps = 0
-    /// Two mounted blocks overlap, or their order disagrees with the document's.
+    /// Two mounted blocks overlap, or their order disagrees with the document's, or a block is missing between two on
+    /// screen.
     var overlaps = 0
     var outOfOrder = 0
     /// Part of the visible document covered by no block or gap.
@@ -55,13 +56,25 @@ enum LayoutArtifacts {
     static func check(_ layout: BlockListLayout, after previous: BlockListLayout?, motion: FrameMotion) -> (ArtifactCounts, compared: Bool) {
         var counts = ArtifactCounts()
         let visible = layout.items.filter { $0.frame.maxY > layout.visible.minY && $0.slotTop < layout.visible.maxY }
-        for (above, below) in zip(layout.items, layout.items.dropFirst()) {
-            // Within the tolerance as for overlaps: AppKit snaps a text view's frame to the pixel grid, which can put a
-            // row a fraction of a point above the zero-height delimiter row its slot shares.
-            if below.item != above.item + 1 || below.frame.minY < above.frame.minY - tolerance {
-                counts.outOfOrder += 1
-            } else if below.frame.minY < above.frame.maxY - tolerance {
-                counts.overlaps += 1
+        // Each block's place against the last block above it that has height: AppKit snaps a text view's frame to the
+        // pixel grid, which can put a row a fraction of a point above the zero-height delimiter row its slot shares, and
+        // a row reaching into the header through that delimiter overlaps the header all the same.
+        var above: BlockListLayout.Item?
+        var sized: BlockListLayout.Item?
+        for item in layout.items {
+            if let above, let sized {
+                // A block missing between two mounted ones is a hole only where it would show: off screen, the view keeps
+                // some blocks mounted wherever they are (the ends of a selection, ⌘A's among them).
+                let hole = item.item != above.item + 1 && above.frame.maxY < layout.visible.maxY && item.frame.minY > layout.visible.minY
+                if hole || item.frame.minY < sized.frame.minY - tolerance {
+                    counts.outOfOrder += 1
+                } else if item.frame.minY < sized.frame.maxY - tolerance {
+                    counts.overlaps += 1
+                }
+            }
+            above = item
+            if item.frame.height > 0 || sized == nil {
+                sized = item
             }
         }
         counts.blankBands = blankBands(in: layout)
@@ -109,9 +122,11 @@ enum LayoutArtifacts {
     /// Through a resize or restyle, the view stays as far into the block at its top as before, or at its bottom edge
     /// when the block got shorter than that, except where the view sits at either end and can't move to keep it.
     private static func compareAnchor(_ layout: BlockListLayout, with previous: BlockListLayout, into counts: inout ArtifactCounts) -> Bool {
-        // A block whose bottom is at the view's top (within the tolerance) is gone from view; the editor's anchor is the
-        // block after it, and that's the one to hold still.
-        guard let top = previous.items.first(where: { $0.frame.maxY > previous.visible.minY + tolerance }),
+        // The block the editor holds still (`captureAnchor`): the first with half a point or more of its slot below the
+        // view's top, by the index's exact heights, where frames snapped to the pixel grid would disagree near that
+        // edge. A resize can still move the top a fraction of a point (to the backing's grid) before the editor takes
+        // its anchor, so a sliver within that of half a point can pick the other block.
+        guard let top = previous.items.first(where: { $0.slotBottom - previous.visible.minY >= tolerance }),
               layout.visible.minY > tolerance, layout.visible.maxY < layout.documentHeight - tolerance else {
             return false
         }
@@ -120,7 +135,7 @@ enum LayoutArtifacts {
             counts.anchorJumps += 1
             return true
         }
-        let expected = min(previous.visible.minY - top.slotTop, now.frame.maxY - now.slotTop)
+        let expected = min(previous.visible.minY - top.slotTop, now.slotBottom - now.slotTop)
         if abs((layout.visible.minY - now.slotTop) - expected) > tolerance {
             counts.anchorJumps += 1
         }

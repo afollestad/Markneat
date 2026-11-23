@@ -3,11 +3,36 @@ import MarkneatKit
 import SwiftUI
 import Testing
 
-@testable import MarkneatEditor
+@_spi(Benchmarks) @testable import MarkneatEditor
 
 /// The rendered view in a window: which blocks it mounts, where it puts them, and what stays still as heights change.
 extension EditorWindowTests {
     static var longDocumentForSwap: MarkdownDocument { longDocument }
+
+    /// Every layout of a block on the main actor counts toward the scroll benchmark's layouts per frame, the block a
+    /// keystroke measures where it is among them: counted only where tiling laid blocks out, typing reported almost none.
+    @Test
+    func aKeystrokeCountsItsBlocksLayout() {
+        let editing = Editing("One paragraph.\n\nAnother.\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        let before = editing.list.statistics.layouts
+        editing.type("x")
+        #expect(editing.text(0) == "Onex paragraph.")
+        #expect(editing.list.statistics.layouts > before)
+    }
+
+    /// Scrolling lays out each block it mounts once: counted where it's filled, not again where it's mounted.
+    @Test
+    func scrollingCountsALayoutForEachMount() {
+        let editing = Editing((0..<200).map { "Paragraph \($0) of a long document." }.joined(separator: "\n\n"))
+        defer { editing.close() }
+        let before = editing.list.statistics
+        editing.list.scroll(toLeaf: 150)
+        let after = editing.list.statistics
+        #expect(after.mounts > before.mounts)
+        #expect(after.layouts - before.layouts == after.mounts - before.mounts)
+    }
 
     /// A long document of varied blocks, whose estimates are off in both directions.
     private static let longDocument: MarkdownDocument = {

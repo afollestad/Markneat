@@ -6,25 +6,31 @@ usage() {
   cat <<'USAGE'
 Usage: ./scripts/benchmark.sh scroll [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames]
        ./scripts/benchmark.sh source [--size MB]
+       ./scripts/benchmark.sh edit [--size MB] [--scenario NAME]
 
 Builds the benchmarks in release and runs one over a generated document (10 MB unless --size says otherwise), printing
 a JSON report and writing it to .build/benchmarks/, then each of Markneat's performance targets the run was held to,
-pass or FAIL, on standard error.
+pass or FAIL, on standard error. It exits 1 when any target fails, and warns when the run was on battery, in Low Power
+Mode, or with the display asleep, which slow frames whatever the code does.
 
 scroll opens the document from a file, then drives the rendered view through steady scrolling, a fling, Page Down,
 jumps, ⌘↓ and ⌘↑ and outline entries, scrolling back up, a live resize, panel toggles, text size changes, appearance
 changes, and typing, timing each frame through drawing and checking its layout against the frame before. --fixture code scrolls one long code block instead of a mix of blocks, --fixture paragraph one long paragraph, and --fixture table one table of 10,000 rows (whatever its size); --scenario runs
-one scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF. It exits 1 when any layout
-artifact turns up.
+one scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF.
 
 source switches the document to source mode, jumps to its end, scrolls, and types.
+
+edit times keystrokes and commands whose cost grows with a block or the document, each on a document made for it:
+Return in a 40,000-item numbered list and in an outline under one bullet, typing in a 250 KB paragraph, ⌘A then
+Paragraph, Bold, or Copy over the rich fixture (--size), Replace All over 100,000 matches, and saving each list and a
+paragraph of 2,000 styled spans; --scenario runs one.
 
 Run it with nothing else busy: other work on the machine shows up as slow frames.
 USAGE
 }
 
 case "${1:-}" in
-  scroll|source)
+  scroll|source|edit)
     ;;
   -h|--help)
     usage
@@ -39,4 +45,11 @@ esac
 # The build's summary goes to stderr, so stdout carries only the report.
 run_filtered benchmark-build swift build -c release --product MarkneatBenchmarks >&2
 bin=$(swift build -c release --product MarkneatBenchmarks --show-bin-path)
-"$bin/MarkneatBenchmarks" "$@" --output "$repo_root/.build/benchmarks"
+
+# AppKit draws at a crawl while the display sleeps, which reads as slow frames. `caffeinate` holds the display and the
+# machine awake, as `test.sh` does.
+keep_awake=()
+if command -v caffeinate >/dev/null 2>&1; then
+  keep_awake=(caffeinate -d -i)
+fi
+${keep_awake[@]+"${keep_awake[@]}"} "$bin/MarkneatBenchmarks" "$@" --output "$repo_root/.build/benchmarks"

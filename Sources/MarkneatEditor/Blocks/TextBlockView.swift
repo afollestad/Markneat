@@ -13,8 +13,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
     /// The scroll view a code block's or a wide table's row's text sits in (`CodeBlockHost`), which this view lives in
-    /// for good unless it took it in (`CodeBlockHost.adopt(_:)`); `nil` for any other block, whose view is the canvas's own
-    /// subview.
+    /// for good unless it took it in (`CodeBlockHost.adopt(_:)`); `nil` for any other block, a subview of the canvas.
     weak var host: CodeBlockHost?
     /// How wide the text is laid out, padding included: the block's width, or for code, which doesn't wrap, its longest
     /// line's, which its host scrolls across.
@@ -161,6 +160,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         guard let rendered, let layoutManager, let textContainer else {
             return (0, 0)
         }
+        list?.counters.layouts += 1
         guard rendered.appearance != .tableDelimiter else {
             contentWidth = width
             return (0, 0)

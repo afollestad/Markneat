@@ -7,9 +7,11 @@ import MarkneatKit
 public struct BlockListLayout {
     public struct Item {
         public let item: Int
-        /// The block's view, and its slot: the view plus the gap above it.
+        /// The block's view, and its slot: the view plus the gap above it, by the index's exact heights, where the view's
+        /// frame is snapped to the pixel grid.
         public let frame: CGRect
         public let slotTop: CGFloat
+        public let slotBottom: CGFloat
         public let isMeasured: Bool
         /// Identifies the view object, so a block remounted into another view between two frames shows up.
         public let view: ObjectIdentifier
@@ -29,7 +31,8 @@ public struct BlockListLayout {
 /// Running totals since the view was made.
 @_spi(Benchmarks)
 public struct BlockListStatistics {
-    /// Views filled with a block, and blocks laid out on the main actor (fills and re-wraps).
+    /// Views filled with a block, and blocks laid out on the main actor: fills, re-wraps, and the block an edit, a
+    /// composition, or an image changed, measured where it is (`TextBlockView.layOut(width:)` counts them all).
     public internal(set) var mounts = 0
     public internal(set) var layouts = 0
     /// Whether a prefetch batch near the view is still measuring off the main actor.
@@ -38,7 +41,7 @@ public struct BlockListStatistics {
 
 @_spi(Benchmarks)
 extension BlockListView {
-    /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for the typing scenario.
+    /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for typing and commands.
     public func beginEditing(with controller: EditorController) {
         isEditable = true
         controller.attach(self)
@@ -85,6 +88,71 @@ extension BlockListView {
         (window?.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     }
 
+    /// Puts the caret `offset` into `leaf` (at most its end), scrolled into view, returning whether a block took it.
+    public func placeCaret(inLeaf leaf: Int, offset: Int) -> Bool {
+        guard let document, leaf < document.leaves.count else {
+            return false
+        }
+        placeCaret(at: DocumentPosition(index: leaf, offset: min(offset, document.content(at: leaf).length)))
+        return window?.firstResponder is TextBlockView
+    }
+
+    /// ⌘A, as the view with the keyboard takes it.
+    public func pressSelectAll() {
+        _ = window?.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil)
+    }
+
+    /// A Format menu item over the selection: what its tag reaches through the view with the keyboard.
+    public func pressFormat(_ format: InlineFormat) {
+        formatInline(format)
+    }
+
+    public func pressBlockStyle(_ style: BlockStyle) {
+        applyBlockStyle(style)
+    }
+
+    /// ⌘C, onto `pasteboard` instead of the system's, which the view puts copies on from then on.
+    public func pressCopy(onto pasteboard: NSPasteboard) {
+        self.pasteboard = pasteboard
+        _ = window?.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: nil)
+    }
+
+    /// Every match for `target` in the text find searches, block by block, as the find bar finds them.
+    public func findMatches(of target: String) -> [NSRange] {
+        guard let document else {
+            return []
+        }
+        let text = DocumentText(document)
+        var matches: [NSRange] = []
+        for leaf in 0..<document.leaves.count {
+            let start = text.start(ofLeaf: leaf)
+            let string = text.text(ofLeaf: leaf) as NSString
+            var rest = NSRange(location: 0, length: string.length)
+            while case let found = string.range(of: target, options: .literal, range: rest), found.location != NSNotFound {
+                matches.append(NSRange(location: start + found.location, length: found.length))
+                rest = NSRange(location: NSMaxRange(found), length: string.length - NSMaxRange(found))
+            }
+        }
+        return matches
+    }
+
+    /// Replace All over `matches`, as AppKit hands them to the find client: asked about together, each replaced, the
+    /// last first, then done.
+    public func replaceAll(_ matches: [NSRange], with replacement: String) {
+        guard findClient.shouldReplaceCharacters(inRanges: matches.map { NSValue(range: $0) }, with: matches.map { _ in replacement }) else {
+            return
+        }
+        for match in matches.reversed() {
+            findClient.replaceCharacters(in: match, with: replacement)
+        }
+        findClient.didReplaceCharacters()
+    }
+
+    /// The document as the view has it now, edits included.
+    public var shownDocument: MarkdownDocument? {
+        document
+    }
+
     public var statistics: BlockListStatistics {
         var statistics = counters
         // Only measuring near the view: an idle batch can wait a while, and isn't what settling a jump waits for.
@@ -102,6 +170,7 @@ extension BlockListView {
                 item: item,
                 frame: block.view.frameInList,
                 slotTop: geometry.top + CGFloat(index.y(ofItem: item)),
+                slotBottom: geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item)),
                 isMeasured: index.isMeasured(item),
                 view: ObjectIdentifier(block.view)
             )

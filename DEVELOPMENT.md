@@ -18,7 +18,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
-| `./scripts/benchmark.sh <scroll\|source> [--size MB]` | Times the rendered view or source mode over a generated document, checks the rendered view's layout, and checks both against Markneat's performance targets |
+| `./scripts/benchmark.sh <scroll\|source\|edit> [--size MB]` | Times the rendered view or source mode over a generated document, or edits and commands that grow with a block or the document, checks the rendered view's layout, and checks each against Markneat's performance targets |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 
@@ -31,7 +31,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, moving files with their links, HTML export, settings, open documents, iCloud sync, and the updater |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
-| `Sources/MarkneatBenchmarks` | The scroll and source-mode benchmarks `./scripts/benchmark.sh` runs |
+| `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/benchmark.sh` runs |
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
 | `Config` | The debug build's signing requirement, and the iCloud entitlements `./scripts/build.sh` signs with |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
@@ -77,15 +77,16 @@ To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.s
   - overlapping or out-of-order blocks, and gaps no block covers;
   - blocks shown before they were measured, and blocks remounted while on screen.
 
-  Every count should be zero, and the script exits 1 when one isn't. `comparedFrames` says how many frames the movement checks ran on; they skip typing frames, where the edited block grows and the view follows the caret.
+  Every count should be zero. `comparedFrames` says how many frames the movement checks ran on; they skip typing frames, where the edited block grows and the view follows the caret.
 - **Not covered:** it drives scrolling by setting the scroll position, so trackpad momentum, rubber-banding, and dragging the scroller aren't.
 
 Other options:
 - `--fixture code` scrolls one long code block instead, the case that has to split into segments, `--fixture paragraph` one long paragraph, which shows as segments of plain text, and `--fixture table` one table of 10,000 rows, each a block of its own (whatever `--size` says).
 - `--scenario <name>` runs one scenario; `--frames` also saves every third frame as a PNG and each scenario as a GIF.
 - `./scripts/benchmark.sh source` switches the document to source mode (its text decoded from the file's bytes, loaded, and shown), jumps to the end, scrolls, and types.
+- `./scripts/benchmark.sh edit` times what grows with a block or the whole document, each on a document made for it: Return among typing (with no save between keys) in the middle of a 40,000-item numbered list and of an outline of 40,000 items under one bullet, typing in the middle of a 250 KB paragraph, ⌘A then Paragraph, Bold, or Copy over the mixed fixture (`--size`; Copy's with a link definition), Replace All over 100,000 matches, and saving each list after its keystrokes and a paragraph of 2,000 styled spans after one. `--scenario <name>` runs one.
 
-Reports land in `.build/benchmarks/` as JSON, each with its `gates`, the targets below checked against the run; the script also prints them, `pass` or `FAIL`, to standard error. Run benchmarks in release (the script does) with nothing else busy, and compare frame times against a run of `main` on the same Mac.
+Reports land in `.build/benchmarks/` as JSON, each with its `gates`, the targets below checked against the run; the script also prints them, `pass` or `FAIL`, to standard error, and exits 1 when any fails. It holds the display awake while it runs; each report's `conditions` say whether the run was on battery, in Low Power Mode, or with the display asleep, which slow frames whatever the code does, and the script warns when one was. Run benchmarks in release (the script does) with nothing else busy, and compare frame times against a run of `main` on the same Mac.
 
 | Target | Limit |
 |---|---|
@@ -97,6 +98,9 @@ Reports land in `.build/benchmarks/` as JSON, each with its `gates`, the targets
 | Writing out the rich fixture after one edit | under 30 ms to 10 MB, 3 ms a megabyte beyond |
 | Memory kept once idle, for documents of 50 MB or more | 3× the file |
 | Source mode: a keystroke (p99), switching to it, ⌘↓, memory kept on top of the file's bytes | under 8 ms, 1 s, 150 ms, 3× the file |
+| Edit: a keystroke in the long lists or the long paragraph (p99) | under 8 ms |
+| Edit: Paragraph, Bold, or Copy over the whole document (after ⌘A); Replace All over 100,000 matches, finding them included | 1 s to 10 MB, 100 ms a megabyte beyond |
+| Edit: saving a list, or the paragraph of styled spans | under 30 ms |
 | Layout artifacts | none |
 
 Memory counts what the process has allocated and not freed: its footprint, also reported, swings from run to run with when the allocator hands freed memory back to the system.

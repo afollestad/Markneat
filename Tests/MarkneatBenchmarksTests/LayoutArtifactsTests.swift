@@ -1,0 +1,180 @@
+import Foundation
+import Testing
+
+@testable import MarkneatBenchmarks
+@_spi(Benchmarks) @testable import MarkneatEditor
+
+/// The scroll benchmark's layout checks over hand-made frames: what counts as an artifact, and what the view does on
+/// purpose that mustn't.
+@Suite
+struct LayoutArtifactsTests {
+    /// A mounted block: its item, and where its frame starts and how tall it is, which its slot matches, as with no gaps.
+    struct Block {
+        let item: Int
+        let minY: CGFloat
+        let height: CGFloat
+
+        init(_ item: Int, _ minY: CGFloat, _ height: CGFloat) {
+            self.item = item
+            self.minY = minY
+            self.height = height
+        }
+    }
+
+    /// `blocks` in a 1,000-point view at `visibleTop` of a 100,000-point canvas.
+    static func layout(_ blocks: [Block], visibleTop: CGFloat = 0) -> BlockListLayout {
+        let items = blocks.map { block in
+            BlockListLayout.Item(
+                item: block.item,
+                frame: CGRect(x: 0, y: block.minY, width: 700, height: block.height),
+                slotTop: block.minY,
+                slotBottom: block.minY + block.height,
+                isMeasured: true,
+                view: ObjectIdentifier(NSObject())
+            )
+        }
+        return BlockListLayout(
+            visible: CGRect(x: 0, y: visibleTop, width: 900, height: 1_000),
+            documentHeight: 100_000,
+            contentTop: 0,
+            contentBottom: 100_000,
+            items: items,
+            itemCount: 1_000,
+            measuredCount: 1_000
+        )
+    }
+
+    /// A table's body row reaching up through the zero-height delimiter row into the header overlaps the header, though
+    /// it's within half a point of the delimiter, as each step through it is.
+    @Test
+    func aRowReachingIntoTheHeaderThroughItsDelimiterOverlaps() {
+        let layout = Self.layout([Block(0, 0, 20), Block(1, 19.6, 0), Block(2, 19.2, 20), Block(3, 39.2, 961)])
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.overlaps == 1)
+    }
+
+    /// A body row the pixel grid puts a quarter point above its delimiter row is in place.
+    @Test
+    func aRowSnappedAboveItsDelimiterIsInPlace() {
+        let layout = Self.layout([Block(0, 0, 20), Block(1, 20, 0), Block(2, 19.75, 20), Block(3, 39.75, 961)])
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.total == 0)
+    }
+
+    /// A block the view keeps mounted far off screen (⌘A's last block, a selection's end) leaves no hole.
+    @Test
+    func aBlockKeptMountedOffScreenLeavesNoHole() {
+        let layout = Self.layout([Block(0, 0, 600), Block(1, 600, 600), Block(900, 90_000, 40)])
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.total == 0)
+    }
+
+    /// Nor does one kept mounted far above it (the caret's block, scrolled away from).
+    @Test
+    func aBlockKeptMountedAboveTheScreenLeavesNoHole() {
+        let layout = Self.layout([Block(0, 0, 40), Block(900, 49_700, 600), Block(901, 50_300, 800)], visibleTop: 50_000)
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.total == 0)
+    }
+
+    /// A block missing between two on screen is.
+    @Test
+    func aBlockMissingOnScreenIsAHole() {
+        let layout = Self.layout([Block(0, 0, 400), Block(2, 600, 600)])
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.outOfOrder == 1)
+    }
+
+    /// Through a resize, the block held still is the one the editor holds (`captureAnchor`): the first with half a point
+    /// or more of its slot below the view's top by the index's exact heights. A block 0.4 points of whose slot are left
+    /// but whose frame, snapped to the pixel grid, shows a whole point isn't it.
+    @Test(arguments: [(200.0, 0), (210, 1)])
+    func aResizeHoldsTheBlockTheEditorHolds(visibleTop: CGFloat, jumps: Int) {
+        var before = Self.layout([Block(0, 50, 50.4), Block(1, 100.4, 49.6), Block(2, 150, 900)], visibleTop: 100)
+        before = Self.snapping(before, item: 0, toMaxY: 101)
+        // Rewrapped taller above, with the view moved to keep block 1 as far into the view as it was (at 200), or not.
+        var after = Self.layout([Block(0, 120, 80.4), Block(1, 200.4, 49.6), Block(2, 250, 900)], visibleTop: visibleTop)
+        after = Self.snapping(after, item: 0, toMaxY: 201)
+        let checked = LayoutArtifacts.check(after, after: before, motion: .relaid)
+        #expect(checked.compared)
+        #expect(checked.0.anchorJumps == jumps)
+    }
+
+    /// `layout` with `item`'s frame ending at `maxY`, as the pixel grid can put it, its slot as it was.
+    private static func snapping(_ layout: BlockListLayout, item: Int, toMaxY maxY: CGFloat) -> BlockListLayout {
+        let items = layout.items.map { entry in
+            guard entry.item == item else {
+                return entry
+            }
+            var frame = entry.frame
+            frame.size.height = maxY - frame.minY
+            return BlockListLayout.Item(
+                item: entry.item,
+                frame: frame,
+                slotTop: entry.slotTop,
+                slotBottom: entry.slotBottom,
+                isMeasured: entry.isMeasured,
+                view: entry.view
+            )
+        }
+        return BlockListLayout(
+            visible: layout.visible,
+            documentHeight: layout.documentHeight,
+            contentTop: layout.contentTop,
+            contentBottom: layout.contentBottom,
+            items: items,
+            itemCount: layout.itemCount,
+            measuredCount: layout.measuredCount
+        )
+    }
+}
+
+/// How a run's verdict reaches whoever ran it.
+@Suite
+struct GatesTests {
+    /// A run that misses any target exits 1, not only one with layout artifacts.
+    @Test
+    func aMissedTargetFailsTheRun() {
+        let passed = GateResult("artifacts", 0, below: 0, inclusive: true)
+        #expect(Gates.exitStatus([passed]) == 0)
+        #expect(Gates.exitStatus([passed, GateResult("keystrokeP99", 9, below: 8)]) == 1)
+    }
+
+    /// Each target the edit benchmark measured is held to its limit, and none it didn't measure.
+    @Test
+    func theEditBenchmarksTargets() {
+        var report = EditBenchmark.Report(megabytes: 20, fileMegabytes: 20, conditions: RunConditions())
+        report.selectAllBoldMilliseconds = 1_900
+        report.replaceAllMilliseconds = 900
+        report.replaceAllFindMilliseconds = 200
+        report.styledSpansSaveMilliseconds = 31
+        report.scenarios = [
+            Self.scenario("numberedList", slowest: 9),
+            Self.scenario("longParagraph", slowest: 7),
+            Self.scenario("outline", slowest: nil)
+        ]
+        let gates = Dictionary(uniqueKeysWithValues: Gates.edit(report).map { ($0.name, $0) })
+        // 1 s up to 10 MB, in proportion past that; Replace All's document is its own, and finding its matches counts.
+        #expect(gates["selectAllBold"]?.passed == true)
+        #expect(gates["replaceAll"]?.passed == false)
+        #expect(gates["styledSpansSave"]?.passed == false)
+        #expect(gates["selectAllParagraph"] == nil)
+        #expect(gates["artifacts"]?.passed == true)
+        // A keystroke's p99 under 8 ms, in a scenario that typed.
+        #expect(gates["numberedListKeystrokeP99"]?.passed == false)
+        #expect(gates["longParagraphKeystrokeP99"]?.passed == true)
+        #expect(gates["outlineKeystrokeP99"] == nil)
+    }
+
+    /// A scenario of 60 keystrokes, two of them (the p99 and the max) taking `slowest` milliseconds, or of none.
+    private static func scenario(_ name: String, slowest: Double?) -> ScenarioReport {
+        let samples: [Double] = slowest.map { Array(repeating: 2, count: 58) + [$0, $0] } ?? []
+        return ScenarioReport(
+            name: name,
+            frames: samples.count,
+            frameMilliseconds: Percentiles(samples),
+            hitchesOver8ms: 0,
+            hitchesOver16ms: 0,
+            mountsPerFrame: Summary([]),
+            layoutsPerFrame: Summary([]),
+            settleMilliseconds: nil,
+            comparedFrames: 0,
+            artifacts: ArtifactCounts()
+        )
+    }
+}

@@ -1,0 +1,259 @@
+import AppKit
+@_spi(Benchmarks) import MarkneatEditor
+import MarkneatKit
+
+/// Edits and commands whose cost grows with a block or the whole document, each on a document generated for it, in the
+/// rendered view off screen: Return among typing (no save between) in the middle of a 40,000-item numbered list and of
+/// an outline of 40,000 items under one bullet, typing in the middle of a paragraph just under the size that shows as segments, ⌘A
+/// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, and saving each list after its
+/// keystrokes and a paragraph of 2,000 styled spans after one.
+@MainActor
+enum EditBenchmark {
+    static let scenarioNames = [
+        "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
+        "styledSpans"
+    ]
+
+    /// How many items each list has, and the size of the paragraph typed in: just under
+    /// `BlockRenderer.paragraphSegmentThreshold` (256 KiB), past which it would show as segments of plain text.
+    static let listItems = 40_000
+    static let paragraphBytes = 250_000
+
+    struct Report: Codable {
+        /// The size of the rich fixture the ⌘A commands run over, which their target scales with.
+        var megabytes: Int
+        var fileMegabytes: Double?
+        /// A keystroke a frame, each committed to the model, laid out, and drawn (`ScrollBenchmark.frame`).
+        var scenarios: [ScenarioReport] = []
+        /// ⌘A over the rich fixture (its slowest, unheld to a target), then each command over the whole document, through
+        /// drawing.
+        var selectAllMilliseconds: Double?
+        var selectAllParagraphMilliseconds: Double?
+        var selectAllBoldMilliseconds: Double?
+        var selectAllCopyMilliseconds: Double?
+        /// Replace All: finding the matches, as the find bar searches the text block by block, then replacing them; its
+        /// target holds both, as AppKit finds them on the main actor before handing them over.
+        var replaceAllMatches: Int?
+        var replaceAllFindMilliseconds: Double?
+        var replaceAllMilliseconds: Double?
+        /// Writing the document out, re-checking what's written as a save does (`ScrollBenchmark.serializeTime`): each
+        /// list after its keystrokes, and the paragraph of styled spans after one typed character.
+        var numberedListSaveMilliseconds: Double?
+        var outlineSaveMilliseconds: Double?
+        var styledSpansSaveMilliseconds: Double?
+        var artifacts = ArtifactCounts()
+        var conditions: RunConditions
+        var gates: [GateResult] = []
+    }
+
+    /// Every scenario in order, or only the one named, over a rich fixture of `megabytes` MB for the ⌘A commands.
+    static func run(megabytes: Int, only name: String?) -> Report {
+        let conditions = RunConditions.now()
+        var report = Report(megabytes: megabytes, conditions: conditions)
+        // Made once, for the first ⌘A command: each parses it into a view of its own.
+        var rich: String?
+        for scenario in scenarioNames where name == nil || name == scenario {
+            switch scenario {
+            case "numberedList":
+                let shown = keystrokes(scenario, in: numberedList(), at: (listItems / 2, .max), keys: listKeys, into: &report)
+                report.numberedListSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
+            case "outline":
+                let shown = keystrokes(scenario, in: outline(), at: (listItems / 2, .max), keys: listKeys, into: &report)
+                report.outlineSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
+            case "longParagraph":
+                let paragraph = longParagraph()
+                let keys = (0..<60).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+                _ = keystrokes(scenario, in: paragraph, at: (0, paragraph.utf16.count / 2), keys: keys, into: &report)
+            case "replaceAll":
+                replaceAll(into: &report)
+            case "styledSpans":
+                report.styledSpansSaveMilliseconds = Percentiles.round(
+                    ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
+                )
+            default:
+                let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
+                rich = markdown
+                report.fileMegabytes = Percentiles.round(Double(markdown.utf8.count) / 1_000_000)
+                command(scenario, over: markdown, into: &report)
+            }
+        }
+        report.conditions = conditions.merged(with: .now())
+        report.gates = Gates.edit(report)
+        return report
+    }
+
+    /// The ⌘A command `name` over the rich fixture's `markdown`, its time put in the report. Copy's has a link definition
+    /// at its end, as many documents do, which has a copy look for the labels its links name.
+    private static func command(_ name: String, over markdown: String, into report: inout Report) {
+        switch name {
+        case "selectAllParagraph":
+            report.selectAllParagraphMilliseconds = selectAll(name, in: MarkdownParser.parse(SourceBuffer(markdown)), into: &report) { list in
+                list.pressBlockStyle(.paragraph)
+            }
+        case "selectAllBold":
+            report.selectAllBoldMilliseconds = selectAll(name, in: MarkdownParser.parse(SourceBuffer(markdown)), into: &report) { list in
+                list.pressFormat(.bold)
+            }
+        default:
+            let defined = MarkdownParser.parse(SourceBuffer(markdown + "[garden]: https://example.com/garden\n"))
+            report.selectAllCopyMilliseconds = copyAll(defined, into: &report)
+        }
+    }
+
+    /// Two letters then Return, over and over, at the end of a list's item: each Return makes an item that the next
+    /// letters go into, so none ends the list.
+    private static let listKeys = (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
+
+    /// Shows `markdown`, puts the caret `place.offset` into its leaf (at most its end), and presses `keys` there, a frame
+    /// each ("\n" is Return), returning the document they made.
+    private static func keystrokes(
+        _ name: String,
+        in markdown: String,
+        at place: (leaf: Int, offset: Int),
+        keys: [String],
+        into report: inout Report
+    ) -> MarkdownDocument {
+        let benchmark = ScrollBenchmark(recorder: nil)
+        let shownBefore = MarkdownParser.parse(SourceBuffer(markdown))
+        _ = benchmark.load(shownBefore)
+        let controller = EditorController()
+        benchmark.list.beginEditing(with: controller)
+        guard benchmark.list.placeCaret(inLeaf: place.leaf, offset: place.offset) else {
+            fatalError("\(name): no block took the caret")
+        }
+        let scenario = benchmark.scenario(name) {
+            // The caret's screen drawn before the first key, which would otherwise draw it: its layout checked like any
+            // frame's, its time not counted.
+            benchmark.frame(.jumped) {}
+            benchmark.startTiming()
+            for key in keys {
+                benchmark.frame(.edited) {
+                    if key == "\n" {
+                        benchmark.list.pressReturn()
+                    } else {
+                        benchmark.list.typeAtCaret(key)
+                    }
+                }
+            }
+        }
+        report.scenarios.append(scenario)
+        report.artifacts += scenario.artifacts
+        // Every key landed, a letter or a block's break each: a key the view with the keyboard didn't take would time
+        // nothing.
+        let returns = keys.filter { $0 == "\n" }.count
+        guard let shown = benchmark.list.shownDocument, shown.leaves.count == shownBefore.leaves.count + returns,
+              DocumentText(shown).length == DocumentText(shownBefore).length + keys.count else {
+            fatalError("\(name): not every key landed")
+        }
+        withExtendedLifetime(controller) {
+            benchmark.window.close()
+        }
+        return shown
+    }
+
+    /// Shows `document`, presses ⌘A, then `command` (each a frame), and returns the command's time; ⌘A's goes in the
+    /// report.
+    private static func selectAll(
+        _ name: String,
+        in document: MarkdownDocument,
+        into report: inout Report,
+        _ command: (BlockListView) -> Void
+    ) -> Double {
+        let benchmark = ScrollBenchmark(recorder: nil)
+        _ = benchmark.load(document)
+        let controller = EditorController()
+        benchmark.list.beginEditing(with: controller)
+        guard benchmark.list.placeCaretInVisibleParagraph() else {
+            fatalError("\(name): no block took the caret")
+        }
+        let selected = benchmark.scenario("selectAll") {
+            benchmark.frame(.edited) {
+                benchmark.list.pressSelectAll()
+            }
+        }
+        let commanded = benchmark.scenario(name) {
+            benchmark.frame(.edited) {
+                command(benchmark.list)
+            }
+        }
+        report.selectAllMilliseconds = max(report.selectAllMilliseconds ?? 0, selected.frameMilliseconds.max)
+        report.artifacts += selected.artifacts + commanded.artifacts
+        // A command that did nothing would pass for a fast one.
+        guard benchmark.list.shownDocument?.leaves.isIdentical(to: document.leaves) == false || name == "selectAllCopy" else {
+            fatalError("\(name): the command changed nothing")
+        }
+        withExtendedLifetime(controller) {
+            benchmark.window.close()
+        }
+        return commanded.frameMilliseconds.max
+    }
+
+    /// ⌘A ⌘C onto a pasteboard of the benchmark's own, never the system's.
+    private static func copyAll(_ document: MarkdownDocument, into report: inout Report) -> Double {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.afollestad.markneat.benchmark.\(UUID().uuidString)"))
+        defer {
+            pasteboard.releaseGlobally()
+        }
+        let time = selectAll("selectAllCopy", in: document, into: &report) { list in
+            list.pressCopy(onto: pasteboard)
+        }
+        guard (pasteboard.string(forType: .string)?.utf8.count ?? 0) > document.leaves.count else {
+            fatalError("selectAllCopy: nothing was copied")
+        }
+        return time
+    }
+
+    /// Replace All over 100,000 matches: four in each of 25,000 paragraphs, with a heading between each two, so each
+    /// paragraph is a run of neighboring blocks of its own.
+    private static func replaceAll(into report: inout Report) {
+        var markdown = ""
+        for number in 0..<25_000 {
+            markdown += "Paragraph \(number) has a needle, then a needle, a third needle, and a last needle.\n\n## Heading \(number)\n\n"
+        }
+        let benchmark = ScrollBenchmark(recorder: nil)
+        _ = benchmark.load(MarkdownParser.parse(SourceBuffer(markdown)))
+        let controller = EditorController()
+        benchmark.list.beginEditing(with: controller)
+        let start = DispatchTime.now()
+        let matches = benchmark.list.findMatches(of: "needle")
+        report.replaceAllFindMilliseconds = Percentiles.round(ScrollBenchmark.milliseconds(since: start))
+        let replaced = benchmark.scenario("replaceAll") {
+            benchmark.frame(.edited) {
+                benchmark.list.replaceAll(matches, with: "thread")
+            }
+        }
+        guard matches.count == 100_000, benchmark.list.findMatches(of: "needle").isEmpty else {
+            fatalError("replaceAll: \(matches.count) matches found, or some left")
+        }
+        report.replaceAllMatches = matches.count
+        report.replaceAllMilliseconds = replaced.frameMilliseconds.max
+        report.artifacts += replaced.artifacts
+        withExtendedLifetime(controller) {
+            benchmark.window.close()
+        }
+    }
+
+    static func numberedList() -> String {
+        (1...listItems).map { "\($0). Item \($0) of the list" }.joined(separator: "\n") + "\n"
+    }
+
+    static func outline() -> String {
+        "- The one bullet\n" + (1...listItems).map { "  - Point \($0) under it" }.joined(separator: "\n") + "\n"
+    }
+
+    /// One paragraph of `paragraphBytes` bytes, styled as the rich fixture's are.
+    static func longParagraph() -> String {
+        var generator = SplitMix(seed: 25)
+        var output = ""
+        while output.utf8.count < paragraphBytes - 600 {
+            output += (output.isEmpty ? "" : " ") + Fixtures.sentence(&generator, words: 40)
+        }
+        return output + "\n"
+    }
+
+    /// One paragraph of 2,000 styled spans, a few words apart.
+    static func styledSpans() -> String {
+        let styles = ["**strong**", "*emphasis*", "`code`", "~~struck~~", "[link](https://example.com/page)"]
+        return (0..<2_000).map { "words before \(styles[$0 % styles.count])" }.joined(separator: " ") + ".\n"
+    }
+}

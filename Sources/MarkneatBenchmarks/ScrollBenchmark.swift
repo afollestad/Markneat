@@ -69,18 +69,23 @@ final class ScrollBenchmark {
         return times
     }
 
-    /// How long writing `document` out takes after one character is typed into a block halfway down, re-checking what's
-    /// written as a save does: the median of five.
+    /// How long writing `document` out takes after one character is typed into a block halfway down (`serializeTime`).
     static func serializeAfterEdit(_ document: MarkdownDocument) -> Double {
         var edited = document
         let middle = edited.leaves.count / 2
-        // The first block from the middle on that takes text: a divider or an image doesn't.
-        for leaf in middle..<min(middle + 100, edited.leaves.count) where edited.replaceText(in: 0..<0, ofLeaf: leaf, with: "x") {
-            break
+        // The first block from the middle on that takes text: a divider or an image doesn't. Unedited, the document would
+        // write its bytes as they were, at no cost.
+        guard (middle..<min(middle + 100, edited.leaves.count)).contains(where: { edited.replaceText(in: 0..<0, ofLeaf: $0, with: "x") }) else {
+            fatalError("No block near the middle took the edit")
         }
+        return serializeTime(edited)
+    }
+
+    /// How long writing `document` out takes, re-checking what's written as a save does: the median of five.
+    static func serializeTime(_ document: MarkdownDocument) -> Double {
         let samples = (0..<5).map { _ in
             let start = DispatchTime.now()
-            _ = MarkdownSerializer.serialize(edited)
+            _ = MarkdownSerializer.serialize(document)
             return milliseconds(since: start)
         }
         return samples.sorted()[2]

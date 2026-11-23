@@ -2,7 +2,7 @@
 
 These instructions apply to everything under `Tests/`. `Tests/MarkneatTests/Snapshots/AGENTS.md` owns the snapshot suite.
 
-- `MarkneatKitTests` covers `MarkneatKit`; `MarkneatEditorTests` covers the editing engine (unit, window-mounted, and attributed-string text dumps); `MarkneatTests` covers the app through `@testable import Markneat`, and holds every image snapshot.
+- `MarkneatKitTests` covers `MarkneatKit`; `MarkneatEditorTests` covers the editing engine (unit, window-mounted, and attributed-string text dumps); `MarkneatTests` covers the app through `@testable import Markneat`, and holds every image snapshot. `MarkneatBenchmarksTests` covers the benchmarks' own checks: layout artifacts, targets, and arguments.
 - Write tests with Swift Testing (`@Suite`, `@Test`, `#expect`), never XCTest.
 - Put helpers more than one test target needs (clocks, temporary folders, `waitUntil`) in `MarkneatTestSupport`; app tests build their services with `TestApp` (`MarkneatTests/Support/AppTestSupport.swift`).
 - Run the smallest relevant scope you can, typically `./scripts/test.sh <filter>` with a `swift test --filter` pattern such as `MarkneatKitTests.WorkspaceRefTests`.

@@ -223,7 +223,6 @@ extension BlockListView {
             view = block.view
             segment = block.segment
             measured = view.layOut(width: width)
-            counters.layouts += 1
         } else {
             segment = segmented[leaf.id] == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
             held = mounted[item].flatMap { heldPlaces(inLeaf: leafIndex, of: $0.view) }
@@ -288,7 +287,6 @@ extension BlockListView {
             noteImages(in: block.text)
         }
         counters.mounts += 1
-        counters.layouts += 1
         return (shown, measured)
     }
 

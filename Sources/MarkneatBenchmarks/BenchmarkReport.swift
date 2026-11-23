@@ -35,6 +35,7 @@ struct BenchmarkReport: Codable {
     var liveHeapSettledMB: Double
     var scenarios: [ScenarioReport]
     var artifacts: ArtifactCounts
+    var conditions: RunConditions
     var gates: [GateResult] = []
 }
 
