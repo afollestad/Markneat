@@ -7,7 +7,7 @@ import Testing
 /// Find and Replace over the rendered text, through the find client AppKit's find bar reads.
 extension EditorWindowTests {
     /// Gives the find bar the keyboard, as ⌘F does.
-    private static func focusFindBar(_ editing: Editing) throws {
+    static func focusFindBar(_ editing: Editing) throws {
         let show = NSMenuItem()
         show.tag = NSTextFinder.Action.showFindInterface.rawValue
         editing.list.performFindAction(show)
@@ -17,7 +17,7 @@ extension EditorWindowTests {
     }
 
     /// Where `word` is in leaf `leaf`'s text, in find's string, the `occurrence`th time.
-    private static func match(_ word: String, inLeaf leaf: Int, _ editing: Editing, occurrence: Int = 0) -> NSRange {
+    static func match(_ word: String, inLeaf leaf: Int, _ editing: Editing, occurrence: Int = 0) -> NSRange {
         let text = DocumentText(editing.document)
         let own = text.text(ofLeaf: leaf) as NSString
         var found = own.range(of: word)
@@ -59,7 +59,7 @@ extension EditorWindowTests {
         try Self.focusFindBar(editing)
         editing.list.selectFound(Self.match("foo", inLeaf: 1, editing))
         #expect(Self.view(editing, leaf: 0)?.string == "foo bar")
-        // As a replacement there leaves it.
+        // With nothing selected, as before any match is found.
         editing.list.selection = nil
         #expect(editing.list.findClient.firstSelectedRange == NSRange(location: 0, length: 0))
     }

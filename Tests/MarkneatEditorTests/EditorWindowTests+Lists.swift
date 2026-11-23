@@ -147,6 +147,20 @@ extension EditorWindowTests {
         #expect(editing.text(1) == "# ")
     }
 
+    /// Typed at the start of a paragraph opening with bold, where the marker takes the bold, a block's Markdown still
+    /// makes its block, the bold kept as written.
+    @Test(arguments: [("# ", "# **Note:** more\n"), ("- ", "- **Note:** more\n"), ("> ", "> **Note:** more\n")])
+    func blockMarkdownTypedBeforeBoldMakesItsBlock(typed: String, expected: String) {
+        let editing = Editing("**Note:** more\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        for character in typed {
+            editing.type(String(character))
+        }
+        #expect(editing.markdown == expected)
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 0))
+    }
+
     @Test(arguments: [("- ", "- item\n"), ("1. ", "1. item\n"), ("> ", "> item\n"), ("[ ] ", "- [ ] item\n")])
     func listAndQuoteMarkdownMakesTheirBlocks(typed: String, expected: String) {
         let editing = Editing("x\n")

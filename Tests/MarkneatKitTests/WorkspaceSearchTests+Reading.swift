@@ -93,6 +93,20 @@ extension WorkspaceSearchTests {
         #expect(String(bytes: Array(renumbered.utf8)[pack.lowerBound..<(pack.upperBound + 5)], encoding: .utf8) == "TODO pack")
     }
 
+    /// A match in a table row selects its text in the cell, and one in a link's destination, which doesn't show, the
+    /// link's text.
+    @Test
+    func aMatchInARowOrALinksDestinationSelectsWhatShowsIt() async throws {
+        let text = "| Name | Notes |\n| --- | --- |\n| Plan | the [plan doc](https://example.com/plan) |\n"
+        let document = MarkdownParser.parse(SourceBuffer(text))
+        let matches = WorkspaceSearcher.matches(of: "plan", in: text).matches
+        #expect(matches.count == 3)
+        let cell = try #require(await WorkspaceSearcher.place(of: matches[0], query: "plan", in: document, isEdited: false))
+        #expect(cell.start == DocumentPosition(index: 2, offset: 0) && cell.end == DocumentPosition(index: 2, offset: 4))
+        let link = try #require(await WorkspaceSearcher.place(of: matches[2], query: "plan", in: document, isEdited: false))
+        #expect(link.start == DocumentPosition(index: 2, offset: 9) && link.end == DocumentPosition(index: 2, offset: 17))
+    }
+
     /// In a document with edits not yet saved, a match found on disk is placed by the document's text as it is now.
     @Test
     func aMatchIsPlacedInADocumentAsEdited() async throws {

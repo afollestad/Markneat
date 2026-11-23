@@ -64,13 +64,14 @@ public enum BlockShortcut: Equatable, Sendable {
 
 extension MarkdownDocument {
     /// Whether the leaf at `index` turns into the block `shortcut` names: a paragraph whose first `length` characters
-    /// are the shortcut, unstyled. A paragraph that starts a list item takes only a task box: a list there would be the
-    /// item's first block, which reads as a nested list. A task box takes no paragraph in a quote.
+    /// are the shortcut, unstyled but for bold, italic, strikethrough or underline going on past it (typed at the start
+    /// of `**Note:**`, the marker takes the run's style). A paragraph that starts a list item takes only a task box: a
+    /// list there would be the item's first block, which reads as a nested list. A task box takes no paragraph in a quote.
     public func canApply(_ shortcut: BlockShortcut, length: Int, at index: Int) -> Bool {
         guard leaves[index].kind == .paragraph, case .inline(let content) = content(at: index), content.length >= length else {
             return false
         }
-        guard content.spans.allSatisfy({ $0.range.lowerBound >= length }) else {
+        guard content.spans.allSatisfy({ $0.range.lowerBound >= length || $0.style.isEmphasisLike && $0.range.upperBound > length }) else {
             return false
         }
         // cmark-gfm finds a task box only on a line that starts with its item's marker, never after a quote's `>`.

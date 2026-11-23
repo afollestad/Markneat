@@ -362,6 +362,22 @@ extension DocumentEditTests {
         var document = MarkdownParser.parse(SourceBuffer("x\n"))
         document.replaceContent(at: 0, with: .inline(InlineContent(text: "# a", spans: [InlineSpan(0..<1, .strong(.asterisk))])))
         #expect(!document.canApply(.heading(level: 1), length: 2, at: 0))
+        // Code holding the marker is its text, even when it goes on past it.
+        document.replaceContent(at: 0, with: .inline(InlineContent(text: "# a", spans: [InlineSpan(0..<3, .code(backticks: 1))])))
+        #expect(!document.canApply(.heading(level: 1), length: 2, at: 0))
+    }
+
+    /// A marker typed at the start of a bold, italic, struck or underlined run takes its style, which goes on past it:
+    /// still a shortcut, the run kept on the rest.
+    @Test(arguments: [InlineStyle.strong(.asterisk), .emphasis(.underscore), .strikethrough(.tilde(count: 2)), .underline(tag: "u")])
+    func aMarkerInARunGoingOnPastItIsAShortcut(_ style: InlineStyle) {
+        var document = MarkdownParser.parse(SourceBuffer("x\n"))
+        document.replaceContent(at: 0, with: .inline(InlineContent(text: "# Note: more", spans: [InlineSpan(0..<7, style)])))
+        #expect(document.canApply(.heading(level: 1), length: 2, at: 0))
+        document.apply(.heading(level: 1), length: 2, at: 0)
+        #expect(document.leaves[0].kind == .heading(level: 1, style: .atx(closed: false)))
+        #expect(document.content(at: 0) == .inline(InlineContent(text: "Note: more", spans: [InlineSpan(0..<5, style)])))
+        #expect(readsBack(document))
     }
 
     /// Tab, ⇧Tab, Backspace at the start, and Return in every block of a document with every kind of container (emptied

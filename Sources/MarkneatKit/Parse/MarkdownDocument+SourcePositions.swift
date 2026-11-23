@@ -3,7 +3,7 @@ import Foundation
 /// Positions in a leaf's content as source bytes, and back, for carrying a caret between the rendered view and source
 /// mode. Each content line maps to its source line through `ContentExtractor`'s line origins, past the container
 /// prefixes and leaf syntax it strips; inline text maps to its content through the top-level run (`InlineOrigin`)
-/// holding it, character by character, skipping the run's markup.
+/// holding it, character by character, skipping the run's markup; a table row's text, cell by cell.
 extension MarkdownDocument {
     /// The source byte `position` stands at, or `nil` when its leaf no longer points into the source (an edit since). A
     /// leaf that writes nothing at the end (`unwrittenStart`: the editor's paragraph for the caret there) stands at the
@@ -30,6 +30,23 @@ extension MarkdownDocument {
             return nil
         }
         return DocumentPosition(index: index, offset: map.display(ofContent: map.content(ofSource: offset)))
+    }
+
+    /// Where the source bytes `range` show, as `position(atSourceOffset:)` places each end. Content that shows nothing
+    /// (a link's destination or title, an `<a href>` tag, an image's source) shows at one place: there, the link or
+    /// image in the same run whose text ends at that place, or else starts there, is what shows it, so a search match in
+    /// it selects the link rather than a place beside it. Other markup showing nothing stays a caret (an entity's name or
+    /// a `<br>`'s letters even ending a link's text), unless it's in a run with a link at that place (a delimiter around
+    /// it, `**[Docs](…)**`), which takes it for the link's.
+    public func shownRange(ofSource range: Range<Int>) -> (start: DocumentPosition, end: DocumentPosition)? {
+        guard let start = position(atSourceOffset: range.lowerBound), let end = position(atSourceOffset: range.upperBound) else {
+            return nil
+        }
+        guard start == end, !range.isEmpty, start.index < unwrittenStart, let map = LeafSourceMap(leaves[start.index], in: self),
+              let link = map.link(showingSource: range, at: start.offset) else {
+            return (start, max(start, end))
+        }
+        return (DocumentPosition(index: start.index, offset: link.lowerBound), DocumentPosition(index: start.index, offset: link.upperBound))
     }
 
     /// The last leaf before `end` whose source starts at or before `offset`, by binary search over leaves in source
@@ -69,8 +86,10 @@ private struct LeafSourceMap {
         /// A text block's text is its content, byte for byte.
         case same(String)
         /// Inline text, against the content run by run.
-        case inline(InlineMap)
-        /// No text (a table row, a divider): every offset is the leaf's start.
+        case inline(InlineSourceMap)
+        /// A table row's cells, each against its bytes.
+        case cells(CellsMap)
+        /// No text (a delimiter row, a divider): every offset is the leaf's start.
         case none
     }
 
@@ -88,10 +107,12 @@ private struct LeafSourceMap {
         lineStarts = starts
         switch LeafContentReader.content(of: leaf, in: document) {
         case .inline(let inline):
-            display = .inline(InlineMap(inline, content: extracted.text))
+            display = .inline(InlineSourceMap(inline, content: extracted.text))
         case .text(let text):
             display = .same(text)
-        case .cells, .none:
+        case .cells(let cells):
+            display = .cells(CellsMap(cells, content: extracted.text))
+        case .none:
             display = .none
         }
     }
@@ -109,6 +130,8 @@ private struct LeafSourceMap {
             return text.utf8.distance(from: text.utf8.startIndex, to: index)
         case .inline(let map):
             return map.content(ofDisplay: offset)
+        case .cells(let map):
+            return map.content(ofDisplay: offset)
         case .none:
             return 0
         }
@@ -125,9 +148,61 @@ private struct LeafSourceMap {
             return text.utf16.distance(from: text.utf16.startIndex, to: index)
         case .inline(let map):
             return map.display(ofContent: byte)
+        case .cells(let map):
+            return map.display(ofContent: byte)
         case .none:
             return 0
         }
+    }
+
+    /// The display range of the link or image showing the source bytes `range`, which show nothing but at `offset`
+    /// (`MarkdownDocument.shownRange(ofSource:)`), when they're past one content byte (not a block's syntax).
+    func link(showingSource range: Range<Int>, at offset: Int) -> Range<Int>? {
+        let byte = content(ofSource: range.lowerBound)
+        guard byte < content(ofSource: range.upperBound) else {
+            return nil
+        }
+        // Bytes inside the character before the place (a reference's name) are its markup, not a link's.
+        switch display {
+        case .inline(let map):
+            guard !map.isInsideCharacter(before: offset, at: byte) else {
+                return nil
+            }
+            return Self.link(in: map.spans, at: offset, within: map.runDisplay(ofContent: byte))
+        case .cells(let map):
+            guard let (column, run) = map.runDisplay(ofContent: byte) else {
+                return nil
+            }
+            let start = CellPosition.start(of: column, in: map.cells)
+            let cell = map.written[column]
+            guard !cell.map.isInsideCharacter(before: offset - start, at: cell.read(ofContent: byte)) else {
+                return nil
+            }
+            return Self.link(in: map.cells[column].spans, at: offset - start, within: run).map { ($0.lowerBound + start)..<($0.upperBound + start) }
+        case .same, .none:
+            return nil
+        }
+    }
+
+    /// The innermost link or image in `spans`, showing within `run` (a link beside the run, the next one's or one before,
+    /// isn't what shows its markup), whose text ends at `offset`, or else starts there.
+    private static func link(in spans: [InlineSpan], at offset: Int, within run: Range<Int>?) -> Range<Int>? {
+        guard let run else {
+            return nil
+        }
+        let links = spans.filter { span in
+            guard !span.range.isEmpty, span.range.overlaps(run) else {
+                return false
+            }
+            switch span.style {
+            case .link, .image:
+                return true
+            default:
+                return false
+            }
+        }
+        let ending = links.filter { $0.range.upperBound == offset }
+        return (ending.isEmpty ? links.filter { $0.range.lowerBound == offset } : ending).min { $0.range.count < $1.range.count }?.range
     }
 
     // MARK: Content ↔ source
@@ -158,164 +233,91 @@ private struct LeafSourceMap {
     }
 }
 
-/// Inline text against its content: each top-level run's displayed characters matched, in order, to the content
-/// characters that show them, the run's markup passed over.
-private struct InlineMap {
-    let display: [Scalar]
-    let content: [Scalar]
-    let contentLength: Int
-    /// The origins' display ranges against the content scalars their source covers, in order (the origins partition
-    /// the content). Without origins, the whole text is one run.
-    let runs: [Run]
-    /// For each display scalar, the content scalar it was matched to, or `nil` where none was (markup it replaced, such
-    /// as an entity).
-    let matches: [Int?]
+/// A table row's text against its content: the row's text is its cells' joined by one unit each
+/// (`CellPosition`), and each cell is inline text against its bytes (`GFMTableSplitter`), with `\|` read as `|`.
+/// Bytes between cells stand at the end of the cell before their pipe and the start of the one after it.
+private struct CellsMap {
+    let cells: [InlineContent]
+    /// The cells the row's bytes write, up to as many as the table shows, each with where its bytes are in the content.
+    let written: [Cell]
 
-    struct Scalar {
-        let value: UInt32
-        /// Its offset in UTF-16 units (display) or UTF-8 bytes (content).
-        let offset: Int
-    }
+    struct Cell {
+        let range: Range<Int>
+        let map: InlineSourceMap
+        /// Where each `\|` is in the cell's bytes as read (its `|`), in order.
+        let escapes: [Int]
+        /// The pipe after the cell in the content, or the content's end where none follows.
+        let pipe: Int
 
-    struct Run {
-        let display: Range<Int>
-        let content: Range<Int>
-    }
-
-    init(_ inline: InlineContent, content bytes: [UInt8]) {
-        display = Self.scalars(ofUTF16: Array(inline.text.utf16))
-        content = Self.scalars(ofUTF8: bytes)
-        contentLength = bytes.count
-        runs = Self.runs(of: inline, display: display, content: content)
-        var matches = [Int?](repeating: nil, count: display.count)
-        for run in runs {
-            Self.align(run, display: display, content: content, into: &matches)
+        /// The content byte the cell's byte as read stands at: past the backslashes before it.
+        func content(ofRead byte: Int) -> Int {
+            range.lowerBound + byte + escapes.prefix { $0 < byte }.count
         }
-        self.matches = matches
+
+        /// The cell's byte as read that a content byte stands at: a backslash as the `|` after it.
+        func read(ofContent byte: Int) -> Int {
+            let offset = min(max(byte - range.lowerBound, 0), range.count)
+            let before = escapes.enumerated().prefix { $0.element + $0.offset < offset }.count
+            return offset - before
+        }
     }
 
-    /// The content byte the display offset (UTF-16) stands at: a run's first character maps to the run's start, before
-    /// its opening markup; any other to its matched character.
+    init(_ cells: [InlineContent], content: [UInt8]) {
+        self.cells = cells
+        let ranges = Array(GFMTableSplitter.cells(in: content).prefix(cells.count))
+        written = ranges.enumerated().map { column, range in
+            var read: [UInt8] = []
+            var escapes: [Int] = []
+            var index = range.lowerBound
+            while index < range.upperBound {
+                if content[index] == UInt8(ascii: "\\"), index + 1 < range.upperBound, content[index + 1] == UInt8(ascii: "|") {
+                    escapes.append(read.count)
+                    index += 1
+                }
+                read.append(content[index])
+                index += 1
+            }
+            let next = column + 1 < ranges.count ? ranges[column + 1].lowerBound : content.count
+            let pipe = content[range.upperBound..<next].firstIndex(of: UInt8(ascii: "|")) ?? next
+            return Cell(range: range, map: InlineSourceMap(cells[column], content: read), escapes: escapes, pipe: pipe)
+        }
+    }
+
     func content(ofDisplay offset: Int) -> Int {
-        guard let index = display.firstIndex(where: { $0.offset >= offset }),
-              let run = runs.first(where: { $0.display.contains(index) }) else {
-            return contentLength
+        let place = CellPosition(offset, in: cells)
+        guard place.column < written.count else {
+            return written.last?.range.upperBound ?? 0
         }
-        if index == run.display.lowerBound {
-            return byte(ofScalar: run.content.lowerBound)
-        }
-        if let match = matches[index] {
-            return content[match].offset
-        }
-        // Unmatched: just past the last character before it that was.
-        let previous = (run.display.lowerBound..<index).reversed().first { matches[$0] != nil }
-        return previous.flatMap { matches[$0] }.map { byte(ofScalar: $0 + 1) } ?? byte(ofScalar: run.content.lowerBound)
+        let cell = written[place.column]
+        return cell.content(ofRead: cell.map.content(ofDisplay: place.offset))
     }
 
-    /// The display offset (UTF-16) the content byte stands at: before the first character matched at or after it in
-    /// its run, or at the run's end when it's in the run's closing markup.
     func display(ofContent byte: Int) -> Int {
-        let scalar = content.firstIndex { $0.offset >= byte } ?? content.count
-        guard let run = runs.first(where: { $0.content.contains(scalar) }) else {
-            return displayOffset(ofScalar: display.count)
+        guard let column = column(ofContent: byte) else {
+            return 0
         }
-        if scalar == run.content.lowerBound {
-            return displayOffset(ofScalar: run.display.lowerBound)
+        let cell = written[column]
+        let start = CellPosition.start(of: column, in: cells)
+        if byte > cell.range.upperBound {
+            return byte <= cell.pipe || column + 1 == written.count ? start + cells[column].length : start + cells[column].length + 1
         }
-        let after = run.display.first { (matches[$0] ?? -1) >= scalar }
-        return displayOffset(ofScalar: after ?? run.display.upperBound)
+        return start + cell.map.display(ofContent: cell.read(ofContent: byte))
     }
 
-    private func byte(ofScalar index: Int) -> Int {
-        index < content.count ? content[index].offset : contentLength
+    /// The column holding content byte `byte` and the display range, in that cell's text, of the run holding it.
+    func runDisplay(ofContent byte: Int) -> (column: Int, run: Range<Int>)? {
+        guard let column = column(ofContent: byte), byte <= written[column].range.upperBound else {
+            return nil
+        }
+        let cell = written[column]
+        return cell.map.runDisplay(ofContent: cell.read(ofContent: byte)).map { (column, $0) }
     }
 
-    private func displayOffset(ofScalar index: Int) -> Int {
-        if index < display.count {
-            return display[index].offset
+    /// The last written cell starting at or before `byte`, or the first.
+    private func column(ofContent byte: Int) -> Int? {
+        guard !written.isEmpty else {
+            return nil
         }
-        return display.last.map { $0.offset + ($0.value > 0xFFFF ? 2 : 1) } ?? 0
-    }
-
-    /// Each origin's display range and the content bytes its source covers, as scalar ranges, found in one pass: both
-    /// advance in order.
-    private static func runs(of inline: InlineContent, display: [Scalar], content: [Scalar]) -> [Run] {
-        guard !inline.origins.isEmpty else {
-            return [Run(display: 0..<display.count, content: 0..<content.count)]
-        }
-        var runs: [Run] = []
-        var byte = 0
-        var displayCursor = 0
-        var contentCursor = 0
-        func advance(_ cursor: inout Int, in scalars: [Scalar], to offset: Int) {
-            while cursor < scalars.count, scalars[cursor].offset < offset {
-                cursor += 1
-            }
-        }
-        for origin in inline.origins {
-            advance(&displayCursor, in: display, to: origin.displayRange.lowerBound)
-            advance(&contentCursor, in: content, to: byte)
-            let displayStart = displayCursor
-            let contentStart = contentCursor
-            byte += origin.source.utf8.count
-            advance(&displayCursor, in: display, to: origin.displayRange.upperBound)
-            advance(&contentCursor, in: content, to: byte)
-            runs.append(Run(display: displayStart..<displayCursor, content: contentStart..<contentCursor))
-        }
-        return runs
-    }
-
-    /// Matches each display character of `run` to the next content character that could have shown it, in order,
-    /// looking a bounded way ahead: markup in between is passed over, and a character with no match (an entity's
-    /// result) stays unmatched without moving the search.
-    private static func align(_ run: Run, display: [Scalar], content: [Scalar], into matches: inout [Int?]) {
-        var cursor = run.content.lowerBound
-        for index in run.display {
-            let limit = min(run.content.upperBound, cursor + 4_096)
-            var candidate = cursor
-            while candidate < limit, !shows(display[index].value, content[candidate].value) {
-                candidate += 1
-            }
-            if candidate < limit {
-                matches[index] = candidate
-                cursor = candidate + 1
-            }
-        }
-    }
-
-    /// Whether a content character can be the source of a displayed one: itself, or the line ending a soft break
-    /// (shown as a space) or a hard break (U+2028) stands for, or the opening of an image (U+FFFC).
-    private static func shows(_ shown: UInt32, _ source: UInt32) -> Bool {
-        if shown == source {
-            return true
-        }
-        switch shown {
-        case 0x20, 0x2028:
-            return source == 0x0A
-        case 0xFFFC:
-            return source == 0x21 || source == 0x3C
-        default:
-            return false
-        }
-    }
-
-    private static func scalars(ofUTF8 bytes: [UInt8]) -> [Scalar] {
-        var result: [Scalar] = []
-        var offset = 0
-        for scalar in String(utf8: bytes).unicodeScalars {
-            result.append(Scalar(value: scalar.value, offset: offset))
-            offset += UTF8.width(scalar)
-        }
-        return result
-    }
-
-    private static func scalars(ofUTF16 units: [UInt16]) -> [Scalar] {
-        var result: [Scalar] = []
-        var offset = 0
-        for scalar in String(decoding: units, as: UTF16.self).unicodeScalars {
-            result.append(Scalar(value: scalar.value, offset: offset))
-            offset += UTF16.width(scalar)
-        }
-        return result
+        return written.lastIndex { $0.range.lowerBound <= byte } ?? 0
     }
 }

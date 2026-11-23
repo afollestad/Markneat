@@ -12,7 +12,8 @@ public struct WorkspaceSearchMatch: Sendable, Hashable, Identifiable {
     public let preview: String
     /// The match within `preview`, in UTF-16 offsets.
     public let highlight: Range<Int>
-    /// The match within the file's text, in UTF-8 offsets, which a jump selects (`MarkdownDocument.position(atSourceOffset:)`).
+    /// The match within the file's text, in UTF-8 offsets, which a jump selects where it shows
+    /// (`MarkdownDocument.shownRange(ofSource:)`).
     public let sourceRange: Range<Int>
 }
 
@@ -207,12 +208,11 @@ public enum WorkspaceSearcher {
         let written = isEdited ? MarkdownSerializer.serialize(document, verifyingContext: false) : nil
         let placed = written?.document ?? document
         guard let text = String(bytes: written?.bytes ?? document.source.bytes, encoding: .utf8),
-              let range = relocated(match, query: query, in: text), let start = placed.position(atSourceOffset: range.lowerBound),
-              let end = placed.position(atSourceOffset: range.upperBound) else {
+              let range = relocated(match, query: query, in: text), let (start, end) = placed.shownRange(ofSource: range) else {
             return nil
         }
         guard written != nil else {
-            return (start, max(start, end))
+            return (start, end)
         }
         let carried = document.position(of: start, in: placed)
         return (carried, max(carried, document.position(of: end, in: placed, endingRange: true)))

@@ -101,6 +101,17 @@ extension BlockListView {
         // Empty in the block (a match from its end on, past the break after it), it's empty where it shows: a range's end
         // maps before spaces the view shows past the text, its start after them.
         let end = range.length == 0 || last == first ? start : shownPosition(ofModel: last, endingRange: true)
+        showFound(from: start, to: end)
+        // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
+        // it: while the find bar keeps the keyboard, no block takes it to say so.
+        concealSource(unlessShowing: first.index)
+    }
+
+    /// Selects from `start` to `end` (where they show): in the block while the document has the keyboard, or as the
+    /// list's selection while the find bar does, which keeps typing in its field.
+    private func showFound(from start: DocumentPosition, to end: DocumentPosition) {
+        // Placed, not moved up or down: the next ↑ or ↓ starts from here.
+        stickyX = nil
         let responder = window?.firstResponder
         if responder === canvas || responder is TextBlockView {
             select(anchor: start, focus: end)
@@ -109,9 +120,6 @@ extension BlockListView {
             selection = DocumentSelection(anchor: start, focus: end)
             collapseBlockSelections()
         }
-        // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
-        // it: while the find bar keeps the keyboard, no block takes it to say so.
-        concealSource(unlessShowing: first.index)
     }
 
     func revealFound(_ range: NSRange) {
@@ -338,7 +346,7 @@ extension BlockListView {
             return
         }
         let edits = replacements.compactMap { replacement in
-            Self.found(replacement.range, in: document).map { (leaf: $0.leaf, range: $0.local, string: replacement.string) }
+            Self.found(replacement.range, in: document).map { FoundEdit(leaf: $0.leaf, range: $0.local, string: replacement.string) }
         }.sorted { ($0.leaf, $0.range.lowerBound) > ($1.leaf, $1.range.lowerBound) }
         guard let first = edits.last?.leaf else {
             return
@@ -347,7 +355,12 @@ extension BlockListView {
         for edit in edits.reversed() where leaves.last != edit.leaf {
             leaves.append(edit.leaf)
         }
-        commitStructural(touching: first, named: name, selection: selection, changing: leaves) { document in
+        let blocks = blockSelection
+        let held = blocks == nil ? heldSelection() : nil
+        // Where the view was, with HTML find showed the source of as tall as it shows: the commit may show it rendered.
+        let revealed = revealedBlock.map { (block: $0, place: captureAnchor(columnGeometry())) }
+        let count = document.leaves.count
+        let committed = commitStructural(touching: first, named: name, selection: selection, blocks: blocks, changing: leaves) { document in
             // The blocks replaced in, with the text find read, which the document the change lands in can lack blanks of
             // (`takeModelText(ofLeaves:into:)`).
             takeModelText(ofLeaves: leaves, into: &document)
@@ -355,6 +368,91 @@ extension BlockListView {
                 document.replaceText(in: edit.range, ofLeaf: edit.leaf, with: edit.string)
             }
         }
+        // Showing its blocks afresh took the selection away; it comes back unless the commit came back with other blocks.
+        if committed, self.document?.leaves.count == count {
+            putBack(held, blocks: blocks, revealed: revealed, through: edits)
+        }
+    }
+
+    /// Selects again, after `edits` (find's, each in its block), what was selected before them, in HTML's source when
+    /// find had `revealed` it (with the view where it was then): blocks selected whole stay so. The match selected,
+    /// replaced, is a caret after what replaced it, as a text view leaves it (one that was only a caret too, AppKit's
+    /// Replace putting text in there); a selection or caret anywhere else stays on its text, where a text view would move
+    /// it after the replacement, which Replace All may make far away.
+    private func putBack(
+        _ held: DocumentSelection?,
+        blocks: BlockSelection?,
+        revealed: (block: BlockID, place: Anchor?)?,
+        through edits: [FoundEdit]
+    ) {
+        if let blocks {
+            selection = nil
+            blockSelection = blocks
+            collapseBlockSelections()
+            updateSelectionOverlay()
+            return
+        }
+        guard let held else {
+            return
+        }
+        // Untouched, in the view that still has the keyboard, it's there as it was: selected again, a composition's
+        // clause would go to its end and a caret at a wrapped line's end to the next line's start.
+        if held.anchor.index == held.focus.index, !edits.contains(where: { $0.leaf == held.anchor.index }),
+           let view = window?.firstResponder as? TextBlockView, let item = item(of: view), index.leaf(ofItem: item) == held.anchor.index {
+            return
+        }
+        let (start, end) = (held.start, held.end)
+        let replaced = edits.first { $0.leaf == start.index && start.index == end.index && $0.range == start.offset..<end.offset }
+        let caret = replaced.map { edit in
+            let lowerBound = Self.position(DocumentPosition(index: edit.leaf, offset: edit.range.lowerBound), after: edits)
+            return DocumentPosition(index: edit.leaf, offset: lowerBound.offset + edit.string.utf16.count)
+        }
+        let anchor = caret ?? Self.position(held.anchor, after: edits)
+        let focus = caret ?? Self.position(held.focus, after: edits)
+        // HTML find showed the source of, which the commit showed rendered again as it took the block's view away: shown
+        // again, with the view where it was over it, which the rendered block, shorter, couldn't hold.
+        if let revealed, revealedBlock != revealed.block, let document, document.leaves[anchor.index].id == revealed.block {
+            revealSource(ofLeaf: anchor.index, forFind: true)
+            tileBlocks(keeping: revealed.place)
+        }
+        // Mounted in place first: the commit pooled the blocks it showed afresh, and one scrolled away would take no caret.
+        mountingInPlace(ofLeaf: anchor.index) {
+            mountingInPlace(ofLeaf: focus.index) {
+                showFound(
+                    from: shownPosition(ofModel: anchor, endingRange: anchor != focus && focus < anchor),
+                    to: shownPosition(ofModel: focus, endingRange: anchor != focus && anchor < focus)
+                )
+            }
+        }
+    }
+
+    /// The selection or caret a replacement carries, in the model's text: the list's, or the one in the block that last
+    /// had the keyboard, its anchor where the person started it.
+    private func heldSelection() -> DocumentSelection? {
+        if let selection {
+            return DocumentSelection(anchor: modelPosition(ofShown: selection.anchor), focus: modelPosition(ofShown: selection.focus))
+        }
+        guard let (start, end) = selectedRange() ?? lastSelectedRange() else {
+            return nil
+        }
+        let backward = keyboardBlock.map { $0.selectedRange().length > 0 && $0.anchorLocation == NSMaxRange($0.selectedRange()) } ?? false
+        let (anchor, focus) = backward ? (end, start) : (start, end)
+        return DocumentSelection(anchor: modelPosition(ofShown: anchor), focus: modelPosition(ofShown: focus))
+    }
+
+    /// Where `position` is once `edits` (each in its block, none overlapping) are made: past the text each one before it
+    /// put in, or right after what replaced the text it was inside.
+    private static func position(_ position: DocumentPosition, after edits: [FoundEdit]) -> DocumentPosition {
+        var shift = 0
+        // In the block's order: `edits` go last first.
+        for edit in edits.reversed() where edit.leaf == position.index && edit.range.lowerBound < position.offset {
+            let length = edit.string.utf16.count
+            guard position.offset >= edit.range.upperBound else {
+                return DocumentPosition(index: position.index, offset: edit.range.lowerBound + shift + length)
+            }
+            shift += length - edit.range.count
+        }
+        return DocumentPosition(index: position.index, offset: position.offset + shift)
     }
 
     /// `range` of find's string as the leaf holding its start and a range of that leaf's text, ending at most at the
@@ -366,4 +464,11 @@ extension BlockListView {
         let length = document.leaves[leafIndex].summary.displayLength
         return (leafIndex, min(range.location - start, length)..<min(NSMaxRange(range) - start, length))
     }
+}
+
+/// A replacement of a match: the leaf, the range of its text replaced, and what replaces it.
+private struct FoundEdit {
+    let leaf: Int
+    let range: Range<Int>
+    let string: String
 }
