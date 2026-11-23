@@ -204,22 +204,36 @@ extension EditorWindowTests {
 }
 
 extension EditorWindowTests.Editing {
-    /// A click on leaf `leaf`'s text at `offset`, pressed and released on its block's view.
-    func clickText(_ leaf: Int, _ offset: Int) throws {
+    /// A click on leaf `leaf`'s text at `offset`, pressed and released on its block's view: held for `ticks` of the drag's
+    /// timer, and slipping `slip` points to the right before it's released.
+    func clickText(_ leaf: Int, _ offset: Int, ticks: Int = 0, slip: CGFloat = 0) throws {
+        try clickText(leaf, at: try point(leaf, offset), ticks: ticks, slip: slip)
+    }
+
+    /// A click at `point`, in the window, on leaf `leaf`'s block's view, as `clickText(_:_:ticks:slip:)`.
+    func clickText(_ leaf: Int, at point: NSPoint, ticks: Int = 0, slip: CGFloat = 0) throws {
         let view = try #require(list.mounted[list.index.firstItem(ofLeaf: leaf)]?.view)
-        let point = try point(leaf, offset)
-        let event = { (type: NSEvent.EventType) throws -> NSEvent in
+        let released = NSPoint(x: point.x + slip, y: point.y)
+        let event = { (type: NSEvent.EventType, location: NSPoint) throws -> NSEvent in
             try #require(NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                with: type, location: location, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
             ))
         }
-        let release = try event(.leftMouseUp)
+        var events = try (0..<ticks).map { _ in try tick() }
+        if slip != 0 {
+            events.append(try event(.leftMouseDragged, released))
+        }
+        events.append(try event(.leftMouseUp, released))
         list.dragEvents = { follow in
-            _ = follow(release)
+            for event in events {
+                guard follow(event) else {
+                    return
+                }
+            }
         }
         defer { list.dragEvents = nil }
-        view.mouseDown(with: try event(.leftMouseDown))
+        view.mouseDown(with: try event(.leftMouseDown, point))
     }
 
     /// Gives the link card's address field (its last) the keyboard, as a click into it does.

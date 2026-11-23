@@ -213,10 +213,7 @@ extension EditorWindowTests.Editing {
     func drag(from start: NSPoint, through points: [NSPoint], ticks: Int = 0, midway: (() -> Void)? = nil) throws {
         var events = try points.map { try mouse(.leftMouseDragged, at: $0) }
         for _ in 0..<ticks {
-            events.append(try #require(NSEvent.otherEvent(
-                with: .periodic, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, subtype: 0, data1: 0, data2: 0
-            )))
+            events.append(try tick())
         }
         events.append(try mouse(.leftMouseUp, at: points.last ?? start))
         list.dragEvents = { follow in
@@ -232,6 +229,14 @@ extension EditorWindowTests.Editing {
         defer { list.dragEvents = nil }
         let target = try #require(window.contentView?.hitTest(window.contentView?.convert(start, from: nil) ?? start))
         target.mouseDown(with: try mouse(.leftMouseDown, at: start))
+    }
+
+    /// A tick of the timer that follows a drag while the button is held (`BlockListView.followDrag`).
+    func tick() throws -> NSEvent {
+        try #require(NSEvent.otherEvent(
+            with: .periodic, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, subtype: 0, data1: 0, data2: 0
+        ))
     }
 
     private func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {

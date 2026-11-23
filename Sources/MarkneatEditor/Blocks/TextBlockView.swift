@@ -272,10 +272,11 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         }
         list?.caretMovedByHand()
         if let list, event.clickCount == 1, modifiers.isEmpty, !isOnSelection(event) {
-            let extending = event.modifierFlags.contains(.shift)
-            list.trackSelection(from: event, extending: extending)
-            // A click (no drag) on a link shows its card, the keyboard staying here.
-            if !extending, let offset = characterIndex(under: event) {
+            let extending = event.modifierFlags.contains(.shift), composing = hasMarkedText()
+            let composedOver = composing ? characterIndex(under: event) : nil
+            let carry = list.trackSelection(from: event, extending: extending)
+            // A click (no drag) on a link shows its card, the keyboard staying here: found in the text the click saw.
+            if !extending, let offset = composing ? composedOver.map(carry) : characterIndex(under: event) {
                 list.clickedLink(in: self, at: offset)
             }
             return

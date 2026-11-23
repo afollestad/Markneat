@@ -279,6 +279,101 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange() == NSRange(location: 6, length: 6))
     }
 
+    /// A click as a composition lands, one character closing Markdown (a dead key's still waiting), puts the caret where
+    /// the click was in the text it saw: before the Markdown, in the text it styles, or after it, and on either side of
+    /// the closing key where it stays (`'` after `_so_`).
+    @Test(arguments: [
+        (" *so", "*", "Say so then more.", 2, 2), (" *so", "*", "Say so then more.", 4, 4), (" *so", "*", "Say so then more.", 5, 4),
+        (" *so", "*", "Say so then more.", 6, 5), (" *so", "*", "Say so then more.", 8, 6), (" *so", "*", "Say so then more.", 14, 12),
+        (" _so_", "'", "Say so' then more.", 5, 4), (" _so_", "'", "Say so' then more.", 7, 6), (" _so_", "'", "Say so' then more.", 8, 6),
+        (" _so_", "'", "Say so' then more.", 9, 7), (" _so_", "'", "Say so' then more.", 15, 13)
+    ])
+    func aClickAsACompositionClosesMarkdownPutsTheCaretWhereItWas(typed: String, composed: String, shown: String, clicked: Int, caret: Int) throws {
+        let editing = Editing("Say then more.\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        for character in typed {
+            editing.type(String(character))
+        }
+        let view = try #require(editing.focused)
+        view.setMarkedText(composed, selectedRange: NSRange(location: 1, length: 0), replacementRange: Self.nowhere)
+        try editing.clickText(0, clicked)
+        #expect(editing.markdown == "Say\(typed)\(composed) then more.\n")
+        #expect(view.string == shown)
+        #expect(editing.caret == DocumentPosition(index: 0, offset: caret))
+    }
+
+    /// So does a click on a link's last letter there: it shows the link's card. Held a moment (the drag's timer ticks),
+    /// or slipping a point, it's still a click there: the text moved under the pointer as the composition landed.
+    @Test(arguments: [(0, 0), (1, 0), (0, 1)])
+    func aClickOnALinkAsACompositionClosesMarkdownShowsItsCard(ticks: Int, slip: CGFloat) throws {
+        let editing = Editing("Say then [more](https://e.com).\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        for character in " `so" {
+            editing.type(String(character))
+        }
+        let view = try #require(editing.focused)
+        view.setMarkedText("`", selectedRange: NSRange(location: 1, length: 0), replacementRange: Self.nowhere)
+        try editing.clickText(0, ("Say `so` then mor" as NSString).length, ticks: ticks, slip: slip)
+        #expect(editing.markdown == "Say `so` then [more](https://e.com).\n")
+        #expect(editing.caret == DocumentPosition(index: 0, offset: ("Say so then mor" as NSString).length))
+        #expect(editing.list.linkCard != nil)
+    }
+
+    /// A composition that began an empty block takes the block's placeholder out after it as it lands: a click on the
+    /// right half of its last letter puts the caret after it.
+    @Test
+    func aClickAsACompositionLandsInAnEmptyBlockPutsTheCaretWhereItWas() throws {
+        let editing = Editing("Say.\n")
+        defer { editing.close() }
+        editing.place(0, Int.max)
+        try editing.key(36, "\r")
+        let view = try #require(editing.focused)
+        view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0), replacementRange: Self.nowhere)
+        #expect(view.string == "かな\u{200B}")
+        let before = editing.list.caretRect(in: view, at: 1)
+        let after = editing.list.caretRect(in: view, at: 2)
+        let point = editing.list.canvas.convert(NSPoint(x: before.minX + (after.minX - before.minX) * 0.75, y: after.midY), to: nil)
+        try editing.clickText(1, at: point)
+        #expect(editing.markdown == "Say.\n\nかな\n")
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 2))
+    }
+
+    /// A held click before the Markdown in a cell aligned right puts the caret there too: the text before moves sideways
+    /// as the Markdown comes out, though its place doesn't.
+    @Test
+    func aHeldClickBeforeMarkdownInARightAlignedCellPutsTheCaretThere() throws {
+        let editing = Editing("| Name | A much longer count header here |\n| --- | --: |\n| apples | Say then |\n")
+        defer { editing.close() }
+        editing.place(2, ("apples\tSay" as NSString).length)
+        for character in "`so" {
+            editing.type(String(character))
+        }
+        let view = try #require(editing.focused)
+        view.setMarkedText("`", selectedRange: NSRange(location: 1, length: 0), replacementRange: Self.nowhere)
+        try editing.clickText(2, 8, ticks: 1)
+        #expect(editing.markdown == "| Name | A much longer count header here |\n| --- | --: |\n| apples | Say`so` then |\n")
+        #expect(view.selectedRange() == NSRange(location: 8, length: 0))
+    }
+
+    /// A drag from a press as a composition closes Markdown, past a slip, selects as any does: from where the press was
+    /// in the text it saw.
+    @Test
+    func aDragAsACompositionClosesMarkdownSelectsFromWhereItWas() throws {
+        let editing = Editing("Say then more.\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        for character in " *so" {
+            editing.type(String(character))
+        }
+        let view = try #require(editing.focused)
+        view.setMarkedText("*", selectedRange: NSRange(location: 1, length: 0), replacementRange: Self.nowhere)
+        try editing.clickText(0, 14, slip: 20)
+        #expect(view.selectedRange().location == 12)
+        #expect(view.selectedRange().length > 0)
+    }
+
     /// Lets the main run loop turn once, as it does after an input method's call returns.
     static func turnRunLoop() async {
         await withCheckedContinuation { continuation in
