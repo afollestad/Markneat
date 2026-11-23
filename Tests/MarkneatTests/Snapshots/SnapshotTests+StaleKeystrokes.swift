@@ -159,6 +159,28 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// A composition in the rendered view as another file opens lands in the file it was typed in, which then lets its
+    /// session go: nothing waits on a composition that ended with the switch.
+    @Test
+    @MainActor
+    func aCompositionLandsAsAnotherFileOpens() async throws {
+        let hosted = try await HostedWorkspace(files: ["Note.md": "One.\n", "Other.md": "Two.\n"], open: "Note.md")
+        defer { hosted.close() }
+        let list = try await hosted.list()
+        let session = try #require(hosted.window.document?.session)
+        list.placeCaret(at: DocumentPosition(index: 0, offset: 3))
+        let view = try #require(hosted.host.firstResponder as? TextBlockView)
+        view.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await waitUntil { session.hasUncommittedEdits }
+
+        await hosted.window.open("Other.md")
+        try await waitUntil { !session.hasUncommittedEdits && !session.hasUnsavedChanges }
+        #expect(try String(contentsOf: session.url, encoding: .utf8) == "Oneあ.\n")
+        #expect(hosted.window.openFile == "Other.md")
+        try await waitUntil { session.phase == .closed }
+        await hosted.window.deactivate()
+    }
+
     /// Lets the main actor run, a job at a time and without laying the window out, until `condition` holds (10 s at most).
     private static func yield(until condition: () -> Bool) async {
         let deadline = ContinuousClock.now + .seconds(10)

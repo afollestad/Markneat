@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The result of a save attempt.
@@ -24,13 +23,13 @@ enum SaveMode: Equatable, Sendable {
     case recreating
 
     /// An unknown stamp expects one no file has, so the save compares content before writing rather than skipping the
-    /// check.
-    func expectation(known: FileStamp?) -> WriteExpectation {
+    /// check. `content`, the digest of the text last read or written, is checked too where the stamp's clock is coarse.
+    func expectation(known: FileStamp?, content: Data?) -> WriteExpectation {
         switch self {
         case .edits:
-            .stamp(known ?? .unmatched)
+            .stamp(known ?? .unmatched, content: content)
         case .overwriting(let stamp):
-            .stamp(stamp ?? .unmatched)
+            .stamp(stamp ?? .unmatched, content: content)
         case .recreating:
             .missing
         }
@@ -141,7 +140,7 @@ actor DocumentFileAgent {
             return .upToDate
         }
         let serialized = MarkdownSerializer.serialize(document)
-        var expectation = mode.expectation(known: knownStamp)
+        var expectation = mode.expectation(known: knownStamp, content: knownDigest)
         for _ in 0..<3 {
             let current = state.snapshot
             guard current.canSave(mode) else {
@@ -167,7 +166,7 @@ actor DocumentFileAgent {
                     // Something other than the last version is there, and nothing says what; it isn't overwritten unseen.
                     return .failed("The file changed on disk and couldn't be read.", generation: snapshot.generation)
                 case .unchanged:
-                    expectation = SaveMode.edits.expectation(known: knownStamp)
+                    expectation = SaveMode.edits.expectation(known: knownStamp, content: knownDigest)
                     continue
                 }
             } catch {
@@ -204,6 +203,6 @@ actor DocumentFileAgent {
     }
 
     private static func digest(_ bytes: [UInt8]) -> Data {
-        Data(SHA256.hash(data: bytes))
+        MarkdownFileStore.digest(ofText: bytes)
     }
 }

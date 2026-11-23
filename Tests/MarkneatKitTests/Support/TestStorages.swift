@@ -30,6 +30,39 @@ final class FlakyStorage: DocumentStorage {
     }
 }
 
+/// Real files whose writes land with a whole-second modification time, as on HFS+ or exFAT.
+final class CoarseClockStorage: DocumentStorage {
+    private let base = FileSystemDocumentStorage()
+
+    func read(_ url: URL, presenter: (any NSFilePresenter)?) throws -> LoadedMarkdownFile {
+        try base.read(url, presenter: presenter)
+    }
+
+    func write(
+        _ text: [UInt8],
+        encoding: TextEncoding,
+        to url: URL,
+        presenter: (any NSFilePresenter)?,
+        expecting expectation: WriteExpectation
+    ) throws -> FileStamp? {
+        _ = try base.write(text, encoding: encoding, to: url, presenter: presenter, expecting: expectation)
+        try Self.coarsen(url)
+        return FileStamp.of(url)
+    }
+
+    func stamp(of url: URL) -> FileStamp? {
+        base.stamp(of: url)
+    }
+
+    /// Cuts the modification time of the file at `url` to its whole second.
+    static func coarsen(_ url: URL) throws {
+        let path = MarkdownFileStore.writeTarget(for: url).path
+        let modified = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date ?? Date()
+        let whole = Date(timeIntervalSinceReferenceDate: modified.timeIntervalSinceReferenceDate.rounded(.down))
+        try FileManager.default.setAttributes([.modificationDate: whole], ofItemAtPath: path)
+    }
+}
+
 /// Files in memory, which no file presenter hears about: a test decides exactly when a session learns of another app's
 /// write, by calling the agent itself.
 final class InMemoryStorage: DocumentStorage {
@@ -44,6 +77,8 @@ final class InMemoryStorage: DocumentStorage {
     let beforeWrite = Mutex<(@Sendable () -> Void)?>(nil)
     /// Makes reads fail, as for a file another app turned into binary data.
     let failsReads = Mutex(false)
+    /// What reads say keeps the file from being saved, as for one another app made read-only.
+    let readsAs = Mutex<ReadOnlyReason?>(nil)
     /// Runs as a stamp is taken, the first step of every disk check, to hold a check open.
     let beforeStamp = Mutex<(@Sendable () -> Void)?>(nil)
     /// Counts stamps taken: one per disk check.
@@ -77,7 +112,7 @@ final class InMemoryStorage: DocumentStorage {
         return LoadedMarkdownFile(
             source: SourceBuffer(bytes: file.bytes),
             encoding: .utf8(byteOrderMark: false),
-            readOnlyReason: nil,
+            readOnlyReason: readsAs.withLock { $0 },
             stamp: Self.stamp(file)
         )
     }

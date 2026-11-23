@@ -46,6 +46,8 @@ struct DocumentSessionTests {
         clock.advance(by: .milliseconds(1_000))
         try await waitUntil { session.isAutosaveWaiting }
         #expect(try contents(of: url) == Self.original)
+        // The deadline goes too: left sleeping, it would save again at a time later edits didn't set.
+        try await waitUntil { clock.pendingSleepers == 0 }
 
         // Due already, the save goes ahead as soon as they're taken back.
         session.hasUncommittedEdits = false
@@ -300,28 +302,6 @@ struct DocumentSessionTests {
         await session.checkDisk()
         #expect(!session.isDeleted)
         try await waitUntil { session.bodyText(at: 0) == "Back" }
-        await session.close()
-    }
-
-    /// A disk check can find no file while it's mid-move; the move notice that follows restores the session there.
-    @Test
-    func moveNoticeAfterAMissingFileFollowsIt() async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.cleanUp() }
-        let (session, url) = try await open(Self.original, in: folder, clock: ManualClock())
-        let moved = folder.url.appendingPathComponent("Moved.md")
-
-        try FileManager.default.moveItem(at: url, to: moved)
-        await session.checkDisk()
-        #expect(session.isDeleted)
-        session.presenter.presentedItemDidMove(to: moved)
-        try await waitUntil { !session.isDeleted }
-        #expect(session.url == moved)
-        #expect(session.reloadCount == 0)
-        session.edit { $0.setBody("Followed") }
-        await session.flush()
-        #expect(try contents(of: moved) == "# Title\n\nFollowed\n")
-        #expect(!FileManager.default.fileExists(atPath: url.path))
         await session.close()
     }
 

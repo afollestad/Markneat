@@ -78,7 +78,7 @@ public final class DocumentSession {
     @ObservationIgnored private var heldReparse: (document: MarkdownDocument, generation: Int)?
     /// Why the file stopped being writable, found while edits were uncommitted: editing goes on until they land
     /// (`turnReadOnly(_:)`).
-    @ObservationIgnored private var heldReadOnlyReason: ReadOnlyReason?
+    @ObservationIgnored var heldReadOnlyReason: ReadOnlyReason?
     /// An autosave came due while edits were uncommitted, and waits for them.
     private(set) var isAutosaveWaiting = false
     /// Edits in the document that aren't on disk yet, or a conflict that awaits a choice.
@@ -330,10 +330,19 @@ public final class DocumentSession {
     /// The file stopped being writable (`reason`), or can be written again (`nil`). Saves stop at once, since a write
     /// would only fail (and fail another app's coordinated read that asks for one); editing stops only once uncommitted
     /// edits (an input method's composition, source mode's typing) have landed, which would otherwise be refused, and
-    /// lost, as a change on disk waits for them.
-    func turnReadOnly(_ reason: ReadOnlyReason?) {
-        if state.snapshot.isReadOnly != (reason != nil) {
+    /// lost, as a change on disk waits for them. Writable again, edits from before the turn save as any edits do.
+    ///
+    /// A file found undecodable makes the session read-only only while the text it shows is that file's lossy decoding
+    /// (`adopt`). Beside the person's own text (a conflict held over it) it says nothing of whether the file can be
+    /// written, so it's taken as writable: a write over it (Keep Mine) finds out, and fails visibly if it can't.
+    func turnReadOnly(_ found: ReadOnlyReason?) {
+        let reason = found == .undecodable && (heldReadOnlyReason ?? readOnlyReason) != .undecodable ? nil : found
+        let wasReadOnly = state.snapshot.isReadOnly
+        if wasReadOnly != (reason != nil) {
             state.update { $0.isReadOnly = reason != nil }
+        }
+        if wasReadOnly, reason == nil, hasUnsavedEdits {
+            scheduleAutosave()
         }
         guard reason == nil || !hasUncommittedEdits else {
             heldReadOnlyReason = reason
@@ -342,6 +351,11 @@ public final class DocumentSession {
         heldReadOnlyReason = nil
         if readOnlyReason != reason {
             readOnlyReason = reason
+            if reason != nil {
+                // The read-only notice says why nothing saves now; a failure from before would sit beside it, and
+                // retrying it can't clear it.
+                saveFailure = nil
+            }
         }
     }
 
@@ -368,9 +382,9 @@ public final class DocumentSession {
             }
             guard !hasUncommittedEdits else {
                 isAutosaveWaiting = true
-                // Spent: a deadline left set would never be armed again.
-                autosaveTask = nil
-                deadlineTask = nil
+                // Both spent: the save waits for the edits to land, and the other timer, left sleeping, would save again
+                // later, at a deadline the next edits didn't set.
+                cancelAutosave()
                 return
             }
             await performSave(.edits)
@@ -439,6 +453,8 @@ public final class DocumentSession {
     func adopt(_ parsed: MarkdownDocument, from file: LoadedMarkdownFile, digest: Data?) {
         readOnlyReason = file.readOnlyReason
         heldReadOnlyReason = nil
+        // The document is the file's now: nothing unsaved is left to fail.
+        saveFailure = nil
         state.update { values in
             values.encoding = file.encoding
             values.isReadOnly = file.readOnlyReason != nil

@@ -25,6 +25,19 @@ struct WorkspaceRefTests {
         #expect(WorkspaceRef.folder(at: link) == .folder(FolderLocation(path: link.path, bookmark: Data())))
     }
 
+    /// A folder reached through other letter case, which the Mac's file system reads as the same, is the same folder:
+    /// one window, one workspace.
+    @Test
+    func aFolderReachedInOtherCaseEqualsItself() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let notes = folder.url.appendingPathComponent("Notes/Sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        let other = FolderLocation(url: folder.url.appendingPathComponent("notes/SUB", isDirectory: true))
+        #expect(other == FolderLocation(url: notes))
+        #expect(other.path.hasSuffix("/Notes/Sub"))
+    }
+
     @Test
     func internalAndFolderReferencesNeverCollide() {
         #expect(WorkspaceRef.internal(.notes) != .folder(FolderLocation(path: "notes", bookmark: Data())))

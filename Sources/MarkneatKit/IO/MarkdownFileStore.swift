@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A Markdown file as loaded from disk.
@@ -14,8 +15,10 @@ public struct LoadedMarkdownFile: Sendable {
 public enum WriteExpectation: Hashable, Sendable {
     /// Writes whatever is there.
     case anything
-    /// Writes only while the file has this stamp: nobody else wrote it since it was read.
-    case stamp(FileStamp)
+    /// Writes only while the file has this stamp: nobody else wrote it since it was read. Where its clock is coarse
+    /// (`FileStamp.isCoarse`), only while it holds the text `content` is the digest of
+    /// (`MarkdownFileStore.digest(ofText:)`) too: a write of the same size within one tick there leaves the stamp alone.
+    case stamp(FileStamp, content: Data? = nil)
     /// Writes only while there's no file, as when restoring a deleted one.
     case missing
 
@@ -24,7 +27,7 @@ public enum WriteExpectation: Hashable, Sendable {
         switch self {
         case .anything:
             true
-        case .stamp(let expected):
+        case .stamp(let expected, _):
             stamp == expected
         case .missing:
             stamp == nil
@@ -46,6 +49,13 @@ public struct FileStamp: Hashable, Sendable {
         self.modified = modified
         self.size = size
         self.fileNumber = fileNumber
+    }
+
+    /// Whether the modification time is a whole second, as file systems that keep no finer time record (HFS+, exFAT,
+    /// some network shares). APFS keeps nanoseconds, but a file unzipped or copied with its times there can have a whole
+    /// second too: that costs a save one read of the file, until a write of Markneat's gives it a finer time.
+    var isCoarse: Bool {
+        modified.map { $0.timeIntervalSinceReferenceDate.rounded() == $0.timeIntervalSinceReferenceDate } ?? false
     }
 
     /// The stamp of the file at `url`, following symlinks; `nil` when there's no file, as behind a broken symlink.
@@ -111,7 +121,8 @@ public enum MarkdownFileStore {
         var stamp: FileStamp?
         coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordinationError) { writeURL in
             do {
-                guard expectation.holds(for: FileStamp.of(writeURL)) else {
+                let current = FileStamp.of(writeURL)
+                guard expectation.holds(for: current), holdsContent(expectation, at: writeURL, stamped: current) else {
                     throw MarkdownFileError.changedOnDisk
                 }
                 stamp = try replaceContents(of: writeURL, with: data)
@@ -123,6 +134,23 @@ public enum MarkdownFileStore {
             throw error
         }
         return stamp
+    }
+
+    /// The digest of decoded text, which tells a file's content apart from another's whatever its encoding.
+    static func digest(ofText bytes: [UInt8]) -> Data {
+        Data(SHA256.hash(data: bytes))
+    }
+
+    /// Whether the file at `url`, `stamped` as `expectation` expects, holds the text it expects where the stamp's clock
+    /// is too coarse to tell a write of the same size within one tick (`WriteExpectation.stamp`).
+    private static func holdsContent(_ expectation: WriteExpectation, at url: URL, stamped stamp: FileStamp?) -> Bool {
+        guard case .stamp(_, let content?) = expectation, stamp?.isCoarse == true else {
+            return true
+        }
+        guard let data = try? Data(contentsOf: url), let decoded = try? TextDecoder.decode(data) else {
+            return false
+        }
+        return digest(ofText: decoded.utf8) == content
     }
 
     private static func coordinatedRead(_ url: URL, filePresenter: (any NSFilePresenter)?) throws -> (Data, FileStamp?) {

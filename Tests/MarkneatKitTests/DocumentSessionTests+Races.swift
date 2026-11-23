@@ -356,6 +356,49 @@ extension DocumentSessionTests {
         await session.close()
     }
 
+    /// A disk check can find no file while it's mid-move; the move notice that follows restores the session there. In
+    /// memory: the system tells a presenter of a real file moved under it, which would race the notice this sends.
+    @Test
+    func moveNoticeAfterAMissingFileFollowsIt() async throws {
+        let storage = InMemoryStorage()
+        let session = try await openInMemory(storage)
+        let moved = URL(fileURLWithPath: "/virtual/Moved.md")
+
+        storage.move(from: Self.url, to: moved)
+        await session.checkDisk()
+        #expect(session.isDeleted)
+        session.presenter.presentedItemDidMove(to: moved)
+        try await waitUntil { !session.isDeleted }
+        #expect(session.url == moved)
+        #expect(session.reloadCount == 0)
+        session.edit { $0.setBody("Followed") }
+        await session.flush()
+        #expect(storage.text(at: moved) == "# Title\n\nFollowed\n")
+        #expect(storage.text(at: Self.url) == nil)
+        await session.close()
+    }
+
+    /// Use Theirs takes whether the file can be written from the disk as it is then, not as it was when the conflict was
+    /// found: a file made read-only meanwhile stays so. In memory: the system tells a presenter of a real file's
+    /// permissions changing, which would do the check this waits for.
+    @Test
+    func useTheirsTakesTheFileAsItIsNow() async throws {
+        let storage = InMemoryStorage()
+        let session = try await openInMemory(storage)
+        session.edit { $0.setBody("Mine") }
+        storage.put("# Title\n\nTheirs\n", at: Self.url)
+        await session.checkDisk()
+        try #require(session.hasConflict)
+        storage.readsAs.withLock { $0 = .notWritable }
+        await session.checkDisk()
+        try #require(session.readOnlyReason == .notWritable)
+
+        await session.useTheirs()
+        try await waitUntil { session.readOnlyReason == .notWritable }
+        #expect(session.bodyText(at: 1) == "Theirs")
+        await session.close()
+    }
+
     private func openInMemory(_ storage: InMemoryStorage) async throws -> DocumentSession {
         storage.put(Self.original, at: Self.url)
         let session = DocumentSession(url: Self.url, storage: storage, clock: ManualClock())

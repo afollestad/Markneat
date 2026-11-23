@@ -43,6 +43,8 @@ extension DocumentSession {
         adopt(parsed, from: version.file, digest: version.digest)
         reloadCount += 1
         onDocumentReplaced?()
+        // The version was read when the conflict was found: whether the file can be written now is the disk's to say.
+        requestDiskCheck()
     }
 
     /// Writes a deleted file back where it was. The session stays deleted until the write is applied, so a check or
@@ -175,9 +177,11 @@ extension DocumentSession {
         onDocumentReplaced?()
     }
 
+    /// Holds `version` as a conflict, writable or not as it is: Keep Mine writes over it where it can be written.
     private func hold(_ version: DiskVersion) {
         cancelAutosave()
         setIncoming(version)
+        turnReadOnly(version.file.readOnlyReason)
     }
 
     /// A file that comes back (a `git checkout` restoring it, or another app's replacing save, which announces itself
@@ -196,11 +200,16 @@ extension DocumentSession {
         }
     }
 
-    /// Stops saving until the file comes back or `recreate()` writes it where it was.
+    /// Stops saving until the file comes back or `recreate()` writes it where it was. A file that's gone has no
+    /// permissions left to keep it from being written back; one shown as a lossy decoding stays read-only, since writing
+    /// back what it shows would write that damage.
     private func markDeleted() {
         cancelAutosave()
         isDeleted = true
         state.update { $0.isDeleted = true }
         url = state.snapshot.url
+        if (heldReadOnlyReason ?? readOnlyReason) == .notWritable {
+            turnReadOnly(nil)
+        }
     }
 }
