@@ -7,18 +7,31 @@ import Foundation
 /// The counts follow `InlineParser`'s display text closely; when a block is later parsed for display, its exact summary
 /// replaces this estimate.
 enum InlineMeasure {
+    /// Reads each child once (`CMarkNode.firstChild`), setting aside its inline HTML, whose tags show only when unmatched
+    /// (as `InlineBuilder` pairs them), which isn't known until all are seen.
     static func measure(_ node: CMarkNode) -> LeafSummary {
-        let children = node.children
-        // HTML tags show only when unmatched, as `InlineBuilder` pairs them.
-        let pairs = InlineBuilder.htmlPairs(children)
-        let paired = Set(pairs.keys).union(pairs.values)
         var summary = LeafSummary.zero
-        for (index, child) in children.enumerated() where !paired.contains(index) {
-            summary += measureInline(child)
+        var count = 0
+        var html: [CMarkNode] = []
+        var child = node.firstChild
+        while let current = child {
+            if current.type == CMARK_NODE_HTML_INLINE {
+                html.append(current)
+            } else {
+                summary += measureInline(current)
+            }
+            count += 1
+            child = current.next
+        }
+        // Pairing looks only at inline HTML, so the tags alone pair as they would among every child.
+        let pairs = InlineBuilder.htmlPairs(html)
+        let paired = Set(pairs.keys).union(pairs.values)
+        for (index, tag) in html.enumerated() where !paired.contains(index) {
+            summary += measureInline(tag)
         }
         if node.typeName == "table_row" || node.typeName == "table_header" {
             // `PlainTextProjection` separates cells.
-            summary.displayLength += max(children.count - 1, 0) * PlainTextProjection.cellSeparator.utf16.count
+            summary.displayLength += max(count - 1, 0) * PlainTextProjection.cellSeparator.utf16.count
         }
         return summary
     }
@@ -90,7 +103,12 @@ enum InlineMeasure {
     }
 
     /// Counts runs of letters and digits; any byte at or above 0x80 counts as a letter, so non-Latin words count too.
+    /// Bytes in contiguous memory (a native string's) are read straight from it, much faster than through an iterator.
     static func countWords<S: Sequence>(in utf8: S) -> Int where S.Element == UInt8 {
+        utf8.withContiguousStorageIfAvailable { countWords(inBytes: $0) } ?? countWords(inBytes: utf8)
+    }
+
+    private static func countWords<S: Sequence>(inBytes utf8: S) -> Int where S.Element == UInt8 {
         var count = 0
         var inWord = false
         for byte in utf8 {

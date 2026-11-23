@@ -5,14 +5,21 @@ import Foundation
 ///
 /// Each top-level node becomes one origin (an HTML open tag, the nodes up to its matching close tag, and the close tag
 /// together count as one), and origins partition the content's bytes, so writing every origin's source back reproduces
-/// the block exactly. A style span always lies entirely inside one origin.
+/// the block exactly (a NUL as the U+FFFD cmark read, `CMarkInput`). A style span always lies entirely inside one origin.
 struct InlineBuilder {
     let content: [UInt8]
     /// Line starts as cmark counts them (`InlineParser.lineLayout(of:in:)`).
     let lineStarts: [Int]
     /// Each break's line ending, or `nil` when the content's line endings couldn't be matched to its breaks.
     let breaks: [UnsafeMutablePointer<cmark_node>: Int]?
-    private var text = ""
+    /// Whether only the display text is built (`init(textOf:)`): no spans or origins, and no line layout to place a node
+    /// by, so what reads a position (a delimiter, a link's form, a node shown as its source) runs only in full mode. A
+    /// hard break's style, read from `breaks`, comes out a backslash nothing uses.
+    private let textOnly: Bool
+    /// Whether a text-only build met a node it shows as its source (`[](url)`), which only the line layout places: its
+    /// text is missing that node's, and the whole content has to be built instead.
+    private(set) var needsSource = false
+    private(set) var text = ""
     private var length = 0
     private var spans: [InlineSpan] = []
     private var origins: [InlineOrigin] = []
@@ -21,6 +28,15 @@ struct InlineBuilder {
         self.content = content
         self.lineStarts = lineStarts
         self.breaks = breaks
+        textOnly = false
+    }
+
+    /// Builds only `content`'s display text, the same as `result.text` would be unless `needsSource`.
+    init(textOf content: [UInt8]) {
+        self.content = content
+        lineStarts = []
+        breaks = nil
+        textOnly = true
     }
 
     var result: InlineContent {
@@ -28,6 +44,11 @@ struct InlineBuilder {
     }
 
     mutating func build(_ paragraph: CMarkNode) {
+        guard !textOnly else {
+            // The text is the children's in order, as each unit below appends its own.
+            appendChildren(of: paragraph)
+            return
+        }
         let children = paragraph.children
         let pairs = Self.htmlPairs(children)
         var units: [(nodes: Range<Int>, sourceStart: Int)] = []
@@ -86,7 +107,16 @@ struct InlineBuilder {
     // MARK: Nodes
 
     private mutating func appendChildren(of node: CMarkNode) {
-        let children = node.children
+        var first = node.firstChild
+        if textOnly {
+            // Each node read once (`CMarkNode.firstChild`), up to any inline HTML, whose tags pair only among those
+            // after: none before it can pair.
+            while let child = first, child.type != CMARK_NODE_HTML_INLINE {
+                append(child)
+                first = child.next
+            }
+        }
+        let children = first?.throughLastSibling ?? []
         let pairs = Self.htmlPairs(children)
         var openTags: [Int: OpenTag] = [:]
         for (index, child) in children.enumerated() {
@@ -95,7 +125,8 @@ struct InlineBuilder {
     }
 
     /// Appends one node of a sibling list, where `pairs` maps each matched HTML open tag to its close tag and
-    /// `openTags` tracks each open tag and where it began in the display text.
+    /// `openTags` tracks each open tag and where it began in the display text, by its close tag's index: a close tag
+    /// finds its own at once, where searching `pairs` for it took time in the square of a paragraph's tags.
     private mutating func appendSibling(
         _ node: CMarkNode,
         index: Int,
@@ -106,15 +137,15 @@ struct InlineBuilder {
             append(node)
             return
         }
-        if pairs[index] != nil {
-            openTags[index] = OpenTag(start: length, tag: tag, literal: node.literal)
-        } else if let open = pairs.first(where: { $0.value == index })?.key, let opened = openTags.removeValue(forKey: open) {
+        if let close = pairs[index] {
+            openTags[close] = OpenTag(start: length, tag: tag, literal: node.literal)
+        } else if let opened = openTags.removeValue(forKey: index) {
             if opened.start == length {
                 // A pair around nothing (an `<a name>` anchor) would be an empty span, which no edit can keep in
                 // place; shown as the HTML it is, it survives one.
                 appendSpan(opened.literal, .raw)
                 appendSpan(node.literal, .raw)
-            } else if let style = Self.style(forOpenTag: opened.tag) {
+            } else if !textOnly, let style = Self.style(forOpenTag: opened.tag) {
                 spans.append(InlineSpan(opened.start..<length, style))
             }
         } else if tag.name == "br", !tag.isClosing {
@@ -137,36 +168,50 @@ struct InlineBuilder {
         case CMARK_NODE_CODE:
             appendSpan(node.literal, .code(backticks: max(node.backtickCount, 1)))
         case CMARK_NODE_EMPH:
-            wrap(node, .emphasis(delimiter(of: node)))
+            wrap(node) { .emphasis($0.delimiter(of: node)) }
         case CMARK_NODE_STRONG:
-            wrap(node, .strong(delimiter(of: node)))
+            wrap(node) { .strong($0.delimiter(of: node)) }
         case CMARK_NODE_LINK:
-            wrap(node, .link(linkSpec(of: node)))
+            wrap(node) { .link($0.linkSpec(of: node)) }
         case CMARK_NODE_IMAGE:
             let alt = plainText(of: node)
             let title = node.title.isEmpty ? nil : node.title
             appendSpan("\u{FFFC}", .image(ImageSpec(source: node.url, alt: alt, title: title)))
         default:
             if node.typeName == "strikethrough" {
-                wrap(node, .strikethrough(.tilde(count: max(run(of: UInt8(ascii: "~"), at: node), 1))))
+                wrap(node) { .strikethrough(.tilde(count: max($0.run(of: UInt8(ascii: "~"), at: node), 1))) }
             } else if node.type == CMARK_NODE_HTML_INLINE {
                 // Its literal is its source exactly; positions cmark adjusts for one spanning lines end a byte short.
                 appendSpan(node.literal, .raw)
             } else {
-                appendSpan(sourceText(of: node), .raw)
+                appendSource(of: node)
             }
         }
     }
 
-    private mutating func wrap(_ node: CMarkNode, _ style: InlineStyle) {
+    /// Appends `node`'s children under the style `style` gives, which reads the node's source, so a text-only build
+    /// never asks for it.
+    private mutating func wrap(_ node: CMarkNode, _ style: (Self) -> InlineStyle) {
         let start = length
         appendChildren(of: node)
         guard length > start else {
             // Nothing to show (`[](url)`): an empty span can't keep its place through an edit, so it shows as its source.
-            appendSpan(sourceText(of: node), .raw)
+            appendSource(of: node)
             return
         }
+        guard !textOnly else {
+            return
+        }
+        let style = style(self)
         spans.append(InlineSpan(start..<length, style))
+    }
+
+    private mutating func appendSource(of node: CMarkNode) {
+        guard !textOnly else {
+            needsSource = true
+            return
+        }
+        appendSpan(sourceText(of: node), .raw)
     }
 
     private mutating func appendText(_ string: String) {
@@ -177,7 +222,9 @@ struct InlineBuilder {
     private mutating func appendSpan(_ string: String, _ style: InlineStyle) {
         let start = length
         appendText(string)
-        spans.append(InlineSpan(start..<length, style))
+        if !textOnly {
+            spans.append(InlineSpan(start..<length, style))
+        }
     }
 }
 
@@ -223,7 +270,7 @@ extension InlineBuilder {
 
     /// The fewest bytes `node`'s source can take, so that the text of a code span or link it shows is behind them: its
     /// characters, each written with a byte or more (an entity decodes to fewer characters than its bytes, though some
-    /// to more bytes, `&nGt;`; a NUL to a U+FFFD); a line break, one.
+    /// to more bytes, `&nGt;`); a line break, one.
     func leastSourceLength(of node: CMarkNode) -> Int {
         switch node.type {
         case CMARK_NODE_TEXT, CMARK_NODE_HTML_INLINE, CMARK_NODE_CODE:

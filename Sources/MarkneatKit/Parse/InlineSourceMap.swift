@@ -5,8 +5,11 @@ import Foundation
 /// source for a paragraph, a heading or a table cell (`MarkdownDocument+SourcePositions.swift`).
 struct InlineSourceMap {
     let display: [Scalar]
+    /// The content as cmark parsed it, which the origins are cut from (a NUL as U+FFFD, `CMarkInput`); its offsets are
+    /// taken to and from the content as written at each method's edge.
     let content: [Scalar]
     let contentLength: Int
+    private let input: CMarkInput
     /// The origins' display ranges against the content scalars their source covers, in order (the origins partition
     /// the content). Without origins, the whole text is one run.
     let runs: [Run]
@@ -26,7 +29,9 @@ struct InlineSourceMap {
         let content: Range<Int>
     }
 
-    init(_ inline: InlineContent, content bytes: [UInt8]) {
+    init(_ inline: InlineContent, content written: [UInt8]) {
+        input = CMarkInput(written)
+        let bytes = input.bytes
         display = Self.scalars(ofUTF16: Array(inline.text.utf16))
         content = Self.scalars(ofUTF8: bytes)
         contentLength = bytes.count
@@ -40,9 +45,13 @@ struct InlineSourceMap {
         self.matches = matches
     }
 
-    /// The content byte the display offset (UTF-16) stands at: a run's first character maps to the run's start, before
-    /// its opening markup; any other to its matched character.
+    /// The content byte (as written) the display offset (UTF-16) stands at: a run's first character maps to the run's
+    /// start, before its opening markup; any other to its matched character.
     func content(ofDisplay offset: Int) -> Int {
+        input.writtenOffset(of: parsedContent(ofDisplay: offset))
+    }
+
+    private func parsedContent(ofDisplay offset: Int) -> Int {
         guard let index = display.firstIndex(where: { $0.offset >= offset }),
               let run = runs.first(where: { $0.display.contains(index) }) else {
             return contentLength
@@ -58,9 +67,10 @@ struct InlineSourceMap {
         return previous.flatMap { matches[$0] }.map { byte(ofScalar: $0.upperBound) } ?? byte(ofScalar: run.content.lowerBound)
     }
 
-    /// The display offset (UTF-16) the content byte stands at: before the first character matched at or after it in
-    /// its run, or at the run's end when it's in the run's closing markup.
-    func display(ofContent byte: Int) -> Int {
+    /// The display offset (UTF-16) content byte `written` (as written) stands at: before the first character matched at
+    /// or after it in its run, or at the run's end when it's in the run's closing markup.
+    func display(ofContent written: Int) -> Int {
+        let byte = input.offset(ofWritten: written)
         let scalar = content.firstIndex { $0.offset >= byte } ?? content.count
         guard let run = runs.first(where: { $0.content.contains(scalar) }) else {
             return displayOffset(ofScalar: display.count)
@@ -72,19 +82,21 @@ struct InlineSourceMap {
         return displayOffset(ofScalar: after ?? run.display.upperBound)
     }
 
-    /// Whether content byte `byte` is inside what the display character ending at display offset `offset` was matched
-    /// to, past its start (a reference's name, a `<br>`'s letters): that character's markup, not a link's ending there.
-    /// Not an image's, which is the image's own.
-    func isInsideCharacter(before offset: Int, at byte: Int) -> Bool {
+    /// Whether content byte `written` (as written) is inside what the display character ending at display offset
+    /// `offset` was matched to, past its start (a reference's name, a `<br>`'s letters): that character's markup, not a
+    /// link's ending there. Not an image's, which is the image's own.
+    func isInsideCharacter(before offset: Int, at written: Int) -> Bool {
         guard let index = display.lastIndex(where: { $0.offset < offset }), display[index].value != 0xFFFC, let match = matches[index] else {
             return false
         }
+        let byte = input.offset(ofWritten: written)
         let scalar = content.firstIndex { $0.offset >= byte } ?? content.count
         return scalar > match.lowerBound && scalar < match.upperBound
     }
 
-    /// The display range of the run holding content byte `byte`.
-    func runDisplay(ofContent byte: Int) -> Range<Int>? {
+    /// The display range of the run holding content byte `written` (as written).
+    func runDisplay(ofContent written: Int) -> Range<Int>? {
+        let byte = input.offset(ofWritten: written)
         let scalar = content.firstIndex { $0.offset >= byte } ?? content.count
         return runs.first { $0.content.contains(scalar) }.map {
             displayOffset(ofScalar: $0.display.lowerBound)..<displayOffset(ofScalar: $0.display.upperBound)

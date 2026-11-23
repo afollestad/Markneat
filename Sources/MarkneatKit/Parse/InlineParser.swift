@@ -11,19 +11,41 @@ public enum InlineParser {
         guard !content.isEmpty else {
             return .empty
         }
-        let tree = inlineTree(content, references: references)
+        // Built from the bytes cmark parsed, which its positions are in: an origin holds a NUL's U+FFFD, which an edited
+        // block writes back, and `InlineSourceMap` maps source positions past one.
+        let input = CMarkInput(content)
+        let tree = inlineTree(input, references: references)
         // Nodes point into the tree, so it must stay alive while the builder reads them.
         return withExtendedLifetime(tree) {
-            let layout = lineLayout(of: tree.root, in: content)
-            var builder = InlineBuilder(content: content, lineStarts: layout.lineStarts, breaks: layout.breaks)
+            let layout = lineLayout(of: tree.root, in: input.bytes)
+            var builder = InlineBuilder(content: input.bytes, lineStarts: layout.lineStarts, breaks: layout.breaks)
             builder.build(tree.root)
             return builder.result
         }
     }
 
-    /// `content` parsed by cmark's inline parser into a paragraph node.
-    static func inlineTree(_ content: [UInt8], references: ReferenceTable) -> CMarkTree {
-        CMarkTree(parsingInlines: content, definitions: referencedDefinitions(in: content, references: references))
+    /// `content`'s display text, `parse(_:references:)`'s `text`, without the spans and origins, or the line layout that
+    /// places them, from a tree parsed only as far as its text: what a paragraph shown as segments of plain text needs, a
+    /// 10 MB one's in under half the time.
+    public static func displayText(_ content: [UInt8], references: ReferenceTable) -> String {
+        guard !content.isEmpty else {
+            return ""
+        }
+        let input = CMarkInput(content)
+        let tree = inlineTree(input, references: references, textOnly: true)
+        let text = withExtendedLifetime(tree) {
+            var builder = InlineBuilder(textOf: input.bytes)
+            builder.build(tree.root)
+            return builder.needsSource ? nil : builder.text
+        }
+        // A node shown as its source (`[](url)`) needs the whole parse's tree and line layout to place it.
+        return text ?? parse(content, references: references).text
+    }
+
+    /// `input` parsed by cmark's inline parser into a paragraph node; `textOnly`, only as far as its text
+    /// (`CMarkTree.init(parsingInlines:definitions:textOnly:)`).
+    static func inlineTree(_ input: CMarkInput, references: ReferenceTable, textOnly: Bool = false) -> CMarkTree {
+        CMarkTree(parsingInlines: input, definitions: referencedDefinitions(in: input.bytes, references: references), textOnly: textOnly)
     }
 
     /// A table row's cells, parsed, as GFM displays them: `columns` of them, padding a short row with empty cells and

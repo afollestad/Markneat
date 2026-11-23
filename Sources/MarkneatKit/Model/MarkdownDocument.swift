@@ -136,8 +136,11 @@ public struct ReferenceTable: Sendable, Equatable {
         return table
     }
 
-    /// CommonMark's label matching: case-folded, with runs of whitespace treated as one space.
+    /// CommonMark's label matching: case-folded, with runs of whitespace treated as one space, and a NUL as the U+FFFD
+    /// cmark reads it as (`CMarkInput`), so a label read from the source matches one cmark parsed.
     public static func normalize(_ label: String) -> String {
-        label.split(whereSeparator: \.isWhitespace).joined(separator: " ").folding(options: .caseInsensitive, locale: nil)
+        // Literal: by characters, a NUL a combining mark follows would be part of another.
+        let read = label.utf8.contains(0) ? label.replacingOccurrences(of: "\u{0}", with: "\u{FFFD}", options: .literal) : label
+        return read.split(whereSeparator: \.isWhitespace).joined(separator: " ").folding(options: .caseInsensitive, locale: nil)
     }
 }

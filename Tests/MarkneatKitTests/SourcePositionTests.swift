@@ -65,6 +65,22 @@ struct SourcePositionTests {
         #expect(document.position(atSourceOffset: 3) == at(0, 2))
     }
 
+    /// A NUL, shown as the U+FFFD cmark reads it as (`CMarkInput`), is one byte of the source, which shows that U+FFFD:
+    /// what follows maps as ever, through markup and character references.
+    @Test
+    func aNULIsOneSourceByte() {
+        let document = parse("a\u{0}b **c** dog end\n")
+        #expect(document.sourceOffset(of: at(0, 6)) == 10)
+        #expect(document.position(atSourceOffset: 14) == at(0, 10))
+        let shown = document.shownRange(ofSource: 10..<13)
+        #expect(shown?.start == at(0, 6))
+        #expect(shown?.end == at(0, 9))
+        let referenced = parse("a\u{0}b &amp; c\n")
+        #expect([0, 1, 2, 3, 4, 5, 6].map { referenced.sourceOffset(of: at(0, $0)) } == [0, 1, 2, 3, 4, 9, 10])
+        #expect(referenced.position(atSourceOffset: 1) == at(0, 1))
+        #expect(referenced.position(atSourceOffset: 2) == at(0, 2))
+    }
+
     /// A link's text maps into its brackets; the caret after it maps past its destination.
     @Test
     func linksMapThroughTheirText() {
@@ -232,6 +248,10 @@ struct SourcePositionTests {
         #expect(try shown("[Guide](https://a.example/guide)<a href=\"https://b.example/api\">API</a>\n", "api") == 5..<8)
         #expect(try shown("| a | [Guide](https://a.example/guide)<a href=\"https://b.example/api\">API</a> |\n| --- | --- |\n", "api") == 7..<10)
         #expect(try shown("See Figure&nbsp;[3](#fig-3) for details.\n", "nbsp").isEmpty)
+        // NULs before it in the run, each a U+FFFD's three bytes in what cmark parsed, one in the source.
+        #expect(try shown("a\u{0}\u{0}\u{0}\u{0}\u{0}\u{0}b [docs](https://x.example) end\n", "https") == 9..<13)
+        #expect(try shown("\u{0}\u{0}\u{0}\u{0} [Next &rarr;](next.md) x\n", "rarr").isEmpty)
+        #expect(try shown("| a\u{0}\u{0}\u{0}\u{0} | [bee](https://b.example) |\n| --- | --- |\n", "b.example") == 6..<9)
         // A reference's name ending a link's text is the reference's, not the link's.
         #expect(try shown("See [Next &rarr;](next.md) for more.\n", "rarr").isEmpty)
         #expect(try shown("| [Prev &larr;](p.md) |\n| --- |\n", "larr").isEmpty)

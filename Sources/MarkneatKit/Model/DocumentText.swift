@@ -39,7 +39,7 @@ public struct DocumentText: Sendable {
     /// Leaf `index`'s text, exactly as long as its summary says, so the offsets of every leaf after it hold. (A leaf
     /// the parser measured differently from how it now reads would otherwise shift every match after it.)
     public func text(ofLeaf index: Int) -> String {
-        let text = PlainTextProjection.text(of: document.content(at: index))
+        let text = document.displayText(at: index)
         let units = Array(text.utf16)
         let length = document.leaves[index].summary.displayLength
         if units.count == length {
@@ -55,7 +55,7 @@ public struct DocumentText: Sendable {
     /// from the cache, when there is one.
     public func units(ofLeaf index: Int) -> [UInt16] {
         let read = {
-            var units = Array(PlainTextProjection.text(of: document.content(at: index)).utf16)
+            var units = Array(document.displayText(at: index).utf16)
             let length = document.leaves[index].summary.displayLength
             if units.count > length {
                 units.removeLast(units.count - length)

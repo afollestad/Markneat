@@ -136,7 +136,7 @@ extension InlineParserTests {
                   let text = LeafContentReader.extractedText(of: leaf, in: document) else {
                 return nil
             }
-            let inline = InlineParser.inlineTree(Array(text.utf8), references: document.references)
+            let inline = InlineParser.inlineTree(CMarkInput(text.utf8), references: document.references)
             return withExtendedLifetime(inline) { inline.root.children.map { inline.html(of: $0) }.joined() }
         }
         #expect(actual == expected, "\(fixture.name)")

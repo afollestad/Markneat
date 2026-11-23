@@ -3,11 +3,11 @@ import Foundation
 
 /// A link reference definition (`[label]: destination "title"`) as cmark parsed it.
 struct ParsedDefinition: Equatable {
-    /// The label as written between its brackets.
+    /// The label between its brackets, as cmark reads it (a NUL as U+FFFD, `CMarkInput`).
     var label: String
     /// `nil` when cmark accepted the syntax but not the label (whitespace only), so nothing can refer to it.
     var definition: ReferenceTable.Definition?
-    /// The definition's text as cmark saw it (container prefixes removed), through its line ending.
+    /// The definition's text as written (container prefixes removed, a NUL kept), through its line ending.
     var source: [UInt8]
 }
 
@@ -22,7 +22,8 @@ enum CMarkReferences {
     /// paragraph; empty when it starts with anything else.
     static func leadingDefinitions(in content: ArraySlice<UInt8>) -> [ParsedDefinition] {
         // cmark's paragraph content ends every line with its newline, and its destination scan needs one to stop at.
-        var bytes = Array(content) + [10, 0]
+        let input = CMarkInput(content + [10])
+        var bytes = input.bytes + [0]
         return bytes.withUnsafeMutableBufferPointer { storage in
             guard let base = storage.baseAddress else {
                 return []
@@ -41,7 +42,7 @@ enum CMarkReferences {
                 definitions.append(ParsedDefinition(
                     label: label(in: buffer, at: offset),
                     definition: refmap.pointee.refs.map(definition(of:)),
-                    source: Array(buffer[offset..<offset + length])
+                    source: Array(input.original(offset..<offset + length))
                 ))
                 offset += length
             }
@@ -51,7 +52,7 @@ enum CMarkReferences {
 
     /// Adds the definitions in `source` to `refmap`, for an inline parse to resolve links against.
     static func add(_ source: [UInt8], to refmap: UnsafeMutablePointer<cmark_map>) {
-        var bytes = source + [0]
+        var bytes = CMarkInput(source).bytes + [0]
         bytes.withUnsafeMutableBufferPointer { storage in
             guard let base = storage.baseAddress else {
                 return

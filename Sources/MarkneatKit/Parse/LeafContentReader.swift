@@ -3,30 +3,43 @@ import Foundation
 /// Reads a leaf's editable content: what an edit stored, or, for an untouched leaf, its source parsed on demand.
 public enum LeafContentReader {
     public static func content(of leaf: Leaf, in document: MarkdownDocument) -> LeafContent {
-        switch leaf.body {
-        case .edited(let edited):
+        if case .edited(let edited) = leaf.body {
             return edited.content
-        case .source(let range):
-            let extracted = ContentExtractor(source: document.source).extract(kind: leaf.kind, containers: leaf.containers, range: range)
-            return content(of: leaf.kind, extracted: extracted.text, references: document.references)
-        case let .moved(range, prefixedFor):
-            let extracted = ContentExtractor(source: document.source).extract(kind: leaf.kind, containers: prefixedFor, range: range)
-            return content(of: leaf.kind, extracted: extracted.text, references: document.references)
+        }
+        let extracted = extracted(leaf, in: document)?.text ?? []
+        return content(of: leaf.kind, extracted: extracted, references: document.references)
+    }
+
+    /// The text `leaf` displays, `PlainTextProjection.text(of: content(of:in:))`, reading an unedited paragraph's or
+    /// heading's text alone (`InlineParser.displayText`).
+    public static func displayText(of leaf: Leaf, in document: MarkdownDocument) -> String {
+        if case .edited(let edited) = leaf.body {
+            return PlainTextProjection.text(of: edited.content)
+        }
+        let extracted = extracted(leaf, in: document)?.text ?? []
+        switch leaf.kind {
+        case .paragraph, .heading:
+            return InlineParser.displayText(extracted, references: document.references)
+        default:
+            return PlainTextProjection.text(of: content(of: leaf.kind, extracted: extracted, references: document.references))
         }
     }
 
-    /// The extracted text of an unedited leaf, as cmark sees its content (container prefixes and leaf syntax removed).
+    /// The extracted text of an unedited leaf, as written (container prefixes and leaf syntax removed).
     public static func extractedText(of leaf: Leaf, in document: MarkdownDocument) -> String? {
-        let extracted: ExtractedContent
+        extracted(leaf, in: document).map { String(utf8: $0.text) }
+    }
+
+    /// An unedited leaf's content as written, container prefixes and leaf syntax removed; `nil` for an edited one.
+    private static func extracted(_ leaf: Leaf, in document: MarkdownDocument) -> ExtractedContent? {
         switch leaf.body {
         case .source(let range):
-            extracted = ContentExtractor(source: document.source).extract(kind: leaf.kind, containers: leaf.containers, range: range)
+            ContentExtractor(source: document.source).extract(kind: leaf.kind, containers: leaf.containers, range: range)
         case let .moved(range, prefixedFor):
-            extracted = ContentExtractor(source: document.source).extract(kind: leaf.kind, containers: prefixedFor, range: range)
+            ContentExtractor(source: document.source).extract(kind: leaf.kind, containers: prefixedFor, range: range)
         case .edited:
-            return nil
+            nil
         }
-        return String(utf8: extracted.text)
     }
 
     static func content(of kind: LeafKind, extracted: [UInt8], references: ReferenceTable) -> LeafContent {

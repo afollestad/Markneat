@@ -190,7 +190,7 @@ nonisolated enum BlockRenderer {
             return nil
         }
         let text = isParagraph
-            ? SegmentedText(PlainTextProjection.text(of: LeafContentReader.content(of: leaf, in: document)), length: paragraphSegmentLength)
+            ? SegmentedText(LeafContentReader.displayText(of: leaf, in: document), length: paragraphSegmentLength)
             : SegmentedText(rawText(of: leaf, in: document))
         return text.segmentCount > 1 ? text : nil
     }

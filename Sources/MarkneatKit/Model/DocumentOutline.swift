@@ -148,7 +148,7 @@ private struct LeafReader {
     }
 
     mutating func units(ofLeaf index: Int) -> [UInt16] {
-        let read = { [document] in Array(PlainTextProjection.text(of: document.content(at: index)).utf16) }
+        let read = { [document] in Array(document.displayText(at: index).utf16) }
         guard let cache, document.leaves[index].summary.displayLength >= LeafTextCache.threshold else {
             return read()
         }

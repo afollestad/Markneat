@@ -27,6 +27,12 @@ extension MarkdownDocument {
         LeafContentReader.content(of: leaves[index], in: self)
     }
 
+    /// The text the leaf at `index` displays, `PlainTextProjection.text(of: content(at:))`, read without what only
+    /// styles it (`LeafContentReader.displayText(of:in:)`).
+    public func displayText(at index: Int) -> String {
+        LeafContentReader.displayText(of: leaves[index], in: self)
+    }
+
     public mutating func replaceContent(at index: Int, with content: LeafContent) {
         replaceContent(at: index, with: content, keepingPrefixes: true)
     }
