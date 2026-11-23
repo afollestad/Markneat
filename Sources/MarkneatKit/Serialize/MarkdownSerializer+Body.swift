@@ -55,7 +55,7 @@ extension Writer {
         case .thematicBreak where opensItem || (lines.first?.text.drop { $0 == 32 || $0 == 9 }.first == UInt8(ascii: "-") && !followsBlankLine):
             // Its own rule would read as something else here (`Writer.thematicBreak`).
             return .lines(.thematicBreak, [], comparesContent: false)
-        case .code where closesItem && isIndented, .code(.indented) where opensItem:
+        case .code where isIndented && (closesItem || opensItem), .code(.indented) where opensItem:
             // Code's indent is its own; a list ending right above would claim it, and one starting on its line
             // would count it toward the item's.
             return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem)
@@ -70,11 +70,13 @@ extension Writer {
         case .code, .htmlBlock, .raw, .frontMatter: true
         default: false
         }
-        // A list now ending right above takes in a first line indented as far as its last item's text, as more of it.
-        // (Code was regenerated above; an HTML or raw block's few leading spaces don't change it, so its trimmed text
-        // isn't compared with the indented original, unless it's read against a text column this save moved
+        // A list now ending right above takes in a first line indented as far as its last item's text, as more of it,
+        // and an item opening on the line counts its indent toward its text, which its later blocks would then fall
+        // short of. (Code was regenerated above; an HTML or raw block's few leading spaces don't change it, so its
+        // trimmed text isn't compared with the indented original, unless it's read against a text column this save moved
         // (`followsMovedColumn`): the old column kept the block's indent, and the save reads the file again as it did.)
-        if closesItem, isIndented, let first = lines.first, indentTakenIn(first, kind: leaf.kind, containers: containers, opening: opening) {
+        if closesItem || opensItem, isIndented, let first = lines.first,
+           indentTakenIn(first, kind: leaf.kind, containers: containers, opening: opening) {
             lines[0].text = Array(first.text.drop { $0 == 32 || $0 == 9 })
             isText = isText && followsMovedColumn
         }
@@ -196,7 +198,11 @@ extension Writer {
                 ending: Array(source.bytes[rest.range.upperBound..<lineRange.upperBound]),
                 isLazy: cursor.isLazy && !lines.isEmpty
             )
-            if keepingPrefixes, kind.takesInlineText, rest.padding == 0 {
+            if cursor.isLazy, lines.isEmpty, kind.takesInlineText || kind.tableID != nil {
+                // A lazy first line's missing prefix, and its indent (never a paragraph's, heading's or row's text),
+                // hold only right after the text it continued: written afresh.
+                written.text = Array(written.text.drop { $0 == 32 || $0 == 9 })
+            } else if keepingPrefixes, kind.takesInlineText, rest.padding == 0 {
                 var start = rest.range.lowerBound
                 while start < rest.range.upperBound, source.bytes[start] == 32 || source.bytes[start] == 9 {
                     start += 1

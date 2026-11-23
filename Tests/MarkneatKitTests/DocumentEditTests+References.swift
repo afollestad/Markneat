@@ -239,6 +239,45 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
+    /// Text on a line without its item's indentation that a leaf starts on (after the definitions it continued, or a
+    /// table's header row) keeps the start its item's marker columns would cover, as shown and as typed into and saved,
+    /// and is written in the item afresh, which holds wherever it moves.
+    @Test(arguments: [
+        ("1. [z]: /w\nplain\n", 1, "plain", "1. [z]: /w\n   Qplain\n"),
+        ("- [ ] [z]: /w\nplain\n", 1, "plain", "- [ ] [z]: /w\n  Qplain\n"),
+        ("- - [z]: /w\n  plain\n", 1, "plain", "- - [z]: /w\n    Qplain\n"),
+        ("100. [z]: /w\n    10. plain\n", 1, "10. plain", "100. [z]: /w\n     Q10. plain\n"),
+        ("- text\nab | cd\n  --- | ---\n", 1, "ab\tcd", "- text\n  | Qab | cd |\n  --- | ---\n")
+    ])
+    func textOnALazyFirstLineKeepsItsStart(source: String, leaf: Int, shown: String, typed: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        #expect(document.displayText(at: leaf) == shown)
+        let typedAtStart = document.replaceText(in: 0..<0, ofLeaf: leaf, with: "Q")
+        #expect(typedAtStart)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == typed)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A leaf whose first line is lazy, moved, is written with its containers' prefixes and without that line's own
+    /// indent, so it stays in them.
+    @Test(arguments: [
+        ("- [z]: /w\nplain\n\n  more\n", 1, "- [z]: /w\n\n  more\n\n  plain\n"),
+        ("1. a\n2. [z]: /w\nplain\n\n   more\n", 2, "1. a\n2. [z]: /w\n\n   more\n\n   plain\n"),
+        ("> [z]: /w\n    plain\n>\n> more\n", 1, "> [z]: /w\n>\n> more\n>\n> plain\n"),
+        ("-    [z]: /w\n    plain\n\n     more\n", 1, "-    [z]: /w\n\n     more\n\n     plain\n"),
+        ("> text\n    ab | cd\n> --- | ---\n>\n> more\n", 1, "> text\n>\n> more\n>\n> ab | cd\n> --- | ---\n")
+    ])
+    func aLeafOnALazyLineMovesWithItsContainers(source: String, leaf: Int, moved: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        let unit = document.moveUnit(at: leaf)
+        let step = try #require(document.step(unit, down: true))
+        document.move(unit, to: step.slot, in: step.parent)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == moved)
+        #expect(!serialized.isReparsed)
+    }
+
     /// Leaf `leaf` of `document` copied whole, as the pasteboard carries it: its Markdown, read with the definitions its
     /// links name.
     private static func carried(_ document: MarkdownDocument, leaf: Int) -> (fragment: DocumentFragment, definitions: String) {

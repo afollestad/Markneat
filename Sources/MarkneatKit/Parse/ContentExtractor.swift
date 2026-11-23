@@ -36,8 +36,9 @@ struct ContentExtractor {
     }
 
     /// A cursor past the prefixes `containers` put on `line`. On a leaf's first line, an item's columns may hold its
-    /// marker; on later lines they must be indentation, and a line without them is a lazy continuation that keeps
-    /// the rest of its text.
+    /// marker; otherwise they must be indentation, and a line without them is a lazy continuation that keeps the rest
+    /// of its text. A leaf's first line can be lazy too: the text after the reference definitions it continued
+    /// (`BlockWalker.splitLeadingDefinitions`), or a table's header row, a paragraph's last line before it took it.
     func stripContainers(_ line: Range<Int>, containers: ContainerPath, isFirstLine: Bool) -> LineCursor {
         var cursor = LineCursor(bytes: source.bytes, line: withoutLineEnding(line))
         for frame in containers.frames {
@@ -53,9 +54,10 @@ struct ContentExtractor {
                     cursor.advance(columns: 1)
                 }
             case .listItem(let item):
-                if isFirstLine {
-                    // Only the item's opening line has less indentation than its content: the rest is its marker.
-                    let opensItem = cursor.indent < item.contentIndent
+                // The item's opening line holds its marker in the columns its content is indented by. A lazy line
+                // has fewer columns of indentation too, but no marker.
+                let opensItem = isFirstLine && cursor.indent < item.contentIndent && cursor.startsWithListMarker
+                if opensItem || cursor.indent >= item.contentIndent {
                     cursor.advance(columns: item.contentIndent)
                     if opensItem, item.task != nil {
                         // The task box, which cmark's tasklist extension consumes as 3 bytes the same way, and the
@@ -65,8 +67,6 @@ struct ContentExtractor {
                             cursor.advance(columns: 1)
                         }
                     }
-                } else if cursor.indent >= item.contentIndent {
-                    cursor.advance(columns: item.contentIndent)
                 } else if cursor.isBlankRest {
                     cursor.skipWhitespace()
                 } else {
@@ -241,6 +241,19 @@ struct LineCursor {
     }
 
     var isBlankRest: Bool { bytes[position..<end].allSatisfy { $0 == 32 || $0 == 9 } }
+
+    /// Whether a list marker (`LineClassifier.listMarkerEnd`) follows at most 3 columns of indentation: what opens an
+    /// item, and what no lazy continuation line starts with, since cmark reads one as a new item.
+    var startsWithListMarker: Bool {
+        guard indent < 4 else {
+            return false
+        }
+        var position = position
+        while position < end, bytes[position] == 32 || bytes[position] == 9 {
+            position += 1
+        }
+        return LineClassifier.listMarkerEnd(bytes[position..<end]) != nil
+    }
 
     /// The first byte after any indentation, when `atIndentOffset`; otherwise the current byte.
     func byte(atIndentOffset: Bool) -> UInt8? {

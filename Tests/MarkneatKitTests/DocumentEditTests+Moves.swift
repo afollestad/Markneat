@@ -25,6 +25,27 @@ extension DocumentEditTests {
         #expect(readsBack(document))
     }
 
+    /// A block moved up to open its item loses the indent it had past the item's text (spaces before a table row, a
+    /// partly consumed tab's columns, which no kept prefix holds, a fence's own): the item would count it toward its
+    /// text, which the blocks after it would then fall short of.
+    @Test(arguments: [
+        ("- a\n\n\tb\n", "- b\n\n  a\n"),
+        ("1. a\n\n\tb\n", "1. b\n\n   a\n"),
+        ("- a\n\n\tTitle\n\t===\n", "- Title\n    ===\n\n  a\n"),
+        ("- a\n\n\t```\n\tx\n\t```\n", "- ```\n  x\n  ```\n\n  a\n"),
+        ("- a\n\n    ```\n    x\n    ```\n", "- ```\n  x\n  ```\n\n  a\n"),
+        ("- a\n\n   | x | y |\n   | - | - |\n", "- | x | y |\n   | - | - |\n\n  a\n")
+    ])
+    func aBlockMovedUpToOpenItsItemLosesItsIndent(markdown: String, expected: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let unit = document.moveUnit(at: 1)
+        let step = try #require(document.step(unit, down: false))
+        document.move(unit, to: step.slot, in: step.parent)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
     @Test
     func stepsStopAtTheDocumentsEdges() {
         let document = MarkdownParser.parse(SourceBuffer("A\n\nB\n"))

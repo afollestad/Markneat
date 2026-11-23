@@ -87,7 +87,8 @@ public struct LinePrefixes: Sendable, Hashable {
     let continuation: [UInt8]?
 
     /// The prefixes of the lines in `range` of `source`, written for `containers`; `nil` where a prefix splits a tab, whose
-    /// columns couldn't be kept.
+    /// columns couldn't be kept, or the first line is lazy, its missing prefix holding only right after the text it
+    /// continued.
     static func read(_ range: Range<Int>, containers: ContainerPath, in source: SourceBuffer) -> LinePrefixes? {
         let extractor = ContentExtractor(source: source)
         var line = source.line(containing: range.lowerBound)
@@ -107,7 +108,7 @@ public struct LinePrefixes: Sendable, Hashable {
             let prefix = Array(source.bytes[lineRange.lowerBound..<start])
             if first == nil {
                 // With no text on it (an empty item's marker), the line says nothing of where text goes.
-                guard start < rest.range.upperBound else {
+                guard start < rest.range.upperBound, !cursor.isLazy else {
                     return nil
                 }
                 first = prefix
