@@ -359,7 +359,7 @@ extension WorkspaceWindowModel {
         searchMatchOpenings += 1
         let opening = searchMatchOpenings
         // The match takes the keyboard once its file is ready, unless the person has given it to something else by then
-        // (`EditorController.select(from:to:)`); the results list's hold on it isn't that.
+        // (`EditorController.select(from:to:in:)`); the results list's hold on it isn't that.
         hostWindow?.makeFirstResponder(nil)
         await reveal(path).value
         guard openFile == path, let document, let session = document.session, await Self.ready(session), self.document === document,
@@ -394,7 +394,7 @@ extension WorkspaceWindowModel {
                 return
             }
             if let place {
-                document.renderedEditor.select(from: place.start, to: place.end)
+                document.renderedEditor.select(from: place.start, to: place.end, in: loaded)
             } else {
                 // Where the caret was in this file, or one at its start, as a file opened any other way gets.
                 document.renderedEditor.focus(at: document.renderedEditor.lastCaret() ?? DocumentPosition(index: 0, offset: 0))

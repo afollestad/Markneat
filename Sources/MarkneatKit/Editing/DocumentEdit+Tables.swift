@@ -389,7 +389,9 @@ extension DocumentFragment {
             if result.length > 0 {
                 result = result.appending(InlineContent(text: "\u{2028}", spans: [InlineSpan(0..<1, .hardBreak(.backslash))]))
             }
-            result = result.appending(content.asInline)
+            // On one line, as a cell holds its text: a soft break would be written as the space it shows, and read back as
+            // one, unlike the model's (`InlineContent.onOneLine`).
+            result = result.appending(content.asInline.onOneLine)
         }
         return result
     }

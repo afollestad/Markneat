@@ -184,4 +184,17 @@ struct DocumentOutlineTests {
         #expect(page.assets.isEmpty)
         #expect(page.html.contains(#"<img src="/dev/zero" alt="a">"#) && page.html.contains(#"<img src="notes/key.txt" alt="c">"#))
     }
+
+    /// A block is found wherever an edit moved it from where it was looked for: a few places along, or far, past the
+    /// blocks looked at one by one; one that's gone isn't.
+    @Test
+    func aBlockIsFoundWhereverItMoved() {
+        let document = MarkdownParser.parse(SourceBuffer((0..<200).map { "Paragraph \($0)." }.joined(separator: "\n\n") + "\n"))
+        for (leaf, near) in [(10, 13), (10, 7), (150, 2), (3, 190), (199, 0)] {
+            #expect(DocumentOutline.leaf(of: document.leaves[leaf].id, near: near, in: document) == leaf)
+        }
+        var other = document
+        let gone = other.makeBlockID()
+        #expect(DocumentOutline.leaf(of: gone, near: 100, in: document) == nil)
+    }
 }

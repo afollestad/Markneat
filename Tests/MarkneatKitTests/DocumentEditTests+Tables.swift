@@ -199,6 +199,15 @@ extension DocumentEditTests {
         #expect(fragment.cellContent.text == "One\u{2028}a")
     }
 
+    /// A hard-wrapped paragraph pasted into a cell goes in on one line, its soft breaks the spaces they show, which the
+    /// file reads back: a cell holds one line of Markdown.
+    @Test
+    func aParagraphPastedIntoACellGoesInOnOneLine() {
+        let pasted = DocumentFragment(markdown: "alpha beta\ngamma delta\n").cellContent
+        #expect(pasted.text == "alpha beta gamma delta")
+        #expect(!pasted.spans.contains { $0.style == .softBreak })
+    }
+
     @Test
     func formattingReachesTheCellsItCovers() {
         var document = MarkdownParser.parse(SourceBuffer("| one | two |\n| - | - |\n"))

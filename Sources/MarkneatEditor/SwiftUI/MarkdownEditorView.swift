@@ -8,10 +8,10 @@ import SwiftUI
 public final class EditorController {
     /// Applies an edit to the file's document wherever the app keeps it, returning the document after it, or `nil` when
     /// it couldn't: the file stopped being editable, or its document is no longer `documentGeneration` (a reload
-    /// replaced it), so the edit's leaf indices don't fit. The rendered view edits only through this. `changesFile` is
-    /// false for the empty paragraph the view makes at the document's end for the caret, which the file holds nothing
-    /// of until it's typed in (`DocumentSession.edit(_:changesFile:)`).
-    public var commit: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: Bool) -> MarkdownDocument?)?
+    /// replaced it), so the edit's leaf indices don't fit. The rendered view edits only through this. `changesFile`, read
+    /// after the change, is false for the caret's empty paragraph at the document's end, which the file holds nothing of
+    /// (`DocumentSession.edit(_:changesFile:)`), unless blanks a save left out were taken back (`takeModelText(into:)`).
+    public var commit: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: () -> Bool) -> MarkdownDocument?)?
     /// Whether `commit` would take an edit now. Undo and Redo ask first: the undo manager hands its step over whether
     /// or not the edit lands, so a step `commit` refused would be gone.
     public var acceptsEdits: (() -> Bool)?
@@ -56,9 +56,9 @@ public final class EditorController {
     private(set) var rereads = 0
     weak var listView: BlockListView?
     /// A caret to place once the view shows its document, as for a new file, or a range to select there, as for a
-    /// workspace search's match.
+    /// workspace search's match, with the document it counts in when that isn't the view's (`select(from:to:in:)`).
     private var pendingCaret: DocumentPosition?
-    private(set) var pendingSelection: (start: DocumentPosition, end: DocumentPosition)?
+    private(set) var pendingSelection: PendingSelection?
     /// The leaf at the top of the last view shown, and how far into it (which segment, and into that) the view was
     /// scrolled.
     private var place: BlockListPlace?
@@ -79,7 +79,7 @@ public final class EditorController {
     private(set) var forgetsUndoAfterStep = false
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
     private(set) var pendingFocus = false
-    private var pendingFocusCaret: DocumentPosition?
+    private var pendingFocusCaret: (position: DocumentPosition, document: MarkdownDocument?)?
 
     public init() {}
 
@@ -189,9 +189,12 @@ public final class EditorController {
     /// the document: a workspace search's match, in a file it has just opened. Should something else have taken the
     /// keyboard by then (the person went back to the search field while the file loaded), it's only scrolled to: a
     /// selection taking the keyboard there would take typing meant elsewhere, over the match.
-    public func select(from start: DocumentPosition, to end: DocumentPosition) {
+    ///
+    /// `start` and `end` count in `document` (the view's own when `nil`), the session's, which a save re-bases without blanks
+    /// the view's keeps: they're carried into the view's as it shows them (`MarkdownDocument.position(of:in:endingRange:)`).
+    public func select(from start: DocumentPosition, to end: DocumentPosition, in document: MarkdownDocument? = nil) {
         pendingCaret = nil
-        pendingSelection = (start, end)
+        pendingSelection = PendingSelection(start: start, end: end, document: document)
         applyPendingCaret()
     }
 
@@ -230,13 +233,15 @@ public final class EditorController {
             guard last >= 0 else {
                 return
             }
-            // Within the document the view shows now, which a reload may have changed since the range was found.
+            let given = range.document ?? document
+            // Within the document the view shows now (a reload may have changed it), in leaves' content (`contentPosition(ofShown:)`).
             func clamped(_ position: DocumentPosition) -> DocumentPosition {
                 let index = min(max(position.index, 0), last)
-                return DocumentPosition(index: index, offset: min(max(position.offset, 0), view.length(ofLeaf: index)))
+                let length = position.offset > view.length(ofLeaf: index) ? document.content(at: index).length : view.length(ofLeaf: index)
+                return DocumentPosition(index: index, offset: min(max(position.offset, 0), length))
             }
-            let start = clamped(range.start)
-            let end = clamped(range.end)
+            let start = clamped(document.position(of: range.start, in: given))
+            let end = max(start, clamped(document.position(of: range.end, in: given, endingRange: range.end != range.start)))
             if let window = view.window, let responder = window.firstResponder, responder !== window,
                (responder as? NSView)?.isDescendant(of: view.canvas) != true {
                 if lookingAgain {
@@ -249,12 +254,12 @@ public final class EditorController {
                 }
                 return
             }
-            // Its blocks mounted first: their views can show spaces a save dropped, a space or two along from the model's
-            // text the match was found in.
+            // Its blocks mounted first: their views can show spaces a save dropped, a space or two along from the text the
+            // match was found in.
             view.placeCaret(at: start)
             view.mountingInPlace(ofLeaf: end.index) {
-                let shownStart = view.shownPosition(ofModel: start)
-                view.select(anchor: shownStart, focus: end == start ? shownStart : view.shownPosition(ofModel: end, endingRange: true))
+                let shownStart = view.shownPosition(ofContent: start)
+                view.select(anchor: shownStart, focus: end == start ? shownStart : view.shownPosition(ofContent: end, endingRange: true))
             }
             view.reveal(view.index.firstItem(ofLeaf: end.index))
             view.reveal(view.index.firstItem(ofLeaf: start.index))
@@ -284,13 +289,16 @@ public final class EditorController {
     /// Gives the rendered view the keyboard, with the caret at `caret` when there is one, now or once it's on screen, as
     /// when it takes over from source mode, but only if nothing else has the keyboard then: the sidebar keeps it, and a
     /// request made for a view that never appeared doesn't take it from whatever has it by the time one does.
-    public func focus(at caret: DocumentPosition? = nil) {
+    ///
+    /// `caret` is an offset in what the view shows, or with `document`, in that document, carried into the view's as
+    /// `select(from:to:in:)` carries a range.
+    public func focus(at caret: DocumentPosition? = nil, in document: MarkdownDocument? = nil) {
         // A newer place for the caret than a selection still waiting for the view.
         if caret != nil {
             pendingSelection = nil
         }
         pendingFocus = true
-        pendingFocusCaret = caret
+        pendingFocusCaret = caret.map { ($0, document) }
         focusCaretWaited = false
         applyPendingFocus()
     }
@@ -334,12 +342,22 @@ public final class EditorController {
                 }
             } else {
                 pendingFocus = false
+                pendingFocusCaret = nil
+                focusCaretWaited = false
             }
             return
         }
         pendingFocus = false
-        if let caret = pendingFocusCaret, view.isEditable, view.document != nil {
-            placeWaitingCaret(caret, waited: focusCaretWaited, in: view)
+        if let caret = pendingFocusCaret, view.isEditable, let shown = view.document {
+            var position = caret.position
+            if let given = caret.document {
+                // Where the block shows it, a space or two along from the model's text after a save.
+                let carried = shown.position(of: position, in: given)
+                view.mountingInPlace(ofLeaf: carried.index) {
+                    position = view.shownPosition(ofContent: carried)
+                }
+            }
+            placeWaitingCaret(position, waited: focusCaretWaited, in: view)
         } else {
             window.makeFirstResponder(view.canvas)
         }

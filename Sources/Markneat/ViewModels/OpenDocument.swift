@@ -150,7 +150,7 @@ final class OpenDocument {
                 }
                 return nil
             }
-            session.edit(change, changesFile: changesFile)
+            session.edit(change, changesFile: changesFile())
             renderedEditor.documentGeneration = session.contentGeneration
             return session.document
         }
@@ -324,8 +324,10 @@ final class OpenDocument {
     }
 
     /// The caret in the rendered view for source mode's caret at `location` (UTF-16 units into its text), through the
-    /// document the text was loaded or committed as (`MarkdownDocument.position(atSourceOffset:)`).
-    func renderedCaret(forSourceLocation location: Int) -> DocumentPosition? {
+    /// document the text was loaded or committed as (`MarkdownDocument.position(atSourceOffset:)`), carried into
+    /// `document` (the session's, which the rendered view takes up: with edits not saved yet, it holds blanks the text
+    /// written from it lacks, `MarkdownDocument.position(of:in:endingRange:)`), or in that document when `nil`.
+    func renderedCaret(forSourceLocation location: Int, in document: MarkdownDocument? = nil) -> DocumentPosition? {
         guard let baseline = sourceBaseline else {
             return nil
         }
@@ -336,13 +338,19 @@ final class OpenDocument {
         while index > utf16.startIndex, index.samePosition(in: text.unicodeScalars) == nil {
             index = utf16.index(before: index)
         }
-        return baseline.position(atSourceOffset: text.utf8.distance(from: text.utf8.startIndex, to: index))
+        guard let position = baseline.position(atSourceOffset: text.utf8.distance(from: text.utf8.startIndex, to: index)) else {
+            return nil
+        }
+        return document.map { $0.position(of: position, in: baseline) } ?? position
     }
 
     /// Source mode's caret (UTF-16 units into its text) for the rendered view's caret at `caret`, through the document
-    /// the text was loaded or committed as (`MarkdownDocument.sourceOffset(of:)`).
-    func sourceLocation(of caret: DocumentPosition) -> Int? {
-        guard let byte = sourceBaseline?.sourceOffset(of: caret) else {
+    /// the text was loaded or committed as (`MarkdownDocument.sourceOffset(of:)`). `caret` counts in `document` (the
+    /// rendered view's, which can hold blanks Markdown can't hold at a line's ends that the text written from it, and a
+    /// save's re-based document, lack), or in that document when `nil`.
+    func sourceLocation(of caret: DocumentPosition, in document: MarkdownDocument? = nil) -> Int? {
+        guard let baseline = sourceBaseline,
+              let byte = baseline.sourceOffset(of: document.map { baseline.position(of: caret, in: $0) } ?? caret) else {
             return nil
         }
         let text = editor.currentText()

@@ -256,8 +256,10 @@ public final class BlockListView: NSScrollView {
             : nil
         let place = keepingPlace ? topPlace() : nil
         let placeBlock = place.flatMap { place in self.document.map { $0.leaves[min(place.leaf, $0.leaves.count - 1)].id } }
-        let caret = keepingPlace ? caretPosition() : nil
-        let caretBlock = caret.flatMap { caret in self.document.map { $0.leaves[caret.index].id } }
+        // In the model's content: a block can show more (`BlockListView+ShownOffsets.swift`), which no block shown afresh
+        // shows.
+        let caret = keepingPlace ? caretPosition().map(contentPosition(ofShown:)) : nil
+        let previous = self.document
         stickyX = nil
         selection = nil
         blockSelection = nil
@@ -302,7 +304,9 @@ public final class BlockListView: NSScrollView {
         }
         tileBlocks()
         if let caret {
-            restoreCaret(at: DocumentPosition(index: caretBlock.flatMap { leafIndex(of: $0) } ?? caret.index, offset: caret.offset))
+            // In the block with the same identity, at the same text: a file read back without blanks the model held keeps
+            // the caret where it was (`MarkdownDocument.position(of:in:endingRange:)`).
+            restoreCaret(at: previous.flatMap { previous in document.map { $0.position(of: caret, in: previous) } } ?? caret)
         }
     }
 

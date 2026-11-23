@@ -29,11 +29,20 @@ extension EditorController {
     /// find bar or the sidebar has it). `nil` when it shows none. A caret, not the range: mapped end for end into the
     /// Markdown, a range would take a code block's or a link's markup on one side only, and typing over it would break
     /// them.
-    public func shownPlace() -> DocumentPosition? {
-        guard let view = listView else {
+    ///
+    /// As a place in `document`, the one the view shows, which can hold blanks the session's doesn't (a save re-bases
+    /// that without the ones Markdown can't hold at a line's ends): the caller carries it into the document it needs
+    /// (`MarkdownDocument.position(of:in:endingRange:)`). Taken from what its block shows into that document first, for
+    /// a block showing blanks past what a commit takes back into it (`BlockListView.takeModelText(into:)`).
+    public func shownPlace() -> (position: DocumentPosition, document: MarkdownDocument)? {
+        guard let view = listView, let document = view.document, let start = (view.selectedRange() ?? view.lastSelectedRange())?.start else {
             return nil
         }
-        return (view.selectedRange() ?? view.lastSelectedRange())?.start
+        var position = start
+        view.mountingInPlace(ofLeaf: start.index) {
+            position = view.contentPosition(ofShown: start)
+        }
+        return (position, document)
     }
 
     /// The words in what shows selected (`DocumentOutline.wordCount(of:from:to:cache:)`), in the document the view shows:
@@ -50,4 +59,12 @@ extension EditorController {
         }
         return DocumentOutline.wordCount(of: document, from: range.start, to: range.end, cache: view.selectionTextCache)
     }
+}
+
+/// A range to select once the view shows the document (`EditorController.select(from:to:in:)`), in `document` when that
+/// isn't the one the view shows.
+struct PendingSelection {
+    let start: DocumentPosition
+    let end: DocumentPosition
+    let document: MarkdownDocument?
 }

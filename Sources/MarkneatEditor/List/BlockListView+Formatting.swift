@@ -6,11 +6,13 @@ import MarkneatKit
 /// step of its own.
 extension BlockListView {
     /// The text the formatting commands act on: the whole blocks selected, the list's selection, or the selection or
-    /// caret in the block with the keyboard.
+    /// caret in the block with the keyboard. In what the blocks show, as a selection counts: blocks selected whole end
+    /// past all the last shows, which can be more than its model holds (`shownLength(ofLeaf:)`).
     func commandRange() -> (start: DocumentPosition, end: DocumentPosition)? {
         if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1
-            return (DocumentPosition(index: blockSelection.range.lowerBound, offset: 0), DocumentPosition(index: last, offset: length(ofLeaf: last)))
+            let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
+            return (start, DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
         }
         return selectedRange()
     }

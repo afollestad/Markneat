@@ -77,8 +77,15 @@ final class WritingToolsSession: NSObject {
         isApplying = true
         defer { isApplying = false }
         var applied = false
+        let last = max(DocumentText(document).leaf(containing: base + max(found.length - 1, 0))?.index ?? found.first, found.first)
         guard let committed = list.commitEdit(diffing: { document in
-            applied = document.replaceText(in: bounds, with: string, keeping: kept)
+            // In the document the change lands in, which can hold less than the view's: its context's blocks with the text
+            // they were read with (`takeModelText(ofLeaves:into:)`), counted from where the first starts there, past
+            // blocks before it that lack blanks the view's hold.
+            list.takeModelText(ofLeaves: found.first...last, into: &document)
+            let shift = DocumentText(document).start(ofLeaf: found.first) - base
+            let shifted = { (range: Range<Int>) in (range.lowerBound + shift)..<(range.upperBound + shift) }
+            applied = document.replaceText(in: shifted(bounds), with: string, keeping: kept.map(shifted))
         }), applied else {
             return nil
         }

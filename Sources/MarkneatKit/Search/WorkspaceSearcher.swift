@@ -194,7 +194,8 @@ public enum WorkspaceSearcher {
     }
 
     /// Where `match`, found in its file on disk, falls in `document` as it is now: its text written out first when it's
-    /// `isEdited` (edits not saved yet), whose offsets no longer match the file's.
+    /// `isEdited` (edits not saved yet), whose offsets no longer match the file's, and the place found there carried back
+    /// past blanks `document` holds that the text doesn't (`MarkdownDocument.position(of:in:endingRange:)`).
     @concurrent
     public static func place(
         of match: WorkspaceSearchMatch,
@@ -210,7 +211,11 @@ public enum WorkspaceSearcher {
               let end = placed.position(atSourceOffset: range.upperBound) else {
             return nil
         }
-        return (start, max(start, end))
+        guard written != nil else {
+            return (start, max(start, end))
+        }
+        let carried = document.position(of: start, in: placed)
+        return (carried, max(carried, document.position(of: end, in: placed, endingRange: true)))
     }
 
     /// A file's text as its session would read it (`MarkdownFileStore`), so match offsets fall where its document's do;

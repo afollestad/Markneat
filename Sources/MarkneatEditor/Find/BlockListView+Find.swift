@@ -68,11 +68,12 @@ extension BlockListView {
     /// The blocks selected whole, or the selection or caret in the block that last had the keyboard, while that still
     /// shows text that takes one: rendered HTML shown again, in the view that showed its source, has the caret at its
     /// rendered text's end, which counts in source. What shows selected with the keyboard elsewhere, which the status
-    /// bar counts.
+    /// bar counts. In what the blocks show, as `commandRange()` is.
     func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
         if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1
-            return (DocumentPosition(index: blockSelection.range.lowerBound, offset: 0), DocumentPosition(index: last, offset: length(ofLeaf: last)))
+            let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
+            return (start, DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
         }
         guard let block = keyboardBlock, let item = item(of: block), holdsCaret(index.leaf(ofItem: item)) else {
             return nil
@@ -347,6 +348,9 @@ extension BlockListView {
             leaves.append(edit.leaf)
         }
         commitStructural(touching: first, named: name, selection: selection, changing: leaves) { document in
+            // The blocks replaced in, with the text find read, which the document the change lands in can lack blanks of
+            // (`takeModelText(ofLeaves:into:)`).
+            takeModelText(ofLeaves: leaves, into: &document)
             for edit in edits {
                 document.replaceText(in: edit.range, ofLeaf: edit.leaf, with: edit.string)
             }

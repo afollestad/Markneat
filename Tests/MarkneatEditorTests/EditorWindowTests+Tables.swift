@@ -228,8 +228,8 @@ extension EditorWindowTests {
         #expect(editing.markdown == "Int\n\n| pears | 12 |\n| --- | --: |\n\nAfter.\n")
     }
 
-    /// Pasted into a cell, text goes into that cell: a paragraph's lines run on as Markdown reads them, and separate
-    /// paragraphs, or plain text's lines, break the cell's line.
+    /// Pasted into a cell, text goes into that cell: a paragraph's lines run on as Markdown reads them, on one line, and
+    /// separate paragraphs, or plain text's lines, break the cell's line.
     @Test
     func aPasteIntoACellStaysInIt() {
         let editing = Editing(Self.tableMarkdown)
@@ -247,8 +247,9 @@ extension EditorWindowTests {
         // From inside a row, a copy is the text of the cells it covers.
         editing.focused?.setSelectedRange(NSRange(location: 2, length: 30))
         editing.focused?.copy(nil)
-        // As a paragraph: the soft break a line again, the hard one a backslash break.
-        #expect(board.pasteboard.string(forType: .string) == "plesripe\nredripe\\\nred 3")
+        // As a paragraph: the hard break a backslash break. The pasted paragraph's soft break went in as the space it
+        // shows, which is what the file holds (a cell holds one line).
+        #expect(board.pasteboard.string(forType: .string) == "plesripe redripe\\\nred 3")
     }
 
     /// Pasted over rows selected whole in the middle of a table, the blocks go after the table, which stays one table.

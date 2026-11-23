@@ -71,7 +71,7 @@ extension BlockListView {
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit(change, true) else {
+            guard let committed = commit({ takeModelText(into: &$0); change(&$0) }, { true }) else {
                 return nil
             }
             new = committed
@@ -159,9 +159,10 @@ extension BlockListView {
         var base = old
         if let commit = controller?.commit {
             guard let committed = commit({ document in
+                takeModelText(into: &document)
                 base = document
                 change(&document)
-            }, true) else {
+            }, { true }) else {
                 return nil
             }
             new = committed
@@ -188,7 +189,7 @@ extension BlockListView {
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit(change, true) else {
+            guard let committed = commit(change, { true }) else {
                 return nil
             }
             new = committed

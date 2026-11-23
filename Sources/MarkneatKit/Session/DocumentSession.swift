@@ -164,8 +164,9 @@ public final class DocumentSession {
     /// written for it, nor marked edited. While anything is unsaved, uncommitted edits too (whose wait holds a save's
     /// read-back for this generation, which the edit's would drop), it goes with the rest; so does one leaving a document
     /// over other bytes than the file's (undoing the paragraph puts back the document from before it, and from before
-    /// any save since, whose bytes source mode would show and an edit there write).
-    public func edit(_ change: (inout MarkdownDocument) -> Void, changesFile: Bool = true) {
+    /// any save since, whose bytes source mode would show and an edit there write). `changesFile` is read once the change
+    /// has run, which can find it changed the file after all (an editor taking back blanks a save left out).
+    public func edit(_ change: (inout MarkdownDocument) -> Void, changesFile: @autoclosure () -> Bool = true) {
         guard isEditable, var document else {
             return
         }
@@ -173,7 +174,7 @@ public final class DocumentSession {
         // a whole file's worth where an undo puts back one from before a save of the same bytes.
         let source = document.source.bytes.withUnsafeBufferPointer(\.baseAddress)
         change(&document)
-        guard changesFile || hasUnsavedChanges || document.source.bytes.withUnsafeBufferPointer(\.baseAddress) != source else {
+        guard changesFile() || hasUnsavedChanges || document.source.bytes.withUnsafeBufferPointer(\.baseAddress) != source else {
             setDocument(document, saved: true)
             return
         }
@@ -280,7 +281,9 @@ public final class DocumentSession {
 
     /// Applies a saved outcome: the document, now clean, points into what was written when no edit came since. A
     /// document parsed again from what was written may hold other blocks, so it's a new generation, which views showing
-    /// the old blocks reload for; otherwise the blocks are the same, and only where their text lives changed.
+    /// the old blocks reload for; otherwise the blocks are the same, and only where their text lives changed (and that
+    /// text, read back without blanks Markdown can't hold at a line's ends, which an editor's next commit takes back
+    /// within its bounds).
     func applySaved(_ serialized: SerializedDocument, generation saved: Int) {
         saveFailure = nil
         var replaced = false

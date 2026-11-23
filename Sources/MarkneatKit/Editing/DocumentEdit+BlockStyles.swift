@@ -254,9 +254,26 @@ enum StyleFit {
 }
 
 extension InlineContent {
-    /// This content on one line, as a heading holds it: each soft break a space. A break is one character, so every
-    /// other span keeps its range.
+    /// This content on one line, as a heading holds it: each soft break a space. A soft break's text is already the space
+    /// it shows, so the text and every other span stay as they are; only the breaks go, with the origins of runs holding
+    /// one, whose source has the line break. In one pass: replacing each break in turn copied the whole text per line,
+    /// and one key joins a hard-wrapped paragraph of thousands of lines onto a heading.
     var onOneLine: InlineContent {
-        spans.filter { $0.style == .softBreak }.reduce(self) { $0.replacing($1.range, with: " ") }
+        let breaks = spans.compactMap { $0.style == .softBreak ? $0.range.lowerBound : nil }.sorted()
+        guard !breaks.isEmpty else {
+            return self
+        }
+        var result = self
+        result.spans.removeAll { $0.style == .softBreak }
+        result.origins.removeAll { origin in
+            // The first break at or after the run's start, and whether the run takes it in.
+            var (low, high) = (0, breaks.count)
+            while low < high {
+                let middle = (low + high) / 2
+                (low, high) = breaks[middle] < origin.displayRange.lowerBound ? (middle + 1, high) : (low, middle)
+            }
+            return low < breaks.count && breaks[low] < origin.displayRange.upperBound
+        }
+        return result
     }
 }

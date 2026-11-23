@@ -97,6 +97,8 @@ extension MarkdownDocument {
         replaceContent(at: index, with: rest)
         switch shortcut {
         case .heading(let level):
+            // Its soft breaks spaces, as they show, as for Format ▸ Heading (`makeHeading(at:level:)`).
+            replaceContent(at: index, with: .inline(content(at: index).asInline.onOneLine))
             changeKind(at: index, to: .heading(level: level, style: .atx(closed: false)))
         case .quote:
             setContainers(at: index, leaves[index].containers.appending(.quote(id: makeIdentifier())))

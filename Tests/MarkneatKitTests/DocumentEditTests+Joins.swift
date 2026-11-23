@@ -87,4 +87,39 @@ extension DocumentEditTests {
         #expect(!document.keepsNextApart(after: 1))
         #expect(!document.keepsNextApart(after: 2))
     }
+
+    /// An ATX heading holds its text on one line: the `# ` shortcut on a hard-wrapped paragraph, and a paragraph's lines
+    /// joined onto a heading, turn their soft breaks into the spaces they show, which is what the file reads back.
+    @Test
+    func anATXHeadingHoldsItsTextOnOneLine() throws {
+        var typed = MarkdownParser.parse(SourceBuffer("alpha beta\ngamma delta\n"))
+        _ = typed.replaceText(in: 0..<0, ofLeaf: 0, with: "# ")
+        let shortcut = try #require(BlockShortcut.matching("# "))
+        typed.apply(shortcut, length: 2, at: 0)
+        var joined = MarkdownParser.parse(SourceBuffer("# Head\n\nalpha\nbeta\n"))
+        _ = joined.mergeWithPrevious(at: 1)
+        for (document, text) in [(typed, "alpha beta gamma delta"), (joined, "Headalpha beta")] {
+            let inline = document.content(at: 0).asInline
+            #expect(document.leaves[0].kind == .heading(level: 1, style: .atx(closed: false)))
+            #expect(inline.text == text)
+            #expect(!inline.spans.contains { $0.style == .softBreak })
+            let read = MarkdownSerializer.serialize(document).document
+            #expect(PlainTextProjection.text(of: read.content(at: 0)) == text)
+        }
+    }
+
+    /// A styled run over a line break, put on one line in an ATX heading, is written anew there, its break a space (its
+    /// source as the file held it would end the heading at the break), and the runs beside it as the file held them.
+    @Test
+    func aRunOverALineBreakIsWrittenOnOneLineInAHeading() throws {
+        var typed = MarkdownParser.parse(SourceBuffer("alpha *beta\ngamma* &copy;\n"))
+        _ = typed.replaceText(in: 0..<0, ofLeaf: 0, with: "# ")
+        let shortcut = try #require(BlockShortcut.matching("# "))
+        typed.apply(shortcut, length: 2, at: 0)
+        var joined = MarkdownParser.parse(SourceBuffer("# Head\n\nalpha *beta\ngamma* &copy;\n"))
+        _ = joined.mergeWithPrevious(at: 1)
+        for (document, written) in [(typed, "# alpha *beta gamma* &copy;\n"), (joined, "# Headalpha *beta gamma* &copy;\n")] {
+            #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == written)
+        }
+    }
 }

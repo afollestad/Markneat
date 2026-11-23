@@ -473,18 +473,6 @@ extension MarkdownDocument {
         }
     }
 
-    /// `head` followed by `tail`, as a leaf of `kind` holds them.
-    static func join(_ head: LeafContent, _ tail: LeafContent, as kind: LeafKind) -> LeafContent {
-        switch kind {
-        case .paragraph, .heading:
-            .inline(head.asInline.appending(tail.asInline))
-        case .code, .raw, .htmlBlock, .frontMatter:
-            .text(head.asText + tail.asText)
-        case .tableRow, .thematicBreak, .empty:
-            head
-        }
-    }
-
     static func convert(_ content: LeafContent, to kind: LeafKind) -> LeafContent {
         switch kind {
         case .paragraph, .heading:

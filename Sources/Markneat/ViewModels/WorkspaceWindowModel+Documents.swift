@@ -80,13 +80,16 @@ extension WorkspaceWindowModel {
             guard requestedShowsSource == target, showsSource, self.document === document else {
                 return
             }
-            let caret = document.renderedCaret(forSourceLocation: document.editor.selectedLocation())
+            // Read once: letting go of the keyboard below switches input contexts, which turns the run loop, where a save
+            // can re-base the session's document; the caret counts in this one.
+            let shown = document.session?.document
+            let caret = document.renderedCaret(forSourceLocation: document.editor.selectedLocation(), in: shown)
             document.editor.releaseKeyboard()
             showsSource = false
             document.renderedEditor.resetUndo()
             // The text view that may have had the keyboard is going; the rendered view takes it, with the caret where
             // source mode's was, if nothing else has it.
-            document.renderedEditor.focus(at: caret)
+            document.renderedEditor.focus(at: caret, in: shown)
         } else {
             document.renderedEditor.finishComposition()
             // Read before the keyboard goes: a caret or selection in a block is read from the block that has it.
@@ -94,7 +97,7 @@ extension WorkspaceWindowModel {
             document.renderedEditor.releaseKeyboard()
             showsSource = true
             document.renderedEditor.resetUndo()
-            if let place, let location = document.sourceLocation(of: place) {
+            if let place, let location = document.sourceLocation(of: place.position, in: place.document) {
                 document.editor.select(location)
             }
             // The keyboard the rendered view let go of, or a field over it took with it (its find bar), unless something

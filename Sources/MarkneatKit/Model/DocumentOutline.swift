@@ -40,28 +40,27 @@ public enum DocumentOutline {
     }
 
     /// Where block `id` is in `document`: at `leaf`, where it was when an outline was read, or found looking outward
-    /// from there, since an edit above it moves it a few places.
+    /// from there, since an edit above it moves it a few places; past a few, by one pass over the blocks in order (an
+    /// identity is one block's, so that finds the same one), as a lookup for each would cost O(log n) a block.
     public static func leaf(of id: BlockID, near leaf: Int, in document: MarkdownDocument) -> Int? {
         let count = document.leaves.count
         guard count > 0 else {
             return nil
         }
         let start = min(max(leaf, 0), count - 1)
-        for distance in 0..<count {
-            let below = start + distance
-            let above = start - distance
-            if below < count, document.leaves[below].id == id {
-                return below
+        for distance in 0...nearby {
+            if start + distance < count, document.leaves[start + distance].id == id {
+                return start + distance
             }
-            if distance > 0, above >= 0, document.leaves[above].id == id {
-                return above
-            }
-            if below >= count - 1, above <= 0 {
-                break
+            if distance > 0, start - distance >= 0, document.leaves[start - distance].id == id {
+                return start - distance
             }
         }
-        return nil
+        return document.leaves.enumerated().first { $0.element.id == id }?.offset
     }
+
+    /// How far either side of where a block was `leaf(of:near:in:)` looks one block at a time.
+    private static let nearby = 32
 
     /// The words in `document`'s prose (code isn't counted), from the leaves' summaries: no text is read.
     public static func wordCount(of document: MarkdownDocument) -> Int {

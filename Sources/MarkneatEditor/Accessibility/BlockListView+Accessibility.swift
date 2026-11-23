@@ -157,6 +157,10 @@ extension BlockListView {
         var caret: DocumentPosition?
         let committed = commitStructural(touching: start.index, selection: selection, blocks: blockSelection, diffing: true) { document in
             reconcile(shownEnds, in: &document)
+            // Whole blocks' end counts in this view's document, which the committed one can lack blanks of.
+            if blockSelection != nil {
+                takeModelText(ofLeaves: [end.index], into: &document)
+            }
             caret = document.replaceText(from: start, to: end, with: string)
         }
         if committed, let caret {

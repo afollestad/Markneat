@@ -2,6 +2,22 @@ import Foundation
 
 /// Which blocks a delete across them joins (`delete(from:to:whole:)`), and what the join makes.
 extension MarkdownDocument {
+    /// `head` followed by `tail`, as a leaf of `kind` holds them.
+    static func join(_ head: LeafContent, _ tail: LeafContent, as kind: LeafKind) -> LeafContent {
+        switch kind {
+        case .heading(_, .atx):
+            // On one line, as Markdown ends an ATX heading at its line's end: a soft break joined in would be written as
+            // the space it shows, and read back as one, unlike the model's (`InlineContent.onOneLine`).
+            .inline(head.asInline.appending(tail.asInline).onOneLine)
+        case .paragraph, .heading:
+            .inline(head.asInline.appending(tail.asInline))
+        case .code, .raw, .htmlBlock, .frontMatter:
+            .text(head.asText + tail.asText)
+        case .tableRow, .thematicBreak, .empty:
+            head
+        }
+    }
+
     /// Whether a delete of no more than the break after leaf `index` leaves it and the next as they are: a code or other
     /// text block keeps a paragraph after it that shows links or images apart. The editor refuses such a delete rather
     /// than record an undo step that changes nothing.

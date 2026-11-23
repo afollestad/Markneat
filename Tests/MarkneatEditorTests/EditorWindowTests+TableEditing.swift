@@ -422,7 +422,8 @@ extension EditorWindowTests {
     }
 
     /// A link chosen in a cell's slash menu goes in that cell though a save since the `/` trimmed a space the cell before
-    /// still shows.
+    /// still shows; the commit takes that space back (`takeModelText(into:)`), written as the cell's padding, which reads
+    /// back as the same cell.
     @Test
     func theSlashMenusLinkGoesInItsCellAfterASave() throws {
         let editing = Editing("| a | b | c |\n| - | - | - |\n| x |  | z |\n")
@@ -441,7 +442,7 @@ extension EditorWindowTests {
         editing.press(#selector(NSResponder.insertNewline(_:)))
         let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
         host.rootView.onApply("L", "https://l.example")
-        #expect(String(utf8: MarkdownSerializer.serialize(session).bytes) == "| a | b | c |\n| - | - | - |\n| x | [L](https://l.example) | z |\n")
+        #expect(String(utf8: MarkdownSerializer.serialize(session).bytes) == "| a | b | c |\n| - | - | - |\n| x  | [L](https://l.example) | z |\n")
     }
 
     /// Tab after a lone `/` in a cell is the table's: the menu goes, the `/` stays, and the next cell is selected.

@@ -170,7 +170,13 @@ extension BlockListView {
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit(change, changesFile) else {
+            // After the blanks a save left out of the session's document that this one's blocks show
+            // (`takeModelText(into:)`), which change the file if any were.
+            var took = false
+            guard let committed = commit({ document in
+                took = takeModelText(into: &document)
+                change(&document)
+            }, { changesFile || took }) else {
                 return nil
             }
             new = committed
@@ -360,7 +366,8 @@ extension BlockListView {
 
     /// Puts into `document` the text the given leaves' views show, where it differs, before a structural edit that
     /// counts in it. A save re-bases the document on what it wrote, which reads back without spaces Markdown can't hold
-    /// at a line's ends; the views keep showing them, and a caret's offset is an offset in what's shown.
+    /// at a line's ends; the views keep showing them (past what `takeModelText(into:)` takes back), and a caret's offset
+    /// is an offset in what's shown.
     func reconcile(_ leaves: [Int], in document: inout MarkdownDocument) {
         for leafIndex in leaves where leafIndex >= 0 && leafIndex < document.leaves.count && leafIndex < index.leafCount {
             let leaf = document.leaves[leafIndex]
@@ -381,7 +388,7 @@ extension BlockListView {
         mounted.first { $0.value.view === view }?.key
     }
 
-    /// Where the caret is, as a leaf and an offset in its content, when a block has it.
+    /// Where the caret is, as a leaf and an offset in what its block shows, when a block has it.
     func caretPosition() -> DocumentPosition? {
         (window?.firstResponder as? TextBlockView).flatMap { caretPosition(in: $0) }
     }

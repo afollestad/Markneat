@@ -26,7 +26,7 @@ extension EditorWindowTests {
             app = editing.document
             editing.controller.commit = { [unowned self] change, changes in
                 change(&app)
-                changesFile.append(changes)
+                changesFile.append(changes())
                 return app
             }
         }

@@ -4,12 +4,13 @@ import Testing
 
 @testable import MarkneatEditor
 
-/// Places in a block showing spaces a save dropped (`BlockListView+ShownOffsets.swift`): the list's selection counts in
-/// what the block shows, and what's found in the model's text (find, Writing Tools, a workspace search) is placed where
-/// the block shows it.
+/// Places in a block showing more than its model counts (`BlockListView+ShownOffsets.swift`): spaces a save dropped, as a
+/// block past what a commit takes back shows, and a leaf the parser measured short of its text. The list's selection
+/// counts in what the block shows, what's found in the model's text (find, Writing Tools, a workspace search) is placed
+/// where the block shows it, and a commit takes back the blanks the view's model holds.
 extension EditorWindowTests {
     /// `markdown` with a space typed before leaf `leaf`'s first line break, which a save then drops from the model while
-    /// the block keeps showing it.
+    /// the block keeps showing it (the view's document set to the one read back, with no commit to take it back).
     private static func droppedSpace(_ markdown: String, leaf: Int) -> Editing {
         let editing = Editing(markdown)
         editing.place(leaf, 3)
@@ -209,6 +210,226 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.controller.select(from: DocumentPosition(index: 0, offset: 8), to: DocumentPosition(index: 0, offset: 11))
         #expect(editing.focused?.selectedRange() == NSRange(location: 9, length: 3))
+    }
+
+    /// A block saved without the space and still showing it, with the view given the document the save re-based (as it
+    /// is past what a commit takes back): find's text holds no stray space, a match selects the text it found, and a place
+    /// between the space and the line break counts in the model as the end of the first line, the break after it.
+    @Test
+    func aBlockSavedWithoutItsSpaceIsFoundWhereItShows() throws {
+        let editing = Editing("abc\ndef ghi\n\nNext.\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" ")
+        editing.list.document = MarkdownSerializer.serialize(editing.document).document
+        editing.place(1, 0)
+        editing.type("X")
+        let view = try #require(Self.view(editing, leaf: 0))
+        #expect(view.string == "abc  def ghi")
+        let text = DocumentText(editing.document)
+        #expect(text.text(ofLeaf: 0) == "abc def ghi")
+        #expect(text.start(ofLeaf: 1) == 12)
+        editing.list.selectFound(NSRange(location: 8, length: 3))
+        #expect(view.selectedRange() == NSRange(location: 9, length: 3))
+        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 4)) == DocumentPosition(index: 0, offset: 3))
+        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 5)) == DocumentPosition(index: 0, offset: 4))
+    }
+
+    /// A caret or a range in another document with the same blocks (one holding the space the view's model lacks, or the
+    /// view's own) lands at the same text where the block shows it.
+    @Test
+    func aPlaceFromAnotherDocumentLandsWhereItsTextShows() throws {
+        let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
+        defer { editing.close() }
+        var typed = editing.document
+        let typedIn = typed.replaceText(in: 3..<3, ofLeaf: 0, with: " ")
+        try #require(typedIn)
+        // The keyboard free, which the view takes only then.
+        editing.window.makeFirstResponder(nil)
+        editing.controller.focus(at: DocumentPosition(index: 0, offset: 8), in: editing.document)
+        #expect(editing.focused === Self.view(editing, leaf: 0) && editing.focused?.selectedRange() == NSRange(location: 9, length: 0))
+        editing.window.makeFirstResponder(nil)
+        editing.controller.focus(at: DocumentPosition(index: 0, offset: 4), in: typed)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 4, length: 0))
+        editing.controller.select(from: DocumentPosition(index: 0, offset: 9), to: DocumentPosition(index: 0, offset: 12), in: typed)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 9, length: 3))
+    }
+
+    /// A document shown with the caret's block (a save read back as other blocks, a reload after a save) keeps the caret at
+    /// its text in a block that showed a blank the file doesn't hold: one the model held, or one only the block showed
+    /// (past what a commit takes back).
+    @Test
+    func aReloadKeepsTheCaretAtItsText() {
+        let unsaved = Editing("abc\ndef ghi\n\nNext.\n")
+        defer { unsaved.close() }
+        unsaved.place(0, 3)
+        unsaved.type(" ")
+        unsaved.place(0, 9)
+        unsaved.list.setDocument(MarkdownSerializer.serialize(unsaved.document).document)
+        #expect(unsaved.focused?.string == "abc def ghi")
+        #expect(unsaved.focused?.selectedRange() == NSRange(location: 8, length: 0))
+
+        let saved = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
+        defer { saved.close() }
+        saved.place(0, 9)
+        saved.list.setDocument(saved.document)
+        #expect(saved.focused?.string == "abc def ghi")
+        #expect(saved.focused?.selectedRange() == NSRange(location: 8, length: 0))
+    }
+
+    /// A commit takes the view's model text for each block where it holds blanks the committed document lacks, and only
+    /// then: a block whose texts differ otherwise is left as the committed document has it.
+    @Test
+    func aCommitTakesTheModelsBlanksOnly() throws {
+        let editing = Editing("abc\ndef ghi\n\nNext.\n\nabc\ndef\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" ")
+        editing.place(2, 3)
+        editing.type(" ")
+        let written = MarkdownSerializer.serialize(editing.document).document
+        var taken = written
+        editing.list.takeModelText(into: &taken)
+        #expect(PlainTextProjection.text(of: taken.content(at: 2)) == "abc  def")
+        #expect(PlainTextProjection.text(of: taken.content(at: 0)) == "abc  def ghi")
+        // The block both hold alike stays as written.
+        if case .source = taken.leaves[1].body {} else {
+            Issue.record("leaf 1 was taken: \(taken.leaves[1].body)")
+        }
+
+        var other = written
+        let typedIn = other.replaceText(in: 0..<1, ofLeaf: 0, with: "X")
+        try #require(typedIn)
+        let before = other
+        editing.list.takeModelText(into: &other)
+        #expect(PlainTextProjection.text(of: other.content(at: 0)) == PlainTextProjection.text(of: before.content(at: 0)))
+        #expect(PlainTextProjection.text(of: other.content(at: 2)) == "abc  def")
+    }
+
+    /// A block selected whole takes in all it shows: Bold covers its last character, and find counts it whole.
+    @Test
+    func aBlockSelectedWholeTakesInAllItShows() {
+        let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
+        defer { editing.close() }
+        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.findSelectedRange(orLastCaret: true) == NSRange(location: 0, length: 11))
+        editing.list.formatInline(.bold)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes).hasPrefix("**abc\ndef ghi**\n"))
+    }
+
+    /// A commit takes back the blanks of at most so many blocks, none past a length: each one taken is written afresh at
+    /// every save.
+    @Test
+    func aCommitTakesBackOnlySoMuch() throws {
+        let long = String(repeating: "x", count: BlockListView.takesWithin)
+        let lines = (0..<(BlockListView.takesAtMost + 2)).map { "line \($0)\nnext" }
+        let editing = Editing(([long + "\nend"] + lines).joined(separator: "\n\n") + "\n")
+        defer { editing.close() }
+        var model = editing.document
+        for leaf in 0..<model.leaves.count {
+            let text = PlainTextProjection.text(of: model.content(at: leaf)) as NSString
+            let breakAt = leaf == 0 ? (long as NSString).length : text.range(of: " next").location
+            _ = model.replaceText(in: breakAt..<breakAt, ofLeaf: leaf, with: " ")
+        }
+        editing.list.document = model
+        var written = MarkdownSerializer.serialize(model).document
+        #expect(editing.list.takeModelText(into: &written))
+        let taken = (0..<written.leaves.count).filter { leaf in
+            written.leaves[leaf].summary.displayLength == model.leaves[leaf].summary.displayLength
+        }
+        // Not the long paragraph; the blocks after it, as many as are looked at.
+        #expect(!taken.contains(0))
+        #expect(taken == Array(1..<BlockListView.takesAtMost))
+    }
+
+    /// Text a service or an assistive app puts over a block selected whole replaces all it shows after a save, a block too
+    /// long for a commit to take its blank back included: the session's document, which the commit lands in, lacks it.
+    @Test(arguments: [false, true])
+    func textPutOverABlockSelectedWholeAfterASaveReplacesIt(long: Bool) throws {
+        let first = long ? String(repeating: "abcd ", count: BlockListView.takesWithin / 5 + 1) + "end" : "abc"
+        let editing = Editing(first + "\ndef ghi\n\nNext.\n")
+        defer { editing.close() }
+        var session = editing.document
+        editing.controller.commit = { change, _ in
+            change(&session)
+            return session
+        }
+        editing.place(0, (first as NSString).length)
+        editing.type(" ")
+        // The save: the session's document re-based without the blank, the view's keeping it.
+        session = MarkdownSerializer.serialize(session).document
+        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.insertOverSelection("Replaced text"))
+        #expect(PlainTextProjection.text(of: session.content(at: 0)) == "Replaced text")
+    }
+
+    /// A block the parser measured short of its text (a reference to a defined footnote) ends where it shows: ⇧← into
+    /// it from the next block and Delete join the two, and a point below it is at its end.
+    @Test
+    func aBlockMeasuredShortOfItsTextEndsWhereItShows() throws {
+        let editing = Editing("Hello[^1] world\n\nNext.\n\n[^1]: note\n")
+        defer { editing.close() }
+        try #require(editing.document.leaves[0].summary.displayLength < editing.text(0).utf16.count)
+        let below = try #require(Self.view(editing, leaf: 0)).frameInList.maxY + 1
+        #expect(editing.list.position(at: NSPoint(x: 100, y: below)) == DocumentPosition(index: 0, offset: 15))
+        editing.place(1, 0)
+        editing.press(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        #expect(editing.list.selection?.focus == DocumentPosition(index: 0, offset: 15))
+        editing.list.deleteSelection(named: "Delete")
+        #expect(editing.text(0) == "Hello[^1] worldNext.")
+    }
+
+    /// In a block the parser measured short of its text (a reference to a defined footnote), a document position counts
+    /// in its content: ⌘/'s place, a reload's caret, a caret carried from another document, and a search's match stay
+    /// where they were.
+    @Test
+    func aPlaceInABlockMeasuredShortOfItsTextCountsInItsContent() throws {
+        let markdown = "Claim.[^1] More text\n\nNext.\n\n[^1]: note\n"
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        try #require(editing.document.leaves[0].summary.displayLength < 20)
+        editing.place(0, 20)
+        #expect(editing.controller.shownPlace()?.position == DocumentPosition(index: 0, offset: 20))
+        editing.list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)).adoptingIdentities(from: editing.document))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 20, length: 0))
+        editing.window.makeFirstResponder(nil)
+        editing.controller.focus(at: DocumentPosition(index: 0, offset: 19), in: editing.document)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 19, length: 0))
+        // A workspace search's match at its end, `text`.
+        editing.controller.select(from: DocumentPosition(index: 0, offset: 16), to: DocumentPosition(index: 0, offset: 20), in: editing.document)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 16, length: 4))
+    }
+
+    /// A search's match that maps to one place (a table row's bytes, a link's destination) beside a blank the view's
+    /// model holds and the session's doesn't is a caret there, not a selection of the blank.
+    @Test
+    func aMatchAtOnePlaceBesideABlankIsACaret() {
+        let editing = Editing("abc\ndef ghi\n\nNext.\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" ")
+        let written = MarkdownSerializer.serialize(editing.document).document
+        editing.controller.select(from: DocumentPosition(index: 0, offset: 3), to: DocumentPosition(index: 0, offset: 3), in: written)
+        #expect(editing.focused?.selectedRange().length == 0)
+    }
+
+    /// Redo puts back the caret or selection the person had as they undid, in a block the step left as it was, which
+    /// still shows the space: at the same text, not a unit before it.
+    @Test(arguments: [false, true])
+    func redoPutsThePlaceBackWhereItsBlockShowsIt(selecting: Bool) throws {
+        let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
+        defer { editing.close() }
+        editing.place(1, 0)
+        editing.type("X")
+        editing.place(0, 9)
+        if selecting {
+            try #require(editing.focused).setSelectedRange(NSRange(location: 9, length: 3))
+        }
+        editing.controller.undoManager.undo()
+        editing.controller.undoManager.redo()
+        let view = try #require(editing.focused)
+        #expect(view === Self.view(editing, leaf: 0) && view.string == "abc  def ghi")
+        #expect(view.selectedRange() == NSRange(location: 9, length: selecting ? 3 : 0))
     }
 
     /// Writing Tools' lines for text after the space start where the block shows that text.

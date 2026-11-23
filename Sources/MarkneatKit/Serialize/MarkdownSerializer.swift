@@ -89,6 +89,8 @@ struct Writer {
     /// Items whose text column this save moved (`ItemChange.contentIndent`), kept past their last leaf: a block after
     /// one, its indent read against that column, is checked (`followsMovedColumn`).
     var movedColumns: Set<UInt64> = []
+    /// Indices in `leaves` of edited leaves whose text may read back shorter than the model's (`remeasure(_:)`).
+    var remeasured: [Int] = []
     /// Whether the separator before the leaf being written left out blank lines read from the file
     /// (`separatorOnlyLoosens`): a leaf written as it was is then read back in context like a rewritten one.
     var droppedBlankLines = false
@@ -169,9 +171,7 @@ struct Writer {
             body: .source(trivia.upperBound..<output.count),
             summary: leaf.summary
         )
-        if case .edited(let edited) = leaf.body {
-            written.summary = MarkdownDocument.summary(of: edited.content)
-        }
+        measureEdited(leaf, writtenAs: &written)
         if case .raw(.referenceDefinition) = leaf.kind {
             definitionLeaves.append(leaves.count)
         }
@@ -279,6 +279,8 @@ struct Writer {
             // The file's blocks, then the unwritten ones that open no container, which the file's may now name otherwise.
             rebased.leaves.append(contentsOf: unwritten.filter { $0.containers.depth == 0 })
             isReparsed = true
+        } else {
+            remeasure(&rebased)
         }
         rebased.indentedCodeWrittenFenced = writtenFenced
         let ordered = leaves.map(\.id).filter(unverified.contains)
@@ -447,18 +449,6 @@ struct Writer {
             lines.append(Line(text: Array(bytes[start...]), ending: []))
         }
         return lines
-    }
-
-    /// Drops trailing spaces, except the one a task box needs (`- [ ] ` with nothing after is a task; `- [ ]` isn't).
-    static func trimmingSpaces(_ line: [UInt8]) -> [UInt8] {
-        var line = line
-        while line.last == UInt8(ascii: " ") {
-            line.removeLast()
-        }
-        if line.last == UInt8(ascii: "]"), line.count >= 3, line[line.count - 3] == UInt8(ascii: "[") {
-            line.append(UInt8(ascii: " "))
-        }
-        return line
     }
 
     /// The reference definitions as written, which edits to definition leaves may have changed.
