@@ -263,7 +263,7 @@ extension PersistentBTree: Sequence {
     }
 
     /// Walks the leaves in order without a lookup per element.
-    public struct Iterator: IteratorProtocol {
+    public struct Iterator: IteratorProtocol, Sendable {
         private var stack: [(node: Node, next: Int)]
         private var leaf: [Element] = []
         private var leafIndex = 0

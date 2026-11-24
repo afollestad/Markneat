@@ -128,7 +128,9 @@ extension BlockListView {
         case let (.cells(lhs), .cells(rhs)):
             return lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { same(.inline($0), .inline($1)) }
         case let (.inline(lhs), .inline(rhs)):
-            return lhs.text == rhs.text && lhs.origins == rhs.origins && lhs.spans.count == rhs.spans.count
+            // Lengths first: a keystroke changes one, and comparing a long block's text whole costs milliseconds.
+            return lhs.text.utf8.count == rhs.text.utf8.count && lhs.text == rhs.text && lhs.origins == rhs.origins
+                && lhs.spans.count == rhs.spans.count
                 && Set(lhs.spans) == Set(rhs.spans)
         case (.inline(let content), .none):
             return content.text.isEmpty

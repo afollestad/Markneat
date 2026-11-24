@@ -98,7 +98,8 @@ Reports land in `.build/benchmarks/` as JSON, each with its `gates`, the targets
 | Writing out the rich fixture after one edit | under 30 ms to 10 MB, 3 ms a megabyte beyond |
 | Memory kept once idle, for documents of 50 MB or more | 3× the file |
 | Source mode: a keystroke (p99), switching to it, ⌘↓, memory kept on top of the file's bytes | under 8 ms, 1 s, 150 ms, 3× the file |
-| Edit: a keystroke in the long lists or the long paragraph (p99) | under 8 ms |
+| Edit: a keystroke in the long lists (p99) | under 8 ms |
+| Edit: a keystroke in the 250 KB paragraph (p99), which TextKit lays out again whole (~38 ms) | under 50 ms |
 | Edit: Paragraph, Bold, or Copy over the whole document (after ⌘A); Replace All over 100,000 matches, finding them included | 1 s to 10 MB, 100 ms a megabyte beyond |
 | Edit: saving a list, or the paragraph of styled spans | under 30 ms |
 | Layout artifacts | none |

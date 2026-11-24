@@ -19,7 +19,8 @@ public struct SerializedDocument: Sendable {
 /// Clean leaves are copied byte for byte, so a save only changes what was edited. Edited leaves are rendered from
 /// their content, moved leaves get new container prefixes in front of their original text, and leaves added by an edit
 /// get a separator from `TriviaPolicy`. Every changed leaf is then checked in context: the whole top-level blocks
-/// around it are parsed again and compared with the model (`ReparseVerifier`).
+/// around it (or, in a long one, the blocks around it inside its list items) are parsed again and compared with the
+/// model (`ReparseVerifier`).
 public enum MarkdownSerializer {
     /// An image as Markdown, as an edited block writes it: its HTML tag as written, or `![alt](destination "title")`
     /// escaped to read back.
@@ -36,7 +37,7 @@ public enum MarkdownSerializer {
     }
 }
 
-struct Writer {
+struct Writer: Sendable {
     let document: MarkdownDocument
     let lineEnding: [UInt8]
     var output: [UInt8] = []

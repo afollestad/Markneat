@@ -7,41 +7,71 @@ extension Writer {
     /// block merge into its neighbor, a list that swallows the block after it, a marker that opens a different container.
     ///
     /// A window runs from the start of the top-level block (or list item) before a rewritten leaf's to the end of the
-    /// one after it, where every container opens and a parse can begin cleanly. Structure is compared for every leaf in
-    /// it; content only where it could have changed (`Body.lines`), since copied text can only change in structure.
+    /// one after it, where every container opens and a parse can begin cleanly. Windows merge up to `mergedWindowSize`
+    /// leaves (or further, where one holds the other), and one over `narrowedWindowSize` is narrowed to the blocks
+    /// around its edits inside their list items (`narrowed(_:groups:)`). Structure is compared for every leaf in a
+    /// window; content only where it could have changed (`Body.lines`), since copied text can only change in structure.
     mutating func verifyRewrittenLeaves(references: ReferenceTable) -> Bool {
+        let windows = windows()
+        // Each window read on its own thread: renumbering a long list rewrites thousands of items.
+        let results = WindowResults(count: windows.count)
+        let writer = self
+        DispatchQueue.concurrentPerform(iterations: windows.count) { index in
+            results.store(writer.readsBack(windows[index], references: references), at: index)
+        }
         var allReadBack = true
-        for window in windows() {
-            let start = windowStart(at: leaves[window.lowerBound])
-            // The last window takes in what follows the last leaf, which could read as a block of its own.
-            let end = window.upperBound == leaves.count - 1 ? output.count : leaves[window.upperBound].bodyRange.upperBound
-            // A leading blank line keeps a window starting with `---` from reading as front matter.
-            let prefix: [UInt8] = window.lowerBound > 0 ? lineEnding : []
-            let parsed = MarkdownParser.parse(SourceBuffer(bytes: prefix + output[start..<end]))
-            let expected = BlockSignature.sequence(expectedBlocks(in: window))
-            let parsedLeaves = Array(parsed.leaves)
-            let actual = BlockSignature.sequence(
-                parsedLeaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) },
-                parsed: true
-            )
-            var readsBack = expected.map(\.structure) == actual.map(\.structure)
-            for (offset, signature) in expected.enumerated() where readsBack {
-                guard let model = signature.content else {
-                    continue
-                }
-                let content = Self.content(of: parsedLeaves[offset], in: parsed, references: references)
-                readsBack = BlockSignature.describe(content, kind: parsedLeaves[offset].kind).readsBack(as: model)
-            }
-            if !readsBack {
-                allReadBack = false
-                unverified.formUnion(window.filter { rewritten[$0] }.map { leaves[$0].id })
-            }
+        for (window, readsBack) in zip(windows, results.all) where !readsBack {
+            allReadBack = false
+            unverified.formUnion(window.leaves.filter { rewritten[$0] }.map { leaves[$0].id })
         }
         return allReadBack
     }
 
-    /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file: a
-    /// method of its own, as a closure in that mutating one copies the writer at every leaf.
+    /// Whether `checked`'s text, parsed, reads back as its leaves.
+    private func readsBack(_ checked: VerificationWindow, references: ReferenceTable) -> Bool {
+        let window = checked.leaves
+        let text: [UInt8]
+        if let inside = checked.inside {
+            text = inside.text
+        } else {
+            let start = windowStart(at: leaves[window.lowerBound])
+            // The last window takes in what follows the last leaf, which could read as a block of its own.
+            let end = window.upperBound == leaves.count - 1 ? output.count : leaves[window.upperBound].bodyRange.upperBound
+            text = Array(output[start..<end])
+        }
+        // A leading blank line keeps a window starting with `---` from reading as front matter.
+        let prefix: [UInt8] = window.lowerBound > 0 ? lineEnding : []
+        let parsed = MarkdownParser.parse(SourceBuffer(bytes: prefix + text))
+        var blocks = expectedBlocks(in: window)
+        if let depth = checked.inside?.depth {
+            // Read without the containers it's inside, as its text was.
+            blocks = blocks.map { block in
+                let containers = ContainerPath(Array(block.containers.frames.dropFirst(depth)))
+                return BlockSignature.Block(kind: block.kind, containers: containers, content: block.content)
+            }
+        }
+        let expected = BlockSignature.sequence(blocks)
+        let parsedLeaves = Array(parsed.leaves)
+        let actual = BlockSignature.sequence(
+            parsedLeaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) },
+            parsed: true
+        )
+        guard expected.map(\.structure) == actual.map(\.structure) else {
+            return false
+        }
+        for (offset, signature) in expected.enumerated() {
+            guard let model = signature.content else {
+                continue
+            }
+            let content = Self.content(of: parsedLeaves[offset], in: parsed, references: references)
+            guard BlockSignature.describe(content, kind: parsedLeaves[offset].kind).readsBack(as: model) else {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file.
     private func expectedBlocks(in window: ClosedRange<Int>) -> [BlockSignature.Block] {
         window.map { index in
             var content: LeafContent?
@@ -69,7 +99,7 @@ extension Writer {
 
     /// Where a window starting at `leaf` begins: at the marker line of an item opening on its own line before it, or
     /// else its body. The separator lines before belong to the block before, whose quotes they'd reopen on their own.
-    private func windowStart(at leaf: Leaf) -> Int {
+    func windowStart(at leaf: Leaf) -> Int {
         var start = leaf.triviaRange.lowerBound
         for line in Self.lines(of: output[leaf.triviaRange]) {
             if LineClassifier.isMarkerOnly(line.text[...]) {
@@ -81,7 +111,7 @@ extension Writer {
     }
 
     /// Whether a written leaf's lines hold nothing past its containers' prefixes.
-    private func isBlank(_ leaf: Leaf) -> Bool {
+    func isBlank(_ leaf: Leaf) -> Bool {
         let range = leaf.bodyRange
         var end = range.upperBound
         while end > range.lowerBound, output[end - 1] == 10 || output[end - 1] == 13 {
@@ -110,60 +140,56 @@ extension Writer {
         }
     }
 
-    /// Ranges of leaf indices to re-parse, merged where they overlap.
-    private func windows() -> [ClosedRange<Int>] {
+    /// Leaves a window may grow to by taking in the next rewritten leaf's.
+    static let mergedWindowSize = 1_024
+
+    /// Ranges of leaf indices to re-parse, merged where they overlap up to `mergedWindowSize`; a large one narrowed to the blocks around its edits
+    /// inside their containers where it can be (`narrowed(_:groups:)`).
+    func windows() -> [VerificationWindow] {
         guard rewritten.contains(true) else {
             return []
         }
-        var groupStarts: [Int] = []
-        for index in leaves.indices where index == 0 || Self.group(of: leaves[index - 1]) != Self.group(of: leaves[index]) {
-            groupStarts.append(index)
-        }
+        let groups = WindowGroups(level: 0, run: leaves.indices, in: self)
         var windows: [ClosedRange<Int>] = []
         for index in leaves.indices where rewritten[index] {
             // The group containing the leaf, plus one group on each side past any that are only empty paragraphs: their
             // blank lines leave what's beyond them (a list, indented code) to meet the leaf's group.
-            let group = Self.lastIndex(in: groupStarts, notAfter: index)
-            var lowerGroup = max(group - 1, 0)
-            while lowerGroup > 0, isBlankGroup(lowerGroup, starts: groupStarts) {
-                lowerGroup -= 1
-            }
-            var lower = groupStarts[lowerGroup]
+            let group = Self.lastIndex(in: groups.starts, notAfter: index)
+            let lowerGroup = group > 0 ? max(groups.lastShowing(atOrBefore: group - 1, in: self), 0) : 0
+            var lower = groups.starts[lowerGroup]
             // A window can't start right after the first leaf: what follows it decides whether `---` there opens
             // front matter.
             if lower == 1 {
                 lower = 0
             }
-            var upperGroup = group + 1
-            while upperGroup < groupStarts.count, isBlankGroup(upperGroup, starts: groupStarts) {
-                upperGroup += 1
-            }
-            let upper = upperGroup + 1 < groupStarts.count ? groupStarts[upperGroup + 1] - 1 : leaves.count - 1
-            if let last = windows.last, last.upperBound >= lower - 1 {
-                windows[windows.count - 1] = last.lowerBound...max(last.upperBound, upper)
+            let upperGroup = groups.nextShowing(atOrAfter: group + 1, in: self)
+            let upper = upperGroup + 1 < groups.starts.count ? groups.starts[upperGroup + 1] - 1 : leaves.count - 1
+            // Merged only so far, unless one holds the other (leaves of one long block): each leaf's window is read
+            // whole, and windows apart are read side by side.
+            let merged = (windows.last?.lowerBound ?? lower)...max(windows.last?.upperBound ?? upper, upper)
+            if let last = windows.last, last.upperBound >= lower - 1,
+               merged.count <= max(Self.mergedWindowSize, last.count, upper - lower + 1) {
+                windows[windows.count - 1] = merged
             } else {
                 windows.append(lower...upper)
             }
         }
-        return windows
+        return windows.flatMap { window in
+            narrowed(window, groups: groups) ?? [VerificationWindow(leaves: window, inside: nil)]
+        }
     }
 
-    /// Whether group `group` holds only empty paragraphs, written as blank lines.
-    private func isBlankGroup(_ group: Int, starts: [Int]) -> Bool {
-        let end = group + 1 < starts.count ? starts[group + 1] : leaves.count
-        return (starts[group]..<end).allSatisfy { leaves[$0].kind == .paragraph && isBlank(leaves[$0]) }
-    }
-
-    /// What a leaf's top-level block is: its outermost quote or list item, its table, or itself.
-    private enum Group: Equatable {
+    /// What a leaf's block is at container depth `level`: its container there, its table, or itself. At 0, its top-level
+    /// block (its outermost quote or list item).
+    enum Group: Equatable {
         case container(UInt64)
         case table(ObjectIdentifier)
         case alone(BlockID)
     }
 
-    private static func group(of leaf: Leaf) -> Group {
-        if let frame = leaf.containers.frames.first {
-            return .container(frame.id)
+    static func group(of leaf: Leaf, level: Int) -> Group {
+        if level < leaf.containers.frames.count {
+            return .container(leaf.containers.frames[level].id)
         }
         if case .tableRow(let row) = leaf.kind {
             return .table(ObjectIdentifier(row.table))
@@ -172,7 +198,7 @@ extension Writer {
     }
 
     /// The index of the last element of sorted `values` that's at most `value`, by binary search.
-    private static func lastIndex(in values: [Int], notAfter value: Int) -> Int {
+    static func lastIndex(in values: [Int], notAfter value: Int) -> Int {
         var low = 0
         var high = values.count - 1
         while low < high {
@@ -241,7 +267,7 @@ extension MarkdownDocument {
     }
 }
 
-private extension Leaf {
+extension Leaf {
     var triviaRange: Range<Int> {
         if case .source(let range) = trivia {
             return range
@@ -254,5 +280,23 @@ private extension Leaf {
             return range
         }
         return 0..<0
+    }
+}
+
+/// Collects whether each window read back, from `concurrentPerform`.
+private final class WindowResults: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Bool]
+
+    init(count: Int) {
+        storage = Array(repeating: true, count: count)
+    }
+
+    func store(_ readsBack: Bool, at index: Int) {
+        lock.withLock { storage[index] = readsBack }
+    }
+
+    var all: [Bool] {
+        lock.withLock { storage }
     }
 }

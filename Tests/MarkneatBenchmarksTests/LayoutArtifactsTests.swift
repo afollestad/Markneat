@@ -145,7 +145,7 @@ struct GatesTests {
         report.styledSpansSaveMilliseconds = 31
         report.scenarios = [
             Self.scenario("numberedList", slowest: 9),
-            Self.scenario("longParagraph", slowest: 7),
+            Self.scenario("longParagraph", slowest: 49),
             Self.scenario("outline", slowest: nil)
         ]
         let gates = Dictionary(uniqueKeysWithValues: Gates.edit(report).map { ($0.name, $0) })
@@ -155,10 +155,12 @@ struct GatesTests {
         #expect(gates["styledSpansSave"]?.passed == false)
         #expect(gates["selectAllParagraph"] == nil)
         #expect(gates["artifacts"]?.passed == true)
-        // A keystroke's p99 under 8 ms, in a scenario that typed.
+        // A keystroke's p99 under 8 ms, in a scenario that typed; in the long paragraph, under what TextKit allows.
         #expect(gates["numberedListKeystrokeP99"]?.passed == false)
         #expect(gates["longParagraphKeystrokeP99"]?.passed == true)
         #expect(gates["outlineKeystrokeP99"] == nil)
+        report.scenarios = [Self.scenario("longParagraph", slowest: 51)]
+        #expect(Gates.edit(report).first { $0.name == "longParagraphKeystrokeP99" }?.passed == false)
     }
 
     /// A scenario of 60 keystrokes, two of them (the p99 and the max) taking `slowest` milliseconds, or of none.

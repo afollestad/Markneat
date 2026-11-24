@@ -22,12 +22,14 @@ struct InlineSerializer {
     /// The definitions of the document the content is written into, which a reference link's label must be among to be
     /// written as one; `nil` writes each as it is.
     let references: ReferenceTable?
+    let lazySpans: LazySpanIndex
 
     init(content: InlineContent, context: Context, safe: Bool, references: ReferenceTable? = nil) {
         self.content = Self.joiningTouchingRuns(content)
         self.context = context
         self.safe = safe
         self.references = references
+        lazySpans = LazySpanIndex(self.content.spans)
     }
 
     func markdown() -> String {
@@ -36,7 +38,8 @@ struct InlineSerializer {
         let originsAt = Dictionary(origins.map { ($0.displayRange.lowerBound, $0) }, uniquingKeysWith: { first, _ in first })
         var atoms = origins.map { atom(for: $0, among: originsAt, text: text) }
         var wrappers: [InlineSpan] = []
-        for span in content.spans where !origins.contains(where: { $0.displayRange.contains(span.range) }) {
+        let holder = OriginHolder(origins)
+        for span in content.spans where !holder.holds(span.range) {
             if let atom = atom(for: span, text: text) {
                 atoms.append(atom)
             } else if let trimmed = trimmed(span, text: text) {

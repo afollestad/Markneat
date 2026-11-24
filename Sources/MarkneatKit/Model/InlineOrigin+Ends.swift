@@ -46,21 +46,36 @@ extension InlineOrigin {
         let text = String(source)
         var kept: [InlineOrigin] = []
         // The longest start ending on a boundary, and the longest end starting on one, short of the punctuation that
-        // can't be kept there. (Boundary `index` falls between units `index - 1` and `index`.)
-        let start = units.indices.last { index in
-            index > 0 && units[index].shown <= prefix && units[index - 1].literal != "\\"
+        // can't be kept there, found by binary search: a long run has hundreds of thousands of boundaries. (Boundary
+        // `index` falls between units `index - 1` and `index`.)
+        var start = Self.firstBoundary(in: units) { $0.shown > prefix } - 1
+        while start > 0, units[start - 1].literal == "\\" {
+            start -= 1
         }
-        if let index = start {
-            kept.append(InlineOrigin(displayRange: 0..<units[index].shown, source: String(text[..<units[index].source])))
+        if start > 0 {
+            kept.append(InlineOrigin(displayRange: 0..<units[start].shown, source: String(text[..<units[start].source])))
         }
-        let firstEnd = units.indices.first { index in
-            index < units.count - 1 && units[index].shown >= old.count - suffix
-        }
-        if let index = firstEnd {
-            let length = old.count - units[index].shown
-            kept.append(InlineOrigin(displayRange: (new.count - length)..<new.count, source: String(text[units[index].source...])))
+        let firstEnd = Self.firstBoundary(in: units) { $0.shown >= old.count - suffix }
+        if firstEnd < units.count - 1 {
+            let length = old.count - units[firstEnd].shown
+            kept.append(InlineOrigin(displayRange: (new.count - length)..<new.count, source: String(text[units[firstEnd].source...])))
         }
         return kept
+    }
+
+    /// The first of `boundaries` that `isPast`, which holds for all after it too; their count when none does.
+    private static func firstBoundary(in boundaries: [Boundary], where isPast: (Boundary) -> Bool) -> Int {
+        var low = 0
+        var high = boundaries.count
+        while low < high {
+            let middle = (low + high) / 2
+            if isPast(boundaries[middle]) {
+                high = middle
+            } else {
+                low = middle + 1
+            }
+        }
+        return low
     }
 
     /// This origin (showing `shown`) without the literal punctuation at its start and its end, as `start` and `end` ask:
@@ -111,23 +126,36 @@ extension InlineOrigin {
         var position = 0
         var shownPosition = 0
         var offset = 0
+        boundaries.reserveCapacity(scalars.count + 1)
+        // A character at a time, with no array for what each shows: a long paragraph's run is aligned on every keystroke.
+        func shows(_ scalar: Unicode.Scalar) -> Bool {
+            guard shownPosition < display.count, display[shownPosition] == scalar else {
+                return false
+            }
+            shownPosition += 1
+            offset += scalar.utf16.count
+            return true
+        }
         while position < scalars.count {
             var consumed = 1
-            var shows = [scalars[position]]
             if scalars[position] == "\\", position + 1 < scalars.count, isEscapable(scalars[position + 1]) {
                 consumed = 2
-                shows = [scalars[position + 1]]
+                guard shows(scalars[position + 1]) else {
+                    return nil
+                }
             } else if scalars[position] == "&", let entity = entity(in: scalars, at: position, memo: &entities) {
                 consumed = entity.length
-                shows = entity.shows
+                for scalar in entity.shows {
+                    guard shows(scalar) else {
+                        return nil
+                    }
+                }
             } else {
                 boundaries[boundaries.count - 1].literal = scalars[position]
+                guard shows(scalars[position]) else {
+                    return nil
+                }
             }
-            guard shownPosition + shows.count <= display.count, Array(display[shownPosition..<(shownPosition + shows.count)]) == shows else {
-                return nil
-            }
-            shownPosition += shows.count
-            offset += shows.reduce(0) { $0 + $1.utf16.count }
             position += consumed
             index = source.unicodeScalars.index(index, offsetBy: consumed)
             boundaries.append(Boundary(shown: offset, source: index))

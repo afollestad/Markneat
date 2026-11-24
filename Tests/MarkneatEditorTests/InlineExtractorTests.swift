@@ -39,6 +39,24 @@ struct InlineExtractorTests {
         #expect(extracted.origins == content.origins)
     }
 
+    /// A block's text is read once into a string of its own and the UTF-16 units its spans and origins are checked
+    /// against, which agree unit for unit: a lone surrogate (which a paste can leave) reads as U+FFFD in both.
+    @Test
+    func readsTextAndOffsetsAlikePastALoneSurrogate() throws {
+        let document = MarkdownParser.parse(SourceBuffer("**b**\n"))
+        let strong = try #require(document.content(at: 0).asInline.spans.first)
+        // Made as an `NSString`: a Swift string would repair the surrogate itself.
+        let units: [unichar] = [0x61, 0xD800, 0x62, 0x20, 0xD83C, 0xDF3F]
+        let text = NSMutableAttributedString(string: NSString(characters: units, length: units.count) as String)
+        text.addAttribute(SemanticAttributes.spanKey(0), value: SpanToken(strong.style), range: NSRange(location: 2, length: 1))
+        let native = InlineExtractor.native(text)
+        #expect(native.string == "a\u{FFFD}b \u{1F33F}")
+        #expect(native.units == Array(native.string.utf16))
+        let extracted = InlineExtractor.inline(from: text)
+        #expect(extracted.text == native.string)
+        #expect(extracted.spans == [InlineSpan(2..<3, strong.style)])
+    }
+
     /// Typing inside a bold run makes it longer, and the run's origin, which no longer matches, goes.
     @Test
     func typingExtendsTheSpanAndDropsItsOrigin() throws {

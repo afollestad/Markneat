@@ -91,10 +91,7 @@ extension InlineSerializer {
             // `<br>`; a soft break right after a hard one is nothing; so is a `<br>` in a paragraph showing nothing else)
             // aren't written from their source either, which would leave a stray backslash, a blank line, or an HTML
             // block.
-            let writesLess = content.spans.contains { span in
-                guard origin.displayRange.contains(span.range.lowerBound) else {
-                    return false
-                }
+            let writesLess = spans.breaks(startingIn: origin.displayRange).contains { span in
                 switch span.style {
                 case .hardBreak(.backslash):
                     return onlyBlanks(after: span.range.upperBound, in: units)
@@ -111,9 +108,8 @@ extension InlineSerializer {
             guard !writesLess, !endChangesWhatFollows(origin, in: units), !underscoreTouchesAWord(origin, in: units) else {
                 return false
             }
-            return !origin.displayRange.isEmpty && content.spans.allSatisfy { span in
-                !span.range.overlaps(origin.displayRange) || origin.displayRange.contains(span.range)
-            }
+            // No span lies across either edge.
+            return !origin.displayRange.isEmpty && !spans.crosses(origin.displayRange.lowerBound) && !spans.crosses(origin.displayRange.upperBound)
         }
     }
 
@@ -136,14 +132,14 @@ extension InlineSerializer {
         if backslashes % 2 == 1 {
             // Before a letter or digit written as text, it's text too (`$\` then `alpha`); anything else it'd escape.
             let next = Character(Unicode.Scalar(units[end]) ?? " ")
-            let plainNext = next.isASCII && (next.isLetter || next.isNumber) && !content.spans.contains { $0.range.lowerBound == end }
+            let plainNext = next.isASCII && (next.isLetter || next.isNumber) && spans.starting(at: end).isEmpty
             if !plainNext {
                 return true
             }
         }
         // A `!` it ends with, unescaped, would make a link written right after it an image.
         if origin.source.last == "!", origin.source.dropLast().reversed().prefix(while: { $0 == "\\" }).count % 2 == 0,
-           content.spans.contains(where: { $0.range.lowerBound == end && $0.style.isLinkStyle }) {
+           spans.starting(at: end).contains(where: \.style.isLinkStyle) {
             return true
         }
         let endsInBlanks = origin.source.last == " " || origin.source.last == "\t"
@@ -155,7 +151,7 @@ extension InlineSerializer {
         }
         // A soft break shows as a space itself, so it's looked for before each blank is passed over.
         for offset in end..<units.count {
-            if content.spans.contains(where: { $0.range.lowerBound == offset && $0.style == .softBreak }) {
+            if spans.starting(at: offset).contains(where: { $0.style == .softBreak }) {
                 return true
             }
             guard units[offset] == 0x20 || units[offset] == 0x09, !standsForItself(at: offset) else {
@@ -173,10 +169,10 @@ extension InlineSerializer {
     /// (`MarkdownSerializer+Body`).
     private func underscoreTouchesAWord(_ origin: InlineOrigin, in units: [UInt16]) -> Bool {
         let range = origin.displayRange
-        let opens = origin.source.hasPrefix("_") && content.spans.contains { $0.range.lowerBound == range.lowerBound && $0.style.isEmphasisLike }
-        let closes = origin.source.hasSuffix("_") && content.spans.contains { $0.range.upperBound == range.upperBound && $0.style.isEmphasisLike }
-        let delimitedBefore = content.spans.contains { $0.range.upperBound == range.lowerBound && $0.style.writesSyntax(atEnd: true) }
-        let delimitedAfter = content.spans.contains { $0.range.lowerBound == range.upperBound && $0.style.writesSyntax(atEnd: false) }
+        let opens = origin.source.hasPrefix("_") && spans.starting(at: range.lowerBound).contains(where: \.style.isEmphasisLike)
+        let closes = origin.source.hasSuffix("_") && spans.ending(at: range.upperBound).contains(where: \.style.isEmphasisLike)
+        let delimitedBefore = spans.ending(at: range.lowerBound).contains { $0.style.writesSyntax(atEnd: true) }
+        let delimitedAfter = spans.starting(at: range.upperBound).contains { $0.style.writesSyntax(atEnd: false) }
         return (opens && !delimitedBefore && Self.isWordCharacter(at: range.lowerBound - 1, in: units))
             || (closes && !delimitedAfter && Self.isWordCharacter(at: range.upperBound, in: units))
     }
@@ -189,7 +185,7 @@ extension InlineSerializer {
         // (`*<https://x.com>*`, a style around the whole link) isn't one.
         let shown = Self.string(units, origin.displayRange)
         let source = origin.source.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
-        guard source == shown, let link = content.spans.lazy.compactMap({ span -> LinkSpec? in
+        guard source == shown, let link = spans.starting(at: origin.displayRange.lowerBound).lazy.compactMap({ span -> LinkSpec? in
             guard span.range == origin.displayRange, case .link(let link) = span.style, link.form == .autolink else {
                 return nil
             }
@@ -363,10 +359,10 @@ extension InlineSerializer {
     /// Whether a span written as syntax of its own covers `offset`: code, an image, raw source, or a link, whose text
     /// isn't blank in the file even when it's only spaces.
     private func standsForItself(at offset: Int) -> Bool {
-        content.spans.contains { $0.range.contains(offset) && Self.standsForItself($0.style) }
+        spans.standsForItself(at: offset)
     }
 
-    private static func standsForItself(_ style: InlineStyle) -> Bool {
+    static func standsForItself(_ style: InlineStyle) -> Bool {
         switch style {
         case .code, .image, .raw, .link:
             true
@@ -381,7 +377,7 @@ extension InlineSerializer {
         guard !text[min(offset, text.count)...].contains(where: { !Self.isBlank($0) }) else {
             return false
         }
-        return !content.spans.contains { $0.range.upperBound > offset && Self.standsForItself($0.style) }
+        return !(spans.standingEnd.map { $0 > offset } ?? false)
     }
 
     /// Whether `span`, a line ending, ends a line holding nothing but spaces and tabs (none under code or another span
@@ -389,20 +385,12 @@ extension InlineSerializer {
     /// backslash or spaces break; a `<br>` doesn't end the line in the file). Written, it would make a blank line,
     /// which ends the paragraph.
     func startsBlankLine(_ span: InlineSpan, in text: [UInt16]) -> Bool {
-        let endings = content.spans.filter { other in
-            switch other.style {
-            case .softBreak, .hardBreak(.backslash), .hardBreak(.spaces):
-                return true
-            default:
-                return false
-            }
-        }
         var offset = span.range.lowerBound
-        while offset > 0, text[offset - 1] == 0x20 || text[offset - 1] == 0x09, !endings.contains(where: { $0.range.contains(offset - 1) }),
+        while offset > 0, text[offset - 1] == 0x20 || text[offset - 1] == 0x09, !spans.lineEndingCovers.contains(offset - 1),
               !standsForItself(at: offset - 1) {
             offset -= 1
         }
-        return offset == 0 || endings.contains { $0.range.upperBound == offset }
+        return offset == 0 || spans.lineEndingEnds.contains(offset)
     }
 
     /// A space, tab, or line break: what a paragraph's end is trimmed of.

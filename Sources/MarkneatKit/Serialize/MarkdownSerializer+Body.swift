@@ -298,11 +298,12 @@ extension Writer {
     /// `content` with its plain runs' literal punctuation at their edges written afresh: punctuation kept beside an edit
     /// (or, `atBlockEnds`, that Return or a deletion left at the block's start or end) can read as syntax with what's now
     /// next to it. `nil` when that changes nothing.
-    private static func trimmingPunctuation(_ content: LeafContent, atBlockEnds: Bool) -> LeafContent? {
+    static func trimmingPunctuation(_ content: LeafContent, atBlockEnds: Bool) -> LeafContent? {
         func trimmed(_ inline: InlineContent) -> InlineContent {
             let units = Array(inline.text.utf16)
+            let spans = InlineSerializer.SpanIndex(inline.spans)
             let origins = inline.origins.compactMap { origin -> InlineOrigin? in
-                guard !inline.spans.contains(where: { $0.range.overlaps(origin.displayRange) }) else {
+                guard !spans.overlaps(origin.displayRange) else {
                     return origin
                 }
                 let shown = String(decoding: units[origin.displayRange], as: UTF16.self)

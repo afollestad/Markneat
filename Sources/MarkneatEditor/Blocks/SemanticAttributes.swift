@@ -63,17 +63,14 @@ nonisolated enum InlineExtractor {
         let kept = withoutPlaceholder(text)
         var spans = Runs<SpanToken>()
         var origins = Runs<OriginToken>()
-        kept.enumerateAttributes(in: NSRange(location: 0, length: kept.length)) { attributes, range, _ in
-            let run = range.location..<(range.location + range.length)
-            for (key, value) in attributes {
-                if SemanticAttributes.isSpanKey(key), let token = value as? SpanToken {
-                    spans.extend(token, run)
-                } else if key == SemanticAttributes.origin, let token = value as? OriginToken {
-                    origins.extend(token, run)
-                }
+        enumerateTokens(in: kept) { token, run in
+            if let token = token as? SpanToken {
+                spans.extend(token, run)
+            } else if let token = token as? OriginToken {
+                origins.extend(token, run)
             }
         }
-        let units = Array(kept.string.utf16)
+        let (string, units) = native(kept)
         var inlineSpans: [InlineSpan] = []
         var hardBreaks = Set<Int>()
         var placed = Set<ObjectIdentifier>()
@@ -101,7 +98,77 @@ nonisolated enum InlineExtractor {
         inlineSpans = Self.joiningTouchingCode(inlineSpans)
         inlineSpans.sort { ($0.range.lowerBound, -$0.range.upperBound) < ($1.range.lowerBound, -$1.range.upperBound) }
         let runs = origins.list.sorted { $0.range.lowerBound < $1.range.lowerBound }
-        return InlineContent(text: kept.string, spans: inlineSpans, origins: inlineOrigins(runs, units: units, spans: inlineSpans))
+        return InlineContent(text: string, spans: inlineSpans, origins: inlineOrigins(runs, units: units, spans: inlineSpans))
+    }
+
+    /// Calls `body` with each span key's and the origin key's value over each run of `text` holding one, read through
+    /// Core Foundation: bridging each run's attributes to a Swift dictionary cost a long paragraph's keystroke
+    /// milliseconds. Runs come as stored, not joined into the longest each token covers (`Runs` joins them).
+    private static func enumerateTokens(in text: NSAttributedString, _ body: (AnyObject, Range<Int>) -> Void) {
+        let attributed = text as CFAttributedString
+        let length = CFAttributedStringGetLength(attributed)
+        let prefix = SemanticAttributes.spanPrefix as CFString
+        let origin = SemanticAttributes.origin.rawValue as CFString
+        var keys: [UnsafeRawPointer?] = []
+        var values: [UnsafeRawPointer?] = []
+        var location = 0
+        while location < length {
+            var range = CFRange()
+            guard let attributes = CFAttributedStringGetAttributes(attributed, location, &range), range.length > 0 else {
+                break
+            }
+            location = range.location + range.length
+            let count = CFDictionaryGetCount(attributes)
+            if keys.count < count {
+                keys = Array(repeating: nil, count: count)
+                values = Array(repeating: nil, count: count)
+            }
+            keys.withUnsafeMutableBufferPointer { keys in
+                values.withUnsafeMutableBufferPointer { values in
+                    CFDictionaryGetKeysAndValues(attributes, keys.baseAddress, values.baseAddress)
+                    let run = range.location..<location
+                    for index in 0..<count {
+                        guard let key = keys[index], let value = values[index] else {
+                            continue
+                        }
+                        let name = Unmanaged<CFString>.fromOpaque(key).takeUnretainedValue()
+                        if CFStringHasPrefix(name, prefix) || CFEqual(name, origin) {
+                            body(Unmanaged<AnyObject>.fromOpaque(value).takeUnretainedValue(), run)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `text`'s characters as a native string and its UTF-16 units, which match it unit for unit (a lone surrogate
+    /// reads as U+FFFD in both): the bridged `string` is read through Objective-C a character at a time, by every pass
+    /// a long block's text goes through after a keystroke (comparing it, counting its words, saving it).
+    static func native(_ text: NSAttributedString) -> (string: String, units: [UInt16]) {
+        let string = text.string as NSString
+        let length = string.length
+        guard length > 0 else {
+            return ("", [])
+        }
+        var units = [UInt16](unsafeUninitializedCapacity: length) { buffer, count in
+            if let base = buffer.baseAddress {
+                string.getCharacters(base, range: NSRange(location: 0, length: length))
+            }
+            count = length
+        }
+        var index = 0
+        while index < length {
+            let unit = units[index]
+            if UTF16.isLeadSurrogate(unit), index + 1 < length, UTF16.isTrailSurrogate(units[index + 1]) {
+                index += 2
+                continue
+            }
+            if UTF16.isLeadSurrogate(unit) || UTF16.isTrailSurrogate(unit) {
+                units[index] = 0xFFFD
+            }
+            index += 1
+        }
+        return (String(decoding: units, as: UTF16.self), units)
     }
 
     /// The origins that still stand for their runs: whole, where a run reads as it did with the spans it had; or, for a
@@ -225,7 +292,7 @@ nonisolated enum InlineExtractor {
 
     /// A code, raw, HTML, or front matter block's text.
     static func text(from text: NSAttributedString) -> String {
-        withoutPlaceholder(text).string
+        native(withoutPlaceholder(text)).string
     }
 
     /// Code spans that touch (the text between two deleted) as one: written side by side, their backticks would run
