@@ -22,8 +22,8 @@ source switches the document to source mode, jumps to its end, scrolls, and type
 
 edit times keystrokes and commands whose cost grows with a block or the document, each on a document made for it:
 Return in a 40,000-item numbered list and in an outline under one bullet, typing in a 250 KB paragraph, ⌘A then
-Paragraph, Bold, or Copy over the rich fixture (--size), Replace All over 100,000 matches, and saving each list and a
-paragraph of 2,000 styled spans; --scenario runs one.
+Paragraph, Bold, or Copy over the rich fixture (--size), Replace All over 100,000 matches, saving each list and a
+paragraph of 2,000 styled spans, and a key typed after the numbered list's save; --scenario runs one.
 
 Run it with nothing else busy: other work on the machine shows up as slow frames.
 USAGE

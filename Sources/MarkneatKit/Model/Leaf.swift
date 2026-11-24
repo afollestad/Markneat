@@ -14,6 +14,16 @@ public struct Leaf: Sendable, BTreeElement {
     public var body: LeafBody
     public var summary: LeafSummary
 
+    /// What the leaf adds to the document's B-tree: its text, and the list items and lists it's in.
+    public var treeSummary: LeafTreeSummary {
+        LeafTreeSummary(content: summary, lists: ListRuns(containers))
+    }
+
+    public static func add(_ leaf: Leaf, to summary: inout LeafTreeSummary) {
+        summary.content += leaf.summary
+        summary.lists.add(leaf.containers)
+    }
+
     public init(id: BlockID, kind: LeafKind, containers: ContainerPath, trivia: LeafText, body: LeafBody, summary: LeafSummary) {
         self.id = id
         self.kind = kind
@@ -133,7 +143,7 @@ public enum LeafContent: Sendable, Hashable {
     case none
 }
 
-/// What a leaf contributes to its document's totals.
+/// What a leaf's text contributes to its document's totals (`LeafTreeSummary`).
 public struct LeafSummary: BTreeSummary {
     /// The leaf's display text length in UTF-16 code units, for document-wide offsets (find, accessibility).
     public var displayLength: Int

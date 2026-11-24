@@ -354,7 +354,7 @@ extension DocumentEditTests {
         let serialized = MarkdownSerializer.serialize(document)
         #expect(String(utf8: serialized.bytes) == "1. > a\n\n   b\n   > c\n2. d\n")
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
-        #expect(document.displayNumbers(ofListAt: 0, around: 3)[document.leaves[3].containers.frames[0].id] == 2)
+        #expect(document.shownNumber(ofItemAt: 0, around: 3) == 2)
     }
 
     /// A blank line taken out of a quote, where it sat between two items of a list, leaves two quotes, each with a list
@@ -466,7 +466,7 @@ extension DocumentEditTests {
             }
             return frames.enumerated().compactMap { depth, frame in
                 frame.listItem.map { item in
-                    let number = item.marker.isOrdered ? document.displayNumbers(ofListAt: depth, around: index)[item.itemID].map { "#\($0)" } : nil
+                    let number = item.marker.isOrdered ? document.shownNumber(ofItemAt: depth, around: index).map { "#\($0)" } : nil
                     return "\(lists[item.listID] ?? -1).\(items[item.itemID] ?? -1)\(number ?? "")"
                 }
             }

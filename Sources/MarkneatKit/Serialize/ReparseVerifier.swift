@@ -193,8 +193,17 @@ struct BlockSignature: Equatable, CustomStringConvertible {
             return "row+table"
         case .raw:
             return "raw"
-        default:
-            return "\(block.kind)"
+        // Named here rather than described (`"\(kind)"`), which reflects on the value at every block a save checks.
+        case .paragraph:
+            return "paragraph"
+        case .thematicBreak:
+            return "thematicBreak"
+        case .htmlBlock:
+            return "htmlBlock"
+        case .frontMatter:
+            return "frontMatter"
+        case .empty:
+            return "empty"
         }
     }
 }

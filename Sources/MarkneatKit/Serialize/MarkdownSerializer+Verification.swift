@@ -18,28 +18,7 @@ extension Writer {
             // A leading blank line keeps a window starting with `---` from reading as front matter.
             let prefix: [UInt8] = window.lowerBound > 0 ? lineEnding : []
             let parsed = MarkdownParser.parse(SourceBuffer(bytes: prefix + output[start..<end]))
-            let expected = BlockSignature.sequence(window.map { index in
-                var content: LeafContent?
-                if comparesContent[index] {
-                    // As it was written (`regenerated`).
-                    content = settledContent[leaves[index].id] ?? LeafContentReader.content(of: document.leaves[index], in: document)
-                } else if leaves[index].kind == .paragraph, isBlank(leaves[index]) {
-                    // An empty paragraph kept from an earlier save: its blank line (or bare marker) reads as nothing.
-                    content = .inline(.empty)
-                }
-                // The paragraph the file reads a definition an edit left unfinished as.
-                if case .raw = leaves[index].kind, let paragraph = MarkdownDocument.paragraphText(
-                    ofUnreadDefinition: leaves[index].kind,
-                    content: LeafContentReader.content(of: document.leaves[index], in: document)
-                ) {
-                    return BlockSignature.Block(
-                        kind: .paragraph,
-                        containers: leaves[index].containers,
-                        content: comparesContent[index] ? .inline(paragraph) : nil
-                    )
-                }
-                return BlockSignature.Block(kind: leaves[index].kind, containers: leaves[index].containers, content: content)
-            })
+            let expected = BlockSignature.sequence(expectedBlocks(in: window))
             let parsedLeaves = Array(parsed.leaves)
             let actual = BlockSignature.sequence(
                 parsedLeaves.map { BlockSignature.Block(kind: $0.kind, containers: $0.containers, content: nil) },
@@ -59,6 +38,33 @@ extension Writer {
             }
         }
         return allReadBack
+    }
+
+    /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file: a
+    /// method of its own, as a closure in that mutating one copies the writer at every leaf.
+    private func expectedBlocks(in window: ClosedRange<Int>) -> [BlockSignature.Block] {
+        window.map { index in
+            var content: LeafContent?
+            if comparesContent[index] {
+                // As it was written (`regenerated`).
+                content = settledContent[leaves[index].id] ?? LeafContentReader.content(of: document.leaves[index], in: document)
+            } else if leaves[index].kind == .paragraph, isBlank(leaves[index]) {
+                // An empty paragraph kept from an earlier save: its blank line (or bare marker) reads as nothing.
+                content = .inline(.empty)
+            }
+            // The paragraph the file reads a definition an edit left unfinished as.
+            if case .raw = leaves[index].kind, let paragraph = MarkdownDocument.paragraphText(
+                ofUnreadDefinition: leaves[index].kind,
+                content: LeafContentReader.content(of: document.leaves[index], in: document)
+            ) {
+                return BlockSignature.Block(
+                    kind: .paragraph,
+                    containers: leaves[index].containers,
+                    content: comparesContent[index] ? .inline(paragraph) : nil
+                )
+            }
+            return BlockSignature.Block(kind: leaves[index].kind, containers: leaves[index].containers, content: content)
+        }
     }
 
     /// Where a window starting at `leaf` begins: at the marker line of an item opening on its own line before it, or
@@ -81,17 +87,27 @@ extension Writer {
         while end > range.lowerBound, output[end - 1] == 10 || output[end - 1] == 13 {
             end -= 1
         }
-        let line = Array(output[range.lowerBound..<end])
-        guard !line.isEmpty else {
+        guard range.lowerBound < end else {
             return true
         }
         // Only container syntax (quote and list markers, a task box) can precede nothing.
-        let markerBytes = Set(" \t>-*+.)[]xX0123456789".utf8)
-        guard line.allSatisfy(markerBytes.contains) else {
+        guard output[range.lowerBound..<end].allSatisfy(Self.isContainerSyntax) else {
             return false
         }
-        let source = SourceBuffer(bytes: line)
+        let source = SourceBuffer(bytes: Array(output[range.lowerBound..<end]))
         return ContentExtractor(source: source).stripContainers(source.lineRange(0), containers: leaf.containers, isFirstLine: true).isBlankRest
+    }
+
+    /// Whether `byte` can be part of a line's container prefixes: quote and list markers, and a task box.
+    private static func isContainerSyntax(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: " "), UInt8(ascii: "\t"), UInt8(ascii: ">"), UInt8(ascii: "-"), UInt8(ascii: "*"), UInt8(ascii: "+"),
+             UInt8(ascii: "."), UInt8(ascii: ")"), UInt8(ascii: "["), UInt8(ascii: "]"), UInt8(ascii: "x"), UInt8(ascii: "X"),
+             UInt8(ascii: "0")...UInt8(ascii: "9"):
+            true
+        default:
+            false
+        }
     }
 
     /// Ranges of leaf indices to re-parse, merged where they overlap.

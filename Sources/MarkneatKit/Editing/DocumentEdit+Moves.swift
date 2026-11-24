@@ -267,8 +267,7 @@ extension MarkdownDocument {
         guard let above, let below, let index, above.listID == below.listID else {
             return nil
         }
-        // A bullet list has no numbers to keep, nor a walk over the whole list to find them.
-        let number = below.marker.isOrdered ? displayNumbers(ofListAt: depth, around: index)[below.itemID] : nil
+        let number = shownNumber(ofItemAt: depth, around: index)
         return ListCut(list: below.listID, index: index, number: number)
     }
 

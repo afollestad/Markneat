@@ -2,7 +2,7 @@ import AppKit
 import MarkneatKit
 import Testing
 
-@testable import MarkneatEditor
+@_spi(Benchmarks) @testable import MarkneatEditor
 
 /// Lists and quotes in the rendered view: their keys, the Markdown typed at a paragraph's start, task boxes, the numbers
 /// ordered lists show, and moving blocks by key and by handle.
@@ -126,6 +126,93 @@ extension EditorWindowTests {
             return nil
         }
         #expect(markers.sorted() == ["1.", "2.", "3."])
+    }
+
+    /// A list cut or joined relabels its items past the empty paragraph Return twice leaves, which the edit shows no
+    /// differently, so the blocks shown afresh stop at it: the items past it still show the numbers of the list they're
+    /// in now, through the edits after.
+    @Test
+    func itemsPastAnEmptyParagraphShowTheirListsNumbersAfterACutOrAJoin() {
+        func markers(_ editing: Editing) -> [Int] {
+            editing.list.canvas.chrome.compactMap { chrome -> Int? in
+                if case .marker(let text, _, _) = chrome {
+                    return Int(text.dropLast())
+                }
+                return nil
+            }.sorted()
+        }
+        let cut = Editing("1. a\n2. b\n3. c\n4. d\n5. e\n")
+        defer { cut.close() }
+        for leaf in [3, 1] {
+            cut.place(leaf, 1)
+            cut.press(#selector(NSResponder.insertNewline(_:)))
+            cut.press(#selector(NSResponder.insertNewline(_:)))
+        }
+        cut.type("x")
+        cut.place(3, 1)
+        cut.press(#selector(NSResponder.insertNewline(_:)))
+        cut.type("y")
+        #expect(cut.markdown == "1. a\n2. b\n\nx\n\n3. c\n4. y\n5. d\n\n\n\n6. e\n")
+        #expect(markers(cut) == Array(1...6))
+
+        let joined = Editing("1. a\n\nfoo\n\n1. c\n2. d\n")
+        defer { joined.close() }
+        joined.place(2, 1)
+        joined.press(#selector(NSResponder.insertNewline(_:)))
+        joined.press(#selector(NSResponder.insertNewline(_:)))
+        joined.place(1, 0)
+        joined.focused?.setSelectedRange(NSRange(location: 0, length: 3))
+        joined.press(#selector(NSResponder.deleteBackward(_:)))
+        joined.place(0, 1)
+        joined.press(#selector(NSResponder.insertNewline(_:)))
+        joined.type("b")
+        #expect(joined.markdown == "1. a\n2. b\n\n\n\n3. c\n\n\n\n4. d\n")
+        #expect(markers(joined) == Array(1...4))
+
+        // Past two of them, the edit stops at the second: cut, given an item, and joined again.
+        let twice = Editing("1. a\n2. b\n3. c\n4. d\n")
+        defer { twice.close() }
+        twice.place(1, 1)
+        for _ in 0..<3 {
+            twice.press(#selector(NSResponder.insertNewline(_:)))
+        }
+        twice.place(2, 0)
+        twice.type("x")
+        twice.place(4, 1)
+        twice.press(#selector(NSResponder.insertNewline(_:)))
+        twice.type("y")
+        twice.place(2, 1)
+        twice.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(twice.markdown == "1. a\n2. b\n\n\n\n\n\n3. c\n4. y\n5. d\n")
+        #expect(markers(twice) == Array(1...5))
+    }
+
+    /// A save renumbering a list writes new numbers on every item after an edit, which nothing shows: the next key
+    /// shows none of those items afresh, and each still shows the number it has in its list.
+    @Test
+    func theKeyAfterASaveThatRenumberedAListShowsNoItemAfresh() {
+        let editing = Editing((1...8).map { "\($0). item \($0)" }.joined(separator: "\n") + "\n")
+        defer { editing.close() }
+        var session = editing.document
+        editing.controller.commit = { change, _ in
+            change(&session)
+            return session
+        }
+        editing.place(0, 6)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        editing.type("x")
+        session = MarkdownSerializer.serialize(session).document
+        #expect(session.leaves[2].containers.frames.first?.listItem?.marker == .ordered(start: 1, number: 3, delimiter: UInt8(ascii: ".")))
+        let mounts = editing.list.statistics.mounts
+        editing.type("y")
+        #expect(editing.list.statistics.mounts == mounts)
+        let markers = editing.list.canvas.chrome.compactMap { chrome -> String? in
+            if case .marker(let text, _, _) = chrome {
+                return text
+            }
+            return nil
+        }
+        #expect(markers.compactMap { Int($0.dropLast()) }.sorted() == Array(1...9))
     }
 
     /// `# ` at a paragraph's start makes it a heading, as one undo step after the typing's, which brings back `# `.

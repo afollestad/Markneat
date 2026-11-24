@@ -15,7 +15,7 @@ struct PersistentBTreeTests {
             }
         }
         #expect(Array(tree) == model)
-        #expect(tree.summary == model.reduce(.zero) { $0 + $1.summary })
+        #expect(tree.summary == model.reduce(.zero) { $0 + $1.treeSummary })
         #expect(tree.validate())
     }
 
@@ -158,7 +158,7 @@ struct Weight: BTreeElement, Equatable, CustomStringConvertible {
         self.value = value
     }
 
-    var summary: Sum { Sum(value: value) }
+    var treeSummary: Sum { Sum(value: value) }
     var description: String { "\(value)" }
 }
 

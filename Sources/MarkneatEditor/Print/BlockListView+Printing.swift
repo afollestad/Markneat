@@ -122,7 +122,7 @@ extension BlockListView {
             if entry.startsLeaf, let leaf = leaves.next() {
                 isHeading = if case .heading = leaf.kind { true } else { false }
             }
-            let height = index.height(of: entry.summary)
+            let height = index.height(of: entry.treeSummary)
             items.append(PrintPagination.Item(
                 top: CGFloat(top + entry.gap * index.pointsPerEm),
                 bottom: CGFloat(top + height),

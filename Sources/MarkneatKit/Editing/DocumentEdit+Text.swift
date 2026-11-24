@@ -275,3 +275,70 @@ extension MarkdownDocument {
         return true
     }
 }
+
+extension MarkdownDocument {
+    /// A paragraph at `index` written as blank lines, given content (text, as it mostly is). One that's an item's first
+    /// writes its marker alone (as a save writes an emptied item): the block after it in the item has no blank line
+    /// before it (none, or a nested item's marker line), as one would have ended the item, and is placed under text now
+    /// (`predecessorChanged`): the separator `TriviaPolicy` picks, the blank line a loose item has between blocks, and
+    /// the one a marker alone needs under text. A file read as it was never has a block in an item right after an empty
+    /// first paragraph of its own, so nothing else changes; one emptied by an edit since keeps what the file had.
+    ///
+    /// Any other paragraph written as blank lines is one a save kept, Return having left it, or emptied. The block after
+    /// it with no line of its own between them (in a tight item, the empty paragraph's lines stood for one), when it
+    /// would read otherwise under text (`readsOtherwiseUnderText`), is written afresh from its lines, keeping its
+    /// separator, so its first line gets the blank line it needs there (`needsBlankLineBefore`). Any other block keeps
+    /// its bytes.
+    mutating func separateFromEmptiedItem(after index: Int) {
+        let next = index + 1
+        guard next < leaves.count else {
+            return
+        }
+        guard let item = itemOpened(at: index) else {
+            if !separatorHoldsALine(at: next), readsOtherwiseUnderText(next, after: index) {
+                var leaf = leaves[next]
+                leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
+                leaves[next] = leaf
+            }
+            return
+        }
+        let depth = leaves[index].containers.depth
+        guard leaves[next].containers.frames.count >= depth, leaves[next].containers.frames[depth - 1].id == item.itemID else {
+            return
+        }
+        predecessorChanged(at: next)
+    }
+
+    /// Whether the leaf at `next`, right under the paragraph at `index` and in every container of it, would read
+    /// otherwise under text there: an item opening on its first line that can't interrupt a paragraph, numbered past 1
+    /// or empty (`Writer.needsBlankLineBefore`, which then writes the blank line). Anything else interrupts the paragraph
+    /// as written (a bullet or `1.` item with text, a fence, an HTML block, a table, a heading, a quote, a divider), and
+    /// is copied as it was: written afresh, its first line would be spelled anew (`>` as `> `, a tab as spaces, `01.`
+    /// as `1.`). A `---` divider would underline the text, but gets there only typed right under the empty paragraph,
+    /// which the save check catches.
+    private func readsOtherwiseUnderText(_ next: Int, after index: Int) -> Bool {
+        let paragraph = leaves[index].containers
+        let frames = leaves[next].containers.frames
+        guard ContainerPrefixes.sharedDepth(paragraph, leaves[next].containers) == paragraph.depth, paragraph.depth < frames.count,
+              case .listItem(let item) = frames[paragraph.depth] else {
+            return false
+        }
+        if case .ordered(_, let number, _) = item.marker, number != 1 {
+            return true
+        }
+        return paragraph.depth == frames.count - 1 && item.task == nil && (leaves[next].kind == .empty || writesBlankLines(leaves[next]))
+    }
+
+    /// Whether the separator before the leaf at `index` holds a line break of its own: written so, not left for a save
+    /// to pick (`.automatic`).
+    private func separatorHoldsALine(at index: Int) -> Bool {
+        switch leaves[index].trivia {
+        case .source(let range):
+            source.bytes[range].contains { $0 == 10 || $0 == 13 }
+        case .literal(let bytes):
+            bytes.contains { $0 == 10 || $0 == 13 }
+        case .automatic:
+            false
+        }
+    }
+}

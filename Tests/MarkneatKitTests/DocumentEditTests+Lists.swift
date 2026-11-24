@@ -296,13 +296,9 @@ extension DocumentEditTests {
     }
 
     @Test
-    func orderedListsShowNumbersCountingFromTheirStart() throws {
+    func orderedListsShowNumbersCountingFromTheirStart() {
         let document = MarkdownParser.parse(SourceBuffer("3. a\n1. b\n   - x\n7. c\n"))
-        let numbers = document.displayNumbers(ofListAt: 0, around: 3)
-        let ids = try (0..<4).map { try #require(document.leaves[$0].containers.frames.first?.id) }
-        #expect(numbers[ids[0]] == 3)
-        #expect(numbers[ids[1]] == 4)
-        #expect(numbers[ids[3]] == 5)
+        #expect([0, 1, 3].map { document.shownNumber(ofItemAt: 0, around: $0) } == [3, 4, 5])
     }
 
     @Test(arguments: [

@@ -78,8 +78,13 @@ extension MarkdownDocument {
             replaceContent(at: index, with: content.slice(0..<offset))
         }
         if case .heading = leaf.kind, offset == 0 {
-            // Return at a heading's start pushes the heading down, leaving an empty paragraph above it.
+            // Return at a heading's start pushes the heading down, leaving an empty paragraph above it. A heading can
+            // sit right under a paragraph's line, and right over one (in an item, whose new item goes after its later
+            // blocks), where text typed into the paragraph would join them: both get separators of their own, as
+            // `changeKind` gives them.
             setKind(at: index, .paragraph)
+            separatorMayChange(at: index)
+            separatorMayChange(at: index + 1)
         }
         var containers = leaf.containers
         var target = index + 1
@@ -89,6 +94,11 @@ extension MarkdownDocument {
             target = splitItem(item, at: index, into: containers, carrying: right.length > 0)
         }
         insertLeaves([newLeaf(rightKind, containers: containers, content: right)], at: target)
+        if case .heading = leaf.kind, offset == 0 {
+            // An empty heading made an empty paragraph writes nothing, nor does the one after it: the lists on either
+            // side may read as one now.
+            settleLists(around: index)
+        }
         return target
     }
 

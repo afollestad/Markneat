@@ -91,7 +91,7 @@ extension DocumentEditFuzzTests {
                 guard case .listItem(let item) = frame else {
                     return "q\(number(frame.id))"
                 }
-                let shown = item.marker.isOrdered ? document.displayNumbers(ofListAt: depth, around: index)[item.itemID].map { "#\($0)" } ?? "#?" : ""
+                let shown = item.marker.isOrdered ? document.shownNumber(ofItemAt: depth, around: index).map { "#\($0)" } ?? "#?" : ""
                 let box = item.task.map { $0 ? "[x]" : "[ ]" } ?? ""
                 return "L\(number(item.listID)).\(number(item.itemID))\(shown)\(box)"
             }

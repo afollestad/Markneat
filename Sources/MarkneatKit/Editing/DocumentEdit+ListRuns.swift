@@ -55,7 +55,7 @@ extension MarkdownDocument {
 
     /// The nearest leaf from `index` on, stepping by `step`, that writes something (`writesNothing`), or `nil` past the
     /// document's edge.
-    func visibleLeaf(from index: Int, step: Int) -> Int? {
+    public func visibleLeaf(from index: Int, step: Int) -> Int? {
         var leaf = index
         while leaves.indices.contains(leaf), writesNothing(at: leaf) {
             leaf += step
@@ -63,44 +63,54 @@ extension MarkdownDocument {
         return leaves.indices.contains(leaf) ? leaf : nil
     }
 
-    /// The numbers an ordered list shows by item, as Markdown renders it whatever numbers are written: its first item's
-    /// start, counting up. The list is the one holding the item at `depth` in leaf `index`'s path; it runs on past a
-    /// block that writes nothing (the empty paragraph Return leaves, `exitContainer`).
-    public func displayNumbers(ofListAt depth: Int, around index: Int) -> [UInt64: Int] {
-        guard let list = leaves[index].containers.frames[depth].listItem?.listID else {
-            return [:]
+    /// The number the ordered item at `depth` in leaf `index` shows, as Markdown renders it whatever numbers are
+    /// written: its list's first item's start, counting up by item. The list runs on past a block that writes nothing
+    /// (the empty paragraph Return leaves, `exitContainer`). `nil` for a bullet item.
+    ///
+    /// Counted from the leaf tree's `ListRuns` in O(log n) for each run of the list's items (`countedShownNumber`), for
+    /// a list nested no deeper than they count; one nested deeper is walked back to its start.
+    public func shownNumber(ofItemAt depth: Int, around index: Int) -> Int? {
+        guard let target = leaves[index].containers.frames[depth].listItem, target.marker.isOrdered else {
+            return nil
         }
-        func item(at leaf: Int) -> ListItemFrame? {
-            let frames = leaves[leaf].containers.frames
-            guard frames.count > depth, let item = frames[depth].listItem, item.listID == list else {
-                return nil
-            }
-            return item
-        }
-        var first = index
-        var probe = index - 1
-        while probe >= 0, item(at: probe) != nil || writesNothing(at: probe) {
-            if item(at: probe) != nil {
-                first = probe
-            }
-            probe -= 1
-        }
-        var numbers: [UInt64: Int] = [:]
-        var next = item(at: first)?.marker.start ?? 1
-        var leaf = first
-        while leaf < leaves.count, item(at: leaf) != nil || writesNothing(at: leaf) {
-            if let item = item(at: leaf), numbers[item.itemID] == nil {
-                numbers[item.itemID] = next
-                next += 1
-            }
-            leaf += 1
-        }
-        return numbers
+        return countedShownNumber(ofItemAt: depth, around: index) ?? walkedShownNumber(ofItemAt: depth, around: index)
     }
 
-    /// The number the ordered item at `depth` in leaf `index` shows (`displayNumbers`), read from the list's items
-    /// before it alone.
-    func shownNumber(ofItemAt depth: Int, around index: Int) -> Int? {
+    /// `shownNumber(ofItemAt:around:)` from the leaf tree's counts, for an ordered item: its runs, each from the leaf
+    /// that opened it (the last list opening up to the leaf), stepping back past blocks that write nothing (which part
+    /// runs only) to an earlier run of the list. `nil` where the counts can't tell: a list nested deeper than they count,
+    /// or counts that held a run opening past the leaf, where the step back would never end.
+    func countedShownNumber(ofItemAt depth: Int, around index: Int) -> Int? {
+        guard depth < ListRuns.depths, let target = leaves[index].containers.frames[depth].listItem else {
+            return nil
+        }
+        var items = 0
+        var leaf = index
+        var first = index
+        while true {
+            let through = leaves.prefixSummary(upTo: leaf + 1).lists
+            let openings = through.listOpenings(atDepth: depth)
+            guard let run = leaves.firstIndex(whereAccumulated: { $0.lists.listOpenings(atDepth: depth) >= openings }),
+                  run.index <= leaf else {
+                return nil
+            }
+            items += through.itemOpenings(atDepth: depth) - run.prefix.lists.itemOpenings(atDepth: depth)
+            first = run.index
+            guard first > 0, let before = visibleLeaf(from: first - 1, step: -1) else {
+                break
+            }
+            let frames = leaves[before].containers.frames
+            guard frames.count > depth, frames[depth].listItem?.listID == target.listID else {
+                break
+            }
+            leaf = before
+        }
+        return leaves[first].containers.frames[depth].listItem?.marker.start.map { $0 + items - 1 }
+    }
+
+    /// `shownNumber(ofItemAt:around:)` read from the list's items before it, walking back to its first: for a list
+    /// nested deeper than `ListRuns` counts.
+    func walkedShownNumber(ofItemAt depth: Int, around index: Int) -> Int? {
         guard let target = leaves[index].containers.frames[depth].listItem else {
             return nil
         }

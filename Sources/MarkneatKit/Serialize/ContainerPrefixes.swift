@@ -50,9 +50,35 @@ enum ContainerPrefixes {
     static func width(of marker: ListMarker) -> Int {
         switch marker {
         case .bullet:
-            1
+            return 1
         case .ordered(_, let number, _):
-            String(number).count + 1
+            // Counted, not formatted: a save renumbering a long list asks for every item's.
+            var digits = number < 0 ? 2 : 1
+            var rest = number.magnitude
+            while rest >= 10 {
+                rest /= 10
+                digits += 1
+            }
+            return digits + 1
+        }
+    }
+
+    /// The bytes `marker` writes: its `description`, without formatting a string for it.
+    static func bytes(of marker: ListMarker) -> [UInt8] {
+        switch marker {
+        case .bullet(let character):
+            return [character]
+        case let .ordered(_, number, delimiter):
+            var digits: [UInt8] = []
+            var rest = number.magnitude
+            repeat {
+                digits.append(UInt8(ascii: "0") + UInt8(rest % 10))
+                rest /= 10
+            } while rest > 0
+            if number < 0 {
+                digits.append(UInt8(ascii: "-"))
+            }
+            return digits.reversed() + [delimiter]
         }
     }
 
@@ -60,7 +86,7 @@ enum ContainerPrefixes {
     /// since nothing comes after it.
     private static func blankMarker(of item: ListItemFrame) -> [UInt8] {
         let before = min(max(item.contentIndent - width(of: item.marker) - 1, 0), 3)
-        return repeatElement(UInt8(ascii: " "), count: before) + Array(item.marker.description.utf8)
+        return repeatElement(UInt8(ascii: " "), count: before) + bytes(of: item.marker)
     }
 
     /// Columns `bytes` spans from a line's start, a tab reaching the next multiple of 4.
@@ -80,7 +106,7 @@ enum ContainerPrefixes {
     private static func marker(of item: ListItemFrame) -> [UInt8] {
         let width = width(of: item.marker)
         let after = min(max(item.contentIndent - width, 1), 4)
-        var text = repeatElement(UInt8(ascii: " "), count: indent(of: item)) + Array(item.marker.description.utf8)
+        var text = repeatElement(UInt8(ascii: " "), count: indent(of: item)) + bytes(of: item.marker)
         text += repeatElement(UInt8(ascii: " "), count: after)
         if let checked = item.task {
             text += Array((checked ? "[x] " : "[ ] ").utf8)

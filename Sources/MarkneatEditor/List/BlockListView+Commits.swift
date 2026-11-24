@@ -143,7 +143,7 @@ extension BlockListView {
     /// The documents compared are the one the change was made to and the one it made: after a save, the view's still has
     /// the leaves the save wrote, which the saved one holds as source, and every leaf from the first edited to the end
     /// would compare as changed. A save keeps leaves' identities, kinds, and count (renumbering a list's items, at
-    /// most, which `apply` shows afresh past the span), so the span fits the view's document too. Undo and redo pass the
+    /// most, which shows nothing new: `unchanged`), so the span fits the view's document too. Undo and redo pass the
     /// span the edit had (`known`, in the view's document) rather than compare theirs, the view's own from before a
     /// save, against the saved one. Returns the document and the span shown afresh.
     @discardableResult

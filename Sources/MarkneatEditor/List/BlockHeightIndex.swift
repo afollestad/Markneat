@@ -50,7 +50,7 @@ nonisolated struct BlockHeightIndex {
 
     /// Item `index`'s slot: its gap and block.
     func height(ofItem index: Int) -> Double {
-        height(of: entries[index].summary)
+        height(of: entries[index].treeSummary)
     }
 
     func gap(ofItem index: Int) -> Double {
@@ -172,7 +172,7 @@ nonisolated struct HeightEntry: BTreeElement {
     /// No layout's: a height from an estimate rather than from laying the item out.
     static let estimated: UInt32 = 0
 
-    var summary: HeightSummary {
+    var treeSummary: HeightSummary {
         var fixed = SIMD4<Double>.zero
         var area = SIMD4<Double>.zero
         var roles = SIMD4<Double>.zero

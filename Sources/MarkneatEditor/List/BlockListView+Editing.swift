@@ -289,9 +289,28 @@ extension BlockListView {
     }
 
     /// Whether a leaf after an edit is the same block, laid out the same way: content aside, which an edit leaves alone
-    /// beyond where it changed, and which a save's re-basing changes without changing what's shown.
+    /// beyond where it changed, and which a save's re-basing changes without changing what's shown. So are its items'
+    /// written numbers and the indents past them, which a save renumbering a list changes (`ListNumbering`) on every
+    /// item after an edit: an item shows the number it has in its list (`displayNumber`), and no block shows indents.
     static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
-        old.id == new.id && old.kind == new.kind && old.containers == new.containers
+        old.id == new.id && old.kind == new.kind && (old.containers === new.containers || showsSame(old.containers, new.containers))
+    }
+
+    /// Whether two paths show the same containers: `unchanged`.
+    private static func showsSame(_ old: ContainerPath, _ new: ContainerPath) -> Bool {
+        old.frames.count == new.frames.count && zip(old.frames, new.frames).allSatisfy { old, new in
+            guard case .listItem(let was) = old, case .listItem(let item) = new else {
+                return old == new
+            }
+            let marker = switch (was.marker, item.marker) {
+            case let (.ordered(wasStart, _, wasDelimiter), .ordered(start, _, delimiter)):
+                wasStart == start && wasDelimiter == delimiter
+            default:
+                was.marker == item.marker
+            }
+            return marker && was.itemID == item.itemID && was.listID == item.listID && was.task == item.task
+                && was.isTight == item.isTight && was.opensOnOwnLine == item.opensOnOwnLine
+        }
     }
 
     /// The items of `leaves`, or the empty range at the end when they start past the last leaf.

@@ -18,7 +18,7 @@ extension PersistentBTree {
             self.elements = elements
             children = []
             count = elements.count
-            summary = elements.reduce(.zero) { $0 + $1.summary }
+            summary = elements.reduce(into: .zero) { Element.add($1, to: &$0) }
         }
 
         init(children: [Node]) {
@@ -26,7 +26,7 @@ extension PersistentBTree {
             elements = []
             self.children = children
             count = children.reduce(0) { $0 + $1.count }
-            summary = children.reduce(.zero) { $0 + $1.summary }
+            summary = children.reduce(into: .zero) { $0 += $1.summary }
         }
 
         func copy() -> Node {
@@ -51,7 +51,7 @@ extension PersistentBTree {
 
         func prefixSummary(upTo position: Int) -> Summary {
             if isLeaf {
-                return elements[..<position].reduce(.zero) { $0 + $1.summary }
+                return elements[..<position].reduce(into: .zero) { Element.add($1, to: &$0) }
             }
             var total = Summary.zero
             var remaining = position
@@ -75,21 +75,21 @@ extension PersistentBTree {
             var position = offset
             if isLeaf {
                 for element in elements {
-                    let next = running + element.summary
-                    if predicate(next, position + 1) {
-                        return (position, running)
+                    let before = running
+                    Element.add(element, to: &running)
+                    if predicate(running, position + 1) {
+                        return (position, before)
                     }
-                    running = next
                     position += 1
                 }
                 return nil
             }
             for child in children {
-                let next = running + child.summary
-                if predicate(next, position + child.count) {
-                    return child.firstIndex(whereAccumulated: predicate, prefix: running, offset: position)
+                let before = running
+                running += child.summary
+                if predicate(running, position + child.count) {
+                    return child.firstIndex(whereAccumulated: predicate, prefix: before, offset: position)
                 }
-                running = next
                 position += child.count
             }
             return nil
@@ -258,10 +258,10 @@ extension PersistentBTree {
         private func refresh() {
             if isLeaf {
                 count = elements.count
-                summary = elements.reduce(.zero) { $0 + $1.summary }
+                summary = elements.reduce(into: .zero) { Element.add($1, to: &$0) }
             } else {
                 count = children.reduce(0) { $0 + $1.count }
-                summary = children.reduce(.zero) { $0 + $1.summary }
+                summary = children.reduce(into: .zero) { $0 += $1.summary }
             }
         }
     }
@@ -278,7 +278,7 @@ extension PersistentBTree.Node {
     fileprivate func validate(isRoot: Bool) -> (isValid: Bool, depth: Int) {
         if isLeaf {
             let sizeValid = isRoot || !isUnderfull
-            let cacheValid = count == elements.count && summary == elements.reduce(.zero) { $0 + $1.summary }
+            let cacheValid = count == elements.count && summary == elements.reduce(into: .zero) { Element.add($1, to: &$0) }
             return (sizeValid && cacheValid && elements.count <= PersistentBTree.leafCapacity, 1)
         }
         let results = children.map { $0.validate(isRoot: false) }
@@ -286,7 +286,7 @@ extension PersistentBTree.Node {
         let childrenValid = results.allSatisfy(\.isValid) && depths.count == 1
         let sizeValid = (isRoot ? children.count >= 2 : !isUnderfull) && children.count <= PersistentBTree.branchCapacity
         let cacheValid = count == children.reduce(0) { $0 + $1.count }
-            && summary == children.reduce(.zero) { $0 + $1.summary }
+            && summary == children.reduce(into: .zero) { $0 += $1.summary }
         return (childrenValid && sizeValid && cacheValid, (depths.first ?? 0) + 1)
     }
 }

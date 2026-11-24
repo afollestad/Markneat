@@ -29,7 +29,15 @@ extension BlockWalker {
         guard let last = leaves.last else {
             return
         }
-        let content = ContentExtractor(source: source).extract(kind: last.kind, containers: last.containers, range: source.range(ofLines: last.lines))
+        let extractor = ContentExtractor(source: source)
+        // The text's first byte, as `extract` reads its first line, before reading all of it: most paragraphs start
+        // with no `[`, and a save re-reads every one it rewrote.
+        var first = extractor.stripContainers(source.lineRange(last.lines.lowerBound), containers: last.containers, isFirstLine: true)
+        first.skipWhitespace()
+        guard first.rest.padding == 0, first.current == UInt8(ascii: "[") else {
+            return
+        }
+        let content = extractor.extract(kind: last.kind, containers: last.containers, range: source.range(ofLines: last.lines))
         guard content.text.first == UInt8(ascii: "["), !content.text.starts(with: Array("[^".utf8)) else {
             return
         }

@@ -46,6 +46,7 @@ struct DocumentEditFuzzTests {
                 continue
             }
             let shown = letters(of: document)
+            #expect(ListRunsTests.mismatches(in: document).isEmpty, "list numbers: \(fixture.name), seed \(seed), step \(step): \(edit)")
             let saved = MarkdownSerializer.serialize(document)
             let reread = MarkdownParser.parse(SourceBuffer(bytes: saved.bytes))
             let context: Comment = "\(fixture.name), seed \(seed), step \(step): \(edit) in \(before.prefix(600).debugDescription)"

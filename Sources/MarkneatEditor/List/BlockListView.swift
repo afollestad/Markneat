@@ -460,7 +460,9 @@ struct MountedBlock {
     let view: TextBlockView
     var leaf: Int
     let segment: Int
-    let containers: ContainerPath
+    /// The leaf's containers, which its chrome is drawn from: `mount` takes them up again, as an edit can change them
+    /// without changing what the block shows.
+    var containers: ContainerPath
     /// The view's width, which every item of the same depth shares.
     let width: CGFloat
     var height: CGFloat

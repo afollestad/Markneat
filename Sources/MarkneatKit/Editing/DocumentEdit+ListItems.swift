@@ -200,7 +200,8 @@ extension MarkdownDocument {
             setTask(nil, ofItemAt: depth, around: index)
             return true
         }
-        if let previous = previousSibling(ofItemAt: depth, startingAt: range.lowerBound) {
+        let previous = previousSibling(ofItemAt: depth, startingAt: range.lowerBound)
+        if let previous {
             rewriteContainers(in: range) { frames in
                 Array(frames[..<depth]) + [.listItem(previous)] + frames[(depth + 1)...]
             }
@@ -211,7 +212,33 @@ extension MarkdownDocument {
         }
         settleEmptyLeaf(at: index)
         joinAdjacentLists(at: range.upperBound)
+        if previous == nil {
+            splitList(item.listID, atDepth: depth, partedBy: range)
+        }
+        // An emptied item writes nothing once its marker goes, so a list it held meets the list before it (past blocks
+        // that write nothing: in the item before, or out of the list), as for ⇧Tab (`outdentItem`). After the cut:
+        // joined first, that list's items would be the lifted ones writing something between the list's.
+        joinAdjacentLists(at: range.lowerBound)
         return true
+    }
+
+    /// The items of list `list` at `depth` after `range`, a lifted item's leaves, become a list of their own, numbered
+    /// on, when items of it come before too: the item left the list past blocks that write nothing (the empty paragraph
+    /// Return twice leaves, which `previousSibling` doesn't look past), and its blocks part what's left of the list where
+    /// they write something (`settleLists`, for a block of its own), unless a list of theirs already took the items
+    /// after them in (`joinAdjacentLists`).
+    private mutating func splitList(_ list: UInt64, atDepth depth: Int, partedBy range: Range<Int>) {
+        func inList(_ leaf: Int) -> Bool {
+            leaves[leaf].containers.depth > depth && leaves[leaf].containers.frames[depth].listItem?.listID == list
+        }
+        // Leaves that write nothing part no list: the join after would put back what a cut here took, relabeling the
+        // rest of the list twice.
+        guard range.lowerBound > 0, range.contains(where: { !writesNothing(at: $0) }),
+              let above = visibleLeaf(from: range.lowerBound - 1, step: -1), inList(above),
+              let below = visibleLeaf(from: range.upperBound, step: 1), inList(below) else {
+            return
+        }
+        splitList(list, atDepth: depth, from: below, shownNumber: shownNumber(ofItemAt: depth, around: above).map { $0 + 1 })
     }
 
     /// Return in an empty block, as a second Return ends a list or quote. An empty item with nothing more in it goes up
@@ -246,6 +273,17 @@ extension MarkdownDocument {
         // What's left of the quote after the block is a quote of its own, and so is any list in it that ran on from
         // before the block, numbered on from where it was.
         if index + 1 < end {
+            // Past blocks that write nothing, which don't part lists: found, with the numbers there, while the rest is
+            // still in the quote. Once it's a quote of its own, an empty paragraph Return left first in it opens it.
+            let afterIndex = visibleLeaf(from: index + 1, step: 1) ?? index + 1
+            let after = leaves[afterIndex].containers.frames
+            let before = (index > 0 ? visibleLeaf(from: index - 1, step: -1) : nil).map { leaves[$0].containers.frames } ?? []
+            let cuts = ((depth + 1)..<max(after.count, depth + 1)).compactMap { listDepth -> (list: UInt64, shown: Int?)? in
+                guard listDepth < before.count, let list = after[listDepth].listItem?.listID, before[listDepth].listItem?.listID == list else {
+                    return nil
+                }
+                return (list, shownNumber(ofItemAt: listDepth, around: afterIndex))
+            }
             let rest = ContainerFrame.quote(id: makeIdentifier())
             rewriteContainers(in: (index + 1)..<end) { frames in
                 var frames = frames
@@ -254,14 +292,12 @@ extension MarkdownDocument {
                 }
                 return frames
             }
-            // Past blocks that write nothing, which don't part lists.
-            let afterIndex = visibleLeaf(from: index + 1, step: 1) ?? index + 1
-            let after = leaves[afterIndex].containers.frames
-            let before = (index > 0 ? visibleLeaf(from: index - 1, step: -1) : nil).map { leaves[$0].containers.frames } ?? []
-            for listDepth in (depth + 1)..<max(after.count, depth + 1) where listDepth < before.count {
-                if let list = after[listDepth].listItem?.listID, before[listDepth].listItem?.listID == list {
-                    splitList(list, atDepth: listDepth, from: afterIndex)
+            for cut in cuts {
+                // At the depth of the list's items, which the rewrite left where they were.
+                guard let listDepth = after.firstIndex(where: { $0.listItem?.listID == cut.list }) else {
+                    continue
                 }
+                splitList(cut.list, atDepth: listDepth, from: afterIndex, shownNumber: cut.shown)
             }
         }
         rewriteContainers(in: index..<(index + 1)) { Array($0.dropLast()) }

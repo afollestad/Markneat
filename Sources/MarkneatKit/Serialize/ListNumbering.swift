@@ -35,17 +35,20 @@ struct ListNumbering {
         if let cached = cache[ObjectIdentifier(path)] {
             return cached
         }
-        var changed = false
+        // Most paths of a long list keep their numbers (those before the edit): looked up as cheaply as they'd be cached.
+        guard path.frames.contains(where: { $0.listItem.map { markers[$0.itemID] != nil } ?? false }) else {
+            return path
+        }
         let frames = path.frames.map { frame -> ContainerFrame in
             guard case .listItem(var item) = frame, let update = markers[item.itemID] else {
                 return frame
             }
-            changed = true
             item.marker = update.marker
             item.contentIndent = max(item.contentIndent + update.indentChange, ContainerPrefixes.width(of: update.marker) + 1)
             return .listItem(item)
         }
-        let result = changed ? ContainerPath(frames) : path
+        // Kept for the item's other leaves, which share its path.
+        let result = ContainerPath(frames)
         cache[ObjectIdentifier(path)] = result
         return result
     }
@@ -62,7 +65,7 @@ struct ListNumbering {
         }
         // A list repeating one number (`1.` on every item) keeps doing so; one repeating another than it starts at (its
         // first item deleted, or lists joined) would read as starting there.
-        if numbers.count > 1, Set(numbers).count == 1, numbers[0] == start {
+        if numbers.count > 1, numbers.allSatisfy({ $0 == start }) {
             return
         }
         for (index, item) in items.enumerated() {

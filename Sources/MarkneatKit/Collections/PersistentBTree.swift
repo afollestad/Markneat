@@ -5,10 +5,13 @@ import Foundation
 public protocol BTreeSummary: Sendable, Equatable {
     static var zero: Self { get }
     static func + (lhs: Self, rhs: Self) -> Self
+    /// `lhs + rhs` into `lhs`, which nodes total their contents with: a large summary can add in place, without copying
+    /// the running total at each element.
+    static func += (lhs: inout Self, rhs: Self)
 }
 
 extension BTreeSummary {
-    static func += (lhs: inout Self, rhs: Self) {
+    public static func += (lhs: inout Self, rhs: Self) {
         lhs = lhs + rhs
     }
 }
@@ -16,7 +19,16 @@ extension BTreeSummary {
 /// An element a `PersistentBTree` can hold: it reports its own contribution to the tree's summary.
 public protocol BTreeElement: Sendable {
     associatedtype Summary: BTreeSummary
-    var summary: Summary { get }
+    var treeSummary: Summary { get }
+    /// `summary += element.treeSummary`, which a node totals its elements with on every change to one of them: an
+    /// element with a large summary can add itself without building it.
+    static func add(_ element: Self, to summary: inout Summary)
+}
+
+extension BTreeElement {
+    public static func add(_ element: Self, to summary: inout Summary) {
+        summary += element.treeSummary
+    }
 }
 
 /// An ordered sequence with O(log n) insertion, removal, replacement, and position lookup, whose copies share

@@ -218,6 +218,15 @@ extension BlockListView {
             let hosted = hostCaretRow(block.view, leaf: leafIndex, width: width)
             let refitted = refitTableRow(block.view, leaf: leafIndex, width: width)
             guard block.width != width || refitted || hosted else {
+                // Containers an edit changed past the leaves it showed afresh, which stop at the first it left as it
+                // was: a list relabeled past an empty paragraph that writes nothing (`relabelList`), whose items' markers
+                // would otherwise go on asking for their old list's numbers; and a save's written numbers (`unchanged`).
+                if block.containers !== leaf.containers {
+                    let previous = leafIndex > 0 ? document.leaves[leafIndex - 1] : nil
+                    mounted[item]?.containers = leaf.containers
+                    mounted[item]?.continues = continuation(of: leaf, segment: block.segment, after: previous)
+                    mounted[item]?.opens = openings(of: leaf, segment: block.segment, after: previous)
+                }
                 return false
             }
             view = block.view

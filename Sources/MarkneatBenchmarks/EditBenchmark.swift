@@ -5,8 +5,9 @@ import MarkneatKit
 /// Edits and commands whose cost grows with a block or the whole document, each on a document generated for it, in the
 /// rendered view off screen: Return among typing (no save between) in the middle of a 40,000-item numbered list and of
 /// an outline of 40,000 items under one bullet, typing in the middle of a paragraph just under the size that shows as segments, ⌘A
-/// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, and saving each list after its
-/// keystrokes and a paragraph of 2,000 styled spans after one.
+/// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, saving each list after its
+/// keystrokes and a paragraph of 2,000 styled spans after one, and a key typed after the numbered list's save, which
+/// renumbered every item after the Returns.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
@@ -55,7 +56,7 @@ enum EditBenchmark {
         for scenario in scenarioNames where name == nil || name == scenario {
             switch scenario {
             case "numberedList":
-                let shown = keystrokes(scenario, in: numberedList(), at: (listItems / 2, .max), keys: listKeys, into: &report)
+                let shown = keystrokes(scenario, in: numberedList(), at: (listItems / 2, .max), keys: listKeys, typingAfterSave: true, into: &report)
                 report.numberedListSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
             case "outline":
                 let shown = keystrokes(scenario, in: outline(), at: (listItems / 2, .max), keys: listKeys, into: &report)
@@ -105,12 +106,15 @@ enum EditBenchmark {
     private static let listKeys = (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
 
     /// Shows `markdown`, puts the caret `place.offset` into its leaf (at most its end), and presses `keys` there, a frame
-    /// each ("\n" is Return), returning the document they made.
+    /// each ("\n" is Return), returning the document they made. With `typingAfterSave`, then saves it as autosave does
+    /// and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the view goes on
+    /// from the document the save wrote, as a session's does.
     private static func keystrokes(
         _ name: String,
         in markdown: String,
         at place: (leaf: Int, offset: Int),
         keys: [String],
+        typingAfterSave: Bool = false,
         into report: inout Report
     ) -> MarkdownDocument {
         let benchmark = ScrollBenchmark(recorder: nil)
@@ -144,6 +148,24 @@ enum EditBenchmark {
         guard let shown = benchmark.list.shownDocument, shown.leaves.count == shownBefore.leaves.count + returns,
               DocumentText(shown).length == DocumentText(shownBefore).length + keys.count else {
             fatalError("\(name): not every key landed")
+        }
+        if typingAfterSave {
+            var session = MarkdownSerializer.serialize(shown).document
+            controller.commit = { change, _ in
+                change(&session)
+                return session
+            }
+            let afterSave = benchmark.scenario(name + "AfterSave") {
+                benchmark.startTiming()
+                benchmark.frame(.edited) {
+                    benchmark.list.typeAtCaret("z")
+                }
+            }
+            guard DocumentText(session).length == DocumentText(shown).length + 1 else {
+                fatalError("\(name)AfterSave: the key didn't land")
+            }
+            report.scenarios.append(afterSave)
+            report.artifacts += afterSave.artifacts
         }
         withExtendedLifetime(controller) {
             benchmark.window.close()
