@@ -60,6 +60,8 @@ extension EditorWindowTests {
         )
         window.isReleasedWhenClosed = false
         window.contentView = list
+        // The width the column gets mustn't hang on whether this Mac shows scroll bars always.
+        list.scrollerStyle = .overlay
         list.setDocument(longDocument)
         window.layoutIfNeeded()
         list.tile()
@@ -131,6 +133,57 @@ extension EditorWindowTests {
         Self.scroll(list, to: top - 300)
         let after = try #require(list.mounted[item]).view.frameInList.minY - list.contentView.bounds.minY
         #expect(abs(after - (before + 300)) < 0.5)
+    }
+
+    /// While the scroller's knob is dragged, the view stays where the knob puts it, though blocks it reaches measure
+    /// other than estimated: holding what's on screen still would move the content against the pointer. It stays there
+    /// as the knob is let go.
+    @Test
+    func draggingTheKnobScrollsWhereItPuts() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height * 0.6)
+        let target = list.contentView.bounds.minY - 300
+        let reached = list.index.item(at: Double(target - list.columnGeometry().top))
+        let estimated = list.index.y(ofItem: reached)
+        let during = try Self.dragKnob(of: list, in: window, to: target)
+        #expect(abs(list.index.y(ofItem: reached) - estimated) > 1, "the blocks above where the knob went measured other than estimated")
+        #expect(abs(during - target) < 0.01)
+        list.tile()
+        #expect(abs(list.contentView.bounds.minY - target) < 0.01)
+    }
+
+    /// Dragged to the bottom, the view stays where the knob is as the tail measures taller than estimated, rather than
+    /// following the end away from the pointer.
+    @Test
+    func draggingTheKnobToTheEndStaysThere() throws {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.canvas.frame.height * 0.6)
+        let end = list.scrollLimits.upper
+        let during = try Self.dragKnob(of: list, in: window, to: end)
+        #expect(list.scrollLimits.upper > end + 1, "the tail measured taller than estimated")
+        #expect(abs(during - end) < 0.01)
+    }
+
+    /// Scrolls to `position` as a drag of the scroller's knob would, through `BlockListScroller.knobTracking`, and
+    /// returns where the view was before the knob was let go.
+    private static func dragKnob(of list: BlockListView, in window: NSWindow, to position: CGFloat) throws -> CGFloat {
+        let scroller = try #require(list.verticalScroller as? BlockListScroller)
+        let press = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        var during: CGFloat?
+        scroller.knobTracking = { _ in
+            #expect(scroller.isTrackingKnob)
+            scroll(list, to: position)
+            during = list.contentView.bounds.minY
+        }
+        defer { scroller.knobTracking = nil }
+        scroller.trackKnob(with: press)
+        #expect(!scroller.isTrackingKnob)
+        return try #require(during)
     }
 
     /// A narrower window rewraps every block, while the block at the top stays there.

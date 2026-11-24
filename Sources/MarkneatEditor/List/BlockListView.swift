@@ -479,17 +479,3 @@ struct RenderKey: Hashable {
     let block: BlockID
     let segment: Int
 }
-
-/// A vertical scroller that reports when the person is dragging its knob, so anchor correction stays out of the way:
-/// moving the content under a dragged knob would make it jump against the pointer.
-final class BlockListScroller: NSScroller {
-    private(set) var isTrackingKnob = false
-
-    override static var isCompatibleWithOverlayScrollers: Bool { true }
-
-    override func trackKnob(with event: NSEvent) {
-        isTrackingKnob = true
-        defer { isTrackingKnob = false }
-        super.trackKnob(with: event)
-    }
-}
