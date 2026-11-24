@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// Random copies, pastes, and ⌘D duplicates among paragraphs emptied (or left only spaces) in lists and quotes, each
 /// followed by a save: a copy never puts a block showing nothing at the start of a container more of which follows

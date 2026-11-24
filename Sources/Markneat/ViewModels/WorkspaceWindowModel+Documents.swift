@@ -377,9 +377,11 @@ extension WorkspaceWindowModel {
     }
 
     /// The rendered view's look, from `editorSettings`, with its families looked up among the fonts installed now: a
-    /// view that reads it builds it again as fonts are installed or removed (`InstalledFonts.generation`).
+    /// view that reads it builds it again as fonts are installed or removed (`InstalledFonts.generation`). Looking up a
+    /// named family runs font matching, so the pane that builds it reads nothing a keystroke changes (`RenderedPane`).
     func editorTheme(accent: NSColor) -> EditorTheme {
         _ = services.installedFonts.generation
+        editorThemeBuilds += 1
         return EditorTheme(editorSettings, accent: accent)
     }
 

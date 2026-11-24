@@ -127,6 +127,27 @@ extension SnapshotTests {
         await window.deactivate()
     }
 
+    /// Typing in the rendered view builds no theme: building one looks up a named family's fonts, and each keystroke
+    /// changes the document, which only the view showing it reads.
+    @Test
+    @MainActor
+    func typingBuildsNoTheme() async throws {
+        let pane = try await Self.hostDocumentPane(markdown: "Intro.\n\n- one\n")
+        defer { pane.close() }
+        let list = try #require(await Self.settled(pane.host) { Self.find(BlockListView.self, in: $0) })
+        list.placeCaret(at: DocumentPosition(index: 0, offset: 6))
+        let view = try #require(pane.host.firstResponder as? NSTextView)
+        let builds = pane.window.editorThemeBuilds
+        #expect(builds > 0)
+        for key in ["a", "b", "c"] {
+            view.insertText(key, replacementRange: view.selectedRange())
+            _ = await Self.settled(pane.host) { _ in nil as Bool? }
+        }
+        #expect(pane.window.document?.session?.document.map { MarkdownSerializer.serialize($0).bytes } == Array("Intro.abc\n\n- one\n".utf8))
+        #expect(pane.window.editorThemeBuilds == builds)
+        await pane.window.deactivate()
+    }
+
     /// `DocumentPane` in a window, showing Welcome.md in source mode with its text loaded; or, given `markdown`, a note
     /// holding it in the rendered view.
     private static func hostDocumentPane(markdown: String? = nil) async throws -> HostedPane {

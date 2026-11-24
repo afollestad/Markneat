@@ -1,6 +1,7 @@
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// The spans writing asks about by offset (`InlineSerializer.SpanIndex`), indexed once rather than searched for each of
 /// a long paragraph's thousands of origins.

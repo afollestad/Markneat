@@ -68,15 +68,11 @@ private struct SessionPane: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
-                    MarkdownEditorView(
-                        document: isReady ? session.document : session.preview,
-                        generation: session.contentGeneration,
-                        isComplete: isReady,
+                    RenderedPane(
+                        session: session,
+                        isReady: isReady,
                         theme: model.editorTheme(accent: accent),
-                        isEditable: session.isEditable,
-                        imageDirectory: session.url.deletingLastPathComponent(),
                         allowsRemoteImages: model.allowsRemoteImages,
-                        rereadGeneration: session.rereadGeneration,
                         controller: document.renderedEditor
                     )
                     // A view per file: each session counts its own generations, so two files' counts can match.
@@ -98,6 +94,30 @@ private struct SessionPane: View {
         case .unreadable(let reason):
             reason
         }
+    }
+}
+
+/// The rendered view of the session's document. It reads the document itself, so each commit, which changes it, runs only
+/// this body, not `SessionPane`'s, which builds the theme (font matching for a named family).
+private struct RenderedPane: View {
+    let session: DocumentSession
+    let isReady: Bool
+    let theme: EditorTheme
+    let allowsRemoteImages: Bool
+    let controller: EditorController
+
+    var body: some View {
+        MarkdownEditorView(
+            document: isReady ? session.document : session.preview,
+            generation: session.contentGeneration,
+            isComplete: isReady,
+            theme: theme,
+            isEditable: session.isEditable,
+            imageDirectory: session.url.deletingLastPathComponent(),
+            allowsRemoteImages: allowsRemoteImages,
+            rereadGeneration: session.rereadGeneration,
+            controller: controller
+        )
     }
 }
 

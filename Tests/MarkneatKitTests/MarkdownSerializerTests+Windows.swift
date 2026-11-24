@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// The windows a save re-reads to check what it rewrote (`Writer.windows()`): each rewritten leaf's top-level block and
 /// the blocks beside it, read apart past a size and narrowed inside a long block's containers, without missing what the

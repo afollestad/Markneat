@@ -125,7 +125,8 @@ public final class DocumentSession {
     @ObservationIgnored var queuedCheck: Task<Int, Never>?
     /// Parses a large file's start and then the rest (`MarkdownParser`); tests replace them to hold loading at the start.
     @ObservationIgnored var parsePreview: @Sendable (SourceBuffer) async -> ParsePreview? = { await MarkdownParser.previewInBackground(of: $0) }
-    @ObservationIgnored var parseRest: @Sendable (SourceBuffer, ParsePreview) async -> MarkdownDocument = {
+    /// `nil` once its task is cancelled, as closing cancels a load.
+    @ObservationIgnored var parseRest: @Sendable (SourceBuffer, ParsePreview) async -> MarkdownDocument? = {
         await MarkdownParser.parseInBackground($0, continuing: $1)
     }
 
@@ -216,6 +217,8 @@ public final class DocumentSession {
         NSFileCoordinator.removeFilePresenter(presenter)
         continuation.finish()
         eventTask?.cancel()
+        // A large file's rest may still be parsing, for nothing now.
+        openTask?.cancel()
         let waiting = waiters
         waiters = []
         waiting.forEach { $0.continuation.resume() }
@@ -415,7 +418,7 @@ public final class DocumentSession {
             fail(.unreadable(error.localizedDescription))
             return
         }
-        let parsed: MarkdownDocument
+        let parsed: MarkdownDocument?
         if let start = await parsePreview(file.source) {
             guard phase == .loading else {
                 return
@@ -425,7 +428,7 @@ public final class DocumentSession {
         } else {
             parsed = await MarkdownParser.parseInBackground(file.source)
         }
-        guard phase == .loading else {
+        guard let parsed, phase == .loading else {
             return
         }
         adopt(parsed, from: file, digest: nil)

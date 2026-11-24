@@ -1,6 +1,7 @@
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 struct PersistentBTreeTests {
     @Test
@@ -26,6 +27,35 @@ struct PersistentBTreeTests {
             #expect(tree.count == size)
             #expect(tree.validate(), "size \(size)")
             #expect(Array(tree) == (0..<size).map(Weight.init))
+        }
+    }
+
+    /// A tree built as elements come, some taken back as they go (as the parse's assembler folds a leaf into the one
+    /// before), holds them as an array would and keeps the tree's invariants, at sizes around each node's worth, and
+    /// with so many taken back that sealed nodes open again.
+    @Test
+    func aBuilderMatchesAnArray() {
+        var generator = SeededGenerator(seed: 0xB01D)
+        for size in [0, 1, 63, 64, 65, 127, 128, 129, 191, 2_048, 2_049, 70_001] {
+            for takesBack in [0, 4, 100] {
+                var builder = PersistentBTree<Weight>.Builder()
+                var model: [Weight] = []
+                for value in 0..<size {
+                    builder.append(Weight(value))
+                    model.append(Weight(value))
+                    if takesBack > 0, Int.random(in: 0..<takesBack, using: &generator) == 0 {
+                        #expect(builder.popLast() == model.popLast(), "size \(size)")
+                    }
+                }
+                // Back past the newest node's worth, into nodes already sealed.
+                for _ in 0..<min(takesBack, model.count) {
+                    #expect(builder.popLast() == model.popLast(), "size \(size)")
+                }
+                let tree = builder.finish()
+                #expect(Array(tree) == model, "size \(size) taking back \(takesBack)")
+                #expect(tree.validate(), "size \(size) taking back \(takesBack)")
+                #expect(tree.summary == model.reduce(.zero) { $0 + $1.treeSummary })
+            }
         }
     }
 
@@ -160,21 +190,4 @@ struct Weight: BTreeElement, Equatable, CustomStringConvertible {
 
     var treeSummary: Sum { Sum(value: value) }
     var description: String { "\(value)" }
-}
-
-/// A deterministic generator (SplitMix64), so randomized tests replay the same operations on every run.
-struct SeededGenerator: RandomNumberGenerator {
-    private var state: UInt64
-
-    init(seed: UInt64) {
-        state = seed
-    }
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var mixed = state
-        mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
-        return mixed ^ (mixed >> 31)
-    }
 }

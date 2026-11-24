@@ -13,6 +13,13 @@ public struct MoveUnit: Equatable, Sendable {
     }
 }
 
+/// Whether a unit can move at all, and whether it holds a task item, which no quote can take: what every drop of it
+/// asks (`MarkdownDocument.dragFacts(for:)`).
+public struct DragFacts: Equatable, Sendable {
+    public let isMovable: Bool
+    public let holdsTask: Bool
+}
+
 /// Moving blocks. A moved list item joins the list it lands beside (its own, when that's on either side; the one below
 /// only when nothing moves after it), or starts one; any other block landing between two items of a list cuts the list
 /// in two; and lists left or landed next to one Markdown reads as theirs join it (`joinAdjacentLists`).
@@ -103,6 +110,17 @@ extension MarkdownDocument {
         !unit.range.contains { leaves[$0].kind == .frontMatter }
     }
 
+    /// What a drop asks of `unit` (`dropParents`), each a walk of it, which can be a long list or table: a drag reads
+    /// them once as it starts, rather than at every step.
+    public func dragFacts(for unit: MoveUnit) -> DragFacts {
+        DragFacts(
+            isMovable: isMovable(unit),
+            holdsTask: unit.range.contains { leaf in
+                leaves[leaf].containers.frames.dropFirst(unit.depth).contains { $0.listItem?.task != nil }
+            }
+        )
+    }
+
     /// Where ⌥⌘↑ (or, `down`, ⌥⌘↓) takes `unit`: past the block before (or after) it in the same container, a list or
     /// quote counting as one block, and for a list item, the item before (or after) it. As the first (or last) thing
     /// in its container, it steps out of that container; so does an item at its list's edge inside another item, out
@@ -173,11 +191,12 @@ extension MarkdownDocument {
     /// The containers `unit` can join when dropped before leaf `slot`, shallowest first: those still open after the
     /// leaf above it, from the ones that continue past the slot (which the drop can't break) inward. None inside a
     /// table, whose rows can't part, none above front matter, and no quote for a unit holding a task item, whose box
-    /// Markdown doesn't read there (cmark-gfm finds a box only on a line that starts with its item's marker).
-    public func dropParents(at slot: Int, for unit: MoveUnit) -> [[ContainerFrame]] {
+    /// Markdown doesn't read there (cmark-gfm finds a box only on a line that starts with its item's marker). A drag
+    /// passes its `facts`, read once; without them, they're read here.
+    public func dropParents(at slot: Int, for unit: MoveUnit, facts: DragFacts? = nil) -> [[ContainerFrame]] {
         let above = slot == unit.range.upperBound ? unit.range.lowerBound - 1 : slot - 1
         let below = slot == unit.range.lowerBound ? unit.range.upperBound : slot
-        guard isMovable(unit), below >= leaves.count || leaves[below].kind != .frontMatter else {
+        guard facts?.isMovable ?? isMovable(unit), below >= leaves.count || leaves[below].kind != .frontMatter else {
             return []
         }
         guard above >= 0 else {
@@ -193,9 +212,7 @@ extension MarkdownDocument {
         guard parents.contains(where: { parent in parent.contains { $0.listItem == nil } }) else {
             return parents
         }
-        let holdsTask = unit.range.contains { leaf in
-            leaves[leaf].containers.frames.dropFirst(unit.depth).contains { $0.listItem?.task != nil }
-        }
+        let holdsTask = (facts ?? dragFacts(for: unit)).holdsTask
         return parents.filter { parent in
             !holdsTask || !parent.contains { $0.listItem == nil }
         }

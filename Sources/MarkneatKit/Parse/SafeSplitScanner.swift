@@ -14,12 +14,13 @@ enum SafeSplitScanner {
     /// Documents smaller than this parse in one piece.
     static let parallelThresholdBytes = 1_024 * 1_024
 
-    /// Line ranges covering `lines`, each at least `minimumChunkBytes` long except possibly the last.
-    static func chunks(_ source: SourceBuffer, lines: Range<Int>, minimumChunkBytes: Int) -> [Range<Int>] {
+    /// Line ranges covering `lines`, each at least `minimumChunkBytes` long except possibly the last; or, once `stop` is
+    /// set, the rest as the last, unscanned, which the parse then drops.
+    static func chunks(_ source: SourceBuffer, lines: Range<Int>, minimumChunkBytes: Int, stop: ParseStop? = nil) -> [Range<Int>] {
         var chunks: [Range<Int>] = []
         var start = lines.lowerBound
         // A split leaves no fence or HTML block open, so each chunk is scanned afresh from where the last one ended.
-        while let chunk = firstChunk(source, lines: start..<lines.upperBound, minimumChunkBytes: minimumChunkBytes) {
+        while stop?.isSet != true, let chunk = firstChunk(source, lines: start..<lines.upperBound, minimumChunkBytes: minimumChunkBytes) {
             chunks.append(chunk)
             start = chunk.upperBound
         }

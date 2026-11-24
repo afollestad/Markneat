@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MarkneatKit
@@ -54,6 +55,31 @@ extension DocumentSessionTests {
         await opening.value
         #expect(session.phase == .closed)
         #expect(session.document == nil)
+    }
+
+    /// Closing while the rest parses cancels that parse, which would otherwise run on to the end for nothing.
+    @Test
+    func closingCancelsTheRestsParse() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try folder.write(Self.longText, to: "Note.md")
+        let session = DocumentSession(url: url, clock: ManualClock())
+        let (release, releasing) = AsyncStream.makeStream(of: Void.self)
+        let cancelled = Mutex<Bool?>(nil)
+        session.parsePreview = { MarkdownParser.preview(of: $0, thresholdBytes: 0, bytes: 512) }
+        session.parseRest = { _, _ in
+            for await _ in release {}
+            cancelled.withLock { $0 = Task.isCancelled }
+            return nil
+        }
+        let opening = Task { await session.open() }
+
+        try await waitUntil { session.preview != nil }
+        #expect(await session.close())
+        releasing.finish()
+        await opening.value
+        #expect(cancelled.withLock { $0 } == true)
+        #expect(session.phase == .closed)
     }
 
     /// Previews `session`'s file however small, and holds parsing the rest until `release` ends.

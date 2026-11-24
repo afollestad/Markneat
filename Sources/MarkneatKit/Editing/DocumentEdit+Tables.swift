@@ -82,20 +82,38 @@ extension MarkdownDocument {
     public static let newTableColumns = 3
     public static let newTableRows = 2
 
-    /// The leaves of the table the leaf at `index` is a row of.
+    /// The leaves of the table the leaf at `index` is a row of, or `nil` for a leaf that isn't one: found by bisection,
+    /// since a table's rows run together and no other leaf shares its ID, so a drag over a long table finds its edges at
+    /// every step without walking its rows.
     public func tableRows(around index: Int) -> Range<Int>? {
         guard leaves.indices.contains(index), let table = leaves[index].kind.tableID else {
             return nil
         }
-        var first = index
-        var last = index
-        while first > 0, leaves[first - 1].kind.tableID == table {
-            first -= 1
+        func inTable(_ leaf: Int) -> Bool {
+            leaves[leaf].kind.tableID == table
         }
-        while last + 1 < leaves.count, leaves[last + 1].kind.tableID == table {
-            last += 1
+        var low = 0
+        var high = index
+        while low < high {
+            let middle = (low + high) / 2
+            if inTable(middle) {
+                high = middle
+            } else {
+                low = middle + 1
+            }
         }
-        return first..<(last + 1)
+        let lower = low
+        low = index + 1
+        high = leaves.count
+        while low < high {
+            let middle = (low + high) / 2
+            if inTable(middle) {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return lower..<low
     }
 
     /// The cells of the row at `index`, or `nil` when it's no header or body row.

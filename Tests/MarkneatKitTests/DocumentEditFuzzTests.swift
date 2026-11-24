@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// Random edits of the kinds a person makes (typing Markdown-laden text, Return, Backspace at a block's start, deleting
 /// a selection across blocks, block styles, inline formats, list indents), each followed by a save, as autosave makes,

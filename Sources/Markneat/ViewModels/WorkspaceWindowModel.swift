@@ -85,6 +85,8 @@ final class WorkspaceWindowModel {
     /// they're discarded (`discardUnsavedEdits(then:)`).
     @ObservationIgnored var quickOpenPickAsked: String?
     @ObservationIgnored weak var keyboardForPick: NSResponder?
+    /// How many times `editorTheme(accent:)` has built the rendered view's theme, which tests count.
+    @ObservationIgnored var editorThemeBuilds = 0
     /// How far a print or PDF has got laying itself out, once it has taken long enough to show (`printProgressDelay`).
     var exportProgress: Double?
     /// How far a print or PDF has got laying itself out, shown or not yet.

@@ -161,6 +161,12 @@ struct GatesTests {
         #expect(gates["outlineKeystrokeP99"] == nil)
         report.scenarios = [Self.scenario("longParagraph", slowest: 51)]
         #expect(Gates.edit(report).first { $0.name == "longParagraphKeystrokeP99" }?.passed == false)
+        // A step of a handle drag under 8 ms, however big the block.
+        report.scenarios = [Self.scenario("dragTable", slowest: 7.9), Self.scenario("dragOverTable", slowest: 8.1)]
+        let drags = Dictionary(uniqueKeysWithValues: Gates.edit(report).map { ($0.name, $0) })
+        #expect(drags["dragTableStepP99"]?.passed == true)
+        #expect(drags["dragOverTableStepP99"]?.passed == false)
+        #expect(drags["dragTableKeystrokeP99"] == nil)
     }
 
     /// A scenario of 60 keystrokes, two of them (the p99 and the max) taking `slowest` milliseconds, or of none.

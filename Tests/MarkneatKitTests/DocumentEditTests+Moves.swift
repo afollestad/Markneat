@@ -289,6 +289,51 @@ extension DocumentEditTests {
         }
     }
 
+    /// Front matter ⌘D copied below the real one (where it's no front matter to Markdown) doesn't move, by itself or in
+    /// a selection that starts above it, as a drag that reads the unit once as it starts says too.
+    @Test
+    func frontMatterPastTheTopDoesntMove() {
+        var document = MarkdownParser.parse(SourceBuffer("---\nt: 1\n---\n\nPara.\n\nEnd.\n"))
+        _ = document.duplicate(0..<1)
+        #expect(document.leaves[1].kind == .frontMatter)
+        for unit in [document.moveUnit(at: 1), document.moveUnit(covering: 1..<3)] {
+            let facts = document.dragFacts(for: unit)
+            #expect(!facts.isMovable)
+            #expect(document.step(unit, down: true) == nil)
+            #expect(document.dropParents(at: document.leaves.count, for: unit, facts: facts).isEmpty)
+            #expect(document.dropParents(at: document.leaves.count, for: unit).isEmpty)
+        }
+    }
+
+    /// A table's rows, found by bisection, are the run of leaves around a row that share its table, as walking out from
+    /// it finds them: tables at the document's edges, one right after another, and one inside a list item among them.
+    @Test
+    func tableRowsAreTheRunAroundARow() {
+        let table = { (name: String) in "| \(name) | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n" }
+        let document = MarkdownParser.parse(SourceBuffer(
+            table("a") + "\n" + table("c") + "\npara\n\n- item\n\n" + table("d").split(separator: "\n").map { "  \($0)" }.joined(separator: "\n")
+                + "\n\n" + table("e")
+        ))
+        let leaves = document.leaves
+        #expect(Set((0..<leaves.count).compactMap { leaves[$0].kind.tableID }).count == 4)
+        for index in 0..<leaves.count {
+            guard let table = leaves[index].kind.tableID else {
+                #expect(document.tableRows(around: index) == nil, "leaf \(index)")
+                continue
+            }
+            var lower = index
+            var upper = index + 1
+            while lower > 0, leaves[lower - 1].kind.tableID == table {
+                lower -= 1
+            }
+            while upper < leaves.count, leaves[upper].kind.tableID == table {
+                upper += 1
+            }
+            #expect(document.tableRows(around: index) == lower..<upper, "leaf \(index)")
+        }
+        #expect(document.tableRows(around: leaves.count) == nil)
+    }
+
     /// A table moved to open a list item, its header starting with a box, keeps the box in its text: written as it was,
     /// the box would read as the item's checkbox.
     @Test(arguments: ["[x] a | b", "[ ] a | b"])

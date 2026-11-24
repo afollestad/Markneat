@@ -148,6 +148,37 @@ extension BlockListView {
         findClient.didReplaceCharacters()
     }
 
+    /// A block taken by its handle (`pressHandle(ofLeaf:)`), as a press past the drag threshold takes it.
+    public struct HandleDrag {
+        let unit: MoveUnit
+        let facts: DragFacts
+        let startX: CGFloat
+    }
+
+    /// Takes leaf `leaf`'s block by its handle, as `trackHandle` does once the pointer has moved, or `nil` with no
+    /// document or no such leaf.
+    public func pressHandle(ofLeaf leaf: Int) -> HandleDrag? {
+        guard let document, leaf < document.leaves.count else {
+            return nil
+        }
+        let unit = document.moveUnit(at: leaf)
+        beginDragging(unit)
+        return HandleDrag(unit: unit, facts: document.dragFacts(for: unit), startX: columnGeometry().leading)
+    }
+
+    /// A step of `drag`, the pointer `fraction` of the way down the document, where scrolling past the view's edge takes
+    /// it: returns whether there's somewhere to drop.
+    public func dragHandle(_ drag: HandleDrag, toFraction fraction: Double) -> Bool {
+        let geometry = columnGeometry()
+        let point = NSPoint(x: drag.startX, y: geometry.top + CGFloat(index.totalHeight * fraction))
+        return dragStep(drag.unit, to: point, startX: drag.startX, facts: drag.facts) != nil
+    }
+
+    /// Lets go of a handle drag without dropping.
+    public func releaseHandle() {
+        endDragging()
+    }
+
     /// The document as the view has it now, edits included.
     public var shownDocument: MarkdownDocument? {
         document

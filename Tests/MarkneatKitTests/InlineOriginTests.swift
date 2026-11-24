@@ -1,6 +1,7 @@
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// A plain-text run's untouched ends after an edit inside it (`InlineOrigin.keptEnds`), which a long paragraph's
 /// keystroke works out from the whole run.

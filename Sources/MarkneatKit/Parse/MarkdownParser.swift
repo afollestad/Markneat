@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Parses Markdown into a `MarkdownDocument` whose leaves cover every byte of the source.
 ///
@@ -36,10 +37,24 @@ public enum MarkdownParser {
         preview(of: source, thresholdBytes: previewThresholdBytes, bytes: previewBytes, maximumBytes: previewMaximumBytes)
     }
 
-    /// The whole document `preview` is the start of, reusing its parse: the same document `parse(_:)` makes.
+    /// The whole document `preview` is the start of, reusing its parse: the same document `parse(_:)` makes. `nil` once
+    /// the task is cancelled (its file closed): the parse stops between chunks, a large file's rest taking a second or
+    /// more and most of its memory.
     @concurrent
-    public static func parseInBackground(_ source: SourceBuffer, continuing preview: ParsePreview) async -> MarkdownDocument {
-        parse(source, continuing: preview)
+    public static func parseInBackground(_ source: SourceBuffer, continuing preview: ParsePreview) async -> MarkdownDocument? {
+        precondition(preview.document.source == source, "A preview goes on only to the whole of its own source")
+        let stop = ParseStop()
+        return await withTaskCancellationHandler {
+            parse(
+                source,
+                minimumChunkBytes: SafeSplitScanner.defaultMinimumChunkBytes,
+                parallelThreshold: SafeSplitScanner.parallelThresholdBytes,
+                continuing: preview,
+                stop: stop
+            )
+        } onCancel: {
+            stop.set()
+        }
     }
 
     public static func parse(_ source: SourceBuffer, continuing preview: ParsePreview) -> MarkdownDocument {
@@ -81,7 +96,7 @@ public enum MarkdownParser {
         references.add(walker.definitions)
         let document = MarkdownDocument(
             source: source,
-            leaves: PersistentBTree(assembled.leaves),
+            leaves: assembled.leaves,
             references: references,
             epilogue: assembled.epilogue,
             nextIdentifier: 2 << 40
@@ -97,14 +112,32 @@ public enum MarkdownParser {
         parallelThreshold: Int,
         continuing preview: ParsePreview? = nil
     ) -> MarkdownDocument {
+        let document = parse(source, minimumChunkBytes: minimumChunkBytes, parallelThreshold: parallelThreshold, continuing: preview, stop: nil)
+        guard let document else {
+            preconditionFailure("A parse nothing can stop always finishes")
+        }
+        return document
+    }
+
+    /// `parse(_:minimumChunkBytes:parallelThreshold:continuing:)`, or `nil` once `stop` is set, which it checks as it
+    /// finds chunks, between walking them, and between assembling what they found.
+    static func parse(
+        _ source: SourceBuffer,
+        minimumChunkBytes: Int,
+        parallelThreshold: Int,
+        continuing preview: ParsePreview?,
+        stop: ParseStop?
+    ) -> MarkdownDocument? {
         // A preview found the front matter already: an unclosed `---` is a scan of every line.
         let (frontMatter, bodyLines) = preview.map { ($0.frontMatter, $0.bodyLines) } ?? frontMatter(of: source)
         let restLines = preview.map { $0.lines.upperBound..<bodyLines.upperBound } ?? bodyLines
         let isLarge = source.bytes.count >= parallelThreshold
         var chunks = isLarge
-            ? SafeSplitScanner.chunks(source, lines: restLines, minimumChunkBytes: minimumChunkBytes)
+            ? SafeSplitScanner.chunks(source, lines: restLines, minimumChunkBytes: minimumChunkBytes, stop: stop)
             : (restLines.isEmpty ? [] : [restLines])
-        var walked = parseChunks(chunks, source: source, firstIdentifierBlock: preview == nil ? 0 : 1)
+        guard var walked = parseChunks(chunks, source: source, firstIdentifierBlock: preview == nil ? 0 : 1, stop: stop) else {
+            return nil
+        }
         if let preview {
             chunks.insert(preview.lines, at: 0)
             walked.insert(preview.walker, at: 0)
@@ -114,13 +147,21 @@ public enum MarkdownParser {
 
         var assembler = DocumentAssembler(source: source)
         frontMatter.map { assembler.add($0) }
-        for walker in walked {
+        // Each chunk's walk let go of once its leaves are in, rather than all of them held to the end beside the leaves.
+        walked.reverse()
+        while let walker = walked.popLast() {
+            guard stop?.isSet != true else {
+                return nil
+            }
             walker.leaves.forEach { assembler.add($0) }
         }
         let assembled = assembler.finish()
+        guard stop?.isSet != true else {
+            return nil
+        }
         return MarkdownDocument(
             source: source,
-            leaves: PersistentBTree(assembled.leaves),
+            leaves: assembled.leaves,
             references: references,
             epilogue: assembled.epilogue,
             // Chunk containers draw identifiers from `(chunk + 1) << 40`; anything new starts above every chunk's range.
@@ -145,17 +186,27 @@ public enum MarkdownParser {
 
     /// Walks the chunks in parallel. A split only follows a blank line, so a chunk whose last leaf runs onto its final
     /// line was cut inside a block that spans blank lines (a fence or raw HTML block `SafeSplitScanner` misjudged):
-    /// it's merged with the next chunk and walked again, so chunked parsing never differs from a single pass.
-    private static func parseChunks(_ chunks: [Range<Int>], source: SourceBuffer, firstIdentifierBlock: Int) -> [BlockWalker] {
+    /// it's merged with the next chunk and walked again, so chunked parsing never differs from a single pass. `nil` once
+    /// `stop` is set, checked before each walk.
+    private static func parseChunks(_ chunks: [Range<Int>], source: SourceBuffer, firstIdentifierBlock: Int, stop: ParseStop?) -> [BlockWalker]? {
         let results = ChunkResults(count: chunks.count)
         DispatchQueue.concurrentPerform(iterations: chunks.count) { index in
+            guard stop?.isSet != true else {
+                return
+            }
             results.store(walk(chunks[index], identifierBlock: firstIdentifierBlock + index, source: source), at: index)
+        }
+        guard stop?.isSet != true else {
+            return nil
         }
         var walkers = results.all
         var ranges = chunks
         var blocks = chunks.indices.map { firstIdentifierBlock + $0 }
         var index = 0
         while index + 1 < ranges.count {
+            guard stop?.isSet != true else {
+                return nil
+            }
             guard let last = walkers[index].leaves.last, last.lines.upperBound >= ranges[index].upperBound - 1 else {
                 index += 1
                 continue
@@ -191,6 +242,19 @@ public struct ParsePreview: Sendable {
     let bodyLines: Range<Int>
     let lines: Range<Int>
     let walker: BlockWalker
+}
+
+/// Set once a parse's task is cancelled, which its chunks, walked on other threads, read.
+final class ParseStop: Sendable {
+    private let stopped = Atomic(false)
+
+    var isSet: Bool {
+        stopped.load(ordering: .relaxed)
+    }
+
+    func set() {
+        stopped.store(true, ordering: .relaxed)
+    }
 }
 
 /// Collects per-chunk walks from `concurrentPerform`.

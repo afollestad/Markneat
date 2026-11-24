@@ -30,6 +30,30 @@ extension MarkdownParserTests {
         #expect(continued.references == whole.references)
     }
 
+    /// The rest of a large file parses in the background to the whole document, or to nothing once its task is cancelled
+    /// (its file closed) or its stop is set, here before it starts.
+    @Test
+    func aCancelledRestParseStops() async throws {
+        let source = SourceBuffer(String(repeating: "A paragraph of the long file.\n\n", count: 40_000))
+        let preview = try #require(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 4_096))
+        let whole = MarkdownParser.parse(source)
+        let finished = await Task { await MarkdownParser.parseInBackground(source, continuing: preview) }.value
+        #expect(finished.map { signature(of: $0) } == signature(of: whole))
+        let cancelled = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await MarkdownParser.parseInBackground(source, continuing: preview)
+        }.value
+        #expect(cancelled == nil)
+        let stop = ParseStop()
+        stop.set()
+        #expect(MarkdownParser.parse(source, minimumChunkBytes: 2_048, parallelThreshold: 0, continuing: preview, stop: stop) == nil)
+        #expect(MarkdownParser.parse(source, minimumChunkBytes: 2_048, parallelThreshold: 0, continuing: preview, stop: ParseStop()) != nil)
+        // Finding the chunks, a scan of every line, stops too.
+        let lines = 0..<source.lineCount
+        #expect(SafeSplitScanner.chunks(source, lines: lines, minimumChunkBytes: 2_048, stop: stop) == [lines])
+        #expect(SafeSplitScanner.chunks(source, lines: lines, minimumChunkBytes: 2_048, stop: ParseStop()).count > 100)
+    }
+
     @Test
     func aSmallDocumentOrOneWithNoCutHasNoPreview() {
         #expect(MarkdownParser.preview(of: SourceBuffer("# Title\n\nBody\n")) == nil)

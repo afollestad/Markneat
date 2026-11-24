@@ -64,7 +64,8 @@ enum Gates {
         var gates = [
             GateResult("sourceKeystrokeP99", report.keystrokeMilliseconds.p99, below: 8),
             GateResult("sourceToggle", report.toggleMilliseconds, below: 1_000, inclusive: true),
-            GateResult("sourceJumpToEnd", report.jumpToEndMilliseconds, below: 150, inclusive: true)
+            GateResult("sourceJumpToEnd", report.jumpToEndMilliseconds, below: 150, inclusive: true),
+            GateResult("sourceJumpToEndAfterEdit", report.jumpToEndAfterEditMilliseconds, below: 150, inclusive: true)
         ]
         if report.fileMegabytes >= memoryGateMinimumMB {
             let kept = report.liveHeapSettledMB - report.liveHeapBeforeLoadMB
@@ -73,12 +74,15 @@ enum Gates {
         return gates
     }
 
-    /// The edit benchmark's targets (`EditBenchmark`): a keystroke under 8 ms however long its list, a command over the
-    /// whole document within 1 s up to 10 MB (in proportion past that), and a save under 30 ms. A keystroke in the
-    /// 250 KB paragraph is held under `longParagraphKeystroke`: TextKit lays the whole paragraph out again on each,
-    /// taking ~38 ms by itself there.
+    /// The edit benchmark's targets (`EditBenchmark`): a keystroke, or a step of a handle drag, under 8 ms however long
+    /// its list or the block dragged, a command over the whole document within 1 s up to 10 MB (in proportion past
+    /// that), and a save under 30 ms. A keystroke in the 250 KB paragraph is held under `longParagraphKeystroke`:
+    /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there.
     static func edit(_ report: EditBenchmark.Report) -> [GateResult] {
         var gates = report.scenarios.filter { $0.frames > 0 }.map { scenario in
+            if scenario.name.hasPrefix("drag") {
+                return GateResult("\(scenario.name)StepP99", scenario.frameMilliseconds.p99, below: 8)
+            }
             let limit = scenario.name == "longParagraph" ? longParagraphKeystroke : 8
             return GateResult("\(scenario.name)KeystrokeP99", scenario.frameMilliseconds.p99, below: limit)
         }

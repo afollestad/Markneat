@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// Random copies, pastes, and ⌘D duplicates over the corpus, each followed by a save, as autosave makes: a save that
 /// reads back as written shows every letter the document did (`isLetter`), its lists as the document has them (which

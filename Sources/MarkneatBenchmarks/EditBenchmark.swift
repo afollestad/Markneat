@@ -7,17 +7,20 @@ import MarkneatKit
 /// an outline of 40,000 items under one bullet, typing in the middle of a paragraph just under the size that shows as segments, ⌘A
 /// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, saving each list after its
 /// keystrokes and a paragraph of 2,000 styled spans after one, and a key typed after the numbered list's save, which
-/// renumbered every item after the Returns.
+/// renumbered every item after the Returns; and a block dragged by its handle: a table of 20,000 rows, a paragraph over
+/// it, and an item holding 40,000 items.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
-        "styledSpans"
+        "styledSpans", "dragBlock"
     ]
 
     /// How many items each list has, and the size of the paragraph typed in: just under
     /// `BlockRenderer.paragraphSegmentThreshold` (256 KiB), past which it would show as segments of plain text.
     static let listItems = 40_000
+    /// How many rows the dragged table has.
+    static let tableRows = 20_000
     static let paragraphBytes = 250_000
 
     struct Report: Codable {
@@ -67,6 +70,8 @@ enum EditBenchmark {
                 _ = keystrokes(scenario, in: paragraph, at: (0, paragraph.utf16.count / 2), keys: keys, into: &report)
             case "replaceAll":
                 replaceAll(into: &report)
+            case "dragBlock":
+                dragBlock(into: &report)
             case "styledSpans":
                 report.styledSpansSaveMilliseconds = Percentiles.round(
                     ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
@@ -252,6 +257,46 @@ enum EditBenchmark {
         report.artifacts += replaced.artifacts
         withExtendedLifetime(controller) {
             benchmark.window.close()
+        }
+    }
+
+    /// A block dragged by its handle, a step of the pointer a frame, down the whole document as scrolling past the view's
+    /// edge takes it: a table of `tableRows` rows taken whole (`dragTable`), a paragraph carried over it
+    /// (`dragOverTable`), whose drops between rows go to the table's nearer edge, and an item holding `listItems` items
+    /// between two quotes (`dragNestedItems`), where it can go only if none is a task.
+    private static func dragBlock(into report: inout Report) {
+        let rows = (0..<tableRows).map { "| Row \($0) | Value \($0) |" }.joined(separator: "\n")
+        let table = "Above the table.\n\n| Name | Value |\n|---|---|\n" + rows + "\n\nBelow the table.\n"
+        let items = (0..<listItems).map { "  - Item \($0)" }.joined(separator: "\n")
+        let nested = "> Quoted above.\n\n- Outline\n" + items + "\n\n> Quoted below.\n"
+        for (name, markdown, leaf) in [("dragTable", table, 1), ("dragOverTable", table, 0), ("dragNestedItems", nested, 1)] {
+            let benchmark = ScrollBenchmark(recorder: nil)
+            _ = benchmark.load(MarkdownParser.parse(SourceBuffer(markdown)))
+            let controller = EditorController()
+            benchmark.list.beginEditing(with: controller)
+            let steps = 60
+            var targets = 0
+            let scenario = benchmark.scenario(name) {
+                guard let drag = benchmark.list.pressHandle(ofLeaf: leaf) else {
+                    fatalError("\(name): no block to take")
+                }
+                benchmark.startTiming()
+                for step in 0..<steps {
+                    benchmark.frame(.edited) {
+                        targets += benchmark.list.dragHandle(drag, toFraction: Double(step + 1) / Double(steps + 1)) ? 1 : 0
+                    }
+                }
+                benchmark.list.releaseHandle()
+            }
+            // A step with nowhere to drop would time nothing.
+            guard targets == steps else {
+                fatalError("\(name): \(steps - targets) steps had nowhere to drop")
+            }
+            report.scenarios.append(scenario)
+            report.artifacts += scenario.artifacts
+            withExtendedLifetime(controller) {
+                benchmark.window.close()
+            }
         }
     }
 

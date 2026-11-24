@@ -4,7 +4,8 @@ import MarkneatKit
 import SwiftUI
 
 /// Source mode on a large document: how long switching to it takes (its text decoded from the file's bytes, loaded, and
-/// shown), a jump to the end, a steady scroll, and keystrokes in the middle of it.
+/// shown), a jump to the end, a steady scroll, keystrokes in the middle of it, and a jump to the end again after a
+/// keystroke at its top, past every line whose state the keystroke could have changed.
 @MainActor
 enum SourceBenchmark {
     struct Report: Codable {
@@ -16,6 +17,7 @@ enum SourceBenchmark {
         var loadMilliseconds: Double
         var toggleMilliseconds: Double
         var jumpToEndMilliseconds: Double
+        var jumpToEndAfterEditMilliseconds: Double
         var scrollFrameMilliseconds: Percentiles
         var keystrokeMilliseconds: Percentiles
         /// The process's footprint with the document's bytes held but source mode not yet shown, once idle after the
@@ -57,6 +59,7 @@ enum SourceBenchmark {
         }
         let scrolling = scroll(scrollView, in: window)
         let keystrokes = type(into: textView, in: window)
+        let jumpAfterEdit = jumpToEndAfterEditingTop(textView, in: window)
         ScrollBenchmark.pump(until: DispatchTime.now().uptimeNanoseconds + 3_000_000_000)
         var report = Report(
             megabytes: megabytes,
@@ -65,6 +68,7 @@ enum SourceBenchmark {
             loadMilliseconds: Percentiles.round(load),
             toggleMilliseconds: Percentiles.round(decode + load),
             jumpToEndMilliseconds: Percentiles.round(jump),
+            jumpToEndAfterEditMilliseconds: Percentiles.round(jumpAfterEdit),
             scrollFrameMilliseconds: Percentiles(scrolling),
             keystrokeMilliseconds: Percentiles(keystrokes),
             memoryBeforeLoadMB: memoryBeforeLoad,
@@ -129,6 +133,18 @@ enum SourceBenchmark {
                 textView.insertText("a", replacementRange: textView.selectedRange())
                 window.displayIfNeeded()
             }
+        }
+    }
+
+    /// A keystroke at the very top, then the time a jump to the end takes: every line below starts in the state it did,
+    /// which the jump needn't read them all again to know.
+    private static func jumpToEndAfterEditingTop(_ textView: NSTextView, in window: NSWindow) -> Double {
+        textView.scrollToBeginningOfDocument(nil)
+        textView.insertText("a", replacementRange: NSRange(location: 0, length: 0))
+        window.displayIfNeeded()
+        return timed {
+            textView.scrollToEndOfDocument(nil)
+            window.displayIfNeeded()
         }
     }
 

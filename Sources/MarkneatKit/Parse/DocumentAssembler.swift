@@ -7,7 +7,9 @@ import Foundation
 struct DocumentAssembler {
     let source: SourceBuffer
     private var identifiers = IdentifierAllocator(start: 1)
-    private(set) var leaves: [Leaf] = []
+    /// Built into the tree as they come: a large file's leaves gathered in an array first would be held twice, in it and
+    /// in the tree built from it.
+    private var leaves = PersistentBTree<Leaf>.Builder()
     private var nextLine = 0
     private var triviaStart = 0
 
@@ -25,15 +27,15 @@ struct DocumentAssembler {
     }
 
     /// Closes the document: trailing non-blank lines become raw leaves and the remaining bytes the epilogue.
-    mutating func finish() -> (leaves: [Leaf], epilogue: LeafText) {
+    consuming func finish() -> (leaves: PersistentBTree<Leaf>, epilogue: LeafText) {
         finish(before: source.lineCount)
     }
 
     /// Closes the document at line `end` (a preview's, which stops short of the source), as `finish()` does at the end.
-    mutating func finish(before end: Int) -> (leaves: [Leaf], epilogue: LeafText) {
+    consuming func finish(before end: Int) -> (leaves: PersistentBTree<Leaf>, epilogue: LeafText) {
         addGap(nextLine..<end)
         let endByte = end < source.lineCount ? source.lineStarts[end] : source.bytes.count
-        return (leaves, .source(triviaStart..<endByte))
+        return (leaves.finish(), .source(triviaStart..<endByte))
     }
 
     private mutating func addGap(_ lines: Range<Int>) {

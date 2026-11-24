@@ -166,6 +166,7 @@ extension BlockListView {
         let start = event.locationInWindow
         var point = start
         var target: DropTarget?
+        var facts: DragFacts?
         let pressedGeneration = generation
         var isCurrent: Bool { generation == pressedGeneration && self.document?.leaves.count == document.leaves.count }
         canvas.handle = nil
@@ -183,9 +184,9 @@ extension BlockListView {
                     return true
                 }
                 beginDragging(unit)
+                facts = document.dragFacts(for: unit)
             }
-            target = dropTarget(for: unit, at: canvas.convert(point, from: nil), startX: canvas.convert(start, from: nil).x)
-            canvas.dropIndicator = target?.indicator
+            target = dragStep(unit, to: canvas.convert(point, from: nil), startX: canvas.convert(start, from: nil).x, facts: facts)
             return true
         }
         let dragged = canvas.draggedUnit != nil
@@ -210,14 +211,14 @@ extension BlockListView {
         return (target.slot == unit.range.lowerBound || target.slot == unit.range.upperBound) && target.parent.map(\.id) == own
     }
 
-    private func beginDragging(_ unit: MoveUnit) {
+    func beginDragging(_ unit: MoveUnit) {
         canvas.draggedUnit = unit
         for block in mounted.values where unit.range.contains(block.leaf) {
             block.view.alphaValue = 0.4
         }
     }
 
-    private func endDragging() {
+    func endDragging() {
         canvas.draggedUnit = nil
         canvas.dropIndicator = nil
         for block in mounted.values {
@@ -225,11 +226,24 @@ extension BlockListView {
         }
     }
 
+    /// A step of a handle drag of `unit`, the pointer at `point` (in the canvas): shows where it would drop, and returns
+    /// that.
+    func dragStep(_ unit: MoveUnit, to point: NSPoint, startX: CGFloat, facts: DragFacts?) -> DropTarget? {
+        let target = dropTarget(for: unit, at: point, startX: startX, facts: facts)
+        canvas.dropIndicator = target?.indicator
+        return target
+    }
+
     /// Where `unit` would drop with the pointer at `point` (in the canvas), having set out from `startX`: between the
     /// blocks nearest the pointer, outside any table, and as deep in the containers open there as the unit's own edge,
-    /// carried along by the pointer's horizontal travel, reaches.
-    func dropTarget(for unit: MoveUnit, at point: NSPoint, startX: CGFloat) -> DropTarget? {
-        guard let document, index.count > 0, document.isMovable(unit) else {
+    /// carried along by the pointer's horizontal travel, reaches. A drag passes its `facts` (`MarkdownDocument.dragFacts`),
+    /// read once as it starts, so no step walks the unit.
+    func dropTarget(for unit: MoveUnit, at point: NSPoint, startX: CGFloat, facts: DragFacts? = nil) -> DropTarget? {
+        guard let document, index.count > 0 else {
+            return nil
+        }
+        let facts = facts ?? document.dragFacts(for: unit)
+        guard facts.isMovable else {
             return nil
         }
         let geometry = columnGeometry()
@@ -238,13 +252,22 @@ extension BlockListView {
         if slot > unit.range.lowerBound, slot < unit.range.upperBound {
             slot = slot - unit.range.lowerBound < unit.range.upperBound - slot ? unit.range.lowerBound : unit.range.upperBound
         }
-        var parents = document.dropParents(at: slot, for: unit)
+        var parents = document.dropParents(at: slot, for: unit, facts: facts)
+        // Between a table's rows, the nearest slot outside it, on the side the pointer is nearer: its nearer edge, found
+        // without walking its rows, unless no drop goes there, when the search below walks on past it.
+        if parents.isEmpty, slot < leafCount, let rows = document.tableRows(around: slot), rows.lowerBound < slot {
+            let edge = slot - rows.lowerBound <= rows.upperBound - slot ? rows.lowerBound : rows.upperBound
+            let atEdge = document.dropParents(at: edge, for: unit, facts: facts)
+            if !atEdge.isEmpty {
+                parents = atEdge
+                slot = edge
+            }
+        }
         var distance = 1
-        // Between a table's rows, the nearest slot outside it, on the side the pointer is nearer.
         while parents.isEmpty, distance <= leafCount {
             for candidate in [slot - distance, slot + distance] where (0...leafCount).contains(candidate)
                 && !(candidate > unit.range.lowerBound && candidate < unit.range.upperBound) && parents.isEmpty {
-                parents = document.dropParents(at: candidate, for: unit)
+                parents = document.dropParents(at: candidate, for: unit, facts: facts)
                 if !parents.isEmpty {
                     slot = candidate
                 }

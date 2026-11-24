@@ -1,6 +1,7 @@
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// Replacing a range at once, and comparing two trees from their starts or ends, skipping what they share: what a
 /// command over a whole large document leans on, where an element at a time took seconds.

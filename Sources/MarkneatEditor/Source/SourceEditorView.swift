@@ -148,13 +148,12 @@ public struct SourceEditorView: NSViewRepresentable {
             guard editedMask.contains(.editedCharacters) else {
                 return
             }
-            let location = editedRange.location
             let isWholesale = editedRange.length == textStorage.length
             MainActor.assumeIsolated {
                 if isWholesale {
                     highlighter?.invalidateAll()
                 } else {
-                    highlighter?.invalidate(from: location)
+                    highlighter?.invalidate(editedRange, changeInLength: delta)
                 }
             }
         }
