@@ -12,14 +12,16 @@ extension BlockListView {
     /// where showing the leaves from `start` stops at the first one that's still the same block. `changesFile` is false
     /// for an edit the file holds nothing of, from `start` on (`addPlaceholder(inLastBlock:named:)`), which is committed
     /// touching its leaves, as putting it back is. `refused` runs only when the app didn't take the edit, not when it
-    /// did and a reload replaced it: the file may hold it.
+    /// did and a reload replaced it: the file may hold it. `changed`, the leaves an edit that changes leaves in place
+    /// changed, is read again once it's made (a variable the change sets, non-nil before it runs, which picks this
+    /// path), which can find it changed none: nothing is recorded then, and false returned.
     @discardableResult
     func commitStructural(
         touching start: Int,
         named name: String = "Typing",
         selection: DocumentSelection? = nil,
         blocks: BlockSelection? = nil,
-        changing changed: [Int]? = nil,
+        changing changed: @autoclosure () -> [Int]? = nil,
         diffing: Bool = false,
         span known: Range<Int>? = nil,
         changesFile: Bool = true,
@@ -34,18 +36,18 @@ extension BlockListView {
         if selection == nil, blocks == nil {
             snapshot.ownSelection = keyboardBlockSelection()
         }
-        snapshot.touched = changed
         snapshot.diffs = diffing || known != nil
         snapshot.changesFile = changesFile
-        assert(changesFile || (changed == nil && !snapshot.diffs), "Only an edit committed `touching` its leaves can change nothing the file holds")
+        assert(changesFile || (changed() == nil && !snapshot.diffs), "Only an edit committed `touching` its leaves can change nothing the file holds")
         let committed: MarkdownDocument?
         if snapshot.diffs {
             let result = commitEdit(diffing: change, span: known)
             committed = result?.document
             // Undoing it shows the same leaves afresh, as they stand in the document it made.
             snapshot.span = result.map { Self.mirrored($0.span, by: $0.document.leaves.count - document.leaves.count) }
-        } else if let changed {
-            committed = commitEdit(changing: changed, change)
+        } else if changed() != nil {
+            committed = commitEdit(changing: changed() ?? [], change)
+            snapshot.touched = changed()
         } else {
             committed = commitEdit(touching: start, changesFile: changesFile, change)
         }
@@ -54,7 +56,7 @@ extension BlockListView {
             return false
         }
         // A reload that landed as the edit was shown (`apply`) forgot undo, and the step would put back what it replaced.
-        guard self.document?.leaves.isIdentical(to: committed.leaves) == true else {
+        guard self.document?.leaves.isIdentical(to: committed.leaves) == true, snapshot.touched?.isEmpty != true else {
             return false
         }
         history.recordStructural(snapshot, named: name)
@@ -62,16 +64,18 @@ extension BlockListView {
     }
 
     /// `commitEdit` for an edit that changes scattered leaves in place, adding or removing none (Replace All, and undoing
-    /// it): each of `changed` is shown afresh, and nothing between them is touched.
+    /// it): each of `changed`, read once the edit's made, is shown afresh, and nothing far between them is touched. An
+    /// edit that changed none (and took no blanks back, `takeModelText(into:)`) doesn't change the file.
     @discardableResult
-    func commitEdit(changing changed: [Int], _ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
+    func commitEdit(changing changed: @autoclosure () -> [Int], _ change: (inout MarkdownDocument) -> Void) -> MarkdownDocument? {
         guard let old = document else {
             return nil
         }
         writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = controller?.commit {
-            guard let committed = commit({ takeModelText(into: &$0); change(&$0) }, { true }) else {
+            var took = false
+            guard let committed = commit({ took = takeModelText(into: &$0); change(&$0) }, { took || !changed().isEmpty }) else {
                 return nil
             }
             new = committed
@@ -81,10 +85,15 @@ extension BlockListView {
             new = copy
         }
         if new.leaves.count == old.leaves.count {
+            let changed = changed()
             // From the last, so each run's items are where `old` put them; each pass shows one run of neighboring leaves
             // afresh, and the list tiles once, after the last: a tile each would take seconds over thousands of runs.
             var shown = old
-            let runs = Self.widened(Self.runs(of: changed).filter { $0.upperBound <= new.leaves.count }, from: old, to: new)
+            let shownLeaves = Set(mounted.values.map(\.leaf))
+            let runs = Self.joined(
+                Self.widened(Self.runs(of: changed).filter { $0.upperBound <= new.leaves.count }, from: old, to: new),
+                across: { !$0.contains(where: shownLeaves.contains) }
+            )
             // Each pass after the first compares `new` with itself, which tells it no list changed.
             for run in runs {
                 forgetListNumbers(from: old, to: new, start: run.lowerBound, oldEnd: run.upperBound, newCount: run.count)
@@ -95,6 +104,10 @@ extension BlockListView {
                 anchor = apply(new, from: shown, start: run.lowerBound, through: run.upperBound, holding: .some(anchor))
                 shown = new
             }
+            if runs.isEmpty, document?.leaves.isIdentical(to: old.leaves) == true {
+                // Nothing to show afresh: blanks taken back show as they did (`takeModelText(into:)`).
+                document = new
+            }
             if document?.leaves.isIdentical(to: new.leaves) == true {
                 reshowRelinked(from: old, to: new)
                 tileBlocks(keeping: anchor)
@@ -104,6 +117,26 @@ extension BlockListView {
         }
         controller?.onEdit?()
         return new
+    }
+
+    /// How many unchanged leaves at most, between two runs, `joined(_:across:)` shows afresh with them: one run costs as much as
+    /// estimating about that many leaves' blocks, in paths of the height index copied and the mounted views rekeyed.
+    static let joinedGap = 8
+
+    /// `runs`, in order, with any two at most `joinedGap` leaves apart made one where the leaves between can be shown
+    /// afresh unchanged (`across`): ⌘A then ⌘B, or Replace All in a block after every heading, changes thousands of runs a
+    /// block or two apart, which shown one at a time took seconds. A mounted block between isn't, as its measured height
+    /// would go back to an estimate where it may hold the top of what shows still.
+    static func joined(_ runs: [Range<Int>], across: (Range<Int>) -> Bool) -> [Range<Int>] {
+        var joined: [Range<Int>] = []
+        for run in runs {
+            if let last = joined.last, run.lowerBound - last.upperBound <= joinedGap, across(last.upperBound..<run.lowerBound) {
+                joined[joined.count - 1] = last.lowerBound..<max(last.upperBound, run.upperBound)
+            } else {
+                joined.append(run)
+            }
+        }
+        return joined
     }
 
     /// `runs`, in order, widened over the neighbors their edits changed too, as an emptied paragraph joins the lists around
@@ -211,31 +244,23 @@ extension BlockListView {
 
     /// The leaves of `old` that `new` changed (their identity, kind, containers, or content), as one span from the first
     /// to the last: `new` holds others in their place, as many as the leaf counts differ by. `nil` when none changed.
+    ///
+    /// Leaves the two documents share unchanged (`new` made from `old`) aren't compared one by one: a command near the
+    /// top of a 100 MB file compared every leaf to the end, ~0.2 s.
     static func changedSpan(from old: MarkdownDocument, to new: MarkdownDocument) -> Range<Int>? {
-        var start = 0
-        for (before, after) in zip(old.leaves, new.leaves) {
-            guard same(before, after) else {
-                break
-            }
-            start += 1
-        }
+        let start = old.leaves.commonPrefixCount(with: new.leaves, where: same)
         let delta = new.leaves.count - old.leaves.count
         guard start < max(old.leaves.count, new.leaves.count) else {
             return nil
         }
-        // The last leaf of `old` that doesn't match its counterpart in `new`, counting from the same end.
-        var end = start
-        var index = max(start, start - delta)
-        for (before, after) in zip(old.leaves.dropFirst(index), new.leaves.dropFirst(index + delta)) {
-            if !same(before, after) {
-                end = index + 1
-            }
-            index += 1
-        }
+        // The last leaf of `old` that doesn't match its counterpart in `new`, counting from the same end, among those
+        // from `start` on in both.
+        let after = max(old.leaves.count - max(start, start - delta), 0)
+        let end = old.leaves.count - old.leaves.commonSuffixCount(with: new.leaves, limit: after, where: same)
         return start..<max(end, min(start + max(-delta, 0) + (delta == 0 ? 1 : 0), old.leaves.count))
     }
 
-    private static func same(_ old: Leaf, _ new: Leaf) -> Bool {
+    static func same(_ old: Leaf, _ new: Leaf) -> Bool {
         guard unchanged(old, new) else {
             return false
         }

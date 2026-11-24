@@ -3,39 +3,72 @@ import Foundation
 /// Replacing text inside one leaf, as Find's Replace does: the replacement takes the styles of the text it replaces.
 extension MarkdownDocument {
     /// Replaces `range` of leaf `index`'s display text (`PlainTextProjection`) with `string`. Returns whether it could: a
-    /// range across a table row's cells, or in a leaf with no text, is left alone. The lists around an inline leaf settle
-    /// (`settleLists(around:)`), which can change other leaves' containers.
+    /// range across a table row's cells, or in a leaf with no text, is left alone. The lists around a paragraph that
+    /// showed nothing, or shows nothing after, settle (`settleLists(around:)`), which can change other leaves' containers.
     @discardableResult
     public mutating func replaceText(in range: Range<Int>, ofLeaf index: Int, with string: String) -> Bool {
-        let content = content(at: index)
-        guard range.lowerBound >= 0, range.upperBound <= content.length else {
-            return false
-        }
-        switch content {
-        case .inline(let inline):
-            replaceContent(at: index, with: .inline(inline.replacing(range, with: string)))
-            // An empty paragraph between two items of a list given text parts it, and one emptied joins what it parted.
-            settleLists(around: index)
+        replaceText([(range, string)], ofLeaf: index) == 1
+    }
+
+    /// `replaceText(in:ofLeaf:with:)` for several ranges of leaf `index`'s display text, none overlapping, each counted
+    /// in the text before any is replaced: the leaf is read and written once, not once a range (Replace All's matches,
+    /// several in a block), and a code block's text copied once. Returns how many it replaced.
+    @discardableResult
+    public mutating func replaceText(_ edits: [(range: Range<Int>, string: String)], ofLeaf index: Int) -> Int {
+        let original = content(at: index)
+        // The last first, so each range still counts in the text before it.
+        let edits = edits.filter { Self.canReplace($0.range, in: original) }.sorted { $0.range.lowerBound > $1.range.lowerBound }
+        let content: LeafContent
+        switch original {
+        case .inline(var inline):
+            for edit in edits {
+                inline = inline.replacing(edit.range, with: edit.string)
+            }
+            content = .inline(inline)
         case .text(let text):
             var units = Array(text.utf16)
-            units.replaceSubrange(range, with: Array(string.utf16))
-            replaceContent(at: index, with: .text(String(decoding: units, as: UTF16.self)))
-        case .cells(var cells):
-            guard let (cell, start) = Self.cell(holding: range, in: cells) else {
-                return false
+            for edit in edits {
+                units.replaceSubrange(edit.range, with: Array(edit.string.utf16))
             }
-            cells[cell] = cells[cell].replacing((range.lowerBound - start)..<(range.upperBound - start), with: string)
-            replaceContent(at: index, with: .cells(cells))
+            content = .text(String(decoding: units, as: UTF16.self))
+        case .cells(var cells):
+            for edit in edits {
+                // The cells before the one replaced in are as they were, so it's found where it was.
+                if let (cell, start) = Self.cell(holding: edit.range, in: cells) {
+                    cells[cell] = cells[cell].replacing((edit.range.lowerBound - start)..<(edit.range.upperBound - start), with: edit.string)
+                }
+            }
+            content = .cells(cells)
         case .none:
-            return false
+            return 0
         }
-        return true
+        guard !edits.isEmpty else {
+            return 0
+        }
+        replaceContent(at: index, with: content)
+        // An empty paragraph between two items of a list given text parts it, and one emptied joins what it parted: only
+        // a paragraph that showed nothing, or shows nothing now, changes the lists around it.
+        if case .inline(let before) = original, case .inline(let after) = content, before.showsNothing || after.showsNothing {
+            settleLists(around: index)
+        }
+        return edits.count
     }
 
     /// Whether `replaceText(in:ofLeaf:with:)` would replace `range`: asked before committing, so a replacement it would
     /// leave alone neither marks the file edited nor leaves an undo step.
     public func canReplaceText(in range: Range<Int>, ofLeaf index: Int) -> Bool {
+        canReplaceText(in: [range], ofLeaf: index) == [true]
+    }
+
+    /// `canReplaceText(in:ofLeaf:)` for each of `ranges`, the leaf read once.
+    public func canReplaceText(in ranges: [Range<Int>], ofLeaf index: Int) -> [Bool] {
         let content = content(at: index)
+        return ranges.map { Self.canReplace($0, in: content) }
+    }
+
+    /// Whether `range` of `content`'s display text can be replaced: within its text, and within one cell of a table
+    /// row's.
+    private static func canReplace(_ range: Range<Int>, in content: LeafContent) -> Bool {
         guard range.lowerBound >= 0, range.upperBound <= content.length else {
             return false
         }
@@ -43,7 +76,7 @@ extension MarkdownDocument {
         case .inline, .text:
             return true
         case .cells(let cells):
-            return Self.cell(holding: range, in: cells) != nil
+            return cell(holding: range, in: cells) != nil
         case .none:
             return false
         }

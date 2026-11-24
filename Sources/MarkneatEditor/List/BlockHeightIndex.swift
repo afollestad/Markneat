@@ -94,14 +94,11 @@ nonisolated struct BlockHeightIndex {
         entries.firstIndex { $0.leaves > leaf }?.index ?? max(count - 1, 0)
     }
 
-    /// Replaces the items in `range` with `replacement`, as an edit replaces leaves: O(log n) for each item touched.
+    /// Replaces the items in `range` with `replacement`, as an edit replaces leaves: as many in place, each node over
+    /// them copied and totalled once; otherwise O(log n) for each item, or the tree rebuilt once it's a sixteenth of it
+    /// (`PersistentBTree.replaceSubrange`).
     mutating func replace(_ range: Range<Int>, with replacement: [HeightEntry]) {
-        if !range.isEmpty {
-            entries.removeSubrange(range)
-        }
-        if !replacement.isEmpty {
-            entries.insert(contentsOf: replacement, at: range.lowerBound)
-        }
+        entries.replaceSubrange(range, with: replacement)
     }
 
     /// Changes the gap above item `index`, as when the block before it changed kind, keeping its block's height.
@@ -120,12 +117,11 @@ nonisolated struct BlockHeightIndex {
         guard current.contains(where: isMeasured) else {
             return
         }
-        entries.removeSubrange(range)
-        entries.insert(contentsOf: current.map { entry in
+        entries.replaceSubrange(range, with: current.map { entry in
             var entry = entry
             entry.layout = HeightEntry.estimated
             return entry
-        }, at: range.lowerBound)
+        })
     }
 
     /// Records item `index`'s block as laid out: `blockHeight` tall, of which `firstLine` doesn't wrap. Exact at the

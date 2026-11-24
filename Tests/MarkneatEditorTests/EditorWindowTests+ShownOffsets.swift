@@ -317,6 +317,29 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes).hasPrefix("**abc\ndef ghi**\n"))
     }
 
+    /// Bold from inside a block too long for a commit to take its blanks back (`takesWithin`) starts where the selection
+    /// does in what it shows, past the space a save dropped: the command reads the shown text of the blocks it covers.
+    @Test
+    func aFormatFromALongBlockCountsInWhatItShows() {
+        let tail = String(repeating: "y", count: BlockListView.takesWithin)
+        let editing = Self.droppedSpace("abc\ndef " + tail + "\n\nNext.\n", leaf: 0)
+        defer { editing.close() }
+        #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("abc  def ") == true)
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.formatInline(.bold)
+        let written = String(utf8: MarkdownSerializer.serialize(editing.document).bytes)
+        #expect(written.hasPrefix("abc\n**def y"))
+        #expect(written.hasSuffix("y**\n\n**Ne**xt.\n"))
+
+        // Its last character, which past the dropped space is past the end of the model's text.
+        let last = Self.droppedSpace("abc\ndef " + tail + "\n\nNext.\n", leaf: 0)
+        defer { last.close() }
+        let end = (Self.view(last, leaf: 0)?.string as NSString?)?.length ?? 0
+        last.list.select(anchor: DocumentPosition(index: 0, offset: end - 1), focus: DocumentPosition(index: 0, offset: end))
+        last.list.formatInline(.bold)
+        #expect(String(utf8: MarkdownSerializer.serialize(last.document).bytes).hasSuffix("yy**y**\n\nNext.\n"))
+    }
+
     /// A commit takes back the blanks of at most so many blocks, none past a length: each one taken is written afresh at
     /// every save.
     @Test

@@ -438,7 +438,7 @@ extension EditorWindowTests {
 }
 
 /// A small, seeded generator, so a failing run can be replayed.
-private struct SeededRandom {
+struct SeededRandom {
     private var state: UInt64
 
     init(seed: UInt64) {

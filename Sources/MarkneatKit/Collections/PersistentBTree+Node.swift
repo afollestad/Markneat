@@ -169,6 +169,31 @@ extension PersistentBTree {
             refresh()
         }
 
+        /// Replaces the elements in `range` (of this node's) with as many `replacement`s, totalling each node on the way
+        /// once.
+        func replace(_ range: Range<Int>, with replacement: ArraySlice<Element>) {
+            if isLeaf {
+                elements.replaceSubrange(range, with: replacement)
+            } else {
+                var start = 0
+                for child in children.indices {
+                    let end = start + children[child].count
+                    let lower = Swift.max(range.lowerBound, start)
+                    let upper = Swift.min(range.upperBound, end)
+                    if lower < upper {
+                        makeChildUnique(child)
+                        let first = replacement.startIndex + lower - range.lowerBound
+                        children[child].replace((lower - start)..<(upper - start), with: replacement[first..<(first + upper - lower)])
+                    }
+                    if end >= range.upperBound {
+                        break
+                    }
+                    start = end
+                }
+            }
+            refresh()
+        }
+
         /// Removes and returns the element at `position`, rebalancing any child that drops below half full.
         func remove(at position: Int) -> Element {
             let removed: Element

@@ -279,10 +279,32 @@ extension MarkdownDocument {
     /// The parts of the leaves from `start` to `end` that hold inline text: paragraphs, headings, and table cells. Each
     /// leaf is read once.
     public func inlineRanges(from start: DocumentPosition, to end: DocumentPosition) -> [InlinePart] {
-        let (start, end) = (min(start, end), max(start, end))
         var result: [InlinePart] = []
+        forEachInlinePart(from: start, to: end) { part in
+            result.append(part)
+            return true
+        }
+        return result
+    }
+
+    /// Whether toggling `format` from `start` to `end` can change any text: some part of it can take it, or has it to
+    /// take off (`InlineContent.canToggle`). Read up to the first such part only, so a command over a whole large
+    /// file asks before committing without reading every leaf twice. The toggle itself may still change nothing (code
+    /// over text it can't go on, beside text that has it).
+    public func canToggle(_ format: InlineFormat, from start: DocumentPosition, to end: DocumentPosition) -> Bool {
+        var found = false
+        forEachInlinePart(from: start, to: end) { part in
+            found = part.content.canToggle(format, in: part.range)
+            return !found
+        }
+        return found
+    }
+
+    /// Hands `body` the parts `inlineRanges` holds, in order, until it returns false.
+    private func forEachInlinePart(from start: DocumentPosition, to end: DocumentPosition, _ body: (InlinePart) -> Bool) {
+        let (start, end) = (min(start, end), max(start, end))
         guard start.index >= 0, start.index < leaves.count else {
-            return result
+            return
         }
         for index in start.index...min(end.index, leaves.count - 1) {
             let content = content(at: index)
@@ -290,8 +312,8 @@ extension MarkdownDocument {
             let upper = index == end.index ? min(max(end.offset, lower), content.length) : content.length
             switch content {
             case .inline(let inline):
-                if upper > lower {
-                    result.append(InlinePart(index: index, cell: nil, content: inline, range: lower..<upper))
+                if upper > lower, !body(InlinePart(index: index, cell: nil, content: inline, range: lower..<upper)) {
+                    return
                 }
             case .cells(let cells):
                 var cellStart = 0
@@ -299,7 +321,9 @@ extension MarkdownDocument {
                     let covered = (lower..<upper).clamped(to: cellStart..<(cellStart + cell.length))
                     if !covered.isEmpty {
                         let range = (covered.lowerBound - cellStart)..<(covered.upperBound - cellStart)
-                        result.append(InlinePart(index: index, cell: column, content: cell, range: range))
+                        if !body(InlinePart(index: index, cell: column, content: cell, range: range)) {
+                            return
+                        }
                     }
                     cellStart += cell.length + 1
                 }
@@ -307,7 +331,6 @@ extension MarkdownDocument {
                 continue
             }
         }
-        return result
     }
 
     /// Whether all the inline text from `start` to `end` is `format`: what toggling it there would take off.

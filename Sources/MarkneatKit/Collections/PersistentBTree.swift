@@ -131,6 +131,30 @@ public struct PersistentBTree<Element: BTreeElement>: Sendable {
         }
     }
 
+    /// Replaces the elements in `range` with `elements`. As many as it replaces go in place, each node over the range
+    /// copied and totalled once, not once per element; otherwise the range is removed and `elements` inserted, the
+    /// tree rebuilt in one pass when that changes more than a sixteenth of it, where an element at a time (a path
+    /// copied and totalled each) costs more than copying every element.
+    public mutating func replaceSubrange(_ range: Range<Int>, with elements: [Element]) {
+        precondition(range.lowerBound >= 0 && range.upperBound <= count, "Range \(range) out of bounds 0..<\(count)")
+        if range.count == elements.count {
+            guard !range.isEmpty else {
+                return
+            }
+            makeRootUnique()
+            root.replace(range, with: elements[...])
+            return
+        }
+        if (range.count + elements.count) * 16 > count {
+            var all = Array(self)
+            all.replaceSubrange(range, with: elements)
+            root = Self.build(all)
+            return
+        }
+        removeSubrange(range)
+        insert(contentsOf: elements, at: range.lowerBound)
+    }
+
     /// The combined summary of the elements before `position`.
     public func prefixSummary(upTo position: Int) -> Summary {
         precondition(position >= 0 && position <= count, "Index \(position) out of range 0...\(count)")
@@ -160,6 +184,64 @@ public struct PersistentBTree<Element: BTreeElement>: Sendable {
         result.reserveCapacity(range.count)
         root.collect(range, offset: 0, into: &result)
         return result
+    }
+
+    /// How many elements this tree and `other` start with that are `same`, at most `limit`. Subtrees the two share are
+    /// counted whole, unread: a tree copied from the other shares every node an edit didn't copy, so comparing it with
+    /// the tree before costs what the edit changed, not the tree's size.
+    public func commonPrefixCount(with other: Self, limit: Int = .max, where same: (Element, Element) -> Bool) -> Int {
+        commonCount(with: other, fromEnd: false, limit: limit, where: same)
+    }
+
+    /// `commonPrefixCount(with:limit:where:)` counting from the ends.
+    public func commonSuffixCount(with other: Self, limit: Int = .max, where same: (Element, Element) -> Bool) -> Int {
+        commonCount(with: other, fromEnd: true, limit: limit, where: same)
+    }
+
+    private func commonCount(with other: Self, fromEnd: Bool, limit: Int, where same: (Element, Element) -> Bool) -> Int {
+        let limit = Swift.min(limit, count, other.count)
+        // The nodes still to compare, the next on top, each with how many of its elements are already counted (only a
+        // leaf is ever counted in part).
+        var mine: [(node: Node, done: Int)] = [(root, 0)]
+        var theirs: [(node: Node, done: Int)] = [(other.root, 0)]
+        var counted = 0
+        func expand(_ stack: inout [(node: Node, done: Int)]) {
+            let node = stack.removeLast().node
+            let children = fromEnd ? node.children : node.children.reversed()
+            stack.append(contentsOf: children.map { ($0, 0) })
+        }
+        while counted < limit, let (left, leftDone) = mine.last, let (right, rightDone) = theirs.last {
+            let leftRest = left.count - leftDone
+            let rightRest = right.count - rightDone
+            if left === right, leftDone == rightDone {
+                counted += leftRest
+                mine.removeLast()
+                theirs.removeLast()
+            } else if !left.isLeaf, right.isLeaf || leftRest >= rightRest {
+                expand(&mine)
+            } else if !right.isLeaf {
+                expand(&theirs)
+            } else {
+                let alike = Swift.min(leftRest, rightRest, limit - counted)
+                for step in 0..<alike {
+                    let lhs = fromEnd ? left.elements[left.count - 1 - leftDone - step] : left.elements[leftDone + step]
+                    let rhs = fromEnd ? right.elements[right.count - 1 - rightDone - step] : right.elements[rightDone + step]
+                    guard same(lhs, rhs) else {
+                        return counted + step
+                    }
+                }
+                counted += alike
+                mine[mine.count - 1].done += alike
+                theirs[theirs.count - 1].done += alike
+                if mine[mine.count - 1].done == left.count {
+                    mine.removeLast()
+                }
+                if theirs[theirs.count - 1].done == right.count {
+                    theirs.removeLast()
+                }
+            }
+        }
+        return Swift.min(counted, limit)
     }
 
     private mutating func makeRootUnique() {

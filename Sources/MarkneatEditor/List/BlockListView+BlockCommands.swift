@@ -13,6 +13,12 @@ extension BlockListView {
         return leaves
     }
 
+    /// `reconcile` over the leaves a command covers, which can be every leaf of a large file (⌘A): only the mounted ones
+    /// show text, so only they're read.
+    func reconcile(_ leaves: Range<Int>, in document: inout MarkdownDocument) {
+        reconcile(Set(mounted.values.map(\.leaf)).filter(leaves.contains).sorted(), in: &document)
+    }
+
     func applyBlockStyle(_ style: BlockStyle) {
         // A composition lands first, as it may change the blocks the style goes on.
         commitMarkedText()
@@ -25,7 +31,7 @@ extension BlockListView {
         let name = Self.title(of: style)
         let committed = commitStructural(touching: leaves.lowerBound, named: name, selection: selection, blocks: blocks, diffing: true) {
             // The offsets are the views'.
-            reconcile(Array(leaves), in: &$0)
+            reconcile(leaves, in: &$0)
             styled = $0.apply(style, to: leaves)
         }
         guard committed, let styled else {

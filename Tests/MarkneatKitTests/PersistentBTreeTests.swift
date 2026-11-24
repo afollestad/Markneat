@@ -130,7 +130,7 @@ struct PersistentBTreeTests {
         }
     }
 
-    private func leafIdentities(of tree: PersistentBTree<Weight>) -> Set<ObjectIdentifier> {
+    func leafIdentities(of tree: PersistentBTree<Weight>) -> Set<ObjectIdentifier> {
         var identities: Set<ObjectIdentifier> = []
         var stack = [tree.root]
         while let node = stack.popLast() {

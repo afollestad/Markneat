@@ -304,14 +304,12 @@ extension BlockListView {
         return true
     }
 
-    /// Replaces a match, or gathers it while Replace All hands them over; one that can't be replaced is left.
+    /// Replaces a match, or gathers it while Replace All hands them over; one that can't be replaced is left (a gathered
+    /// one, as they're made: `replace(_:named:)` reads each block once for all its matches, not once a match).
     func replaceFound(_ range: NSRange, with string: String) {
-        guard canReplace(range) else {
-            return
-        }
         if pendingReplacements != nil {
             pendingReplacements?.append((range, string))
-        } else {
+        } else if canReplace(range) {
             replace([(range, string)], named: "Replace")
         }
     }
@@ -337,21 +335,38 @@ extension BlockListView {
         return document.canReplaceText(in: local, ofLeaf: leafIndex)
     }
 
-    /// Makes `replacements`, each in its block, the last first, so each one's offsets hold until it's made.
+    /// Makes `replacements` that can be made (`canReplace(_:)`), each in its block, the last first, so each one's
+    /// offsets hold until it's made.
     ///
     /// The offsets are the model's, as find searched it, so the model's text is what's replaced, never the view's: a
     /// save can leave a block showing a space its re-read model lacks, which would shift them.
     private func replace(_ replacements: [(range: NSRange, string: String)], named name: String) {
-        guard let document else {
+        guard isEditable, let document else {
             return
         }
-        let edits = replacements.compactMap { replacement in
+        let found = replacements.compactMap { replacement in
             Self.found(replacement.range, in: document).map { FoundEdit(leaf: $0.leaf, range: $0.local, string: replacement.string) }
-        }.sorted { ($0.leaf, $0.range.lowerBound) > ($1.leaf, $1.range.lowerBound) }
+        }
+        // Each block's, in the order of its matches, read once for all of them.
+        let matched = Dictionary(grouping: found, by: \.leaf).filter { segmented[document.leaves[$0.key].id] == nil }
+        var edits: [FoundEdit] = []
+        for (leaf, matches) in matched {
+            let replaceable = document.canReplaceText(in: matches.map(\.range), ofLeaf: leaf)
+            edits += zip(matches, replaceable).filter(\.1).map(\.0)
+        }
+        edits.sort { ($0.leaf, $0.range.lowerBound) > ($1.leaf, $1.range.lowerBound) }
         guard let first = edits.last?.leaf else {
             return
         }
         var leaves: [Int] = []
+        var byLeaf: [(leaf: Int, edits: [(range: Range<Int>, string: String)])] = []
+        for edit in edits {
+            if byLeaf.last?.leaf == edit.leaf {
+                byLeaf[byLeaf.count - 1].edits.append((edit.range, edit.string))
+            } else {
+                byLeaf.append((edit.leaf, [(edit.range, edit.string)]))
+            }
+        }
         for edit in edits.reversed() where leaves.last != edit.leaf {
             leaves.append(edit.leaf)
         }
@@ -364,8 +379,8 @@ extension BlockListView {
             // The blocks replaced in, with the text find read, which the document the change lands in can lack blanks of
             // (`takeModelText(ofLeaves:into:)`).
             takeModelText(ofLeaves: leaves, into: &document)
-            for edit in edits {
-                document.replaceText(in: edit.range, ofLeaf: edit.leaf, with: edit.string)
+            for block in byLeaf {
+                document.replaceText(block.edits, ofLeaf: block.leaf)
             }
         }
         // Showing its blocks afresh took the selection away; it comes back unless the commit came back with other blocks.

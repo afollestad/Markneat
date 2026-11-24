@@ -29,25 +29,31 @@ extension BlockListView {
             toggleTypingFormat(format)
             return
         }
-        guard var trial = document else {
+        // Asked first up to the first text that takes it, and toggled once, in the commit: over ⌘A in a large file, a
+        // trial toggle before it read and styled every block a second time. The offsets are the views' (`reconcile`).
+        let leaves = range.start.index..<(range.end.index + 1)
+        guard var shown = document else {
             return
         }
-        let leaves = Array(range.start.index...range.end.index)
-        // The offsets are the views'.
-        reconcile(leaves, in: &trial)
-        let changed = trial.toggle(format, from: range.start, to: range.end)
-        guard !changed.isEmpty else {
+        reconcile(leaves, in: &shown)
+        guard shown.canToggle(format, from: range.start, to: range.end) else {
             NSSound.beep()
             return
         }
         let selection = selection
         let blocks = blockSelection
         let name = Self.undoName(of: format.style)
-        let committed = commitStructural(touching: range.start.index, named: name, selection: selection, blocks: blocks, changing: changed) {
+        // Set by the change, and read once it's made (`changing` is an autoclosure).
+        var changed: [Int]?
+        let committed = commitStructural(touching: range.start.index, named: name, selection: selection, blocks: blocks, changing: changed ?? []) {
             reconcile(leaves, in: &$0)
-            $0.toggle(format, from: range.start, to: range.end)
+            changed = $0.toggle(format, from: range.start, to: range.end)
         }
         guard committed else {
+            // Made, but changing nothing; not refused (the file not editable, or a reload landing).
+            if changed?.isEmpty == true {
+                NSSound.beep()
+            }
             return
         }
         if let blocks {
