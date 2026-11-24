@@ -113,8 +113,8 @@ final class WorkspaceWindowModel {
     /// Quick Open's results, kept until the query, the files, or the recent files change.
     @ObservationIgnored var quickOpenCache: (key: QuickOpenKey, results: [QuickOpenResult])?
 
-    /// The mode the latest ⌘/ asked for while a switch waits on source mode's commit, so a second press undoes the
-    /// first rather than repeating it.
+    /// The mode the latest ⌘/ asked for while a switch waits on source mode's commit, or on the rendered view's edits
+    /// being written out, so a second press undoes the first rather than repeating it.
     @ObservationIgnored var requestedShowsSource: Bool?
     /// Follows the window's first responder (`followKeyboard(in:)`).
     @ObservationIgnored private var keyboardObservation: NSKeyValueObservation?

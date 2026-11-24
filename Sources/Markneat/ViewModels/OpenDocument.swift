@@ -78,11 +78,18 @@ final class OpenDocument {
     @ObservationIgnored private var headingsGeneration: Int?
     @ObservationIgnored private var loadedReloadCount: Int?
     /// The session's `contentGeneration` the editor's text was loaded at: edits in the rendered view since make it
-    /// stale for source mode.
+    /// stale for source mode. `nil` once a written-out baseline goes (`needsText`), so the text loads afresh.
     @ObservationIgnored private var loadedGeneration: Int?
-    /// The document whose source is the editor's text: what was loaded, then each commit. The caret maps between modes
-    /// through its leaves' source ranges.
-    @ObservationIgnored private var sourceBaseline: MarkdownDocument?
+    /// The document whose source is the editor's text: what was loaded, then each commit; `nil` once source mode goes
+    /// with no typing left to commit, when it was written out for unsaved edits (`baselineIsWrittenOut`). The caret maps
+    /// between modes through its leaves' source ranges.
+    @ObservationIgnored private(set) var sourceBaseline: MarkdownDocument?
+    /// Whether `sourceBaseline` is the session's document written out afresh for unsaved edits, a copy of the file's
+    /// size beside the session's, which source mode going lets go of.
+    @ObservationIgnored private var baselineIsWrittenOut = false
+    /// Source mode's text for the session's document of a generation and reload, written out off the main actor
+    /// (`prepareText()`), which the next `loadText` takes instead of writing it out there.
+    @ObservationIgnored private(set) var preparedSource: PreparedSource?
 
     init(
         content: Content,
@@ -171,12 +178,17 @@ final class OpenDocument {
 
     /// Whether source mode shows the file, so the editor needs its text. Decoding a large file into a string is skipped
     /// while only the rendered view shows it, and done as soon as source mode does, again whenever the rendered view
-    /// changed the document since.
+    /// changed the document since. A document written out afresh for unsaved edits goes with source mode, and is
+    /// written out again if it comes back.
     @ObservationIgnored var needsText = false {
         didSet {
             if needsText, let session, session.phase == .ready,
                session.reloadCount != loadedReloadCount || session.contentGeneration != loadedGeneration {
                 loadText(from: session, reloadCount: session.reloadCount)
+            } else if !needsText, baselineIsWrittenOut, !hasPendingText {
+                sourceBaseline = nil
+                baselineIsWrittenOut = false
+                loadedGeneration = nil
             }
         }
     }
@@ -317,59 +329,48 @@ final class OpenDocument {
         commitTimer?.cancel()
         revision += 1
         hasPendingText = false
-        let source = Self.source(of: document, unsaved: session.hasUnsavedChanges)
+        let prepared = preparedSource
+        preparedSource = nil
+        let source = if let prepared, prepared.generation == session.contentGeneration, prepared.reloads == session.reloadCount {
+            prepared.source
+        } else {
+            Self.source(of: document, unsaved: session.hasUnsavedChanges)
+        }
         sourceBaseline = source.document
+        baselineIsWrittenOut = !source.document.leaves.isIdentical(to: document.leaves)
         editor.load(source.text)
         textLoads += 1
     }
 
-    /// The caret in the rendered view for source mode's caret at `location` (UTF-16 units into its text), through the
-    /// document the text was loaded or committed as (`MarkdownDocument.position(atSourceOffset:)`), carried into
-    /// `document` (the session's, which the rendered view takes up: with edits not saved yet, it holds blanks the text
-    /// written from it lacks, `MarkdownDocument.position(of:in:endingRange:)`), or in that document when `nil`.
-    func renderedCaret(forSourceLocation location: Int, in document: MarkdownDocument? = nil) -> DocumentPosition? {
-        guard let baseline = sourceBaseline else {
-            return nil
+    /// Whether showing source mode now would write the document out on the main actor to load its text: it has unsaved
+    /// edits since the text was loaded, and nothing written out for them yet (`prepareText()`).
+    var textNeedsPreparing: Bool {
+        guard let session, session.phase == .ready, session.document != nil, session.hasUnsavedChanges,
+              session.reloadCount != loadedReloadCount || session.contentGeneration != loadedGeneration else {
+            return false
         }
-        let text = editor.currentText()
-        let utf16 = text.utf16
-        var index = utf16.index(utf16.startIndex, offsetBy: min(max(location, 0), utf16.count))
-        // Inside a surrogate pair there's no byte to name; the character it's part of starts before.
-        while index > utf16.startIndex, index.samePosition(in: text.unicodeScalars) == nil {
-            index = utf16.index(before: index)
+        guard let preparedSource else {
+            return true
         }
-        guard let position = baseline.position(atSourceOffset: text.utf8.distance(from: text.utf8.startIndex, to: index)) else {
-            return nil
-        }
-        return document.map { $0.position(of: position, in: baseline) } ?? position
+        return preparedSource.generation != session.contentGeneration || preparedSource.reloads != session.reloadCount
     }
 
-    /// Source mode's caret (UTF-16 units into its text) for the rendered view's caret at `caret`, through the document
-    /// the text was loaded or committed as (`MarkdownDocument.sourceOffset(of:)`). `caret` counts in `document` (the
-    /// rendered view's, which can hold blanks Markdown can't hold at a line's ends that the text written from it, and a
-    /// save's re-based document, lack), or in that document when `nil`.
-    func sourceLocation(of caret: DocumentPosition, in document: MarkdownDocument? = nil) -> Int? {
-        guard let baseline = sourceBaseline,
-              let byte = baseline.sourceOffset(of: document.map { baseline.position(of: caret, in: $0) } ?? caret) else {
-            return nil
+    /// Writes the session's unsaved edits out for source mode before it shows, off the main actor, where a large
+    /// document's would stall it. Not by saving them, which would have the switch wait on the disk (a slow volume, or
+    /// another app coordinating the file).
+    func prepareText() async {
+        guard let session, textNeedsPreparing, let document = session.document else {
+            return
         }
-        let text = editor.currentText()
-        let utf8 = text.utf8
-        var index = utf8.index(utf8.startIndex, offsetBy: min(max(byte, 0), utf8.count))
-        while index > utf8.startIndex, index.samePosition(in: text.unicodeScalars) == nil {
-            index = utf8.index(before: index)
-        }
-        return text.utf16.distance(from: text.utf16.startIndex, to: index)
+        // Kept with the generation and reload it's of: `loadText` passes it over once an edit or reload lands.
+        let (generation, reloads) = (session.contentGeneration, session.reloadCount)
+        let source = await Self.sourceInBackground(of: document)
+        preparedSource = PreparedSource(generation: generation, reloads: reloads, source: source)
     }
 
-    /// The Markdown `document` stands for: its source as read, or, with edits not yet saved, written out afresh, and
-    /// the document re-based on that text (`MarkdownSerializer`), whose leaves point into it.
-    static func source(of document: MarkdownDocument, unsaved: Bool) -> (text: String, document: MarkdownDocument) {
-        guard unsaved else {
-            return (String(utf8: document.source.bytes), document)
-        }
-        let serialized = MarkdownSerializer.serialize(document, verifyingContext: false)
-        return (String(utf8: serialized.bytes), serialized.document)
+    /// Lets go of text `prepareText()` wrote out for a switch to source mode that didn't happen.
+    func dropPreparedText() {
+        preparedSource = nil
     }
 
     /// Reads the file's headings again, off the main actor, unless they're current; `waiting` first lets typing pause, as
@@ -398,14 +399,6 @@ final class OpenDocument {
         if found != headings {
             headings = found
         }
-    }
-
-    /// Where block `id` starts in source mode's text, through the document the text was loaded or committed as.
-    func sourceLocation(ofBlock id: BlockID, near leaf: Int) -> Int? {
-        guard let baseline = sourceBaseline, let found = DocumentOutline.leaf(of: id, near: leaf, in: baseline) else {
-            return nil
-        }
-        return sourceLocation(of: DocumentPosition(index: found, offset: 0))
     }
 
     /// The selection moved: its count is worked out on the next turn, once, however many moves this turn made.
@@ -468,6 +461,7 @@ final class OpenDocument {
         }
         session.edit { $0 = parsed }
         sourceBaseline = session.document
+        baselineIsWrittenOut = false
         // The text is this document: the rendered view's edits since are what make it stale.
         loadedGeneration = session.contentGeneration
         if revision == target {

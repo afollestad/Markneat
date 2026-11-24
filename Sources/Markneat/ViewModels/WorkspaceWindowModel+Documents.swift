@@ -52,8 +52,9 @@ extension WorkspaceWindowModel {
     // MARK: - Switching
 
     /// Switches between the rendered view and source mode, the caret going to the same place in the other. Typing in
-    /// source mode is committed first, and a composition in the rendered view, so each shows the other's last edit; the
-    /// rendered view's undo history goes, since its snapshots don't know the other mode's edits.
+    /// source mode is committed first, and a composition in the rendered view, so each shows the other's last edit, and
+    /// the rendered view's unsaved edits are written out off the main actor, not saved (`OpenDocument.prepareText()`);
+    /// the rendered view's undo history goes, since its snapshots don't know the other mode's edits.
     func toggleSource() async {
         let target = !(requestedShowsSource ?? showsSource)
         requestedShowsSource = target
@@ -92,6 +93,17 @@ extension WorkspaceWindowModel {
             document.renderedEditor.focus(at: caret, in: shown)
         } else {
             document.renderedEditor.finishComposition()
+            // Unsaved edits are written out off the main actor first, where a large document's would stall the switch;
+            // typing or a composition that lands meanwhile has them written out again.
+            while document.textNeedsPreparing, requestedShowsSource == target, !showsSource, self.document === document {
+                await document.prepareText()
+                document.renderedEditor.finishComposition()
+            }
+            // A later ⌘/ took it back meanwhile.
+            guard requestedShowsSource == target, !showsSource, self.document === document else {
+                document.dropPreparedText()
+                return
+            }
             // Read before the keyboard goes: a caret or selection in a block is read from the block that has it.
             let place = document.renderedEditor.shownPlace()
             document.renderedEditor.releaseKeyboard()
