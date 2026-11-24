@@ -35,8 +35,14 @@ PUSH = "com.apple.developer.aps-environment"
 
 
 def decode(path: Path) -> dict:
-    """The profile's property list, from its CMS envelope."""
-    result = subprocess.run(["security", "cms", "-D", "-i", str(path)], capture_output=True, check=False)
+    """The profile's property list, from its CMS envelope.
+
+    Not `security cms -D`, which imports the signer's certificate into the login keychain, where the tests' throwaway
+    certificates pile up until `trustd` stalls every app that reads the system's CAs. `-noverify` skips only the chain
+    check, which `security cms -D` doesn't enforce either.
+    """
+    result = subprocess.run(["openssl", "smime", "-verify", "-noverify", "-inform", "DER", "-in", str(path)],
+                            capture_output=True, check=False)
     if result.returncode != 0:
         raise ValueError(f"{path} is not a provisioning profile")
     return plistlib.loads(result.stdout)
