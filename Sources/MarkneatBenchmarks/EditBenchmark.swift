@@ -6,14 +6,15 @@ import MarkneatKit
 /// rendered view off screen: Return among typing (no save between) in the middle of a 40,000-item numbered list and of
 /// an outline of 40,000 items under one bullet, typing in the middle of a paragraph just under the size that shows as segments, ⌘A
 /// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, saving each list after its
-/// keystrokes and a paragraph of 2,000 styled spans after one, and a key typed after the numbered list's save, which
-/// renumbered every item after the Returns; and a block dragged by its handle: a table of 20,000 rows, a paragraph over
-/// it, and an item holding 40,000 items.
+/// keystrokes and a paragraph of 2,000 styled spans after one, a key typed after the numbered list's save, which
+/// renumbered every item after the Returns, Code Block on a long hard-broken paragraph, and Paragraph on a long code
+/// block whose lines read as styled Markdown, then saving it; and a block dragged by its handle: a table of 20,000 rows,
+/// a paragraph over it, and an item holding 40,000 items.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
-        "styledSpans", "dragBlock"
+        "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle"
     ]
 
     /// How many items each list has, and the size of the paragraph typed in: just under
@@ -22,6 +23,11 @@ enum EditBenchmark {
     /// How many rows the dragged table has.
     static let tableRows = 20_000
     static let paragraphBytes = 250_000
+    /// How many lines the paragraph Code Block makes code has: few enough that it stays under `paragraphBytes`.
+    static let hardBrokenLineCount = 6_000
+    /// How many lines the code block Paragraph makes a paragraph has, each read as six spans: raw HTML, code, emphasis,
+    /// two links, and a break.
+    static let codeLineCount = 3_000
 
     struct Report: Codable {
         /// The size of the rich fixture the ⌘A commands run over, which their target scales with.
@@ -29,8 +35,8 @@ enum EditBenchmark {
         var fileMegabytes: Double?
         /// A keystroke a frame, each committed to the model, laid out, and drawn (`ScrollBenchmark.frame`).
         var scenarios: [ScenarioReport] = []
-        /// ⌘A over the rich fixture (its slowest, unheld to a target), then each command over the whole document, through
-        /// drawing.
+        /// ⌘A before each command over a whole document (the slowest, unheld to a target), then each command over the rich
+        /// fixture, through drawing.
         var selectAllMilliseconds: Double?
         var selectAllParagraphMilliseconds: Double?
         var selectAllBoldMilliseconds: Double?
@@ -45,6 +51,12 @@ enum EditBenchmark {
         var numberedListSaveMilliseconds: Double?
         var outlineSaveMilliseconds: Double?
         var styledSpansSaveMilliseconds: Double?
+        /// Code Block on a paragraph of `hardBrokenLineCount` hard-broken lines, one word bold, and Paragraph on a code block of
+        /// `codeLineCount` lines of code that read as Markdown with styles and links, each through drawing; then writing
+        /// the paragraph out.
+        var codeBlockStyleMilliseconds: Double?
+        var paragraphStyleMilliseconds: Double?
+        var paragraphStyleSaveMilliseconds: Double?
         var artifacts = ArtifactCounts()
         var conditions: RunConditions
         var gates: [GateResult] = []
@@ -72,6 +84,18 @@ enum EditBenchmark {
                 replaceAll(into: &report)
             case "dragBlock":
                 dragBlock(into: &report)
+            case "codeBlockStyle":
+                let lines = MarkdownParser.parse(SourceBuffer(hardBrokenLines()))
+                report.codeBlockStyleMilliseconds = selectAll(scenario, in: lines, into: &report) { list in
+                    list.pressBlockStyle(.codeBlock)
+                }
+            case "paragraphStyle":
+                var shown: MarkdownDocument?
+                report.paragraphStyleMilliseconds = selectAll(scenario, in: MarkdownParser.parse(SourceBuffer(codeLines())), into: &report) { list in
+                    list.pressBlockStyle(.paragraph)
+                    shown = list.shownDocument
+                }
+                report.paragraphStyleSaveMilliseconds = shown.map { Percentiles.round(ScrollBenchmark.serializeTime($0)) }
             case "styledSpans":
                 report.styledSpansSaveMilliseconds = Percentiles.round(
                     ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
@@ -316,6 +340,21 @@ enum EditBenchmark {
             output += (output.isEmpty ? "" : " ") + Fixtures.sentence(&generator, words: 40)
         }
         return output + "\n"
+    }
+
+    /// A paragraph of `hardBrokenLineCount` lines, each ending in a hard break, one word bold: plain text only, its
+    /// conversion to code took a shortcut and never wrote each line as Markdown. First in the document, and short
+    /// enough to show as one block, it takes the caret ⌘A starts from.
+    static func hardBrokenLines() -> String {
+        (0..<hardBrokenLineCount).map { $0 == 0 ? "**Bold** line \($0)\\" : "Line \($0) of the paragraph\\" }.joined(separator: "\n")
+            + "\nThe end\n"
+    }
+
+    /// A paragraph, which holds the caret ⌘A starts from, then a code block of `codeLineCount` lines whose generics, code,
+    /// emphasis, and links (an autolink and a bare URL) read as Markdown.
+    static func codeLines() -> String {
+        let lines = (0..<codeLineCount).map { "let a\($0): Array<Int> = [] // `x` *y* <https://a.example/\($0)> or https://b.example/\($0) end" }
+        return "Before it.\n\n```\n" + lines.joined(separator: "\n") + "\n```\n"
     }
 
     /// One paragraph of 2,000 styled spans, a few words apart.

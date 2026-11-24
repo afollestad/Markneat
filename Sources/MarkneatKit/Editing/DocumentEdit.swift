@@ -152,10 +152,15 @@ extension MarkdownDocument {
     /// Turns the leaf at `index` into another kind of block, converting its content: inline kinds get inline text,
     /// text kinds plain text, and dividers and empty containers nothing.
     public mutating func changeKind(at index: Int, to kind: LeafKind) {
-        let content = content(at: index)
+        changeKind(at: index, to: kind, with: Self.convert(content(at: index), to: kind))
+    }
+
+    /// Turns the leaf at `index` into another kind of block holding `content`, for a caller that makes the new content
+    /// itself: converted first, a long paragraph's lines were each written out only to be thrown away.
+    mutating func changeKind(at index: Int, to kind: LeafKind, with content: LeafContent) {
         let keepsPrefixes = leaves[index].kind.keepsLinePrefixes && kind.keepsLinePrefixes
         setKind(at: index, kind)
-        replaceContent(at: index, with: Self.convert(content, to: kind), keepingPrefixes: keepsPrefixes)
+        replaceContent(at: index, with: content, keepingPrefixes: keepsPrefixes)
         // A heading turned paragraph merges into an adjacent paragraph unless something separates them.
         separatorMayChange(at: index)
         separatorMayChange(at: index + 1)

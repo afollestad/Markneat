@@ -179,9 +179,10 @@ extension MarkdownDocument {
         } else {
             nil
         }
-        changeKind(at: index, to: .paragraph)
         if let code {
-            replaceContent(at: index, with: .inline(InlineContent(markdownLines: code, references: references)))
+            changeKind(at: index, to: .paragraph, with: .inline(InlineContent(markdownLines: code, references: references)))
+        } else {
+            changeKind(at: index, to: .paragraph)
         }
         settleOpeningParagraph(at: index)
         settleLists(around: index)
@@ -225,8 +226,7 @@ extension MarkdownDocument {
                 break
             }
         }
-        changeKind(at: first, to: .code(style))
-        replaceContent(at: first, with: .text(text))
+        changeKind(at: first, to: .code(style), with: .text(text))
         removeLeaves((first + 1)..<run.upperBound)
         settleLists(around: first)
         return run.count - 1

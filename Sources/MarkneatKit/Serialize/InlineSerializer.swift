@@ -53,11 +53,18 @@ struct InlineSerializer {
                 kept.append(atom)
             }
         }
-        // A wrapper edge inside an atom moves out to the atom's edge, since an atom is written whole.
+        // A wrapper edge inside an atom moves out to the atom's edge, since an atom is written whole. The atoms lie apart
+        // in order, so those a wrapper overlaps follow one another from the first ending past its start, and moving an
+        // edge out to one's edge overlaps no other.
         wrappers = wrappers.map { span in
             var range = span.range
-            for atom in atoms where atom.range.overlaps(range) && !range.contains(atom.range) {
-                range = min(range.lowerBound, atom.range.lowerBound)..<max(range.upperBound, atom.range.upperBound)
+            var index = Self.firstAtom(of: atoms, endingAfter: range.lowerBound)
+            while index < atoms.count, atoms[index].range.lowerBound < range.upperBound {
+                let atom = atoms[index]
+                if atom.range.overlaps(range) && !range.contains(atom.range) {
+                    range = min(range.lowerBound, atom.range.lowerBound)..<max(range.upperBound, atom.range.upperBound)
+                }
+                index += 1
             }
             return InlineSpan(range, span.style)
         }
@@ -80,6 +87,17 @@ struct InlineSerializer {
         return markdown
     }
 
+    /// The first of `atoms`, apart and in order, that ends after `offset`, or their count.
+    private static func firstAtom(of atoms: [Atom], endingAfter offset: Int) -> Int {
+        var low = 0
+        var high = atoms.count
+        while low < high {
+            let middle = (low + high) / 2
+            (low, high) = atoms[middle].range.upperBound <= offset ? (middle + 1, high) : (low, middle)
+        }
+        return low
+    }
+
     // MARK: Units
 
     /// A run written as one piece: an origin's source, a code span, an image, a break, an autolink, or raw source.
@@ -98,7 +116,7 @@ struct InlineSerializer {
 
     /// Markdown being written, and the lines that start inside an atom (raw HTML or a code span over two lines, an
     /// origin's link): those read as part of the paragraph already, and are left as they are (`protectLineStarts`).
-    private struct Output {
+    struct Output {
         var text = ""
         /// The line ends written so far.
         var lines = 0
@@ -175,7 +193,7 @@ struct InlineSerializer {
 
     /// Whether the word `written` ends in already starts an address (`https://`, `www.`), which a URL or `www.` link
     /// written right after it would read as more of.
-    private static func endsInAddressStart(_ written: String) -> Bool {
+    static func endsInAddressStart(_ written: String) -> Bool {
         // (As far back as an address's start could be: a long run of text without blanks holds none GFM would join.)
         var word: [Character] = []
         for character in written.reversed() {
@@ -231,12 +249,7 @@ struct InlineSerializer {
             return Atom(range: span.range, markdown: Self.image(image, safe: safe))
         case .code(let backticks):
             // In a link's text, a bracket would end it; a link over part of it is written around all of it.
-            let inLinkText = content.spans.contains { other in
-                guard case .link = other.style else {
-                    return false
-                }
-                return other.range.overlaps(span.range)
-            }
+            let inLinkText = spans.overlapsLink(span.range)
             return Atom(range: span.range, markdown: Self.code(string, backticks: backticks, inLinkText: inLinkText))
         case .raw:
             return Atom(range: span.range, markdown: string)
@@ -269,144 +282,6 @@ struct InlineSerializer {
             range = range.lowerBound..<(range.upperBound - 1)
         }
         return range.isEmpty ? nil : InlineSpan(range, span.style)
-    }
-
-    // MARK: Rendering
-
-    /// Walks the text between every boundary, closing and reopening wrappers so their delimiters nest properly.
-    private func render(text: [UInt16], atoms: [Atom], wrappers: [InlineSpan]) -> Output {
-        var boundaries = Set([0, text.count])
-        atoms.forEach { boundaries.formUnion([$0.range.lowerBound, $0.range.upperBound]) }
-        wrappers.forEach { boundaries.formUnion([$0.range.lowerBound, $0.range.upperBound]) }
-        let points = boundaries.filter { $0 <= text.count }.sorted()
-        // A paragraph opening with `[` could be a link definition, whose label can run over lines, if a `]:` closed it.
-        let opensWithBracket = text.first { $0 != 0x20 && $0 != 0x09 } == UInt16(UInt8(ascii: "["))
-        var output = Output()
-        var open: [InlineSpan] = []
-        var atomIndex = 0
-        for (start, end) in zip(points, points.dropFirst()) {
-            let active = wrappers.filter { $0.range.lowerBound <= start && $0.range.upperBound >= end }
-            // Close from the innermost out to the first wrapper that isn't active anymore, then reopen what still is.
-            if let firstEnded = open.firstIndex(where: { span in !active.contains { $0 == span } }) {
-                for span in open[firstEnded...].reversed() {
-                    output.write(closing(span, text: text))
-                }
-                open.removeSubrange(firstEnded...)
-            }
-            // Longer spans open first, so they enclose the shorter ones they overlap; of equal ones, links go inside,
-            // since an autolink's brackets can hold nothing but its URL.
-            let starting = active.filter { span in !open.contains { $0 == span } }
-                .sorted { ($0.range.upperBound, $0.style.isLink ? 0 : 1) > ($1.range.upperBound, $1.style.isLink ? 0 : 1) }
-            for span in starting {
-                output.write(opening(span, text: text))
-                open.append(span)
-            }
-            while atomIndex < atoms.count, atoms[atomIndex].range.upperBound <= start {
-                atomIndex += 1
-            }
-            if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound == start {
-                let atom = atoms[atomIndex]
-                let isLinked = atom.bareLink.map { kind in
-                    kind.starts(after: output.text.last) && (kind.linksInBrackets || !output.brackets.blockBareLinks)
-                        && (kind == .address || !Self.endsInAddressStart(output.text))
-                } ?? true
-                output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true, holdsBrackets: atom.holdsBrackets)
-            } else if atomIndex >= atoms.count || atoms[atomIndex].range.lowerBound >= end {
-                let before = start > 0 ? Self.character(text, start - 1) : nil
-                let after = end < text.count ? writtenStart(at: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text) : nil
-                let escaped = MarkdownEscaper.escapeInline(
-                    Substring(Self.string(text, start..<end)),
-                    before: before,
-                    after: after,
-                    safe: safe,
-                    definable: opensWithBracket,
-                    inLinkText: open.contains { opensBrackets($0, text: text) }
-                )
-                output.write(fitted(escaped, before: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text))
-            }
-        }
-        for span in open.reversed() {
-            output.write(closing(span, text: text))
-        }
-        return output
-    }
-
-    /// Whether `span` is a link written in brackets (`[text](…)`, `[text][label]`), whose text a bracket would end early
-    /// or split into another link.
-    private func opensBrackets(_ span: InlineSpan, text: [UInt16]) -> Bool {
-        guard case .link(let link) = span.style else {
-            return false
-        }
-        switch linkForm(link, span: span, text: text) {
-        case .inline, .reference:
-            return true
-        case .autolink, .html:
-            return false
-        }
-    }
-
-    /// A heading or cell is one line: a line ending inside a piece written whole (raw HTML or a tag on two lines, joined
-    /// from a paragraph) is a space there, as HTML and code read one anyway; left in, it would end the block.
-    private static func oneLine(_ markdown: String) -> String {
-        guard markdown.contains(where: isLineEnding) else {
-            return markdown
-        }
-        return String(markdown.map { isLineEnding($0) ? " " : $0 })
-    }
-
-    /// A Markdown line ending: not U+2028 and the like, which are text there.
-    static func isLineEnding(_ character: Character) -> Bool {
-        character == "\n" || character == "\r" || character == "\r\n"
-    }
-
-    /// Generated text for a run ending at `end`, fitted to what's written after it: spaces typed before a line break
-    /// would join it in the file, two of them making a soft break hard (but not inside a link's text, whose `](…)`
-    /// comes between); and a `!` right before a link's `[` would make it an image.
-    private func fitted(_ written: String, before end: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> String {
-        var written = written
-        if let atom = atoms.first, atom.range.lowerBound == end, Self.startsWithLineEnding(atom.markdown),
-           !wrappers.contains(where: { $0.range.upperBound == end && $0.style.isLink }) {
-            while written.last == " " || written.last == "\t" {
-                written.removeLast()
-            }
-        }
-        // (Safe mode has escaped every `!` already.)
-        if !safe, written.last == "!", opensBracket(at: end, atoms: atoms, wrappers: wrappers, text: text) {
-            written.insert("\\", at: written.index(before: written.endIndex))
-        }
-        return written
-    }
-
-    /// The first character written at `offset`: a closing or opening delimiter there, an atom's first byte, or else the
-    /// text's own character.
-    private func writtenStart(at offset: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> Character? {
-        if let span = wrappers.first(where: { $0.range.upperBound == offset }) {
-            return closing(span, text: text).first
-        }
-        if let span = wrappers.first(where: { $0.range.lowerBound == offset }) {
-            return opening(span, text: text).first
-        }
-        if let atom = atoms.first, atom.range.lowerBound == offset {
-            // A bare link GFM wouldn't link after what's written before it is written as its fallback (`render`).
-            if let fallback = atom.unlinkedFallback, let kind = atom.bareLink, offset > 0, !kind.starts(after: Self.character(text, offset - 1)) {
-                return fallback.first
-            }
-            return atom.markdown.first
-        }
-        return Self.character(text, offset)
-    }
-
-    /// Whether what's written at `offset` starts with `[`: a link's opening, or an atom (a link's source) that does.
-    private func opensBracket(at offset: Int, atoms: ArraySlice<Atom>, wrappers: [InlineSpan], text: [UInt16]) -> Bool {
-        if let atom = atoms.first, atom.range.lowerBound == offset,
-           atom.markdown.hasPrefix("[") || atom.unlinkedFallback?.hasPrefix("[") == true {
-            return true
-        }
-        return wrappers.contains { $0.range.lowerBound == offset && opening($0, text: text).hasPrefix("[") }
-    }
-
-    private static func startsWithLineEnding(_ markdown: String) -> Bool {
-        markdown.drop { $0 == " " || $0 == "\t" }.first == "\n"
     }
 
     /// An HTML style's opening and closing tags: `tag` is the opening tag as written when it has attributes, or else
@@ -466,7 +341,7 @@ struct InlineSerializer {
         String(decoding: text[range], as: UTF16.self)
     }
 
-    private static func character(_ text: [UInt16], _ index: Int) -> Character? {
+    static func character(_ text: [UInt16], _ index: Int) -> Character? {
         String(decoding: text[index..<(index + 1)], as: UTF16.self).first
     }
 

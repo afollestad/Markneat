@@ -155,10 +155,8 @@ extension InlineSerializer {
             // the text needs the inline form's brackets to hold it.
             let shown = Self.string(text, span.range)
             let isSelf = shown == link.destination || "mailto:" + shown == link.destination
-            let holdsStyle = content.spans.contains { other in
-                other != span && other.range.overlaps(span.range)
-                    && !(other.range.lowerBound <= span.range.lowerBound && other.range.upperBound >= span.range.upperBound)
-            }
+            // (A span overlapping the link but not holding it whole: one with an edge inside it.)
+            let holdsStyle = spans.hasEdge(strictlyInside: span.range)
             return isSelf && !safe && !holdsStyle && !shown.contains(where: { $0 == "<" || $0 == ">" || $0 == " " }) ? .autolink : .inline
         case .reference(let label) where label.isEmpty || safe || references.map({ !$0.resolves(label, as: link) }) == true:
             // Safe mode can't count on the label resolving where the text lands, and a label the document doesn't define

@@ -77,7 +77,9 @@ enum Gates {
     /// The edit benchmark's targets (`EditBenchmark`): a keystroke, or a step of a handle drag, under 8 ms however long
     /// its list or the block dragged, a command over the whole document within 1 s up to 10 MB (in proportion past
     /// that), and a save under 30 ms. A keystroke in the 250 KB paragraph is held under `longParagraphKeystroke`:
-    /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there.
+    /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there. Code Block and Paragraph on
+    /// their long blocks, each a small document of its own, are held to 1 s, and writing out the paragraph Paragraph
+    /// made, all of it afresh, to 500 ms.
     static func edit(_ report: EditBenchmark.Report) -> [GateResult] {
         var gates = report.scenarios.filter { $0.frames > 0 }.map { scenario in
             if scenario.name.hasPrefix("drag") {
@@ -91,7 +93,11 @@ enum Gates {
             ("selectAllParagraph", report.selectAllParagraphMilliseconds, commandLimit),
             ("selectAllBold", report.selectAllBoldMilliseconds, commandLimit),
             ("selectAllCopy", report.selectAllCopyMilliseconds, commandLimit),
-            ("replaceAll", report.replaceAllMilliseconds.map { $0 + (report.replaceAllFindMilliseconds ?? 0) }, 1_000)
+            ("replaceAll", report.replaceAllMilliseconds.map { $0 + (report.replaceAllFindMilliseconds ?? 0) }, 1_000),
+            ("codeBlockStyle", report.codeBlockStyleMilliseconds, 1_000),
+            ("paragraphStyle", report.paragraphStyleMilliseconds, 1_000),
+            // Writing a paragraph of some 18,000 spans afresh, not a save after one edit.
+            ("paragraphStyleSave", report.paragraphStyleSaveMilliseconds, 500)
         ]
         for case let (name, time?, limit) in commands {
             gates.append(GateResult(name, time, below: limit, inclusive: true))

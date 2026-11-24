@@ -143,6 +143,9 @@ struct GatesTests {
         report.replaceAllMilliseconds = 900
         report.replaceAllFindMilliseconds = 200
         report.styledSpansSaveMilliseconds = 31
+        report.codeBlockStyleMilliseconds = 1_000
+        report.paragraphStyleMilliseconds = 1_001
+        report.paragraphStyleSaveMilliseconds = 501
         report.scenarios = [
             Self.scenario("numberedList", slowest: 9),
             Self.scenario("longParagraph", slowest: 49),
@@ -154,6 +157,16 @@ struct GatesTests {
         #expect(gates["replaceAll"]?.passed == false)
         #expect(gates["styledSpansSave"]?.passed == false)
         #expect(gates["selectAllParagraph"] == nil)
+        // Code Block and Paragraph on their own small documents: 1 s, whatever the rich fixture's size; writing out the
+        // paragraph Paragraph made, 500 ms.
+        #expect(gates["codeBlockStyle"]?.passed == true)
+        #expect(gates["codeBlockStyle"]?.limit == 1_000)
+        #expect(gates["paragraphStyle"]?.passed == false)
+        #expect(gates["paragraphStyle"]?.limit == 1_000)
+        #expect(gates["paragraphStyleSave"]?.passed == false)
+        #expect(gates["paragraphStyleSave"]?.limit == 500)
+        report.paragraphStyleMilliseconds = nil
+        #expect(Gates.edit(report).contains { $0.name == "paragraphStyle" } == false)
         #expect(gates["artifacts"]?.passed == true)
         // A keystroke's p99 under 8 ms, in a scenario that typed; in the long paragraph, under what TextKit allows.
         #expect(gates["numberedListKeystrokeP99"]?.passed == false)

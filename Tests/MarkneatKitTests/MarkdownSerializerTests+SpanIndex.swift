@@ -44,6 +44,15 @@ extension MarkdownSerializerTests {
                 for length in [0, 1, 3, 20] {
                     let range = offset..<(offset + length)
                     #expect(index.overlaps(range) == spans.contains { $0.range.overlaps(range) }, "step \(step) over \(range)")
+                    let overlapsLink = spans.contains { $0.style.isLink && $0.range.overlaps(range) }
+                    #expect(index.overlapsLink(range) == overlapsLink, "step \(step) over \(range)")
+                    let startingIn = spans.filter { !$0.range.isEmpty && range.contains($0.range.lowerBound) }.map { "\($0)" }.sorted()
+                    #expect(index.nonEmpty(startingIn: range).map { "\($0)" }.sorted() == startingIn, "step \(step) over \(range)")
+                    // As an autolink over `range` asks whether it holds another style.
+                    let partly = spans.contains { other in
+                        other.range.overlaps(range) && !(other.range.lowerBound <= range.lowerBound && other.range.upperBound >= range.upperBound)
+                    }
+                    #expect(index.hasEdge(strictlyInside: range) == partly, "step \(step) over \(range)")
                     #expect(
                         index.breaks(startingIn: range).map { "\($0)" }.sorted()
                             == spans.filter { $0.style.isBreak && range.contains($0.range.lowerBound) }.map { "\($0)" }.sorted(),
@@ -52,6 +61,63 @@ extension MarkdownSerializerTests {
                 }
             }
         }
+    }
+
+    /// The wrappers open over each stretch between boundaries, and those starting or ending at an offset, are what a
+    /// search of every wrapper gives, in the order given: nesting ties keep it.
+    @Test
+    func wrapperIndexAnswersAsASearchOfEveryWrapper() {
+        let styles: [InlineStyle] = [.strong(.asterisk), .emphasis(.underscore), .underline(tag: "u"), .link(LinkSpec(destination: "u"))]
+        var generator = SeededGenerator(seed: 0x3A9)
+        for step in 0..<300 {
+            let wrappers = (0..<Int.random(in: 0..<30, using: &generator)).map { _ in
+                let start = Int.random(in: 0...50, using: &generator)
+                let end = start + Int.random(in: 1...15, using: &generator)
+                return InlineSpan(start..<end, styles[Int.random(in: 0..<styles.count, using: &generator)])
+            }
+            let index = InlineSerializer.WrapperIndex(wrappers)
+            let points = Set([0, 70] + wrappers.flatMap { [$0.range.lowerBound, $0.range.upperBound] }).sorted()
+            var walk = InlineSerializer.WrapperWalk(index: index)
+            for (start, end) in zip(points, points.dropFirst()) {
+                let active = wrappers.filter { $0.range.lowerBound <= start && $0.range.upperBound >= end }
+                #expect(walk.active(from: start, to: end) == active, "step \(step) over \(start)..<\(end)")
+            }
+            for offset in points {
+                #expect(index.starting(at: offset) == wrappers.filter { $0.range.lowerBound == offset }, "step \(step) at \(offset)")
+                #expect(index.ending(at: offset) == wrappers.filter { $0.range.upperBound == offset }, "step \(step) at \(offset)")
+            }
+        }
+    }
+
+    /// A style whose edge falls inside a piece written whole (code here, as an image or a link's source would be) takes
+    /// in all of it, edges in two pieces included, as does one wholly inside a piece.
+    @Test(arguments: [
+        // Opening inside the code.
+        ([InlineSpan(1..<4, .code(backticks: 1)), InlineSpan(2..<5, .strong(.asterisk))], "a**`b c`d**"),
+        // Closing inside it.
+        ([InlineSpan(1..<4, .code(backticks: 1)), InlineSpan(0..<2, .strong(.asterisk))], "**a`b c`**d"),
+        // Both edges, each inside one of two code spans.
+        ([InlineSpan(0..<2, .code(backticks: 1)), InlineSpan(3..<5, .code(backticks: 1)), InlineSpan(1..<4, .emphasis(.asterisk))], "*`ab` `cd`*"),
+        ([InlineSpan(0..<5, .code(backticks: 1)), InlineSpan(1..<3, .strong(.asterisk))], "**`ab cd`**")
+    ])
+    func aStyleEdgeInsideAPieceWrittenWholeMovesOutToItsEdge(_ spans: [InlineSpan], _ written: String) {
+        let content = InlineContent(text: "ab cd", spans: spans)
+        #expect(InlineSerializer(content: content, context: .paragraph, safe: false).markdown() == written)
+    }
+
+    /// Touching runs joined (`joiningTouchingRuns`) nest with the other styles over the same text the same way every
+    /// time, so saving the same content twice writes the same bytes: taken in a dictionary's order, which changes from
+    /// one dictionary to the next, the nesting did too.
+    @Test
+    func joinedRunsNestTheSameWayEveryTime() {
+        let content = InlineContent(text: "ab", spans: [
+            InlineSpan(0..<1, .emphasis(.underscore)), InlineSpan(1..<2, .emphasis(.underscore)),
+            InlineSpan(0..<2, .strong(.asterisk)), InlineSpan(0..<2, .strikethrough(.tilde(count: 2)))
+        ])
+        // Strong, then emphasis, then strikethrough, outermost first: the order of their kinds. (Each of the six orders
+        // writes other bytes; the dictionary's order changed from one process to the next, so the old loop passed this
+        // only by chance, about one run in six.)
+        #expect(InlineSerializer(content: content, context: .paragraph, safe: false).markdown() == "**_~~ab~~_**")
     }
 
     /// A line deleted from between two line breaks leaves one: the second, starting a line holding nothing, isn't

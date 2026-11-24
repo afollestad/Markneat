@@ -43,6 +43,12 @@ extension InlineSerializer {
         /// Non-empty spans' starts in order, and the furthest end among the spans up to each.
         private let starts: [Int]
         private let reach: [Int]
+        /// Non-empty spans in order of their starts, and their ends in order.
+        private let nonEmpty: [InlineSpan]
+        private let ends: [Int]
+        /// The same of the non-empty links alone.
+        private let linkStarts: [Int]
+        private let linkReach: [Int]
         /// Line breaks and soft breaks, in order of their starts.
         private let breaks: [InlineSpan]
         /// The stretches code, images, raw source, and links cover (`standsForItself`), joined and in order, and the
@@ -63,12 +69,10 @@ extension InlineSerializer {
             self.starting = starting
             self.ending = ending
             let nonEmpty = spans.filter { !$0.range.isEmpty }.sorted { $0.range.lowerBound < $1.range.lowerBound }
-            starts = nonEmpty.map(\.range.lowerBound)
-            var furthest = Int.min
-            reach = nonEmpty.map { span in
-                furthest = max(furthest, span.range.upperBound)
-                return furthest
-            }
+            self.nonEmpty = nonEmpty
+            ends = nonEmpty.map(\.range.upperBound).sorted()
+            (starts, reach) = Self.reaches(of: nonEmpty)
+            (linkStarts, linkReach) = Self.reaches(of: nonEmpty.filter(\.style.isLink))
             breaks = spans.filter(\.style.isBreak).sorted { $0.range.lowerBound < $1.range.lowerBound }
             var standing: [Range<Int>] = []
             for span in nonEmpty where InlineSerializer.standsForItself(span.style) {
@@ -108,8 +112,39 @@ extension InlineSerializer {
 
         /// Whether a span shares an offset with `range`, as `Range.overlaps` has it.
         func overlaps(_ range: Range<Int>) -> Bool {
-            let before = Self.count(of: starts) { $0 < range.upperBound }
+            Self.overlaps(range, starts: starts, reach: reach)
+        }
+
+        /// The non-empty spans starting in `range`, in order of their starts.
+        func nonEmpty(startingIn range: Range<Int>) -> ArraySlice<InlineSpan> {
+            let first = Self.count(of: starts) { $0 < range.lowerBound }
+            return nonEmpty[first..<max(first, Self.count(of: starts) { $0 < range.upperBound })]
+        }
+
+        /// Whether a non-empty span starts or ends strictly inside `range`: overlaps it without holding it whole.
+        func hasEdge(strictlyInside range: Range<Int>) -> Bool {
+            let inside = (range.lowerBound + 1)..<max(range.lowerBound + 1, range.upperBound)
+            let endsBefore = Self.count(of: ends) { $0 < inside.lowerBound }
+            return !nonEmpty(startingIn: inside).isEmpty || endsBefore < Self.count(of: ends) { $0 < inside.upperBound }
+        }
+
+        /// Whether a link shares an offset with `range`, as `Range.overlaps` has it.
+        func overlapsLink(_ range: Range<Int>) -> Bool {
+            Self.overlaps(range, starts: linkStarts, reach: linkReach)
+        }
+
+        private static func overlaps(_ range: Range<Int>, starts: [Int], reach: [Int]) -> Bool {
+            let before = count(of: starts) { $0 < range.upperBound }
             return !range.isEmpty && before > 0 && reach[before - 1] > range.lowerBound
+        }
+
+        /// The starts of `spans`, non-empty and in order of their starts, and the furthest end among them up to each.
+        private static func reaches(of spans: [InlineSpan]) -> (starts: [Int], reach: [Int]) {
+            var furthest = Int.min
+            return (spans.map(\.range.lowerBound), spans.map { span in
+                furthest = max(furthest, span.range.upperBound)
+                return furthest
+            })
         }
 
         /// The breaks starting in `range`.

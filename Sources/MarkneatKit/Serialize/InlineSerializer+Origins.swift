@@ -25,11 +25,24 @@ extension InlineSerializer {
             }
         }
         var joined = false
-        for group in groups.values {
+        // The first origin over each range, as a search of them all finds it, made the first time a touching pair asks:
+        // searched for each pair, a paragraph of thousands of them took seconds to save.
+        var origins: [Range<Int>: InlineOrigin]?
+        func originsByRange() -> [Range<Int>: InlineOrigin] {
+            if let origins {
+                return origins
+            }
+            let made = Dictionary(content.origins.map { ($0.displayRange, $0) }, uniquingKeysWith: { first, _ in first })
+            origins = made
+            return made
+        }
+        // In order of kind: a dictionary's own order changes from one to the next, and spans over the same text keep the
+        // order they're added in, which nests their delimiters.
+        for (_, group) in groups.sorted(by: { $0.key < $1.key }) {
             var current: InlineSpan?
             for span in group.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
                 if let run = current, run.range.upperBound == span.range.lowerBound, edges[span.range.lowerBound] == 2,
-                   !readApart(run, span, in: content) {
+                   !readApart(run, span, origins: originsByRange()) {
                     current = InlineSpan(run.range.lowerBound..<span.range.upperBound, run.style)
                     joined = true
                 } else {
@@ -48,9 +61,8 @@ extension InlineSerializer {
 
     /// Whether touching runs `first` and `second` read as they do written as their sources, side by side (`*a*_b_`, as
     /// a file had them): joined, both would be written afresh as one (`*ab*`), however far off the edit was.
-    private static func readApart(_ first: InlineSpan, _ second: InlineSpan, in content: InlineContent) -> Bool {
-        guard let before = content.origins.first(where: { $0.displayRange == first.range }),
-              let after = content.origins.first(where: { $0.displayRange == second.range }) else {
+    private static func readApart(_ first: InlineSpan, _ second: InlineSpan, origins: [Range<Int>: InlineOrigin]) -> Bool {
+        guard let before = origins[first.range], let after = origins[second.range] else {
             return false
         }
         let references = ReferenceTable()
@@ -224,7 +236,7 @@ extension InlineSerializer {
     /// it), and none of it is punctuation GFM takes in after all (`takesIn`). Anything else would go into the link.
     /// (cmark-gfm ends one at no other blank.) An address ends by its own rules (`endsAddress`).
     func endsBareLink(_ linked: Range<Int>, in text: [UInt16]) -> Bool {
-        let isAddress = content.spans.contains { span in
+        let isAddress = spans.starting(at: linked.lowerBound).contains { span in
             guard span.range == linked, case .link(let link) = span.style else {
                 return false
             }
@@ -237,13 +249,12 @@ extension InlineSerializer {
         let offset = min(linked.upperBound, text.count)
         // A line break shows as a U+2028 (one in the text otherwise is a character like any other).
         func breakStyle(at index: Int) -> InlineStyle? {
-            text[index] == 0x2028 ? content.spans.first { $0.range.lowerBound == index && $0.style.isBreak }?.style : nil
+            text[index] == 0x2028 ? spans.starting(at: index).first { $0.style.isBreak }?.style : nil
         }
         // A style written with a tag (`<b>`, raw HTML) starting there ends it with the tag's `<`.
         func opensTag(at index: Int) -> Bool {
-            content.spans.contains { span in
-                span.range.lowerBound == index && !span.range.isEmpty && !span.style.isBreak
-                    && writtenStart(of: span, in: text).hasPrefix("<")
+            spans.starting(at: index).contains { span in
+                !span.range.isEmpty && !span.style.isBreak && writtenStart(of: span, in: text).hasPrefix("<")
             }
         }
         var end = offset
@@ -259,10 +270,9 @@ extension InlineSerializer {
         }
         // A style starting there writes its delimiter against the link (a code span's backtick, a link's `[`), unless
         // it opens with a tag, whose `<` ends it.
-        let opensStyle = content.spans.contains { span in
-            // (An empty one writes nothing: `trimmed` drops it.)
-            !span.style.isBreak && !span.range.isEmpty && span.range.lowerBound >= offset && span.range.lowerBound < max(end, offset + 1)
-                && !writtenStart(of: span, in: text).hasPrefix("<")
+        // (An empty one writes nothing: `trimmed` drops it.)
+        let opensStyle = spans.nonEmpty(startingIn: offset..<max(end, offset + 1)).contains { span in
+            !span.style.isBreak && !writtenStart(of: span, in: text).hasPrefix("<")
                 // Emphasis opening on a blank is written past it (`trimmed`).
                 && !(span.style.isEmphasisLike && [0x20, 0x09].contains(text[span.range.lowerBound]))
         }
@@ -310,7 +320,7 @@ extension InlineSerializer {
     /// style starts.
     private func endsAddress(_ linked: Range<Int>, in text: [UInt16]) -> Bool {
         let end = linked.upperBound
-        guard end < text.count, !content.spans.contains(where: { $0.range.lowerBound == end && !$0.range.isEmpty && !$0.style.isBreak }) else {
+        guard end < text.count, !spans.starting(at: end).contains(where: { !$0.range.isEmpty && !$0.style.isBreak }) else {
             return true
         }
         let unit = text[end]
