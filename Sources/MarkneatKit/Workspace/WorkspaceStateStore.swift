@@ -17,7 +17,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     public var showsSource = false
     /// Whether the outline inspector shows beside the file.
     public var showsOutline = false
-    /// Files opened lately, the latest first, which Quick Open lists first (`noteOpened(_:in:)`).
+    /// Files opened lately, the latest first, which Quick Open lists first (`fileOpened(_:in:)`).
     public var recentFiles: [String] = []
 
     /// How many files `recentFiles` remembers.
@@ -59,6 +59,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
 public final class WorkspaceStateStore {
     public private(set) var states: [String: WorkspaceViewState]
     @ObservationIgnored private let file: StoredJSON<[String: WorkspaceViewState]>
+    /// How many times the file has been written, which tests count.
+    @ObservationIgnored private(set) var writes = 0
 
     public init(fileURL: URL) {
         file = StoredJSON(url: fileURL)
@@ -118,9 +120,10 @@ public final class WorkspaceStateStore {
         }
     }
 
-    /// Puts `path` first among the workspace's recent files.
-    public func noteOpened(_ path: String, in workspace: WorkspaceRef) {
+    /// Selects `path` and puts it first among the workspace's recent files, in one write of the file.
+    public func fileOpened(_ path: String, in workspace: WorkspaceRef) {
         update(workspace) { state in
+            state.selectedFile = path
             state.recentFiles.removeAll { $0 == path }
             state.recentFiles.insert(path, at: 0)
             if state.recentFiles.count > WorkspaceViewState.recentFileLimit {
@@ -196,6 +199,7 @@ public final class WorkspaceStateStore {
     }
 
     private func persist() {
+        writes += 1
         // View state is a convenience; losing a write costs a remembered selection, never a document.
         try? file.save(states)
     }

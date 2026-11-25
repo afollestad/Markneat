@@ -167,3 +167,23 @@ struct TestApp {
 final class OpenedWindows {
     var workspaces: [WorkspaceRef] = []
 }
+
+/// Counts the changes to whatever `read` reads, as a view reading the same would be redrawn for them: each change
+/// counts as it's made, and the count follows again on the main actor's next turn.
+@MainActor
+final class ObservedChanges {
+    private(set) var count = 0
+    private let read: @MainActor () -> Void
+
+    init(_ read: @escaping @MainActor () -> Void) {
+        self.read = read
+        follow()
+    }
+
+    private func follow() {
+        withObservationTracking(read) { [weak self] in
+            MainActor.assumeIsolated { self?.count += 1 }
+            Task { @MainActor in self?.follow() }
+        }
+    }
+}

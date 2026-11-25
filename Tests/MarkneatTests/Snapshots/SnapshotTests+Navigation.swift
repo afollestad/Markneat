@@ -38,6 +38,7 @@ extension SnapshotTests {
         window.showQuickOpen()
         _ = await window.fileIndexSettled()
         window.quickOpenQuery = "re"
+        try await waitUntil { window.quickOpenRankedQuery == "re" && !window.quickOpenResults.isEmpty }
 
         assertBothAppearances(QuickOpenPanel(model: window).padding(20), size: CGSize(width: 600, height: 220))
         await window.deactivate()

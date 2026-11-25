@@ -24,9 +24,11 @@ extension WorkspaceWindowModelTests {
         window.showQuickOpen()
         #expect(window.showsQuickOpen)
         _ = await window.fileIndexSettled()
+        try await waitUntil { window.quickOpenRankedQuery == "" && !window.quickOpenResults.isEmpty }
         #expect(window.quickOpenResults.map(\.path) == ["Journal.md", "Trips/Japan.md", "Welcome.md"])
 
         window.quickOpenQuery = "tj"
+        try await waitUntil { window.quickOpenRankedQuery == "tj" }
         let best = try #require(window.quickOpenResults.first)
         #expect(best.path == "Trips/Japan.md")
         #expect(best.name == "Japan.md" && best.nameMatches == [0])
@@ -37,6 +39,124 @@ extension WorkspaceWindowModelTests {
         try await waitUntil { window.openFile == "Trips/Japan.md" }
         #expect(window.isExpanded("Trips"))
         #expect(app.services.workspaceState.state(for: .internal(.notes)).recentFiles.prefix(2) == ["Trips/Japan.md", "Journal.md"])
+
+        // Shown again, it lists the files at once, the one just opened first: with nothing typed there's nothing to rank.
+        window.showQuickOpen()
+        #expect(window.quickOpenResults.map(\.path) == ["Trips/Japan.md", "Journal.md", "Welcome.md"])
+        window.closeQuickOpen()
+        await window.deactivate()
+    }
+
+    /// Return pressed before what's typed is ranked opens that query's best match, not the one chosen among the results
+    /// still showing for the query before.
+    @Test
+    func returnBeforeTheQueryIsRankedOpensItsBestMatch() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        for path in ["Trips/Japan.md", "Journal.md"] {
+            try Data("# \(path)\n".utf8).write(to: notes.appendingPathComponent(path))
+        }
+        let window = await app.window(.internal(.notes))
+        window.showQuickOpen()
+        _ = await window.fileIndexSettled()
+        try await waitUntil { window.quickOpenRankedQuery == "" && window.quickOpenResults.count == 3 }
+        #expect(window.quickOpenResults.first?.path != "Trips/Japan.md")
+
+        window.quickOpenQuery = "tj"
+        window.submitQuickOpen(selection: 0)
+        #expect(window.showsQuickOpen && window.quickOpenRankedQuery == "")
+        try await waitUntil { window.openFile == "Trips/Japan.md" }
+        #expect(!window.showsQuickOpen)
+        await window.deactivate()
+    }
+
+    /// Return on a row chosen with ↓ opens that row's file, though the files changed since its results were ranked
+    /// and the ranking for them hasn't come yet.
+    @Test
+    func returnOpensTheChosenRowThoughTheFilesChangedSince() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        for path in ["Japan.md", "Journal.md"] {
+            try Data("# \(path)\n".utf8).write(to: notes.appendingPathComponent(path))
+        }
+        let window = await app.window(.internal(.notes))
+        window.showQuickOpen()
+        let index = try #require(await window.fileIndexSettled())
+        window.quickOpenQuery = "j"
+        try await waitUntil { window.quickOpenRankedQuery == "j" && window.quickOpenResults.count == 2 }
+        let chosen = window.quickOpenResults[1].path
+
+        let files = index.files + ["Jam.md"]
+        window.fileIndex = WorkspaceFileIndex(root: index.root, rootRealPath: index.rootRealPath, files: files, folders: index.folders)
+        window.submitQuickOpen(selection: 1)
+        #expect(window.quickOpenPick == chosen)
+        await window.deactivate()
+    }
+
+    /// Escape after Return, while the query is still being ranked, opens nothing: the person dismissed Quick Open before
+    /// its pick was known.
+    @Test
+    func escapeAfterReturnBeforeTheQueryIsRankedOpensNothing() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try Data("# Japan\n".utf8).write(to: notes.appendingPathComponent("Trips/Japan.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        window.showQuickOpen()
+        let index = try #require(await window.fileIndexSettled())
+        // Enough files that ranking a query takes a while, so Return and Escape land while it's under way.
+        let filler = (0..<40_000).map { "Archive/Note \($0).md" }
+        window.fileIndex = WorkspaceFileIndex(root: index.root, rootRealPath: index.rootRealPath, files: index.files + filler, folders: index.folders)
+        try await waitUntil { window.quickOpenRankedKey?.files.count == index.files.count + filler.count }
+        let rankings = window.quickOpenRankings
+        let ranker = try #require(window.quickOpenRanker)
+
+        window.quickOpenQuery = "tj"
+        // Counted as the ranking starts; not observable, so not something `waitUntil` wakes for.
+        var turns = 0
+        while window.quickOpenRankings == rankings, turns < 10_000 {
+            await Task.yield()
+            turns += 1
+        }
+        try #require(window.quickOpenRankings == rankings + 1)
+        try #require(window.quickOpenRankedQuery == "")
+        window.submitQuickOpen(selection: 0)
+        window.closeQuickOpen()
+        await ranker.value
+        // A pick asks for its file as it's made, which opens a moment later.
+        #expect(window.quickOpenPick == nil && window.openFile == "Welcome.md")
+        await window.deactivate()
+    }
+
+    /// Another window's writes to the workspace states, which every window's Quick Open follows for its recent files,
+    /// rank nothing again: only what changes the ranking does.
+    @Test
+    func otherWindowsWritesDontRankQuickOpenAgain() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        window.showQuickOpen()
+        _ = await window.fileIndexSettled()
+        try await waitUntil { window.quickOpenRankedQuery == "" && !window.quickOpenResults.isEmpty }
+        let rankings = window.quickOpenRankings
+
+        let other = WorkspaceRef.folder(at: FileManager.default.temporaryDirectory.appendingPathComponent("Elsewhere"))
+        for index in 0..<5 {
+            app.services.workspaceState.update(other) { $0.selectedFile = "File \(index).md" }
+            for _ in 0..<20 {
+                await Task.yield()
+            }
+        }
+        // Ranked after anything the writes above asked for.
+        window.quickOpenQuery = "wel"
+        try await waitUntil { window.quickOpenRankedQuery == "wel" }
+        #expect(window.quickOpenResults.map(\.path) == ["Welcome.md"])
+        #expect(window.quickOpenRankings == rankings + 1)
         await window.deactivate()
     }
 

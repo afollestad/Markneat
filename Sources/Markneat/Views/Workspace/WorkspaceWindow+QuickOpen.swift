@@ -21,7 +21,7 @@ struct QuickOpenPanel: View {
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($isFieldFocused)
-                    .onSubmit { open(results) }
+                    .onSubmit { model.submitQuickOpen(selection: selection) }
                     .onKeyPress(.downArrow) { move(by: 1, in: results) }
                     .onKeyPress(.upArrow) { move(by: -1, in: results) }
                     .onKeyPress(.escape) {
@@ -34,7 +34,7 @@ struct QuickOpenPanel: View {
             .padding(.vertical, 11)
             Divider()
             if results.isEmpty {
-                Text(model.fileIndex == nil ? "Finding files…" : "No Matching Files")
+                Text(model.quickOpenRankedTheFiles ? "No Matching Files" : "Finding files…")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -60,6 +60,8 @@ struct QuickOpenPanel: View {
         }
         .onDisappear { model.quickOpenDisappeared() }
         .onChange(of: model.quickOpenQuery) { selection = 0 }
+        // A choice made among an earlier query's results doesn't carry over to this one's.
+        .onChange(of: model.quickOpenRankedQuery) { selection = 0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick Open")
     }
@@ -70,13 +72,6 @@ struct QuickOpenPanel: View {
         }
         selection = min(max(selection + step, 0), results.count - 1)
         return .handled
-    }
-
-    private func open(_ results: [QuickOpenResult]) {
-        guard results.indices.contains(selection) else {
-            return
-        }
-        model.openQuickly(results[selection].path)
     }
 }
 

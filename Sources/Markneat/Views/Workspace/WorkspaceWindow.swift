@@ -84,10 +84,10 @@ struct WorkspaceWindow: View {
             } message: { confirmation in
                 Text(confirmationMessage(confirmation))
             }
-            .sheet(isPresented: Binding(get: { model.exportProgress != nil }, set: { if !$0 { model.cancelExport() } })) {
+            .sheet(isPresented: Binding(get: { model.showsExportProgress }, set: { if !$0 { model.cancelExport() } })) {
                 PrintProgressSheet(model: model)
             }
-            .sheet(isPresented: Binding(get: { model.folderTransfer != nil }, set: { if !$0 { model.cancelFolderTransfer() } })) {
+            .sheet(isPresented: Binding(get: { model.showsFolderTransfer }, set: { if !$0 { model.cancelFolderTransfer() } })) {
                 FolderTransferSheet(model: model)
             }
             // Dismissed only by its Cancel: one closing as its import ends mustn't cancel the next, still to show.

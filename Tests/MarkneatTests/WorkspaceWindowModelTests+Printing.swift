@@ -62,6 +62,44 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A print's or a folder transfer's progress steps leave alone the flags the window's root and menus read to show
+    /// their sheets and enable their commands, which only their starting and ending change.
+    @Test
+    func progressStepsDontRedrawTheWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        let changes = ObservedChanges {
+            _ = window.showsExportProgress
+            _ = window.showsFolderTransfer
+        }
+        window.exportProgress = 0.1
+        #expect(window.showsExportProgress && changes.count == 1)
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+        window.exportProgress = 0.5
+        window.exportProgress = 0.9
+        #expect(changes.count == 1)
+        window.exportProgress = nil
+        #expect(!window.showsExportProgress && changes.count == 2)
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+
+        window.folderTransfer = FolderTransferProgress(direction: .importing, name: "Folder")
+        #expect(window.showsFolderTransfer && changes.count == 3)
+        for _ in 0..<5 {
+            await Task.yield()
+        }
+        window.folderTransfer?.fraction = 0.5
+        window.folderTransfer?.fraction = 0.9
+        #expect(changes.count == 3)
+        window.folderTransfer = nil
+        #expect(!window.showsFolderTransfer && changes.count == 4)
+        await window.deactivate()
+    }
+
     /// A PDF is of the file it was asked for in, though another opens while the person picks where it goes.
     @Test
     func aPDFIsOfTheFileItWasAskedForIn() async throws {

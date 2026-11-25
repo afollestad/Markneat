@@ -76,7 +76,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.searchResults.map(\.path) == ["Plans.md"])
         let moved = try #require(app.services.workspaces.directory(for: .notes))
         #expect(window.fileIndex?.root == moved)
-        #expect(window.quickOpenResults.map(\.path).contains("Plans.md"))
+        try await waitUntil { window.quickOpenResults.map(\.path).contains("Plans.md") }
         await window.deactivate()
     }
 

@@ -7,6 +7,25 @@ import Testing
 
 /// Switching, closing, and moving files and folders while saves and renames are under way.
 extension WorkspaceWindowModelTests {
+    /// Opening a file selects it and puts it first among the recent files in one write of the workspace states' file,
+    /// which holds every workspace's.
+    @Test
+    func openingAFileWritesTheWorkspaceStatesOnce() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# A\n".utf8).write(to: notes.appendingPathComponent("A.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let store = app.services.workspaceState
+        let writes = store.writes
+        await window.open("A.md")
+        #expect(store.writes == writes + 1)
+        let state = store.state(for: .internal(.notes))
+        #expect(state.selectedFile == "A.md" && state.recentFiles.prefix(2) == ["A.md", "Welcome.md"])
+        await window.deactivate()
+    }
+
     @Test
     func pickingFilesFasterThanTheySaveEndsOnTheLastOne() async throws {
         let app = TestApp()

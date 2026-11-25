@@ -39,12 +39,12 @@ struct SidebarWorkspacesMenu: View {
             Divider()
             Button(MenuCommand.newICloudWorkspace.title) { model.sheet = .newICloudWorkspace }
             Button("Import Folder…") { Task { await model.importFolder() } }
-                .disabled(model.folderTransfer != nil)
+                .disabled(model.showsFolderTransfer)
             if let id = model.internalID, let current = workspaces.first(where: { $0.id == id }) {
                 Divider()
                 Button("Rename “\(current.name)”…") { model.sheet = .renameICloudWorkspace(id) }
                 Button("Export “\(current.name)”…") { Task { await model.exportWorkspace() } }
-                    .disabled(model.folderTransfer != nil)
+                    .disabled(model.showsFolderTransfer)
                 Button("Delete “\(current.name)”…") { model.confirmation = .deleteICloudWorkspace(id) }
                     .disabled(workspaces.count < 2)
             }

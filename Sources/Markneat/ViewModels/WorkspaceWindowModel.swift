@@ -54,7 +54,18 @@ final class WorkspaceWindowModel {
     var fileIndex: WorkspaceFileIndex?
     /// Whether Quick Open shows, and what's typed in it.
     var showsQuickOpen = false
-    var quickOpenQuery = ""
+    var quickOpenQuery = "" {
+        didSet {
+            if quickOpenQuery != oldValue {
+                quickOpenSubmitted = nil
+            }
+        }
+    }
+    /// The files Quick Open lists, ranked off the main actor (`rankQuickOpen()`), and what they were ranked from, which
+    /// lags what's typed and the files while a ranking is under way; `nil` before the first since Quick Open showed with
+    /// anything changed.
+    var quickOpenResults: [QuickOpenResult] = []
+    var quickOpenRankedKey: QuickOpenKey?
     /// What the sidebar's search field holds; results replace the files while it holds something.
     var searchQuery = "" {
         didSet {
@@ -89,7 +100,14 @@ final class WorkspaceWindowModel {
     /// How many times `editorTheme(accent:)` has built the rendered view's theme, which tests count.
     @ObservationIgnored var editorThemeBuilds = 0
     /// How far a print or PDF has got laying itself out, once it has taken long enough to show (`printProgressDelay`).
-    var exportProgress: Double?
+    var exportProgress: Double? {
+        didSet {
+            showsExportProgress = exportProgress != nil
+        }
+    }
+    /// Whether the print's progress sheet shows, which the window's root reads instead of `exportProgress`: reading that
+    /// would redraw the whole window at every step, as each block measured takes one.
+    private(set) var showsExportProgress = false
     /// How far a print or PDF has got laying itself out, shown or not yet.
     @ObservationIgnored var printPrepared: Double?
     /// Images coming into the open file, once they've taken long enough to show (`importingImages(_:)`).
@@ -98,7 +116,14 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var imageImports: [ImageImportProgress] = []
     @ObservationIgnored var dueImageImports: Set<ObjectIdentifier> = []
     /// The folder import or workspace export under way, which the window's progress sheet shows.
-    var folderTransfer: FolderTransferProgress?
+    var folderTransfer: FolderTransferProgress? {
+        didSet {
+            showsFolderTransfer = folderTransfer != nil
+        }
+    }
+    /// Whether a folder transfer is under way, which the window's root (its sheet) and the menus (Import and Export)
+    /// read instead of `folderTransfer`, whose progress would redraw them at every step.
+    private(set) var showsFolderTransfer = false
     /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it:
     /// the sidebar, Quick Open, a link's card.
     private(set) var keyboard: DocumentKeyboard?
@@ -118,8 +143,12 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
     /// The move or copy under way, which the next one waits for (`transfer(_:to:copying:)`).
     @ObservationIgnored var transferring: Task<Void, Never>?
-    /// Quick Open's results, kept until the query, the files, or the recent files change.
-    @ObservationIgnored var quickOpenCache: (key: QuickOpenKey, results: [QuickOpenResult])?
+    /// Follows what Quick Open ranks while it shows (`rankQuickOpen()`), and how many rankings it has made, which tests
+    /// count.
+    @ObservationIgnored var quickOpenRanker: Task<Void, Never>?
+    @ObservationIgnored var quickOpenRankings = 0
+    /// The query Return was pressed on before its results were ranked, whose best match opens once they are.
+    @ObservationIgnored var quickOpenSubmitted: String?
 
     /// The mode the latest ⌘/ asked for while a switch waits on source mode's commit, or on the rendered view's edits
     /// being written out, so a second press undoes the first rather than repeating it.
@@ -255,6 +284,8 @@ final class WorkspaceWindowModel {
         monitor = nil
         autoNameTimer?.cancel()
         searching?.cancel()
+        // Stops its ranking, and drops a Return still waiting for its results.
+        closeQuickOpen()
         exporting?.cancel()
         await stopFolderTransfer()
         await stopImageImports()
