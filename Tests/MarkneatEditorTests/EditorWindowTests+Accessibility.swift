@@ -262,14 +262,22 @@ extension EditorWindowTests {
         #expect(editing.markdown == "First of the part.\n\nSecond part.\n")
     }
 
-    /// The value stops before a block too long to read on each edit, though its text still reads by range.
+    /// The value reads into a long block, even one starting the document, up to its limit; it stops before a block too
+    /// long to read on each edit, though that block's text still reads by range.
     @Test
-    func theValueStopsBeforeALongBlock() throws {
+    func theValueStopsBeforeABlockTooLongToRead() throws {
         let code = (0..<4_000).map { "let value\($0) = \($0)" }.joined(separator: "\n")
-        let editing = Editing("Intro.\n\n```\n\(code)\n```\n\nAfter.\n")
+        let long = Editing("```\n\(code)\n```\n\nAfter.\n")
+        defer { long.close() }
+        let whole = DocumentText(long.document)
+        #expect(long.document.leaves[0].summary.displayLength >= LeafTextCache.threshold)
+        #expect(long.list.canvas.accessibilityValue() as? String == whole.string(in: 0..<whole.length))
+
+        let lines = (0..<15_000).map { "let value\($0) = \($0)" }.joined(separator: "\n")
+        let editing = Editing("Intro.\n\n```\n\(lines)\n```\n\nAfter.\n")
         defer { editing.close() }
         let canvas = editing.list.canvas
-        #expect(editing.document.leaves[1].summary.displayLength >= LeafTextCache.threshold)
+        #expect(editing.document.leaves[1].summary.displayLength >= BlockListView.accessibilityValueBlockLimit)
         #expect(canvas.accessibilityValue() as? String == "Intro.\n")
         let text = DocumentText(editing.document)
         let line = try #require(text.range(ofLine: 3))

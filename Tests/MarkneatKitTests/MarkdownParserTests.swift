@@ -219,6 +219,7 @@ extension MarkdownParserTests {
         for leaf in document.leaves {
             let text = PlainTextProjection.text(of: LeafContentReader.content(of: leaf, in: document))
             #expect(leaf.summary.displayLength == text.utf16.count, "\(fixture.name) \(leaf.kind.name): \(String(reflecting: text))")
+            #expect(leaf.summary.breaks == InlineMeasure.countBreaks(in: text), "\(fixture.name) \(leaf.kind.name): \(String(reflecting: text))")
         }
     }
 }

@@ -7,6 +7,10 @@ extension BlockListView {
     /// How much of the document's text is its accessibility value, at most, in UTF-16 units. VoiceOver reads the text by
     /// ranges and lines; a whole 100 MB document read as one string would take seconds to gather, on each edit.
     static let accessibilityValueLimit = 100_000
+    /// How long a block the accessibility value reads into, at most, in UTF-16 units; it stops before a longer one.
+    /// VoiceOver asks for the value again after each word typed or character deleted, and a block's text is read whole:
+    /// a styled paragraph this long takes about 5 ms.
+    static let accessibilityValueBlockLimit = 262_144
     /// How much of a long block's text one style range covers, at most, in UTF-16 units (`accessibilityStyleRange`).
     static let accessibilityStyleRangeLimit = 4_096
 
@@ -16,7 +20,7 @@ extension BlockListView {
     }
 
     /// The document's text up to `accessibilityValueLimit`, or to the first block too long to read on each edit
-    /// (`LeafTextCache.threshold`), kept until the next edit.
+    /// (`accessibilityValueBlockLimit`), kept until the next edit.
     func accessibilityText() -> String {
         if let accessibilityValueCache {
             return accessibilityValueCache
@@ -27,7 +31,7 @@ extension BlockListView {
         var end = 0
         for leaf in document.leaves {
             let length = leaf.summary.displayLength
-            guard length < LeafTextCache.threshold, end < Self.accessibilityValueLimit else {
+            guard length < Self.accessibilityValueBlockLimit, end < Self.accessibilityValueLimit else {
                 break
             }
             end += length + 1
@@ -86,7 +90,12 @@ extension BlockListView {
 
     /// Selects `range` of the text, or puts the caret at its start, as VoiceOver asks (a heading the rotor found).
     func selectAccessibilityRange(_ range: NSRange) {
-        guard let document, range.location != NSNotFound, !NSEqualRanges(range, accessibilitySelectedRange()) else {
+        guard let document, range.location != NSNotFound else {
+            return
+        }
+        let current = accessibilitySelectedRange()
+        let range = accessibilityRangeOfCharacters(in: range, from: current)
+        guard !NSEqualRanges(range, current) else {
             return
         }
         let text = DocumentText(document)
@@ -254,51 +263,6 @@ extension BlockListView {
             offset = modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
         }
         return accessibilityCharacterRange(at: DocumentText(document).start(ofLeaf: leafIndex) + offset)
-    }
-
-    /// The composed character at `offset`, as a range of the text.
-    func accessibilityCharacterRange(at offset: Int) -> NSRange {
-        guard let text = accessibleText, let (leafIndex, start) = text.leaf(containing: offset) else {
-            return NSRange(location: NSNotFound, length: 0)
-        }
-        let units = text.units(ofLeaf: leafIndex)
-        let local = offset - start
-        guard local < units.count else {
-            return NSRange(location: offset, length: 1)
-        }
-        // A few characters either side are enough to find the composed character's ends.
-        let window = max(local - 16, 0)..<min(local + 16, units.count)
-        let range = (String(decoding: units[window], as: UTF16.self) as NSString).rangeOfComposedCharacterSequence(at: local - window.lowerBound)
-        return NSRange(location: start + window.lowerBound + range.location, length: range.length)
-    }
-
-    /// A block's text and the break after it: the text VoiceOver reads attributes for together. A long block's comes in
-    /// pieces of `accessibilityStyleRangeLimit` (whose attributes are its text's alone, `describe`), since VoiceOver
-    /// fetches the whole range: a 100 MB code block's would take it a few hundred milliseconds.
-    func accessibilityStyleRange(at offset: Int) -> NSRange {
-        guard let text = accessibleText, let (leafIndex, start) = text.leaf(containing: offset) else {
-            return NSRange(location: NSNotFound, length: 0)
-        }
-        let length = length(ofLeaf: leafIndex)
-        guard length >= LeafTextCache.threshold else {
-            return NSRange(location: start, length: length + 1)
-        }
-        let units = text.units(ofLeaf: leafIndex)
-        // A piece's edges move past the second half of a character in two units, so no piece starts or ends in one.
-        func edge(_ piece: Int) -> Int {
-            guard piece > 0 else {
-                return 0
-            }
-            let offset = min(piece * Self.accessibilityStyleRangeLimit, length + 1)
-            return offset < units.count && UTF16.isTrailSurrogate(units[offset]) ? offset + 1 : offset
-        }
-        let local = offset - start
-        var piece = local / Self.accessibilityStyleRangeLimit
-        if local < edge(piece) {
-            piece -= 1
-        }
-        let lower = edge(piece)
-        return NSRange(location: start + lower, length: edge(piece + 1) - lower)
     }
 
     // MARK: - Attributes

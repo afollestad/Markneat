@@ -78,9 +78,10 @@ enum InlineMeasure {
     private static func measureInline(_ node: CMarkNode) -> LeafSummary {
         switch node.type {
         case CMARK_NODE_TEXT, CMARK_NODE_CODE:
-            // cmark gives a line ending its own node, so a text node's literal holds no break to count.
+            // A line ending gets a node of its own, but the text can hold breaks still: a literal U+2028, or an entity's
+            // line feed (`&#10;`), which the view breaks a line at as it does at a hard break.
             let literal = node.literal
-            return LeafSummary(displayLength: literal.utf16.count, words: countWords(in: literal.utf8))
+            return LeafSummary(displayLength: literal.utf16.count, words: countWords(in: literal.utf8), breaks: countBreaks(in: literal))
         case CMARK_NODE_SOFTBREAK:
             return LeafSummary(displayLength: 1, words: 0)
         case CMARK_NODE_LINEBREAK:

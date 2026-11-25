@@ -162,8 +162,9 @@ public struct LeafSummary: BTreeSummary {
     /// The leaf's display text length in UTF-16 code units, for document-wide offsets (find, accessibility).
     public var displayLength: Int
     public var words: Int
-    /// The line breaks inside the leaf's display text (a code block's line feeds, a paragraph's hard breaks), so
-    /// VoiceOver's line numbers add up across the document's B-tree (`DocumentText`).
+    /// The line feeds and U+2028s inside the leaf's display text (a code block's lines, a paragraph's hard breaks, and
+    /// any its text holds as characters), each a line break where it shows, so VoiceOver's line numbers add up across the
+    /// document's B-tree (`DocumentText`).
     public var breaks: Int
 
     public init(displayLength: Int, words: Int, breaks: Int = 0) {
