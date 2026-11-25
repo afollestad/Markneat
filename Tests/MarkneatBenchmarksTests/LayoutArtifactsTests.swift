@@ -148,6 +148,7 @@ struct GatesTests {
         report.paragraphStyleSaveMilliseconds = 501
         report.dividerSaveMilliseconds = 59
         report.definitionsReplaceAllMilliseconds = 1_001
+        report.pasteIntoCellMilliseconds = 1_000
         report.scenarios = [
             Self.scenario("numberedList", slowest: 9),
             Self.scenario("longParagraph", slowest: 49),
@@ -159,6 +160,7 @@ struct GatesTests {
         #expect(gates["replaceAll"]?.passed == false)
         #expect(gates["definitionsReplaceAll"]?.passed == false)
         #expect(gates["definitionsReplaceAll"]?.limit == 1_000)
+        #expect(gates["pasteIntoCell"]?.passed == true && gates["pasteIntoCell"]?.limit == 1_000)
         #expect(gates["styledSpansSave"]?.passed == false)
         // The rich fixture opened on a divider, as writing it out after one edit is held: 3 ms a megabyte past 10.
         #expect(gates["dividerSave"]?.passed == true)

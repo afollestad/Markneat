@@ -74,17 +74,29 @@ extension BlockListView {
                 forgetColumns(of: table)
             }
         }
+        // The last changed row looked at, and the rows of its table above it, as far as counted: the next one, in the
+        // same table, has one more, so rows changed together (a format over a whole table) are counted once, not up to
+        // its sample each.
+        var previous: (leaf: Int, table: UInt64)?
+        var previousRowsAbove = 0
         for leafIndex in changed where leafIndex < document.leaves.count {
-            guard let table = Self.tableID(of: document.leaves[leafIndex].kind), tableColumnWidths[table] != nil else {
+            guard let table = Self.tableID(of: document.leaves[leafIndex].kind) else {
+                previous = nil
                 continue
             }
             var rowsAbove = 0
-            var above = leafIndex - 1
-            while above >= 0, Self.tableID(of: document.leaves[above].kind) == table, rowsAbove <= Self.sampledTableRows {
-                rowsAbove += 1
-                above -= 1
+            if let previous, previous.leaf == leafIndex - 1, previous.table == table {
+                rowsAbove = previousRowsAbove + 1
+            } else {
+                var above = leafIndex - 1
+                while above >= 0, Self.tableID(of: document.leaves[above].kind) == table, rowsAbove <= Self.sampledTableRows {
+                    rowsAbove += 1
+                    above -= 1
+                }
             }
-            if rowsAbove <= Self.sampledTableRows {
+            previous = (leafIndex, table)
+            previousRowsAbove = min(rowsAbove, Self.sampledTableRows + 1)
+            if rowsAbove <= Self.sampledTableRows, tableColumnWidths[table] != nil {
                 forgetColumns(of: table)
             }
         }
@@ -128,7 +140,9 @@ extension BlockListView {
         BlockRenderer.applyTableLayout(layout, alignments: row.table.alignments, to: storage, theme: theme)
         storage.endEditing()
         view.tableLook = TableRowLook(layout: layout, isHeader: look.isHeader)
-        view.needsDisplay = true
+        // Not `needsDisplay`, which lays the row out again first: typing in a column's widest cell refits every row on
+        // screen, at each key. Its caller lays it out next.
+        view.setNeedsDisplay(view.bounds, avoidAdditionalLayout: true)
         return true
     }
 

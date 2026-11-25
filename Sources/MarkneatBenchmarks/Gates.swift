@@ -97,6 +97,7 @@ enum Gates {
             ("selectAllCopy", report.selectAllCopyMilliseconds, commandLimit),
             ("replaceAll", report.replaceAllMilliseconds.map { $0 + (report.replaceAllFindMilliseconds ?? 0) }, 1_000),
             ("definitionsReplaceAll", report.definitionsReplaceAllMilliseconds, 1_000),
+            ("pasteIntoCell", report.pasteIntoCellMilliseconds, 1_000),
             ("codeBlockStyle", report.codeBlockStyleMilliseconds, 1_000),
             ("paragraphStyle", report.paragraphStyleMilliseconds, 1_000),
             // Writing a paragraph of some 18,000 spans afresh, not a save after one edit.

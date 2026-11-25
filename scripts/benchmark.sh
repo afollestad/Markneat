@@ -24,8 +24,8 @@ edit times keystrokes and commands whose cost grows with a block or the document
 Return in a 40,000-item numbered list and in an outline under one bullet, cutting a numbered and a bulleted list in
 two and joining them, typing in a 250 KB paragraph, ⌘A then Paragraph, Bold, or Copy over the rich fixture
 (--size), Replace All over 100,000 matches and over 2,000 link definitions, typing in a link definition above
-100,000 paragraphs, saving each list and a paragraph of 2,000 styled spans, and a key typed after the numbered
-list's save; --scenario runs one.
+100,000 paragraphs, saving each list and a paragraph of 2,000 styled spans, a key typed after the numbered list's
+save, typing in a table column's widest cell, and pasting 4,000 paragraphs into a cell; --scenario runs one.
 
 Run it with nothing else busy: other work on the machine shows up as slow frames.
 USAGE

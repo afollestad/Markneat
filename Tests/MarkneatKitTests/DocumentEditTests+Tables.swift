@@ -208,6 +208,50 @@ extension DocumentEditTests {
         #expect(!pasted.spans.contains { $0.style == .softBreak })
     }
 
+    /// Put together in one pass, a cell's pasted lines are what joining the blocks one by one makes: every span, origin,
+    /// and break where it was, with nothing joined across a line's end, even code ending one block and starting the next.
+    @Test
+    func blocksPastedIntoACellKeepWhatEachHolds() {
+        let markdown = """
+        `code` at the start, **bold** and *emphasis*, **bold *inner* [link **x**](https://b.example)** ***both***
+
+        [link](https://a.example) then ~~struck~~ <u>under</u> `end`
+
+        # **Heading** `code`
+
+        - `code` starting an item with ![image](a.png)
+        - [x] task `code`
+
+        > quote with **bold**\
+        > on a second line
+
+        ```swift
+        let code = 1
+        ```
+
+        | `a` | **b** |
+        | - | - |
+        | [c](https://c.example) | d |
+
+        A paragraph whose text runs
+        over lines, with *emphasis
+        across them*
+        """
+        // Also with the line break a copy ended right after, put back before text in the cell.
+        let fragment = DocumentFragment(markdown: markdown, trailingBreak: .backslash)
+        let separator = InlineContent(text: "\u{2028}", spans: [InlineSpan(0..<1, .hardBreak(.backslash))])
+        for beforeText in [false, true] {
+            let document = (beforeText ? fragment.restoringTrailingBreak : fragment).document
+            let blocks = document.leaves.indices.map { document.content(at: $0) }.filter { $0.length > 0 }
+            let joined = blocks.reduce(InlineContent.empty) { result, content in
+                (result.length > 0 ? result.appending(separator) : result).appending(content.asInline.onOneLine)
+            }
+            #expect(fragment.cellContent(beforeText: beforeText) == joined)
+            #expect(joined.spans.contains { $0.style == .hardBreak(.backslash) } && !joined.origins.isEmpty)
+            #expect(joined.text.hasSuffix("\u{2028}") == beforeText)
+        }
+    }
+
     @Test
     func formattingReachesTheCellsItCovers() {
         var document = MarkdownParser.parse(SourceBuffer("| one | two |\n| - | - |\n"))

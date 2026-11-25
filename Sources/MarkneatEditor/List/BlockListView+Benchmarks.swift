@@ -122,6 +122,12 @@ extension BlockListView {
         _ = window?.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: nil)
     }
 
+    /// ⌘V, from `pasteboard` instead of the system's, which the view reads pastes from from then on.
+    public func pressPaste(from pasteboard: NSPasteboard) {
+        self.pasteboard = pasteboard
+        _ = window?.firstResponder?.tryToPerform(#selector(NSText.paste(_:)), with: nil)
+    }
+
     /// Every match for `target` in the text find searches, block by block, as the find bar finds them.
     public func findMatches(of target: String) -> [NSRange] {
         guard let document else {

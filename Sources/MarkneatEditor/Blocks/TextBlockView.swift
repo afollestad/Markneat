@@ -78,7 +78,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
 
     init() {
         let storage = NSTextStorage()
-        let layoutManager = NSLayoutManager()
+        let layoutManager = BlockLayoutManager()
         let container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         container.widthTracksTextView = false

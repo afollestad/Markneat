@@ -12,13 +12,14 @@ import MarkneatKit
 /// a paragraph over it, and an item holding 40,000 items; and saving the rich fixture opening on a `---` divider after
 /// one edit; typing in a link definition's label and in its destination above 100,000 paragraphs holding brackets, and
 /// Replace All over 2,000 link definitions' destinations; and a letter typed into the empty paragraph Return twice leaves
-/// mid-way through a 40,000-item numbered list and a bulleted one, and Backspace, by turns.
+/// mid-way through a 40,000-item numbered list and a bulleted one, and Backspace, by turns; and typing in the widest cell
+/// of a table's column near its top, and pasting thousands of paragraphs into a table's cell.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
         "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave", "definitionLabel", "definitionDestination",
-        "definitionsReplaceAll", "numberedListCut", "bulletListCut"
+        "definitionsReplaceAll", "numberedListCut", "bulletListCut", "tableWidestCell", "pasteIntoCell"
     ]
 
     /// How many items each list has, and the size of the paragraph typed in: just under
@@ -32,6 +33,8 @@ enum EditBenchmark {
     /// How many lines the code block Paragraph makes a paragraph has, each read as six spans: raw HTML, code, emphasis,
     /// two links, and a break.
     static let codeLineCount = 3_000
+    /// How many paragraphs are pasted into a table's cell.
+    static let pastedParagraphs = 4_000
     /// How many paragraphs follow the link definition typed in, each with brackets naming no definition: some 10 MB.
     static let bracketedParagraphs = 100_000
     /// How many link definitions Replace All rewrites, each with a paragraph naming it.
@@ -68,6 +71,9 @@ enum EditBenchmark {
         /// Writing the rich fixture out after one typed character, opened on a `---` divider with text under it, which a
         /// `---` or `...` line anywhere below would make front matter (`MarkdownSerializer`).
         var dividerSaveMilliseconds: Double?
+        /// ⌘V of `pastedParagraphs` paragraphs into a cell of a row deep in a table, each a line of the cell, through
+        /// drawing.
+        var pasteIntoCellMilliseconds: Double?
         /// Replace All over `replacedDefinitions` link definitions' destinations, through drawing.
         var definitionsReplaceAllMilliseconds: Double?
         var artifacts = ArtifactCounts()
@@ -82,51 +88,60 @@ enum EditBenchmark {
         // Made once, for the first ⌘A command: each parses it into a view of its own.
         var rich: String?
         for scenario in scenarioNames where name == nil || name == scenario {
-            switch scenario {
-            case "numberedList":
-                let shown = keystrokes(scenario, in: numberedList(), at: (listItems / 2, .max), keys: listKeys, typingAfterSave: true, into: &report)
-                report.numberedListSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
-            case "outline":
-                let shown = keystrokes(scenario, in: outline(), at: (listItems / 2, .max), keys: listKeys, into: &report)
-                report.outlineSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
-            case "longParagraph":
-                let paragraph = longParagraph()
-                let keys = (0..<60).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
-                _ = keystrokes(scenario, in: paragraph, at: (0, paragraph.utf16.count / 2), keys: keys, into: &report)
-            case "replaceAll":
-                replaceAll(into: &report)
-            case "dragBlock":
-                dragBlock(into: &report)
-            case "codeBlockStyle":
-                let lines = MarkdownParser.parse(SourceBuffer(hardBrokenLines()))
-                report.codeBlockStyleMilliseconds = selectAll(scenario, in: lines, into: &report) { list in
-                    list.pressBlockStyle(.codeBlock)
-                }
-            case "paragraphStyle":
-                var shown: MarkdownDocument?
-                report.paragraphStyleMilliseconds = selectAll(scenario, in: MarkdownParser.parse(SourceBuffer(codeLines())), into: &report) { list in
-                    list.pressBlockStyle(.paragraph)
-                    shown = list.shownDocument
-                }
-                report.paragraphStyleSaveMilliseconds = shown.map { Percentiles.round(ScrollBenchmark.serializeTime($0)) }
-            case "styledSpans":
-                report.styledSpansSaveMilliseconds = Percentiles.round(
-                    ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
-                )
-            case "definitionLabel", "definitionDestination", "definitionsReplaceAll":
-                definitions(scenario, into: &report)
-            case "numberedListCut", "bulletListCut":
-                listCut(scenario, in: scenario == "numberedListCut" ? numberedList() : bulletList(), into: &report)
-            default:
-                let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
-                rich = markdown
-                report.fileMegabytes = Percentiles.round(Double(markdown.utf8.count) / 1_000_000)
-                command(scenario, over: markdown, into: &report)
+            // A pool each, as the app gets one per event: what a scenario lets go of (its window, and the document
+            // view in it) would otherwise pile up until the run ends, and later scenarios would run beside it.
+            autoreleasepool {
+                run(scenario, megabytes: megabytes, rich: &rich, into: &report)
             }
         }
         report.conditions = conditions.merged(with: .now())
         report.gates = Gates.edit(report)
         return report
+    }
+
+    /// Scenario `scenario`, its results put in the report; `rich` is the rich fixture of `megabytes` MB once made.
+    private static func run(_ scenario: String, megabytes: Int, rich: inout String?, into report: inout Report) {
+        switch scenario {
+        case "numberedList":
+            let shown = keystrokes(scenario, in: numberedList(), at: (listItems / 2, .max), keys: listKeys, typingAfterSave: true, into: &report)
+            report.numberedListSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
+        case "outline":
+            let shown = keystrokes(scenario, in: outline(), at: (listItems / 2, .max), keys: listKeys, into: &report)
+            report.outlineSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
+        case "longParagraph":
+            typeInLongParagraph(into: &report)
+        case "replaceAll":
+            replaceAll(into: &report)
+        case "dragBlock":
+            dragBlock(into: &report)
+        case "codeBlockStyle":
+            let lines = MarkdownParser.parse(SourceBuffer(hardBrokenLines()))
+            report.codeBlockStyleMilliseconds = selectAll(scenario, in: lines, into: &report) { list in
+                list.pressBlockStyle(.codeBlock)
+            }
+        case "paragraphStyle":
+            var shown: MarkdownDocument?
+            report.paragraphStyleMilliseconds = selectAll(scenario, in: MarkdownParser.parse(SourceBuffer(codeLines())), into: &report) { list in
+                list.pressBlockStyle(.paragraph)
+                shown = list.shownDocument
+            }
+            report.paragraphStyleSaveMilliseconds = shown.map { Percentiles.round(ScrollBenchmark.serializeTime($0)) }
+        case "styledSpans":
+            report.styledSpansSaveMilliseconds = Percentiles.round(
+                ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
+            )
+        case "definitionLabel", "definitionDestination", "definitionsReplaceAll":
+            definitions(scenario, into: &report)
+        case "tableWidestCell", "pasteIntoCell":
+            table(scenario, into: &report)
+        case "numberedListCut", "bulletListCut":
+            listCut(scenario, in: scenario == "numberedListCut" ? numberedList() : bulletList(), into: &report)
+        default:
+            let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
+            rich = markdown
+            report.fileMegabytes = Percentiles.round(Double(markdown.utf8.count) / 1_000_000)
+            command(scenario, over: markdown, into: &report)
+        }
     }
 
     /// The rich fixture's `markdown` opening on a `---` divider and a line of text instead of its front matter, its own
@@ -163,6 +178,13 @@ enum EditBenchmark {
         }
     }
 
+    /// Letters, a space after each five, in the middle of a paragraph just under the size that shows as segments.
+    private static func typeInLongParagraph(into report: inout Report) {
+        let paragraph = longParagraph()
+        let keys = (0..<60).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+        _ = keystrokes("longParagraph", in: paragraph, at: (0, paragraph.utf16.count / 2), keys: keys, into: &report)
+    }
+
     /// Two letters then Return, over and over, at the end of a list's item: each Return makes an item that the next
     /// letters go into, so none ends the list.
     private static let listKeys = (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
@@ -171,7 +193,7 @@ enum EditBenchmark {
     /// each ("\n" is Return), returning the document they made. With `typingAfterSave`, then saves it as autosave does
     /// and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the view goes on
     /// from the document the save wrote, as a session's does.
-    private static func keystrokes(
+    static func keystrokes(
         _ name: String,
         in markdown: String,
         at place: (leaf: Int, offset: Int),

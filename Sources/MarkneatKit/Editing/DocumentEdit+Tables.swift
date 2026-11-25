@@ -395,22 +395,39 @@ extension DocumentFragment {
 
     /// `cellContent`, ending in the line break the copy ended right after where it goes before text in its cell
     /// (`beforeText`, `MarkdownDocument.paste(_:inRowAt:from:to:)`), as `paste(_:at:)` puts it back.
+    ///
+    /// Put together in one pass, not block by block with `InlineContent.appending`, which copies all that came before
+    /// each time: a paste of thousands of paragraphs would take minutes. Nothing joins across blocks, as `appending`
+    /// can join runs: a line break, which joins nothing, lies between every two.
     func cellContent(beforeText: Bool) -> InlineContent {
         let document = (beforeText ? restoringTrailingBreak : self).document
-        var result = InlineContent.empty
+        var text = ""
+        var spans: [InlineSpan] = []
+        var origins: [InlineOrigin] = []
+        var length = 0
         for index in document.leaves.indices {
             let content = document.content(at: index)
             // A divider, a table's delimiter row, or an empty paragraph says nothing in text, so it breaks no line.
             guard content.length > 0 else {
                 continue
             }
-            if result.length > 0 {
-                result = result.appending(InlineContent(text: "\u{2028}", spans: [InlineSpan(0..<1, .hardBreak(.backslash))]))
+            if length > 0 {
+                text += "\u{2028}"
+                spans.append(InlineSpan(length..<(length + 1), .hardBreak(.backslash)))
+                length += 1
             }
             // On one line, as a cell holds its text: a soft break would be written as the space it shows, and read back as
             // one, unlike the model's (`InlineContent.onOneLine`).
-            result = result.appending(content.asInline.onOneLine)
+            let line = content.asInline.onOneLine
+            text += line.text
+            spans += line.spans.map { InlineSpan(($0.range.lowerBound + length)..<($0.range.upperBound + length), $0.style) }
+            origins += line.origins.map { origin in
+                let range = origin.displayRange
+                return InlineOrigin(displayRange: (range.lowerBound + length)..<(range.upperBound + length), source: origin.source)
+            }
+            length += line.length
         }
-        return result
+        // Sorted, as each line's are, and the lines one after another.
+        return InlineContent(text: text, spans: spans, origins: origins)
     }
 }
