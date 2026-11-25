@@ -15,6 +15,7 @@ final class AppLifecycle {
     func prepareToQuit() async -> Bool {
         for model in services.windows.models {
             await model.stopFolderTransfer()
+            await model.stopImageImports()
             // A move under way finishes first: quitting halfway could leave its notes' links unrewritten.
             await model.transferring?.value
             await model.document?.commitPendingText()

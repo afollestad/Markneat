@@ -16,8 +16,10 @@ public enum AssetImporter {
     }
 
     /// The source to write for `file`, an image dropped or chosen for a document in `documentDirectory`. A symlink is
-    /// copied as the file it points at: a link's relative target would point nowhere from `assets`.
-    public static func importFile(_ file: URL, into documentDirectory: URL) throws -> Imported {
+    /// copied as the file it points at: a link's relative target would point nowhere from `assets`. Blocks while it
+    /// copies, which for a large file, or one a cloud provider has to download first, can take long: `progress` counts
+    /// its bytes (`byteCount(of:into:)`) and stops it.
+    public static func importFile(_ file: URL, into documentDirectory: URL, progress: CopyProgress? = nil) throws -> Imported {
         if let path = relativePath(of: file, from: documentDirectory) {
             return Imported(source: path, copy: nil, madeFolder: false)
         }
@@ -27,20 +29,34 @@ public enum AssetImporter {
         let pathExtension = (file.pathExtension.isEmpty ? original.pathExtension : file.pathExtension).lowercased()
         let (destination, madeFolder) = try uniqueDestination(stem: stem, pathExtension: pathExtension, in: documentDirectory)
         try making(destination, madeFolder: madeFolder) {
-            try CoordinatedFiles.copy(original, to: destination)
+            try CoordinatedFiles.copy(original, to: destination, progress: progress)
         }
+        progress?.advance(by: byteCount(of: file, into: documentDirectory))
         return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
     }
 
+    /// The bytes importing `file` into `documentDirectory` copies (`importFile`): none for a file already under it.
+    /// A file a cloud provider has evicted still has its size.
+    public static func byteCount(of file: URL, into documentDirectory: URL) -> Int64 {
+        guard relativePath(of: file, from: documentDirectory) == nil,
+              let size = try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize else {
+            return 0
+        }
+        return Int64(size)
+    }
+
     /// The source to write for image `data` (a pasted screenshot), saved as `name.pathExtension` in the document's
-    /// `assets` folder.
-    public static func importData(_ data: Data, named name: String, pathExtension: String, into documentDirectory: URL) throws -> Imported {
+    /// `assets` folder; `progress` counts its bytes once it's written.
+    public static func importData(
+        _ data: Data, named name: String, pathExtension: String, into documentDirectory: URL, progress: CopyProgress? = nil
+    ) throws -> Imported {
         let (destination, madeFolder) = try uniqueDestination(
             stem: sanitizedStem(name), pathExtension: pathExtension.lowercased(), in: documentDirectory
         )
         try making(destination, madeFolder: madeFolder) {
             try CoordinatedFiles.write(data, to: destination)
         }
+        progress?.advance(by: Int64(data.count))
         return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
     }
 
@@ -96,7 +112,7 @@ public enum AssetImporter {
 
     /// `file`'s path from `directory`, when it's inside it, with `%`, `#`, and `?` percent-encoded: unencoded, a source
     /// reads them as an escape, a fragment, and a query (`ImageReference`).
-    static func relativePath(of file: URL, from directory: URL) -> String? {
+    public static func relativePath(of file: URL, from directory: URL) -> String? {
         let fileComponents = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         let directoryComponents = directory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         guard fileComponents.count > directoryComponents.count, Array(fileComponents.prefix(directoryComponents.count)) == directoryComponents else {

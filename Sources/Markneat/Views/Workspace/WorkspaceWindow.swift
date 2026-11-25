@@ -90,6 +90,10 @@ struct WorkspaceWindow: View {
             .sheet(isPresented: Binding(get: { model.folderTransfer != nil }, set: { if !$0 { model.cancelFolderTransfer() } })) {
                 FolderTransferSheet(model: model)
             }
+            // Dismissed only by its Cancel: one closing as its import ends mustn't cancel the next, still to show.
+            .sheet(isPresented: Binding(get: { model.imageImport != nil }, set: { if !$0, model.imageImport != nil { model.cancelImageImport() } })) {
+                ImageImportSheet(model: model)
+            }
             .alert(
                 model.error?.title ?? "",
                 isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }),
@@ -172,6 +176,28 @@ private struct PrintProgressSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { model.cancelExport() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 320)
+    }
+}
+
+/// Images pasted, dropped, or inserted, copying beside the file, once that has taken a moment (a large file, one a
+/// cloud provider has to download first), which can be stopped.
+private struct ImageImportSheet: View {
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        let progress = model.imageImport
+        VStack(alignment: .leading, spacing: 12) {
+            Text(progress?.count == 1 ? "Copying Image…" : "Copying Images…")
+                .font(.headline)
+            ProgressView(value: progress?.fraction ?? 0)
+            HStack {
+                Spacer()
+                Button("Cancel") { model.cancelImageImport() }
                     .keyboardShortcut(.cancelAction)
             }
         }

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditor
 import MarkneatKit
 import Observation
 import SwiftUI
@@ -91,6 +92,11 @@ final class WorkspaceWindowModel {
     var exportProgress: Double?
     /// How far a print or PDF has got laying itself out, shown or not yet.
     @ObservationIgnored var printPrepared: Double?
+    /// Images coming into the open file, once they've taken long enough to show (`importingImages(_:)`).
+    var imageImport: ImageImportProgress?
+    /// Every image import under way, shown or not yet, oldest first, and those that have taken long enough to show.
+    @ObservationIgnored var imageImports: [ImageImportProgress] = []
+    @ObservationIgnored var dueImageImports: Set<ObjectIdentifier> = []
     /// The folder import or workspace export under way, which the window's progress sheet shows.
     var folderTransfer: FolderTransferProgress?
     /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it:
@@ -251,6 +257,7 @@ final class WorkspaceWindowModel {
         searching?.cancel()
         exporting?.cancel()
         await stopFolderTransfer()
+        await stopImageImports()
         // A move under way finishes, its links rewritten, before the window lets go; ones queued behind it see the
         // window inactive and don't start.
         await transferring?.value

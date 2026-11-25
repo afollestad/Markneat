@@ -159,12 +159,16 @@ extension BlockListView {
         selection.map { $0.deletable(in: document, shownWhole: selectsWhole) ?? ($0.start, $0.start) } ?? selectedRange()
     }
 
-    /// `fragment`'s blocks in place of the selection, or at the caret, as one undo step named `name`; the caret goes
-    /// after them. Returns whether they went in; `refused` runs only when they didn't and the file can't hold them
-    /// (`commitStructural`).
+    /// `fragment`'s blocks in place of the selection, or at the caret, or over `given` (`pasteTarget(in:)`'s form), as
+    /// one undo step named `name`; the caret goes after them, taking the keyboard unless `takingKeyboard` is false
+    /// (`placeCaret(at:takingKeyboard:)`). Returns whether they went in; `refused` runs only when they didn't and the
+    /// file can't hold them (`commitStructural`).
     @discardableResult
-    func pasteFragment(_ fragment: DocumentFragment, named name: String, refused: (() -> Void)? = nil) -> Bool {
-        guard let document, let target = pasteTarget(in: document) else {
+    func pasteFragment(
+        _ fragment: DocumentFragment, named name: String, over given: (start: DocumentPosition, end: DocumentPosition)? = nil,
+        takingKeyboard: Bool = true, refused: (() -> Void)? = nil
+    ) -> Bool {
+        guard let document, let target = given ?? pasteTarget(in: document) else {
             refused?()
             NSSound.beep()
             return false
@@ -182,7 +186,11 @@ extension BlockListView {
             end = document.paste(fragment, at: position)
         }
         if committed, let end {
-            placeCaretOrTakeKeyboard(at: end)
+            if takingKeyboard {
+                placeCaretOrTakeKeyboard(at: end)
+            } else {
+                placeCaret(at: end, takingKeyboard: false)
+            }
         }
         return committed
     }
@@ -221,9 +229,10 @@ extension BlockListView {
     /// the edit), not when the app took it and a reload then replaced it (`commitStructural`).
     @discardableResult
     func pasteIntoCell(
-        _ target: (start: DocumentPosition, end: DocumentPosition), fragment: DocumentFragment, named name: String, refused: (() -> Void)? = nil
+        _ target: (start: DocumentPosition, end: DocumentPosition), fragment: DocumentFragment, named name: String,
+        takingKeyboard: Bool = true, refused: (() -> Void)? = nil
     ) -> Bool {
-        pasteIntoCell(target, named: name, refused: refused) { document in
+        pasteIntoCell(target, named: name, takingKeyboard: takingKeyboard, refused: refused) { document in
             document.cellPaste(fragment, inRowAt: target.start.index, from: target.start.offset, to: target.end.offset)
         }
     }
@@ -232,8 +241,8 @@ extension BlockListView {
     /// nothing to put there beeps.
     @discardableResult
     private func pasteIntoCell(
-        _ target: (start: DocumentPosition, end: DocumentPosition), named name: String, refused: (() -> Void)? = nil,
-        content: (MarkdownDocument) -> InlineContent
+        _ target: (start: DocumentPosition, end: DocumentPosition), named name: String, takingKeyboard: Bool = true,
+        refused: (() -> Void)? = nil, content: (MarkdownDocument) -> InlineContent
     ) -> Bool {
         let row = target.start.index
         guard var shown = document else {
@@ -253,7 +262,7 @@ extension BlockListView {
             end = document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: inserted)
         }
         if committed, let end {
-            placeCaret(at: end)
+            placeCaret(at: end, takingKeyboard: takingKeyboard)
         }
         return committed
     }

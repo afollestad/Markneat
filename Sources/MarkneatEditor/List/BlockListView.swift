@@ -173,6 +173,8 @@ public final class BlockListView: NSScrollView {
     var loadedImages: Set<String> = []
     /// The drag last asked about, by sequence number, and whether it brings images (`dragHoldsImages(_:)`).
     var imageDrag: (sequence: Int, holdsImages: Bool)?
+    /// The images last set coming in (`insert(_:)`), which the next wait for, so images go in in the order they came.
+    var imageImport: Task<Bool, Never>?
     /// The outline and handle over the image under the pointer, while there's one (`BlockListView+ImageResize.swift`).
     var imageOverlay: ImageResizeOverlay?
     /// Whether this document may load images from the web, which the person allows document by document.

@@ -12,7 +12,7 @@ extension EditorWindowTests {
     /// Images that don't go in leave nothing behind: a later image in the batch that can't be brought in, or a refused
     /// edit, takes back the copies already made, and an `assets` folder made for them, but not one that was there.
     @Test
-    func imagesThatDontGoInLeaveNoCopies() throws {
+    func imagesThatDontGoInLeaveNoCopies() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let elsewhere = try TemporaryFolder()
@@ -27,19 +27,122 @@ extension EditorWindowTests {
         editing.place(0, 7)
 
         let gone = elsewhere.url.appendingPathComponent("gone.png")
-        #expect(!editing.list.insert([.file(gone)]))
+        #expect(await Self.wentIn([.file(gone)], in: editing) == false)
         #expect(!FileManager.default.fileExists(atPath: assets.path))
-        #expect(!editing.list.insert([.file(shot), .file(gone)]))
+        #expect(await Self.wentIn([.file(shot), .file(gone)], in: editing) == false)
         #expect(!FileManager.default.fileExists(atPath: assets.path))
         editing.controller.commit = { _, _ in nil }
-        #expect(!editing.list.insert([.file(shot), .data(png, pathExtension: "png")]))
+        #expect(await Self.wentIn([.file(shot), .data(png, pathExtension: "png")], in: editing) == false)
         #expect(!FileManager.default.fileExists(atPath: assets.path))
         #expect(editing.markdown == "Before after.\n")
 
         try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
         try png.write(to: assets.appendingPathComponent("kept.png"))
-        #expect(!editing.list.insert([.file(shot)]))
+        #expect(await Self.wentIn([.file(shot)], in: editing) == false)
         #expect(try FileManager.default.contentsOfDirectory(atPath: assets.path) == ["kept.png"])
+    }
+
+    /// A dropped file that its app deletes as the drag ends (the screenshot thumbnail's), before its copy gets to it,
+    /// still goes in: it was cloned as it dropped.
+    @Test
+    func aDroppedFileDeletedAsTheDragEndsStillGoesIn() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let elsewhere = try TemporaryFolder()
+        defer { elsewhere.cleanUp() }
+        let png = try Self.png(width: 4, height: 4)
+        let shot = elsewhere.url.appendingPathComponent("Screenshot 2026-11-25.png")
+        try png.write(to: shot)
+        let editing = Editing("Before after.\n")
+        defer { editing.close() }
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+
+        editing.place(0, 7)
+        let task = try #require(editing.list.insertDropped([.file(shot)]))
+        try FileManager.default.removeItem(at: shot)
+        #expect(await task.value)
+        #expect(editing.markdown == "Before ![Screenshot 2026-11-25](assets/Screenshot-2026-11-25.png)after.\n")
+        #expect(try Data(contentsOf: folder.url.appendingPathComponent("assets/Screenshot-2026-11-25.png")) == png)
+    }
+
+    /// A dropped file an app holds with unsaved edits (Preview's markup) goes in with them: its copy is the file's own
+    /// coordinated read, which has the app save first, not its clone's.
+    @Test
+    func aDroppedFileGoesInWithItsAppsUnsavedEdits() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let elsewhere = try TemporaryFolder()
+        defer { elsewhere.cleanUp() }
+        let shot = elsewhere.url.appendingPathComponent("shot.png")
+        try Self.png(width: 4, height: 4).write(to: shot)
+        let edited = try Self.png(width: 8, height: 8)
+        let editor = SavingEditor(of: shot, saving: edited)
+        defer { NSFileCoordinator.removeFilePresenter(editor) }
+        let editing = Editing("Before after.\n")
+        defer { editing.close() }
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+
+        editing.place(0, 7)
+        let task = try #require(editing.list.insertDropped([.file(shot)]))
+        #expect(await task.value)
+        #expect(try Data(contentsOf: folder.url.appendingPathComponent("assets/shot.png")) == edited)
+    }
+
+    /// The clones a drop holds go once its images have gone in, or once they're refused at once; a locked file isn't
+    /// cloned, as its clone would be locked past removing.
+    @Test
+    func aDropsClonesGoAfterwards() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let elsewhere = try TemporaryFolder()
+        defer { elsewhere.cleanUp() }
+        let shot = elsewhere.url.appendingPathComponent("shot.png")
+        try Self.png(width: 4, height: 4).write(to: shot)
+        let editing = Editing("Before after.\n\n```\ncode\n```\n")
+        defer { editing.close() }
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+
+        let (held, clones) = BlockListView.held([.file(shot)], outside: folder.url)
+        let into = try #require(clones)
+        #expect(held != [.file(shot)] && FileManager.default.fileExists(atPath: into.path))
+        editing.place(0, 7)
+        #expect(await editing.list.insert(held, held: into)?.value == true)
+        #expect(!FileManager.default.fileExists(atPath: into.path))
+
+        let (refused, refusedClones) = BlockListView.held([.file(shot)], outside: folder.url)
+        let refusedInto = try #require(refusedClones)
+        editing.place(1, 1)
+        #expect(editing.list.insert(refused, held: refusedInto) == nil)
+        #expect(!FileManager.default.fileExists(atPath: refusedInto.path))
+
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: shot.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: shot.path) }
+        let (lockedHeld, lockedClones) = BlockListView.held([.file(shot)], outside: folder.url)
+        #expect(lockedHeld == [.file(shot)] && lockedClones == nil)
+    }
+
+    /// Pasted TIFF, which AppKit puts on the pasteboard, is saved as PNG.
+    @Test
+    func pastedTIFFIsSavedAsPNG() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.test." + UUID().uuidString))
+        defer { pasteboard.releaseGlobally() }
+        let tiff = try #require(NSBitmapImageRep(data: try Self.png(width: 4, height: 4))?.tiffRepresentation)
+        let editing = Editing("Before after.\n")
+        defer { editing.close() }
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.pasteboard = pasteboard
+        pasteboard.clearContents()
+        pasteboard.setData(tiff, forType: .tiff)
+        editing.place(0, 7)
+        editing.list.paste(asPlainText: false)
+        let wentIn = await editing.list.imageImport?.value
+        #expect(wentIn == true)
+        #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
+        let saved = try Data(contentsOf: folder.url.appendingPathComponent("assets/image.png"))
+        #expect(saved.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        #expect(NSBitmapImageRep(data: saved)?.pixelsWide == 4)
     }
 
     /// Images chosen in Insert ▸ Image's panel go in at the caret though the file was shown afresh meanwhile (a save
@@ -183,4 +286,36 @@ private final class ImagePanel {
 @Observable
 private final class EditCount {
     var count = 0
+}
+
+extension EditorWindowTests {
+    /// Whether `images` went in, as `BlockListView.insert(_:)` tells once they're copied; `nil` when refused at once.
+    static func wentIn(_ images: [BlockListView.ImageImport], in editing: Editing) async -> Bool? {
+        await editing.list.insert(images)?.value
+    }
+}
+
+/// An app holding a file with unsaved edits, which it saves when a coordinated read asks.
+private nonisolated final class SavingEditor: NSObject, NSFilePresenter, @unchecked Sendable {
+    let presentedItemURL: URL?
+    let presentedItemOperationQueue = OperationQueue()
+    private let edited: Data
+
+    init(of file: URL, saving edited: Data) {
+        presentedItemURL = file
+        self.edited = edited
+        super.init()
+        NSFileCoordinator.addFilePresenter(self)
+    }
+
+    func savePresentedItemChanges(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        do {
+            if let url = presentedItemURL {
+                try edited.write(to: url)
+            }
+            completionHandler(nil)
+        } catch {
+            completionHandler(error)
+        }
+    }
 }

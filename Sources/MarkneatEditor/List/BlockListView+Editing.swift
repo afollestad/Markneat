@@ -418,8 +418,9 @@ extension BlockListView {
         }
     }
 
-    /// Puts the caret in leaf `position.index` at its offset, scrolling it into view first.
-    func placeCaret(at position: DocumentPosition) {
+    /// Puts the caret in leaf `position.index` at its offset, scrolling it into view first; without `takingKeyboard`,
+    /// the block keeps it to show once the keyboard comes back, wherever the keyboard is (the find bar, the sidebar).
+    func placeCaret(at position: DocumentPosition, takingKeyboard: Bool = true) {
         // Placed, not moved up or down: the next ↑ or ↓ starts from here.
         stickyX = nil
         guard index.count > 0 else {
@@ -433,7 +434,13 @@ extension BlockListView {
         guard let view = mounted[item]?.view, view.isEditable else {
             return
         }
-        window?.makeFirstResponder(view)
+        if takingKeyboard {
+            window?.makeFirstResponder(view)
+        } else {
+            // What the keyboard comes back to, and Find Next goes on from: the block a commit just showed afresh,
+            // whose old view, pooled, was the one kept.
+            keyboardBlock = view
+        }
         select(position.offset, in: view)
         view.scrollRangeToVisible(view.selectedRange())
     }

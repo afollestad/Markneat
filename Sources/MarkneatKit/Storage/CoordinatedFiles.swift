@@ -54,8 +54,15 @@ enum CoordinatedFiles {
         }
     }
 
-    static func copy(_ source: URL, to destination: URL) throws {
+    /// Copies `source` to `destination`, a name nothing else holds. With `progress`, it counts the bytes copied there
+    /// and stops, throwing `CocoaError(.userCancelled)` and leaving no partial copy, once it's cancelled; `clones` is
+    /// for tests, to copy a file's bytes where the volume would clone it at once.
+    static func copy(_ source: URL, to destination: URL, progress: CopyProgress? = nil, clones: Bool = true) throws {
         let coordinator = NSFileCoordinator()
+        guard progress?.waits(in: coordinator) ?? true else {
+            throw CocoaError(.userCancelled)
+        }
+        defer { _ = progress?.waits(in: nil) }
         var coordinationError: NSError?
         var copyError: (any Error)?
         coordinator.coordinate(
@@ -66,14 +73,69 @@ enum CoordinatedFiles {
             error: &coordinationError
         ) { origin, target in
             do {
-                try FileManager.default.copyItem(at: origin, to: target)
+                if let progress {
+                    try copyFile(origin, to: target, progress: progress, clones: clones)
+                } else {
+                    try FileManager.default.copyItem(at: origin, to: target)
+                }
             } catch {
                 copyError = error
             }
         }
+        // A copy made before the cancel reached it is the caller's to take back (`AssetImporter.discard`), as one that
+        // finished just before the cancel is: thrown here, it would be left behind.
         if let error = coordinationError ?? copyError {
-            throw error
+            throw progress?.isCancelled == true ? CocoaError(.userCancelled) : error
         }
+    }
+
+    /// Copies a file as `FileManager.copyItem` does (`copyfile`, cloning where the volume can), reporting its bytes as
+    /// they go and stopping between chunks once `progress` is cancelled.
+    private static func copyFile(_ source: URL, to destination: URL, progress: CopyProgress, clones: Bool) throws {
+        guard !progress.isCancelled else {
+            throw CocoaError(.userCancelled)
+        }
+        guard let state = copyfile_state_alloc() else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        defer { copyfile_state_free(state) }
+        let callback: copyfile_callback_t = { what, stage, state, _, _, context in
+            guard let context else {
+                return COPYFILE_CONTINUE
+            }
+            // Continuing past a failed write (a full disk, a volume gone) tries it again, forever: it fails, as
+            // `FileManager.copyItem` does, with the write's `errno`.
+            if what == COPYFILE_COPY_DATA, stage == COPYFILE_ERR {
+                return COPYFILE_QUIT
+            }
+            let progress = Unmanaged<CopyProgress>.fromOpaque(context).takeUnretainedValue()
+            if what == COPYFILE_COPY_DATA, stage == COPYFILE_PROGRESS, let state {
+                var copied: off_t = 0
+                copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied)
+                progress.reach(copied)
+            }
+            return progress.isCancelled ? COPYFILE_QUIT : COPYFILE_CONTINUE
+        }
+        copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(callback, to: UnsafeRawPointer.self))
+        copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), Unmanaged.passUnretained(progress).toOpaque())
+        // `COPYFILE_EXCL`, so a name taken meanwhile is never written over, nor removed below as a partial copy.
+        let flags = clones ? COPYFILE_CLONE : COPYFILE_ALL | COPYFILE_EXCL | COPYFILE_NOFOLLOW_SRC
+        // Cleared: stopped by the callback, `copyfile` may leave `errno` as it was (its man page; it sets `ECANCELED` here).
+        errno = 0
+        let result = withExtendedLifetime(progress) {
+            copyfile(source.path, destination.path, state, copyfile_flags_t(flags))
+        }
+        let code = errno
+        guard result != 0 else {
+            return
+        }
+        if code != EEXIST {
+            try? FileManager.default.removeItem(at: destination)
+        }
+        if progress.isCancelled {
+            throw CocoaError(.userCancelled)
+        }
+        throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
     }
 
     /// Writes `data` as a new file at `url`, atomically.

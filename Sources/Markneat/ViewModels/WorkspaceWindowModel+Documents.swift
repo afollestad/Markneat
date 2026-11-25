@@ -195,6 +195,7 @@ extension WorkspaceWindowModel {
         document.renderedEditor.onBlockedRemoteImages = { [weak document] in document?.noteBlockedRemoteImages() }
         let system = services.system
         document.renderedEditor.chooseImages = { await system.chooseImages() }
+        document.renderedEditor.onImportingImages = { [weak self] progress in self?.importingImages(progress) }
         #if DEBUG
         document.renderedEditor.showsImageHandle = DemoMode.current?.scene == .editing
         #endif
@@ -303,6 +304,7 @@ extension WorkspaceWindowModel {
         guard self.document === document else {
             return
         }
+        cancelImageImport()
         self.document = nil
         openFile = nil
         openFileRealPath = nil

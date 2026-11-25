@@ -190,7 +190,7 @@ extension EditorWindowTests {
 
     /// Pasted image data (a screenshot) is saved in the file's `assets` folder and goes in at the caret.
     @Test
-    func aPastedImageIsSavedBesideTheFile() throws {
+    func aPastedImageIsSavedBesideTheFile() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let editing = Editing("Before after.\n")
@@ -203,6 +203,8 @@ extension EditorWindowTests {
         editing.list.pasteboard = pasteboard
         editing.place(0, 7)
         editing.list.paste(asPlainText: false)
+        let wentIn = await editing.list.imageImport?.value
+        #expect(wentIn == true)
         #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets/image.png").path))
         #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
     }
@@ -242,7 +244,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         editing.place(0, 2)
-        #expect(!editing.list.insert([.data(try Self.png(width: 4, height: 4), pathExtension: "png")]))
+        #expect(editing.list.insert([.data(try Self.png(width: 4, height: 4), pathExtension: "png")]) == nil)
         #expect(editing.markdown == "```\ncode\n```\n")
     }
 

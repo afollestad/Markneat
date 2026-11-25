@@ -93,7 +93,7 @@ extension EditorWindowTests {
     /// Images pasted, or chosen in Insert ▸ Image, at a cell's caret go in that cell, as they go in a paragraph: several
     /// chosen together go on lines of the cell, the first joining the text at the caret.
     @Test
-    func imagesGoInACell() throws {
+    func imagesGoInACell() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let shot = folder.url.appendingPathComponent("shot.png")
@@ -109,8 +109,12 @@ extension EditorWindowTests {
         editing.place(2, 7)
         #expect(editing.list.takesImages)
         editing.list.paste(asPlainText: false)
+        let wentIn = await editing.list.imageImport?.value
+        #expect(wentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png) |\n")
         editing.list.insertImages([shot, shot])
+        let bothWentIn = await editing.list.imageImport?.value
+        #expect(bothWentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png)![shot](shot.png)<br>![shot](shot.png) |\n")
         #expect(editing.document.leaves.count == 3)
     }
