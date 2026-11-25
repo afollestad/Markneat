@@ -11,6 +11,10 @@ extension BlockListView {
         guard !isTiling else {
             return
         }
+        if explicitAnchor == nil, let pending = pendingPlace, contentView.bounds.width >= 1 {
+            scroll(to: pending.place, leaf: pending.leaf)
+            return
+        }
         isTiling = true
         defer { isTiling = false }
         let geometry = columnGeometry()
@@ -30,9 +34,7 @@ extension BlockListView {
         // Only a document longer than the view has an end apart from its top.
         let pinnedToEnd = explicitAnchor == nil && limit > max(limits.lower, 0)
             && (abs(top - limit) <= 0.01 || (abs(top - limit) <= 0.5 && unmoved))
-        if abs(index.width - Double(geometry.width)) > 0.25 {
-            index.width = Double(geometry.width)
-        }
+        matchIndexWidth(geometry)
         guard let document, index.count > 0 else {
             unmountAll()
             sizeCanvas(geometry)
@@ -389,29 +391,15 @@ extension BlockListView {
         }
     }
 
-    /// The leaf at the top of the view, which of its segments (a long block shows in several), and how far into that
-    /// segment the view is scrolled, to come back to (`scroll(toLeaf:segment:offset:)`): by segment, since the heights
-    /// of the ones before it are estimates again once the document is shown afresh.
-    public func topPlace() -> BlockListPlace? {
-        guard index.count > 0 else {
-            return nil
-        }
-        return captureAnchor(columnGeometry()).map { anchor in
-            let leaf = index.leaf(ofItem: anchor.item)
-            return BlockListPlace(leaf: leaf, segment: anchor.item - index.firstItem(ofLeaf: leaf), offset: anchor.offset)
-        }
-    }
-
-    /// Scrolls so segment `segment` of leaf `leaf` (its last, when it has fewer) is `offset` points above the top of the
-    /// view.
-    public func scroll(toLeaf leaf: Int, segment: Int = 0, offset: Double = 0) {
-        guard index.count > 0 else {
+    /// Gives the index the column's width, as it changes: heights measured off screen rescale to it, but a table's
+    /// columns are fitted to it, so its rows can wrap otherwise, which idle measuring measures again
+    /// (`TableColumnChanges.everyTable`).
+    func matchIndexWidth(_ geometry: ColumnGeometry) {
+        guard abs(index.width - Double(geometry.width)) > 0.25 else {
             return
         }
-        let leaf = min(max(leaf, 0), index.leafCount - 1)
-        let first = index.firstItem(ofLeaf: leaf)
-        let end = leaf + 1 < index.leafCount ? index.firstItem(ofLeaf: leaf + 1) : index.count
-        tileBlocks(keeping: Anchor(item: min(first + max(segment, 0), max(end - 1, first)), offset: offset))
+        index.width = Double(geometry.width)
+        columnChanges.everyTable = true
     }
 
     /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view. The
@@ -419,6 +407,7 @@ extension BlockListView {
     /// one still (anchor correction), so `item` can land elsewhere: it looks again, a few times at most, before the
     /// view draws.
     func reveal(_ item: Int) {
+        pendingPlace = nil
         var looks = 1
         while revealOnce(item), looks < 3 {
             looks += 1
@@ -473,12 +462,4 @@ extension BlockListView {
             host.scroll(toX: Self.tableID(of: kind).map { tableScrollOffsets[$0] ?? 0 } ?? codeScrollOffsets[document.leaves[leaf].id] ?? 0)
         }
     }
-}
-
-/// A place in a document's view to come back to (`BlockListView.topPlace()`): the leaf at the view's top, which of its
-/// segments (a long block shows in several), and how far into that segment the view is scrolled.
-public struct BlockListPlace: Sendable, Equatable {
-    public let leaf: Int
-    public let segment: Int
-    public let offset: Double
 }

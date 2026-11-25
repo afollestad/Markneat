@@ -36,8 +36,9 @@ extension BlockListView {
         }
         guard near.isEmpty else {
             isIdlePrefetch = false
+            let generation = generation
             prefetch = Task { [weak self] in
-                await self?.measure(near, document, geometry)
+                await self?.measure(near, document, geometry, generation: generation)
             }
             return
         }
@@ -69,7 +70,7 @@ extension BlockListView {
                 idleMeasured = IdleMeasured(key: idleKey, items: idleStretch(around: shown))
                 return
             }
-            await measure(items, document, geometry)
+            await measure(items, document, geometry, generation: generation)
         }
     }
 
@@ -85,60 +86,92 @@ extension BlockListView {
         }
     }
 
-    /// Takes the rows of tables whose columns changed (`TableColumnChanges.resized`) for estimates, from idle measuring,
-    /// and measures those near the view first, as after a tile. Returns whether a batch of them took the idle one's place.
+    /// Takes the rows of tables whose columns changed (`TableColumnChanges.resized`, or every table after a change of
+    /// text size) for estimates, from idle measuring, and measures those near the view first, as after a tile. Returns
+    /// whether a batch of them took the idle one's place.
     private func measuresResizedTables(_ document: MarkdownDocument) -> Bool {
-        guard !columnChanges.resized.isEmpty else {
+        guard !columnChanges.resized.isEmpty || columnChanges.everyTable else {
             return false
         }
-        for table in columnChanges.resized {
-            forgetMeasuredRows(of: table)
-        }
+        let resized = columnChanges.resized
+        let everyTable = columnChanges.everyTable
+        forgetMeasuredRows { everyTable || resized.contains($0) }
         columnChanges.resized.removeAll()
+        columnChanges.everyTable = false
         schedulePrefetch(document, columnGeometry())
         return Task.isCancelled
     }
 
-    /// Takes the heights of `table`'s rows measured off screen within `idleReach` of the view, as far as idle measuring
-    /// goes, for estimates, its columns having changed: they were laid out in the old ones (or in a batch in flight
-    /// then), and measuring comes back to them (a row further away stays as it was measured until it mounts).
-    private func forgetMeasuredRows(of table: UInt64) {
+    /// Takes the heights of the rows measured off screen within `idleReach` of the view, as far as idle measuring goes,
+    /// of the tables `isResized` picks, for estimates, their columns having changed: they were laid out in the old ones
+    /// (or in a batch in flight then), and measuring comes back to them (a row further away stays as it was measured
+    /// until it mounts). One pass over the leaves for every table, however many.
+    private func forgetMeasuredRows(of isResized: (UInt64) -> Bool) {
         guard let document, index.count > 0 else {
             return
         }
-        let shown = visibleItems(columnGeometry())
-        let firstLeaf = index.leaf(ofItem: max(shown.lowerBound - Self.idleReach, 0))
-        let lastLeaf = index.leaf(ofItem: min(shown.upperBound + Self.idleReach, index.count - 1))
-        let leaves = document.leaves.elements(in: firstLeaf..<(lastLeaf + 1))
-        // A table's rows are neighbors, an item each.
-        guard let start = leaves.firstIndex(where: { Self.tableID(of: $0.kind) == table }) else {
-            return
+        let leaves = idleLeaves()
+        // A table's rows are an item each. Not the mounted ones, which tiling measures as they take the new columns.
+        var run: Range<Int>?
+        func forgetRun() {
+            if let rows = run {
+                index.forgetMeasured(in: rows)
+            }
+            run = nil
         }
-        let end = leaves[start...].firstIndex { Self.tableID(of: $0.kind) != table } ?? leaves.count
-        let firstItem = index.firstItem(ofLeaf: firstLeaf + start)
-        let rows = firstItem..<(firstItem + end - start)
-        // Not the mounted ones, which tiling measures as they take the new columns.
-        var from = rows.lowerBound
-        for item in mounted.keys.sorted() where rows.contains(item) {
-            index.forgetMeasured(in: from..<item)
-            from = item + 1
+        var leafIndex = leaves.lowerBound
+        // The item after the last row picked, while the leaf before was one: rows are an item each, so the next leaf's is
+        // that, with no search of the index.
+        var nextRow: Int?
+        for leaf in document.leaves.elements(in: leaves) {
+            defer { leafIndex += 1 }
+            guard let table = Self.tableID(of: leaf.kind), isResized(table) else {
+                forgetRun()
+                nextRow = nil
+                continue
+            }
+            let item = nextRow ?? index.firstItem(ofLeaf: leafIndex)
+            nextRow = item + 1
+            if mounted[item] != nil {
+                forgetRun()
+            } else if let rows = run, rows.upperBound == item {
+                run = rows.lowerBound..<(item + 1)
+            } else {
+                forgetRun()
+                run = item..<(item + 1)
+            }
         }
-        index.forgetMeasured(in: from..<rows.upperBound)
+        forgetRun()
         idleMeasured = nil
     }
 
-    /// Measures `items` off the main actor and applies their heights, unless the document, theme, or width changed
-    /// meanwhile; a cancelled measurement leaves `prefetch` to whatever replaced it.
-    private func measure(_ items: [Int], _ document: MarkdownDocument, _ geometry: ColumnGeometry) async {
+    /// The leaves within `idleReach` of the view, as far as idle measuring goes.
+    private func idleLeaves() -> Range<Int> {
+        let shown = visibleItems(columnGeometry())
+        let firstLeaf = index.leaf(ofItem: max(shown.lowerBound - Self.idleReach, 0))
+        return firstLeaf..<(index.leaf(ofItem: min(shown.upperBound + Self.idleReach, index.count - 1)) + 1)
+    }
+
+    /// Measures `items` off the main actor and applies their heights, unless the document, theme, or width changed since
+    /// `generation` and `geometry`, when they were asked for (a batch can start after a resize tiled), when the next
+    /// batch starts instead, as after a tile: the change's own tile found this one under way and left measuring to it.
+    /// A cancelled measurement leaves `prefetch` to whatever replaced it.
+    private func measure(_ items: [Int], _ document: MarkdownDocument, _ geometry: ColumnGeometry, generation: Int) async {
+        // Cancelled before it started (an edit or another document in the same turn), its items count in an index that
+        // no longer goes with `document`.
+        guard !Task.isCancelled else {
+            return
+        }
         let requests = items.map { prefetchRequest(for: $0, document, geometry) }
-        let generation = generation
-        let width = index.width
         let results = await Self.measure(requests, in: document, theme: theme, images: imageContext)
         guard !Task.isCancelled else {
             return
         }
         prefetch = nil
-        guard self.generation == generation, index.width == width else {
+        guard self.generation == generation, abs(index.width - Double(geometry.width)) <= 0.25 else {
+            if let document = self.document {
+                schedulePrefetch(document, columnGeometry())
+            }
             return
         }
         apply(results)

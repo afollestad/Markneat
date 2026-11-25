@@ -138,6 +138,9 @@ public final class BlockListView: NSScrollView {
     var selectionBeforeEdit: DocumentSelection?
     var index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: 15, width: 600)
     var segmented: [BlockID: SegmentedText] = [:]
+    /// A place gone to before the view had a width, as it's made (`scroll(to:leaf:)`), to go to again at its first tile
+    /// with one: its blocks stood taller in the narrowest column until then.
+    var pendingPlace: (place: BlockListPlace, leaf: Int?)?
     /// How the mounted blocks whose views show more text than the document holds line up with it, until the document
     /// next changes (`BlockListView+ShownOffsets.swift`).
     var shownDrifts: [BlockID: KnownDrift] = [:]
@@ -283,6 +286,7 @@ public final class BlockListView: NSScrollView {
         }
         prefetch?.cancel()
         prefetch = nil
+        pendingPlace = nil
         generation += 1
         self.document = document
         isComplete = complete
@@ -300,7 +304,7 @@ public final class BlockListView: NSScrollView {
         if let restTop {
             scroll(toTop: restTop)
         } else if let place {
-            scroll(toLeaf: placeBlock.flatMap { leafIndex(of: $0) } ?? place.leaf, segment: place.segment, offset: place.offset)
+            scroll(to: place, leaf: placeBlock.flatMap { leafIndex(of: $0) })
         }
         tileBlocks()
         if let caret {
@@ -324,6 +328,7 @@ public final class BlockListView: NSScrollView {
 
     /// Scrolls the view's top to `top` in the canvas, as far as the view can go.
     func scroll(toTop top: CGFloat) {
+        pendingPlace = nil
         let limits = scrollLimits
         contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: min(max(top, limits.lower), limits.upper)))
         reflectScrolledClipView(contentView)
@@ -361,6 +366,10 @@ public final class BlockListView: NSScrollView {
         if !laysOutAlike || theme.textSize != self.theme.textSize {
             // Measured from fonts: not for a change of accent or column width alone.
             index.scales = TextScales(theme)
+        }
+        if laysOutAlike, theme.textSize != self.theme.textSize {
+            // Rows measured off screen keep their heights, scaled; a table's columns at the new size may wrap them anew.
+            columnChanges.everyTable = true
         }
         self.theme = theme
         index.pointsPerEm = theme.pointsPerEm

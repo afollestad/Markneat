@@ -386,7 +386,7 @@ public final class EditorController {
         if let restTop {
             view.scroll(toTop: restTop)
         } else {
-            view.scroll(toLeaf: place?.leaf ?? 0, segment: place?.segment ?? 0, offset: place?.offset ?? 0)
+            view.scroll(to: place)
         }
         placeShown = view.topPlace()
     }

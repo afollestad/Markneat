@@ -145,6 +145,96 @@ extension EditorWindowTests {
         #expect(abs(shown - offset) < 0.5)
     }
 
+    /// A block an edit grew past a segment's worth shows whole until it's shown afresh, split: a place far into it comes
+    /// back to about the same line, not clamped to the first segment, hundreds of lines higher.
+    @Test(arguments: [0.3, 0.62, 0.8, 0.95])
+    func aPlaceInABlockAnEditGrewComesBackToItsLine(fraction: Double) throws {
+        let lines = (700..<1_000).map { "line \($0) = \($0)" }
+        let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
+        defer { editing.close() }
+        let list = editing.list
+        editing.place(1, 0)
+        editing.type((0..<700).map { "line \($0) = compute(\($0)) // more" }.joined(separator: "\n") + "\n")
+        list.tile()
+        #expect(list.segmented[editing.document.leaves[1].id] == nil)
+        let item = list.index.firstItem(ofLeaf: 1)
+        list.scroll(toLeaf: 1, offset: list.index.height(ofItem: item) * fraction)
+        let before = try #require(Self.lineAtTop(of: list))
+        let saved = MarkdownParser.parse(SourceBuffer(editing.markdown))
+        list.setDocument(saved)
+        #expect(list.segmented[saved.leaves[1].id]?.segmentCount == 3)
+        let after = try #require(Self.lineAtTop(of: list))
+        #expect(abs(after - before) <= 2, "line \(before) at the top before, \(after) after")
+    }
+
+    /// So too in a block whose lines wrap, brought back in a view not yet given its width (⌘/ back from source mode),
+    /// whose segments stand taller until it has one, with source mode's caret in the block.
+    @Test(arguments: [0.3, 0.62, 0.8, 0.95])
+    func aPlaceInAGrownBlockComesBackToItsLineInAViewSizedAfter(fraction: Double) throws {
+        let words = "words enough to wrap in a narrow column"
+        let lines = (800..<1_000).map { "line \($0) \(words)" }
+        let editing = Editing("---\n\(lines.joined(separator: "\n"))\n---\n\nAfter.\n")
+        defer { editing.close() }
+        let list = editing.list
+        // After the opening fence, which front matter shows as text.
+        editing.place(0, 4)
+        editing.type((0..<800).map { "line \($0) \(words)" }.joined(separator: "\n") + "\n")
+        list.tile()
+        #expect(list.segmented[editing.document.leaves[0].id] == nil)
+        list.scroll(toLeaf: 0, offset: list.index.height(ofItem: 0) * fraction)
+        let before = try #require(Self.lineAtTop(of: list))
+        // As `MarkdownEditorView` shows source mode's caret back in a new view: the caret in the block, which takes none
+        // once split, leaves the view where it was put back.
+        editing.controller.detach(list)
+        editing.controller.focus(at: DocumentPosition(index: 0, offset: 10))
+        let saved = MarkdownParser.parse(SourceBuffer(editing.markdown))
+        let shown = BlockListView(theme: list.theme)
+        shown.isEditable = true
+        shown.setDocument(saved)
+        editing.controller.attach(shown)
+        editing.controller.restorePlace(in: shown)
+        #expect(shown.segmented[saved.leaves[0].id]?.segmentCount == 3)
+        editing.window.makeFirstResponder(nil)
+        editing.window.contentView = shown
+        editing.window.layoutIfNeeded()
+        shown.tile()
+        let after = try #require(Self.lineAtTop(of: shown))
+        #expect(abs(after - before) <= 2, "line \(before) at the top before, \(after) after")
+        // The segments it measured on the way stand as tall as they lay out at the view's width.
+        let measured = try Self.offScreenRows(shown).filter { shown.index.isMeasured($0.item) }
+        #expect(measured.allSatisfy { abs($0.indexed - $0.laidOut) <= 1 })
+    }
+
+    /// A block already in segments that comes back in more (a reload adding lines at its end) comes back by segment, at
+    /// the same line, without measuring the segments above on the way: it was never laid out whole.
+    @Test
+    func aPlaceInASplitBlockComesBackBySegmentThroughAReloadSplittingItMore() throws {
+        let lines = (0..<(BlockRenderer.segmentLines * 3)).map { "line \($0) = compute(\($0))" }
+        let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
+        defer { editing.close() }
+        let list = editing.list
+        list.scroll(toLeaf: 1, segment: 2, offset: 100)
+        let before = try #require(Self.lineAtTop(of: list))
+        let more = lines + (lines.count..<(lines.count + BlockRenderer.segmentLines * 2)).map { "line \($0) = compute(\($0))" }
+        list.setDocument(MarkdownParser.parse(SourceBuffer("Intro.\n\n```\n\(more.joined(separator: "\n"))\n```\n\nAfter.\n")))
+        #expect(list.segmented[try #require(list.document).leaves[1].id]?.segmentCount == 5)
+        #expect(Self.lineAtTop(of: list) == before)
+        let first = list.index.firstItem(ofLeaf: 1)
+        #expect(!list.index.isMeasured(first))
+    }
+
+    /// The number of the `line N` at the top of the view.
+    private static func lineAtTop(of list: BlockListView) -> Int? {
+        let top = list.visibleTop + 1
+        guard let view = list.mounted.values.map(\.view).first(where: { $0.frameInList.minY <= top && $0.frameInList.maxY > top }) else {
+            return nil
+        }
+        let text = view.string as NSString
+        let index = min(view.characterIndexForInsertion(at: NSPoint(x: 20, y: top - view.frameInList.minY)), text.length - 1)
+        let line = text.substring(with: text.lineRange(for: NSRange(location: index, length: 0)))
+        return line.split(separator: " ").dropFirst().first.flatMap { Int($0) }
+    }
+
     /// An HTML block shows what it renders to until the caret goes into it (by arrow or click), when it shows its source
     /// to edit, and shows rendered again once the caret's gone.
     @Test

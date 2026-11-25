@@ -265,4 +265,8 @@ struct TableColumnChanges {
     /// measuring takes those near it for estimates and measures them again (`BlockListView.forgetMeasuredRows(of:)`).
     /// Not as they change, which typing in a column's widest cell does on every key.
     var resized: Set<UInt64> = []
+    /// Whether every table near the view is to be taken as resized, after a change of text size or of the column's width:
+    /// heights measured off screen are then rescaled, but a table's columns are fitted to the column's width in points,
+    /// so its rows can wrap otherwise, a table laid out again or not.
+    var everyTable = false
 }

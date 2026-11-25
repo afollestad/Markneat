@@ -457,7 +457,7 @@ extension BlockListView {
         // Rendered HTML shows its source to take the caret.
         revealSource(ofLeaf: leafIndex)
         let item = index.firstItem(ofLeaf: leafIndex)
-        reveal(item)
+        revealForCaret(item, ofLeaf: leafIndex)
         guard let view = mounted[item]?.view, view.isEditable else {
             return
         }

@@ -99,6 +99,51 @@ extension EditorWindowTests {
         #expect(measured.allSatisfy { list.index.isMeasured($0.item) && abs($0.indexed - $0.laidOut) <= 1 })
     }
 
+    /// Rows measured off screen in columns that fit are measured again once the view is left alone after a larger text
+    /// size or a narrower column squeezes their columns: heights rescale, but rows that wrap now don't. So too in a
+    /// table wholly off screen, which nothing lays out again.
+    @Test(arguments: [false, true], [false, true])
+    func rowsOffScreenFollowTheirTablesColumnsAcrossALookChange(farBelow: Bool, narrowing: Bool) async throws {
+        let text = "a cell that fits on one line at this size, just about"
+        let rows = (0..<80).map { "| r\($0) | \(text) |\n" }.joined()
+        let above = farBelow ? (0..<300).map { "Paragraph \($0).\n\n" }.joined() : ""
+        let editing = Editing(above + "| a | b |\n| --- | --- |\n" + rows, height: 300)
+        defer { editing.close() }
+        let list = editing.list
+        var position: CGFloat = 0
+        while position < list.canvas.frame.height {
+            list.contentView.scroll(to: NSPoint(x: 0, y: position))
+            list.reflectScrolledClipView(list.contentView)
+            position += 200
+        }
+        list.scroll(toLeaf: farBelow ? 0 : 40)
+        #expect((0..<list.index.count).allSatisfy(list.index.isMeasured))
+        let first = farBelow ? 300 : 0
+        func tableRows() throws -> [OffScreenHeight] {
+            try Self.offScreenRows(list).filter { list.index.leaf(ofItem: $0.item) >= first }
+        }
+        #expect(try tableRows().allSatisfy { abs($0.indexed - $0.laidOut) <= 1 })
+
+        if narrowing {
+            editing.window.setContentSize(NSSize(width: 340, height: 300))
+            editing.window.layoutIfNeeded()
+            list.tile()
+        } else {
+            list.setTheme(EditorTheme(textSize: 24, accent: EditorWindowTests.accent))
+        }
+        #expect(try tableRows().filter { abs($0.indexed - $0.laidOut) > 1 }.count > 40)
+        for _ in 0..<50 {
+            guard let batch = list.prefetch else {
+                break
+            }
+            await batch.value
+        }
+        #expect(list.prefetch == nil)
+        let measured = try tableRows()
+        #expect(measured.count > 50)
+        #expect(measured.allSatisfy { list.index.isMeasured($0.item) && abs($0.indexed - $0.laidOut) <= 1 })
+    }
+
     /// An unmounted item's height in the index, and as it lays out now.
     struct OffScreenHeight {
         let item: Int
@@ -106,7 +151,7 @@ extension EditorWindowTests {
         let laidOut: Double
     }
 
-    private static func offScreenRows(_ list: BlockListView) throws -> [OffScreenHeight] {
+    static func offScreenRows(_ list: BlockListView) throws -> [OffScreenHeight] {
         let document = try #require(list.document)
         let geometry = list.columnGeometry()
         return (0..<list.index.count).filter { list.mounted[$0] == nil }.map { item in
