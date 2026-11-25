@@ -6,6 +6,16 @@ import MarkneatKit
 /// (`BlockListView+Compositions.swift`).
 extension TextBlockView {
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard let list else {
+            super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+            return
+        }
+        list.reportingSelectionChange(.edit, composing: true) {
+            mark(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        }
+    }
+
+    private func mark(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         // A composition's first marked text begins the edit its commit lands: AppKit marks the view before it asks
         // `shouldChangeText`, which would take the change for a composition's own update and note no caret for undo.
         var replacementRange = replacementRange

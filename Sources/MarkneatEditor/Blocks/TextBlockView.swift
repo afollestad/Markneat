@@ -33,7 +33,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// over, which types nothing (`TextBlockView+Compositions.swift`).
     var landedComposition: NSRange?
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
-    private var keyModifiers: NSEvent.ModifierFlags?
+    var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
     var isUnmarking = false
     /// Where a composition emptied this turn left the caret, until what it left is read back on the next turn of the run
@@ -67,6 +67,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// How many times the view's characters have changed, typed or shown anew: what's worked out from them holds while
     /// this does (`BlockListView+ShownOffsets.swift`).
     fileprivate(set) var textVersion = 0
+    /// How many times the view's text has been laid out at a width (`layOut(width:)`): the same text lays out otherwise
+    /// at another width, or once an image in it has loaded (`BlockListView+AccessibilityLines.swift`).
+    private(set) var layoutVersion = 0
     /// Whether this is its table's last row, which draws the table's bottom edge.
     var isLastTableRow = false {
         didSet {
@@ -161,6 +164,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             return (0, 0)
         }
         list?.counters.layouts += 1
+        layoutVersion += 1
         guard rendered.appearance != .tableDelimiter else {
             contentWidth = width
             return (0, 0)
@@ -333,26 +337,6 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         keyModifiers = event.modifierFlags
         defer { keyModifiers = nil }
         super.keyDown(with: event)
-    }
-
-    override func doCommand(by selector: Selector) {
-        // macOS binds ⇧Return to `insertNewline:`, as it does Return; in a paragraph or heading it's a line break within
-        // the block, the command ⌃Return gives, and taken the same way (a composition lands first), not a new block.
-        if selector == #selector(insertNewline(_:)), isInline, keyModifiers?.contains(.shift) == true {
-            doCommand(by: #selector(insertLineBreak(_:)))
-            return
-        }
-        if list?.perform(selector, in: self) == true {
-            return
-        }
-        super.doCommand(by: selector)
-    }
-
-    /// `doCommand(by:)` for a key another view took (the canvas, over a selection), with that key's `modifiers`.
-    func doCommand(by selector: Selector, modifiers: NSEvent.ModifierFlags?) {
-        keyModifiers = modifiers
-        defer { keyModifiers = nil }
-        doCommand(by: selector)
     }
 
     /// None: the text system files its own typing undo with whatever manager a text view reports, whatever

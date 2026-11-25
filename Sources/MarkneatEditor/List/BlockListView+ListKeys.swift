@@ -270,11 +270,12 @@ extension BlockListView {
     // MARK: - Task boxes
 
     /// A click on the task box of the item at `depth` in leaf `leafIndex`'s path: checked or unchecked, as an undo step of
-    /// its own. The caret stays where it was, without scrolling to it.
-    func toggleTask(atLeaf leafIndex: Int, depth: Int) {
+    /// its own. The caret stays where it was, without scrolling to it. Returns whether the box changed.
+    @discardableResult
+    func toggleTask(atLeaf leafIndex: Int, depth: Int) -> Bool {
         guard isEditable, let document, leafIndex < document.leaves.count, depth < document.leaves[leafIndex].containers.depth,
               let checked = document.leaves[leafIndex].containers.frames[depth].listItem?.task else {
-            return
+            return false
         }
         commitMarkedText()
         // AppKit gave the canvas the keyboard before the click reached it: the caret is the block's that had it.
@@ -286,6 +287,7 @@ extension BlockListView {
         if committed, let caret, !(window?.firstResponder is TextBlockView) {
             restoreCaret(at: caret)
         }
+        return committed
     }
 
     // MARK: - Numbers

@@ -82,18 +82,20 @@ extension BlockListCanvas {
     }
 
     override func accessibilityInsertionPointLineNumber() -> Int {
-        guard let list, let text = list.accessibleText else {
+        guard let list else {
             return 0
         }
-        return text.line(containing: list.accessibilityInsertionPoint()) ?? 0
+        let caret = (window?.firstResponder as? TextBlockView).flatMap { $0.isDescendant(of: self) ? $0 : nil }
+        let upstream = caret?.selectionAffinity == .upstream && caret?.selectedRange().length == 0
+        return list.accessibilityLine(containing: list.accessibilityInsertionPoint(), upstream: upstream) ?? 0
     }
 
     override func accessibilityLine(for index: Int) -> Int {
-        list?.accessibleText?.line(containing: index) ?? 0
+        list?.accessibilityLine(containing: index) ?? 0
     }
 
     override func accessibilityRange(forLine line: Int) -> NSRange {
-        guard let range = list?.accessibleText?.range(ofLine: line) else {
+        guard let range = list?.accessibilityRange(ofLine: line) else {
             return NSRange(location: NSNotFound, length: 0)
         }
         return NSRange(range)

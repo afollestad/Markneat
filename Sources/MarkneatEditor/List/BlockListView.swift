@@ -51,6 +51,12 @@ public final class BlockListView: NSScrollView {
     /// until the next edit (`BlockListView+Accessibility.swift`).
     var accessibilityValueCache: String?
     let accessibilityTextCache = LeafTextCache()
+    /// What's moving the selection while a key or typing runs, and the selection notices VoiceOver has had: how many,
+    /// and what the last said moved it (`reportingSelectionChange(_:composing:_:)`).
+    var accessibilityChange: AccessibilityTextChange?
+    var selectionNotices = (count: 0, last: AccessibilityTextChange.jump)
+    /// What VoiceOver has read of the text, kept until it changes (`BlockListView.AccessibilityReads`).
+    var accessibilityReads = AccessibilityReads()
     /// A long block's text as the selection's word count last read it (`EditorController.selectedWordCount()`), until
     /// the next edit or a count that reads no long block.
     let selectionTextCache = LeafTextCache()

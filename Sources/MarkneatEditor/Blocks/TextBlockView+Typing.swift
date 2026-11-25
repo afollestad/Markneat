@@ -96,6 +96,16 @@ extension TextBlockView {
     /// inline, once it's in the text as typed (`BlockListView.typedSpace`, `typedClosingCharacter`,
     /// `typedClosingCharacters`).
     override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard let list else {
+            super.insertText(string, replacementRange: replacementRange)
+            return
+        }
+        list.reportingSelectionChange(.edit) {
+            insertTyped(string, replacementRange: replacementRange)
+        }
+    }
+
+    private func insertTyped(_ string: Any, replacementRange: NSRange) {
         let wasComposing = hasMarkedText()
         // Keypad Enter with modifiers no key binding names (⇧) arrives as its character, U+0003, which would go into the
         // file unseen: it's Return, ⇧ and all.

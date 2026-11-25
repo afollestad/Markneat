@@ -108,8 +108,8 @@ public struct DocumentText: Sendable {
     // MARK: - Lines
 
     /// How many lines the string holds: each leaf's text is one line, plus one for each break in it (`LeafSummary.breaks`:
-    /// a code block's line feed, a hard break). These are the lines VoiceOver reads by: a wrapped paragraph is one, since
-    /// only the blocks on screen are laid out.
+    /// a code block's line feed, a hard break). A wrapped paragraph is one: the rendered view adds the lines its mounted
+    /// blocks wrap onto, the only ones laid out (`Sources/MarkneatEditor/Accessibility/BlockListView+AccessibilityLines.swift`).
     public var lineCount: Int {
         document.leaves.summary.breaks + document.leaves.count
     }

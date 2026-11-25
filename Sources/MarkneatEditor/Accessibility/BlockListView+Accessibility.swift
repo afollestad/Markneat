@@ -314,16 +314,19 @@ extension BlockListView {
             return result
         }
         while start < NSMaxRange(range), leafIndex < document.leaves.count {
-            describe(leafIndex, at: start - range.location, in: result, document: document)
+            describe(leafIndex, startingAt: start, in: result, from: range.location, document: document)
             start += length(ofLeaf: leafIndex) + 1
             leafIndex += 1
         }
         return result
     }
 
-    /// Adds leaf `leafIndex`'s attributes to `string`, where its text starts at `shift` (before the string's start when
-    /// negative).
-    private func describe(_ leafIndex: Int, at shift: Int, in string: NSMutableAttributedString, document: MarkdownDocument) {
+    /// Adds leaf `leafIndex`'s attributes to `string`, the text from `location`, where the leaf's text starts at `start`
+    /// (before the string's start when that's before `location`).
+    private func describe(
+        _ leafIndex: Int, startingAt start: Int, in string: NSMutableAttributedString, from location: Int, document: MarkdownDocument
+    ) {
+        let shift = start - location
         let whole = NSRange(location: 0, length: string.length)
         let leaf = document.leaves[leafIndex]
         if shift >= 0, case .listItem(let item) = leaf.containers.frames.last,
@@ -344,20 +347,30 @@ extension BlockListView {
             guard range.length > 0 else {
                 continue
             }
+            let place = NSRange(location: start + span.range.lowerBound, length: span.range.count)
             switch span.style {
             case .link(let link):
                 let label = (inline.text as NSString).substring(with: NSRange(span.range))
-                let element = NSAccessibilityElement.element(withRole: .link, frame: .zero, label: label, parent: canvas)
-                (element as? NSAccessibilityElement)?.setAccessibilityURL(URL(string: link.destination))
+                let element = inlineElement(.link, label: label, range: place, destination: link.destination)
                 string.addAttribute(.accessibilityLink, value: element, range: range)
             case .image(let image):
-                let label = image.alt.isEmpty ? "Image" : image.alt
-                let element = NSAccessibilityElement.element(withRole: .image, frame: .zero, label: label, parent: canvas)
+                let element = inlineElement(.image, label: image.alt.isEmpty ? "Image" : image.alt, range: place, destination: nil)
                 string.addAttribute(.accessibilityAttachment, value: element, range: range)
             default:
                 break
             }
         }
+    }
+
+    /// The element VoiceOver reads a link or image at `range` of the text as, the one made before until the text changes.
+    private func inlineElement(_ role: NSAccessibility.Role, label: String, range: NSRange, destination: String?) -> InlineAccessibilityElement {
+        let key = InlineAccessibilityElement.Key(range: range, role: role)
+        if let element = accessibilityReads.elements[key] {
+            return element
+        }
+        let element = InlineAccessibilityElement(role: role, label: label, range: range, destination: destination, list: self, parent: canvas)
+        accessibilityReads.elements[key] = element
+        return element
     }
 
     // MARK: - Actions
@@ -373,7 +386,14 @@ extension BlockListView {
         if let depth = leaf.containers.frames.lastIndex(where: { $0.listItem?.task != nil }),
            let checked = leaf.containers.frames[depth].listItem?.task {
             actions.append(NSAccessibilityCustomAction(name: checked ? "Uncheck" : "Check") { [weak self] in
-                self?.toggleTask(atLeaf: caret.index, depth: depth)
+                guard let self, toggleTask(atLeaf: caret.index, depth: depth) else {
+                    return false
+                }
+                // The box isn't in the text, so its change is told, not read: once the Actions menu has closed, as VoiceOver
+                // speaks over what's said while it's open.
+                DispatchQueue.main.async { [weak self] in
+                    self?.announce(checked ? "Unchecked" : "Checked")
+                }
                 return true
             })
         }
@@ -389,60 +409,42 @@ extension BlockListView {
     }
 
     // MARK: - Notifications
+
+    /// Runs `body`, a key command or typing that may move the selection, so the selection's notices tell VoiceOver what
+    /// moved it (`selectionDidChange()`); a command run inside another keeps the outer one's. An edit that changed nothing
+    /// but moved the selection (Tab to a table's next cell, Delete stepping out of a block it can't join) is told again as
+    /// a jump, so VoiceOver reads where it went: it reads nothing for a notice that says edit, leaving that to the text's
+    /// change, which never comes. Not for a composition (`composing`), whose marked text is in no document.
+    func reportingSelectionChange<Result>(
+        _ change: AccessibilityTextChange?, composing: Bool = false, _ body: () -> Result
+    ) -> Result {
+        guard accessibilityChange == nil else {
+            return body()
+        }
+        accessibilityChange = change
+        let leaves = document?.leaves
+        let notices = selectionNotices.count
+        let result = body()
+        accessibilityChange = nil
+        if change?.kind == .edit, !composing, selectionNotices.count != notices, let leaves, document?.leaves.isIdentical(to: leaves) == true {
+            postSelectionNotice()
+        }
+        return result
+    }
+
+    /// Has VoiceOver say `message` at once.
+    func announce(_ message: String) {
+        NSAccessibility.post(element: canvas, notification: .announcementRequested, userInfo: [
+            .announcement: message,
+            .priority: NSAccessibilityPriorityLevel.high.rawValue
+        ])
+    }
+
     /// Tells VoiceOver the text changed, after an edit or a new document.
     func accessibilityValueDidChange() {
         accessibilityValueCache = nil
         accessibilityTextCache.removeAll()
+        accessibilityReads = AccessibilityReads()
         NSAccessibility.post(element: canvas, notification: .valueChanged)
-    }
-}
-
-/// VoiceOver's Headings rotor, over every heading in the document, not only those on screen.
-extension BlockListView: NSAccessibilityCustomRotorItemSearchDelegate {
-    public func rotor(
-        _ rotor: NSAccessibilityCustomRotor,
-        resultFor searchParameters: NSAccessibilityCustomRotor.SearchParameters
-    ) -> NSAccessibilityCustomRotor.ItemResult? {
-        guard let document else {
-            return nil
-        }
-        let text = DocumentText(document)
-        let forward = searchParameters.searchDirection == .next
-        var from = forward ? -1 : document.leaves.count
-        if let current = searchParameters.currentItem?.targetRange, current.location != NSNotFound,
-           let (leafIndex, _) = text.leaf(containing: current.location) {
-            from = leafIndex
-        }
-        let filter = searchParameters.filterString
-        guard let found = Self.heading(after: from, forward: forward, in: document, matching: filter) else {
-            return nil
-        }
-        let result = NSAccessibilityCustomRotor.ItemResult(targetElement: canvas)
-        result.targetRange = NSRange(location: text.start(ofLeaf: found), length: length(ofLeaf: found))
-        result.customLabel = text.text(ofLeaf: found)
-        return result
-    }
-
-    /// The first heading past leaf `from`, going `forward` or back, whose text holds `filter` (any, when it's empty),
-    /// read a run of leaves at a time.
-    static func heading(after from: Int, forward: Bool, in document: MarkdownDocument, matching filter: String) -> Int? {
-        let count = document.leaves.count
-        let chunk = 512
-        var next = forward ? from + 1 : from - 1
-        while forward ? next < count : next >= 0 {
-            let range = forward ? next..<min(next + chunk, count) : max(next - chunk + 1, 0)..<(next + 1)
-            let leaves = document.leaves.elements(in: range)
-            for offset in forward ? Array(leaves.indices) : leaves.indices.reversed() {
-                guard case .heading = leaves[offset].kind else {
-                    continue
-                }
-                let index = range.lowerBound + offset
-                if filter.isEmpty || DocumentText(document).text(ofLeaf: index).localizedCaseInsensitiveContains(filter) {
-                    return index
-                }
-            }
-            next = forward ? range.upperBound : range.lowerBound - 1
-        }
-        return nil
     }
 }

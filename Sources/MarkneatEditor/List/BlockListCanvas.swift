@@ -264,15 +264,30 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
 
     /// Keys act on the list's selection while there is one (`performOnSelection`); otherwise they scroll.
     override func doCommand(by selector: Selector) {
-        if list?.performOnSelection(selector) == true {
+        guard let list else {
+            super.doCommand(by: selector)
             return
         }
-        super.doCommand(by: selector)
+        list.reportingSelectionChange(AccessibilityTextChange(command: selector)) {
+            if !list.performOnSelection(selector) {
+                super.doCommand(by: selector)
+            }
+        }
     }
 
     /// Typing replaces the list's selection. Otherwise Space pages down and ⇧Space up, as in other documents that don't
     /// take typing.
     override func insertText(_ insertString: Any) {
+        guard let list else {
+            insertTyped(insertString)
+            return
+        }
+        list.reportingSelectionChange(.edit) {
+            insertTyped(insertString)
+        }
+    }
+
+    private func insertTyped(_ insertString: Any) {
         // Keypad Enter with modifiers no key binding names (⇧) arrives as its character, U+0003: it's Return, as in a block.
         if (insertString as? String) == "\u{3}" {
             doCommand(by: #selector(NSResponder.insertNewline(_:)))

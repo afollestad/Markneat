@@ -86,3 +86,37 @@ extension TextBlockView {
         return menu
     }
 }
+
+/// Key commands, which the list takes first (`BlockListView.perform(_:in:)`), telling VoiceOver what each moves the
+/// selection by.
+extension TextBlockView {
+    override func doCommand(by selector: Selector) {
+        guard let list else {
+            super.doCommand(by: selector)
+            return
+        }
+        list.reportingSelectionChange(AccessibilityTextChange(command: selector)) {
+            perform(command: selector)
+        }
+    }
+
+    private func perform(command selector: Selector) {
+        // macOS binds ⇧Return to `insertNewline:`, as it does Return; in a paragraph or heading it's a line break within
+        // the block, the command ⌃Return gives, and taken the same way (a composition lands first), not a new block.
+        if selector == #selector(insertNewline(_:)), isInline, keyModifiers?.contains(.shift) == true {
+            doCommand(by: #selector(insertLineBreak(_:)))
+            return
+        }
+        if list?.perform(selector, in: self) == true {
+            return
+        }
+        super.doCommand(by: selector)
+    }
+
+    /// `doCommand(by:)` for a key another view took (the canvas, over a selection), with that key's `modifiers`.
+    func doCommand(by selector: Selector, modifiers: NSEvent.ModifierFlags?) {
+        keyModifiers = modifiers
+        defer { keyModifiers = nil }
+        doCommand(by: selector)
+    }
+}

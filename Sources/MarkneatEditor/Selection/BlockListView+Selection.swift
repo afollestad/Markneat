@@ -315,8 +315,15 @@ extension BlockListView {
     /// reads), and so does the app, whose status bar counts what's selected.
     func selectionDidChange() {
         overlaysFollowSelection()
-        NSAccessibility.post(element: canvas, notification: .selectedTextChanged)
+        postSelectionNotice()
         controller?.onSelectionChange?()
+    }
+
+    /// Tells VoiceOver the selection moved, and what moved it (`reportingSelectionChange(_:composing:_:)`).
+    func postSelectionNotice() {
+        let change = accessibilityChange ?? .jump
+        NSAccessibility.post(element: canvas, notification: .selectedTextChanged, userInfo: change.userInfo)
+        selectionNotices = (selectionNotices.count &+ 1, change)
     }
 
     /// What shows selected may have changed without the keyboard in the document's text: the block that last had it was
@@ -364,8 +371,10 @@ extension BlockListView {
         commitMarkedText()
         let last = document.leaves.count - 1
         // Its last block mounted where it is, so the selection ends where that shows its text's end.
-        mountingInPlace(ofLeaf: last) {
-            select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
+        reportingSelectionChange(AccessibilityTextChange(kind: .extend, granularity: .all)) {
+            mountingInPlace(ofLeaf: last) {
+                select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
+            }
         }
     }
 }
