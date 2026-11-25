@@ -169,6 +169,8 @@ public final class BlockListView: NSScrollView {
     public internal(set) var imageDirectory: URL?
     /// Where images are kept: every window's, or a test's own.
     var imageStore = ImageStore.shared
+    /// Images loaded since the mounted blocks last laid out for them (`imageDidLoad(_:)`).
+    var loadedImages: Set<String> = []
     /// The drag last asked about, by sequence number, and whether it brings images (`dragHoldsImages(_:)`).
     var imageDrag: (sequence: Int, holdsImages: Bool)?
     /// The outline and handle over the image under the pointer, while there's one (`BlockListView+ImageResize.swift`).

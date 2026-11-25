@@ -26,6 +26,7 @@ extension EditorWindowTests {
         let key = ImageReference.file(folder.appendingPathComponent(name).standardizedFileURL).key
         store.finish(key, ImageDecoder.decode(data))
         editing.list.imageDidLoad(Notification(name: ImageStore.didLoad, userInfo: [ImageStore.keyInfo: key]))
+        editing.list.layOutLoadedImages()
         return store
     }
 

@@ -5,7 +5,7 @@ import Observation
 import PDFKit
 import Testing
 
-@testable import MarkneatEditor
+@_spi(Benchmarks) @testable import MarkneatEditor
 
 /// Images following their sources: a file edited, added, or deleted since it loaded, a web image that couldn't be reached
 /// tried again, a print's pages cut around the images it loaded, and a web image too large dropped before it has all
@@ -36,9 +36,11 @@ extension EditorWindowTests {
         }
         try Self.png(width: 120, height: 80).write(to: file)
         try await comeBack { store.image(for: key)?.size == CGSize(width: 120, height: 80) }
-        #expect(try #require(editing.list.mounted.values.first?.height) > placeholder)
+        let grown = try #require(editing.list.mounted.values.first?.height)
+        #expect(grown > placeholder)
         try Self.png(width: 60, height: 40).write(to: file)
         try await comeBack { store.image(for: key)?.size == CGSize(width: 60, height: 40) }
+        #expect(try #require(editing.list.mounted.values.first?.height) < grown - 20)
         try FileManager.default.removeItem(at: file)
         try await comeBack { store.entry(for: key)?.failed == true }
         #expect(store.image(for: key) == nil)
@@ -86,6 +88,39 @@ extension EditorWindowTests {
         #expect(store.entry(for: missing.key)?.isLoading == false)
         #expect(store.entry(for: broken.key)?.isLoading == false)
         #expect(host.requests == 4)
+    }
+
+    /// Images whose loads finish together lay out each block showing them once, not once an image: a paragraph of
+    /// hundreds of web images otherwise laid itself out again as each arrived.
+    @Test
+    func imagesLoadedTogetherLayOutTheirBlockOnce() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let names = (0..<200).map { "i\($0).png" }
+        // The first in a paragraph of its own, so one left out of the layout leaves a block at its placeholder's height.
+        let editing = Editing("![i](\(names[0]))\n\n" + names.dropFirst().map { "![i](\($0))" }.joined(separator: " ") + "\n")
+        defer { editing.close() }
+        let store = ImageStore()
+        let loads = ImageLoads(store)
+        editing.list.imageStore = store
+        // None is there yet: each loads, fails, and shows as a placeholder.
+        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        try await waitUntil { loads.count == names.count }
+        editing.list.layOutLoadedImages()
+        func height(ofLeaf leaf: Int) throws -> CGFloat {
+            try #require(editing.list.mounted.values.first { $0.leaf == leaf }).height
+        }
+        let placeholders = (try height(ofLeaf: 0), try height(ofLeaf: 1))
+        let layouts = editing.list.statistics.layouts
+        let decoded = try #require(ImageDecoder.decode(try Self.png(width: 50, height: 70)))
+        for name in names {
+            store.finish(ImageReference.file(folder.url.appendingPathComponent(name).standardizedFileURL).key, decoded)
+        }
+        // The first load's post queued the layout, which runs after the last load's post and before this wait returns.
+        try await waitUntil { loads.count == 2 * names.count }
+        #expect(editing.list.statistics.layouts - layouts == 2)
+        #expect(try height(ofLeaf: 0) > placeholders.0 + 30)
+        #expect(try height(ofLeaf: 1) > placeholders.1 + 70)
     }
 
     /// A print tries an image that failed again before cutting its pages around it, and keeps the sizes it cut them around:

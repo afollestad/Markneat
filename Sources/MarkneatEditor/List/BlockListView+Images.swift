@@ -68,11 +68,30 @@ extension BlockListView {
         }
     }
 
-    /// An image finished loading (or failed): the mounted blocks showing it lay out again at its size.
+    /// An image finished loading (or failed): the mounted blocks showing it lay out again at its size, along with every
+    /// other image loaded by then (`layOutLoadedImages()`), on the main actor's next turn. A paragraph of hundreds of
+    /// images whose loads finish together lays out once, not once per image.
     @objc func imageDidLoad(_ notification: Notification) {
         // A page laid out for print measured its images before it was paginated, and a height changing now would move
         // its page breaks.
-        guard let key = notification.userInfo?[ImageStore.keyInfo] as? String, !mounted.isEmpty, !isPrintLayout else {
+        guard let key = notification.userInfo?[ImageStore.keyInfo] as? String, !isPrintLayout else {
+            return
+        }
+        let isFirst = loadedImages.isEmpty
+        loadedImages.insert(key)
+        if isFirst {
+            Task { @MainActor [weak self] in
+                self?.layOutLoadedImages()
+            }
+        }
+    }
+
+    /// Lays out again, once each, the mounted blocks showing an image loaded since they last did (`loadedImages`), then
+    /// tiles once if any grew or shrank, keeping the place on screen.
+    func layOutLoadedImages() {
+        let keys = loadedImages
+        loadedImages.removeAll()
+        guard !keys.isEmpty, !mounted.isEmpty, !isPrintLayout else {
             return
         }
         let anchor = captureAnchor(columnGeometry())
@@ -83,7 +102,7 @@ extension BlockListView {
             }
             var ranges: [NSRange] = []
             storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-                if ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.reference?.key == key {
+                if let key = ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.reference?.key, keys.contains(key) {
                     ranges.append(range)
                 }
             }
