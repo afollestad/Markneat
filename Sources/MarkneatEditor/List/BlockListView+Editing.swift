@@ -212,19 +212,13 @@ extension BlockListView {
         blockSelection = nil
         closeClickedLinkCard()
         let delta = new.leaves.count - old.leaves.count
-        // The leaf that ends up at `start` is shown afresh whatever its identity: an undo putting back a block that a
-        // split kept the identity of (the text of a selection deleted with it) changes its text, which `unchanged`
-        // doesn't look at. So is every leaf before `end`, which a caller knows changed.
-        var oldEnd = max(min(start + 1 + max(-delta, 0), old.leaves.count), min(end ?? 0, old.leaves.count))
-        while oldEnd < old.leaves.count {
-            let mirrored = oldEnd + delta
-            if mirrored >= start, mirrored < new.leaves.count, Self.unchanged(old.leaves[oldEnd], new.leaves[mirrored]) {
-                break
-            }
-            oldEnd += 1
-        }
+        let changed = changedLeaves(from: old, to: new, start: start, through: end)
+        let oldEnd = changed.shownEnd
         let newCount = max(oldEnd - start + delta, 0)
         forgetListNumbers(from: old, to: new, start: start, oldEnd: oldEnd, newCount: newCount)
+        if changed.relabeledEnd > oldEnd {
+            forgetListNumbers(past: changed.relabeledEnd, from: old, to: new)
+        }
         let anchor = held ?? captureAnchor(columnGeometry())
         let oldItems = items(ofLeaves: start..<oldEnd, leafCount: old.leaves.count)
         for leafIndex in start..<oldEnd {
@@ -243,6 +237,9 @@ extension BlockListView {
         if next < new.leaves.count {
             let gap = next > 0 ? BlockEstimator.gapEm(after: new.leaves[next - 1], before: new.leaves[next]) : 0
             index.setGap(item: index.firstItem(ofLeaf: next), to: gap)
+        }
+        for (leaf, gap) in changed.gaps {
+            index.setGap(item: index.firstItem(ofLeaf: leaf), to: gap)
         }
         let editedOffScreen = oldItems.contains { mounted[$0] == nil }
         let released = rekeyMounted(replacing: oldItems, with: entries.count, leafDelta: delta, keeping: keptView)
@@ -288,31 +285,6 @@ extension BlockListView {
             }
         }
         return runs
-    }
-
-    /// Whether a leaf after an edit is the same block, laid out the same way: content aside, which an edit leaves alone
-    /// beyond where it changed, and which a save's re-basing changes without changing what's shown. So are its items'
-    /// written numbers and the indents past them, which a save renumbering a list changes (`ListNumbering`) on every
-    /// item after an edit: an item shows the number it has in its list (`displayNumber`), and no block shows indents.
-    static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
-        old.id == new.id && old.kind == new.kind && (old.containers === new.containers || showsSame(old.containers, new.containers))
-    }
-
-    /// Whether two paths show the same containers: `unchanged`.
-    private static func showsSame(_ old: ContainerPath, _ new: ContainerPath) -> Bool {
-        old.frames.count == new.frames.count && zip(old.frames, new.frames).allSatisfy { old, new in
-            guard case .listItem(let was) = old, case .listItem(let item) = new else {
-                return old == new
-            }
-            let marker = switch (was.marker, item.marker) {
-            case let (.ordered(wasStart, _, wasDelimiter), .ordered(start, _, delimiter)):
-                wasStart == start && wasDelimiter == delimiter
-            default:
-                was.marker == item.marker
-            }
-            return marker && was.itemID == item.itemID && was.listID == item.listID && was.task == item.task
-                && was.isTight == item.isTight && was.opensOnOwnLine == item.opensOnOwnLine
-        }
     }
 
     /// The items of `leaves`, or the empty range at the end when they start past the last leaf.

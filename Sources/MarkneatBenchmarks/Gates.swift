@@ -78,7 +78,8 @@ enum Gates {
     /// its list or the block dragged, a command over the whole document within 1 s up to 10 MB (in proportion past
     /// that), and a save under 30 ms (the rich fixture's, opened on a divider, as `serializeAfterEdit`'s: 3 ms a megabyte
     /// past 10). A keystroke in the 250 KB paragraph is held under `longParagraphKeystroke`:
-    /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there. Code Block and Paragraph on
+    /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there. A key that cuts a list in two or
+    /// joins it again is held under `listCutKeystroke`. Code Block and Paragraph on
     /// their long blocks, each a small document of its own, are held to 1 s, and writing out the paragraph Paragraph
     /// made, all of it afresh, to 500 ms.
     static func edit(_ report: EditBenchmark.Report) -> [GateResult] {
@@ -86,7 +87,7 @@ enum Gates {
             if scenario.name.hasPrefix("drag") {
                 return GateResult("\(scenario.name)StepP99", scenario.frameMilliseconds.p99, below: 8)
             }
-            let limit = scenario.name == "longParagraph" ? longParagraphKeystroke : 8
+            let limit = scenario.name == "longParagraph" ? longParagraphKeystroke : scenario.name.hasSuffix("ListCut") ? listCutKeystroke : 8
             return GateResult("\(scenario.name)KeystrokeP99", scenario.frameMilliseconds.p99, below: limit)
         }
         let commandLimit = 1_000 * max(1, (report.fileMegabytes ?? 0) / 10)
@@ -122,6 +123,11 @@ enum Gates {
 
     /// TextKit's own relayout of a 250 KB styled paragraph, ~38 ms, and Markneat's few milliseconds on top.
     static let longParagraphKeystroke = 50.0
+
+    /// A frame, for a key that cuts a list in two or joins it again (`EditBenchmark.listCut`): its list's items past
+    /// the cut join another list, each rewritten in the model (`MarkdownDocument.relabelList`), some 0.4 µs an item,
+    /// 20,000 here. It comes once as a paragraph between two items is begun or emptied, not with each key typed in it.
+    static let listCutKeystroke = 16.7
 
     /// A file size in decimal megabytes in the binary ones memory is reported in (`ScrollBenchmark.liveHeap()`).
     static func mebibytes(megabytes: Double) -> Double {

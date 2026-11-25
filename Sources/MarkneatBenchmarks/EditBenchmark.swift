@@ -11,13 +11,14 @@ import MarkneatKit
 /// block whose lines read as styled Markdown, then saving it; a block dragged by its handle: a table of 20,000 rows,
 /// a paragraph over it, and an item holding 40,000 items; and saving the rich fixture opening on a `---` divider after
 /// one edit; typing in a link definition's label and in its destination above 100,000 paragraphs holding brackets, and
-/// Replace All over 2,000 link definitions' destinations.
+/// Replace All over 2,000 link definitions' destinations; and a letter typed into the empty paragraph Return twice leaves
+/// mid-way through a 40,000-item numbered list and a bulleted one, and Backspace, by turns.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
         "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave", "definitionLabel", "definitionDestination",
-        "definitionsReplaceAll"
+        "definitionsReplaceAll", "numberedListCut", "bulletListCut"
     ]
 
     /// How many items each list has, and the size of the paragraph typed in: just under
@@ -114,6 +115,8 @@ enum EditBenchmark {
                 )
             case "definitionLabel", "definitionDestination", "definitionsReplaceAll":
                 definitions(scenario, into: &report)
+            case "numberedListCut", "bulletListCut":
+                listCut(scenario, in: scenario == "numberedListCut" ? numberedList() : bulletList(), into: &report)
             default:
                 let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
                 rich = markdown

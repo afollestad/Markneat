@@ -181,6 +181,11 @@ struct GatesTests {
         #expect(gates["outlineKeystrokeP99"] == nil)
         report.scenarios = [Self.scenario("longParagraph", slowest: 51)]
         #expect(Gates.edit(report).first { $0.name == "longParagraphKeystrokeP99" }?.passed == false)
+        // A key cutting a long list in two or joining it, within a frame.
+        report.scenarios = [Self.scenario("numberedListCut", slowest: 16), Self.scenario("bulletListCut", slowest: 17)]
+        let cuts = Dictionary(uniqueKeysWithValues: Gates.edit(report).map { ($0.name, $0) })
+        #expect(cuts["numberedListCutKeystrokeP99"]?.passed == true)
+        #expect(cuts["bulletListCutKeystrokeP99"]?.passed == false)
         // A step of a handle drag under 8 ms, however big the block.
         report.scenarios = [Self.scenario("dragTable", slowest: 7.9), Self.scenario("dragOverTable", slowest: 8.1)]
         let drags = Dictionary(uniqueKeysWithValues: Gates.edit(report).map { ($0.name, $0) })

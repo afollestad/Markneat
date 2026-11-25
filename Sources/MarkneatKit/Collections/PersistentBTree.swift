@@ -270,6 +270,13 @@ extension PersistentBTree: Sequence {
         Iterator(root: root)
     }
 
+    /// An iterator whose first element is the one at `position` (none, at `count`): a walk from there with one lookup,
+    /// not one per element.
+    public func makeIterator(from position: Int) -> Iterator {
+        precondition(position >= 0 && position <= count, "Index \(position) out of range 0...\(count)")
+        return Iterator(root: root, from: position)
+    }
+
     /// Walks the leaves in order without a lookup per element.
     public struct Iterator: IteratorProtocol, Sendable {
         private var stack: [(node: Node, next: Int)]
@@ -278,6 +285,24 @@ extension PersistentBTree: Sequence {
 
         init(root: Node) {
             stack = [(root, 0)]
+        }
+
+        /// Descends to the element at `position`, leaving on the stack each branch's children after the one taken.
+        init(root: Node, from position: Int) {
+            stack = []
+            var node = root
+            var remaining = position
+            while !node.isLeaf {
+                var child = 0
+                while child < node.children.count - 1, remaining >= node.children[child].count {
+                    remaining -= node.children[child].count
+                    child += 1
+                }
+                stack.append((node, child + 1))
+                node = node.children[child]
+            }
+            leaf = node.elements
+            leafIndex = remaining
         }
 
         public mutating func next() -> Element? {

@@ -79,6 +79,24 @@ struct PersistentBTreeTests {
         #expect(read < 1_000)
     }
 
+    /// An iterator from a position walks on from there to the end, from any leaf node and from the end itself, through
+    /// a tree edited unevenly.
+    @Test
+    func anIteratorFromAPositionWalksOnFromThere() {
+        var tree = PersistentBTree((0..<5_000).map(Weight.init))
+        tree.removeSubrange(100..<130)
+        tree.insert(contentsOf: (0..<40).map { Weight(10_000 + $0) }, at: 2_000)
+        let all = Array(tree)
+        for position in [0, 1, 63, 64, 65, 100, 2_000, 2_039, 2_040, all.count - 1, all.count] {
+            var iterator = tree.makeIterator(from: position)
+            var walked: [Weight] = []
+            while let next = iterator.next() {
+                walked.append(next)
+            }
+            #expect(walked == Array(all[position...]), "from \(position)")
+        }
+    }
+
     /// Peeking shows the element the iterator returns next, across leaf nodes, without moving past it.
     @Test
     func peekingShowsTheNextElement() {

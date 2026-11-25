@@ -286,26 +286,33 @@ extension MarkdownDocument {
         numbering: (next: Int, repeating: Bool)? = nil,
         spacedAs spacing: ListItemFrame? = nil
     ) {
-        func inList(_ leaf: Int) -> Bool {
-            leaves[leaf].containers.depth > depth && leaves[leaf].containers.frames[depth].listItem?.listID == list
-        }
+        // Walked without a lookup each: a long list's items past a cut are all relabeled.
         var end = start
         var scan = start
-        while scan < leaves.count, inList(scan) || writesNothing(at: scan) {
+        var walked = leaves.makeIterator(from: start)
+        var previous = start > 0 ? leaves[start - 1].containers : ContainerPath.root
+        while let leaf = walked.next() {
+            let inList = leaf.containers.depth > depth && leaf.containers.frames[depth].listItem?.listID == list
+            guard inList || writesNothing(leaf, after: previous) else {
+                break
+            }
             scan += 1
-            if inList(scan - 1) {
+            if inList {
                 end = scan
             }
+            previous = leaf.containers
         }
-        var numbers: [UInt64: Int] = [:]
+        // An item's leaves come one after another, each numbered as its first was.
+        var numbered: (item: UInt64, number: Int)?
         var next = numbering?.next
         rewriteContainers(in: start..<end) { frames in
             var frames = frames
             // Blocks between the items that write nothing can sit outside the list's containers.
             if frames.count > depth, var item = frames[depth].listItem, item.listID == list {
                 item = item.relisted(newList, start: firstNumber)
-                if case let .ordered(start, old, delimiter) = item.marker, let number = numbers[item.itemID] ?? next {
-                    numbers[item.itemID] = number
+                let itemNumber = numbered?.item == item.itemID ? numbered?.number : next
+                if case let .ordered(start, old, delimiter) = item.marker, let number = itemNumber {
+                    numbered = (item.itemID, number)
                     next = numbering?.repeating == true ? number : max(number + 1, next ?? 0)
                     item.marker = .ordered(start: start, number: number, delimiter: delimiter)
                     let width = { (number: Int) in ContainerPrefixes.width(of: .ordered(start: start, number: number, delimiter: delimiter)) }

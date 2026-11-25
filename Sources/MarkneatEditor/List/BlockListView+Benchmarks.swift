@@ -88,6 +88,11 @@ extension BlockListView {
         (window?.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     }
 
+    /// Presses Backspace at the caret.
+    public func pressBackspace() {
+        (window?.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+    }
+
     /// Puts the caret `offset` into `leaf` (at most its end), scrolled into view, returning whether a block took it.
     public func placeCaret(inLeaf leaf: Int, offset: Int) -> Bool {
         guard let document, leaf < document.leaves.count else {

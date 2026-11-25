@@ -334,7 +334,7 @@ extension MarkdownDocument {
 
     /// The last leaf changed, so what followed it (a quote's closing `>`, say) may not fit after the new one: past any
     /// blank lines, the end of the document is left for saving to write.
-    private mutating func documentEndChanged() {
+    mutating func documentEndChanged() {
         if !bytes(of: epilogue).allSatisfy(LineClassifier.isSpaceOrNewline) {
             epilogue = .automatic
         }
@@ -343,9 +343,16 @@ extension MarkdownDocument {
     /// Records the ordered lists that gained or lost an item: those of the `changed` paths' items that `neighbors` (the
     /// containers of the leaves on either side, which an item spanning the change would also hold) don't share.
     private mutating func markRestructuredLists(changing changed: [ContainerPath], besides neighbors: [ContainerPath]) {
-        let neighborItems = Set(neighbors.flatMap { $0.frames.map(\.id) })
         for path in changed {
-            for case .listItem(let item) in path.frames where item.marker.isOrdered && !neighborItems.contains(item.itemID) {
+            markRestructuredLists(changing: path, besides: neighbors)
+        }
+    }
+
+    /// `markRestructuredLists(changing:besides:)` for one path, reading no further than its ordered items not yet
+    /// recorded: a relabeled list (`rewriteContainers(in:_:)`) asks of every item.
+    mutating func markRestructuredLists(changing path: ContainerPath, besides neighbors: [ContainerPath?]) {
+        for case .listItem(let item) in path.frames where item.marker.isOrdered && !restructuredLists.contains(item.listID) {
+            if !neighbors.contains(where: { $0?.frames.contains { $0.id == item.itemID } == true }) {
                 restructuredLists.insert(item.listID)
             }
         }
@@ -364,25 +371,6 @@ extension MarkdownDocument {
         if definition {
             definitionsChanged()
         }
-    }
-
-    mutating func setContainers(at index: Int, _ containers: ContainerPath) {
-        var leaf = leaves[index]
-        let old = leaf.containers
-        leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
-        leaf.containers = containers
-        leaves[index] = leaf
-        if index == leaves.count - 1, old.frames.map(\.id) != containers.frames.map(\.id) {
-            // Blank lines after the last block, written under its old containers' prefixes, could read as more of it.
-            // (A list relabeled or renumbered keeps them.)
-            documentEndChanged()
-        }
-        // The items it leaves, and the ones it joins, gain or lose a block; either can appear or disappear.
-        let neighbors = [index - 1, index + 1].filter(leaves.indices.contains).map { leaves[$0].containers }
-        markRestructuredLists(changing: [old], besides: neighbors + [containers])
-        markRestructuredLists(changing: [containers], besides: neighbors)
-        // A separator ending in the marker of an item the leaf no longer opens would write that marker again.
-        separatorMayChange(at: index)
     }
 
     /// The leaf at `index` follows a different leaf now. That can change which of its containers open on its first
@@ -407,21 +395,30 @@ extension MarkdownDocument {
             return
         }
         var leaf = leaves[index]
+        if fitSeparator(of: &leaf, isNewFirst: isNewFirst) {
+            leaves[index] = leaf
+        }
+    }
+
+    /// `separatorMayChange(at:isNewFirst:)` on `leaf` itself, returning whether it changed it.
+    @discardableResult
+    func fitSeparator(of leaf: inout Leaf, isNewFirst: Bool = false) -> Bool {
         let trivia = bytes(of: leaf.trivia)
         var lines = trivia
         while let last = lines.last, last == 10 || last == 13 {
             lines = lines.dropLast()
         }
-        let lastLine = lines.split(separator: 10, omittingEmptySubsequences: false).last ?? []
+        let lastLine = lines.lastIndex(of: 10).map { lines[($0 + 1)...] } ?? lines
         let isMarkerLine = LineClassifier.isMarkerOnly(lastLine)
-        if isNewFirst || trivia.isEmpty || isMarkerLine {
-            leaf.trivia = .automatic
-            if isMarkerLine {
-                // The marker moves from the separator to the leaf's own first line.
-                leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
-            }
-            leaves[index] = leaf
+        guard isNewFirst || trivia.isEmpty || isMarkerLine else {
+            return false
         }
+        leaf.trivia = .automatic
+        if isMarkerLine {
+            // The marker moves from the separator to the leaf's own first line.
+            leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
+        }
+        return true
     }
 
     /// A new item after `item` (in the leaf at `index`): it repeats the number when the list repeats one (`1.` on every

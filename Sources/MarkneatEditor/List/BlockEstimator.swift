@@ -63,11 +63,19 @@ nonisolated enum BlockEstimator {
             return Double(EditorMetrics.tableRowGap)
         }
         // Two lists one after the other are apart like any two blocks, not like items of one list.
-        if let above = previous.containers.frames.first, let below = next.containers.frames.first,
-           case .listItem(let aboveItem) = above, case .listItem(let belowItem) = below, aboveItem.listID != belowItem.listID {
+        if listsMeet(after: previous, before: next) {
             return Double(EditorMetrics.paragraphGap)
         }
         return Double(EditorMetrics.gap(after: spacingKind(of: previous), before: spacingKind(of: next)))
+    }
+
+    /// Whether `previous` ends one list and `next` starts another, both outermost.
+    static func listsMeet(after previous: Leaf, before next: Leaf) -> Bool {
+        guard let above = previous.containers.frames.first, let below = next.containers.frames.first,
+              case .listItem(let aboveItem) = above, case .listItem(let belowItem) = below else {
+            return false
+        }
+        return aboveItem.listID != belowItem.listID
     }
 
     static func spacingKind(of leaf: Leaf) -> BlockSpacingKind {

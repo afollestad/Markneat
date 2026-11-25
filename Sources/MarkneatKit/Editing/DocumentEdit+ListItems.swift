@@ -49,26 +49,6 @@ extension MarkdownDocument {
         return previous.count < frames.count || previous[frames.count - 1].id != last.id
     }
 
-    /// Gives each leaf in `range` the containers `transform` makes of its own, one new path per distinct old one. The
-    /// leaf after them follows other containers now, which can change the separator it needs.
-    mutating func rewriteContainers(in range: Range<Int>, _ transform: ([ContainerFrame]) -> [ContainerFrame]) {
-        // The old path is kept alongside its key, so no new path can take its address while the loop runs.
-        var paths: [ObjectIdentifier: (old: ContainerPath, new: ContainerPath)] = [:]
-        var changed = false
-        for index in range {
-            let old = leaves[index].containers
-            let new = paths[ObjectIdentifier(old)]?.new ?? ContainerPath(transform(old.frames))
-            paths[ObjectIdentifier(old)] = (old, new)
-            if new != old {
-                setContainers(at: index, new)
-                changed = true
-            }
-        }
-        if changed {
-            predecessorChanged(at: range.upperBound)
-        }
-    }
-
     /// An empty container's leaf that no longer opens its container (it joined another, or left one) is an empty
     /// paragraph: Markdown has no empty block of its own inside a container it doesn't start.
     mutating func settleEmptyLeaf(at index: Int) {
