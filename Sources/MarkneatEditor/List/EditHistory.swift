@@ -17,6 +17,9 @@ final class EditHistory {
     private var isRestoring = false
     /// Set while `asOneStep` runs: whether the group its steps join is open yet.
     private var joinsOneStep: Bool?
+    /// Whether the undo or redo under way registered a step yet: the steps one puts back, a group of the manager's, register
+    /// their opposites as one group too (`UndoMemory` counts groups).
+    private var replayRegistered = false
 
     var undoManager: UndoManager? {
         list?.controller?.undoManager
@@ -44,6 +47,12 @@ final class EditHistory {
 
     func breakTypingRun() {
         typingRun = nil
+    }
+
+    /// An undo or redo is about to put a group of steps back (`BlockListView.undo()` and `redo()`, the manager's only
+    /// callers).
+    func replayWillStart() {
+        replayRegistered = false
     }
 
     /// Typing in `block` from here on joins the step just recorded, as typing over a selection joins its deletion.
@@ -84,6 +93,11 @@ final class EditHistory {
         }
         let undoManager = controller.undoManager
         let grouped = !undoManager.isUndoing && !undoManager.isRedoing
+        // Into the group `asOneStep` opened, unless undo was forgotten meanwhile, which closed it.
+        let joinsPrevious = grouped ? joinsOneStep == true && undoManager.groupingLevel > 0 : replayRegistered
+        if !grouped {
+            replayRegistered = true
+        }
         if grouped {
             if joinsOneStep == false {
                 undoManager.beginUndoGrouping()
@@ -93,7 +107,7 @@ final class EditHistory {
         }
         var snapshot = snapshot
         snapshot.rereads = controller.rereads
-        let step = controller.undoMemory.step(keeping: snapshot.document, onRedoStack: undoManager.isUndoing)
+        let step = controller.undoMemory.step(keeping: snapshot.document, onRedoStack: undoManager.isUndoing, joinsPrevious: joinsPrevious)
         undoManager.registerUndo(withTarget: step) { [weak controller, step] _ in
             withExtendedLifetime(step) {
                 controller?.listView?.history.restore(snapshot)
@@ -186,9 +200,9 @@ final class EditHistory {
 
 /// What the undo history keeps alive, one file's worth. Each save re-bases the document on the bytes it wrote, so a step
 /// from before a save holds the file as it was then; unbounded, a long session on a large file would keep a copy per
-/// save. Past `budget` bytes of such earlier versions, the oldest steps go, as many as it takes (fewer, where steps undo
-/// as one, `EditHistory.asOneStep`, which the manager counts once), though the latest earlier version always stays, so a
-/// step back across the last save still works however large the file.
+/// save. Past `budget` bytes of such earlier versions, the oldest steps go, as many groups of them as it takes (steps that
+/// undo as one, `EditHistory.asOneStep`, are one group, as the manager counts them), though the latest earlier version
+/// always stays, so a step back across the last save still works however large the file.
 @MainActor
 final class UndoMemory {
     /// Bytes of earlier versions of the file undo may keep: dozens of saves' worth of an ordinary note, one of a file of
@@ -207,11 +221,14 @@ final class UndoMemory {
         let version: Int
         let cost: Int
         let isOnRedoStack: Bool
+        /// Whether the step is in the same group of the manager's as the one made before it, undone with it.
+        let joinsPrevious: Bool
 
-        init(version: Int, cost: Int, isOnRedoStack: Bool) {
+        init(version: Int, cost: Int, isOnRedoStack: Bool, joinsPrevious: Bool) {
             self.version = version
             self.cost = cost
             self.isOnRedoStack = isOnRedoStack
+            self.joinsPrevious = joinsPrevious
         }
     }
 
@@ -221,23 +238,21 @@ final class UndoMemory {
 
     private var steps: [WeakStep] = []
 
-    func step(keeping document: MarkdownDocument, onRedoStack: Bool) -> Step {
+    func step(keeping document: MarkdownDocument, onRedoStack: Bool, joinsPrevious: Bool = false) -> Step {
         let source = document.source
         let cost = source.bytes.count + source.lineStarts.count * MemoryLayout<Int>.stride + document.leaves.count * MemoryLayout<Leaf>.stride
-        let step = Step(version: Self.version(of: document), cost: cost, isOnRedoStack: onRedoStack)
+        let step = Step(version: Self.version(of: document), cost: cost, isOnRedoStack: onRedoStack, joinsPrevious: joinsPrevious)
         steps.append(WeakStep(step: step))
         return step
     }
 
     /// Drops the oldest steps while the versions of the file they keep, other than `current`'s, cost more than the
-    /// budget: how many is worked out in one pass, oldest first, each version's cost going with its last step, and then
-    /// they go at once. Each group on the undo stack is one step (`EditHistory.register`), or a few undone as one
-    /// (`EditHistory.asOneStep`), so dropping the bottom groups drops the oldest steps, as many as counted here at
-    /// most; the manager lets go of what it drops at once.
+    /// budget: how many is worked out in one pass, oldest first, a group at a time (the manager's `levelsOfUndo` counts
+    /// groups, and a key over a selection makes two steps in one), each version's cost going with its last step, and
+    /// then they go at once; the manager lets go of what it drops at once.
     func trim(_ manager: UndoManager, current: MarkdownDocument?) {
-        steps.removeAll { $0.step == nil }
+        let undoSteps = liveUndoSteps()
         let currentVersion = current.map(Self.version(of:))
-        let undoSteps = steps.compactMap(\.step).filter { !$0.isOnRedoStack }
         var remaining: [Int: Int] = [:]
         var costs: [Int: Int] = [:]
         for step in undoSteps where step.version != currentVersion {
@@ -246,24 +261,59 @@ final class UndoMemory {
         }
         var total = costs.values.reduce(0, +)
         var dropped = 0
-        while total > budget, remaining.count > 1, dropped < undoSteps.count - 1 {
-            let step = undoSteps[dropped]
-            dropped += 1
-            guard let left = remaining[step.version] else {
-                continue
+        var droppedGroups = 0
+        while total > budget, remaining.count > 1 {
+            var end = dropped + 1
+            while end < undoSteps.count, undoSteps[end].joinsPrevious {
+                end += 1
             }
-            if left == 1 {
-                remaining[step.version] = nil
-                total -= costs[step.version] ?? 0
-            } else {
-                remaining[step.version] = left - 1
+            // The newest group always stays.
+            guard end < undoSteps.count else {
+                break
             }
+            var left = remaining
+            var freed = 0
+            for step in undoSteps[dropped..<end] {
+                guard let count = left[step.version] else {
+                    continue
+                }
+                if count == 1 {
+                    left[step.version] = nil
+                    freed += costs[step.version] ?? 0
+                } else {
+                    left[step.version] = count - 1
+                }
+            }
+            // Nor would a group whose steps keep every earlier version left go.
+            guard !left.isEmpty else {
+                break
+            }
+            remaining = left
+            total -= freed
+            dropped = end
+            droppedGroups += 1
         }
-        guard dropped > 0 else {
+        guard droppedGroups > 0 else {
             return
         }
-        manager.levelsOfUndo = undoSteps.count - dropped
+        manager.levelsOfUndo = Self.groupCount(of: undoSteps) - droppedGroups
         manager.levelsOfUndo = 0
+    }
+
+    /// How many groups the manager holds on its undo stack, as the steps it keeps tell.
+    var undoGroupCount: Int {
+        Self.groupCount(of: liveUndoSteps())
+    }
+
+    /// The steps the manager keeps on its undo stack, oldest first.
+    private func liveUndoSteps() -> [Step] {
+        steps.removeAll { $0.step == nil }
+        return steps.compactMap(\.step).filter { !$0.isOnRedoStack }
+    }
+
+    /// The oldest step starts a group whatever it joined, since what it joined is gone.
+    private static func groupCount(of undoSteps: [Step]) -> Int {
+        undoSteps.isEmpty ? 0 : 1 + undoSteps.dropFirst().count { !$0.joinsPrevious }
     }
 
     /// The version of the file `document` is of: the identity of the buffer its leaves point into, which every edit
@@ -370,6 +420,7 @@ extension BlockListView {
         }
         // A Writing Tools session under way becomes its step first, so this undoes it.
         writingTools.personWillEdit()
+        history.replayWillStart()
         manager.undo()
         controller.stepDidEnd()
     }
@@ -390,6 +441,7 @@ extension BlockListView {
             return
         }
         writingTools.personWillEdit()
+        history.replayWillStart()
         manager.redo()
         controller.stepDidEnd()
     }

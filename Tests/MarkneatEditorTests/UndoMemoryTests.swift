@@ -12,12 +12,21 @@ struct UndoMemoryTests {
         MarkdownParser.parse(SourceBuffer(String(repeating: "x", count: bytes)))
     }
 
-    /// Registers a step keeping `document` as `EditHistory` does: a group of its own, whose closure holds its token.
-    private func register(_ document: MarkdownDocument, in manager: UndoManager, memory: UndoMemory, undone: @escaping () -> Void = {}) {
+    /// Registers a step keeping `document` as `EditHistory` does: a group of its own, whose closure holds its token, or
+    /// `steps` of them in one group, as a key over a selection makes (`EditHistory.asOneStep`).
+    private func register(
+        _ document: MarkdownDocument,
+        in manager: UndoManager,
+        memory: UndoMemory,
+        steps: Int = 1,
+        undone: @escaping () -> Void = {}
+    ) {
         manager.beginUndoGrouping()
-        let step = memory.step(keeping: document, onRedoStack: false)
-        manager.registerUndo(withTarget: step) { [step] _ in
-            withExtendedLifetime(step) { undone() }
+        for index in 0..<steps {
+            let step = memory.step(keeping: document, onRedoStack: false, joinsPrevious: index > 0)
+            manager.registerUndo(withTarget: step) { [step] _ in
+                withExtendedLifetime(step) { undone() }
+            }
         }
         manager.endUndoGrouping()
     }
@@ -77,5 +86,30 @@ struct UndoMemoryTests {
             manager.undo()
         }
         #expect(undone == 3)
+    }
+
+    /// Groups of two steps among the newest (keys over a selection) count once, as the manager counts them: the oldest
+    /// versions still go.
+    @Test
+    func stepsUndoneAsOneCountOnce() {
+        let manager = manager()
+        let memory = UndoMemory(budget: 15_000)
+        let versions = (0..<4).map { _ in version(10_000) }
+        var undone: [Int] = []
+        for (index, document) in versions.dropLast().enumerated() {
+            register(document, in: manager, memory: memory) { undone.append(index) }
+        }
+        register(versions[3], in: manager, memory: memory, steps: 2) { undone.append(3) }
+        register(versions[3], in: manager, memory: memory, steps: 2) { undone.append(3) }
+        // The three earlier versions cost 30,000: the two oldest go.
+        memory.trim(manager, current: versions[3])
+        #expect(memory.undoGroupCount == 3)
+        var undos = 0
+        while manager.canUndo {
+            manager.undo()
+            undos += 1
+        }
+        #expect(undos == 3)
+        #expect(undone == [3, 3, 3, 3, 2])
     }
 }

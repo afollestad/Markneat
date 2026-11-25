@@ -146,6 +146,7 @@ struct GatesTests {
         report.codeBlockStyleMilliseconds = 1_000
         report.paragraphStyleMilliseconds = 1_001
         report.paragraphStyleSaveMilliseconds = 501
+        report.dividerSaveMilliseconds = 59
         report.scenarios = [
             Self.scenario("numberedList", slowest: 9),
             Self.scenario("longParagraph", slowest: 49),
@@ -156,6 +157,9 @@ struct GatesTests {
         #expect(gates["selectAllBold"]?.passed == true)
         #expect(gates["replaceAll"]?.passed == false)
         #expect(gates["styledSpansSave"]?.passed == false)
+        // The rich fixture opened on a divider, as writing it out after one edit is held: 3 ms a megabyte past 10.
+        #expect(gates["dividerSave"]?.passed == true)
+        #expect(gates["dividerSave"]?.limit == 60)
         #expect(gates["selectAllParagraph"] == nil)
         // Code Block and Paragraph on their own small documents: 1 s, whatever the rich fixture's size; writing out the
         // paragraph Paragraph made, 500 ms.

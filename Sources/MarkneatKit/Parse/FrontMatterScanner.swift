@@ -9,8 +9,14 @@ enum FrontMatterScanner {
         guard source.lineCount >= 2, lineContent(source, 0).elementsEqual("---".utf8), !lineContent(source, 1).isEmpty else {
             return nil
         }
-        // Compared as bytes: saving looks for a closer in every line of a file opening on a divider (`Writer.finish`).
+        // Compared as bytes, and only lines that start as a closer does: saving looks for one in every line of a file
+        // opening on a divider (`Writer.finish`).
+        let bytes = source.bytes
         for line in 1..<source.lineCount {
+            let start = source.lineStarts[line]
+            guard start < bytes.count, bytes[start] == UInt8(ascii: "-") || bytes[start] == UInt8(ascii: ".") else {
+                continue
+            }
             let content = lineContent(source, line)
             if content.elementsEqual("---".utf8) || content.elementsEqual("...".utf8) {
                 return 0...line

@@ -150,6 +150,17 @@ struct MarkdownParserTests {
         #expect(leaves.count == 2)
     }
 
+    /// Front matter closes on the first line that is `---` or `...`, trailing spaces aside, and on no other line that
+    /// starts with a dash or a dot.
+    @Test(arguments: [
+        ("---\ntitle: x\n- item\n.dot\n----\n --- \n...  \nmore\n", 6),
+        ("---\ntitle: x\n-\n.\n---\t\n", 4),
+        ("---\ntitle: x\n--\n..\n", nil)
+    ])
+    func frontMatterClosesOnADashOrDotLine(_ source: String, closer: Int?) {
+        #expect(FrontMatterScanner.scan(SourceBuffer(source))?.upperBound == closer)
+    }
+
     /// Kinds, lines, and container shapes, with identifiers replaced by order of first appearance so separately parsed
     /// chunks compare equal to a single pass.
     func signature(of document: MarkdownDocument) -> [String] {

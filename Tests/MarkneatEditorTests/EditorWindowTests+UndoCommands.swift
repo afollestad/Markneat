@@ -33,6 +33,34 @@ extension EditorWindowTests {
         #expect(editing.markdown == after)
     }
 
+    /// What undo's memory counts as the manager's groups (`UndoMemory.trim` drops whole ones) is what the manager holds:
+    /// a key over a selection, two steps, is one, and still one once undone and redone.
+    @Test
+    func undoMemoryCountsAKeyOverASelectionAsOneGroup() {
+        let editing = Editing("Alpha beta.\n\nGamma delta.\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
+        editing.sendReturn([])
+        editing.list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        (editing.window.firstResponder as? TextBlockView)?.insertText("x", replacementRange: NSRange(location: 0, length: 0))
+        let memory = editing.controller.undoMemory
+        #expect(memory.undoGroupCount == 2)
+        // Each in a pool of its own, as each is an event of its own: the manager lets go of a step put back through one.
+        autoreleasepool { editing.list.undo() }
+        autoreleasepool { editing.list.undo() }
+        autoreleasepool { editing.list.redo() }
+        #expect(memory.undoGroupCount == 1)
+        autoreleasepool { editing.list.redo() }
+        #expect(memory.undoGroupCount == 2)
+        var undos = 0
+        while editing.controller.undoManager.canUndo {
+            autoreleasepool { editing.list.undo() }
+            undos += 1
+        }
+        #expect(undos == 2)
+        #expect(memory.undoGroupCount == 0)
+    }
+
     /// Undo forgotten while a key over a selection holds its group open (a reload as the keyboard moves, an input method
     /// turning the run loop there) leaves the manager's groups whole: the next step undoes as one.
     @Test

@@ -8,13 +8,14 @@ import MarkneatKit
 /// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, saving each list after its
 /// keystrokes and a paragraph of 2,000 styled spans after one, a key typed after the numbered list's save, which
 /// renumbered every item after the Returns, Code Block on a long hard-broken paragraph, and Paragraph on a long code
-/// block whose lines read as styled Markdown, then saving it; and a block dragged by its handle: a table of 20,000 rows,
-/// a paragraph over it, and an item holding 40,000 items.
+/// block whose lines read as styled Markdown, then saving it; a block dragged by its handle: a table of 20,000 rows,
+/// a paragraph over it, and an item holding 40,000 items; and saving the rich fixture opening on a `---` divider after
+/// one edit.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
-        "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle"
+        "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave"
     ]
 
     /// How many items each list has, and the size of the paragraph typed in: just under
@@ -57,6 +58,9 @@ enum EditBenchmark {
         var codeBlockStyleMilliseconds: Double?
         var paragraphStyleMilliseconds: Double?
         var paragraphStyleSaveMilliseconds: Double?
+        /// Writing the rich fixture out after one typed character, opened on a `---` divider with text under it, which a
+        /// `---` or `...` line anywhere below would make front matter (`MarkdownSerializer`).
+        var dividerSaveMilliseconds: Double?
         var artifacts = ArtifactCounts()
         var conditions: RunConditions
         var gates: [GateResult] = []
@@ -100,6 +104,11 @@ enum EditBenchmark {
                 report.styledSpansSaveMilliseconds = Percentiles.round(
                     ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
                 )
+            case "dividerSave":
+                let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
+                rich = markdown
+                report.fileMegabytes = Percentiles.round(Double(markdown.utf8.count) / 1_000_000)
+                report.dividerSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeAfterEdit(dividerFirst(markdown)))
             default:
                 let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
                 rich = markdown
@@ -110,6 +119,19 @@ enum EditBenchmark {
         report.conditions = conditions.merged(with: .now())
         report.gates = Gates.edit(report)
         return report
+    }
+
+    /// The rich fixture's `markdown` opening on a `---` divider and a line of text instead of its front matter, its own
+    /// dividers written `***`, so that none closes front matter.
+    private static func dividerFirst(_ markdown: String) -> MarkdownDocument {
+        guard let body = markdown.range(of: "\n---\n\n").map({ markdown[$0.upperBound...] }) else {
+            fatalError("The rich fixture opens on no front matter")
+        }
+        let document = MarkdownParser.parse(SourceBuffer("---\nIntro.\n\n" + body.replacingOccurrences(of: "\n---\n", with: "\n***\n")))
+        guard document.leaves.first?.kind == .thematicBreak else {
+            fatalError("The fixture doesn't open on a divider")
+        }
+        return document
     }
 
     /// The ⌘A command `name` over the rich fixture's `markdown`, its time put in the report. Copy's has a link definition

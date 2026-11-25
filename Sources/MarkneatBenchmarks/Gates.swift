@@ -76,7 +76,8 @@ enum Gates {
 
     /// The edit benchmark's targets (`EditBenchmark`): a keystroke, or a step of a handle drag, under 8 ms however long
     /// its list or the block dragged, a command over the whole document within 1 s up to 10 MB (in proportion past
-    /// that), and a save under 30 ms. A keystroke in the 250 KB paragraph is held under `longParagraphKeystroke`:
+    /// that), and a save under 30 ms (the rich fixture's, opened on a divider, as `serializeAfterEdit`'s: 3 ms a megabyte
+    /// past 10). A keystroke in the 250 KB paragraph is held under `longParagraphKeystroke`:
     /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there. Code Block and Paragraph on
     /// their long blocks, each a small document of its own, are held to 1 s, and writing out the paragraph Paragraph
     /// made, all of it afresh, to 500 ms.
@@ -109,6 +110,10 @@ enum Gates {
         ]
         for case let (name, time?) in saves {
             gates.append(GateResult(name, time, below: 30))
+        }
+        if let save = report.dividerSaveMilliseconds {
+            // As `serializeAfterEdit`'s, over the same file.
+            gates.append(GateResult("dividerSave", save, below: max(30, 3 * (report.fileMegabytes ?? 0))))
         }
         gates.append(GateResult("artifacts", Double(report.artifacts.total), below: 0, inclusive: true))
         return gates
