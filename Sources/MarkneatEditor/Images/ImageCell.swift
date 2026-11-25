@@ -24,6 +24,8 @@ nonisolated struct ImageContext: Sendable, Equatable {
 nonisolated final class ImageCell: NSObject, NSTextAttachmentCellProtocol, @unchecked Sendable {
     let spec: ImageSpec
     let reference: ImageReference?
+    /// `reference.key`, made once: TextKit asks a cell its size again and again, and an inline image's key is a digest.
+    let key: String?
     /// A web image this document may not load yet.
     let isBlocked: Bool
     private let store: ImageStore
@@ -36,6 +38,7 @@ nonisolated final class ImageCell: NSObject, NSTextAttachmentCellProtocol, @unch
         self.spec = spec
         let reference = context.flatMap { ImageReference(source: spec.source, relativeTo: $0.directory) }
         self.reference = reference
+        key = reference?.key
         isBlocked = reference?.isRemote == true && context?.allowsRemote != true
         store = context?.store ?? .shared
         self.font = font
@@ -65,42 +68,30 @@ nonisolated final class ImageCell: NSObject, NSTextAttachmentCellProtocol, @unch
         guard !isBlocked, let reference else {
             return nil
         }
-        return store.naturalSize(of: reference)
+        return store.naturalSize(of: reference, key: key)
     }
 
-    /// Starts loading the image when it may load and hasn't; `afresh` as its block is shown anew (`ImageStore.load`).
-    func load(afresh: Bool = false) {
+    /// Starts loading the image when it may load and hasn't, or when it's cached smaller than drawn `side` pixels on its
+    /// longest side.
+    func load(side: Int) {
         if !isBlocked, let reference {
-            store.load(reference, afresh: afresh)
+            store.load(reference, key: key, side: side)
+        }
+    }
+
+    /// As `load(side:)`, for a block shown anew (`ImageStore.load`'s `afresh`) in a line `available` points wide on a
+    /// display of `scale`, the side the image shows at known once its size is.
+    func loadAfresh(fitting available: CGFloat, scale: CGFloat) {
+        if !isBlocked, let reference {
+            let fit = ImageFit(width: spec.width, height: spec.height, available: available, scale: scale)
+            store.load(reference, key: key, afresh: true, fit: fit)
         }
     }
 
     /// The size the image shows at in a line `available` points wide: its written size (one side given keeps the image's
     /// shape), or its natural one, no wider than the line.
     func size(fitting available: CGFloat) -> CGSize {
-        var size: CGSize
-        if let natural = naturalSize, natural.width > 0, natural.height > 0 {
-            switch (spec.width, spec.height) {
-            case let (width?, height?):
-                size = CGSize(width: width, height: height)
-            case let (width?, nil):
-                size = CGSize(width: CGFloat(width), height: CGFloat(width) * natural.height / natural.width)
-            case let (nil, height?):
-                size = CGSize(width: CGFloat(height) * natural.width / natural.height, height: CGFloat(height))
-            case (nil, nil):
-                size = natural
-            }
-        } else if let width = spec.width, let height = spec.height {
-            size = CGSize(width: width, height: height)
-        } else {
-            size = placeholderSize
-        }
-        if size.width > available, available > 0 {
-            size = CGSize(width: available, height: size.height * available / size.width)
-        }
-        // A tag can claim any size; past this, sizes derived from it would overflow.
-        let side = { (value: CGFloat) in min(max(value.isFinite ? value.rounded() : 1, 1), ImageDecoder.maxSide) }
-        return CGSize(width: side(size.width), height: side(size.height))
+        ImageFit.fitted(ImageFit.size(natural: naturalSize, width: spec.width, height: spec.height) ?? placeholderSize, to: available)
     }
 
     // MARK: Layout
@@ -127,12 +118,21 @@ nonisolated final class ImageCell: NSObject, NSTextAttachmentCellProtocol, @unch
 
     @MainActor
     func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        if !isBlocked, let reference, let image = store.image(for: reference.key) {
+        let scale = controlView?.window?.backingScaleFactor ?? 2
+        // Not loaded yet, let go of under memory pressure since, or decoded smaller than it shows now; a placeholder's
+        // frame, its label's width, says nothing of the image's.
+        if let natural = naturalSize {
+            load(side: ImageFit.side(natural: natural, shown: cellFrame.size, scale: scale))
+        } else if !isBlocked, let reference {
+            // The image's size isn't known yet, nor the line's width here: the load a block shown anew starts has the
+            // line, and this one goes by the image's own size or its written one, worked out from its header.
+            let fit = ImageFit(width: spec.width, height: spec.height, available: .greatestFiniteMagnitude, scale: scale)
+            store.load(reference, key: key, fit: fit)
+        }
+        if !isBlocked, let key, let image = store.image(for: key) {
             image.draw(in: cellFrame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             return
         }
-        // Not loaded yet, or let go of under memory pressure since.
-        load()
         drawPlaceholder(in: cellFrame)
     }
 

@@ -24,33 +24,86 @@ nonisolated enum ImageDecoder {
         return fits(size.width) && fits(size.height) ? size : nil
     }
 
-    /// The image `reference` names, decoded, or `nil` with whether trying again later could load it: only a web image
-    /// whose server couldn't be reached (offline, say), not one it answered with something that isn't an image.
+    /// Where files (and inline `data:` images) are read and decoded: not Swift's shared threads, which a read waiting on
+    /// an iCloud download or a slow volume would hold, a few of them all, while Dispatch adds threads for blocked ones.
+    static let reads = DispatchQueue(label: "Markneat image reads", qos: .utility, attributes: .concurrent)
+    /// Reads under way at once, the rest waiting their turn as suspended tasks, holding no thread: Dispatch adds a thread
+    /// for each read that blocks on the disk, and a screenful of large photos read at once would hold every one's bytes
+    /// and pixels together.
+    static let maxReadsAtOnce = ProcessInfo.processInfo.activeProcessorCount
+    private static let readTurns = Turns(maxReadsAtOnce)
+
+    /// The image `reference` names, decoded with no side longer than `side` pixels, or as `fit` comes to for the size its
+    /// header gives (or its own, when shorter), or `nil`
+    /// with whether trying again later could load it: only a web image whose server couldn't be reached (offline, say),
+    /// not one it answered with something that isn't an image. A file's comes with its stamp as the read found it (`nil`
+    /// with none there), taken on `reads` too: a stat waits on a slow volume as a read does. `read` reads a file, on
+    /// `reads`; a test's stand-in.
     @concurrent
-    static func decode(_ reference: ImageReference) async -> (image: DecodedImage?, retriable: Bool) {
-        let data: Data?
+    static func decode(
+        _ reference: ImageReference,
+        side: Int = maxPixelSize,
+        fit: ImageFit? = nil,
+        read: @escaping @Sendable (URL) -> Data? = readFile
+    ) async -> Decode {
         switch reference {
         case .file(let url):
-            // Read whole, not mapped: a file another app rewrites in place as it's decoded would take mapped pages from
-            // under the decoder, which stops the app (`SIGBUS`).
-            data = readableImageFile(url, local: false).flatMap { try? Data(contentsOf: $0.url) }
+            let (image, stamp) = await onReads {
+                // Stamped before it's read, so an edit made while it's read shows as a change at the next check.
+                var stamp = FileStamp.of(url)
+                let image = read(url).flatMap { decode($0, side: side, fit: fit) }
+                if image != nil, stamp == nil {
+                    // The file arrived as it was read: without a stamp, nothing would check it again.
+                    stamp = FileStamp.of(url)
+                }
+                return (image, stamp)
+            }
+            return Decode(image: image, stamp: stamp)
         case .data(let url):
-            data = try? Data(contentsOf: url)
+            return Decode(image: await onReads { (try? Data(contentsOf: url)).flatMap { decode($0, side: side, fit: fit) } })
         case .remote(let url):
             switch await remoteData(url, limit: maxRemoteBytes) {
             case .body(let body):
-                data = body
+                return Decode(image: decode(body, side: side, fit: fit))
             case .refused:
-                return (nil, false)
+                return Decode()
             case .unreachable:
-                return (nil, true)
+                return Decode(isRetriable: true)
             }
         }
-        return (data.flatMap(decode), false)
     }
 
-    static func decode(_ data: Data) -> DecodedImage? {
-        if let bitmap = decodeBitmap(data) {
+    /// What `decode(_:side:fit:read:)` came to.
+    struct Decode: Sendable {
+        var image: DecodedImage?
+        /// Whether a load that failed is worth trying again later: a web image's server couldn't be reached.
+        var isRetriable = false
+        /// A file's stamp as the read found it, `nil` with no file there (or no file).
+        var stamp: FileStamp?
+    }
+
+    /// `url`'s file, when it's one an image may be read from (`readableImageFile`).
+    static func readFile(_ url: URL) -> Data? {
+        // Read whole, not mapped: a file another app rewrites in place as it's decoded would take mapped pages from
+        // under the decoder, which stops the app (`SIGBUS`). ImageIO holds as much as it decodes either way.
+        readableImageFile(url, local: false).flatMap { try? Data(contentsOf: $0.url) }
+    }
+
+    private static func onReads<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
+        await readTurns.take()
+        let result = await withCheckedContinuation { continuation in
+            reads.async {
+                continuation.resume(returning: work())
+            }
+        }
+        await readTurns.give()
+        return result
+    }
+
+    /// `data` decoded: a bitmap with no side longer than `side` pixels, or as `fit` comes to for its size (or its own,
+    /// when shorter), or a vector image.
+    static func decode(_ data: Data, side: Int = maxPixelSize, fit: ImageFit? = nil) -> DecodedImage? {
+        if let bitmap = decodeBitmap(data, side: side, fit: fit) {
             return bitmap
         }
         guard let image = NSImage(data: data), let size = sane(image.size) else {
@@ -63,34 +116,55 @@ nonisolated enum ImageDecoder {
     /// or a small vector image's own size. `nil` for a web image, a file iCloud hasn't downloaded (reading it would wait
     /// for the download), or anything unreadable.
     static func probeSize(_ reference: ImageReference) -> CGSize? {
+        probe(reference, vectorLimit: maxProbedVectorBytes).size
+    }
+
+    /// What reading an image's header for its size came to (`probeSize(_:)`), reading a vector image, which has no
+    /// header, only up to `vectorLimit` bytes: `isDeferred` when it's larger, so a read allowed more could find it.
+    static func probe(_ reference: ImageReference, vectorLimit: Int) -> (size: CGSize?, isDeferred: Bool) {
         let source: CGImageSource?
         switch reference {
         case .remote:
-            return nil
+            return (nil, false)
         case .file(let url):
             // Read on the main actor as a block is laid out: only an ordinary file, on this Mac, already downloaded. A
             // device or a pipe could block forever, and a network share or an iCloud download for seconds.
             guard let file = readableImageFile(url, local: true) else {
-                return nil
+                return (nil, false)
             }
             source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
             if source.flatMap(pixelSize) == nil, file.bytes <= maxProbedVectorBytes {
-                return NSImage(contentsOf: file.url).map(\.size).flatMap(sane)
+                guard file.bytes <= vectorLimit else {
+                    return (nil, true)
+                }
+                return (NSImage(contentsOf: file.url).map(\.size).flatMap(sane), false)
             }
         case .data(let url):
             guard let data = try? Data(contentsOf: url) else {
-                return nil
+                return (nil, false)
             }
             source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
             if source.flatMap(pixelSize) == nil, data.count <= maxProbedVectorBytes {
-                return NSImage(data: data).map(\.size).flatMap(sane)
+                guard data.count <= vectorLimit else {
+                    return (nil, true)
+                }
+                return (NSImage(data: data).map(\.size).flatMap(sane), false)
             }
         }
-        return source.flatMap(pixelSize)
+        return (source.flatMap(pixelSize), false)
+    }
+
+    /// `side` rounded up to a step, so an image shown a little larger (a window widening) isn't decoded again for every
+    /// point, and no further than an image is ever decoded.
+    static func decodedSide(for side: Int) -> Int {
+        let step = 256
+        return min(max((side + step - 1) / step * step, step), maxPixelSize)
     }
 
     /// A vector image (SVG, PDF) has no header to read a size from, so one this small is read whole for it.
-    private static let maxProbedVectorBytes = 2 * 1_024 * 1_024
+    static let maxProbedVectorBytes = 2 * 1_024 * 1_024
+    /// As `maxProbedVectorBytes`, on the main actor: parsing an SVG of 2 MB there takes 20–30 ms, a frame or more.
+    static let maxProbedVectorBytesOnMain = 256 * 1_024
 
     /// The first image's pixel size, turned as its orientation says, from `source`'s properties.
     private static func pixelSize(_ source: CGImageSource) -> CGSize? {
@@ -154,20 +228,25 @@ nonisolated enum ImageDecoder {
         }
     }
 
-    private static func decodeBitmap(_ data: Data) -> DecodedImage? {
+    private static func decodeBitmap(_ data: Data, side: Int, fit: ImageFit?) -> DecodedImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), let size = pixelSize(source) else {
             return nil
         }
+        let side = fit?.side(for: size).map(decodedSide) ?? side
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceThumbnailMaxPixelSize: min(side, maxPixelSize),
             kCGImageSourceShouldCacheImmediately: true
         ]
         guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return nil
         }
-        return DecodedImage(image: NSImage(cgImage: decoded, size: size), size: size, bytes: decoded.bytesPerRow * decoded.height)
+        // The side asked, not the decode's own: ImageIO scales some JPEGs a pixel short of it, which would ask again forever.
+        // `nil` at its own size, when that's no longer than asked: nothing sharper could be decoded from it.
+        let limit = min(side, maxPixelSize)
+        let pixels = max(size.width, size.height) <= CGFloat(limit) ? nil : limit
+        return DecodedImage(image: NSImage(cgImage: decoded, size: size), size: size, bytes: decoded.bytesPerRow * decoded.height, pixels: pixels)
     }
 }
 
@@ -240,5 +319,32 @@ private nonisolated final class CappedRead: NSObject, URLSessionDataDelegate, Se
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         finish(error == nil ? .body(state.withLock { $0.data }) : .unreachable)
+    }
+}
+
+/// A fixed number of turns, taken and given back by tasks, which wait for one suspended, holding no thread.
+private actor Turns {
+    private var free: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(_ count: Int) {
+        free = count
+    }
+
+    func take() async {
+        guard free == 0 else {
+            free -= 1
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    /// Hands the turn to the longest waiting, if any.
+    func give() {
+        if waiting.isEmpty {
+            free += 1
+        } else {
+            waiting.removeFirst().resume()
+        }
     }
 }

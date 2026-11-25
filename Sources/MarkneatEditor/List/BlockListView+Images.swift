@@ -40,14 +40,16 @@ extension BlockListView {
         tileBlocks(keeping: anchor)
     }
 
-    /// Starts loading the images in a block just shown, and reports a web image this document may not load yet.
-    func noteImages(in text: NSAttributedString) {
+    /// Starts loading the images in a block just shown, `width` points wide, at the size each shows at, and reports a
+    /// web image this document may not load yet.
+    func noteImages(in text: NSAttributedString, width: CGFloat) {
         var blocksRemote = false
+        let scale = window?.backingScaleFactor ?? 2
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
             guard let cell = (value as? NSTextAttachment)?.attachmentCell as? ImageCell else {
                 return
             }
-            cell.load(afresh: true)
+            cell.loadAfresh(fitting: width, scale: scale)
             blocksRemote = blocksRemote || cell.isBlocked
         }
         if blocksRemote {
@@ -56,16 +58,23 @@ extension BlockListView {
     }
 
     /// Back from another app, where an image on screen may have been edited, added, or deleted: the mounted blocks'
-    /// images check their files, as blocks shown afresh do (`ImageStore.load(_:afresh:)`).
+    /// images check their files, as blocks shown afresh do (`ImageStore.load(_:key:afresh:side:fit:)`).
     @objc func applicationDidBecomeActive(_ notification: Notification) {
+        let scale = window?.backingScaleFactor ?? 2
         for block in mounted.values {
             guard let storage = block.view.textStorage else {
                 continue
             }
+            let width = Self.imageWidth(in: block.view.tableLook, width: block.width)
             storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
-                ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.load(afresh: true)
+                ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.loadAfresh(fitting: width, scale: scale)
             }
         }
+    }
+
+    /// The widest an image in a block `width` points wide shows: a table row's, no wider than its widest column.
+    static func imageWidth(in table: TableRowLook?, width: CGFloat) -> CGFloat {
+        table?.layout.columns.max() ?? width
     }
 
     /// An image finished loading (or failed): the mounted blocks showing it lay out again at its size, along with every
@@ -102,7 +111,7 @@ extension BlockListView {
             }
             var ranges: [NSRange] = []
             storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-                if let key = ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.reference?.key, keys.contains(key) {
+                if let key = ((value as? NSTextAttachment)?.attachmentCell as? ImageCell)?.key, keys.contains(key) {
                     ranges.append(range)
                 }
             }

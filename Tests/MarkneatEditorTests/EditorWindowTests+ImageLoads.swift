@@ -206,7 +206,7 @@ extension EditorWindowTests {
 /// The loads a store has finished, observably, for `waitUntil`.
 @MainActor
 @Observable
-private final class ImageLoads {
+final class ImageLoads {
     private(set) var count = 0
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
 

@@ -295,7 +295,7 @@ extension BlockListView {
         let editable = isEditable && Self.isEditable(leaf.kind) && text == nil && !showsRenderedHTML(leaf)
         let measured = shown.show(block, width: width, editable: editable)
         if Self.mayHoldImages(leaf.kind) {
-            noteImages(in: block.text)
+            noteImages(in: block.text, width: Self.imageWidth(in: block.table, width: width))
         }
         counters.mounts += 1
         return (shown, measured)

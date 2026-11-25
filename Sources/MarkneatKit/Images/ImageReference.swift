@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Where an image's source points, read as a viewer of the document would: a path relative to the document's folder, a
@@ -50,11 +51,15 @@ public enum ImageReference: Hashable, Sendable {
         }
     }
 
-    /// The same image's identity wherever it's referenced from, for caches.
+    /// The same image's identity wherever it's referenced from, for caches. An inline `data:` image's is a digest of
+    /// it: the whole URL, megabytes of it, would be hashed at every lookup. Costs as much as the source once to make, so
+    /// whoever asks for it often keeps it (`ImageCell.key`).
     public var key: String {
         switch self {
-        case .file(let url), .remote(let url), .data(let url):
+        case .file(let url), .remote(let url):
             url.absoluteString
+        case .data(let url):
+            "data:sha256," + SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
         }
     }
 

@@ -27,8 +27,10 @@ nonisolated public final class ImageStore: Sendable {
         /// The load under way, which `loadNow(_:)` waits on rather than fetching the image again.
         var loading: Task<DecodedImage?, Never>?
         var failed = false
-        /// Whether its header was read for its size (`naturalSize(of:)`), found or not.
+        /// Whether its header was read for its size (`naturalSize(of:key:)`), found or not.
         var isProbed = false
+        /// Whether that read was left to a thread other than the main one, the image being too large to read there.
+        var isDeferred = false
         /// Whether it has loaded, so a load now is the cache having let it go.
         var hasLoaded = false
         /// Loads since a block showing it was last shown afresh. A cache too small for the images on screen (or under
@@ -44,6 +46,12 @@ nonisolated public final class ImageStore: Sendable {
         var failedAt: Duration?
         /// Whether its load failed only for want of a server to answer, not for an answer that isn't an image.
         var isRetriable = false
+        /// The longest side, in pixels, it's been asked to show at (`load(_:key:afresh:side:fit:)`), which its loads
+        /// decode it at: a bitmap decoded for the widest window would cost a gallery of thumbnails the whole cache. `0`
+        /// until a side is known, which a load then works out from the image's header (`ImageFit`).
+        var side = 0
+        /// The longest side of the image the cache holds, when it's less than the image's own (`DecodedImage.pixels`).
+        var pixels: Int?
 
         var isLoading: Bool {
             loading != nil
@@ -89,17 +97,22 @@ nonisolated public final class ImageStore: Sendable {
 
     /// The image's size, read from its header the first time it's asked for when it isn't loaded yet, so a block is
     /// measured at its image's size before it shows: an image that grew as it loaded on screen would push everything
-    /// below it. Any thread; web images, and files iCloud hasn't downloaded, wait for their load instead.
-    func naturalSize(of reference: ImageReference) -> CGSize? {
-        let key = reference.key
+    /// below it. Any thread; web images, and files iCloud hasn't downloaded, wait for their load instead, as do vector
+    /// images too large to parse on the main actor (`ImageDecoder.maxProbedVectorBytesOnMain`) until a block holding
+    /// one is measured off it. `key` is `reference.key`, which costs a digest to make for an inline image.
+    func naturalSize(of reference: ImageReference, key: String? = nil) -> CGSize? {
+        let key = key ?? reference.key
+        let onMain = Thread.isMainThread
         let known = entries.withLock { $0[key] }
-        if isFrozen || known.map({ $0.size != nil || $0.isProbed || $0.failed }) == true {
+        if isFrozen || known.map({ $0.size != nil || $0.isProbed || $0.failed || onMain && $0.isDeferred }) == true {
             return known?.size
         }
-        let probed = ImageDecoder.probeSize(reference)
+        let limit = onMain ? ImageDecoder.maxProbedVectorBytesOnMain : ImageDecoder.maxProbedVectorBytes
+        let (probed, isDeferred) = ImageDecoder.probe(reference, vectorLimit: limit)
         return entries.withLock { entries in
             var entry = entries[key] ?? Entry()
-            entry.isProbed = true
+            entry.isProbed = !isDeferred
+            entry.isDeferred = isDeferred
             if entry.size == nil {
                 entry.size = probed
             }
@@ -125,16 +138,26 @@ nonisolated public final class ImageStore: Sendable {
         images.image(for: key)
     }
 
-    /// Starts loading `reference`, unless it's loading, failed, or loaded and still cached. `afresh` is a block showing
-    /// it being shown anew (mounted), which lets an image the cache let go of load again, checks a file's image against
-    /// its file, and tries a failed web image again once `remoteRetryDelay` has passed.
-    func load(_ reference: ImageReference, afresh: Bool = false) {
+    /// Starts loading `reference`, unless it's loading, failed, or loaded and still cached at least as large as it shows:
+    /// `side` pixels on its longest side, or as `fit` comes to for its size (worked out from its header as it decodes,
+    /// when that isn't known yet), or its own, with neither. `afresh` is a block showing it being shown anew (mounted),
+    /// which lets an image the cache let go of load again, checks a file's image against its file, and tries a failed
+    /// web image again once `remoteRetryDelay` has passed. `key` is `reference.key`, which costs a digest to make for an
+    /// inline image.
+    func load(_ reference: ImageReference, key: String? = nil, afresh: Bool = false, side: Int? = nil, fit: ImageFit? = nil) {
         guard !isFrozen else {
             return
         }
-        let key = reference.key
+        let key = key ?? reference.key
         entries.withLock { entries in
             var entry = entries[key] ?? Entry()
+            // A fit comes to no side before the image's size is known: the load works it out then.
+            if let asked = side ?? (fit == nil ? ImageDecoder.maxPixelSize : fit?.side(for: entry.size)),
+               ImageDecoder.decodedSide(for: asked) > entry.side {
+                // Kept for the loads to come, whether one starts now or not.
+                entry.side = ImageDecoder.decodedSide(for: asked)
+                entries[key] = entry
+            }
             if afresh, entry.reloads > 0 {
                 // Kept even when this load doesn't start (the image is cached, or loading), for the next one.
                 entry.reloads = 0
@@ -148,27 +171,37 @@ nonisolated public final class ImageStore: Sendable {
             if afresh, case .file(let url) = reference, entry.failed || (entry.hasLoaded && entry.stamp != nil) {
                 entry.isChecking = true
                 entries[key] = entry
-                check(url, of: reference)
+                check(url, of: reference, key: key, fit: fit)
                 return
             }
             if afresh, entry.failed, mayRetry(entry) {
                 entry.failed = false
-                entry.loading = startLoading(reference)
+                entry.loading = startLoading(reference, key: key, side: entry.side, fit: fit)
                 entries[key] = entry
                 return
             }
             guard !entry.failed else {
                 return
             }
-            if entry.hasLoaded {
-                guard images.image(for: key) == nil, entry.reloads < Self.maxReloads else {
-                    return
-                }
-                entry.reloads += 1
+            guard !entry.hasLoaded || loadsAgain(&entry, key: key) else {
+                return
             }
-            entry.loading = startLoading(reference)
+            entry.loading = startLoading(reference, key: key, side: entry.side, fit: fit)
             entries[key] = entry
         }
+    }
+
+    /// Whether an image that has loaded loads again: shown larger than it was decoded for (a wider window, another
+    /// block, a sharper display), the smaller one drawn meanwhile, or let go of by the cache, `maxReloads` times at most.
+    private func loadsAgain(_ entry: inout Entry, key: String) -> Bool {
+        if images.image(for: key) != nil {
+            return entry.pixels.map { $0 < entry.side } ?? false
+        }
+        guard entry.reloads < Self.maxReloads else {
+            return false
+        }
+        entry.reloads += 1
+        return true
     }
 
     /// The image, loaded now unless it's cached or failed for good, returning once it has (or with `nil` as soon as its
@@ -176,49 +209,56 @@ nonisolated public final class ImageStore: Sendable {
     /// scrolled to them or not, and holds what this returns so the cache can't let go of it before the page draws.
     func loadNow(_ reference: ImageReference) async -> DecodedImage? {
         let key = reference.key
-        let started: (cached: DecodedImage?, loading: Task<DecodedImage?, Never>?) = entries.withLock { entries in
-            var entry = entries[key] ?? Entry()
-            if let loading = entry.loading {
-                return (nil, loading)
-            }
-            if isFrozen {
-                return (images.image(for: key).flatMap { image in entry.size.map { DecodedImage(image: image, size: $0, bytes: 0) } }, nil)
-            }
-            // Its pages are cut around what this finds, so an image that failed is tried again first: a file's as it is now.
-            if entry.failed {
-                guard !reference.isRemote || mayRetry(entry) else {
-                    return (nil, nil)
+        while true {
+            let started: (cached: DecodedImage?, loading: Task<DecodedImage?, Never>?) = entries.withLock { entries in
+                var entry = entries[key] ?? Entry()
+                if let loading = entry.loading {
+                    return (nil, loading)
                 }
-                entry.failed = false
+                if isFrozen {
+                    return (images.image(for: key).flatMap { image in entry.size.map { DecodedImage(image: image, size: $0, bytes: 0) } }, nil)
+                }
+                // Its pages are cut around what this finds, so an image that failed is tried again first: a file's as it is now.
+                if entry.failed {
+                    guard !reference.isRemote || mayRetry(entry) else {
+                        return (nil, nil)
+                    }
+                    entry.failed = false
+                }
+                // Printed, it's decoded as large as an image ever is, not only as large as a window showed it.
+                if let image = images.image(for: key), let size = entry.size, entry.pixels.map({ $0 >= ImageDecoder.maxPixelSize }) ?? true {
+                    return (DecodedImage(image: image, size: size, bytes: 0, pixels: entry.pixels), nil)
+                }
+                entry.loading = startLoading(reference, key: key, side: ImageDecoder.maxPixelSize)
+                entries[key] = entry
+                return (nil, entry.loading)
             }
-            if let image = images.image(for: key), let size = entry.size {
-                return (DecodedImage(image: image, size: size, bytes: 0), nil)
+            guard let loading = started.loading else {
+                return started.cached
             }
-            entry.loading = startLoading(reference)
-            entries[key] = entry
-            return (nil, entry.loading)
+            let decoded = await Self.value(of: loading)
+            // A load already under way may have been a window's, decoding smaller (the print's own blocks start some as
+            // they mount): once it ends, this decodes the image again, whole.
+            guard let decoded, let pixels = decoded.pixels, pixels < ImageDecoder.maxPixelSize, !Task.isCancelled else {
+                return decoded
+            }
         }
-        guard let loading = started.loading else {
-            return started.cached
-        }
-        return await Self.value(of: loading)
     }
 
-    /// Loads `reference` off the main actor and records the result. Started inside the lock that notes it's loading,
-    /// which `finish(_:_:)` waits on, so it can't finish before it's noted.
-    private func startLoading(_ reference: ImageReference) -> Task<DecodedImage?, Never> {
-        let key = reference.key
+    /// Loads `reference` off the main actor, decoded at no more than `side` pixels on its longest side (when it's `0`,
+    /// none being known yet, as `fit` comes to for its size, or whole), and records the result. Started inside the lock
+    /// that notes it's loading, which `finish(_:_:)` waits on, so it can't finish before it's noted.
+    ///
+    /// A web image decodes whole: decoding it larger later, for a wider window or a print, would fetch it again, and
+    /// offline would leave it soft.
+    private func startLoading(_ reference: ImageReference, key: String, side: Int, fit: ImageFit? = nil) -> Task<DecodedImage?, Never> {
+        let (side, fit) = reference.isRemote ? (ImageDecoder.maxPixelSize, nil) : (side, fit)
         return Task.detached(priority: .utility) { [self] in
-            let file: URL? = if case .file(let url) = reference { url } else { nil }
-            // Read before the file, so an edit made while it's read shows as a change at the next check.
-            var stamp = file.flatMap(FileStamp.of)
-            let (decoded, retriable) = await ImageDecoder.decode(reference)
-            if decoded != nil, stamp == nil, let file {
-                // The file arrived as it was read: without a stamp, nothing would check it again.
-                stamp = FileStamp.of(file)
-            }
-            finish(key, decoded, stamp: stamp, retriable: retriable)
-            return decoded
+            let decoded = side > 0
+                ? await ImageDecoder.decode(reference, side: side)
+                : await ImageDecoder.decode(reference, side: ImageDecoder.maxPixelSize, fit: fit)
+            finish(key, decoded.image, stamp: decoded.stamp, retriable: decoded.isRetriable, fitted: side == 0 && fit != nil)
+            return decoded.image
         }
     }
 
@@ -231,9 +271,9 @@ nonisolated public final class ImageStore: Sendable {
     }
 
     /// Compares `url`'s file with what the last load of its image found, off the main actor, and loads it again if it
-    /// changed, or if it hasn't and the cache let go of the image. Started inside the lock that notes the check.
-    private func check(_ url: URL, of reference: ImageReference) {
-        let key = reference.key
+    /// changed, or if it hasn't and the cache let go of the image, at the size `fit` comes to when no side is known yet
+    /// (a file that arrived after a load found nothing). Started inside the lock that notes the check.
+    private func check(_ url: URL, of reference: ImageReference, key: String, fit: ImageFit?) {
         Self.checks.async { [self] in
             let stamp = FileStamp.of(url)
             entries.withLock { entries in
@@ -245,10 +285,10 @@ nonisolated public final class ImageStore: Sendable {
                 // A load started meanwhile (a print's `loadNow(_:)`) reads the file as it is now.
                 if !entry.isLoading, stamp != entry.stamp {
                     entry.failed = false
-                    entry.loading = startLoading(reference)
+                    entry.loading = startLoading(reference, key: key, side: entry.side, fit: fit)
                 } else if !entry.isLoading, !entry.failed, images.image(for: key) == nil, entry.reloads < Self.maxReloads {
                     entry.reloads += 1
-                    entry.loading = startLoading(reference)
+                    entry.loading = startLoading(reference, key: key, side: entry.side, fit: fit)
                 }
                 entries[key] = entry
             }
@@ -262,7 +302,10 @@ nonisolated public final class ImageStore: Sendable {
             references.map { reference in
                 let key = reference.key
                 let size = entries[key]?.size
-                return (key, size, images.image(for: key).flatMap { image in size.map { DecodedImage(image: image, size: $0, bytes: 0) } })
+                let decoded = images.image(for: key).flatMap { image in
+                    size.map { DecodedImage(image: image, size: $0, bytes: 0, pixels: entries[key]?.pixels) }
+                }
+                return (key, size, decoded)
             }
         }
         let copy = ImageStore(clock: ContinuousClock(), pinning: known.compactMap(\.2))
@@ -302,7 +345,9 @@ nonisolated public final class ImageStore: Sendable {
     /// Records a load's result, with the stamp of the file it read (`nil` for none, or a test's result, which no
     /// check then reloads) and whether a failure is worth trying again later, and tells the lists; a test's way to
     /// load an image without waiting on one.
-    func finish(_ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false) {
+    /// `fitted` when the load worked its side out from the image's header (`ImageFit`), which later loads then take too;
+    /// any other load's side (a print's, whole) is its own.
+    func finish(_ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false, fitted: Bool = false) {
         entries.withLock { entries in
             var entry = entries[key] ?? Entry()
             entry.loading = nil
@@ -311,10 +356,14 @@ nonisolated public final class ImageStore: Sendable {
             if let decoded {
                 entry.size = decoded.size
                 entry.hasLoaded = true
+                entry.pixels = decoded.pixels
+                if fitted {
+                    entry.side = max(entry.side, decoded.pixels ?? 0)
+                }
                 images.insert(decoded, for: key)
             } else {
                 // Kept, or drawing would ask again forever, until its file changes or its server can be reached again
-                // (`load(_:afresh:)`); a size its header gave keeps the space it takes.
+                // (`load(_:key:afresh:side:fit:)`); a size its header gave keeps the space it takes.
                 entry.failed = true
                 entry.failedAt = elapsed()
                 entry.isRetriable = retriable
@@ -337,6 +386,9 @@ nonisolated struct DecodedImage: @unchecked Sendable {
     let image: NSImage
     let size: CGSize
     let bytes: Int
+    /// The longest side in pixels it was decoded for, when that's smaller than the image's
+    /// (`ImageDecoder.decode(_:side:fit:)`); `nil` at its own size, or a vector image's, which draws sharp at any.
+    var pixels: Int?
 }
 
 /// Decoded images by key, which macOS may empty under memory pressure; an image the cache let go of that something else
