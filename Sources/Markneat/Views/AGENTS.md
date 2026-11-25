@@ -13,6 +13,7 @@ These are view-layer defaults for files under `Sources/Markneat/Views/` unless a
 - **Never use `ViewThatFits` in a window's root layout.** The root hosting view recomputes the window's minimum size on every frame of a resize, and `ViewThatFits` re-measures every candidate each time.
 - **Hoist every view-model read above a `GeometryReader`.** Its closure re-runs on each geometry change.
 - **Give list rows an `Equatable` conformance that excludes their closures**, so a parent that re-renders doesn't rebuild every row.
+- **Present a window root's sheet from a model `Bool` (`showsExportProgress`), never `value != nil` of a property that changes while it shows.** The root would redraw at every change, such as each progress step.
 
 ## Focus And Keyboard
 
