@@ -95,6 +95,23 @@ extension PersistentBTree {
             return nil
         }
 
+        func forEach<Count: BinaryInteger>(holding count: KeyPath<Summary, Count>, offset: Int, _ body: (Int, Element) -> Void) {
+            guard summary[keyPath: count] > 0 else {
+                return
+            }
+            if isLeaf {
+                for (index, element) in elements.enumerated() {
+                    body(offset + index, element)
+                }
+                return
+            }
+            var start = offset
+            for child in children {
+                child.forEach(holding: count, offset: start, body)
+                start += child.count
+            }
+        }
+
         func collect(_ range: Range<Int>, offset: Int, into result: inout [Element]) {
             if isLeaf {
                 let lower = Swift.max(range.lowerBound - offset, 0)

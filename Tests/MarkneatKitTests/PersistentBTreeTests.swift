@@ -59,6 +59,26 @@ struct PersistentBTreeTests {
         }
     }
 
+    /// A walk over the subtrees a summary picks finds every element it counts, at its position, and reads few others.
+    @Test
+    func aWalkOverPickedSubtreesFindsWhatTheyCount() {
+        let picked: Set<Int> = [0, 5, 64, 30_001, 69_999]
+        var tree = PersistentBTree((0..<70_000).map { Weight(picked.contains($0) ? 1 : 0) })
+        tree.replaceSubrange(30_001..<30_002, with: [Weight(0)])
+        tree.insert(Weight(1), at: 40_000)
+        let expected = [0, 5, 64, 40_000, 70_000]
+        var found: [Int] = []
+        var read = 0
+        tree.forEach(holding: \.value) { position, element in
+            read += 1
+            if element.value > 0 {
+                found.append(position)
+            }
+        }
+        #expect(found == expected)
+        #expect(read < 1_000)
+    }
+
     /// Peeking shows the element the iterator returns next, across leaf nodes, without moving past it.
     @Test
     func peekingShowsTheNextElement() {

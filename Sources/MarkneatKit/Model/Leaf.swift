@@ -16,12 +16,26 @@ public struct Leaf: Sendable, BTreeElement {
 
     /// What the leaf adds to the document's B-tree: its text, and the list items and lists it's in.
     public var treeSummary: LeafTreeSummary {
-        LeafTreeSummary(content: summary, lists: ListRuns(containers))
+        LeafTreeSummary(content: summary, lists: ListRuns(containers), of: self)
     }
 
     public static func add(_ leaf: Leaf, to summary: inout LeafTreeSummary) {
         summary.content += leaf.summary
         summary.lists.add(leaf.containers)
+        summary.definitions += leaf.isDefinition ? 1 : 0
+        summary.edited += leaf.isEdited ? 1 : 0
+    }
+
+    /// A link or footnote definition, which `MarkdownDocument.definitionsChanged()` reads.
+    var isDefinition: Bool {
+        kind == .raw(.referenceDefinition) || kind == .raw(.footnoteDefinition)
+    }
+
+    var isEdited: Bool {
+        if case .edited = body {
+            return true
+        }
+        return false
     }
 
     public init(id: BlockID, kind: LeafKind, containers: ContainerPath, trivia: LeafText, body: LeafBody, summary: LeafSummary) {

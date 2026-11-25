@@ -39,13 +39,20 @@ extension MarkdownDocument {
         }
         pieces.append((cursor..<original.count, replacement[searchFrom...]))
         var edited = self
-        // From the last, so each piece's offsets are still the original's.
-        for piece in pieces.reversed() where !(piece.original.isEmpty && piece.replacement.isEmpty) {
-            guard let start = text.position(at: range.lowerBound + piece.original.lowerBound),
-                  let end = text.position(at: range.lowerBound + piece.original.upperBound),
-                  edited.replaceText(from: start, to: end, with: String(decoding: piece.replacement, as: UTF16.self)) != nil else {
-                return false
+        // The definitions read once, past every piece.
+        let replaced = edited.readingDefinitionsOnce { edited in
+            // From the last, so each piece's offsets are still the original's.
+            for piece in pieces.reversed() where !(piece.original.isEmpty && piece.replacement.isEmpty) {
+                guard let start = text.position(at: range.lowerBound + piece.original.lowerBound),
+                      let end = text.position(at: range.lowerBound + piece.original.upperBound),
+                      edited.replaceText(from: start, to: end, with: String(decoding: piece.replacement, as: UTF16.self)) != nil else {
+                    return false
+                }
             }
+            return true
+        }
+        guard replaced else {
+            return false
         }
         self = edited
         return true

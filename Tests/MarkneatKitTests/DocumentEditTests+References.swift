@@ -107,6 +107,74 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
+    /// A label retyped to one a paragraph names links it as a fresh read of the file does, however the paragraph spells
+    /// it: in other cases, over a line a quote's prefix starts, or in letters that fold to the label's (the Kelvin sign
+    /// to `k`, `ſ` to `s`), which only reading the paragraph can tell.
+    @Test(arguments: [
+        ("fob", "foo", "See [FOO] here."),
+        ("fob", "foo", "See [fOo] and [x] here."),
+        ("foo baz", "foo bar", "> See [Foo\n> Bar] here."),
+        ("j", "k", "See [\u{212A}] here."),
+        ("t", "s", "See [\u{17F}] here.")
+    ])
+    func aLabelRetypedLinksWhatSpellsIt(old: String, new: String, paragraph: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer("[\(old)]: /url\n\n\(paragraph)\n"))
+        let replaced = document.replaceText(in: 1..<(1 + old.utf16.count), ofLeaf: 0, with: new)
+        #expect(replaced)
+        let read = MarkdownParser.parse(SourceBuffer("[\(new)]: /url\n\n\(paragraph)\n"))
+        let last = try #require(read.leaves.indices.last)
+        #expect(document.leaves.count == read.leaves.count)
+        #expect(document.leaves[last].summary == read.leaves[last].summary)
+        #expect(document.displayText(at: last) == read.displayText(at: last))
+        #expect(document.displayText(at: last) != MarkdownParser.parse(SourceBuffer("[\(old)]: /url\n\n\(paragraph)\n")).displayText(at: last))
+    }
+
+    /// More labels undefined at once than are looked for word by word (`LabelWords.maximumLabels`) unlink what named
+    /// them all the same, read leaf by leaf.
+    @Test
+    func manyDefinitionsDeletedAtOnceUnlinkWhatNamedThem() {
+        let count = LabelWords.maximumLabels + 1
+        let definitions = (0..<count).map { "[d\($0)]: /u\($0)" }.joined(separator: "\n")
+        let paragraphs = (0..<count).map { "See [D\($0)] here." }.joined(separator: "\n\n")
+        var document = MarkdownParser.parse(SourceBuffer(definitions + "\n\n" + paragraphs + "\n"))
+        let first = document.leaves.count - count
+        document.delete(0..<first)
+        let read = MarkdownParser.parse(SourceBuffer(paragraphs + "\n"))
+        #expect(document.references.definitions.isEmpty)
+        #expect((0..<count).allSatisfy { document.displayText(at: $0) == read.displayText(at: $0) })
+        #expect((0..<count).allSatisfy { document.leaves[$0].summary == read.leaves[$0].summary })
+    }
+
+    /// Edits made in `readingDefinitionsOnce(_:)` resolve links through the definitions as they were before it, and the
+    /// read after it brings what they edited up to date, so Replace All reads a file's definitions once, not a match.
+    @Test
+    func definitionsReadOnceAfterTheirEdits() {
+        let source = MarkdownParser.parse(SourceBuffer("[foo]: http://a.example\n\nSee [x][foo] and [bar].\n\n[baz]: /u\n"))
+        func edit(_ document: inout MarkdownDocument) -> ([Bool], ReferenceTable) {
+            let replaced = [
+                document.replaceText(in: 0..<3, ofLeaf: 1, with: "Look at"),
+                document.replaceText(in: 7..<11, ofLeaf: 0, with: "https"),
+                document.replaceText(in: 1..<4, ofLeaf: 2, with: "bar")
+            ]
+            return (replaced, document.references)
+        }
+        var document = source
+        let during = document.readingDefinitionsOnce(edit)
+        var oneByOne = source
+        _ = edit(&oneByOne)
+        #expect(during.0 == [true, true, true])
+        #expect(during.1.definition(for: "foo")?.destination == "http://a.example")
+        #expect(during.1.definition(for: "bar") == nil)
+        #expect(document.references.definition(for: "foo")?.destination == "https://a.example")
+        #expect(document.references.definition(for: "bar")?.destination == "/u")
+        let link = LinkSpec(destination: "https://a.example", form: .reference(label: "foo"))
+        #expect(document.content(at: 1).asInline.spans.first?.style == .link(link))
+        // As the same edits made one by one, each reading the definitions again.
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(serialized.bytes == MarkdownSerializer.serialize(oneByOne).bytes)
+        #expect(!serialized.isReparsed)
+    }
+
     /// A definition deleted with the blocks around it unlinks what named it.
     @Test
     func aDefinitionDeletedUnlinksWhatNamedIt() {

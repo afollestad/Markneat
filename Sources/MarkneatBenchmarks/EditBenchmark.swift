@@ -10,12 +10,14 @@ import MarkneatKit
 /// renumbered every item after the Returns, Code Block on a long hard-broken paragraph, and Paragraph on a long code
 /// block whose lines read as styled Markdown, then saving it; a block dragged by its handle: a table of 20,000 rows,
 /// a paragraph over it, and an item holding 40,000 items; and saving the rich fixture opening on a `---` divider after
-/// one edit.
+/// one edit; typing in a link definition's label and in its destination above 100,000 paragraphs holding brackets, and
+/// Replace All over 2,000 link definitions' destinations.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
-        "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave"
+        "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave", "definitionLabel", "definitionDestination",
+        "definitionsReplaceAll"
     ]
 
     /// How many items each list has, and the size of the paragraph typed in: just under
@@ -29,6 +31,10 @@ enum EditBenchmark {
     /// How many lines the code block Paragraph makes a paragraph has, each read as six spans: raw HTML, code, emphasis,
     /// two links, and a break.
     static let codeLineCount = 3_000
+    /// How many paragraphs follow the link definition typed in, each with brackets naming no definition: some 10 MB.
+    static let bracketedParagraphs = 100_000
+    /// How many link definitions Replace All rewrites, each with a paragraph naming it.
+    static let replacedDefinitions = 2_000
 
     struct Report: Codable {
         /// The size of the rich fixture the ⌘A commands run over, which their target scales with.
@@ -61,6 +67,8 @@ enum EditBenchmark {
         /// Writing the rich fixture out after one typed character, opened on a `---` divider with text under it, which a
         /// `---` or `...` line anywhere below would make front matter (`MarkdownSerializer`).
         var dividerSaveMilliseconds: Double?
+        /// Replace All over `replacedDefinitions` link definitions' destinations, through drawing.
+        var definitionsReplaceAllMilliseconds: Double?
         var artifacts = ArtifactCounts()
         var conditions: RunConditions
         var gates: [GateResult] = []
@@ -104,11 +112,8 @@ enum EditBenchmark {
                 report.styledSpansSaveMilliseconds = Percentiles.round(
                     ScrollBenchmark.serializeAfterEdit(MarkdownParser.parse(SourceBuffer(styledSpans())))
                 )
-            case "dividerSave":
-                let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
-                rich = markdown
-                report.fileMegabytes = Percentiles.round(Double(markdown.utf8.count) / 1_000_000)
-                report.dividerSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeAfterEdit(dividerFirst(markdown)))
+            case "definitionLabel", "definitionDestination", "definitionsReplaceAll":
+                definitions(scenario, into: &report)
             default:
                 let markdown = rich ?? Fixtures.rich(megabytes: megabytes)
                 rich = markdown
@@ -134,10 +139,13 @@ enum EditBenchmark {
         return document
     }
 
-    /// The ⌘A command `name` over the rich fixture's `markdown`, its time put in the report. Copy's has a link definition
-    /// at its end, as many documents do, which has a copy look for the labels its links name.
+    /// The ⌘A command `name` over the rich fixture's `markdown`, or its save opened on a divider (`dividerSave`), its time
+    /// put in the report. Copy's has a link definition at its end, as many documents do, which has a copy look for the
+    /// labels its links name.
     private static func command(_ name: String, over markdown: String, into report: inout Report) {
         switch name {
+        case "dividerSave":
+            report.dividerSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeAfterEdit(dividerFirst(markdown)))
         case "selectAllParagraph":
             report.selectAllParagraphMilliseconds = selectAll(name, in: MarkdownParser.parse(SourceBuffer(markdown)), into: &report) { list in
                 list.pressBlockStyle(.paragraph)
@@ -306,6 +314,48 @@ enum EditBenchmark {
         }
     }
 
+    /// Typing in a link definition's label, each key defining another label and leaving the last one undefined, or in
+    /// its destination, over paragraphs holding brackets; or Replace All over many definitions.
+    private static func definitions(_ scenario: String, into report: inout Report) {
+        switch scenario {
+        case "definitionLabel":
+            let shown = keystrokes(scenario, in: bracketedParagraphsUnderADefinition(), at: (0, 6), keys: definitionKeys, into: &report)
+            // Typed into the label, each key defining another.
+            guard shown.references.definition(for: "label" + definitionKeys.joined()) != nil else {
+                fatalError("\(scenario): the keys didn't retype the label")
+            }
+        case "definitionDestination":
+            _ = keystrokes(scenario, in: bracketedParagraphsUnderADefinition(), at: (0, .max), keys: definitionKeys, into: &report)
+        default:
+            definitionsReplaceAll(into: &report)
+        }
+    }
+
+    /// Replace All of `http:` with `https:` over `replacedDefinitions` link definitions, each named by a paragraph.
+    private static func definitionsReplaceAll(into report: inout Report) {
+        let definitions = (0..<replacedDefinitions).map { "[d\($0)]: http://example.com/\($0)" }
+        let paragraphs = (0..<replacedDefinitions).map { "Paragraph \($0) links to [d\($0)]." }
+        let benchmark = ScrollBenchmark(recorder: nil)
+        _ = benchmark.load(MarkdownParser.parse(SourceBuffer((paragraphs + definitions).joined(separator: "\n\n") + "\n")))
+        let controller = EditorController()
+        benchmark.list.beginEditing(with: controller)
+        let matches = benchmark.list.findMatches(of: "http:")
+        let replaced = benchmark.scenario("definitionsReplaceAll") {
+            benchmark.frame(.edited) {
+                benchmark.list.replaceAll(matches, with: "https:")
+            }
+        }
+        guard matches.count == replacedDefinitions, benchmark.list.findMatches(of: "http:").isEmpty,
+              benchmark.list.shownDocument?.references.definition(for: "d0")?.destination == "https://example.com/0" else {
+            fatalError("definitionsReplaceAll: \(matches.count) matches found, or some left")
+        }
+        report.definitionsReplaceAllMilliseconds = replaced.frameMilliseconds.max
+        report.artifacts += replaced.artifacts
+        withExtendedLifetime(controller) {
+            benchmark.window.close()
+        }
+    }
+
     /// A block dragged by its handle, a step of the pointer a frame, down the whole document as scrolling past the view's
     /// edge takes it: a table of `tableRows` rows taken whole (`dragTable`), a paragraph carried over it
     /// (`dragOverTable`), whose drops between rows go to the table's nearer edge, and an item holding `listItems` items
@@ -344,6 +394,15 @@ enum EditBenchmark {
                 benchmark.window.close()
             }
         }
+    }
+
+    static let definitionKeys = (0..<30).map { String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+
+    /// A link definition, `[label]: /url`, over `bracketedParagraphs` paragraphs whose brackets name no definition and
+    /// whose words aren't the label's, though one starts as it does, so each paragraph is searched for its words.
+    static func bracketedParagraphsUnderADefinition() -> String {
+        "[label]: /url\n\n" + (0..<bracketedParagraphs).map { "Paragraph \($0) cites [note \($0)] and later goes on with more words.\n" }
+            .joined(separator: "\n")
     }
 
     static func numberedList() -> String {

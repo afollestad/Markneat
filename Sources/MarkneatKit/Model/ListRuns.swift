@@ -1,16 +1,30 @@
 import Foundation
 
-/// A run of leaves' totals in the document's B-tree: their text (`LeafSummary`), and where their list items open
-/// (`ListRuns`).
+/// A run of leaves' totals in the document's B-tree: their text (`LeafSummary`), where their list items open
+/// (`ListRuns`), and how many are definitions or edited.
 public struct LeafTreeSummary: BTreeSummary {
     public var content: LeafSummary
     var lists: ListRuns
+    /// The run's link and footnote definition leaves, and its edited ones: an edit to a definition reads them again,
+    /// visiting only the subtrees that hold one (`MarkdownDocument.definitionsChanged()`), where walking every leaf of a
+    /// 10 MB file took 1.6–10 ms a keystroke.
+    var definitions: Int32 = 0
+    var edited: Int32 = 0
 
     public var displayLength: Int { content.displayLength }
     public var words: Int { content.words }
     public var breaks: Int { content.breaks }
 
     public static let zero = LeafTreeSummary(content: .zero, lists: .zero)
+
+    init(content: LeafSummary, lists: ListRuns, of leaf: Leaf? = nil) {
+        self.content = content
+        self.lists = lists
+        if let leaf {
+            definitions = leaf.isDefinition ? 1 : 0
+            edited = leaf.isEdited ? 1 : 0
+        }
+    }
 
     public static func + (lhs: LeafTreeSummary, rhs: LeafTreeSummary) -> LeafTreeSummary {
         var sum = lhs
@@ -21,6 +35,8 @@ public struct LeafTreeSummary: BTreeSummary {
     public static func += (lhs: inout LeafTreeSummary, rhs: LeafTreeSummary) {
         lhs.content += rhs.content
         lhs.lists += rhs.lists
+        lhs.definitions += rhs.definitions
+        lhs.edited += rhs.edited
     }
 }
 

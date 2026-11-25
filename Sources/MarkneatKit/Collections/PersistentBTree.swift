@@ -177,6 +177,14 @@ public struct PersistentBTree<Element: BTreeElement>: Sendable {
         return root.firstIndex(whereAccumulated: predicate, prefix: .zero, offset: 0)
     }
 
+    /// Calls `body` with each element of every bottom node whose summary's `count` is positive (and with its position),
+    /// in order: a subtree counting none is skipped unread, so finding the few elements a summary counts costs about
+    /// what they are, not the tree's size. `body` sees the other elements of the nodes it reads too, for it to tell
+    /// apart.
+    public func forEach<Count: BinaryInteger>(holding count: KeyPath<Summary, Count>, _ body: (_ position: Int, _ element: Element) -> Void) {
+        root.forEach(holding: count, offset: 0, body)
+    }
+
     /// The elements in `range`, in order, gathered in O(log n + range.count).
     public func elements(in range: Range<Int>) -> [Element] {
         precondition(range.lowerBound >= 0 && range.upperBound <= count, "Range \(range) out of bounds 0..<\(count)")

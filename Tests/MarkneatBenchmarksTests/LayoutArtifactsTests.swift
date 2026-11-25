@@ -147,6 +147,7 @@ struct GatesTests {
         report.paragraphStyleMilliseconds = 1_001
         report.paragraphStyleSaveMilliseconds = 501
         report.dividerSaveMilliseconds = 59
+        report.definitionsReplaceAllMilliseconds = 1_001
         report.scenarios = [
             Self.scenario("numberedList", slowest: 9),
             Self.scenario("longParagraph", slowest: 49),
@@ -156,6 +157,8 @@ struct GatesTests {
         // 1 s up to 10 MB, in proportion past that; Replace All's document is its own, and finding its matches counts.
         #expect(gates["selectAllBold"]?.passed == true)
         #expect(gates["replaceAll"]?.passed == false)
+        #expect(gates["definitionsReplaceAll"]?.passed == false)
+        #expect(gates["definitionsReplaceAll"]?.limit == 1_000)
         #expect(gates["styledSpansSave"]?.passed == false)
         // The rich fixture opened on a divider, as writing it out after one edit is held: 3 ms a megabyte past 10.
         #expect(gates["dividerSave"]?.passed == true)

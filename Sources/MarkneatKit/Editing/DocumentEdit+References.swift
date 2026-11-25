@@ -9,8 +9,12 @@ extension MarkdownDocument {
     /// (`Writer.references(in:)`), and updates the leaves whose links change with it: an untouched leaf's measures (its
     /// content follows `references` by itself), an edited one's reference links.
     mutating func definitionsChanged() {
+        guard !readingDefinitionsOnce else {
+            definitionsStale = true
+            return
+        }
         let read = definitionLeaves()
-        let (table, edited) = (read.table, read.edited)
+        let table = read.table
         let changed = table.labels(changedFrom: references)
         guard !changed.isEmpty else {
             return
@@ -22,14 +26,15 @@ extension MarkdownDocument {
         references = table
         var updates: [(Int, Leaf)] = []
         if shown.isEmpty {
-            for index in edited {
-                if let relinked = relinked(leaves[index], changing: changed, shown: shown) {
+            leaves.forEach(holding: \.edited) { index, leaf in
+                if leaf.isEdited, let relinked = relinked(leaf, changing: changed, shown: shown, words: nil) {
                     updates.append((index, relinked))
                 }
             }
         } else {
+            let words = LabelWords(shown)
             for (index, leaf) in leaves.enumerated() {
-                if let relinked = relinked(leaf, changing: changed, shown: shown) {
+                if let relinked = relinked(leaf, changing: changed, shown: shown, words: words) {
                     updates.append((index, relinked))
                 }
             }
@@ -40,11 +45,30 @@ extension MarkdownDocument {
         recheckUnfinishedDefinitions(read.unfinished, naming: shown)
     }
 
-    /// The definitions the leaves hold, the leaves edited, and the definition leaves that may be left unfinished
+    /// Runs `body`, reading the definitions again once, after it, rather than after each edit to one: Replace All over
+    /// 2,000 definitions' destinations took 11 s reading them after each. Edits in `body` resolve links through the
+    /// definitions as they were before it; the read after brings up to date the edited leaves linking through a label
+    /// that changed, as it does after any edit.
+    public mutating func readingDefinitionsOnce<Result>(_ body: (inout MarkdownDocument) throws -> Result) rethrows -> Result {
+        guard !readingDefinitionsOnce else {
+            return try body(&self)
+        }
+        readingDefinitionsOnce = true
+        defer {
+            readingDefinitionsOnce = false
+            if definitionsStale {
+                definitionsStale = false
+                definitionsChanged()
+            }
+        }
+        return try body(&self)
+    }
+
+    /// The definitions the leaves hold, and the definition leaves that may be left unfinished
     /// (`paragraphText(ofUnreadDefinition:content:)`): a link's that defines nothing, and every footnote's.
     private func definitionLeaves() -> DefinitionLeaves {
         var read = DefinitionLeaves()
-        for (index, leaf) in leaves.enumerated() {
+        leaves.forEach(holding: \.definitions) { index, leaf in
             if leaf.kind == .raw(.referenceDefinition) {
                 let found = CMarkReferences.leadingDefinitions(in: definitionText(of: leaf)[...])
                 read.table.add(found)
@@ -53,9 +77,6 @@ extension MarkdownDocument {
                 }
             } else if leaf.kind == .raw(.footnoteDefinition) {
                 read.unfinished.append(index)
-            }
-            if case .edited = leaf.body {
-                read.edited.append(index)
             }
         }
         return read
@@ -134,10 +155,11 @@ extension MarkdownDocument {
     /// (`ReferenceTable.labels(changedFrom:)`): an untouched one names one of them in brackets, or an edited one links
     /// through one.
     public func namesReference(to labels: Set<String>, at index: Int) -> Bool {
-        names(labels, in: leaves[index])
+        names(labels, in: leaves[index], words: nil)
     }
 
-    private func names(_ labels: Set<String>, in leaf: Leaf) -> Bool {
+    /// `words`, when given, are `labels`' (`LabelWords`), which an untouched ASCII leaf must hold to name one.
+    private func names(_ labels: Set<String>, in leaf: Leaf, words: LabelWords?) -> Bool {
         switch leaf.kind {
         case .paragraph, .heading, .tableRow:
             break
@@ -147,7 +169,12 @@ extension MarkdownDocument {
         switch leaf.body {
         case .source(let range), .moved(let range, _):
             // Only a bracket can name a label; most leaves have none to read.
-            guard source.bytes[range].contains(UInt8(ascii: "[")), let text = LeafContentReader.extractedText(of: leaf, in: self) else {
+            let mayName = source.bytes.withUnsafeBufferPointer { all in
+                let bytes = UnsafeBufferPointer(rebasing: all[range])
+                let scan = ByteScan(bytes)
+                return scan.holdsBracket && (!scan.isPlainASCII || words?.mayBeNamed(in: bytes) ?? true)
+            }
+            guard mayName, let text = LeafContentReader.extractedText(of: leaf, in: self) else {
                 return false
             }
             return InlineParser.namesLabel(in: Array(text.utf8), where: labels.contains)
@@ -158,9 +185,9 @@ extension MarkdownDocument {
 
     /// `leaf` brought up to date with definitions that changed for `labels`, or `nil` when they change nothing it holds.
     /// `shown` holds those of `labels` defined on one side only, the ones an untouched leaf's measures follow.
-    private func relinked(_ leaf: Leaf, changing labels: Set<String>, shown: Set<String>) -> Leaf? {
-        let untouched = if case .edited = leaf.body { false } else { true }
-        guard names(untouched ? shown : labels, in: leaf) else {
+    private func relinked(_ leaf: Leaf, changing labels: Set<String>, shown: Set<String>, words: LabelWords?) -> Leaf? {
+        let untouched = !leaf.isEdited
+        guard names(untouched ? shown : labels, in: leaf, words: untouched ? words : nil) else {
             return nil
         }
         var leaf = leaf
@@ -283,6 +310,5 @@ private extension InlineContent {
 /// What `MarkdownDocument.definitionsChanged()` reads off the leaves.
 private struct DefinitionLeaves {
     var table = ReferenceTable()
-    var edited: [Int] = []
     var unfinished: [Int] = []
 }

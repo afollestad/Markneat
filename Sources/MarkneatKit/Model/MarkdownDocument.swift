@@ -21,6 +21,10 @@ public struct MarkdownDocument: Sendable {
     /// read as the gap beside it, or an item opening on its line): an edit makes it indented again, for the next save to
     /// write as it can (`DocumentEdit+FencedCode.swift`).
     var indentedCodeWrittenFenced: Set<BlockID> = []
+    /// Inside `readingDefinitionsOnce(_:)`, which reads the definitions again once its edits are made, and whether one
+    /// of them changed a definition.
+    var readingDefinitionsOnce = false
+    var definitionsStale = false
     private var nextIdentifier: UInt64
 
     public init(

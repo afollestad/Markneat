@@ -379,8 +379,10 @@ extension BlockListView {
             // The blocks replaced in, with the text find read, which the document the change lands in can lack blanks of
             // (`takeModelText(ofLeaves:into:)`).
             takeModelText(ofLeaves: leaves, into: &document)
-            for block in byLeaf {
-                document.replaceText(block.edits, ofLeaf: block.leaf)
+            document.readingDefinitionsOnce { document in
+                for block in byLeaf {
+                    document.replaceText(block.edits, ofLeaf: block.leaf)
+                }
             }
         }
         // Showing its blocks afresh took the selection away; it comes back unless the commit came back with other blocks.
