@@ -47,8 +47,8 @@ public final class BlockListView: NSScrollView {
             }
         }
     }
-    /// The document's text as its accessibility value, and a long block's text VoiceOver is reading, until the next
-    /// edit (`BlockListView+Accessibility.swift`).
+    /// The document's text as its accessibility value, and the text and lines of the long blocks VoiceOver is reading,
+    /// until the next edit (`BlockListView+Accessibility.swift`).
     var accessibilityValueCache: String?
     let accessibilityTextCache = LeafTextCache()
     /// A long block's text as the selection's word count last read it (`EditorController.selectedWordCount()`), until

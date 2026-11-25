@@ -276,6 +276,54 @@ extension EditorWindowTests {
         #expect(canvas.accessibilityString(for: NSRange(line)) == "let value2 = 2\n")
     }
 
+    /// A long block's style ranges come in pieces that tile its text and the break after it, none splitting a character
+    /// in two units, each read as its text; a short block's is its text and break.
+    @Test
+    func aLongBlocksStyleRangesComeInPieces() throws {
+        let emoji = String(repeating: "😀", count: 20_000)
+        let editing = Editing("Intro.\n\na\(emoji)\n\nAfter.\n")
+        defer { editing.close() }
+        let canvas = editing.list.canvas
+        let text = DocumentText(editing.document)
+        #expect(canvas.accessibilityStyleRange(for: 2) == NSRange(location: 0, length: 7))
+        let start = text.start(ofLeaf: 1)
+        let end = text.start(ofLeaf: 2)
+        var location = start
+        while location < end {
+            let range = canvas.accessibilityStyleRange(for: location)
+            #expect(range.location == location && range.length > 0 && range.length <= BlockListView.accessibilityStyleRangeLimit + 1)
+            #expect(canvas.accessibilityStyleRange(for: NSMaxRange(range) - 1) == range)
+            let string = try #require(canvas.accessibilityString(for: range))
+            #expect(!string.unicodeScalars.contains { $0.value == 0xFFFD })
+            #expect(canvas.accessibilityAttributedString(for: range)?.string == string)
+            location = NSMaxRange(range)
+        }
+        #expect(location == end)
+    }
+
+    /// A long block shown in segments is visible from its first segment on screen to its last, not whole, and holds the
+    /// text at the screen's middle.
+    @Test
+    func aLongBlocksVisibleTextIsItsSegmentsOnScreen() throws {
+        let lines = (0..<(BlockRenderer.segmentLines * 3)).map { "let line\($0) = compute(\($0)) // a comment" }
+        let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
+        defer { editing.close() }
+        let list = editing.list
+        #expect(list.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
+        list.scroll(toLeaf: 1, segment: 1, offset: 100)
+        let text = DocumentText(editing.document)
+        let visible = list.canvas.accessibilityVisibleCharacterRange()
+        let block = NSRange(location: text.start(ofLeaf: 1), length: text.text(ofLeaf: 1).utf16.count)
+        #expect(NSIntersectionRange(visible, block) == visible)
+        #expect(visible.length < block.length / 2)
+        let string = try #require(list.canvas.accessibilityString(for: visible))
+        #expect(string.hasPrefix("let line\(BlockRenderer.segmentLines) ="))
+        // The whole document fits, short blocks and all, when nothing's long.
+        let short = Editing(Self.accessibleMarkdown)
+        defer { short.close() }
+        #expect(short.list.canvas.accessibilityVisibleCharacterRange() == NSRange(location: 0, length: DocumentText(short.document).length))
+    }
+
     /// VoiceOver focusing the document gives the caret back to the block that had it, so typing goes on there.
     @Test
     func focusFromVoiceOverPutsTheCaretBack() throws {

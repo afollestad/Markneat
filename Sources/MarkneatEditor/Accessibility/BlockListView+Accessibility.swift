@@ -7,6 +7,8 @@ extension BlockListView {
     /// How much of the document's text is its accessibility value, at most, in UTF-16 units. VoiceOver reads the text by
     /// ranges and lines; a whole 100 MB document read as one string would take seconds to gather, on each edit.
     static let accessibilityValueLimit = 100_000
+    /// How much of a long block's text one style range covers, at most, in UTF-16 units (`accessibilityStyleRange`).
+    static let accessibilityStyleRangeLimit = 4_096
 
     /// The document's text as VoiceOver reads it, through the cache that keeps a long block's text between queries.
     var accessibleText: DocumentText? {
@@ -198,6 +200,17 @@ extension BlockListView {
         return head.union(tail)
     }
 
+    /// Where item `item`'s segment of leaf `leafIndex` starts in its text (`visibleFindRanges()`): its start for a leaf
+    /// shown whole, and past the break after its text for an item past its last segment.
+    func segmentStart(ofItem item: Int, inLeaf leafIndex: Int) -> Int {
+        let length = length(ofLeaf: leafIndex)
+        guard let document, let segments = segmented[document.leaves[leafIndex].id] else {
+            return item > index.firstItem(ofLeaf: leafIndex) ? length + 1 : 0
+        }
+        let segment = item - index.firstItem(ofLeaf: leafIndex)
+        return segment >= segments.segmentCount ? length + 1 : min(segments.utf16Offset(ofSegment: segment), length)
+    }
+
     /// Where `local`, a range of leaf `leafIndex`'s text, shows in the canvas.
     private func canvasRect(ofLeaf leafIndex: Int, local: NSRange) -> NSRect {
         let geometry = columnGeometry()
@@ -259,12 +272,33 @@ extension BlockListView {
         return NSRange(location: start + window.lowerBound + range.location, length: range.length)
     }
 
-    /// A block's text and the break after it: the text VoiceOver reads attributes for together.
+    /// A block's text and the break after it: the text VoiceOver reads attributes for together. A long block's comes in
+    /// pieces of `accessibilityStyleRangeLimit` (whose attributes are its text's alone, `describe`), since VoiceOver
+    /// fetches the whole range: a 100 MB code block's would take it a few hundred milliseconds.
     func accessibilityStyleRange(at offset: Int) -> NSRange {
-        guard let document, let (leafIndex, start) = DocumentText(document).leaf(containing: offset) else {
+        guard let text = accessibleText, let (leafIndex, start) = text.leaf(containing: offset) else {
             return NSRange(location: NSNotFound, length: 0)
         }
-        return NSRange(location: start, length: length(ofLeaf: leafIndex) + 1)
+        let length = length(ofLeaf: leafIndex)
+        guard length >= LeafTextCache.threshold else {
+            return NSRange(location: start, length: length + 1)
+        }
+        let units = text.units(ofLeaf: leafIndex)
+        // A piece's edges move past the second half of a character in two units, so no piece starts or ends in one.
+        func edge(_ piece: Int) -> Int {
+            guard piece > 0 else {
+                return 0
+            }
+            let offset = min(piece * Self.accessibilityStyleRangeLimit, length + 1)
+            return offset < units.count && UTF16.isTrailSurrogate(units[offset]) ? offset + 1 : offset
+        }
+        let local = offset - start
+        var piece = local / Self.accessibilityStyleRangeLimit
+        if local < edge(piece) {
+            piece -= 1
+        }
+        let lower = edge(piece)
+        return NSRange(location: start + lower, length: edge(piece + 1) - lower)
     }
 
     // MARK: - Attributes

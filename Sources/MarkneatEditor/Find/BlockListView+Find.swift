@@ -175,18 +175,23 @@ extension BlockListView {
         return rects
     }
 
-    /// The blocks on screen, as one range of find's string, where incremental search shows its matches.
+    /// The blocks on screen, as one range of find's string, where incremental search shows its matches and VoiceOver
+    /// reads what's visible. A long block shown in segments counts from its first segment on screen to its last, not
+    /// whole: a 100 MB code block's whole text would take VoiceOver a few hundred milliseconds to fetch.
     func visibleFindRanges() -> [NSValue] {
         guard let document, index.count > 0 else {
             return []
         }
         let geometry = columnGeometry()
         let visible = contentView.bounds
-        let first = index.leaf(ofItem: index.item(at: Double(visible.minY - geometry.top)))
-        let last = index.leaf(ofItem: index.item(at: Double(visible.maxY - geometry.top)))
+        let firstItem = index.item(at: Double(visible.minY - geometry.top))
+        let lastItem = index.item(at: Double(visible.maxY - geometry.top))
+        let first = index.leaf(ofItem: firstItem)
+        let last = index.leaf(ofItem: lastItem)
         let text = DocumentText(document)
-        let start = text.start(ofLeaf: first)
-        return [NSValue(range: NSRange(location: start, length: text.start(ofLeaf: last) + length(ofLeaf: last) + 1 - start))]
+        let start = text.start(ofLeaf: first) + segmentStart(ofItem: firstItem, inLeaf: first)
+        let end = text.start(ofLeaf: last) + segmentStart(ofItem: lastItem + 1, inLeaf: last)
+        return [NSValue(range: NSRange(location: start, length: end - start))]
     }
 
     /// Takes incremental search's latest matches.

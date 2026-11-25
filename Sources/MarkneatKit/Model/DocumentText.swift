@@ -125,7 +125,19 @@ public struct DocumentText: Sendable {
             return nil
         }
         let local = min(offset, length - 1) - start
-        return firstLine(ofLeaf: index) + breakOffsets(ofLeaf: index).count { $0 < local }
+        // The breaks before it, found by halving: a 100 MB code block has millions.
+        let breaks = breakOffsets(ofLeaf: index)
+        var low = 0
+        var high = breaks.count
+        while low < high {
+            let middle = (low + high) / 2
+            if breaks[middle] < local {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return firstLine(ofLeaf: index) + low
     }
 
     /// Line `line`'s range, its ending break included (the break after a leaf's text ends its last line).
@@ -144,12 +156,22 @@ public struct DocumentText: Sendable {
 
     /// Where leaf `index`'s text breaks lines: exactly as many offsets as its summary counts breaks, so every leaf has
     /// the lines the line numbers before it were counted with. A summary the parser estimated can count other breaks than
-    /// the text has; then its first breaks count, or its end stands in for the missing ones.
+    /// the text has; then its first breaks count, or its end stands in for the missing ones. A long leaf's are found once
+    /// and kept with its text, when there's a cache.
     func breakOffsets(ofLeaf index: Int) -> [Int] {
         let count = document.leaves[index].summary.breaks
         guard count > 0 else {
             return []
         }
+        guard let cache, document.leaves[index].summary.displayLength >= LeafTextCache.threshold else {
+            return findBreakOffsets(ofLeaf: index, count: count)
+        }
+        return cache.breakOffsets(ofLeaf: index) {
+            findBreakOffsets(ofLeaf: index, count: count)
+        }
+    }
+
+    private func findBreakOffsets(ofLeaf index: Int, count: Int) -> [Int] {
         var offsets: [Int] = []
         offsets.reserveCapacity(count)
         for (offset, unit) in units(ofLeaf: index).enumerated() where unit == 0x0A || unit == 0x2028 {
@@ -164,28 +186,68 @@ public struct DocumentText: Sendable {
     }
 }
 
-/// The text of the last long leaf a `DocumentText` read, kept for the queries that follow one another (VoiceOver reads
-/// line after line): reading a 100 MB code block's text takes a few hundred milliseconds each time. Its leaf is named by
-/// index, so whoever keeps one empties it as their document changes (`removeAll()`). A selection's word count keeps its
-/// own (`DocumentOutline.wordCount(of:from:to:cache:)`): its text isn't cut to the leaf's summary as `DocumentText`'s is.
+/// The text of the last two long leaves a `DocumentText` read, with where their lines break, kept for the queries that
+/// follow one another (VoiceOver reads line after line): reading a 100 MB code block's text takes a few hundred
+/// milliseconds each time, and finding its lines tens more. Two, so a query across where one long leaf ends and the next
+/// starts, or reading back and forth there, reads each once. Its leaves are named by index, so whoever keeps one empties
+/// it as their document changes (`removeAll()`). A selection's word count keeps its own
+/// (`DocumentOutline.wordCount(of:from:to:cache:)`): its text isn't cut to the leaf's summary as `DocumentText`'s is.
 public final class LeafTextCache: Sendable {
     /// Leaves at least this long, in UTF-16 units, are kept.
     public static let threshold = 32_768
+    /// How many leaves are kept: the ones read last.
+    static let capacity = 2
 
-    private let entry = Mutex<(index: Int, units: [UInt16])?>(nil)
+    private struct Entry {
+        let index: Int
+        let units: [UInt16]
+        var breakOffsets: [Int]?
+    }
+
+    /// The last read first.
+    private let entries = Mutex<[Entry]>([])
 
     public init() {}
 
     public func removeAll() {
-        entry.withLock { $0 = nil }
+        entries.withLock { $0 = [] }
     }
 
     func units(ofLeaf index: Int, reading: () -> [UInt16]) -> [UInt16] {
-        if let units = entry.withLock({ $0?.index == index ? $0?.units : nil }) {
+        if let units = entries.withLock({ Self.touch(index, in: &$0)?.units }) {
             return units
         }
         let units = reading()
-        entry.withLock { $0 = (index, units) }
+        entries.withLock { entries in
+            if Self.touch(index, in: &entries) == nil {
+                entries.insert(Entry(index: index, units: units), at: 0)
+                entries.removeLast(max(entries.count - Self.capacity, 0))
+            }
+        }
         return units
+    }
+
+    /// Leaf `index`'s break offsets, found by `finding` (which reads its text through this cache) the first time.
+    func breakOffsets(ofLeaf index: Int, finding: () -> [Int]) -> [Int] {
+        if let offsets = entries.withLock({ Self.touch(index, in: &$0)?.breakOffsets }) {
+            return offsets
+        }
+        let offsets = finding()
+        entries.withLock { entries in
+            if let position = entries.firstIndex(where: { $0.index == index }) {
+                entries[position].breakOffsets = offsets
+            }
+        }
+        return offsets
+    }
+
+    /// Leaf `index`'s entry, moved to the front as the last read.
+    private static func touch(_ index: Int, in entries: inout [Entry]) -> Entry? {
+        guard let position = entries.firstIndex(where: { $0.index == index }) else {
+            return nil
+        }
+        let entry = entries.remove(at: position)
+        entries.insert(entry, at: 0)
+        return entry
     }
 }

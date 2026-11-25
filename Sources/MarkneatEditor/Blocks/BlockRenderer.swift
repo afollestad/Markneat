@@ -280,6 +280,11 @@ nonisolated final class SegmentedText: Sendable {
         boundaries.count - 1
     }
 
+    /// Where segment `index` starts in the text, in UTF-16 units.
+    func utf16Offset(ofSegment index: Int) -> Int {
+        text.utf16.distance(from: text.startIndex, to: boundaries[min(max(index, 0), segmentCount)])
+    }
+
     /// Segment `index`'s lines, without the line break that ends it and starts the next; the last keeps a final line
     /// break, which is a blank last line.
     func segment(_ index: Int) -> String {
