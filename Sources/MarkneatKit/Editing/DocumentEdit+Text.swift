@@ -189,7 +189,7 @@ extension InlineContent {
     }
 }
 
-private extension InlineStyle {
+extension InlineStyle {
     /// Styles that stretch over text replacing some of theirs; breaks and images are one character each and go with it.
     var stretches: Bool {
         switch self {
@@ -214,7 +214,7 @@ extension MarkdownDocument {
     /// (`delete(from:to:)`), and each line feed splits the block as Return does. Within one leaf, a style covering the
     /// whole range covers the replacement too (`InlineContent.replacing`), so a corrected word stays bold. Returns where
     /// the inserted text ends, or `nil`, leaving the document as it was, where a leaf on the way holds no inline text
-    /// (code, a table row, a divider).
+    /// (code, a table row, a divider), or a U+2028 would land inside raw HTML (one inside a code span cuts it).
     ///
     /// Without `keepingOffsets` (text inserted once, by a caller that goes on from the caret returned), a line feed at a
     /// list item's end that holds nested blocks starts the new item after them, as Return does there, rather than refusing
@@ -288,7 +288,8 @@ extension MarkdownDocument {
     }
 
     /// Replaces `range` of leaf `index`'s inline text with `line`, which holds no line feed; a U+2028 in it becomes a
-    /// hard break.
+    /// hard break, cutting a code span it lands in (`breaking(_:at:)`), and refused inside raw HTML, whose source would
+    /// hold it as written.
     private mutating func replaceLine(_ range: Range<Int>, ofLeaf index: Int, with line: String) -> Bool {
         guard !line.isEmpty || !range.isEmpty else {
             return true
@@ -300,12 +301,12 @@ extension MarkdownDocument {
             return false
         }
         var replaced = inline.replacing(range, with: line)
-        var offset = range.lowerBound
-        for unit in line.utf16 {
-            if unit == 0x2028 {
-                replaced.spans.append(InlineSpan(offset..<(offset + 1), .hardBreak(.backslash)))
+        let breaks = line.utf16.enumerated().compactMap { $0.element == 0x2028 ? range.lowerBound + $0.offset : nil }
+        if !breaks.isEmpty {
+            guard let spans = Self.breaking(replaced.spans, at: breaks) else {
+                return false
             }
-            offset += 1
+            replaced.spans = spans
         }
         // Stable, so spans starting together keep the order they had.
         replaced.spans = replaced.spans.enumerated()
@@ -314,6 +315,44 @@ extension MarkdownDocument {
         replaceContent(at: index, with: .inline(replaced))
         settleLists(around: index)
         return true
+    }
+
+    /// `spans` with a hard break at each of `breaks` (in order), a code span over one cut around it, as the view cuts
+    /// one where a line break is typed into it (Markdown reads a line ending in a code span as a space); `nil` where one
+    /// lands inside raw HTML, whose source would hold it as written. In one pass, however many breaks.
+    private static func breaking(_ spans: [InlineSpan], at breaks: [Int]) -> [InlineSpan]? {
+        // The breaks in `range`.
+        func within(_ range: Range<Int>) -> ArraySlice<Int> {
+            func first(atLeast bound: Int) -> Int {
+                var (lower, upper) = (0, breaks.count)
+                while lower < upper {
+                    let middle = (lower + upper) / 2
+                    (lower, upper) = breaks[middle] >= bound ? (lower, middle) : (middle + 1, upper)
+                }
+                return lower
+            }
+            return breaks[first(atLeast: range.lowerBound)..<first(atLeast: range.upperBound)]
+        }
+        guard !spans.contains(where: { $0.style == .raw && !within($0.range).isEmpty }) else {
+            return nil
+        }
+        let cut = spans.flatMap { span -> [InlineSpan] in
+            guard case .code = span.style, case let inside = within(span.range), !inside.isEmpty else {
+                return [span]
+            }
+            var (pieces, lower) = ([InlineSpan](), span.range.lowerBound)
+            for offset in inside {
+                if offset > lower {
+                    pieces.append(InlineSpan(lower..<offset, span.style))
+                }
+                lower = offset + 1
+            }
+            if lower < span.range.upperBound {
+                pieces.append(InlineSpan(lower..<span.range.upperBound, span.style))
+            }
+            return pieces
+        }
+        return cut + breaks.map { InlineSpan($0..<($0 + 1), .hardBreak(.backslash)) }
     }
 }
 

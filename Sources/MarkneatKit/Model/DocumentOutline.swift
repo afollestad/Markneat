@@ -103,7 +103,7 @@ public enum DocumentOutline {
         let leaf = reader.document.leaves[index]
         let length = leaf.summary.displayLength
         let isLong = length >= LeafTextCache.threshold
-        // `nil` to the end: blocks selected whole end at the summary's length, short of a footnote reference's text.
+        // `nil` to the end: blocks selected whole end at the summary's length, which a parse-time estimate can make short.
         let end = upper.flatMap { $0 < length ? $0 : nil }
         // None of it (a selection ending at a block's start, or starting at its end), so none of it read.
         if let end, end <= lower {
@@ -135,8 +135,8 @@ public enum DocumentOutline {
 /// A selection's ends' text, a long leaf's through the cache, noting whether one was read (the cache is let go of
 /// otherwise).
 ///
-/// The text is the leaf's projection as it shows, not `DocumentText`'s, which is cut to the summary's length: that
-/// measures a footnote reference short of the `[^1]` showing, so a count reading it would drop the leaf's last words.
+/// The text is the leaf's projection as it shows, not `DocumentText`'s, which is cut to the summary's length: where
+/// the parse-time estimate (`InlineMeasure`) measured it short, a count reading it would drop the leaf's last words.
 private struct LeafReader {
     let document: MarkdownDocument
     let cache: LeafTextCache?

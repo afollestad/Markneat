@@ -16,8 +16,8 @@ public struct LeafTextDrift: Sendable {
     /// `nil` unless `fewer`'s text is `more`'s with units left out, which are all blanks (spaces, tabs, and line
     /// breaks) when `onlyBlanks`: what a save drops, where any other difference is an edit, which says nothing of where
     /// a place in one text is in the other. `fewerLength` takes `fewer`'s text as that long, cut or padded with spaces,
-    /// as `DocumentText` counts a leaf the parser measured otherwise (a defined footnote's reference): offsets in it count
-    /// to its summary's length.
+    /// as `DocumentText` counts a leaf the parser measured otherwise (`InlineMeasure`'s estimate): offsets in it count to
+    /// its summary's length.
     public init?(fewer: LeafContent, fewerLength: Int? = nil, more: LeafContent, onlyBlanks: Bool = false) {
         var units = Self.marked(fewer)
         if let fewerLength {

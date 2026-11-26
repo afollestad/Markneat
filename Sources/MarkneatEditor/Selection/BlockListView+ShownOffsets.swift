@@ -7,7 +7,7 @@ import MarkneatKit
 /// committed yet, and blanks Markdown can't hold at a line's ends that a save left out of the session's document, which
 /// the views, and renders made before the save (`renderCache`), keep showing. Commits take those back into the model
 /// (`takeModelText(into:)`) up to a bound; past it, the model lacks them (`reconcile`). The summary's differ from the
-/// content's where the parser measured a leaf otherwise (a defined footnote's reference).
+/// content's where the parser measured a leaf otherwise (`InlineMeasure`'s estimate).
 extension BlockListView {
     /// `position`, an offset in what its block's view shows, as an offset in the model's text as find and VoiceOver
     /// count it (`DocumentText`, as long as the leaf's summary).
@@ -31,7 +31,7 @@ extension BlockListView {
     /// `position`, an offset in what its block's view shows, as an offset in its leaf's content
     /// (`MarkdownDocument.content(at:)`), where a document position counts: carried into another document, the source's
     /// text, or a block shown afresh. Unlike `modelPosition(ofShown:)`, which counts to the leaf's summary, as short of
-    /// its content as the parser measured some leaves (a defined footnote's reference). Reads the content: for a place
+    /// its content as the parser measured some leaves (`InlineMeasure`'s estimate). Reads the content: for a place
     /// carried once (⌘/, a reload), not per keystroke.
     func contentPosition(ofShown position: DocumentPosition) -> DocumentPosition {
         guard let drift = contentDrift(ofLeaf: position.index) else {

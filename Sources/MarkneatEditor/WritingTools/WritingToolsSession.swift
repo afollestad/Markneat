@@ -20,7 +20,7 @@ final class WritingToolsSession: NSObject {
     /// The document before the session's first change, with the caret and selection then.
     private var before: EditSnapshot?
     /// The blocks the session changed, in the document as it is now: what undoing it shows afresh.
-    private var changed: Range<Int>?
+    private(set) var changed: Range<Int>?
     /// Set while a change from Writing Tools commits, which isn't the person's own edit.
     private(set) var isApplying = false
     /// What Writing Tools is doing, as it last said (`willChangeTo`): the coordinator's own `state` changes only after.
@@ -64,9 +64,15 @@ final class WritingToolsSession: NSObject {
               let bounds = Range(target), let first = DocumentText(document).leaf(containing: target.location)?.index else {
             return nil
         }
+        let string = replacement.string
+        // Text for the same text (an empty one for none) changes nothing: no commit, whose span, finding no change,
+        // would be the document's first block, widening the session's from there. The same units: text composed
+        // otherwise (`é` for `e` and its accent) is another length, which Writing Tools' later offsets count.
+        if DocumentText(document).string(in: bounds).utf16.elementsEqual(string.utf16) {
+            return NSAttributedString(string: string)
+        }
         let base = DocumentText(document).start(ofLeaf: found.first)
         let kept = list.writingToolsKeptRuns(in: base..<(base + found.length))
-        let string = replacement.string
         var trial = document
         guard trial.replaceText(in: bounds, with: string, keeping: kept), Self.reads(trial, as: document, with: string, at: target) else {
             return nil
@@ -89,6 +95,13 @@ final class WritingToolsSession: NSObject {
         }), applied else {
             return nil
         }
+        // A reload landed as the change went in (an input method turning the run loop as the keyboard moved), whose
+        // blocks the session's step, made against the ones before, would put back over: the session ends without one.
+        guard list.document?.leaves.isIdentical(to: committed.document.leaves) == true else {
+            (before, changed, isApplying) = (nil, nil, false)
+            personWillEdit()
+            return nil
+        }
         changed = Self.union(changed, committed.span, delta: committed.document.leaves.count - document.leaves.count)
         contexts[context.identifier] = (found.first, found.length + (string as NSString).length - range.length)
         // A change from the panel can come once Writing Tools is already inactive: a step of its own, then.
@@ -103,7 +116,7 @@ final class WritingToolsSession: NSObject {
         let length = (string as NSString).length
         let text = DocumentText(edited)
         return text.length == DocumentText(original).length + length - target.length
-            && text.string(in: target.location..<(target.location + length)) == string
+            && text.string(in: target.location..<(target.location + length)).utf16.elementsEqual(string.utf16)
     }
 
     /// `known`, blocks changed in a document, with `span` (the blocks an edit changed in it) added, as they stand in the

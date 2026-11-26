@@ -8,8 +8,9 @@ import Foundation
 /// replaces this estimate.
 enum InlineMeasure {
     /// Reads each child once (`CMarkNode.firstChild`), setting aside its inline HTML, whose tags show only when unmatched
-    /// (as `InlineBuilder` pairs them), which isn't known until all are seen.
-    static func measure(_ node: CMarkNode) -> LeafSummary {
+    /// (as `InlineBuilder` pairs them), which isn't known until all are seen. `written` gives a node's source on one
+    /// line, as written, or `nil`: a link cmark resolved through a footnote's definition shows as written.
+    static func measure(_ node: CMarkNode, written: (CMarkNode) -> ArraySlice<UInt8>? = { _ in nil }) -> LeafSummary {
         var summary = LeafSummary.zero
         var count = 0
         var html: [CMarkNode] = []
@@ -18,7 +19,7 @@ enum InlineMeasure {
             if current.type == CMARK_NODE_HTML_INLINE {
                 html.append(current)
             } else {
-                summary += measureInline(current)
+                summary += measureInline(current, written: written)
             }
             count += 1
             child = current.next
@@ -27,7 +28,7 @@ enum InlineMeasure {
         let pairs = InlineBuilder.htmlPairs(html)
         let paired = Set(pairs.keys).union(pairs.values)
         for (index, tag) in html.enumerated() where !paired.contains(index) {
-            summary += measureInline(tag)
+            summary += measureInline(tag, written: written)
         }
         if node.typeName == "table_row" || node.typeName == "table_header" {
             // `PlainTextProjection` separates cells.
@@ -75,7 +76,7 @@ enum InlineMeasure {
         }
     }
 
-    private static func measureInline(_ node: CMarkNode) -> LeafSummary {
+    private static func measureInline(_ node: CMarkNode, written: (CMarkNode) -> ArraySlice<UInt8>?) -> LeafSummary {
         switch node.type {
         case CMARK_NODE_TEXT, CMARK_NODE_CODE:
             // A line ending gets a node of its own, but the text can hold breaks still: a literal U+2028, or an entity's
@@ -86,8 +87,18 @@ enum InlineMeasure {
             return LeafSummary(displayLength: 1, words: 0)
         case CMARK_NODE_LINEBREAK:
             return LeafSummary(displayLength: 1, words: 0, breaks: 1)
-        case CMARK_NODE_IMAGE:
-            return LeafSummary(displayLength: 1, words: 0)
+        case CMARK_NODE_LINK, CMARK_NODE_IMAGE:
+            // cmark, its footnotes off, reads `[^label]: x` as a reference definition and links `[^label]` to it, which
+            // stays unresolved (`ReferenceTable.add`): its text shows, in its brackets (`!` before an image's), with the
+            // label after them as written. Never an address GFM links (`https://x.com[^1]`, linked whole), whose place
+            // cmark gives as an offset into the paragraph, not its line, so other bytes can read as a reference.
+            let opener = node.type == CMARK_NODE_IMAGE ? [UInt8(ascii: "!"), UInt8(ascii: "[")] : [UInt8(ascii: "[")]
+            if let bytes = written(node), bytes.starts(with: opener), let reference = reference(bytes),
+               reference.label.first == UInt8(ascii: "^"), !isAddress(node) {
+                let opening = LeafSummary(displayLength: opener.count, words: 0)
+                return opening + measure(node, written: written) + measureText(String(utf8: bytes[reference.textEnd...]), countsWords: true)
+            }
+            return node.type == CMARK_NODE_IMAGE ? LeafSummary(displayLength: 1, words: 0) : measure(node, written: written)
         case CMARK_NODE_HTML_INLINE:
             // Only `<br>` and `<img>` show as one character; any other unpaired tag shows as written.
             guard let tag = HTMLTag(node.literal.trimmingCharacters(in: .whitespacesAndNewlines)), !tag.isClosing,
@@ -99,8 +110,52 @@ enum InlineMeasure {
             if node.isBlock && node.typeName != "table_row" && node.typeName != "table_cell" {
                 return .zero
             }
-            return measure(node)
+            return measure(node, written: written)
         }
+    }
+
+    /// Whether `node` is a link GFM's autolink extension made of an address in the text: its one text child is its
+    /// destination, or the destination less the `http://` or `mailto:` the extension puts before a `www.` link or an
+    /// email address.
+    private static func isAddress(_ node: CMarkNode) -> Bool {
+        guard node.type == CMARK_NODE_LINK, let child = node.firstChild, child.next == nil, child.type == CMARK_NODE_TEXT else {
+            return false
+        }
+        let (text, url) = (child.literal, node.url)
+        return url == text || url == "http://" + text || url == "mailto:" + text
+    }
+
+    /// The label a link or image written as `bytes` names a definition by, when it's written as a reference, and where
+    /// its text's brackets close: `[text][label]`, `[label][]` (the label is the text), or `[label]`, the label holding
+    /// no unescaped bracket. `nil` for an inline link, which ends in its destination's `)`. `InlineBuilder` reads a
+    /// label from a link's source (`referenceLabel(in:)`); this reads bytes, as the parse does, without a string.
+    static func reference(_ bytes: ArraySlice<UInt8>) -> (label: ArraySlice<UInt8>, textEnd: Int)? {
+        let open = UInt8(ascii: "["), close = UInt8(ascii: "]")
+        func opening(before end: Int) -> Int? {
+            var index = end - 1
+            while index >= bytes.startIndex {
+                let escaped = index > bytes.startIndex && bytes[index - 1] == UInt8(ascii: "\\")
+                if bytes[index] == open, !escaped {
+                    return index
+                }
+                index -= 1
+            }
+            return nil
+        }
+        guard bytes.last == close, let last = opening(before: bytes.endIndex - 1) else {
+            return nil
+        }
+        let label = bytes[(last + 1)..<(bytes.endIndex - 1)]
+        guard last > bytes.startIndex, bytes[last - 1] == close else {
+            return (label, bytes.endIndex - 1)
+        }
+        guard label.isEmpty else {
+            return (label, last - 1)
+        }
+        guard let first = opening(before: last - 1) else {
+            return nil
+        }
+        return (bytes[(first + 1)..<(last - 1)], last - 1)
     }
 
     /// Counts runs of letters and digits; any byte at or above 0x80 counts as a letter, so non-Latin words count too.

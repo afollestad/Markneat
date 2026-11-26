@@ -32,8 +32,24 @@ extension BlockListCanvas: NSServicesMenuRequestor {
 
     func readSelection(from pboard: NSPasteboard) -> Bool {
         let rich = pboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string }
-        guard let list, list.isEditable, let string = pboard.string(forType: .string) ?? rich else {
+        guard let list, list.isEditable, var string = pboard.string(forType: .string) ?? rich else {
             return false
+        }
+        // A service ends its text with a line break (rich text always does) where the selected text it was sent had
+        // none: put in, it would start a block after the one replaced. Where the selection ended with a break (the
+        // break after a block, or a hard break, which went out as a line feed), that break stays where it is, with the
+        // text put in before it, with its own or without: the next block or line is left alone, rather than joined on or
+        // retyped. Only over blocks typing goes into; over code, rendered HTML, or a table, and at a caret, the text goes
+        // in as sent.
+        let breaks = list.selectionBreaks
+        if breaks.typed, !string.isEmpty {
+            if string.last?.isNewline == true {
+                string.removeLast()
+            }
+            if breaks.ending != nil {
+                let range = list.accessibilitySelectedRange()
+                list.selectAccessibilityRange(NSRange(location: range.location, length: range.length - 1))
+            }
         }
         return list.insertOverSelection(string)
     }
@@ -53,7 +69,7 @@ extension BlockListView {
             let length = length(ofLeaf: leafIndex)
             let local = max(range.lowerBound - start, 0)..<min(range.upperBound - start, length)
             if !local.isEmpty {
-                result += Self.servicesText(of: local, inLeaf: leafIndex, of: document, text: text)
+                result += servicesText(of: local, inLeaf: leafIndex, of: document, text: text)
             }
             if range.upperBound > start + length {
                 result += "\n"
@@ -64,10 +80,34 @@ extension BlockListView {
         return result
     }
 
-    private static func servicesText(of local: Range<Int>, inLeaf leafIndex: Int, of document: MarkdownDocument, text: DocumentText) -> String {
+    /// Whether the selected text, non-empty, lies wholly in blocks typing goes into (paragraphs, headings, empty items),
+    /// from the block it starts in to the one it ends at, and the line break it ends with there (the break after a
+    /// block, or a hard break's U+2028; never a block selection's, which doesn't take the break after its last block,
+    /// nor one ending at an empty block, which it holds whole).
+    var selectionBreaks: (typed: Bool, ending: Character?) {
+        guard let document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
+              let first = text.leaf(containing: range.lowerBound)?.index else {
+            return (false, nil)
+        }
+        let last = text.leaf(containing: range.upperBound)?.index ?? document.leaves.count - 1
+        guard first <= last, (first...last).allSatisfy({ Self.isInline(document.leaves[$0].kind) }) else {
+            return (false, nil)
+        }
+        // Whole blocks never take the break after the last: one there is the break before an empty last block. A
+        // selection ending at an empty block's start holds it whole too (its start is its end).
+        let endsAtEmpty = range.upperBound == text.start(ofLeaf: last) && length(ofLeaf: last) == 0
+        let ending = blockSelection == nil && !endsAtEmpty ? text.string(in: (range.upperBound - 1)..<range.upperBound).first : nil
+        return (true, ending?.isNewline == true ? ending : nil)
+    }
+
+    private func servicesText(of local: Range<Int>, inLeaf leafIndex: Int, of document: MarkdownDocument, text: DocumentText) -> String {
         let units = text.units(ofLeaf: leafIndex)
-        // A paragraph's or heading's text, or a table row's cells (`inlineParts(of:)`), when they're what the text shows.
-        let parts = units.count < LeafTextCache.threshold ? inlineParts(of: document.content(at: leafIndex)) : []
+        // A paragraph's or heading's text, or a table row's cells (`inlineParts(of:)`), when they're what the text shows:
+        // a paragraph too long to show styled shows its text alone (`BlockRenderer.paragraphSegmentThreshold`). Others
+        // hold no inline parts, so their content isn't read.
+        let leaf = document.leaves[leafIndex]
+        let inline = (Self.isInline(leaf.kind) || Self.holdsCells(leaf.kind)) && segmented[leaf.id] == nil
+        let parts = inline ? Self.inlineParts(of: document.content(at: leafIndex)) : []
         guard let last = parts.last, last.start + last.content.length == units.count else {
             return String(decoding: units[local], as: UTF16.self)
         }

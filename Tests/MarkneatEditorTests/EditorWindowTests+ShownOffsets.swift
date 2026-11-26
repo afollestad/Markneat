@@ -386,12 +386,23 @@ extension EditorWindowTests {
         #expect(PlainTextProjection.text(of: session.content(at: 0)) == "Replaced text")
     }
 
-    /// A block the parser measured short of its text (a reference to a defined footnote) ends where it shows: ⇧← into
-    /// it from the next block and Delete join the two, and a point below it is at its end.
+    /// `markdown` parsed, its first block measured `short` units short of its text, as the parse-time estimate
+    /// (`InlineMeasure`) can measure one.
+    private static func measuredShort(_ markdown: String, by short: Int) -> MarkdownDocument {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        var leaf = document.leaves[0]
+        leaf.summary.displayLength -= short
+        document.leaves[0] = leaf
+        return document
+    }
+
+    /// A block the parser measured short of its text ends where it shows: ⇧← into it from the next block and Delete join
+    /// the two, and a point below it is at its end.
     @Test
     func aBlockMeasuredShortOfItsTextEndsWhereItShows() throws {
-        let editing = Editing("Hello[^1] world\n\nNext.\n\n[^1]: note\n")
+        let editing = Editing("")
         defer { editing.close() }
+        editing.list.setDocument(Self.measuredShort("Hello[^1] world\n\nNext.\n", by: 2))
         try #require(editing.document.leaves[0].summary.displayLength < editing.text(0).utf16.count)
         let below = try #require(Self.view(editing, leaf: 0)).frameInList.maxY + 1
         #expect(editing.list.position(at: NSPoint(x: 100, y: below)) == DocumentPosition(index: 0, offset: 15))
@@ -402,18 +413,18 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "Hello[^1] worldNext.")
     }
 
-    /// In a block the parser measured short of its text (a reference to a defined footnote), a document position counts
-    /// in its content: ⌘/'s place, a reload's caret, a caret carried from another document, and a search's match stay
-    /// where they were.
+    /// In a block the parser measured short of its text, a document position counts in its content: ⌘/'s place, a
+    /// reload's caret, a caret carried from another document, and a search's match stay where they were.
     @Test
     func aPlaceInABlockMeasuredShortOfItsTextCountsInItsContent() throws {
-        let markdown = "Claim.[^1] More text\n\nNext.\n\n[^1]: note\n"
-        let editing = Editing(markdown)
+        let markdown = "Claim.[^1] More text\n\nNext.\n"
+        let editing = Editing("")
         defer { editing.close() }
+        editing.list.setDocument(Self.measuredShort(markdown, by: 2))
         try #require(editing.document.leaves[0].summary.displayLength < 20)
         editing.place(0, 20)
         #expect(editing.controller.shownPlace()?.position == DocumentPosition(index: 0, offset: 20))
-        editing.list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)).adoptingIdentities(from: editing.document))
+        editing.list.setDocument(Self.measuredShort(markdown, by: 2).adoptingIdentities(from: editing.document))
         #expect(editing.focused?.selectedRange() == NSRange(location: 20, length: 0))
         editing.window.makeFirstResponder(nil)
         editing.controller.focus(at: DocumentPosition(index: 0, offset: 19), in: editing.document)

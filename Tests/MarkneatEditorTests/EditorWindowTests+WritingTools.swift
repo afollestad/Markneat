@@ -12,7 +12,7 @@ extension EditorWindowTests {
 
     /// Writing Tools as it streams a session: its view of the context's text, which each change updates.
     @MainActor
-    private final class Rewriter {
+    final class Rewriter {
         let session: WritingToolsSession
         let coordinator: NSWritingToolsCoordinator
         let context: NSWritingToolsCoordinator.Context
@@ -179,7 +179,7 @@ extension EditorWindowTests {
         #expect(WritingToolsSession.union(2..<8, 3..<4, delta: 2) == 2..<10)
     }
 
-    /// A paragraph the parser measured otherwise than it reads (as it can a footnote reference, until the block is
+    /// A paragraph the parser measured otherwise than it reads (as its parse-time estimate can, until the block is
     /// shown) is left alone whole, rather than marked at offsets that don't fit its text.
     @Test
     func aMismeasuredParagraphIsLeftAlone() throws {

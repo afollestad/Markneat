@@ -211,9 +211,9 @@ extension LeafKind {
 
 extension MarkdownParserTests {
     /// Every leaf's summary measures the text it displays, so document-wide offsets summed through the B-tree land in
-    /// the right leaf. Inline leaves are measured from cmark's nodes at parse time, the rest from their content.
-    /// Footnote syntax is left out: cmark may resolve `[^label]` as a reference link, which Markneat shows as written.
-    @Test(arguments: Fixtures.all.filter { !String(utf8: $0.source.bytes).contains("[^") })
+    /// the right leaf. Inline leaves are measured from cmark's nodes at parse time, the rest from their content; a
+    /// reference to a defined footnote, which cmark links and Markneat shows as written, as written.
+    @Test(arguments: Fixtures.all)
     func summariesMeasureTheProjectedText(_ fixture: Fixtures.Document) {
         let document = MarkdownParser.parse(fixture.source)
         for leaf in document.leaves {

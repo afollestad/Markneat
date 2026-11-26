@@ -102,7 +102,7 @@ extension BlockListView {
         for leafIndex in first...last {
             let start = text.start(ofLeaf: leafIndex)
             let length = length(ofLeaf: leafIndex)
-            // A block whose text the parser measured otherwise than it reads (a footnote reference counts short) has
+            // A block whose text the parser measured otherwise than it reads (the parse-time estimate, `InlineMeasure`) has
             // offsets that don't fit its text: it's left alone whole, as one without inline text is.
             guard takesWritingTools(leafIndex), case .inline(let inline) = document.content(at: leafIndex),
                   inline.length == length else {

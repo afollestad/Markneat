@@ -65,12 +65,12 @@ struct BlockWalker {
                 appendLeaf(.raw(.footnoteDefinition), node: node, path: path, span: span, summary: .zero)
                 measureTextLeaf()
             } else {
-                appendLeaf(.paragraph, node: node, path: path, span: span, summary: InlineMeasure.measure(node))
+                appendLeaf(.paragraph, node: node, path: path, span: span, summary: measure(node))
                 splitLeadingDefinitions()
             }
         case CMARK_NODE_HEADING:
             let style: HeadingStyle = node.isSetextHeading ? .setext : .atx(closed: headingIsClosed(node))
-            appendLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span, summary: InlineMeasure.measure(node))
+            appendLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span, summary: measure(node))
             if style == .setext {
                 trimTrailingBlankLines()
                 splitLeadingDefinitions()
@@ -201,7 +201,7 @@ struct BlockWalker {
         for row in table.children {
             guard row.isTableHeaderRow else {
                 let kind = LeafKind.tableRow(TableRowInfo(table: shape, role: .body))
-                appendLeaf(kind, node: row, path: path, span: (absoluteLine(row.startLine), span.last), summary: InlineMeasure.measure(row))
+                appendLeaf(kind, node: row, path: path, span: (absoluteLine(row.startLine), span.last), summary: measure(row))
                 continue
             }
             // The header row's own position may be wrong (`tableHeaderLine(_:)`), and GFM's delimiter row
@@ -211,7 +211,7 @@ struct BlockWalker {
                 kind: .tableRow(TableRowInfo(table: shape, role: .header)),
                 containers: path,
                 lines: header...header,
-                summary: InlineMeasure.measure(row)
+                summary: measure(row)
             ))
             leaves.append(ParsedLeaf(
                 kind: .tableRow(TableRowInfo(table: shape, role: .delimiter)),
@@ -230,7 +230,30 @@ struct BlockWalker {
     }
 
     func absoluteLine(_ cmarkLine: Int) -> Int {
-        min(firstLine + max(min(cmarkLine, source.lineCount), 1) - 1, max(source.lineCount - 1, 0))
+        Self.absoluteLine(cmarkLine, firstLine: firstLine, lineCount: source.lineCount)
+    }
+
+    static func absoluteLine(_ cmarkLine: Int, firstLine: Int, lineCount: Int) -> Int {
+        min(firstLine + max(min(cmarkLine, lineCount), 1) - 1, max(lineCount - 1, 0))
+    }
+
+    /// `node`'s inline summary (`InlineMeasure`), what it reads as written taken from the source and first line alone,
+    /// not the walker, whose leaves grow as the summary goes into one.
+    func measure(_ node: CMarkNode) -> LeafSummary {
+        let (source, firstLine) = (source, firstLine)
+        return InlineMeasure.measure(node) { Self.written($0, in: source, firstLine: firstLine) }
+    }
+
+    /// An inline node's source as written, where it lies on one line: `nil` across lines, or where cmark gave no place.
+    static func written(_ node: CMarkNode, in source: SourceBuffer, firstLine: Int) -> ArraySlice<UInt8>? {
+        guard node.startLine > 0, node.endLine == node.startLine, node.startColumn > 0, node.endColumn >= node.startColumn,
+              source.lineCount > 0 else {
+            return nil
+        }
+        let range = source.lineRange(absoluteLine(node.startLine, firstLine: firstLine, lineCount: source.lineCount))
+        let start = range.lowerBound + node.startColumn - 1
+        let end = range.lowerBound + node.endColumn
+        return end <= range.upperBound ? source.bytes[start..<end] : nil
     }
 
     /// The bytes of a node's first line from its start column on.
