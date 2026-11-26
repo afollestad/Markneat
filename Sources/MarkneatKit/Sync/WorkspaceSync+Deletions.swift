@@ -284,23 +284,29 @@ extension WorkspaceSync: SyncTransportDelegate {
     }
 
     func transport(didFetch zone: SyncFetchedZone) {
+        SyncLog.logger.info("Fetched \(zone.logSummary, privacy: .public)")
         deliveredZones.insert(zone.zone)
         apply(zone)
     }
 
     func transport(didDeleteZone zone: SyncZone, reason: SyncZoneDeletionReason) {
+        SyncLog.logger.notice("A \(zone.logKind, privacy: .public) zone was deleted (\(reason.logKind, privacy: .public))")
         heldZoneDeletions.append((zone, reason))
     }
 
     func transportDidFinishFetching(wasWhole: Bool) {
+        SyncLog.logger.info("Fetch finished\(wasWhole ? " (whole)" : "", privacy: .public)")
         finishFetching(wasWhole: wasWhole)
     }
 
     func transport(didSend results: [SyncSendResult]) {
+        SyncLog.logger.info("Sent: \(SyncSendResult.logSummary(results), privacy: .public)")
         handleSent(results)
     }
 
     func transportFetchFailed(_ message: String, lostChanges: Bool) {
+        // `message` is Markneat's own fixed text (`CloudKitRecords.describe`).
+        SyncLog.logger.error("Fetch failed\(lostChanges ? "; fetching everything again" : "", privacy: .public): \(message, privacy: .public)")
         fetchFailed = true
         reportFailure(message)
         if lostChanges {
@@ -314,6 +320,7 @@ extension WorkspaceSync: SyncTransportDelegate {
     }
 
     func transportAccountDidChange() {
+        SyncLog.logger.notice("The iCloud account changed; connecting again")
         Task {
             await connect()
         }

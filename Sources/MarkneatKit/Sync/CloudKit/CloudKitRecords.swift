@@ -126,6 +126,11 @@ enum CloudKitRecords {
         return CKRecord(coder: unarchiver)
     }
 
+    /// `error`'s CloudKit code, for a log; -1 for an error of another kind.
+    static func code(of error: any Error) -> Int {
+        (error as? CKError)?.code.rawValue ?? -1
+    }
+
     /// Fixed words for each error, never its `userInfo`, which can carry server records.
     static func describe(_ error: any Error) -> String {
         guard let error = error as? CKError else {

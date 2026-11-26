@@ -253,6 +253,7 @@ extension WorkspaceSync {
         let target = root.appendingPathComponent(payload.path)
         let open = [entry.map { root.appendingPathComponent($0.path) }, target].compactMap { $0 }
         if open.contains(where: { host?.hasUnsavedEdits(at: $0) == true }) {
+            SyncLog.logger.info("Held a file's change until its unsaved edits are saved")
             hold(record)
             return
         }
@@ -344,9 +345,17 @@ extension WorkspaceSync {
            let ours = Self.mergeableText(try? Data(contentsOf: url)).flatMap({ String(bytes: $0, encoding: .utf8) }),
            let theirs = Self.mergeableText(place.incoming).flatMap({ String(bytes: $0, encoding: .utf8) }),
            let merged = LineMerge.merge(base: baseText, ours: ours, theirs: theirs) {
-            return write(Data(merged.utf8), at: finalPath, id: place.id, root: place.root)
+            let written = write(Data(merged.utf8), at: finalPath, id: place.id, root: place.root)
+            if written {
+                SyncLog.logger.notice("Merged another Mac's version of a file with this Mac's")
+            }
+            return written
         }
-        return writeConflictCopy(place.incoming, beside: finalPath, from: place.editedOn, root: place.root, zone: place.id.zone)
+        let kept = writeConflictCopy(place.incoming, beside: finalPath, from: place.editedOn, root: place.root, zone: place.id.zone)
+        if kept {
+            SyncLog.logger.notice("Kept another Mac's version of a file as a conflict copy")
+        }
+        return kept
     }
 
     /// Moves a synced file with a greater ID out of the way of the record moving to `path`, as every Mac decides alike:

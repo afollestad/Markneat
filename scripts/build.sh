@@ -141,7 +141,7 @@ if [ "$identity" != - ]; then
       exit 1
     fi
     "${profile_tool[@]}" check "$PROVISIONING_PROFILE" --bundle-id com.afollestad.markneat \
-      --certificate "$certificate" --distribution --min-days 30
+      --certificate "$certificate" --distribution --min-days 30 >/dev/null
     use_profile "$PROVISIONING_PROFILE" "$repo_root/Config/Entitlements/Markneat.entitlements"
   fi
   # Notarization requires the hardened runtime and a secure timestamp.
@@ -151,22 +151,40 @@ elif [ "$configuration" = debug ]; then
   # signature's changes with every rebuild. The identifier-only requirement keeps the grants matching any signer, ad hoc
   # fallback included. The hash, not the name, picks the identity: codesign refuses a name several certificates share.
   debug_identity=${DEBUG_CODESIGN_IDENTITY:-}
-  if [ -z "$debug_identity" ]; then
-    debug_identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: /{print $2}' | head -n 1 || true)
+  candidates=()
+  if [ -n "$debug_identity" ] && [ "$debug_identity" != - ]; then
+    certificate=$(certificate_hash "$debug_identity" 2>/dev/null || true)
+    if [ -n "$certificate" ]; then
+      candidates=("$certificate")
+      debug_identity=$certificate
+    else
+      echo "note: no single valid signing identity matches \"$debug_identity\", so this build can't sync with iCloud" >&2
+    fi
+  elif [ -z "$debug_identity" ]; then
+    # Every valid Apple Development identity, so the one a profile was made for signs, not merely the first listed.
+    while IFS= read -r certificate; do
+      candidates+=("$certificate")
+    done < <(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: / && !seen[$2]++ { print $2 }' || true)
+    debug_identity=${candidates[0]:--}
   fi
   # Markneat Dev syncs against CloudKit's Development environment when a development profile for it lists this Mac:
   # DEBUG_PROVISIONING_PROFILE, which must be usable, or the longest-lasting usable one Xcode's profile folder holds.
-  certificate=$(certificate_hash "${debug_identity:--}" 2>/dev/null || true)
-  if [ "${debug_identity:--}" != - ] && [ -z "$certificate" ]; then
-    echo "note: no single valid signing identity matches \"$debug_identity\", so this build can't sync with iCloud" >&2
-  elif [ "${debug_identity:--}" != - ]; then
+  if [ ${#candidates[@]} -eq 0 ] && [ -n "${DEBUG_PROVISIONING_PROFILE:-}" ]; then
+    echo "note: DEBUG_PROVISIONING_PROFILE goes unused without an Apple Development identity to sign with" >&2
+  fi
+  if [ ${#candidates[@]} -gt 0 ]; then
+    certificate_flags=()
+    for certificate in "${candidates[@]}"; do
+      certificate_flags+=(--certificate "$certificate")
+    done
     device=$(system_profiler SPHardwareDataType 2>/dev/null | awk -F': ' '/Provisioning UDID/ { print $2; exit }' || true)
     debug_profile=${DEBUG_PROVISIONING_PROFILE:-}
     if [ -n "$debug_profile" ]; then
-      "${profile_tool[@]}" check "$debug_profile" --bundle-id com.afollestad.markneat.debug --certificate "$certificate" --device "$device"
-    else
-      debug_profile=$("${profile_tool[@]}" find "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
-        --bundle-id com.afollestad.markneat.debug --certificate "$certificate" --device "$device" || true)
+      debug_identity=$("${profile_tool[@]}" check "$debug_profile" --bundle-id com.afollestad.markneat.debug \
+        "${certificate_flags[@]}" --device "$device")
+    elif found=$("${profile_tool[@]}" find "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" \
+      --bundle-id com.afollestad.markneat.debug "${certificate_flags[@]}" --device "$device"); then
+      IFS=$'\t' read -r debug_identity debug_profile <<<"$found"
     fi
     if [ -n "$debug_profile" ]; then
       use_profile "$debug_profile" "$repo_root/Config/Entitlements/MarkneatDebug.entitlements"

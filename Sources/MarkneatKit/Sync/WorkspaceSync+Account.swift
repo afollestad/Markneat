@@ -123,6 +123,11 @@ extension WorkspaceSync {
     /// Turns sync off after the account's data for Markneat was deleted or reset: the SDK requires dropping what was
     /// cached and never sending it back on its own. The workspaces are the person's files, so they stay.
     func stopAfterServerReset(_ reason: SyncStopReason) {
+        let kind = switch reason {
+        case .dataDeleted: "deleted"
+        case .encryptionReset: "reset"
+        }
+        SyncLog.logger.notice("Stopped: iCloud's data for Markneat was \(kind, privacy: .public)")
         // The transport isn't reset here, which would hand what's queued to a new engine for it to send; stopping ends
         // the engine, queue and all, and turning sync on again starts from no state.
         store?.reset()

@@ -9,5 +9,6 @@ These instructions cover developer scripts under `scripts/`.
 - Keep honoring `CI=true` (setup skips the hooks), so a future CI workflow can run `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` unchanged.
 - Launch demo scenes only through `scripts/lib/demo.sh`, whose copy of the debug app keeps a demo's window frames and preferences out of the dev build's.
 - Keep `demo_scenes`, `demo_bundle_id`, and `demo_window_size` in `scripts/lib/demo.sh` matching `DemoScene`, `DemoMode.bundleIdentifier`, and `DemoMode.windowSize`; `DemoModeTests` checks.
+- Keep `run.sh`'s `-SyncDevice` argument and its device-number check matching `SyncDevice` (`Sources/Markneat/App/SyncDevice.swift`); `SyncDeviceTests` checks.
 - Compile Swift helpers in `scripts/lib/` with `xcrun swiftc` into `.build/tools/` or a script's own work folder; they are not package targets.
 - **Give the app iCloud and push entitlements only beside a profile `scripts/lib/provisioning_profile.py` checked.** macOS won't launch an app whose profile doesn't cover what it claims; run `scripts/lib/provisioning_profile_tests.py` after changing the tool or `Config/Entitlements/`.

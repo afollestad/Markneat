@@ -15,6 +15,9 @@ final class AppServices {
         if Bundle.main.bundleIdentifier == DemoMode.bundleIdentifier {
             fatalError("Markneat Demo runs only through scripts/run.sh --demo and scripts/screenshots.sh, which name a scene.")
         }
+        if let device = SyncDevice.current {
+            return device.makeServices()
+        }
         #endif
         return AppServices(profile: .production, system: LiveSystem())
     }()
@@ -48,7 +51,7 @@ final class AppServices {
             settings: settings,
             host: syncHost,
             // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
-            macName: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac"
+            macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix
         ),
         settings: settings,
         registry: workspaces,
@@ -60,6 +63,9 @@ final class AppServices {
     let appOwner = SessionOwner()
     /// Asks what to do with such a session; `AppDelegate` sets it.
     var onOrphanedEdits: (@MainActor (DocumentSession) -> Void)?
+    /// What follows this Mac's name in conflict copies other Macs make of its versions: a second copy of the dev build
+    /// numbers itself (`SyncDevice`).
+    private let macNameSuffix: String
 
     init(
         profile: AppStorageProfile,
@@ -69,9 +75,11 @@ final class AppServices {
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
-        fontChanges: NotificationCenter = .default
+        fontChanges: NotificationCenter = .default,
+        macNameSuffix: String = ""
     ) {
         self.profile = profile
+        self.macNameSuffix = macNameSuffix
         installedFonts = InstalledFonts(center: fontChanges)
         self.system = system
         self.clock = clock

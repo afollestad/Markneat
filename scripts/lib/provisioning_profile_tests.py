@@ -20,6 +20,7 @@ _spec.loader.exec_module(tool)
 NOW = datetime.datetime(2026, 11, 8)
 CERTIFICATE = b"a certificate"
 CERTIFICATE_SHA1 = hashlib.sha1(CERTIFICATE).hexdigest().upper()
+OTHER_SHA1 = hashlib.sha1(b"another certificate").hexdigest().upper()
 DEVICE = "00006050-001420D40AF9401C"
 
 
@@ -131,6 +132,19 @@ class ProblemsTests(unittest.TestCase):
                 containers = plistlib.loads(template.read_bytes())["com.apple.developer.icloud-container-identifiers"]
                 self.assertEqual(containers, [tool.CONTAINER])
 
+    def test_the_identity_the_profile_was_made_for_signs_whichever_comes_first(self) -> None:
+        options = {"bundle_id": "com.afollestad.markneat.debug", "now": NOW, "device": DEVICE}
+
+        self.assertEqual(tool.fitting(profile(), [OTHER_SHA1, CERTIFICATE_SHA1], **options), (CERTIFICATE_SHA1, []))
+        # When none can sign, the one the profile includes says why, rather than one it doesn't.
+        certificate, found = tool.fitting(profile(ProvisionedDevices=["another Mac"]), [OTHER_SHA1, CERTIFICATE_SHA1], **options)
+        self.assertEqual(certificate, CERTIFICATE_SHA1)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("doesn't list this Mac", found[0])
+        certificate, found = tool.fitting(profile(), [OTHER_SHA1], **options)
+        self.assertEqual(certificate, OTHER_SHA1)
+        self.assertIn("doesn't include the signing certificate", found[0])
+
     def test_signed_entitlements_add_the_identifiers_the_profile_grants(self) -> None:
         template = {"com.apple.developer.aps-environment": "development"}
 
@@ -152,7 +166,9 @@ class CommandTests(unittest.TestCase):
             arguments = ["check", good, "--bundle-id", "com.afollestad.markneat.debug", "--certificate", CERTIFICATE_SHA1,
                          "--device", DEVICE]
 
-            self.assertEqual(self.run_tool(*arguments).returncode, 0)
+            passed = self.run_tool(*arguments[:2], "--certificate", OTHER_SHA1, *arguments[2:])
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+            self.assertEqual(passed.stdout.strip(), CERTIFICATE_SHA1)
             refused = self.run_tool(*arguments[:-1], "another Mac")
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn("doesn't list this Mac", refused.stderr)
@@ -165,13 +181,13 @@ class CommandTests(unittest.TestCase):
             good.rename(folder / "good.provisionprofile")
             (folder / "broken.mobileprovision").write_bytes(b"not a profile")
 
-            found = self.run_tool("find", folder, "--bundle-id", "com.afollestad.markneat.debug", "--certificate",
-                                  CERTIFICATE_SHA1, "--device", DEVICE)
+            found = self.run_tool("find", folder, "--bundle-id", "com.afollestad.markneat.debug", "--certificate", OTHER_SHA1,
+                                  "--certificate", CERTIFICATE_SHA1, "--device", DEVICE)
             template, output = Path(directory) / "template.plist", Path(directory) / "out.plist"
             template.write_bytes(plistlib.dumps({"com.apple.developer.aps-environment": "development"}))
             filled = self.run_tool("entitlements", folder / "good.provisionprofile", template, output)
 
-            self.assertEqual(found.stdout.strip(), str(folder / "good.provisionprofile"))
+            self.assertEqual(found.stdout.strip(), f"{CERTIFICATE_SHA1}\t{folder / 'good.provisionprofile'}")
             self.assertEqual(found.stderr, "")
             self.assertEqual(filled.returncode, 0, filled.stderr)
             self.assertEqual(plistlib.loads(output.read_bytes())["com.apple.developer.team-identifier"], "TEAM123456")

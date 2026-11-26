@@ -79,16 +79,23 @@ final class CloudKitSyncTransport: SyncTransport {
     /// `nil` when signed out, or when restricted, as by Screen Time, which is as good as signed out; throws when the
     /// account can't be read for now.
     func accountID() async throws -> String? {
-        switch try await container.accountStatus() {
-        case .available:
-            let id = try await container.userRecordID().recordName
-            account = id
-            return id
-        case .noAccount, .restricted:
-            account = nil
-            return nil
-        default:
-            throw CKError(.accountTemporarilyUnavailable)
+        do {
+            let status = try await container.accountStatus()
+            SyncLog.logger.notice("Account: \(status.logKind, privacy: .public)")
+            switch status {
+            case .available:
+                let id = try await container.userRecordID().recordName
+                account = id
+                return id
+            case .noAccount, .restricted:
+                account = nil
+                return nil
+            default:
+                throw CKError(.accountTemporarilyUnavailable)
+            }
+        } catch {
+            SyncLog.logger.error("Reading the account failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
+            throw error
         }
     }
 
@@ -185,6 +192,7 @@ final class CloudKitSyncTransport: SyncTransport {
             try await engine.sendChanges()
         } catch {
             if generation == self.generation {
+                SyncLog.logger.error("Sending failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
                 delegate?.transport(didSend: [.failed(nil, CloudKitRecords.describe(error))])
             }
         }
@@ -208,6 +216,7 @@ final class CloudKitSyncTransport: SyncTransport {
     ) {
         stopEngine()
         startsFresh = serialization == nil
+        SyncLog.logger.notice("Engine started \(serialization == nil ? "fresh" : "from saved state", privacy: .public)")
         let delegate = CloudKitEngineDelegate(transport: self, generation: generation)
         var configuration = CKSyncEngine.Configuration(
             database: container.privateCloudDatabase,
@@ -238,6 +247,7 @@ final class CloudKitSyncTransport: SyncTransport {
         fetch = nil
         refusedChanges = false
         if let engine {
+            SyncLog.logger.notice("Engine stopped")
             Task {
                 await engine.cancelOperations()
             }
@@ -272,6 +282,9 @@ final class CloudKitSyncTransport: SyncTransport {
             }
             return true
         }
+        if !released.isEmpty {
+            SyncLog.logger.info("Handed \(released.count, privacy: .public) zone saves or deletions to the engine")
+        }
         engine.state.add(pendingDatabaseChanges: released)
         handedOverZones += released
     }
@@ -291,6 +304,7 @@ final class CloudKitSyncTransport: SyncTransport {
         }
         // Nothing goes out while a whole fetch runs; its end offers what waited (`heldResults`).
         guard !isFetchingWhole else {
+            SyncLog.logger.info("Held a batch back during a whole fetch")
             refusedChanges = true
             return nil
         }
@@ -327,6 +341,10 @@ final class CloudKitSyncTransport: SyncTransport {
         guard !saves.isEmpty || !deletions.isEmpty else {
             return nil
         }
+        SyncLog.logger.info("""
+            Sending a batch: \(saves.count, privacy: .public) saves, \(deletions.count, privacy: .public) deletions, \
+            \(bytes / 1024, privacy: .public) of \(self.batchBytes / 1024, privacy: .public) KB
+            """)
         return CKSyncEngine.RecordZoneChangeBatch(recordsToSave: saves, recordIDsToDelete: deletions, atomicByZone: false)
     }
 
@@ -353,6 +371,7 @@ final class CloudKitSyncTransport: SyncTransport {
             waitingEvents.append(event)
             return
         }
+        log(event)
         switch event {
         case .stateUpdate(let update):
             stateChanged(update.stateSerialization)
@@ -429,6 +448,7 @@ final class CloudKitSyncTransport: SyncTransport {
         }.map(\.record.recordID)
         if !overflowed.isEmpty, let engine {
             batchBytes = max(batchBytes / 2, CloudKitRecords.recordByteLimit / 4)
+            SyncLog.logger.notice("A batch was too large; the next carries at most \(self.batchBytes / 1024, privacy: .public) KB")
             let requeued = overflowed.map { CKSyncEngine.PendingRecordZoneChange.saveRecord($0) }
             engine.state.add(pendingRecordZoneChanges: requeued)
             handedOver += requeued

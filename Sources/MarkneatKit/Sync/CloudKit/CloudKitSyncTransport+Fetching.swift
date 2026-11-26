@@ -115,6 +115,7 @@ extension CloudKitSyncTransport {
     /// Sync's fetch failed. Nothing it ended is reported, so a deletion waits for one that succeeds; what it held back,
     /// or failed to bring, is fetched again whole.
     func failFetch(_ error: any Error) {
+        SyncLog.logger.error("Fetching failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
         var lost = unconfirmed.map { $0.outcome.lostChanges || $0.isWhole } ?? false
         unconfirmed = nil
         resumeFetchEndWaiters()

@@ -4,9 +4,12 @@
 macOS honors iCloud and push entitlements only when the embedded profile allows them, and refuses to launch an app
 that claims one its profile doesn't, so every check here runs before signing rather than leaving it to a launch.
 
-    check PROFILE --bundle-id ID --certificate SHA1 [--device UDID] [--distribution] [--min-days N]
-    find DIRECTORY --bundle-id ID --certificate SHA1 --device UDID
+    check PROFILE --bundle-id ID --certificate SHA1... [--device UDID] [--distribution] [--min-days N]
+    find DIRECTORY --bundle-id ID --certificate SHA1... --device UDID
     entitlements PROFILE TEMPLATE OUTPUT
+
+`--certificate` repeats, naming each identity that could sign: `check` prints the one that fits, and `find` the one
+that fits with the profile's path after a tab, so a build signs with the identity its profile was made for.
 """
 from __future__ import annotations
 
@@ -99,6 +102,17 @@ def problems(
     return found
 
 
+def fitting(profile: dict, certificates: list[str], **options: object) -> tuple[str, list[str]]:
+    """The first of `certificates` that can sign with `profile`, with no problems; when none can, the first the profile
+    includes (or the first given), with why it can't."""
+    for certificate in certificates:
+        if not (found := problems(profile, certificate=certificate, **options)):  # type: ignore[arg-type]
+            return certificate, found
+    included = {hashlib.sha1(der).hexdigest().upper() for der in profile.get("DeveloperCertificates") or []}
+    closest = next((certificate for certificate in certificates if certificate.upper() in included), certificates[0])
+    return closest, problems(profile, certificate=closest, **options)  # type: ignore[arg-type]
+
+
 def signed_entitlements(profile: dict, template: dict) -> dict:
     """`template` with the application and team identifiers the profile grants."""
     entitlements = dict(template)
@@ -121,7 +135,7 @@ def main(arguments: list[str]) -> int:
     find.add_argument("directory", type=Path)
     for command in (check, find):
         command.add_argument("--bundle-id", required=True)
-        command.add_argument("--certificate", required=True)
+        command.add_argument("--certificate", required=True, action="append")
         command.add_argument("--device")
     check.add_argument("--distribution", action="store_true")
     check.add_argument("--min-days", type=int, default=0)
@@ -133,10 +147,10 @@ def main(arguments: list[str]) -> int:
 
     try:
         if options.command == "check":
-            found = problems(
+            certificate, found = fitting(
                 decode(options.profile),
+                options.certificate,
                 bundle_id=options.bundle_id,
-                certificate=options.certificate,
                 now=utc_now(),
                 device=options.device,
                 distribution=options.distribution,
@@ -144,7 +158,10 @@ def main(arguments: list[str]) -> int:
             )
             for problem in found:
                 print(f"error: {options.profile.name}: {problem}", file=sys.stderr)
-            return 1 if found else 0
+            if found:
+                return 1
+            print(certificate)
+            return 0
         if options.command == "find":
             # The usable profile that lasts longest, among those Xcode and the portal leave in the folder.
             candidates = sorted(options.directory.glob("*.mobileprovision")) + sorted(options.directory.glob("*.provisionprofile"))
@@ -156,9 +173,10 @@ def main(arguments: list[str]) -> int:
                     profile = decode(path)
                 except ValueError:
                     continue
-                found = problems(profile, bundle_id=options.bundle_id, certificate=options.certificate, now=utc_now(), device=options.device)
+                certificate, found = fitting(profile, options.certificate, bundle_id=options.bundle_id, now=utc_now(),
+                                             device=options.device)
                 if not found:
-                    usable.append((profile["ExpirationDate"], path))
+                    usable.append((profile["ExpirationDate"], path, certificate))
                 elif str((profile.get("Entitlements") or {}).get(APPLICATION_IDENTIFIER, "")).endswith("." + options.bundle_id):
                     unusable.append((path, found))
             if not usable:
@@ -166,7 +184,8 @@ def main(arguments: list[str]) -> int:
                     for problem in found:
                         print(f"note: {path.name}: {problem}", file=sys.stderr)
                 return 1
-            print(max(usable)[1])
+            _, path, certificate = max(usable)
+            print(f"{certificate}\t{path}")
             return 0
         template = plistlib.loads(options.template.read_bytes())
         options.output.write_bytes(plistlib.dumps(signed_entitlements(decode(options.profile), template)))

@@ -34,7 +34,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
 ## Build And Test
 
 - First-time setup: `./scripts/setup.sh`. It installs `xcsift` and `swiftlint`, resolves packages, and installs the pre-commit hook.
-- Build: `./scripts/build.sh [--release]`. Run: `./scripts/run.sh [-b]`. Test: `./scripts/test.sh [filter ...]`. Snapshots: `./scripts/snapshots.sh <verify|record> [filter ...]`. Benchmarks: `./scripts/benchmark.sh <scroll|source|edit> [--size MB]`. Demo: `./scripts/run.sh --demo [scene]`. Website screenshots: `./scripts/screenshots.sh [-b] [scene ...]`. Accent color: `./scripts/accent-from-icon.sh`.
+- Build: `./scripts/build.sh [--release]`. Run: `./scripts/run.sh [-b] [--device n]`. Test: `./scripts/test.sh [filter ...]`. Snapshots: `./scripts/snapshots.sh <verify|record> [filter ...]`. Benchmarks: `./scripts/benchmark.sh <scroll|source|edit> [--size MB]`. Demo: `./scripts/run.sh --demo [scene]`. Website screenshots: `./scripts/screenshots.sh [-b] [scene ...]`. Accent color: `./scripts/accent-from-icon.sh`.
 - Run ordered workflows serially, never in parallel: build-then-run, build-then-test, record-then-verify.
 - Run `./scripts/benchmark.sh edit` after changing typing, commands, find, list numbering, or saving, in `MarkneatKit` or `MarkneatEditor`, and check its gates; `Sources/MarkneatEditor/AGENTS.md` owns the scroll benchmark's rule.
 - Add temporary logs early when useful; observe them yourself with `/usr/bin/log`, then remove them after confirming the fix.

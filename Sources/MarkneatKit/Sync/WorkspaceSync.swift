@@ -130,6 +130,9 @@ public final class WorkspaceSync {
 
     /// Asks for a refetch because something fetched couldn't be applied; repeated failures wait for Sync Now.
     func refetchAfterFailure() {
+        if store?.state.needsRefetch == false {
+            SyncLog.logger.info("Asked for everything to be fetched again")
+        }
         store?.update { $0.needsRefetch = true }
         refetchRaised = true
     }
@@ -215,6 +218,7 @@ public final class WorkspaceSync {
         do {
             account = try await transport.accountID()
         } catch {
+            SyncLog.logger.error("Couldn't read the iCloud account")
             if attempt == connection {
                 needsReconnect = true
                 status = .failed("Markneat couldn't reach iCloud. It tries again with the next sync.")
@@ -225,11 +229,13 @@ public final class WorkspaceSync {
             return
         }
         guard let account else {
+            SyncLog.logger.notice("Signed out of iCloud")
             status = .signedOut
             return
         }
         let folder = SyncBaseStore.folderName(for: account)
         if let last = lastAccountFolder(), last != folder, choice == nil {
+            SyncLog.logger.notice("Another iCloud account than the last to sync here; waiting for a choice")
             status = .accountChanged
             return
         }
@@ -261,6 +267,7 @@ public final class WorkspaceSync {
     /// connection replaced `attempt` meanwhile.
     private func prepare(_ store: SyncBaseStore, choosing choice: AccountChoice?, attempt: Int) async -> Bool {
         if store.isFirstSync {
+            SyncLog.logger.notice("First sync for this account: backing up the workspaces")
             await backUp(into: store.directory.appendingPathComponent(SyncBaseStore.backupFolderName, isDirectory: true))
             guard attempt == connection else {
                 return false
@@ -355,6 +362,7 @@ public final class WorkspaceSync {
         status = .syncing
         // This sync sends whatever was queued so far.
         localChangesQueued = false
+        SyncLog.logger.info("Syncing\(retryingFailures ? ", retrying failures" : "", privacy: .public)")
         guard await fetch(into: store, attempt: attempt) else {
             return
         }
@@ -372,6 +380,7 @@ public final class WorkspaceSync {
                 ? .failed("Some changes from another Mac couldn't be applied yet. Sync Now tries again.")
                 : .upToDate(now())
         }
+        SyncLog.logger.info("Sync ended: \(self.status.logKind, privacy: .public)")
     }
 
     /// Fetches, refetching whole first when asked, and once more should this fetch ask again. `false` when a stop or
@@ -380,6 +389,7 @@ public final class WorkspaceSync {
         for _ in 0..<2 {
             let refetching = store.state.needsRefetch && !wholeFetchFellShort
             if refetching {
+                SyncLog.logger.notice("Fetching everything again")
                 transport.resetState()
             }
             refetchRaised = false

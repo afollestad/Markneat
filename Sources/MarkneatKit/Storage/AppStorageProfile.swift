@@ -15,13 +15,16 @@ public struct AppStorageProfile: @unchecked Sendable {
     /// Scoped by bundle identifier, so "Markneat Dev" (`com.afollestad.markneat.debug`) keeps its own Application Support
     /// folder and preferences domain beside the release build's.
     public static var production: AppStorageProfile {
-        // An unbundled run (`swift run`) is never a release build, so it shares the dev build's data instead.
-        let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.afollestad.markneat.debug"
-        return AppStorageProfile(
+        AppStorageProfile(
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true),
             preferences: UserDefaults.standard,
             isEphemeral: false
         )
+    }
+
+    // An unbundled run (`swift run`) is never a release build, so it shares the dev build's data instead.
+    private static var bundleIdentifier: String {
+        Bundle.main.bundleIdentifier ?? "com.afollestad.markneat.debug"
     }
 
     /// A unique temporary root and preferences in memory per call, so tests can run in parallel without sharing state.
@@ -35,6 +38,26 @@ public struct AppStorageProfile: @unchecked Sendable {
     }
 
     #if DEBUG
+    /// Another "Mac" on this one, for trying sync (`DEVELOPMENT.md`, iCloud): its own folder and preferences suite beside
+    /// the build's, so it syncs as a device of its own. Two copies over one profile would share what each last synced
+    /// (`Sync/`), each taking the other's changes as its own.
+    public static func device(_ number: Int) -> AppStorageProfile {
+        let name = deviceName(number)
+        guard let preferences = UserDefaults(suiteName: name) else {
+            fatalError("Couldn't open the preferences suite \(name).")
+        }
+        return AppStorageProfile(
+            applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(name, isDirectory: true),
+            preferences: preferences,
+            isEphemeral: false
+        )
+    }
+
+    /// Device `number`'s folder and preferences suite: the bundle ID's, suffixed.
+    private static func deviceName(_ number: Int) -> String {
+        "\(bundleIdentifier).device-\(number)"
+    }
+
     /// Demo mode's storage (the app's `DemoMode`): preferences in memory, and one fixed temporary root, wiped at every
     /// demo launch rather than at quit, since `scripts/screenshots.sh` ends each launch with a signal that skips
     /// termination.

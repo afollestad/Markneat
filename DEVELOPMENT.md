@@ -14,7 +14,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 |---|---|
 | `./scripts/setup.sh` | Installs tools, resolves packages, and installs the pre-commit lint hook |
 | `./scripts/build.sh [--release]` | Builds and assembles `.build/app/<debug\|release>/Markneat.app` (releases are Apple silicon only) |
-| `./scripts/run.sh [-b] [--demo [scene]]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead |
+| `./scripts/run.sh [-b] [--demo [scene] \| --device n]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead, and `--device` another copy as a second Mac (iCloud) |
 | `./scripts/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
@@ -111,7 +111,7 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 
 ## Debug builds
 
-Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one (`DEBUG_CODESIGN_IDENTITY=-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
 
 ## iCloud
 
@@ -126,6 +126,18 @@ iCloud workspaces and settings sync through CloudKit, in the private database of
 `./scripts/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an entitlement its profile doesn't grant. A debug build syncs with CloudKit's Development environment, a release with Production.
 
 The schema forms in Development as Markneat Dev saves records. Before releasing a version that adds a record type or field, deploy the schema to Production in the [CloudKit Console](https://icloud.developer.apple.com/) (Schema ▸ Deploy Schema Changes): Production never drops a field, so names stay fixed once deployed.
+
+### Trying sync on one Mac
+
+`./scripts/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies "<Mac> (2)". The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
+
+Sync logs what it fetches and sends, in counts and CloudKit error codes, never a note's name or content; the process ID tells two copies' lines apart:
+
+```sh
+/usr/bin/log stream --level info --predicate 'subsystem == "com.afollestad.markneat.debug" AND category == "sync"'
+```
+
+For CloudKit's own messages too, use the predicate `(subsystem == "com.afollestad.markneat.debug" AND category == "sync") OR subsystem == "com.apple.cloudkit"`. The records themselves show in the [CloudKit Console](https://icloud.developer.apple.com/), under the Development environment's private database.
 
 ## App data
 
