@@ -41,7 +41,8 @@ extension BlockListCanvas: NSServicesMenuRequestor {
 
 extension BlockListView {
     /// The selected text as a service reads it, as a drag carries a block's (`TextBlockView.writeSelection(to:type:)`):
-    /// an image as its Markdown and a hard break as a line feed, never the characters standing in for them.
+    /// an image as its Markdown and a hard break as a line feed, never the characters standing in for them, in a table's
+    /// cells too.
     func servicesText() -> String? {
         guard let document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
               var (leafIndex, start) = text.leaf(containing: range.lowerBound) else {
@@ -65,14 +66,18 @@ extension BlockListView {
 
     private static func servicesText(of local: Range<Int>, inLeaf leafIndex: Int, of document: MarkdownDocument, text: DocumentText) -> String {
         let units = text.units(ofLeaf: leafIndex)
-        guard units.count < LeafTextCache.threshold, case .inline(let inline) = document.content(at: leafIndex), inline.length == units.count else {
+        // A paragraph's or heading's text, or a table row's cells (`inlineParts(of:)`), when they're what the text shows.
+        let parts = units.count < LeafTextCache.threshold ? inlineParts(of: document.content(at: leafIndex)) : []
+        guard let last = parts.last, last.start + last.content.length == units.count else {
             return String(decoding: units[local], as: UTF16.self)
         }
-        let images = Dictionary(inline.spans.compactMap { span -> (Int, ImageSpec)? in
-            guard case .image(let spec) = span.style, span.range.count == 1 else {
-                return nil
+        let images = Dictionary(parts.flatMap { start, inline in
+            inline.spans.compactMap { span -> (Int, ImageSpec)? in
+                guard case .image(let spec) = span.style, span.range.count == 1 else {
+                    return nil
+                }
+                return (start + span.range.lowerBound, spec)
             }
-            return (span.range.lowerBound, spec)
         }, uniquingKeysWith: { first, _ in first })
         var result = ""
         var run: [UInt16] = []

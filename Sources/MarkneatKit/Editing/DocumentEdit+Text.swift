@@ -215,8 +215,15 @@ extension MarkdownDocument {
     /// whole range covers the replacement too (`InlineContent.replacing`), so a corrected word stays bold. Returns where
     /// the inserted text ends, or `nil`, leaving the document as it was, where a leaf on the way holds no inline text
     /// (code, a table row, a divider).
+    ///
+    /// Without `keepingOffsets` (text inserted once, by a caller that goes on from the caret returned), a line feed at a
+    /// list item's end that holds nested blocks starts the new item after them, as Return does there, rather than refusing
+    /// the text, which would no longer read as `string` lays it out; unless the range ended in other items, whose rest
+    /// would be left behind it (the caller can delete the range first, then insert).
     @discardableResult
-    public mutating func replaceText(from start: DocumentPosition, to end: DocumentPosition, with string: String) -> DocumentPosition? {
+    public mutating func replaceText(
+        from start: DocumentPosition, to end: DocumentPosition, with string: String, keepingOffsets: Bool = true
+    ) -> DocumentPosition? {
         let (start, end) = (min(start, end), max(start, end))
         guard start.index >= 0, end.index < leaves.count, (start.index...end.index).allSatisfy(takesTypedText) else {
             return nil
@@ -245,8 +252,9 @@ extension MarkdownDocument {
         for (number, line) in lines.enumerated() {
             if number > 0 {
                 // The next part goes right after this one, or the text no longer reads as `string` lays it out (at a list
-                // item's end, Return puts the new item after the item's nested blocks).
-                guard let next = edited.split(at: caret), next == caret.index + 1 else {
+                // item's end, Return puts the new item after the item's nested blocks). Not past what's left of the items
+                // the end was in, which waits to follow the last line (`settleItems`).
+                guard let next = edited.split(at: caret), next == caret.index + 1 || (!keepingOffsets && ended == nil) else {
                     return nil
                 }
                 caret = DocumentPosition(index: next, offset: 0)

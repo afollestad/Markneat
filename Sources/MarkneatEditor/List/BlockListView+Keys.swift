@@ -164,6 +164,7 @@ extension BlockListView {
         let start = Self.modelOffset(selection.location, in: view)
         let end = Self.modelOffset(NSMaxRange(selection), in: view)
         var created: Int?
+        let place = listPlace(ofLeaf: leafIndex)
         let landed = commitStructural(touching: leafIndex) { document in
             // The offsets are the view's.
             reconcile([leafIndex], in: &document)
@@ -174,6 +175,8 @@ extension BlockListView {
         }
         if landed, let created {
             placeCaret(at: DocumentPosition(index: created, offset: 0))
+            // A new item.
+            announceListChange(from: place, at: created)
         }
     }
 

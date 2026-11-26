@@ -169,4 +169,24 @@ extension DocumentEditTests {
         #expect(!inserted)
         #expect(written(document) == original)
     }
+
+    /// Text inserted once (an assistive app's, a service's) goes in as typed, each line feed splitting as Return does: at
+    /// a list item's end, the next line starts an item after the item's nested blocks.
+    @Test
+    func textInsertedOnceSplitsAsReturnDoes() throws {
+        var document = MarkdownParser.parse(SourceBuffer("- Intro here\n  - nested a\n- next\n"))
+        let inserted = document.replaceText(
+            from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 0, offset: 10), with: "Intro.\nMore", keepingOffsets: false
+        )
+        #expect(written(document) == "- Intro.\n  - nested a\n- More\n- next\n")
+        #expect(inserted == DocumentPosition(index: 2, offset: 4))
+        #expect(readsBack(document))
+        // Not past what's left of an item the range ended in, which would be left behind the lines without its first
+        // block: refused, for the caller to delete the range first.
+        var ending = MarkdownParser.parse(SourceBuffer("- a1\n  - b1\n    - nested\n"))
+        let refused = ending.replaceText(
+            from: DocumentPosition(index: 0, offset: 1), to: DocumentPosition(index: 1, offset: 2), with: "x\ny\nz", keepingOffsets: false
+        )
+        #expect(refused == nil)
+    }
 }

@@ -51,10 +51,11 @@ public final class BlockListView: NSScrollView {
     /// until the next edit (`BlockListView+Accessibility.swift`).
     var accessibilityValueCache: String?
     let accessibilityTextCache = LeafTextCache()
-    /// What's moving the selection while a key or typing runs, and the selection notices VoiceOver has had: how many,
-    /// and what the last said moved it (`reportingSelectionChange(_:composing:_:)`).
+    /// What's moving the selection while a key or typing runs, the selection notices VoiceOver has had (how many, and
+    /// what the last said moved it: `reportingSelectionChange(_:composing:_:)`), and what it was last told (`announce`).
     var accessibilityChange: AccessibilityTextChange?
     var selectionNotices = (count: 0, last: AccessibilityTextChange.jump)
+    var lastAnnouncement: String?
     /// What VoiceOver has read of the text, kept until it changes (`BlockListView.AccessibilityReads`).
     var accessibilityReads = AccessibilityReads()
     /// A long block's text as the selection's word count last read it (`EditorController.selectedWordCount()`), until
@@ -93,8 +94,7 @@ public final class BlockListView: NSScrollView {
     /// Set while the list scrolls code blocks itself (placing a reused host, one segment following another): those
     /// scrolls aren't the person's, and recorded, a reused host's would replace its new block's place.
     var isPlacingCode = false
-    /// The card a link is being edited in (`BlockListView+Links.swift`), and the slash menu
-    /// (`BlockListView+SlashMenu.swift`), over the blocks.
+    /// The card a link is edited in (`BlockListView+Links.swift`), and the slash menu (`+SlashMenu.swift`), over the blocks.
     var linkCard: LinkCardSession?
     var slashMenu: SlashMenuSession?
     private var findMatchesObservation: NSKeyValueObservation?

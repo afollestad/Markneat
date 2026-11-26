@@ -69,23 +69,42 @@ extension BlockListView {
         return NSMaxRange(range)
     }
 
-    /// Takes the keyboard for the document as VoiceOver focuses it: the selection across blocks keeps it, or the caret
-    /// goes back where it last was, or to the first block on screen.
+    /// Takes the keyboard for the document as VoiceOver focuses it, without scrolling: the list's selection keeps it (one
+    /// a find match made in a block going into that block's view, where typing goes on from it); the block that last
+    /// had the keyboard takes it back, with what it shows selected, while it shows on screen; or the caret goes to the
+    /// first block on screen, where a person who scrolled away since is reading.
     func takeKeyboardForAccessibility() {
-        guard let document, index.count > 0 else {
+        guard document != nil, index.count > 0 else {
             window?.makeFirstResponder(canvas)
             return
         }
-        if selection != nil || blockSelection != nil {
+        if let selection {
+            select(anchor: selection.anchor, focus: selection.focus)
+            return
+        }
+        if blockSelection != nil {
             window?.makeFirstResponder(canvas)
             return
         }
-        if let block = keyboardBlock, let caret = caretPosition(in: block), caret.index < document.leaves.count {
-            placeCaretOrTakeKeyboard(at: caret)
+        if let block = keyboardBlock, item(of: block) != nil,
+           block.frameInList.maxY > visibleTop, block.frameInList.minY < contentView.bounds.maxY {
+            if block.isEditable {
+                window?.makeFirstResponder(block)
+            } else if let caret = caretPosition(in: block) {
+                // Rendered HTML, which shows its source again for the caret.
+                placeCaretOrTakeKeyboard(at: caret)
+            }
             return
         }
-        let shownTop = contentView.bounds.minY + contentView.contentInsets.top - columnGeometry().top
-        placeCaretOrTakeKeyboard(at: DocumentPosition(index: index.leaf(ofItem: index.item(at: Double(shownTop))), offset: 0))
+        placeCaretInView()
+        // No block's top on screen: the block filling the view takes it, at its first character there, when it shows
+        // its text (rendered HTML would show its source instead, the reader's place moving).
+        let item = index.item(at: Double(visibleTop - columnGeometry().top))
+        guard isEditable, window?.firstResponder === canvas, holdsCaret(index.leaf(ofItem: item)), let view = mounted[item]?.view else {
+            return
+        }
+        let top = view.convert(NSPoint(x: view.textContainerOrigin.x, y: visibleTop), from: canvas)
+        restoreCaret(at: DocumentPosition(index: index.leaf(ofItem: item), offset: view.characterIndexForInsertion(at: top)))
     }
 
     /// Selects `range` of the text, or puts the caret at its start, as VoiceOver asks (a heading the rotor found).
@@ -126,13 +145,25 @@ extension BlockListView {
     /// Puts `string` in place of the selection, as typing it would: an assistive app's text insertion, or text a
     /// service returns (`BlockListCanvas+Services.swift`). Within a block, it's typed into the block's view, joining the
     /// run of typing there; text that splits blocks (a line feed in a paragraph), or goes over a selection across
-    /// blocks, is one step of its own. A selection holding a block typing can't go into (code, a table) goes first, as
-    /// typing over it would take it, and the text then goes in at the caret.
+    /// blocks, is one step of its own, each line feed splitting as Return does (at a list item's end, the next line
+    /// starts an item after the item's nested blocks; with `keepingOffsets`, it's refused there instead, for a caller
+    /// that put the text where it must go). A selection holding a block typing can't go into (code, a table) goes first,
+    /// as typing over it would take it, and the text then goes in at the caret, the two one undo step.
     @discardableResult
-    func insertOverSelection(_ string: String) -> Bool {
+    func insertOverSelection(_ string: String, keepingOffsets: Bool = false) -> Bool {
         guard isEditable else {
             return false
         }
+        // A Writing Tools session under way becomes its own step first, not part of this one.
+        writingTools.personWillEdit()
+        var inserted = false
+        history.asOneStep {
+            inserted = insertOverSelection(lines: string, keepingOffsets: keepingOffsets)
+        }
+        return inserted
+    }
+
+    private func insertOverSelection(lines string: String, keepingOffsets: Bool) -> Bool {
         // A composition lands first, so the selection's places are in the text it's typed into.
         commitMarkedText()
         // Every kind of line ending is a line feed here, as typing makes it.
@@ -157,10 +188,10 @@ extension BlockListView {
         let shownEnds = blockSelection == nil ? [start.index, end.index] : []
         var trial = document
         reconcile(shownEnds, in: &trial)
-        guard trial.replaceText(from: start, to: end, with: string) != nil else {
+        guard trial.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets) != nil else {
             // Typing over it takes the selection whole; the text then goes in where it was.
-            if selection != nil, replaceSelection() != nil, selection == nil {
-                return insertOverSelection(string)
+            if !keepingOffsets, selection != nil, replaceSelection() != nil, selection == nil {
+                return insertOverSelection(lines: string, keepingOffsets: false)
             }
             NSSound.beep()
             return false
@@ -172,7 +203,7 @@ extension BlockListView {
             if blockSelection != nil {
                 takeModelText(ofLeaves: [end.index], into: &document)
             }
-            caret = document.replaceText(from: start, to: end, with: string)
+            caret = document.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets)
         }
         if committed, let caret {
             placeCaretOrTakeKeyboard(at: caret)
@@ -303,26 +334,45 @@ extension BlockListView {
             string.addAttribute(.accessibilityListItemLevel, value: depth, range: first)
         }
         // A long block's spans would take reading it all; its text says enough.
-        guard leaf.summary.displayLength < LeafTextCache.threshold, case .inline(let inline) = document.content(at: leafIndex) else {
+        guard leaf.summary.displayLength < LeafTextCache.threshold else {
             return
         }
-        for span in inline.spans {
-            let range = NSIntersectionRange(NSRange(location: shift + span.range.lowerBound, length: span.range.count), whole)
-            guard range.length > 0 else {
-                continue
+        for (offset, inline) in Self.inlineParts(of: document.content(at: leafIndex)) {
+            for span in inline.spans {
+                let range = NSIntersectionRange(NSRange(location: shift + offset + span.range.lowerBound, length: span.range.count), whole)
+                guard range.length > 0 else {
+                    continue
+                }
+                let place = NSRange(location: start + offset + span.range.lowerBound, length: span.range.count)
+                switch span.style {
+                case .link(let link):
+                    let label = (inline.text as NSString).substring(with: NSRange(span.range))
+                    let element = inlineElement(.link, label: label, range: place, destination: link.destination)
+                    string.addAttribute(.accessibilityLink, value: element, range: range)
+                case .image(let image):
+                    let element = inlineElement(.image, label: image.alt.isEmpty ? "Image" : image.alt, range: place, destination: nil)
+                    string.addAttribute(.accessibilityAttachment, value: element, range: range)
+                default:
+                    break
+                }
             }
-            let place = NSRange(location: start + span.range.lowerBound, length: span.range.count)
-            switch span.style {
-            case .link(let link):
-                let label = (inline.text as NSString).substring(with: NSRange(span.range))
-                let element = inlineElement(.link, label: label, range: place, destination: link.destination)
-                string.addAttribute(.accessibilityLink, value: element, range: range)
-            case .image(let image):
-                let element = inlineElement(.image, label: image.alt.isEmpty ? "Image" : image.alt, range: place, destination: nil)
-                string.addAttribute(.accessibilityAttachment, value: element, range: range)
-            default:
-                break
+        }
+    }
+
+    /// A leaf's inline texts, each with where it starts in the leaf's display text: a paragraph's or heading's one, or a
+    /// table row's cells, joined there by `PlainTextProjection.cellSeparator`.
+    nonisolated static func inlineParts(of content: LeafContent) -> [(start: Int, content: InlineContent)] {
+        switch content {
+        case .inline(let inline):
+            return [(0, inline)]
+        case .cells(let cells):
+            var start = 0
+            return cells.map { cell in
+                defer { start += cell.length + PlainTextProjection.cellSeparator.utf16.count }
+                return (start, cell)
             }
+        case .text, .none:
+            return []
         }
     }
 
@@ -370,45 +420,5 @@ extension BlockListView {
             }
         }
         return actions
-    }
-
-    // MARK: - Notifications
-
-    /// Runs `body`, a key command or typing that may move the selection, so the selection's notices tell VoiceOver what
-    /// moved it (`selectionDidChange()`); a command run inside another keeps the outer one's. An edit that changed nothing
-    /// but moved the selection (Tab to a table's next cell, Delete stepping out of a block it can't join) is told again as
-    /// a jump, so VoiceOver reads where it went: it reads nothing for a notice that says edit, leaving that to the text's
-    /// change, which never comes. Not for a composition (`composing`), whose marked text is in no document.
-    func reportingSelectionChange<Result>(
-        _ change: AccessibilityTextChange?, composing: Bool = false, _ body: () -> Result
-    ) -> Result {
-        guard accessibilityChange == nil else {
-            return body()
-        }
-        accessibilityChange = change
-        let leaves = document?.leaves
-        let notices = selectionNotices.count
-        let result = body()
-        accessibilityChange = nil
-        if change?.kind == .edit, !composing, selectionNotices.count != notices, let leaves, document?.leaves.isIdentical(to: leaves) == true {
-            postSelectionNotice()
-        }
-        return result
-    }
-
-    /// Has VoiceOver say `message` at once.
-    func announce(_ message: String) {
-        NSAccessibility.post(element: canvas, notification: .announcementRequested, userInfo: [
-            .announcement: message,
-            .priority: NSAccessibilityPriorityLevel.high.rawValue
-        ])
-    }
-
-    /// Tells VoiceOver the text changed, after an edit or a new document.
-    func accessibilityValueDidChange() {
-        accessibilityValueCache = nil
-        accessibilityTextCache.removeAll()
-        accessibilityReads = AccessibilityReads()
-        NSAccessibility.post(element: canvas, notification: .valueChanged)
     }
 }

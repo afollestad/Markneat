@@ -153,6 +153,21 @@ extension EditorWindowTests {
         #expect(editing.markdown == Self.rewriteMarkdown)
     }
 
+    /// Text an assistive app or a service puts in during a session makes what Writing Tools changed a step of its own,
+    /// as typing does.
+    @Test
+    func insertedTextEndsASession() throws {
+        let editing = Editing(Self.rewriteMarkdown)
+        defer { editing.close() }
+        let rewriter = try Rewriter(editing)
+        #expect(rewriter.replace("One para", with: "First"))
+        editing.place(3, 0)
+        editing.list.canvas.setAccessibilitySelectedText("Now ")
+        #expect(editing.markdown.hasPrefix("First here.\n") && editing.markdown.hasSuffix("Now Three para here.\n"))
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown.hasSuffix("\nThree para here.\n") && editing.markdown.hasPrefix("First here.\n"))
+    }
+
     /// The blocks a session changed, followed through each change, however it moves the blocks after it.
     @Test
     func aSessionsChangedBlocksAddUp() {

@@ -8,7 +8,7 @@ import MarkneatKit
 /// view would stop where they end, and would announce a new text area each time the caret crossed a block. AppKit
 /// reports the canvas as focused while a block view has the keyboard (its unignored ancestor), so the caret, typing,
 /// and selection read as one document; the canvas posts their notifications itself
-/// (`BlockListView+Accessibility.swift`), since a hidden view's go nowhere.
+/// (`BlockListView+AccessibilityNotices.swift`), since a hidden view's go nowhere.
 extension BlockListCanvas {
     override func isAccessibilityElement() -> Bool {
         true
@@ -41,6 +41,22 @@ extension BlockListCanvas {
 
     override func accessibilityValue() -> Any? {
         list?.accessibilityText() ?? ""
+    }
+
+    /// A value an assistive app or an automation sets (`BlockListView.setAccessibilityText(_:)`). Settable while the file
+    /// is, as VoiceOver tells: it calls a text area it can't set "text", not "edit text".
+    override func setAccessibilityValue(_ accessibilityValue: Any?) {
+        guard let string = (accessibilityValue as? String) ?? (accessibilityValue as? NSAttributedString)?.string else {
+            return
+        }
+        list?.setAccessibilityText(string)
+    }
+
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if selector == #selector(setAccessibilityValue(_:)) {
+            return list?.isEditable ?? false
+        }
+        return super.isAccessibilitySelectorAllowed(selector)
     }
 
     override func accessibilityNumberOfCharacters() -> Int {
@@ -133,13 +149,17 @@ extension BlockListCanvas {
     }
 
     /// VoiceOver's Show Menu: the context menu at the caret's block, as a right-click there shows it, or the canvas's for
-    /// a selection across blocks, beside it (`selectionAnchorRect`). The hidden block views can't take the action.
+    /// a selection across blocks, beside it (`selectionAnchorRect`). The hidden block views can't take the action. With
+    /// neither (the keyboard elsewhere, a read-only file's), no menu shows, and VoiceOver is told so.
     override func accessibilityPerformShowMenu() -> Bool {
         if let view = window?.firstResponder as? TextBlockView, view.isDescendant(of: self) {
             view.showContextMenuForSelection(nil)
-        } else {
-            showContextMenuForSelection(nil)
+            return true
         }
+        guard window?.firstResponder === self, list?.selection != nil || list?.blockSelection != nil else {
+            return false
+        }
+        showContextMenuForSelection(nil)
         return true
     }
 

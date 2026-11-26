@@ -42,7 +42,8 @@ extension BlockListView {
     }
 
     /// Commits `edit`, made around leaf `leafIndex` and changing nothing before leaf `start`, as an undo step of its own
-    /// when it applies (a trial on a copy says), with the caret then at `caret`. Returns whether it applied.
+    /// when it applies (a trial on a copy says), with the caret then at `caret`, telling VoiceOver where that left the
+    /// caret's block among lists and quotes. Returns whether it applied.
     private func restructure(
         at leafIndex: Int,
         from start: Int,
@@ -58,12 +59,14 @@ extension BlockListView {
         guard edit(&trial) else {
             return false
         }
+        let place = listPlace(ofLeaf: leafIndex)
         let committed = commitStructural(touching: start, named: name) { document in
             reconcile([leafIndex], in: &document)
             _ = edit(&document)
         }
         if committed {
             placeCaret(at: caret)
+            announceListChange(from: place, at: caret.index)
         }
         return true
     }
@@ -125,11 +128,16 @@ extension BlockListView {
         // Items apart (a paragraph between them) change apart, each from its first leaf on: each is shown afresh.
         let changed = starts.count > 1 ? Self.changedLeaves(from: document, to: trial, startingAt: starts) : nil
         let name = outward ? "Outdent" : "Indent"
+        let places = starts.map(listPlace(ofLeaf:))
         let committed = commitStructural(touching: first, named: name, selection: selection, blocks: blocks, changing: changed) { document in
             _ = shift(&document)
         }
         guard committed else {
             return true
+        }
+        // Where the first item that moved went (one can't: the first in its list goes no deeper).
+        if let (start, place) = zip(starts, places).first(where: { listPlace(ofLeaf: $0) != $1 }) {
+            announceListChange(from: place, at: start)
         }
         if let blocks {
             selectBlocks(blocks)

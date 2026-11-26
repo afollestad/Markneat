@@ -207,8 +207,21 @@ extension BlockListView {
             // Read before the assignment, which holds `linkCard` while it runs.
             let tookKeyboard = linkCardHasKeyboard
             linkCard?.tookKeyboard = tookKeyboard
+        } else {
+            announceCard(host, destination: existing?.destination ?? "")
         }
         positionLinkCard()
+    }
+
+    /// Tells VoiceOver of the card a click showed, in `host`: its fields are VoiceOver's to find, but the keyboard stayed
+    /// in the text. Once the click's own notices are read, while the card still shows.
+    private func announceCard(_ host: NSView, destination: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, linkCard?.host === host else {
+                return
+            }
+            announce(destination.isEmpty ? "Link card. Command-K edits the link." : "Link card, \(destination). Command-K edits the link.")
+        }
     }
 
     private static func textFields(in view: NSView) -> [NSTextField] {
