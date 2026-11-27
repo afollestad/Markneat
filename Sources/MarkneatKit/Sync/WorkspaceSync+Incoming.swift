@@ -5,8 +5,9 @@ import Foundation
 ///
 /// A file this Mac changed too merges by lines over the content both last agreed on (`LineMerge`); when the edits
 /// overlap, or the file isn't text, this Mac's version keeps the name and the other is saved beside it as
-/// "Name (Conflict from Mac)". A file open with edits not yet saved waits for them (`held`). A deletion moves the file to
-/// the Trash, unless it changed here since, which wins over the deletion.
+/// "Name (Conflict from Mac)"; one unchanged here since this Mac forgot the zone takes theirs when that supersedes it, and
+/// otherwise goes beside it (`setAside`). A file open with edits not yet saved waits for them (`held`). A deletion moves
+/// the file to the Trash, unless it changed here since, which wins over the deletion.
 extension WorkspaceSync {
     func apply(_ fetched: SyncFetchedZone) {
         guard store != nil else {
@@ -29,8 +30,17 @@ extension WorkspaceSync {
         }
         for record in fetched.changed where record.type.belongs(in: .library) {
             if record.type == .tombstone, let workspace = record.id.tombstonedWorkspace {
+                let known = store.base(record.id)?.changeTag
                 store.setBase(record.id, SyncBaseStore.Base().agreeing(with: record))
-                if !store.state.outgoingTombstones.contains(workspace), !store.state.outgoingZoneDeletions.contains(workspace) {
+                if store.state.outgoingWithdrawals.contains(workspace), let known, known != record.changeTag {
+                    // Deleted again since: that deletion stands, and asks here as any does.
+                    store.update { $0.outgoingWithdrawals.remove(workspace) }
+                }
+                // One this Mac withdraws (`withdrawDeletion`) holds no more, though a fetch before the withdrawal goes out
+                // still brings it.
+                let state = store.state
+                if !state.outgoingWithdrawals.contains(workspace), !state.outgoingTombstones.contains(workspace),
+                   !state.outgoingZoneDeletions.contains(workspace) {
                     store.update { $0.tombstones.insert(workspace) }
                 }
             } else if record.type == .settings, record.id == .settings {
@@ -39,11 +49,12 @@ extension WorkspaceSync {
         }
         var deleted = fetched.deleted
         if fetched.isWhole {
-            // A whole fetch reports no deletions: a tombstone known here, or this Mac's own whose zone it still owes the
-            // deletion of, missing from it was withdrawn.
+            // A whole fetch reports no deletions: a tombstone known here, this Mac's own whose zone it still owes the
+            // deletion of, or one it withdraws itself, missing from it was withdrawn.
             let present = Set(fetched.changed.map(\.id))
             let owed = store.state.outgoingZoneDeletions.filter { store.base(.tombstone($0)) != nil }
-            deleted += store.state.tombstones.union(owed).map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
+            let known = store.state.tombstones.union(owed).union(store.state.outgoingWithdrawals)
+            deleted += known.map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
         }
         for id in deleted {
             store.removeBase(id)
@@ -52,31 +63,6 @@ extension WorkspaceSync {
             } else if id == .settings {
                 reconcileSettings()
             }
-        }
-    }
-
-    /// Another Mac withdrew a workspace's deletion and syncs it again: a confirmation still asked here is moot, and what
-    /// this Mac knew of its old zone goes, so it merges with the new one by content. A whole fetch brings that zone whole
-    /// after the library; an incremental one may not bring it all, so everything is fetched again. A deletion of the zone
-    /// this Mac still owes would delete it without a tombstone, so it's dropped.
-    private func tombstoneWithdrawn(_ workspace: WorkspaceID, inWholeFetch isWhole: Bool) {
-        guard let store else {
-            return
-        }
-        if store.state.outgoingZoneDeletions.contains(workspace) {
-            store.update { $0.outgoingZoneDeletions.remove(workspace) }
-            transport.cancelPending(in: .workspace(workspace))
-            requestRefetch()
-        }
-        if store.state.awaitingConfirmation.contains(workspace) {
-            store.forget(.workspace(workspace))
-            if !isWhole {
-                requestRefetch()
-            }
-        }
-        store.update { state in
-            state.tombstones.remove(workspace)
-            state.awaitingConfirmation.removeAll { $0 == workspace }
         }
     }
 
@@ -105,12 +91,7 @@ extension WorkspaceSync {
     // MARK: - Workspaces
 
     private func applyWorkspace(_ fetched: SyncFetchedZone, _ id: WorkspaceID) {
-        guard let store, syncsWorkspaces, !removing.contains(id) else {
-            return
-        }
-        let state = store.state
-        guard !state.detached.contains(id), !state.outgoingTombstones.contains(id), !state.outgoingZoneDeletions.contains(id),
-              !state.awaitingConfirmation.contains(id), !state.deferred.contains(id) else {
+        guard let store, takesChanges(in: fetched, for: id) else {
             return
         }
         let records = fetched.changed.filter { $0.type.belongs(in: fetched.zone) }
@@ -159,6 +140,24 @@ extension WorkspaceSync {
         }
     }
 
+    /// Whether the workspace takes another Mac's changes now: it syncs here, and isn't kept apart, on its way out, asked
+    /// about, or held back. Ones skipped while it's deleted or asked about are noted, to fetch again should the deletion be
+    /// withdrawn.
+    private func takesChanges(in fetched: SyncFetchedZone, for id: WorkspaceID) -> Bool {
+        guard let store, syncsWorkspaces else {
+            return false
+        }
+        let state = store.state
+        let takes = !removing.contains(id) && !state.detached.contains(id) && !state.outgoingTombstones.contains(id)
+            && !state.outgoingZoneDeletions.contains(id) && !state.awaitingConfirmation.contains(id) && !state.deferred.contains(id)
+        // One kept apart takes nothing until Sync Again, which fetches everything anyway.
+        if !takes, !state.detached.contains(id), state.awaitingConfirmation.contains(id) || state.tombstones.contains(id),
+           !fetched.changed.isEmpty {
+            store.update { $0.skipped.insert(id) }
+        }
+        return takes
+    }
+
     /// Lets go of a record skipped as already agreed: its downloaded copy, which nothing else removes, and its text kept
     /// as the agreed content for merging when that's missing, as after this Mac's save of it went out unrecorded.
     private func skipAgreed(_ record: SyncRecord) {
@@ -174,12 +173,20 @@ extension WorkspaceSync {
     }
 
     /// Adds a workspace another Mac made, named by its record; `false` when there's none to apply to: one deleted here
-    /// while sync wasn't looking has bases, and its tombstone goes out (`reconcileEverything`).
+    /// while sync wasn't looking has bases, and its tombstone goes out (`reconcileEverything`); and one deleted for good
+    /// waits for any withdrawal of that.
     private func adoptIfNew(_ id: WorkspaceID, from records: [SyncRecord]) -> Bool {
         guard let store, registry.workspace(id) == nil else {
             return true
         }
         guard !store.hasBases(in: .workspace(id)) else {
+            return false
+        }
+        // Deleted, and gone from here: it comes back only with the deletion's withdrawal, whole (`tombstoneWithdrawn`).
+        guard !store.state.tombstones.contains(id) else {
+            if !records.isEmpty {
+                store.update { $0.skipped.insert(id) }
+            }
             return false
         }
         guard let record = records.first(where: { $0.type == .workspace }),
@@ -193,6 +200,8 @@ extension WorkspaceSync {
             report("Markneat couldn't make a folder for “\(payload.name)” from another Mac.")
             return false
         }
+        // A new folder: nothing in it has a history here, whatever this Mac kept of one it trashed.
+        store.update { $0.priorDigests[SyncZone.workspace(id).name] = nil }
         store.setEntry(.workspace(id), .init(path: adopted.name, isFolder: false))
         return true
     }
@@ -262,8 +271,8 @@ extension WorkspaceSync {
             refetchAfterFailure()
             return
         }
-        let agreed = SyncBaseStore.Base(path: payload.path, digest: SyncDigest.of(incoming)).agreeing(with: record)
-        var place = FilePlacement(id: id, root: root, incoming: incoming, agreed: agreed, editedOn: payload.editedOn)
+        let agreed = SyncBaseStore.Base(path: payload.path, digest: SyncDigest.of(incoming), origin: payload.origin).agreeing(with: record)
+        var place = FilePlacement(id: id, root: root, incoming: incoming, agreed: agreed, editedOn: payload.editedOn, basedOn: payload.basedOn)
         let applied = if let entry, let local = currentDigest(of: entry, id: id, root: root) {
             applyOverLocal(&place, entry: entry, localDigest: local)
         } else {
@@ -284,28 +293,6 @@ extension WorkspaceSync {
         queueIfDiffering(id)
     }
 
-    /// Keeps `record` to apply with the next sync, dropping the staged file of any version it replaces.
-    private func hold(_ record: SyncRecord) {
-        if case .file(let previous)? = held[record.id]?.content, record.content != .file(previous) {
-            try? FileManager.default.removeItem(at: previous)
-        }
-        held[record.id] = record
-    }
-
-    /// Forgets what waited to apply for `id`, and its downloaded copy unless that's `keeping`, which nothing else removes.
-    func dropHeld(_ id: SyncRecordID, keeping: SyncContent? = nil) {
-        if case .file(let staged)? = held[id]?.content, keeping != .file(staged) {
-            try? FileManager.default.removeItem(at: staged)
-        }
-        held[id] = nil
-    }
-
-    func dropHeld(in zone: SyncZone) {
-        for id in held.keys where id.zone == zone {
-            dropHeld(id)
-        }
-    }
-
     /// What applying one file needs, passed between its steps.
     struct FilePlacement {
         let id: SyncRecordID
@@ -313,15 +300,19 @@ extension WorkspaceSync {
         let incoming: Data
         let agreed: SyncBaseStore.Base
         let editedOn: String?
+        /// The version the incoming one supersedes (`SyncPayloads.File.basedOn`).
+        let basedOn: String?
     }
 
-    /// The record's file is here: written over, moved, merged, or kept beside a conflict copy. `false` when a write or
-    /// move it needed failed.
+    /// The record's file is here: written over, moved, merged, kept beside a conflict copy of theirs, or, unchanged here
+    /// but not known to come before theirs, set beside it (`setAside`). `false` when a write or move it needed failed.
     private func applyOverLocal(_ place: inout FilePlacement, entry: SyncBaseStore.Entry, localDigest: String) -> Bool {
         guard let store, let path = place.agreed.path else {
             return false
         }
         let base = store.base(place.id)
+        // Nothing agreed since this Mac forgot the zone: the file as last agreed before says whether it changed here.
+        let agreedHere = base?.digest ?? store.priorDigest(of: entry.path, in: place.id.zone)
         let movedHere = base != nil && entry.path != base?.path
         var finalPath = entry.path
         if !movedHere, entry.path != path {
@@ -331,13 +322,14 @@ extension WorkspaceSync {
             finalPath = moved
             setEntry(place.id, path: finalPath, root: place.root)
         }
-        let changedHere = base == nil || localDigest != base?.digest
-        if localDigest == place.agreed.digest || (changedHere && base?.digest == place.agreed.digest) {
+        let changedHere = agreedHere == nil || localDigest != agreedHere
+        if localDigest == place.agreed.digest || (changedHere && agreedHere == place.agreed.digest) {
             // Already the same, or only moved there: the edit here stays and goes out.
             return true
         }
-        guard changedHere else {
-            return write(place.incoming, at: finalPath, id: place.id, root: place.root)
+        let supersedes = base != nil || place.basedOn == agreedHere || place.agreed.origin == agreedHere
+        if !changedHere, let taken = takeTheirs(place, at: finalPath, localDigest: localDigest, supersedingOurs: supersedes) {
+            return taken
         }
         let url = place.root.appendingPathComponent(finalPath)
         let baseText = store.baseContent(place.id)
@@ -356,11 +348,43 @@ extension WorkspaceSync {
             }
             return written
         }
+        // A Welcome note unchanged here whose merge failed goes beside theirs, as any note would have.
+        if !changedHere {
+            return setAside(place, at: finalPath, localDigest: localDigest)
+        }
         let kept = writeConflictCopy(place.incoming, beside: finalPath, from: place.editedOn, root: place.root, zone: place.id.zone)
         if kept {
             SyncLog.logger.notice("Kept another Mac's version of a file as a conflict copy")
         }
         return kept
+    }
+
+    /// Theirs over a file unchanged here, which is newer; without a base, that's sure only when it supersedes what this Mac
+    /// had (`supersedingOurs`: changed from it, or sent again from it, `SyncPayloads.File.origin`). Otherwise it may be
+    /// older, as when a Mac that missed an edit made the zone again (`setAside`). `nil` for a Welcome note, which merges
+    /// over its templates first. `false` when a write failed.
+    private func takeTheirs(_ place: FilePlacement, at path: String, localDigest: String, supersedingOurs: Bool) -> Bool? {
+        if supersedingOurs {
+            return write(place.incoming, at: path, id: place.id, root: place.root)
+        }
+        guard place.id.name != SyncRecordID.welcomeName else {
+            return nil
+        }
+        return setAside(place, at: path, localDigest: localDigest)
+    }
+
+    /// Theirs at the name, as the other Macs agree, and this Mac's unchanged copy beside it as "Name (Conflict from this
+    /// Mac)", since which came first isn't known; a copy kept already, as by an attempt whose second write failed, isn't
+    /// kept again. `false` when a write failed.
+    private func setAside(_ place: FilePlacement, at path: String, localDigest: String) -> Bool {
+        if !hasConflictCopy(of: localDigest, beside: path, root: place.root) {
+            guard let ours = try? Data(contentsOf: place.root.appendingPathComponent(path)),
+                  writeConflictCopy(ours, beside: path, from: macName, root: place.root, zone: place.id.zone) else {
+                return false
+            }
+            SyncLog.logger.notice("Kept this Mac's version of a file beside another Mac's")
+        }
+        return write(place.incoming, at: path, id: place.id, root: place.root)
     }
 
     /// Moves a synced file with a greater ID out of the way of the record moving to `path`, as every Mac decides alike:
@@ -469,17 +493,5 @@ extension WorkspaceSync {
             return
         }
         store.setEntry(id, nil)
-    }
-
-    /// Applies again what waited for unsaved edits, now that they may be saved.
-    func retryHeld() {
-        for (id, record) in held.sorted(by: { $0.key < $1.key }) {
-            guard case .workspace(let workspace) = id.zone, isSyncable(workspace), let root = registry.directory(for: workspace) else {
-                dropHeld(id)
-                continue
-            }
-            appliedGeneration[id.zone, default: 0] += 1
-            applyFile(record, root: root)
-        }
     }
 }

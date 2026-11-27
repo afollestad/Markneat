@@ -18,10 +18,16 @@ extension WorkspaceSync {
         case .saveZone(.workspace(let id)):
             return isSyncable(id)
         case .deleteZone(.workspace(let id)):
-            return store.state.outgoingZoneDeletions.contains(id)
+            // Owed since before this connection, it waits for a fetch, which shows whether the deletion was withdrawn.
+            return store.state.outgoingZoneDeletions.contains(id) && lastFetchStarted > .distantPast
         case .save(let recordID), .delete(let recordID):
-            if recordID.tombstonedWorkspace != nil {
-                return true
+            if let workspace = recordID.tombstonedWorkspace {
+                // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it
+                // merges; one no longer owed, as after the workspace was deleted again, never goes.
+                guard case .delete = change else {
+                    return true
+                }
+                return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
             }
             if recordID == .settings {
                 return syncsSettings && !store.state.settingsDeferred
@@ -29,9 +35,11 @@ extension WorkspaceSync {
             guard case .workspace(let id) = recordID.zone, isSyncable(id) else {
                 return false
             }
-            // Before a whole fetch has been applied, one that never synced may already be in the account under another
-            // record, which sending it would duplicate.
-            guard store.base(recordID) != nil || store.state.wholeFetchApplied else {
+            // Before a whole fetch has been applied, since this account's first sync here or since the workspace came back
+            // (`rejoining`), one that never synced may already be in the account under another record, which sending it
+            // would duplicate; so may one whose path another Mac's record waiting here for unsaved edits claims.
+            guard store.base(recordID) != nil
+                || (store.state.wholeFetchApplied && !store.state.rejoining.contains(id) && !isClaimedByHeld(recordID)) else {
                 return false
             }
             if case .delete = change {
@@ -83,7 +91,7 @@ extension WorkspaceSync {
         publishChoices()
     }
 
-    /// A workspace another Mac deleted that this Mac holds but never synced, as the Notes every Mac makes at first launch
+    /// A workspace deleted (`tombstones`) that this Mac holds but never synced, as the Notes every Mac makes at first launch
     /// (one ID on every Mac). Left untouched, it goes to the Trash once another workspace is here, and holding nothing,
     /// it can wait for one; otherwise the deletion is withdrawn, so what's in it syncs again rather than staying here
     /// unsynced, unremarked. A note being edited and not yet saved waits for the save.
@@ -107,6 +115,14 @@ extension WorkspaceSync {
                         self.store === store && self.syncsWorkspaces && store.state.tombstones.contains(id) && self.isUntouched(id)
                     }
                     guard await remove(id, ifStill: stillSettling) else {
+                        // Withdrawn while it waited: the zone's records came meanwhile, and were skipped.
+                        if self.store === store, registry.workspace(id) != nil, !store.state.tombstones.contains(id) {
+                            if !store.state.needsRefetch || wholeFetchFellShort {
+                                requestRefetch()
+                            }
+                            store.save()
+                            await syncNow()
+                        }
                         return
                     }
                     transport.cancelPending(in: .workspace(id))
@@ -114,9 +130,7 @@ extension WorkspaceSync {
                     store.save()
                 }
             } else {
-                store.update { $0.tombstones.remove(id) }
-                store.notePending(.tombstone(id), fingerprint: nil, at: now())
-                transport.enqueue([.delete(.tombstone(id))])
+                withdrawDeletion(of: id)
                 reconcileWorkspaceRecord(id)
                 dirtyWorkspaces.insert(id)
                 scheduleLocalSync()
@@ -174,10 +188,20 @@ extension WorkspaceSync {
             if !store.state.wholeFetchApplied {
                 dropUntouchedWelcome(ifDeletedFrom: delivered)
             }
+            // One this fetch never applied stays held for the whole fetch asked for when that changes: workspaces syncing
+            // again (`optionsChanged`), an update past a newer Markneat's records (`resume`), a removal it outlived once
+            // the deletion was withdrawn (`confirmDeletion`, `settleTombstonedHere`), or else the next connection.
+            let unapplied = store.state.rejoining.filter { id in
+                registry.workspace(id) != nil && (!syncsWorkspaces || store.state.deferred.contains(id) || removing.contains(id))
+            }
+            let rejoined = store.state.rejoining.subtracting(unapplied)
             store.update { state in
                 state.needsRefetch = false
-                state.wholeFetchApplied = true
+                // One while workspaces don't sync applied none of theirs, so whether the account holds an item isn't known.
+                state.wholeFetchApplied = state.wholeFetchApplied || self.syncsWorkspaces
+                state.rejoining = unapplied
             }
+            finishRejoining(rejoined)
             // Nothing is owed any more, so a refetch asked for later needn't wait for Sync Now, as when the transport
             // fetched everything on its own after one fell short.
             wholeFetchFellShort = false
@@ -218,11 +242,11 @@ extension WorkspaceSync {
         let state = store.state
         if state.outgoingZoneDeletions.contains(id) || state.outgoingTombstones.contains(id) {
             store.forget(zone)
-            store.update { $0.outgoingZoneDeletions.remove(id) }
+            zoneDeletedHere(id)
             return
         }
         guard store.hasBases(in: zone), let workspace = registry.workspace(id), !state.detached.contains(id) else {
-            store.forget(zone)
+            store.forget(zone, keepingPriorDigests: registry.workspace(id) != nil)
             return
         }
         transport.cancelPending(in: zone)
@@ -233,9 +257,8 @@ extension WorkspaceSync {
             }
             return
         }
-        store.forget(zone)
-        store.update { $0.detached.insert(id) }
-        report("“\(workspace.name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
+        store.forget(zone, keepingPriorDigests: true)
+        keepApart(id, saying: "“\(workspace.name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
     }
 
     /// Moves a workspace another Mac deleted to the Trash, or, declined, keeps it here, no longer syncing.
@@ -245,13 +268,24 @@ extension WorkspaceSync {
         }
         let name = registry.workspace(id)?.name ?? "A workspace"
         if confirmed, registry.workspace(id) != nil {
-            guard await remove(id) else {
-                guard self.store === store else {
-                    return
+            let removed = await remove(id)
+            guard self.store === store else {
+                return
+            }
+            guard store.state.tombstones.contains(id) else {
+                // Withdrawn while it went: the fetches meanwhile skipped what its zone holds, which a whole one brings, to
+                // take it back or merge with it. One still to come or under way serves, as the transport delivers a whole
+                // fetch's zones only as it ends (`CloudKitFetchAssembly`), when this removal has either ended or not.
+                if !store.state.needsRefetch || wholeFetchFellShort {
+                    requestRefetch()
                 }
+                store.save()
+                await syncNow()
+                return
+            }
+            guard removed else {
                 if registry.workspaces.count == 1 {
-                    store.update { $0.detached.insert(id) }
-                    report("“\(name)” was deleted on another Mac, but it's the only workspace here, so it stays and no longer syncs.")
+                    keepApart(id, saying: "“\(name)” was deleted on another Mac, but it's the only workspace here, so it stays and no longer syncs.")
                 } else {
                     report("Markneat couldn't move “\(name)” to the Trash while a document in it has unsaved changes.")
                     return
@@ -269,8 +303,15 @@ extension WorkspaceSync {
     }
 
     private func finishConfirming(_ id: WorkspaceID, in store: SyncBaseStore) {
-        store.forget(.workspace(id))
-        store.update { $0.awaitingConfirmation.removeAll { $0 == id } }
+        let kept = store.state.detached.contains(id)
+        store.forget(.workspace(id), keepingPriorDigests: kept)
+        store.update { state in
+            state.awaitingConfirmation.removeAll { $0 == id }
+            // Kept apart, it takes nothing until Sync Again, which fetches everything anyway.
+            if kept {
+                state.skipped.remove(id)
+            }
+        }
         store.save()
         publishChoices()
     }

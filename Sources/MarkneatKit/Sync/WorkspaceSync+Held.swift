@@ -1,0 +1,50 @@
+import Foundation
+
+/// Another Mac's changes to files open with edits not yet saved (`held`), applied once those are saved; and what of this
+/// Mac's they may be the same items as.
+extension WorkspaceSync {
+    /// Keeps `record` to apply with the next sync, dropping the staged file of any version it replaces.
+    func hold(_ record: SyncRecord) {
+        if case .file(let previous)? = held[record.id]?.content, record.content != .file(previous) {
+            try? FileManager.default.removeItem(at: previous)
+        }
+        held[record.id] = record
+    }
+
+    /// Forgets what waited to apply for `id`, and its downloaded copy unless that's `keeping`, which nothing else removes.
+    func dropHeld(_ id: SyncRecordID, keeping: SyncContent? = nil) {
+        if case .file(let staged)? = held[id]?.content, keeping != .file(staged) {
+            try? FileManager.default.removeItem(at: staged)
+        }
+        held[id] = nil
+    }
+
+    func dropHeld(in zone: SyncZone) {
+        for id in held.keys where id.zone == zone {
+            dropHeld(id)
+        }
+    }
+
+    /// Applies again what waited for unsaved edits, now that they may be saved.
+    func retryHeld() {
+        for (id, record) in held.sorted(by: { $0.key < $1.key }) {
+            guard case .workspace(let workspace) = id.zone, isSyncable(workspace), let root = registry.directory(for: workspace) else {
+                dropHeld(id)
+                continue
+            }
+            appliedGeneration[id.zone, default: 0] += 1
+            applyFile(record, root: root)
+        }
+    }
+
+    /// Whether a record waiting here for unsaved edits (`held`) claims `id`'s path, so `id`, never synced, may be the same
+    /// item: sent, it would arrive on other Macs beside the record once that's applied.
+    func isClaimedByHeld(_ id: SyncRecordID) -> Bool {
+        guard !held.isEmpty, let path = store?.entry(id)?.path.lowercased() else {
+            return false
+        }
+        return held.values.contains { record in
+            record.id.zone == id.zone && SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)?.path.lowercased() == path
+        }
+    }
+}

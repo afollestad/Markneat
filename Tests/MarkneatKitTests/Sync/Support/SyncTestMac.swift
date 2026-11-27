@@ -60,10 +60,12 @@ final class SyncTestMac {
         await sync.syncNow()
     }
 
-    /// Quits Markneat and opens it again: what sync saved survives, and its transport's queue doesn't.
-    func restart() async {
+    /// Quits Markneat and opens it again: what sync saved survives, and its transport's queue doesn't. `configuring`
+    /// sets up the new transport before it starts, as to fail its first fetch.
+    func restart(configuring: (SyncTestTransport) -> Void = { _ in }) async {
         sync.stop()
         transport = SyncTestTransport(cloud: cloud, staging: transport.staging)
+        configuring(transport)
         sync = makeSync()
         await sync.start()
     }

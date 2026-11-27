@@ -129,6 +129,70 @@ extension WorkspaceSyncTests {
     // MARK: - Versions and limits
 
     @Test
+    func aWorkspaceHeldForANewerVersionSendsNothingNewOnceUpdatedBeforeItsRefetch() async throws {
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("v1\n", "Note.md", in: work.id)
+        await syncBoth()
+        let record = try #require(cloud.records.values.first { $0.type == .file && $0.id.zone == .workspace(work.id) })
+        var newer = record
+        newer.schemaVersion = SyncPayloads.schemaVersion + 1
+        cloud.plant(newer)
+        await macB.sync()
+        try macB.write("new\n", "New.md", in: work.id)
+        await macB.sync()
+
+        // Updated past it, B fetches again, but its first fetch fails while the engine sends on its own.
+        macB.sync.store?.update { $0.deferredAt = SyncBaseStore.version - 1 }
+        macB.sync.flush()
+        await macB.restart { $0.failsFetch = true }
+        macB.transport.sendBatch()
+
+        #expect(cloud.files(in: work.id)["New.md"] == nil, "Held until a whole fetch shows the workspace's records")
+    }
+
+    @Test
+    func aFirstSyncWithoutWorkspacesSendsNothingNewOnceTheyTurnOnBeforeTheirRefetch() async throws {
+        try macA.write("mine\n", "Mine.md")
+        await syncBoth()
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        try macC.write("mine\n", "Mine.md")
+        macC.settings.update { $0.syncsWorkspaces = false }
+        await macC.start()
+
+        macC.settings.update { $0.syncsWorkspaces = true }
+        await macC.sync.reconcile(.notes)
+        macC.transport.sendBatch()
+        #expect(cloud.records.values.filter { $0.id.zone == .workspace(.notes) && $0.type == .file }.count == 2,
+                "C's Mine.md waits for a whole fetch that finds the account's")
+
+        await macC.sync.optionsChanged()
+        await macC.sync()
+        #expect(cloud.files(in: .notes) == ["Welcome.md": WelcomeTemplate.markdown, "Mine.md": "mine\n"])
+        #expect(cloud.records.values.filter { $0.id.zone == .workspace(.notes) && $0.type == .file }.count == 2)
+    }
+
+    @Test
+    func workspacesTurnedOnAsMarkneatQuitStillMergeAfterTheRelaunch() async throws {
+        try macA.write("mine\n", "Mine.md")
+        await syncBoth()
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        try macC.write("mine\n", "Mine.md")
+        macC.settings.update { $0.syncsWorkspaces = false }
+        await macC.start()
+
+        // Turned on, then quit before the refetch that asks for ran.
+        macC.settings.update { $0.syncsWorkspaces = true }
+        await macC.restart()
+        try macC.write("mine, edited on C\n", "Mine.md")
+        await macC.sync()
+
+        #expect(cloud.files(in: .notes)["Mine.md"] == "mine, edited on C\n")
+        #expect(cloud.records.values.filter { $0.id.zone == .workspace(.notes) && $0.type == .file }.count == 2)
+    }
+
+    @Test
     func aWorkspaceANewerVersionChangedIsHeldBack() async throws {
         try macA.write("v1\n", "Note.md")
         await syncBoth()

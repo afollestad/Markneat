@@ -1,0 +1,128 @@
+import Foundation
+
+/// A sync: fetching what changed, then sending what's queued, and the refetches that recover what a fetch couldn't apply.
+extension WorkspaceSync {
+    /// Fetches what changed, then sends what's queued, including anything the fetch merged. Fetching first matters for
+    /// deletions, which the server applies whatever version it holds: an edit another Mac made to a file deleted here
+    /// arrives, and beats the deletion, before the deletion goes out.
+    ///
+    /// One asked for while another runs runs right after it, once however often it was asked for.
+    public func syncNow(retryingFailures: Bool = false) async {
+        guard !isSyncing else {
+            syncAsked = (syncAsked.retryingFailures || retryingFailures, true)
+            return
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+        var retrying = retryingFailures
+        repeat {
+            syncAsked = (false, false)
+            await syncOnce(retryingFailures: retrying)
+            retrying = syncAsked.retryingFailures
+        } while syncAsked.asked
+    }
+
+    private func syncOnce(retryingFailures: Bool) async {
+        guard let store else {
+            // Signing in while Markneat was open may have gone unnoticed, so this looks again.
+            if isRunning, needsReconnect || status == .signedOut {
+                await connect()
+            }
+            return
+        }
+        // Mid-connection, as during a first sync's backup, there's nothing to fetch with yet.
+        guard canSync, isTransportStarted else {
+            return
+        }
+        if retryingFailures {
+            wholeFetchFellShort = false
+        }
+        let attempt = connection
+        status = .syncing
+        // This sync sends whatever was queued so far.
+        localChangesQueued = false
+        SyncLog.logger.info("Syncing\(retryingFailures ? ", retrying failures" : "", privacy: .public)")
+        guard await fetch(into: store, attempt: attempt) else {
+            return
+        }
+        retryHeld()
+        if retryingFailures {
+            resendFailures()
+        }
+        await transport.sendChanges()
+        guard attempt == connection else {
+            return
+        }
+        store.save()
+        if case .syncing = status {
+            status = store.state.needsRefetch
+                ? .failed("Some changes from another Mac couldn't be applied yet. Sync Now tries again.")
+                : .upToDate(now())
+        }
+        SyncLog.logger.info("Sync ended: \(self.status.logKind, privacy: .public)")
+    }
+
+    /// Fetches, refetching whole first when asked, and once more should this fetch ask again. `false` when a stop or
+    /// another connection replaced `attempt` meanwhile.
+    private func fetch(into store: SyncBaseStore, attempt: Int) async -> Bool {
+        for _ in 0..<2 {
+            let refetching = store.state.needsRefetch && !wholeFetchFellShort
+            if refetching {
+                SyncLog.logger.notice("Fetching everything again")
+                transport.resetState()
+            }
+            refetchRaised = false
+            let started = now()
+            fetchFailed = false
+            await transport.fetchChanges()
+            guard attempt == connection else {
+                return false
+            }
+            // A fetch that failed brought nothing, so a deletion made before it still waits for one that succeeds.
+            if !fetchFailed {
+                lastFetchStarted = max(lastFetchStarted, started)
+            }
+            // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync.
+            if refetching, refetchRaised || store.state.needsRefetch {
+                wholeFetchFellShort = true
+            }
+            guard store.state.needsRefetch, !wholeFetchFellShort else {
+                break
+            }
+        }
+        return true
+    }
+
+    var canSync: Bool {
+        switch status {
+        case .accountChanged, .stopped, .unavailable, .signedOut:
+            false
+        case .off, .syncing, .upToDate, .failed:
+            true
+        }
+    }
+
+    /// Markneat came to the front: macOS delivers CloudKit's pushes lazily to an app in the background, so this syncs.
+    public func setActive(_ active: Bool) async {
+        guard active, isRunning else {
+            return
+        }
+        await syncNow()
+    }
+
+    /// Asks for everything to be fetched again as soon as a sync can, for a new reason, which a whole fetch that fell
+    /// short before mustn't hold up.
+    func requestRefetch() {
+        refetchAfterFailure()
+        wholeFetchFellShort = false
+    }
+
+    /// Asks for a refetch because something fetched couldn't be applied; repeated failures wait for Sync Now.
+    func refetchAfterFailure() {
+        if store?.state.needsRefetch == false {
+            SyncLog.logger.info("Asked for everything to be fetched again")
+        }
+        store?.update { $0.needsRefetch = true }
+        refetchRaised = true
+    }
+}

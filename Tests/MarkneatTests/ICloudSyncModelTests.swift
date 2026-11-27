@@ -77,9 +77,26 @@ struct ICloudSyncModelTests {
         sync.detachedWorkspaces = [.notes]
 
         #expect(model.deletionsAwaitingConfirmation.map(\.name) == ["Work"])
-        #expect(model.detachedWorkspaceNames == ["Notes"])
+        #expect(model.detachedWorkspaces.map(\.name) == ["Notes"])
         #expect(model.needsAttention)
         #expect(model.profileExpiryWarning != nil, "A week left is inside the warning")
+    }
+
+    @Test
+    func syncAgainTakesAKeptWorkspaceBackIntoSync() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        model.start()
+        try await waitUntil { sync.isStarted && sync.status != .off && sync.status != .syncing }
+        sync.store?.update { $0.detached.insert(.notes) }
+        sync.publishChoices()
+        #expect(model.detachedWorkspaces.map(\.id) == [.notes])
+
+        model.syncAgain(.notes)
+
+        try await waitUntil { model.detachedWorkspaces.isEmpty }
     }
 
     @Test

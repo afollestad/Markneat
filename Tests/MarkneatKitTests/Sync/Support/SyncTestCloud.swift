@@ -176,6 +176,12 @@ final class SyncTestTransport: SyncTransport {
     var failsFetch = false
     /// Whether a fetch from the start falls short, as one whose zone failed, rather than arriving whole.
     var fallsShort = false
+    /// Whether the next fetch from the start, though it delivers its zones whole, ends counted as incremental, as a fresh
+    /// engine's own fetch does.
+    var endsNextWholeAsIncremental = false
+    /// Whether a fetch delivers the library zone after the workspaces' rather than first, as `CKSyncEngine` may in an
+    /// incremental fetch.
+    var deliversLibraryLast = false
 
     init(cloud: SyncTestCloud, staging: URL) {
         self.cloud = cloud
@@ -279,7 +285,8 @@ final class SyncTestTransport: SyncTransport {
                 changed[entry.id.zone, default: []].insert(entry.id)
             }
         }
-        for (zone, ids) in changed.sorted(by: { $0.key.name < $1.key.name }) {
+        let rank = { (zone: SyncZone) in self.deliversLibraryLast && zone == .library ? 1 : 0 }
+        for (zone, ids) in changed.sorted(by: { (rank($0.key), $0.key.name) < (rank($1.key), $1.key.name) }) {
             let sorted = ids.sorted()
             delegate?.transport(didFetch: SyncFetchedZone(
                 zone: zone,
@@ -290,7 +297,11 @@ final class SyncTestTransport: SyncTransport {
         }
         seen = cloud.sequence
         delegate?.transport(didUpdateState: Data(String(seen).utf8))
-        delegate?.transportDidFinishFetching(wasWhole: isWhole)
+        let countsAsWhole = isWhole && !endsNextWholeAsIncremental
+        if isWhole {
+            endsNextWholeAsIncremental = false
+        }
+        delegate?.transportDidFinishFetching(wasWhole: countsAsWhole)
     }
 
     func resetState() {

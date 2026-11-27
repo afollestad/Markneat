@@ -162,9 +162,17 @@ final class ICloudSyncModel {
         }
     }
 
-    /// The workspaces that stay on this Mac and no longer sync, by name.
-    var detachedWorkspaceNames: [String] {
-        (sync?.detachedWorkspaces ?? []).compactMap { registry.workspace($0)?.name }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    /// The workspaces that stay on this Mac and no longer sync, which `syncAgain` brings back, sorted by name.
+    var detachedWorkspaces: [InternalWorkspace] {
+        (sync?.detachedWorkspaces ?? []).compactMap { registry.workspace($0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Sync Again: syncs a workspace kept on this Mac to the other Macs again, merging with what they hold of it.
+    func syncAgain(_ id: WorkspaceID) {
+        Task {
+            await sync?.syncAgain(id)
+        }
     }
 
     /// Whether something waits for the person: a choice, or a failure, which the sidebar marks.

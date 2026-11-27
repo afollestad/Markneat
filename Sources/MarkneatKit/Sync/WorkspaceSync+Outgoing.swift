@@ -21,6 +21,7 @@ extension WorkspaceSync {
         case .renamed(let id):
             reconcileWorkspaceRecord(id)
         case .deleted(let id):
+            dropKeptIssue(id)
             // While workspaces don't sync, turning them on again tells the other Macs (`reconcileEverything`).
             if syncsWorkspaces {
                 workspaceDeletedHere(id)
@@ -67,6 +68,7 @@ extension WorkspaceSync {
                 }
                 workspaceDeletedHere(id)
             }
+            forgetUnlisted(in: store)
         }
         for workspace in registry.workspaces {
             reconcileWorkspaceRecord(workspace.id)
@@ -75,6 +77,26 @@ extension WorkspaceSync {
                 return
             }
         }
+    }
+
+    /// Forgets what's kept for workspaces kept apart or coming back that were deleted while workspaces didn't sync, holding
+    /// nothing synced for `workspaceDeletedHere` to find. What `skipped` holds stays, for a deletion's withdrawal to fetch
+    /// again.
+    private func forgetUnlisted(in store: SyncBaseStore) {
+        let kept = Set(registry.workspaces.map(\.id)).union(removing)
+        let keptZones = Set(kept.map { SyncZone.workspace($0).name })
+        let state = store.state
+        guard !state.detached.isSubset(of: kept) || !state.outgoingWithdrawals.isSubset(of: kept) || !state.rejoining.isSubset(of: kept)
+            || !Set(state.priorDigests.keys).isSubset(of: keptZones) else {
+            return
+        }
+        store.update { state in
+            state.detached.formIntersection(kept)
+            state.outgoingWithdrawals.formIntersection(kept)
+            state.rejoining.formIntersection(kept)
+            state.priorDigests = state.priorDigests.filter { keptZones.contains($0.key) }
+        }
+        publishChoices()
     }
 
     /// The workspace was deleted here: unless another Mac deleted it too, or it never synced, a tombstone goes out, then
@@ -86,6 +108,10 @@ extension WorkspaceSync {
         let zone = SyncZone.workspace(id)
         dropHeld(in: zone)
         transport.cancelPending(in: zone)
+        // A withdrawal still owed is moot: the tombstone that follows stands.
+        store.update { $0.outgoingWithdrawals.remove(id) }
+        uncompared.remove(id)
+        dropKeptIssue(id)
         let state = store.state
         if state.tombstones.contains(id) || state.awaitingConfirmation.contains(id) || state.detached.contains(id) {
             store.forget(zone)
@@ -175,6 +201,8 @@ extension WorkspaceSync {
             }
             applyScan(items, in: zone)
             queueDifferences(in: zone)
+            uncompared.remove(id)
+            offerWithdrawals()
             return
         }
     }
@@ -341,10 +369,14 @@ extension WorkspaceSync {
             }
             return nil
         }
-        let payload = SyncPayloads.encode(SyncPayloads.File(path: entry.path, digest: read.digest, size: size, editedOn: macName))
+        let base = store.base(id)
+        let prior = base == nil ? store.priorDigest(of: entry.path, in: id.zone) : nil
+        let file = SyncPayloads.File(
+            path: entry.path, digest: read.digest, size: size, editedOn: macName, basedOn: base?.digest ?? prior, origin: base?.origin ?? prior
+        )
         return (
-            SyncRecord(id: id, type: .file, payload: payload, content: read.content),
-            SentRecord(base: .init(path: entry.path, digest: read.digest), baseContent: read.text, staged: read.staged)
+            SyncRecord(id: id, type: .file, payload: SyncPayloads.encode(file), content: read.content),
+            SentRecord(base: .init(path: entry.path, digest: read.digest, origin: file.origin), baseContent: read.text, staged: read.staged)
         )
     }
 

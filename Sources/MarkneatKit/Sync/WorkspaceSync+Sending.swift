@@ -43,6 +43,7 @@ extension WorkspaceSync {
         if fetchesAgain {
             Task { await self.syncNow() }
         }
+        offerWithdrawals()
         store.save()
         publishChoices()
     }
@@ -55,6 +56,9 @@ extension WorkspaceSync {
         case .deleted(let id):
             store.removeBase(id)
             store.clearPending(id)
+            if let workspace = id.tombstonedWorkspace {
+                store.update { $0.outgoingWithdrawals.remove(workspace) }
+            }
         case .zoneSaved(let zone):
             // What waited in it goes now, as when iCloud refused it only for a while and the engine's retry went through.
             if failingZones.removeValue(forKey: zone) != nil {
@@ -68,7 +72,7 @@ extension WorkspaceSync {
         case .zoneDeleted(let zone):
             store.forget(zone)
             if let workspace = zone.workspace {
-                store.update { $0.outgoingZoneDeletions.remove(workspace) }
+                zoneDeletedHere(workspace)
             }
         case .conflict(let id, let server):
             // The server holds a tombstone for it already: as good as saved.
@@ -135,7 +139,7 @@ extension WorkspaceSync {
         switch record.type {
         case .file:
             let file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)
-            return .init(path: file?.path, digest: file?.digest)
+            return .init(path: file?.path, digest: file?.digest, origin: file?.origin)
         case .folder:
             return .init(path: SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload)?.path)
         case .workspace:
@@ -144,6 +148,22 @@ extension WorkspaceSync {
             return .init(digest: SyncDigest.of(record.payload))
         case .tombstone:
             return .init()
+        }
+    }
+
+    /// The zone of a workspace this Mac deleted is gone, by its own deletion or another Mac's: nothing more is owed, and
+    /// once its tombstone is saved, the deletion stands here as one another Mac made, so the workspace comes back only
+    /// with its withdrawal (`adoptIfNew`).
+    func zoneDeletedHere(_ workspace: WorkspaceID) {
+        guard let store else {
+            return
+        }
+        let tombstoned = store.base(.tombstone(workspace)) != nil
+        store.update { state in
+            state.outgoingZoneDeletions.remove(workspace)
+            if tombstoned {
+                state.tombstones.insert(workspace)
+            }
         }
     }
 
@@ -205,6 +225,7 @@ extension WorkspaceSync {
         failingZones = [:]
         transport.enqueue(store.state.outgoingTombstones.sorted { $0.rawValue < $1.rawValue }.map { .save(.tombstone($0)) })
         transport.enqueue(store.state.outgoingZoneDeletions.sorted { $0.rawValue < $1.rawValue }.map { .deleteZone(.workspace($0)) })
+        offerWithdrawals()
     }
 
     /// Queues `ids` again, each as a deletion when that's what this Mac has pending, in `queueDifferences`' order: the
@@ -214,7 +235,9 @@ extension WorkspaceSync {
         guard let store else {
             return
         }
-        let isDeletion = { (id: SyncRecordID) in store.pending(id)?.isDeletion == true }
+        let isDeletion = { (id: SyncRecordID) in
+            store.pending(id)?.isDeletion == true || id.tombstonedWorkspace.map(store.state.outgoingWithdrawals.contains) == true
+        }
         let rank = { (id: SyncRecordID) -> Int in
             if isDeletion(id) {
                 return .max

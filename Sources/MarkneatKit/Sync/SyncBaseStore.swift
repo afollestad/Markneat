@@ -23,6 +23,8 @@ final class SyncBaseStore {
         var systemFields: Data?
         /// The server's tag for that version (`SyncRecord.changeTag`).
         var changeTag: String?
+        /// A file's `SyncPayloads.File.origin`, carried into each version this Mac sends.
+        var origin: String?
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {
@@ -63,12 +65,15 @@ final class SyncBaseStore {
         /// Workspaces that stay on this Mac and no longer sync: their zone vanished without a tombstone, or their
         /// deletion on another Mac was declined.
         var detached: Set<WorkspaceID> = []
-        /// Workspaces another Mac deleted on purpose.
+        /// Workspaces deleted on purpose, by another Mac or, once its zone is gone, this one.
         var tombstones: Set<WorkspaceID> = []
         /// Workspaces deleted here whose tombstone must be saved before their zone is deleted.
         var outgoingTombstones: Set<WorkspaceID> = []
         /// Workspaces whose tombstone is saved and whose zone still has to be deleted.
         var outgoingZoneDeletions: Set<WorkspaceID> = []
+        /// Workspaces another Mac deleted that sync here again, whose tombstone this Mac still has to delete, withdrawing
+        /// the deletion, once what it holds of them is up (`WorkspaceSync.isUp`).
+        var outgoingWithdrawals: Set<WorkspaceID> = []
         /// Workspaces another Mac deleted, waiting for the person to confirm here.
         var awaitingConfirmation: [WorkspaceID] = []
         /// Workspaces holding records a newer Markneat wrote, held back until this one is updated.
@@ -89,9 +94,23 @@ final class SyncBaseStore {
         /// Whether the copy taken before syncing starts from no bases was made, so a quit midway doesn't retake it from
         /// what was half merged.
         var backedUp = false
-        /// Whether a whole fetch has been applied: until then an item that never synced can't tell whether the account
-        /// already holds it, so it isn't sent (`WorkspaceSync.mayGoOut`).
+        /// Whether a whole fetch has been applied while workspaces sync: until then an item that never synced can't tell
+        /// whether the account already holds it, so it isn't sent (`WorkspaceSync.mayGoOut`).
         var wholeFetchApplied = false
+        /// Workspaces synced again after being kept here (`WorkspaceSync.syncAgain`), or after a deletion still asked
+        /// about was withdrawn, whose zone this Mac forgot; holding another Mac's change that waited for unsaved edits as
+        /// sync stopped (`WorkspaceSync.flush`); or held back for a newer Markneat's records until an update. Nothing of
+        /// theirs that never synced goes out until a whole fetch has applied what the zone already holds.
+        var rejoining: Set<WorkspaceID> = []
+        /// What each file of a zone forgotten while its workspace stays here (kept apart, or merging again) held when last
+        /// agreed: digests by lowercased path, under the zone's name, each kept until the file is agreed again, a conflict
+        /// copy takes its path, it's gone as the workspace merges, or the workspace goes. When they merge, a file unchanged
+        /// since takes the zone's version when that supersedes it (`SyncPayloads.File.basedOn`, `origin`), and otherwise
+        /// is kept beside it, unless a Welcome note merges over its templates.
+        var priorDigests: [String: [String: String]] = [:]
+        /// Workspaces whose zone's records a fetch skipped while they were deleted or asked about here, so withdrawing that
+        /// deletion fetches everything again.
+        var skipped: Set<WorkspaceID> = []
 
         init() {}
 
@@ -108,6 +127,7 @@ final class SyncBaseStore {
             tombstones = field(.tombstones, [])
             outgoingTombstones = field(.outgoingTombstones, [])
             outgoingZoneDeletions = field(.outgoingZoneDeletions, [])
+            outgoingWithdrawals = field(.outgoingWithdrawals, [])
             awaitingConfirmation = field(.awaitingConfirmation, [])
             deferred = field(.deferred, [])
             settingsDeferred = field(.settingsDeferred, false)
@@ -118,6 +138,9 @@ final class SyncBaseStore {
             clockSkew = field(.clockSkew, 0)
             backedUp = field(.backedUp, false)
             wholeFetchApplied = field(.wholeFetchApplied, false)
+            rejoining = field(.rejoining, [])
+            priorDigests = field(.priorDigests, [:])
+            skipped = field(.skipped, [])
         }
 
         /// The person's choices and promises still to keep, without anything a damaged file invalidates.
@@ -127,6 +150,7 @@ final class SyncBaseStore {
             kept.tombstones = tombstones
             kept.outgoingTombstones = outgoingTombstones
             kept.outgoingZoneDeletions = outgoingZoneDeletions
+            kept.outgoingWithdrawals = outgoingWithdrawals
             kept.awaitingConfirmation = awaitingConfirmation
             return kept
         }
@@ -136,6 +160,7 @@ final class SyncBaseStore {
             tombstones = choices.tombstones
             outgoingTombstones = choices.outgoingTombstones
             outgoingZoneDeletions = choices.outgoingZoneDeletions
+            outgoingWithdrawals = choices.outgoingWithdrawals
             awaitingConfirmation = choices.awaitingConfirmation
         }
     }
@@ -249,6 +274,11 @@ final class SyncBaseStore {
         }
         state.bases[key] = base
         state.tooLarge[key] = nil
+        // Agreed again: what the file held before this Mac forgot its zone no longer serves.
+        if let path = base.path?.lowercased(), state.priorDigests[id.zone.name]?.removeValue(forKey: path) != nil,
+           state.priorDigests[id.zone.name]?.isEmpty == true {
+            state.priorDigests[id.zone.name] = nil
+        }
         isDirty = true
     }
 
@@ -281,15 +311,32 @@ final class SyncBaseStore {
         isDirty = true
     }
 
-    /// Drops everything kept for `zone`'s records.
-    func forget(_ zone: SyncZone) {
+    /// Drops everything kept for `zone`'s records. `keepingPriorDigests`, as when its workspace stays here, keeps each
+    /// file's agreed digest (`State.priorDigests`), beside those kept before for files not agreed since.
+    func forget(_ zone: SyncZone, keepingPriorDigests: Bool = false) {
         let prefix = zone.name + "/"
+        var prior: [String: String] = [:]
+        for (key, base) in state.bases where key.hasPrefix(prefix) {
+            if let path = base.path, let digest = base.digest {
+                prior[path.lowercased()] = digest
+            }
+        }
+        if !keepingPriorDigests {
+            state.priorDigests[zone.name] = nil
+        } else if !prior.isEmpty {
+            state.priorDigests[zone.name, default: [:]].merge(prior) { _, agreed in agreed }
+        }
         state.bases = state.bases.filter { !$0.key.hasPrefix(prefix) }
         state.entries = state.entries.filter { !$0.key.hasPrefix(prefix) }
         state.pending = state.pending.filter { !$0.key.hasPrefix(prefix) }
         state.tooLarge = state.tooLarge.filter { !$0.key.hasPrefix(prefix) }
         try? FileManager.default.removeItem(at: basesDirectory.appendingPathComponent(zone.name, isDirectory: true))
         isDirty = true
+    }
+
+    /// What the file at `path` in `zone` held when last agreed before this Mac forgot the zone, if it kept that.
+    func priorDigest(of path: String, in zone: SyncZone) -> String? {
+        state.priorDigests[zone.name]?[path.lowercased()]
     }
 
     // MARK: - Base contents

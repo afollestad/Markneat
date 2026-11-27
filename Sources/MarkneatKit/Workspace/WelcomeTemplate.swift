@@ -53,8 +53,9 @@ enum WelcomeTemplate {
     send them to another workspace too. A moved note takes its images along, and its links keep working
     - File ▸ Import Folder into iCloud Workspace… copies a folder of notes in, and Export Workspace… copies one out
     - ⇧⌘L opens the iCloud workspace you used last
-    - Settings ▸ iCloud chooses whether workspaces and settings sync. A note changed on two Macs at once merges, or \
-    keeps the other Mac's version beside it as a conflict copy
+    - Settings ▸ iCloud chooses whether workspaces and settings sync, and its Sync Again puts a workspace this Mac \
+    kept out of sync back in sync. A note changed on two Macs at once merges, or keeps the other Mac's version beside \
+    it as a conflict copy
     - ⌘/ switches between the rendered view and the Markdown source
     - View ▸ Show All Files lists a folder's other files too
     - A very large file shows its start the moment it opens, and the rest once it's loaded: "Opening…" under it until then

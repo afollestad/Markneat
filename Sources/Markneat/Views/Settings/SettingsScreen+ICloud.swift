@@ -41,15 +41,9 @@ struct ICloudSettingsPage: View {
             ForEach(model.deletionsAwaitingConfirmation) { workspace in
                 ICloudDeletionChoice(model: model, workspace: workspace)
             }
-            if !model.detachedWorkspaceNames.isEmpty {
-                SettingsFormSection("Kept on This Mac") {
-                    SettingsFormRow(showsDivider: false) {
-                        Text(Self.detachedMessage(model.detachedWorkspaceNames))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            let detached = model.detachedWorkspaces
+            if !detached.isEmpty {
+                ICloudKeptWorkspaces(model: model, workspaces: detached)
             }
             if let expiry = model.profileExpiryWarning {
                 SettingsFormSection("This Copy of Markneat") {
@@ -66,12 +60,6 @@ struct ICloudSettingsPage: View {
 
     private static let settingsHelp = "Appearance, spelling, and Show All Files. Text size, column width, and update "
         + "checks stay with each Mac."
-
-    static func detachedMessage(_ names: [String]) -> String {
-        "\(names.map { "“\($0)”" }.joined(separator: ", ")) \(names.count == 1 ? "stays" : "stay") on this Mac and no "
-            + "longer \(names.count == 1 ? "syncs" : "sync"): \(names.count == 1 ? "it was" : "they were") deleted elsewhere "
-            + "and you kept \(names.count == 1 ? "it" : "them"), or \(names.count == 1 ? "it" : "they") disappeared from iCloud."
-    }
 
     static func expiryMessage(_ date: Date) -> String {
         "This copy of Markneat stops opening after \(date.formatted(date: .abbreviated, time: .omitted)), when its iCloud "
@@ -177,6 +165,41 @@ private struct ICloudAccountChoice: View {
 
     static let explanation = "This Mac's iCloud workspaces last synced with another iCloud account. Merge them into this "
         + "one, or start fresh with only this account's: this Mac's go to the Trash, and a backup of them stays in Settings."
+}
+
+/// The workspaces that stay on this Mac and no longer sync, each of which can sync again.
+private struct ICloudKeptWorkspaces: View {
+    let model: ICloudSyncModel
+    let workspaces: [InternalWorkspace]
+
+    static func explanation(count: Int) -> String {
+        count == 1
+            ? "This workspace stays on this Mac and no longer syncs: it was deleted on another Mac, or it disappeared from "
+                + "iCloud. Sync Again syncs it again, merging it with what iCloud holds of it."
+            : "These workspaces stay on this Mac and no longer sync: they were deleted on another Mac, or they disappeared "
+                + "from iCloud. Sync Again syncs one again, merging it with what iCloud holds of it."
+    }
+
+    var body: some View {
+        SettingsFormSection("Kept on This Mac") {
+            SettingsFormRow {
+                Text(Self.explanation(count: workspaces.count))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(workspaces) { workspace in
+                SettingsFormRow(showsDivider: workspace.id != workspaces.last?.id) {
+                    SettingsResponsiveControlRow(workspace.name, horizontalControlSizing: .intrinsic) {
+                        Button("Sync Again") { model.syncAgain(workspace.id) }
+                            .disabled(!model.syncsWorkspaces)
+                            .help("Syncs “\(workspace.name)” to your other Macs again")
+                            .accessibilityLabel("Sync Again, \(workspace.name)")
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Whether a workspace another Mac deleted goes to the Trash here too.

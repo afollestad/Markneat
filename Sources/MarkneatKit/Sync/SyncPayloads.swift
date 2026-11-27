@@ -7,7 +7,7 @@ import Foundation
 /// gains or renames a key, or a synced setting gains a value, so an older Mac holds the zone or the settings back
 /// (`SyncBaseStore.State.deferred`) instead of writing it back without the field, or with the value's default.
 enum SyncPayloads {
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     struct Workspace: Codable, Equatable {
         var name: String
@@ -25,6 +25,13 @@ enum SyncPayloads {
         var size: Int
         /// The Mac that last changed it, for naming a conflict copy of its version.
         var editedOn: String?
+        /// The digest of the version this one supersedes, as the sending Mac last agreed it: the one it was changed from, or
+        /// the one it was kept over in a conflict. A Mac that agreed that version and changed nothing since takes this one
+        /// without a base of its own (`WorkspaceSync.applyOverLocal`).
+        var basedOn: String?
+        /// The digest a Mac last agreed before it forgot the zone and sent this record from that copy again, carried
+        /// through every version since, so a Mac whose copy is that version and unchanged takes any of them.
+        var origin: String?
     }
 
     struct Tombstone: Codable, Equatable {

@@ -35,8 +35,8 @@ extension WorkspaceSync {
         return true
     }
 
-    /// Saves `data`, another Mac's version of the file at `path`, beside it as "Name (Conflict from Mac)", which syncs as
-    /// a file of its own; `false` when it couldn't be written.
+    /// Saves `data`, `mac`'s version of the file at `path`, beside it as "Name (Conflict from Mac)", which syncs as a file
+    /// of its own; `false` when it couldn't be written.
     func writeConflictCopy(_ data: Data, beside path: String, from mac: String?, root: URL, zone: SyncZone) -> Bool {
         let url = root.appendingPathComponent(path)
         let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: mac, pathExtension: url.pathExtension)
@@ -44,14 +44,37 @@ extension WorkspaceSync {
         do {
             try CoordinatedFiles.write(data, to: copy)
         } catch {
-            report("Markneat couldn't save another Mac's version of “\(url.lastPathComponent)”. It tries again with the next sync.")
+            report("Markneat couldn't save a conflict copy of “\(url.lastPathComponent)”. It tries again with the next sync.")
             return false
+        }
+        // A new file, which what an earlier one at its path held before this Mac forgot the zone mustn't claim to follow.
+        let copyPath = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
+        store?.update { state in
+            state.priorDigests[zone.name]?[copyPath.lowercased()] = nil
+            if state.priorDigests[zone.name]?.isEmpty == true {
+                state.priorDigests[zone.name] = nil
+            }
         }
         if let workspace = zone.workspace {
             dirtyWorkspaces.insert(workspace)
+            // A withdrawal waits for it to go up too (`isUp`).
+            if store?.state.outgoingWithdrawals.contains(workspace) == true {
+                uncompared.insert(workspace)
+            }
         }
         scheduleLocalSync()
         return true
+    }
+
+    /// Whether a conflict copy of this Mac's version holding `digest` is beside `path` already (`writeConflictCopy`).
+    func hasConflictCopy(of digest: String, beside path: String, root: URL) -> Bool {
+        let url = root.appendingPathComponent(path)
+        let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: macName, pathExtension: url.pathExtension)
+        let siblings = (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        return siblings.contains { sibling in
+            sibling.pathExtension == url.pathExtension && FileNames.isVariant(sibling.deletingPathExtension().lastPathComponent, of: stem)
+                && SyncDigest.ofFile(sibling) == digest
+        }
     }
 
     /// "Stem (Conflict from Mac)", shortened to leave a name the file system takes (255 bytes) with its extension and a

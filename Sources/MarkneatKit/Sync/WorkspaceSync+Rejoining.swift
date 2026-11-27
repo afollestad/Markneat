@@ -1,0 +1,182 @@
+import Foundation
+
+/// Workspaces coming back to sync after this Mac kept them out of it: Sync Again, and a deletion still asked about that
+/// another Mac withdrew. Either merges with whatever the zone holds by content, as a first sync does.
+extension WorkspaceSync {
+    /// Syncs a workspace kept on this Mac (`detachedWorkspaces`) again, under its ID: a Mac that deleted it adopts it as
+    /// new, one still asking whether to delete it stops asking, and one that kept it too merges with it once it syncs it
+    /// again there. The deletion another Mac made is withdrawn, never moving anything to the Trash.
+    public func syncAgain(_ id: WorkspaceID) async {
+        guard let store, syncsWorkspaces, store.state.detached.contains(id), registry.workspace(id) != nil,
+              !removing.contains(id) else {
+            return
+        }
+        let wasDeleted = store.state.tombstones.contains(id)
+        store.update { state in
+            state.detached.remove(id)
+            // Its own refetch brings what was skipped.
+            state.skipped.remove(id)
+        }
+        // The zone may hold what another Mac kept, or still be on its way out where the deletion was made.
+        forgetToMerge(id, refetching: true)
+        if wasDeleted || store.state.outgoingWithdrawals.contains(id) {
+            withdrawDeletion(of: id)
+        }
+        dropKeptIssue(id)
+        store.save()
+        publishChoices()
+        await syncNow()
+    }
+
+    /// Keeps `id` on this Mac, no longer syncing, saying why in Settings until it syncs again, it goes, or sync reconnects.
+    func keepApart(_ id: WorkspaceID, saying issue: String) {
+        store?.update { $0.detached.insert(id) }
+        keptIssues[id] = issue
+        report(issue)
+    }
+
+    func dropKeptIssue(_ id: WorkspaceID) {
+        if let issue = keptIssues.removeValue(forKey: id) {
+            issues.removeAll { $0 == issue }
+        }
+    }
+
+    /// Forgets what this Mac knew of `id`'s zone, so the workspace merges with whatever the zone holds by content. Until
+    /// a whole fetch has applied that, nothing of it that never synced goes out (`mayGoOut`): sent first, a note the zone
+    /// already holds would arrive on other Macs twice. `refetching` asks for one now; otherwise the whole fetch under way
+    /// serves, or, should it end counted as incremental, the next sync's.
+    func forgetToMerge(_ id: WorkspaceID, refetching: Bool) {
+        guard let store else {
+            return
+        }
+        store.forget(.workspace(id), keepingPriorDigests: true)
+        // A file deleted since says nothing of one made at its path later, which would claim to follow it.
+        let zone = SyncZone.workspace(id).name
+        if let prior = store.state.priorDigests[zone], let root = registry.directory(for: id), let present = Self.lowercasedPaths(under: root) {
+            let kept = prior.filter { present.contains($0.key) }
+            store.update { $0.priorDigests[zone] = kept.isEmpty ? nil : kept }
+        }
+        store.update { $0.rejoining.insert(id) }
+        if refetching {
+            requestRefetch()
+        } else {
+            store.update { $0.needsRefetch = true }
+        }
+    }
+
+    /// Every item's path under `root`, lowercased as prior digests are kept, whatever case the volume keeps; `nil` when a
+    /// folder can't be listed, which says nothing of what's gone.
+    nonisolated static func lowercasedPaths(under root: URL) -> Set<String>? {
+        var failed = false
+        let base = root.resolvingSymlinksInPath().path + "/"
+        guard let items = FileManager.default.enumerator(
+            at: root,
+            includingPropertiesForKeys: nil,
+            options: .skipsHiddenFiles,
+            errorHandler: { _, _ in
+                failed = true
+                return true
+            }
+        ) else {
+            return nil
+        }
+        var paths: Set<String> = []
+        for case let url as URL in items {
+            let path = url.resolvingSymlinksInPath().path
+            if path.hasPrefix(base) {
+                paths.insert(String(path.dropFirst(base.count)).lowercased())
+            }
+        }
+        return failed ? nil : paths
+    }
+
+    /// A whole fetch was applied, merging in what the zones of `rejoined` hold: whatever else they hold here goes out,
+    /// compared afresh, before any withdrawal of their deletion.
+    func finishRejoining(_ rejoined: Set<WorkspaceID>) {
+        let syncable = rejoined.filter(isSyncable)
+        for id in syncable.sorted(by: { $0.rawValue < $1.rawValue }) {
+            reconcileWorkspaceRecord(id)
+            dirtyWorkspaces.insert(id)
+            if store?.state.outgoingWithdrawals.contains(id) == true {
+                uncompared.insert(id)
+            }
+        }
+        if !syncable.isEmpty {
+            scheduleLocalSync()
+        }
+    }
+
+    // MARK: - Withdrawing a deletion
+
+    /// Another Mac withdrew a workspace's deletion and syncs it again: a confirmation still asked here is moot, and what
+    /// this Mac knew of its old zone goes, so it merges with the new one by content (`forgetToMerge`). A whole fetch brings
+    /// that zone whole after the library, unless it ends counted as incremental; an incremental one may not bring it all,
+    /// so everything is fetched again. A deletion of the zone this Mac still owes would delete it without a tombstone, so
+    /// it's dropped; a withdrawal of its own is moot; and one whose zone's records it skipped while the deletion stood
+    /// (`State.skipped`), as one deleted here, takes a whole fetch to come back whole.
+    func tombstoneWithdrawn(_ workspace: WorkspaceID, inWholeFetch isWhole: Bool) {
+        guard let store else {
+            return
+        }
+        if store.state.outgoingZoneDeletions.contains(workspace) {
+            store.update { $0.outgoingZoneDeletions.remove(workspace) }
+            transport.cancelPending(in: .workspace(workspace))
+            if !isWhole {
+                requestRefetch()
+            }
+        }
+        if store.state.awaitingConfirmation.contains(workspace) {
+            forgetToMerge(workspace, refetching: !isWhole)
+        } else if store.state.skipped.contains(workspace), !isWhole {
+            requestRefetch()
+        }
+        store.update { state in
+            state.tombstones.remove(workspace)
+            state.awaitingConfirmation.removeAll { $0 == workspace }
+            state.outgoingWithdrawals.remove(workspace)
+            state.skipped.remove(workspace)
+        }
+        // Changes made to it while the deletion stood weren't compared.
+        if isSyncable(workspace) {
+            reconcileWorkspaceRecord(workspace)
+            dirtyWorkspaces.insert(workspace)
+            scheduleLocalSync()
+        }
+    }
+
+    /// Withdraws the deletion another Mac made of `id` by deleting its tombstone, once what this Mac holds of it is up
+    /// (`isUp`). Sent sooner, it would stop a Mac still asking from waiting while this one uploads, and that Mac would
+    /// upload its own copies of the same notes beside these.
+    func withdrawDeletion(of id: WorkspaceID) {
+        store?.update { state in
+            state.tombstones.remove(id)
+            state.outgoingWithdrawals.insert(id)
+        }
+        uncompared.insert(id)
+    }
+
+    /// Whether everything of `id` this Mac can send is up, as a compare made since its deletion was withdrawn found it:
+    /// the workspace's record and every item agreed, but a file that never goes, larger than 50 MB or unreadable when
+    /// listed (no digest), or refused as too large.
+    func isUp(_ id: WorkspaceID) -> Bool {
+        guard let store, isSyncable(id), !store.state.rejoining.contains(id), !uncompared.contains(id) else {
+            return false
+        }
+        return store.entries(in: .workspace(id)).allSatisfy { recordID, entry in
+            guard store.base(recordID) == nil, recordID.name != SyncRecordID.workspaceName, !entry.isFolder else {
+                return store.base(recordID) != nil
+            }
+            return entry.digest == nil || store.state.tooLarge[recordID.description] == entry.digest
+        }
+    }
+
+    /// Queues the withdrawal of each deletion whose workspace is now up, so it goes with this sync rather than waiting for
+    /// a fetch to offer it again; one whose send merely failed waits for Sync Now, as any does.
+    func offerWithdrawals() {
+        guard let store else {
+            return
+        }
+        let ready = store.state.outgoingWithdrawals.filter { isUp($0) && !failedSends.contains(.tombstone($0)) }
+        queueLocal(ready.sorted { $0.rawValue < $1.rawValue }.map { .delete(.tombstone($0)) })
+    }
+}

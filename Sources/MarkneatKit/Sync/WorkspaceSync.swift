@@ -26,7 +26,7 @@ public final class WorkspaceSync {
     @ObservationIgnored let transport: any SyncTransport
     @ObservationIgnored let directory: URL
     @ObservationIgnored let trash: any FileTrashing
-    /// This Mac's name, which a conflict copy of its version is named for on other Macs.
+    /// This Mac's name, which a conflict copy of its version is named for.
     @ObservationIgnored let macName: String
     @ObservationIgnored let monitorFactory: WorkspaceChangeMonitorFactory?
     @ObservationIgnored let now: () -> Date
@@ -68,6 +68,10 @@ public final class WorkspaceSync {
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
     /// Workspaces whose deletion here waits for sync to stop applying changes to them.
     @ObservationIgnored var removing: Set<WorkspaceID> = []
+    /// Workspaces whose withdrawal waits for a compare of their folder, showing what of them is still to go up (`isUp`).
+    @ObservationIgnored var uncompared: Set<WorkspaceID> = []
+    /// The issue saying why each workspace kept here no longer syncs, which Sync Again takes back.
+    @ObservationIgnored var keptIssues: [WorkspaceID: String] = [:]
     /// Whether `start` ran with no `stop` or server reset since; nothing reconnects or syncs otherwise.
     @ObservationIgnored var isRunning = false
     /// Counts connections, so one that a stop or another connection replaced while it awaited gives up.
@@ -127,22 +131,6 @@ public final class WorkspaceSync {
         store?.state.clockSkew ?? 0
     }
 
-    /// Asks for everything to be fetched again as soon as a sync can, for a new reason, which a whole fetch that fell
-    /// short before mustn't hold up.
-    func requestRefetch() {
-        refetchAfterFailure()
-        wholeFetchFellShort = false
-    }
-
-    /// Asks for a refetch because something fetched couldn't be applied; repeated failures wait for Sync Now.
-    func refetchAfterFailure() {
-        if store?.state.needsRefetch == false {
-            SyncLog.logger.info("Asked for everything to be fetched again")
-        }
-        store?.update { $0.needsRefetch = true }
-        refetchRaised = true
-    }
-
     // MARK: - Starting and stopping
 
     /// Whether `start()` ran with no `stop()` since.
@@ -192,6 +180,7 @@ public final class WorkspaceSync {
         store = nil
         // Nothing can act on these until sync runs again, which finds them anew.
         issues = []
+        keptIssues = [:]
         publishChoices()
     }
 
@@ -201,12 +190,14 @@ public final class WorkspaceSync {
         guard isRunning else {
             return
         }
-        guard store != nil else {
+        guard let store else {
             // Not connected yet, as while signed out: the connection that comes fetches everything.
             refetchesOnConnect = true
             return
         }
         requestRefetch()
+        // What a toggle left out comes only with this refetch, so it outlives a crash.
+        store.save()
         await reconcileEverything()
         await syncNow()
     }
@@ -314,6 +305,8 @@ public final class WorkspaceSync {
         failedSends = []
         failingZones = [:]
         issues = []
+        keptIssues = [:]
+        uncompared = []
         awaitingConfirmation = []
         detachedWorkspaces = []
     }
@@ -327,6 +320,8 @@ public final class WorkspaceSync {
         }
         if let deferredAt = store.state.deferredAt, deferredAt < SyncBaseStore.version {
             store.update { state in
+                // Their records went unapplied, so what they hold that never synced waits for the refetch to show them.
+                state.rejoining.formUnion(state.deferred)
                 state.deferred = []
                 state.settingsDeferred = false
                 state.deferredAt = nil
@@ -335,115 +330,15 @@ public final class WorkspaceSync {
         }
         transport.enqueue(store.state.outgoingTombstones.sorted { $0.rawValue < $1.rawValue }.map { .save(.tombstone($0)) })
         transport.enqueue(store.state.outgoingZoneDeletions.sorted { $0.rawValue < $1.rawValue }.map { .deleteZone(.workspace($0)) })
-        await reconcileEverything()
-    }
-
-    /// Fetches what changed, then sends what's queued, including anything the fetch merged. Fetching first matters for
-    /// deletions, which the server applies whatever version it holds: an edit another Mac made to a file deleted here
-    /// arrives, and beats the deletion, before the deletion goes out.
-    ///
-    /// One asked for while another runs runs right after it, once however often it was asked for.
-    public func syncNow(retryingFailures: Bool = false) async {
-        guard !isSyncing else {
-            syncAsked = (syncAsked.retryingFailures || retryingFailures, true)
-            return
-        }
-        isSyncing = true
-        defer { isSyncing = false }
-        var retrying = retryingFailures
-        repeat {
-            syncAsked = (false, false)
-            await syncOnce(retryingFailures: retrying)
-            retrying = syncAsked.retryingFailures
-        } while syncAsked.asked
-    }
-
-    private func syncOnce(retryingFailures: Bool) async {
-        guard let store else {
-            // Signing in while Markneat was open may have gone unnoticed, so this looks again.
-            if isRunning, needsReconnect || status == .signedOut {
-                await connect()
-            }
-            return
-        }
-        // Mid-connection, as during a first sync's backup, there's nothing to fetch with yet.
-        guard canSync, isTransportStarted else {
-            return
-        }
-        if retryingFailures {
-            wholeFetchFellShort = false
-        }
-        let attempt = connection
-        status = .syncing
-        // This sync sends whatever was queued so far.
-        localChangesQueued = false
-        SyncLog.logger.info("Syncing\(retryingFailures ? ", retrying failures" : "", privacy: .public)")
-        guard await fetch(into: store, attempt: attempt) else {
-            return
-        }
-        retryHeld()
-        if retryingFailures {
-            resendFailures()
-        }
-        await transport.sendChanges()
-        guard attempt == connection else {
-            return
+        // Withdrawals go again once comparing each folder shows it's up (`offerWithdrawals`).
+        uncompared = store.state.outgoingWithdrawals
+        // Items held for a whole fetch that nothing asks for any more, as after a quit mid-removal or a crash, ask again.
+        let stillHeld = store.state.rejoining.contains { registry.workspace($0) != nil && !store.state.deferred.contains($0) }
+        if syncsWorkspaces, !store.state.wholeFetchApplied || stillHeld, !store.state.needsRefetch {
+            requestRefetch()
         }
         store.save()
-        if case .syncing = status {
-            status = store.state.needsRefetch
-                ? .failed("Some changes from another Mac couldn't be applied yet. Sync Now tries again.")
-                : .upToDate(now())
-        }
-        SyncLog.logger.info("Sync ended: \(self.status.logKind, privacy: .public)")
-    }
-
-    /// Fetches, refetching whole first when asked, and once more should this fetch ask again. `false` when a stop or
-    /// another connection replaced `attempt` meanwhile.
-    private func fetch(into store: SyncBaseStore, attempt: Int) async -> Bool {
-        for _ in 0..<2 {
-            let refetching = store.state.needsRefetch && !wholeFetchFellShort
-            if refetching {
-                SyncLog.logger.notice("Fetching everything again")
-                transport.resetState()
-            }
-            refetchRaised = false
-            let started = now()
-            fetchFailed = false
-            await transport.fetchChanges()
-            guard attempt == connection else {
-                return false
-            }
-            // A fetch that failed brought nothing, so a deletion made before it still waits for one that succeeds.
-            if !fetchFailed {
-                lastFetchStarted = max(lastFetchStarted, started)
-            }
-            // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync.
-            if refetching, refetchRaised || store.state.needsRefetch {
-                wholeFetchFellShort = true
-            }
-            guard store.state.needsRefetch, !wholeFetchFellShort else {
-                break
-            }
-        }
-        return true
-    }
-
-    var canSync: Bool {
-        switch status {
-        case .accountChanged, .stopped, .unavailable, .signedOut:
-            false
-        case .off, .syncing, .upToDate, .failed:
-            true
-        }
-    }
-
-    /// Markneat came to the front: macOS delivers CloudKit's pushes lazily to an app in the background, so this syncs.
-    public func setActive(_ active: Bool) async {
-        guard active, isRunning else {
-            return
-        }
-        await syncNow()
+        await reconcileEverything()
     }
 
     /// Adds `issue` for Settings once, however often it recurs.
@@ -464,10 +359,14 @@ public final class WorkspaceSync {
     }
 
     /// Writes what sync keeps on this Mac; Markneat calls it as it quits. Changes held for unsaved edits are fetched
-    /// again next time, since they're kept only in memory.
+    /// again next time, since they're kept only in memory, and until then their workspaces send nothing that never
+    /// synced, which may be the same items (`isClaimedByHeld`).
     public func flush() {
         if !held.isEmpty {
-            store?.update { $0.needsRefetch = true }
+            store?.update { state in
+                state.needsRefetch = true
+                state.rejoining.formUnion(held.keys.compactMap(\.zone.workspace))
+            }
         }
         store?.save()
     }
