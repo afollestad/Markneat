@@ -466,9 +466,12 @@ struct FileTransferTests {
         let folder = try #require(registry.directory(for: imported.id))
         #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Hi.md").path))
 
+        // With its list lost too, so the workspace comes back as the ID its folder records.
+        try FileManager.default.removeItem(at: profile.workspaceRegistryURL)
         let relaunched = InternalWorkspaceRegistry(profile: profile)
         #expect(!FileManager.default.fileExists(atPath: abandoned.path))
         #expect(relaunched.workspaces.map(\.name) == ["Notes", "notes 2"])
+        #expect(relaunched.workspace(imported.id) == imported)
     }
 }
 

@@ -40,13 +40,15 @@ extension WorkspaceSync {
 
     /// Whether a change here calls for a sync: something was queued; no connection is open, which a sync tries again;
     /// or something waits on one, as a change held for unsaved edits (the save may be what changed), a deletion that
-    /// needs a fetch first, or a workspace deleted elsewhere this Mac never synced (`settleTombstonedHere`).
+    /// needs a fetch first, a workspace deleted elsewhere this Mac never synced (`settleTombstonedHere`), or a whole
+    /// fetch asked for, as by a folder back from outside Markneat (`reconcile`), unless one fell short and waits for
+    /// Sync Now.
     var needsLocalSync: Bool {
         guard let store else {
             return true
         }
         return localChangesQueued || !held.isEmpty || store.state.pending.values.contains(where: \.isDeletion)
-            || store.state.tombstones.contains(where: waitsToSettle)
+            || store.state.tombstones.contains(where: waitsToSettle) || store.state.needsRefetch && !wholeFetchFellShort
     }
 
     /// FSEvents saw changes under the workspaces' folder: the workspaces they're in are compared once changes pause.

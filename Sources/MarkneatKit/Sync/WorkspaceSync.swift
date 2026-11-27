@@ -50,6 +50,9 @@ public final class WorkspaceSync {
     @ObservationIgnored var heldZoneDeletions: [(SyncZone, SyncZoneDeletionReason)] = []
     /// The zones the fetch under way has delivered, so a whole one can tell which zones are gone.
     @ObservationIgnored var deliveredZones: Set<SyncZone> = []
+    /// The workspaces the fetch under way held because their folders were away (`holdAway`), held still at its end
+    /// whatever their folders are by then, so what it skipped comes again.
+    @ObservationIgnored var heldAway: Set<WorkspaceID> = []
     /// Whether a refetch was asked for since the current fetch began, so finishing a whole one keeps the request.
     @ObservationIgnored var refetchRaised = false
     /// Whether a whole fetch left something to fetch again, which another won't fix before a relaunch or Sync Now.
@@ -72,6 +75,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var uncompared: Set<WorkspaceID> = []
     /// The issue saying why each workspace kept here no longer syncs, which Sync Again takes back.
     @ObservationIgnored var keptIssues: [WorkspaceID: String] = [:]
+    /// The issue each workspace whose folder moved outside Markneat shows, dropped once its folder is back (`syncRoot`).
+    @ObservationIgnored var movedIssues: [WorkspaceID: String] = [:]
     /// Whether `start` ran with no `stop` or server reset since; nothing reconnects or syncs otherwise.
     @ObservationIgnored var isRunning = false
     /// Counts connections, so one that a stop or another connection replaced while it awaited gives up.
@@ -181,6 +186,7 @@ public final class WorkspaceSync {
         // Nothing can act on these until sync runs again, which finds them anew.
         issues = []
         keptIssues = [:]
+        movedIssues = [:]
         publishChoices()
     }
 
@@ -296,6 +302,7 @@ public final class WorkspaceSync {
         isTransportStarted = false
         heldZoneDeletions = []
         deliveredZones = []
+        heldAway = []
         refetchRaised = false
         wholeFetchFellShort = false
         removeAllStaged()
@@ -306,6 +313,7 @@ public final class WorkspaceSync {
         failingZones = [:]
         issues = []
         keptIssues = [:]
+        movedIssues = [:]
         uncompared = []
         awaitingConfirmation = []
         detachedWorkspaces = []

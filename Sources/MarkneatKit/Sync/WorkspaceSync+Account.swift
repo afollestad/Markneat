@@ -117,6 +117,7 @@ extension WorkspaceSync {
             return false
         }
         host?.workspaceRemoved(id)
+        dropIssues(of: id)
         return true
     }
 

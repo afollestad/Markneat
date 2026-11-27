@@ -23,6 +23,8 @@ public enum WorkspaceRegistryError: Error, Equatable, Sendable {
     /// At least one iCloud workspace always exists, so there's always one to open.
     case lastWorkspace
     case notFound
+    /// Its folder was moved or replaced outside Markneat, so what's at its path isn't its own.
+    case folderMoved
 }
 
 /// A change the person made to the iCloud workspaces on this Mac (`InternalWorkspaceRegistry.onLocalChange`).

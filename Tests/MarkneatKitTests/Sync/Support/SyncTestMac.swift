@@ -9,7 +9,7 @@ import Observation
 final class SyncTestMac {
     let name: String
     let profile: AppStorageProfile
-    let registry: InternalWorkspaceRegistry
+    private(set) var registry: InternalWorkspaceRegistry
     let settings: SettingsStore
     let host = TestSyncHost()
     let cloud: SyncTestCloud
@@ -60,10 +60,12 @@ final class SyncTestMac {
         await sync.syncNow()
     }
 
-    /// Quits Markneat and opens it again: what sync saved survives, and its transport's queue doesn't. `configuring`
-    /// sets up the new transport before it starts, as to fail its first fetch.
+    /// Quits Markneat and opens it again: what sync and the registry saved survives, and its transport's queue doesn't.
+    /// `configuring` sets up the new transport before it starts, as to fail its first fetch.
     func restart(configuring: (SyncTestTransport) -> Void = { _ in }) async {
         sync.stop()
+        registry = InternalWorkspaceRegistry(profile: profile)
+        host.registry = registry
         transport = SyncTestTransport(cloud: cloud, staging: transport.staging)
         configuring(transport)
         sync = makeSync()

@@ -77,6 +77,8 @@ struct WorkspaceError: Identifiable, Equatable {
             "There must always be at least one iCloud workspace."
         case WorkspaceRegistryError.notFound:
             "That iCloud workspace no longer exists."
+        case WorkspaceRegistryError.folderMoved:
+            "Its folder was moved or replaced outside Markneat. Put it back, or quit and open Markneat again."
         default:
             error.localizedDescription
         }

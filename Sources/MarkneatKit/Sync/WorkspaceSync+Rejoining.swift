@@ -22,7 +22,7 @@ extension WorkspaceSync {
         if wasDeleted || store.state.outgoingWithdrawals.contains(id) {
             withdrawDeletion(of: id)
         }
-        dropKeptIssue(id)
+        dropIssues(of: id)
         store.save()
         publishChoices()
         await syncNow()
@@ -30,13 +30,16 @@ extension WorkspaceSync {
 
     /// Keeps `id` on this Mac, no longer syncing, saying why in Settings until it syncs again, it goes, or sync reconnects.
     func keepApart(_ id: WorkspaceID, saying issue: String) {
+        // Kept apart, it doesn't sync whatever its folder does.
+        dropIssues(of: id)
         store?.update { $0.detached.insert(id) }
         keptIssues[id] = issue
         report(issue)
     }
 
-    func dropKeptIssue(_ id: WorkspaceID) {
-        if let issue = keptIssues.removeValue(forKey: id) {
+    /// Drops what Settings says of `id` alone: why it's kept here, and that its folder moved (`syncRoot`).
+    func dropIssues(of id: WorkspaceID) {
+        for issue in [keptIssues.removeValue(forKey: id), movedIssues.removeValue(forKey: id)].compactMap(\.self) {
             issues.removeAll { $0 == issue }
         }
     }
@@ -52,7 +55,7 @@ extension WorkspaceSync {
         store.forget(.workspace(id), keepingPriorDigests: true)
         // A file deleted since says nothing of one made at its path later, which would claim to follow it.
         let zone = SyncZone.workspace(id).name
-        if let prior = store.state.priorDigests[zone], let root = registry.directory(for: id), let present = Self.lowercasedPaths(under: root) {
+        if let prior = store.state.priorDigests[zone], let root = registry.intactDirectory(for: id), let present = Self.lowercasedPaths(under: root) {
             let kept = prior.filter { present.contains($0.key) }
             store.update { $0.priorDigests[zone] = kept.isEmpty ? nil : kept }
         }

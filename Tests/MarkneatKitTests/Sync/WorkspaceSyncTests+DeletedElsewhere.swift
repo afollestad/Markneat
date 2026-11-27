@@ -26,6 +26,26 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aNewMacsNotesWhoseFolderMovedWaitsWhereNotesWasDeleted() async throws {
+        _ = try macA.registry.create(named: "Work")
+        await syncBoth()
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        let notes = macC.folder()
+        try FileManager.default.moveItem(at: notes, to: notes.deletingLastPathComponent().appendingPathComponent("Elsewhere"))
+        await macC.start()
+        await macC.sync()
+
+        #expect(macC.registry.workspace(.notes) != nil)
+        #expect(macC.sync.store?.state.tombstones.contains(.notes) == true, "Not withdrawn while its folder is away")
+        #expect(!cloud.zones.contains(.workspace(.notes)))
+    }
+
+    @Test
     func aNewMacsNotesWithNotesInItSyncsAgainWhereNotesWasDeleted() async throws {
         _ = try macA.registry.create(named: "Work")
         await syncBoth()

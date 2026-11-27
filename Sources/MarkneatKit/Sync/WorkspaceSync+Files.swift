@@ -20,6 +20,48 @@ extension WorkspaceSync {
         return digest
     }
 
+    /// Lets go of a record skipped as already agreed: its downloaded copy, which nothing else removes, and its text kept
+    /// as the agreed content for merging when that's missing, as after this Mac's save of it went out unrecorded.
+    func skipAgreed(_ record: SyncRecord) {
+        guard let content = record.content else {
+            return
+        }
+        if record.type == .file, store?.baseContent(record.id) == nil {
+            store?.setBaseContent(Self.mergeableText(content.data()), for: record.id)
+        }
+        if case .file(let staged) = content {
+            try? FileManager.default.removeItem(at: staged)
+        }
+    }
+
+    /// `id`'s folder to sync, or `nil` when it isn't here, or when it moved or was replaced outside Markneat
+    /// (`InternalWorkspaceRegistry.intactDirectory`), saying so: it syncs again once it's back, and the next launch
+    /// follows it within `Workspaces/`.
+    func syncRoot(of id: WorkspaceID) -> URL? {
+        guard let workspace = registry.workspace(id) else {
+            return nil
+        }
+        guard let root = registry.intactDirectory(for: id) else {
+            let issue = "“\(workspace.name)”'s folder was moved or replaced outside Markneat, so it doesn't sync until it's back "
+                + "or Markneat opens again."
+            movedIssues[id] = issue
+            report(issue)
+            return nil
+        }
+        if let issue = movedIssues.removeValue(forKey: id) {
+            issues.removeAll { $0 == issue }
+        }
+        return root
+    }
+
+    /// Holds a workspace whose folder is away (`syncRoot`) in `rejoining`, as the fetch applying its zone skips it: what
+    /// that skips comes with the whole fetch asked for once it's back (`reconcile`) or followed (`resume`). Applying its
+    /// zone later in a fetch lets go of `heldAway`, which a fetch that never finishes would otherwise leave set.
+    func holdAway(_ id: WorkspaceID) {
+        store?.update { $0.rejoining.insert(id) }
+        heldAway.insert(id)
+    }
+
     /// Writes `data` at `path` through a coordinated write, so an open document reloads, and records it as the entry;
     /// `false` when it couldn't be written, as for a locked file or a full disk.
     func write(_ data: Data, at path: String, id: SyncRecordID, root: URL) -> Bool {

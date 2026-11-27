@@ -172,6 +172,8 @@ final class SyncTestTransport: SyncTransport {
     private(set) var fetches = 0
     /// Runs while a batch is out, after the server took it and before its results are reported.
     var whileSending: (() -> Void)?
+    /// Runs once a fetch has delivered its zones, before it's reported finished.
+    var afterDelivering: (() -> Void)?
     /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
     var failsFetch = false
     /// Whether a fetch from the start falls short, as one whose zone failed, rather than arriving whole.
@@ -295,6 +297,7 @@ final class SyncTestTransport: SyncTransport {
                 isWhole: isWhole
             ))
         }
+        afterDelivering?()
         seen = cloud.sequence
         delegate?.transport(didUpdateState: Data(String(seen).utf8))
         let countsAsWhole = isWhole && !endsNextWholeAsIncremental

@@ -12,6 +12,7 @@ extension InternalWorkspaceRegistry {
         let local = availableName(name, excluding: id)
         let workspace = InternalWorkspace(id: id, name: local, folderName: uniqueFolderName(for: local, excluding: nil))
         try FileManager.default.createDirectory(at: folder(of: workspace), withIntermediateDirectories: true)
+        mark(workspace)
         workspaces.append(workspace)
         workspaces.sort(by: Self.isOrderedBefore)
         persist()

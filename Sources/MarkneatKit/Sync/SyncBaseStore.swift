@@ -97,10 +97,12 @@ final class SyncBaseStore {
         /// Whether a whole fetch has been applied while workspaces sync: until then an item that never synced can't tell
         /// whether the account already holds it, so it isn't sent (`WorkspaceSync.mayGoOut`).
         var wholeFetchApplied = false
-        /// Workspaces synced again after being kept here (`WorkspaceSync.syncAgain`), or after a deletion still asked
-        /// about was withdrawn, whose zone this Mac forgot; holding another Mac's change that waited for unsaved edits as
-        /// sync stopped (`WorkspaceSync.flush`); or held back for a newer Markneat's records until an update. Nothing of
-        /// theirs that never synced goes out until a whole fetch has applied what the zone already holds.
+        /// Workspaces synced again after being kept here (`WorkspaceSync.syncAgain`), after a deletion still asked about
+        /// was withdrawn, or whose folder was made again at a launch (`InternalWorkspaceRegistry.remadeFolders`), whose
+        /// zone this Mac forgot; holding another Mac's change that waited for unsaved edits as sync stopped
+        /// (`WorkspaceSync.flush`); held back for a newer Markneat's records until an update; or whose changes arrived
+        /// while its folder was moved outside Markneat (`WorkspaceSync.syncRoot`). Nothing of theirs that never synced
+        /// goes out until a whole fetch has applied what the zone already holds.
         var rejoining: Set<WorkspaceID> = []
         /// What each file of a zone forgotten while its workspace stays here (kept apart, or merging again) held when last
         /// agreed: digests by lowercased path, under the zone's name, each kept until the file is agreed again, a conflict

@@ -28,8 +28,12 @@ extension WorkspaceSync {
     /// Applies again what waited for unsaved edits, now that they may be saved.
     func retryHeld() {
         for (id, record) in held.sorted(by: { $0.key < $1.key }) {
-            guard case .workspace(let workspace) = id.zone, isSyncable(workspace), let root = registry.directory(for: workspace) else {
+            guard case .workspace(let workspace) = id.zone, isSyncable(workspace), registry.workspace(workspace) != nil else {
                 dropHeld(id)
+                continue
+            }
+            // Its folder moved or was replaced: it waits, as the zone's next changes do (`applyWorkspace`).
+            guard let root = registry.intactDirectory(for: workspace) else {
                 continue
             }
             appliedGeneration[id.zone, default: 0] += 1

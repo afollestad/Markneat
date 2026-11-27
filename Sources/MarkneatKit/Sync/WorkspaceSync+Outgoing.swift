@@ -21,7 +21,7 @@ extension WorkspaceSync {
         case .renamed(let id):
             reconcileWorkspaceRecord(id)
         case .deleted(let id):
-            dropKeptIssue(id)
+            dropIssues(of: id)
             // While workspaces don't sync, turning them on again tells the other Macs (`reconcileEverything`).
             if syncsWorkspaces {
                 workspaceDeletedHere(id)
@@ -111,7 +111,7 @@ extension WorkspaceSync {
         // A withdrawal still owed is moot: the tombstone that follows stands.
         store.update { $0.outgoingWithdrawals.remove(id) }
         uncompared.remove(id)
-        dropKeptIssue(id)
+        dropIssues(of: id)
         let state = store.state
         if state.tombstones.contains(id) || state.awaitingConfirmation.contains(id) || state.detached.contains(id) {
             store.forget(zone)
@@ -181,8 +181,20 @@ extension WorkspaceSync {
     func reconcile(_ id: WorkspaceID) async {
         let zone = SyncZone.workspace(id)
         for _ in 0..<3 {
-            guard let store, isSyncable(id), let root = registry.directory(for: id) else {
+            guard let store, isSyncable(id), let root = syncRoot(of: id) else {
                 return
+            }
+            // Held while its folder was away (`applyWorkspace`): back, it takes what that skipped before anything goes.
+            if store.state.rejoining.contains(id), !store.state.needsRefetch {
+                requestRefetch()
+            }
+            // Made again, empty, at a launch (`remadeFolders`): what its zone holds comes back rather than going as deleted.
+            if registry.remadeFolders.contains(id) {
+                if store.hasBases(in: zone) {
+                    forgetToMerge(id, refetching: true)
+                    store.save()
+                }
+                registry.mergedRemadeFolder(id)
             }
             var known: [String: WorkspaceScanner.Known] = [:]
             for entry in store.entries(in: zone).values where !entry.isFolder {
@@ -196,7 +208,8 @@ extension WorkspaceSync {
             guard self.store === store, isSyncable(id) else {
                 return
             }
-            guard appliedGeneration[zone, default: 0] == applied else {
+            // Changed while being listed, by another Mac's changes or a move, it's listed again; one replaced stops at `syncRoot`.
+            guard registry.intactDirectory(for: id) == root, appliedGeneration[zone, default: 0] == applied else {
                 continue
             }
             applyScan(items, in: zone)
@@ -340,7 +353,7 @@ extension WorkspaceSync {
 
     /// A folder's or file's record, from its entry and the file as it is now; a file goes inline or as a staged copy.
     private func itemRecord(for id: SyncRecordID, in workspace: WorkspaceID) -> (SyncRecord, SentRecord)? {
-        guard let store, var entry = store.entry(id), let root = registry.directory(for: workspace) else {
+        guard let store, var entry = store.entry(id), let root = registry.intactDirectory(for: workspace) else {
             return nil
         }
         let url = root.appendingPathComponent(entry.path)

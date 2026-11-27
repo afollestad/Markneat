@@ -74,6 +74,7 @@ extension WorkspaceSync {
             deletions = deletions.filter { !delivered.contains($0.0) || $0.1 != .deleted }
             deletions += finishWholeFetch(delivering: delivered, judging: Set(deletions.map(\.0)))
         }
+        heldAway = []
         for (zone, reason) in deletions {
             switch reason {
             case .purged:
@@ -100,7 +101,8 @@ extension WorkspaceSync {
             return
         }
         for id in store.state.tombstones.sorted(by: { $0.rawValue < $1.rawValue }) {
-            guard waitsToSettle(id), !hasUnsavedEdits(in: id) else {
+            // One whose folder moved outside Markneat waits until it's back or the next launch follows it.
+            guard waitsToSettle(id), !hasUnsavedEdits(in: id), registry.intactDirectory(for: id) != nil else {
                 continue
             }
             if isUntouched(id) {
@@ -159,7 +161,7 @@ extension WorkspaceSync {
 
     /// Whether the workspace holds nothing a person made: nothing, or only the Welcome note as a release wrote it.
     private func isUntouched(_ id: WorkspaceID) -> Bool {
-        guard let folder = registry.directory(for: id),
+        guard let folder = registry.intactDirectory(for: id),
               let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) else {
             return false
         }
@@ -190,9 +192,11 @@ extension WorkspaceSync {
             }
             // One this fetch never applied stays held for the whole fetch asked for when that changes: workspaces syncing
             // again (`optionsChanged`), an update past a newer Markneat's records (`resume`), a removal it outlived once
-            // the deletion was withdrawn (`confirmDeletion`, `settleTombstonedHere`), or else the next connection.
+            // the deletion was withdrawn (`confirmDeletion`, `settleTombstonedHere`), a folder moved outside Markneat
+            // coming back (`reconcile`), or else the next connection.
             let unapplied = store.state.rejoining.filter { id in
-                registry.workspace(id) != nil && (!syncsWorkspaces || store.state.deferred.contains(id) || removing.contains(id))
+                registry.workspace(id) != nil && (!syncsWorkspaces || store.state.deferred.contains(id) || removing.contains(id)
+                    || heldAway.contains(id))
             }
             let rejoined = store.state.rejoining.subtracting(unapplied)
             store.update { state in
@@ -215,7 +219,7 @@ extension WorkspaceSync {
         let welcome = SyncRecordID(zone: .workspace(.notes), name: SyncRecordID.welcomeName)
         // Notes held back or kept out of sync applied nothing, so a Welcome missing from it says nothing.
         guard let store, delivered.contains(.workspace(.notes)), isSyncable(.notes), store.base(welcome) == nil,
-              let entry = store.entry(welcome), let folder = registry.directory(for: .notes) else {
+              let entry = store.entry(welcome), let folder = registry.intactDirectory(for: .notes) else {
             return
         }
         let url = folder.appendingPathComponent(entry.path)
@@ -295,6 +299,7 @@ extension WorkspaceSync {
             }
         } else if !confirmed {
             store.update { $0.detached.insert(id) }
+            dropIssues(of: id)
         }
         guard self.store === store else {
             return

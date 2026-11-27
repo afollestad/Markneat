@@ -105,10 +105,13 @@ extension WorkspaceSync {
             report("“\(name)” has changes from a newer Markneat, so it doesn't sync until this one is updated.")
             return
         }
-        guard adoptIfNew(id, from: records), let root = registry.directory(for: id) else {
+        guard adoptIfNew(id, from: records) else {
             return
         }
-        let present = Set(records.map(\.id))
+        guard syncRoot(of: id) != nil else {
+            holdAway(id)
+            return
+        }
         // A version this Mac already agreed on, as its own save coming back, holds nothing new; applied, it could undo
         // what moved since, such as a folder's move that carried its files' agreed paths along (`moveEntries`).
         let changed = records.filter { record in
@@ -121,13 +124,27 @@ extension WorkspaceSync {
         if let record = changed.first(where: { $0.type == .workspace }) {
             applyName(record, id)
         }
+        // Where a new name moved it.
+        guard let root = registry.intactDirectory(for: id) else {
+            holdAway(id)
+            return
+        }
+        heldAway.remove(id)
+        applyItems(changed, of: fetched, present: Set(records.map(\.id)), root: root)
+    }
+
+    /// Applies a zone's folders, then its deletions and files: files deleted go before files arriving, which may take
+    /// their paths, and folders deleted go last, once emptied.
+    private func applyItems(_ changed: [SyncRecord], of fetched: SyncFetchedZone, present: Set<SyncRecordID>, root: URL) {
+        guard let store else {
+            return
+        }
         let folders = changed.filter { $0.type == .folder }.compactMap { record in
             SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload).map { (record, $0) }
         }
         for (record, payload) in folders.sorted(by: { Self.depth($0.1.path) < Self.depth($1.1.path) }) {
             applyFolder(record, payload, root: root)
         }
-        // Files deleted go before files arriving, which may take their paths; folders deleted go last, once emptied.
         let deletions = deletions(in: fetched, present: present)
         for id in deletions where store.entry(id)?.isFolder != true {
             applyDeletion(id, root: root)
@@ -156,20 +173,6 @@ extension WorkspaceSync {
             store.update { $0.skipped.insert(id) }
         }
         return takes
-    }
-
-    /// Lets go of a record skipped as already agreed: its downloaded copy, which nothing else removes, and its text kept
-    /// as the agreed content for merging when that's missing, as after this Mac's save of it went out unrecorded.
-    private func skipAgreed(_ record: SyncRecord) {
-        guard let content = record.content else {
-            return
-        }
-        if record.type == .file, store?.baseContent(record.id) == nil {
-            store?.setBaseContent(Self.mergeableText(content.data()), for: record.id)
-        }
-        if case .file(let staged) = content {
-            try? FileManager.default.removeItem(at: staged)
-        }
     }
 
     /// Adds a workspace another Mac made, named by its record; `false` when there's none to apply to: one deleted here
