@@ -340,11 +340,16 @@ extension WorkspaceSync {
             return write(place.incoming, at: finalPath, id: place.id, root: place.root)
         }
         let url = place.root.appendingPathComponent(finalPath)
-        let baseText = store.baseContent(place.id) ?? (place.id.name == SyncRecordID.welcomeName ? Data(WelcomeTemplate.markdown.utf8) : nil)
-        if let baseText = baseText.flatMap({ String(bytes: $0, encoding: .utf8) }),
+        let baseText = store.baseContent(place.id)
+        // With nothing agreed (before its first sync here, or once this Mac forgot the record), a Welcome note merges over
+        // the templates releases wrote.
+        let overTemplate = base == nil && place.id.name == SyncRecordID.welcomeName
+        if baseText != nil || overTemplate,
            let ours = Self.mergeableText(try? Data(contentsOf: url)).flatMap({ String(bytes: $0, encoding: .utf8) }),
            let theirs = Self.mergeableText(place.incoming).flatMap({ String(bytes: $0, encoding: .utf8) }),
-           let merged = LineMerge.merge(base: baseText, ours: ours, theirs: theirs) {
+           let merged = overTemplate
+               ? mergedWelcome(ours: ours, theirs: theirs)
+               : baseText.flatMap({ String(bytes: $0, encoding: .utf8) }).flatMap({ LineMerge.merge(base: $0, ours: ours, theirs: theirs) }) {
             let written = write(Data(merged.utf8), at: finalPath, id: place.id, root: place.root)
             if written {
                 SyncLog.logger.notice("Merged another Mac's version of a file with this Mac's")

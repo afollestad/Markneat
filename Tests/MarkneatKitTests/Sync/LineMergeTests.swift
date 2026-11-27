@@ -66,4 +66,15 @@ struct LineMergeTests {
 
         #expect(LineMerge.merge(base: base, ours: ours, theirs: theirs) == nil)
     }
+
+    @Test
+    func countsTheLinesDroppedAndAdded() {
+        func difference(_ old: String, _ new: String) -> Int? {
+            LineMerge.difference(LineMerge.lines(of: old), LineMerge.lines(of: new))
+        }
+        #expect(difference("a\nb\nc\n", "a\nx\nc\nd\n") == 3)
+        #expect(difference("a\nb\n", "a\nb\n") == 0)
+        #expect(difference(String(repeating: "a\n", count: LineMerge.maximumDifference), "") == LineMerge.maximumDifference)
+        #expect(difference(String(repeating: "a\n", count: LineMerge.maximumDifference + 1), "") == nil)
+    }
 }

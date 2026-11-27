@@ -143,7 +143,7 @@ extension WorkspaceSync {
         return items.contains { host.hasUnsavedEdits(at: $0) }
     }
 
-    /// Whether the workspace holds nothing a person made: nothing, or only the Welcome note as Markneat writes it.
+    /// Whether the workspace holds nothing a person made: nothing, or only the Welcome note as a release wrote it.
     private func isUntouched(_ id: WorkspaceID) -> Bool {
         guard let folder = registry.directory(for: id),
               let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) else {
@@ -152,8 +152,7 @@ extension WorkspaceSync {
         if items.isEmpty {
             return true
         }
-        return items.count == 1 && items[0].lastPathComponent == WelcomeTemplate.fileName
-            && (try? Data(contentsOf: items[0])) == Data(WelcomeTemplate.markdown.utf8)
+        return items.count == 1 && items[0].lastPathComponent == WelcomeTemplate.fileName && isUntouchedWelcome(try? Data(contentsOf: items[0]))
     }
 
     /// The zones synced here that a whole fetch didn't deliver, as deleted; with nothing delivered at all, the account's
@@ -196,7 +195,7 @@ extension WorkspaceSync {
             return
         }
         let url = folder.appendingPathComponent(entry.path)
-        guard host?.hasUnsavedEdits(at: url) != true, (try? Data(contentsOf: url)) == Data(WelcomeTemplate.markdown.utf8),
+        guard host?.hasUnsavedEdits(at: url) != true, isUntouchedWelcome(try? Data(contentsOf: url)),
               (try? trash.trash(url)) != nil else {
             return
         }

@@ -66,18 +66,9 @@ enum LineMerge {
             oursLines = LineMerge.lines(of: ours)
             theirsLines = LineMerge.lines(of: theirs)
             var table: [Substring: Int] = [:]
-            func numbered(_ lines: [Substring]) -> [Int] {
-                lines.map { line in
-                    if let number = table[line] {
-                        return number
-                    }
-                    table[line] = table.count
-                    return table.count - 1
-                }
-            }
-            self.base = numbered(baseLines)
-            self.ours = numbered(oursLines)
-            self.theirs = numbered(theirsLines)
+            self.base = LineMerge.numbered(baseLines, in: &table)
+            self.ours = LineMerge.numbered(oursLines, in: &table)
+            self.theirs = LineMerge.numbered(theirsLines, in: &table)
         }
 
         /// The lines between two stable lines: whichever side changed them, or either when both made the same change;
@@ -93,6 +84,27 @@ enum LineMerge {
                 return oursLines[start.ours..<end.ours]
             }
             return nil
+        }
+    }
+
+    /// How many lines `new` drops from `old` and adds, or `nil` past `maximumDifference`.
+    static func difference(_ old: [Substring], _ new: [Substring]) -> Int? {
+        // The lengths alone need more edits than that; checked before numbering a long text's lines.
+        guard abs(old.count - new.count) <= maximumDifference else {
+            return nil
+        }
+        var table: [Substring: Int] = [:]
+        return MyersSearch(numbered(old, in: &table), numbered(new, in: &table), keepingTrace: false)?.edits
+    }
+
+    /// Each line as the number `table` gives every equal line, so comparing is cheap.
+    private static func numbered(_ lines: [Substring], in table: inout [Substring: Int]) -> [Int] {
+        lines.map { line in
+            if let number = table[line] {
+                return number
+            }
+            table[line] = table.count
+            return table.count - 1
         }
     }
 
@@ -125,22 +137,30 @@ enum LineMerge {
     }
 
     /// Myers' greedy search for the shortest edit script: for each number of edits, the furthest point reached on each
-    /// diagonal, kept per step so the path can be walked back.
+    /// diagonal, kept per step when asked so the path can be walked back.
     private struct MyersSearch {
         let old: [Int]
         let new: [Int]
         let offset: Int
-        /// The furthest `old` index on each diagonal before each step.
+        /// The furthest `old` index on each diagonal before each step, unless only `edits` is wanted.
         var trace: [[Int]] = []
+        /// How many lines the shortest edit script drops and adds.
+        var edits = 0
 
-        init?(_ old: [Int], _ new: [Int]) {
+        init?(_ old: [Int], _ new: [Int], keepingTrace: Bool = true) {
             self.old = old
             self.new = new
             let maximum = min(old.count + new.count, LineMerge.maximumDifference)
+            // The lengths alone need more edits than that.
+            guard abs(old.count - new.count) <= maximum else {
+                return nil
+            }
             offset = maximum + 1
             var frontier = [Int](repeating: 0, count: 2 * maximum + 3)
             for step in 0...maximum {
-                trace.append(frontier)
+                if keepingTrace {
+                    trace.append(frontier)
+                }
                 for diagonal in stride(from: -step, through: step, by: 2) {
                     var oldIndex = Self.goesDown(diagonal, step, frontier, offset)
                         ? frontier[offset + diagonal + 1]
@@ -152,6 +172,7 @@ enum LineMerge {
                     }
                     frontier[offset + diagonal] = oldIndex
                     if oldIndex >= old.count, newIndex >= new.count {
+                        edits = step
                         return
                     }
                 }
@@ -164,7 +185,7 @@ enum LineMerge {
             diagonal == -step || (diagonal != step && frontier[offset + diagonal - 1] < frontier[offset + diagonal + 1])
         }
 
-        /// Walks the trace back from the end, noting each diagonal run as matched lines.
+        /// Walks the trace back from the end, noting each diagonal run as matched lines; only for a search that kept it.
         func matches() -> [Int: Int] {
             var pairs: [Int: Int] = [:]
             var oldIndex = old.count

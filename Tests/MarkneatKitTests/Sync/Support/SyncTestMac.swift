@@ -17,10 +17,13 @@ final class SyncTestMac {
     private(set) var sync: WorkspaceSync!
     /// How far this Mac's clock runs ahead of the true time, the server's.
     var clockOffset: TimeInterval = 0
+    /// The Welcome templates releases wrote, as this Mac's build knows them.
+    let welcomeTemplates: [String]
 
-    init(cloud: SyncTestCloud, name: String) {
+    init(cloud: SyncTestCloud, name: String, welcomeTemplates: [String] = WelcomeTemplate.versions) {
         self.name = name
         self.cloud = cloud
+        self.welcomeTemplates = welcomeTemplates
         profile = .test()
         registry = InternalWorkspaceRegistry(profile: profile)
         settings = SettingsStore(preferences: profile.preferences)
@@ -40,7 +43,8 @@ final class SyncTestMac {
             macName: name,
             monitorFactory: nil,
             now: { [unowned self] in cloud.now().addingTimeInterval(clockOffset) },
-            sleep: { _ in throw CancellationError() }
+            sleep: { _ in throw CancellationError() },
+            welcomeTemplates: welcomeTemplates
         )
     }
 

@@ -3,6 +3,17 @@
 enum WelcomeTemplate {
     static let fileName = "Welcome.md"
 
+    /// Every template a release wrote before `markdown`, oldest first. Sync knows a Welcome note as untouched, and finds
+    /// which template a note came from when it has no version of it agreed on, only among `versions`: without a shipped
+    /// one here, that release's untouched note counts as edited (bringing back a Notes another Mac deleted), and edits
+    /// made to it merge over the wrong lines.
+    static let earlier: [String] = []
+
+    /// Every template a release wrote, oldest first, ending with `markdown`.
+    static let versions = earlier + [markdown]
+
+    /// What a first launch writes now. Once a release (a `v*` tag) has shipped this text, add it to `earlier` before
+    /// changing it.
     static let markdown = """
     # Welcome to Markneat
 

@@ -31,6 +31,8 @@ public final class WorkspaceSync {
     @ObservationIgnored let monitorFactory: WorkspaceChangeMonitorFactory?
     @ObservationIgnored let now: () -> Date
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
+    /// `WelcomeTemplate.versions`, or the templates a test stands in for releases.
+    @ObservationIgnored let welcomeTemplates: [String]
     @ObservationIgnored var store: SyncBaseStore?
     /// Called when sync turns itself off (its iCloud data was deleted or reset), so the setting can follow.
     @ObservationIgnored public var onStop: ((SyncStopReason) -> Void)?
@@ -96,7 +98,8 @@ public final class WorkspaceSync {
         macName: String,
         monitorFactory: WorkspaceChangeMonitorFactory?,
         now: @escaping () -> Date = Date.init,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        welcomeTemplates: [String] = WelcomeTemplate.versions
     ) {
         self.registry = registry
         self.settings = settings
@@ -108,6 +111,7 @@ public final class WorkspaceSync {
         self.monitorFactory = monitorFactory
         self.now = now
         self.sleep = sleep
+        self.welcomeTemplates = welcomeTemplates
     }
 
     var syncsWorkspaces: Bool {
