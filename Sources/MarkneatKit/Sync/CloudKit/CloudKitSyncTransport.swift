@@ -69,6 +69,10 @@ final class CloudKitSyncTransport: SyncTransport {
     var sendEndWaiters: [CheckedContinuation<Void, Never>] = []
     /// The engine `catchUp` is replacing, by generation, whose fetch and state events are dropped until it is (`handle`).
     var retiringGeneration: Int?
+    /// The generation whose `catchUp` is under way, which replaces the engine itself: a fetch the engine being replaced
+    /// begins meanwhile asks for no sync, which would only run the check again once this one ends. Should it fail, the
+    /// next sync retries it (the engine's own next fetch, activation, an edit, Sync Now).
+    var catchingUp: Int?
     /// Whether the server check is reading, during which no batch is handed to the engine and no zone change released,
     /// so no save of this Mac's overtakes it.
     var isCheckingServer = false
@@ -245,6 +249,7 @@ final class CloudKitSyncTransport: SyncTransport {
         sendsOpen = 0
         isCheckingServer = false
         retiringGeneration = nil
+        catchingUp = nil
         for cancel in serverReads.values {
             cancel()
         }
@@ -294,8 +299,11 @@ final class CloudKitSyncTransport: SyncTransport {
         if event.isFetchOrState, retiringGeneration == generation {
             // It fetches on its own when the server is reachable again: sync then, so `catchUp` replaces it.
             if case .willFetchChanges = event {
-                SyncLog.logger.info("A fetch of the engine being replaced was dropped; syncing")
-                delegate?.transportWantsSync()
+                let syncs = catchingUp != generation
+                SyncLog.logger.info("A fetch of the engine being replaced was dropped\(syncs ? "; syncing" : "", privacy: .public)")
+                if syncs {
+                    delegate?.transportWantsSync()
+                }
             }
             return
         }

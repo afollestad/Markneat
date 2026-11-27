@@ -424,12 +424,13 @@ final class CloudKitZoneCollector: @unchecked Sendable {
     }
 
     /// Each zone's versions, or why it couldn't be read. The operation's own error goes to a zone that never reported
-    /// completing when it's the only one, as CloudKit can end on a zone gone without reporting the zone itself.
+    /// completing when no other zone could be the one it names, as CloudKit can end on a zone gone without reporting the
+    /// zone itself: that zone is the only one unreported, and no other reported an error of its own.
     func results(ending ended: Result<Void, any Error> = .success(())) -> [CloudKitServerCheck.ZoneResult] {
         lock.withLock {
             let unfinished = order.filter { tokens[$0] == nil && errors[$0] == nil }
             var operationError: (any Error)?
-            if case .failure(let error) = ended, unfinished.count == 1 {
+            if case .failure(let error) = ended, unfinished.count == 1, errors.isEmpty {
                 operationError = error
             }
             return order.compactMap { zone in
@@ -471,15 +472,24 @@ final class CloudKitRecordCollector: @unchecked Sendable {
         }
     }
 
-    /// Each record's result. One never reported fails, as gone when the operation itself ended on its zone gone.
+    /// Each record's result. One never reported fails, as gone when the operation itself ended on its zone gone and no
+    /// other zone could be the one that error names: every record unreported, and every one that failed other than as
+    /// unknown (which shows its zone is there), is in one zone. Taken for gone, a record is left out and its zone's
+    /// token moves past it.
     func results(ending ended: Result<Void, any Error> = .success(())) -> [SyncRecordID: Result<SyncRecord, any Error>] {
         lock.withLock {
             var results = fetched
+            let unreported = ids.filter { results[$0] == nil }
             var missing: any Error = CKError(.partialFailure)
             if case .failure(let error) = ended, [.zoneNotFound, .userDeletedZone].contains((error as? CKError)?.code) {
-                missing = error
+                let failed = results.compactMap { id, result -> SyncZone? in
+                    if case .failure(let error) = result, (error as? CKError)?.code != .unknownItem { id.zone } else { nil }
+                }
+                if Set(unreported.map(\.zone) + failed).count == 1 {
+                    missing = error
+                }
             }
-            for id in ids where results[id] == nil {
+            for id in unreported {
                 results[id] = .failure(missing)
             }
             return results

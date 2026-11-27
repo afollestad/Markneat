@@ -115,6 +115,12 @@ extension CloudKitSyncTransport {
     /// engine stopped.
     private func catchUp() async -> Bool {
         let generation = generation
+        catchingUp = generation
+        defer {
+            if catchingUp == generation {
+                catchingUp = nil
+            }
+        }
         // From here the engine fetches nothing sync sees until it's replaced (`handle`); a fetch it had open can't end as
         // assembled, and one of sync's own left waiting is no call's now, its parked send events handled.
         retiringGeneration = generation

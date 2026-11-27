@@ -89,18 +89,29 @@ struct CloudKitServerCheckTests {
         #expect(results[0].versions.token == Data([7]))
         #expect((results[1].error as? CKError)?.code == .serverRejectedRequest)
         #expect((results[2].error as? CKError)?.code == .partialFailure)
-        let gone = collector.results(ending: .failure(CKError(.zoneNotFound)))
-        #expect((gone[2].error as? CKError)?.code == .zoneNotFound, "The operation's own error is the one zone's that never reported")
-        #expect(gone[0].error == nil)
-        #expect((gone[1].error as? CKError)?.code == .serverRejectedRequest)
     }
 
-    /// With more than one zone unreported, the operation's error is no one zone's: each fails, so none is taken for gone.
+    /// CloudKit can end on a zone gone without reporting the zone itself, so the operation's own error goes to the one
+    /// zone that never reported, but only when no other could be the one it names: with several unreported, or another
+    /// that failed, each unreported zone fails, so none is taken for gone.
     @Test
-    func anOperationsErrorIsNoZonesWhenSeveralDidntReport() {
-        let collector = CloudKitZoneCollector(zones: [notes, .library])
-        let results = collector.results(ending: .failure(CKError(.zoneNotFound)))
-        #expect(results.allSatisfy { ($0.error as? CKError)?.code == .partialFailure })
+    func anOperationsErrorGoesToAZoneOnlyWhenNoOtherCouldBeTheOne() {
+        let other = SyncZone.workspace(.make())
+        let alone = CloudKitZoneCollector(zones: [notes, other])
+        alone.finished(CloudKitRecords.zoneID(notes), .success(Data([7])))
+        let gone = alone.results(ending: .failure(CKError(.zoneNotFound)))
+        #expect(gone[0].error == nil)
+        #expect((gone[1].error as? CKError)?.code == .zoneNotFound)
+
+        let several = CloudKitZoneCollector(zones: [notes, .library])
+        let unread = several.results(ending: .failure(CKError(.zoneNotFound)))
+        #expect(unread.allSatisfy { ($0.error as? CKError)?.code == .partialFailure })
+
+        let failing = CloudKitZoneCollector(zones: [notes, other])
+        failing.finished(CloudKitRecords.zoneID(notes), .failure(CKError(.zoneNotFound)))
+        let ended = failing.results(ending: .failure(CKError(.zoneNotFound)))
+        #expect((ended[0].error as? CKError)?.code == .zoneNotFound)
+        #expect((ended[1].error as? CKError)?.code == .partialFailure, "The operation's error may be the other zone's")
     }
 
     /// Each record's latest word stands, in the order last said, whatever said it first.
@@ -216,6 +227,39 @@ struct CloudKitServerCheckTests {
         let gone = collector.results(ending: .failure(CKError(.userDeletedZone)))
         #expect(code(gone[id("c")]) == .userDeletedZone, "The operation ended on its zone gone, so it's gone with it")
         #expect(code(gone[id("b")]) == .unknownItem)
+    }
+
+    /// A records operation that ends on a zone gone takes the records it never reported for gone only when one zone could
+    /// be the one it names: every record unreported, and every one that failed other than as unknown, is in it.
+    /// Otherwise each fails, so no zone's token moves past a record of another zone's taken for gone.
+    @Test
+    func recordsAreTakenForGoneOnlyWhenOneZoneCouldBeTheOne() {
+        let other = SyncZone.workspace(.make())
+        let ids = [id("a"), id("b", in: other)]
+        let ending = Result<Void, any Error>.failure(CKError(.zoneNotFound))
+
+        let spanning = CloudKitRecordCollector(ids: ids)
+        #expect(spanning.results(ending: ending).values.allSatisfy { code($0) == .partialFailure })
+
+        let alone = CloudKitRecordCollector(ids: ids)
+        alone.fetched(ckID("b", in: other), .success(SyncRecord(id: id("b", in: other), type: .file, payload: Data(), changeTag: "1")))
+        #expect(code(alone.results(ending: ending)[id("a")]) == .zoneNotFound)
+
+        for failure in [CKError(.zoneNotFound), CKError(.networkFailure)] {
+            let failing = CloudKitRecordCollector(ids: ids)
+            failing.fetched(ckID("b", in: other), .failure(failure))
+            let results = failing.results(ending: ending)
+            #expect(code(results[id("a")]) == .partialFailure, "The operation's error may be the other zone's")
+            #expect(code(results[id("b", in: other)]) == failure.code)
+        }
+
+        let unknown = CloudKitRecordCollector(ids: ids)
+        unknown.fetched(ckID("b", in: other), .failure(CKError(.unknownItem)))
+        #expect(code(unknown.results(ending: ending)[id("a")]) == .zoneNotFound, "A record unknown to its zone shows the zone is there")
+
+        let together = CloudKitRecordCollector(ids: [id("a"), id("c")])
+        together.fetched(ckID("c"), .failure(CKError(.zoneNotFound)))
+        #expect(code(together.results(ending: ending)[id("a")]) == .zoneNotFound, "The one zone that failed is the one gone")
     }
 
     /// What the check delivers: each zone's changed records as fetched, in the order read, less versions this Mac already

@@ -33,8 +33,10 @@ extension CloudKitSyncTransport {
         }
         // Nothing goes out while a whole fetch runs, while the server check reads, or from an engine being replaced, whose
         // picture of the server lacks what it fetched since; sync sends what waited after.
-        guard !isFetchingWhole, !isCheckingServer, retiringGeneration != generation else {
-            SyncLog.logger.info("Held a batch back during a \(self.isCheckingServer ? "server check" : "whole fetch", privacy: .public)")
+        let isRetiring = retiringGeneration == generation
+        guard !isFetchingWhole, !isCheckingServer, !isRetiring else {
+            let reason = isRetiring ? "from an engine being replaced" : isCheckingServer ? "during a server check" : "during a whole fetch"
+            SyncLog.logger.info("Held a batch back \(reason, privacy: .public)")
             refusedChanges = true
             return nil
         }
