@@ -76,10 +76,12 @@ public final class WorkspaceSync {
     @ObservationIgnored var isTransportStarted = false
     /// Whether reading the account failed, rather than finding none signed in, so Sync Now tries again.
     @ObservationIgnored var needsReconnect = false
-    /// Records whose sending merely failed, which iCloud drops rather than retrying, to send again on Sync Now.
+    /// Records whose sending merely failed, which iCloud drops rather than retrying, to send again on Sync Now, or each
+    /// in a zone that failed to save once it saves.
     @ObservationIgnored var failedSends: Set<SyncRecordID> = []
-    /// Zones whose save failed for good, so a record refused for want of one waits for Sync Now.
-    @ObservationIgnored var failingZones: Set<SyncZone> = []
+    /// Zones whose save failed, with why, so a record refused for want of one waits for Sync Now or the zone's save, and
+    /// says so.
+    @ObservationIgnored var failingZones: [SyncZone: String] = [:]
     /// Whether a sync runs, and whether another was asked for meanwhile, which it runs next rather than alongside.
     @ObservationIgnored var isSyncing = false
     @ObservationIgnored var syncAsked: (retryingFailures: Bool, asked: Bool) = (false, false)
@@ -306,7 +308,7 @@ public final class WorkspaceSync {
         held = [:]
         needsReconnect = false
         failedSends = []
-        failingZones = []
+        failingZones = [:]
         issues = []
         awaitingConfirmation = []
         detachedWorkspaces = []

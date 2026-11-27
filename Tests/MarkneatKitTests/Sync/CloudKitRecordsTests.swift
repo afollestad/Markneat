@@ -115,6 +115,22 @@ struct CloudKitRecordsTests {
         #expect(CloudKitRecords.describe(error) == "iCloud refused a change (error \(CKError.Code.internalError.rawValue)). Sync Now tries again.")
     }
 
+    /// The engine throws a partial failure after reporting each refused change in its events, which sync handles, as a
+    /// conflict merged: only a send that failed whole is a failure besides.
+    @Test
+    func aSendThatFailedInPartIsntReportedAgain() {
+        #expect(CloudKitSendResults.sendFailure(CKError(.partialFailure)) == nil)
+        guard case .failed(nil, let message) = CloudKitSendResults.sendFailure(CKError(.networkUnavailable)) else {
+            Issue.record("Expected a failure")
+            return
+        }
+        #expect(message == CloudKitRecords.describe(CKError(.networkUnavailable)))
+        guard case .failed(nil, _) = CloudKitSendResults.sendFailure(CocoaError(.fileReadUnknown)) else {
+            Issue.record("Expected a failure for an error CloudKit didn't make")
+            return
+        }
+    }
+
     @Test
     func theProfileExpiryIsReadFromTheSignedPropertyList() throws {
         let folder = try TemporaryFolder()

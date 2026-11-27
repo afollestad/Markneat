@@ -13,9 +13,14 @@ extension CloudKitSyncTransport {
         do {
             try await Self.detached { try await engine.sendChanges() }
         } catch {
-            if generation == self.generation {
+            guard generation == self.generation else {
+                return
+            }
+            if let failure = CloudKitSendResults.sendFailure(error) {
                 SyncLog.logger.error("Sending failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
-                delegate?.transport(didSend: [.failed(nil, CloudKitRecords.describe(error))])
+                delegate?.transport(didSend: [failure])
+            } else {
+                SyncLog.logger.info("Sending ended with changes refused, each as the engine reported it")
             }
         }
     }

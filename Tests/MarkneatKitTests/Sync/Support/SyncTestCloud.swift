@@ -27,6 +27,8 @@ final class SyncTestCloud {
     private var time = Date(timeIntervalSince1970: 1_000_000)
     /// The largest content a save accepts, in bytes; larger ones are refused as too large.
     var contentLimit: Int?
+    /// Why zone saves are refused, as with iCloud storage full; `nil` takes them.
+    var refusesZoneSaves: String?
 
     func now() -> Date {
         time += 0.001
@@ -91,6 +93,9 @@ final class SyncTestCloud {
     }
 
     func saveZone(_ zone: SyncZone) -> SyncSendResult {
+        if let refusesZoneSaves {
+            return .zoneSaveFailed(zone, refusesZoneSaves)
+        }
         zones.insert(zone)
         return .zoneSaved(zone)
     }

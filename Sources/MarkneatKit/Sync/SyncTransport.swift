@@ -33,8 +33,8 @@ enum SyncSendResult: Sendable {
     /// Deleted, or already gone.
     case deleted(SyncRecordID)
     case zoneSaved(SyncZone)
-    /// Refused for a reason the transport won't retry, as a full quota: its records wait too, rather than each
-    /// queuing the zone again.
+    /// Refused, as for a full quota: its records wait too, rather than each queuing the zone again, until Sync Now or,
+    /// should the engine retry a passing refusal, the zone's save.
     case zoneSaveFailed(SyncZone, String)
     /// Deleted, or already gone; otherwise the deletion would be queued again on every connection.
     case zoneDeleted(SyncZone)

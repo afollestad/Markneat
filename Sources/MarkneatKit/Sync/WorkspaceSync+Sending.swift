@@ -56,10 +56,15 @@ extension WorkspaceSync {
             store.removeBase(id)
             store.clearPending(id)
         case .zoneSaved(let zone):
-            failingZones.remove(zone)
+            // What waited in it goes now, as when iCloud refused it only for a while and the engine's retry went through.
+            if failingZones.removeValue(forKey: zone) != nil {
+                let waiting = failedSends.filter { $0.zone == zone }
+                failedSends.subtract(waiting)
+                resend(waiting)
+            }
         case .zoneSaveFailed(let zone, let message):
             reportFailure(message)
-            failingZones.insert(zone)
+            failingZones[zone] = message
         case .zoneDeleted(let zone):
             store.forget(zone)
             if let workspace = zone.workspace {
@@ -155,16 +160,18 @@ extension WorkspaceSync {
     }
 
     /// A save refused because its zone is gone. Sent before its zone was, as in a first upload, it goes again with the
-    /// zone; a zone that failed to save holds it until Sync Now. Otherwise the zone existed and is gone, which only the
-    /// next fetch can explain: deleted with a tombstone, or vanished, and either way judged there, never recreated here.
+    /// zone; a zone that failed to save holds it until Sync Now or the zone's save, failing the sync as the zone did.
+    /// Otherwise the zone existed and is gone, which only the next fetch can explain: deleted with a tombstone, or
+    /// vanished, and either way judged there, never recreated here.
     private func zoneMissing(for id: SyncRecordID) {
         guard let store else {
             return
         }
         if let workspace = id.zone.workspace, store.state.tombstones.contains(workspace) {
             store.clearPending(id)
-        } else if failingZones.contains(id.zone) {
+        } else if let message = failingZones[id.zone] {
             failedSends.insert(id)
+            reportFailure(message)
         } else if !store.hasBases(in: id.zone) {
             transport.enqueue([.saveZone(id.zone), .save(id)])
         } else {
@@ -191,12 +198,29 @@ extension WorkspaceSync {
         guard let store else {
             return
         }
-        transport.enqueue(failedSends.sorted().map { id in
-            store.pending(id)?.isDeletion == true ? .delete(id) : .save(id)
-        })
+        // A zone that failed to save goes first, so what waited in it goes once, not refused once more for want of it.
+        transport.enqueue(failingZones.keys.sorted { $0.name < $1.name }.map { .saveZone($0) })
+        resend(failedSends)
         failedSends = []
-        failingZones = []
+        failingZones = [:]
         transport.enqueue(store.state.outgoingTombstones.sorted { $0.rawValue < $1.rawValue }.map { .save(.tombstone($0)) })
         transport.enqueue(store.state.outgoingZoneDeletions.sorted { $0.rawValue < $1.rawValue }.map { .deleteZone(.workspace($0)) })
+    }
+
+    /// Queues `ids` again, each as a deletion when that's what this Mac has pending, in `queueDifferences`' order: the
+    /// workspace's record, folders before what they hold, then deletions, so another Mac fetching between batches can
+    /// place each and never sees a folder deleted before what moves out of it.
+    private func resend(_ ids: Set<SyncRecordID>) {
+        guard let store else {
+            return
+        }
+        let isDeletion = { (id: SyncRecordID) in store.pending(id)?.isDeletion == true }
+        let rank = { (id: SyncRecordID) -> Int in
+            if isDeletion(id) {
+                return .max
+            }
+            return id.name == SyncRecordID.workspaceName ? -1 : store.entry(id).map { Self.depth($0.path) } ?? 0
+        }
+        transport.enqueue(ids.sorted { (rank($0), $0) < (rank($1), $1) }.map { isDeletion($0) ? .delete($0) : .save($0) })
     }
 }

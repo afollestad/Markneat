@@ -178,6 +178,13 @@ enum CloudKitSendResults {
         return results
     }
 
+    /// What a send that threw tells sync beyond the engine's events: nothing for a partial failure, whose every refused
+    /// change the engine reported first (`sentRecordZoneChanges`, `sentDatabaseChanges`) and sync handled, as a conflict
+    /// merged; reported again, two Macs editing one note would read as a failed sync.
+    static func sendFailure(_ error: any Error) -> SyncSendResult? {
+        (error as? CKError)?.code == .partialFailure ? nil : .failed(nil, CloudKitRecords.describe(error))
+    }
+
     static func results(_ sent: CKSyncEngine.Event.SentDatabaseChanges) -> [SyncSendResult] {
         var results = sent.savedZones.compactMap { SyncZone(name: $0.zoneID.zoneName).map(SyncSendResult.zoneSaved) }
         results += sent.failedZoneSaves.compactMap { failure in

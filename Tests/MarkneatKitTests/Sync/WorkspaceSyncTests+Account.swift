@@ -170,6 +170,73 @@ extension WorkspaceSyncTests {
         #expect(macA.sync.issues.contains { $0.contains("too large") })
     }
 
+    /// Records refused for want of a zone iCloud wouldn't save wait, and the sync that refuses them says why rather than
+    /// ending up to date: CloudKit's partial failure, which used to, is no longer reported (`CloudKitSendResults`). Once
+    /// the zone saves, as when the engine retries a save iCloud refused only for a while, what waited in it goes again in
+    /// `queueDifferences`' order, deletions last.
+    @Test
+    func recordsWaitingOnARefusedZoneSayWhyThenGoOnceItSaves() async throws {
+        try macA.write("x\n", "A/B.md")
+        try macA.write("y\n", "C.md")
+        await syncBoth()
+        let zone = SyncZone.workspace(.notes)
+        let store = try #require(macA.sync.store)
+        let entries = store.entries(in: zone)
+        let folder = try #require(entries.first { $0.value.path == "A" }?.key)
+        let file = try #require(entries.first { $0.value.path == "A/B.md" }?.key)
+        let gone = try #require(entries.first { $0.value.path == "C.md" }?.key)
+        let workspace = SyncRecordID.workspace(.notes)
+        let busy = "iCloud is busy. Markneat tries again shortly."
+        macA.sync.transport(didSend: [.zoneSaveFailed(zone, busy)])
+        await macA.sync.syncNow()
+        guard case .upToDate = macA.sync.status else {
+            Issue.record("A sync with nothing refused ends up to date")
+            return
+        }
+        store.notePending(gone, fingerprint: nil, at: cloud.now())
+
+        macA.sync.transport(didSend: [.failed(gone, "Not deleted yet")] + [file, folder, workspace].map(SyncSendResult.zoneMissing))
+
+        #expect(macA.sync.status == .failed(busy))
+        #expect(macA.sync.failedSends == [file, folder, workspace, gone])
+        #expect(!macA.transport.pending.contains(.save(file)))
+
+        macA.sync.transport(didSend: [.zoneSaved(zone)])
+
+        #expect(macA.sync.failedSends.isEmpty)
+        #expect(Array(macA.transport.pending.suffix(4)) == [.save(workspace), .save(folder), .save(file), .delete(gone)])
+    }
+
+    /// Sync Now once iCloud has room again makes a zone it refused before what waited in it, so each record goes once,
+    /// in a first upload's order, rather than refused again for want of the zone.
+    @Test
+    func syncNowMakesARefusedZoneBeforeWhatWaitedInIt() async throws {
+        await syncBoth()
+        let full = "Your iCloud storage is full, so some changes stay on this Mac. Make room, then choose Sync Now."
+        cloud.refusesZoneSaves = full
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("x\n", "A/B.md", in: work.id)
+        await macA.sync()
+        #expect(macA.sync.status == .failed(full))
+        #expect(cloud.files(in: work.id).isEmpty)
+
+        cloud.refusesZoneSaves = nil
+        var batches = 0
+        macA.transport.whileSending = { batches += 1 }
+        let logged = cloud.recordLog.count
+        await macA.sync.syncNow(retryingFailures: true)
+
+        #expect(batches == 1, "Nothing is refused for want of the zone first")
+        #expect(cloud.files(in: work.id) == ["A/B.md": "x\n"])
+        let entries = try #require(macA.sync.store).entries(in: .workspace(work.id))
+        let order = cloud.recordLog.dropFirst(logged).map(\.id).filter { $0.zone == .workspace(work.id) }
+        #expect(order == [.workspace(work.id)] + ["A", "A/B.md"].compactMap { path in entries.first { $0.value.path == path }?.key })
+        guard case .upToDate = macA.sync.status else {
+            Issue.record("Sync Now that sends everything ends up to date")
+            return
+        }
+    }
+
     @Test
     func whatSyncKnowsSurvivesARestart() async throws {
         try macA.write("one\n", "Note.md")
