@@ -21,13 +21,21 @@ struct CloudKitFetchAssembly {
 
     let isWhole: Bool
     /// Each zone fetched but not yet complete.
-    private var zones: [SyncZone: SyncFetchedZone] = [:]
+    private var zones: [SyncZone: CloudKitLatestWords<SyncRecord>] = [:]
     /// The zones the database's changes named, every one of which a whole fetch must deliver.
     private var named: Set<SyncZone> = []
     private var delivered: Set<SyncZone> = []
     /// A whole fetch's completed zones, held for `Outcome.zones`.
     private var completed: [SyncFetchedZone] = []
     private var failed = false
+    /// Zones an incremental fetch found deleted and made again, whose records it leaves for the whole fetch it falls
+    /// short to (`databaseChanged`).
+    private(set) var remade: Set<SyncZone> = []
+    /// Zones an earlier fetch found made again, which an incremental fetch delivers nothing of either; the transport keeps
+    /// sync's fetches failed meanwhile (`CloudKitSyncTransport.fetchChanges`).
+    private let held: Set<SyncZone>
+    /// Zones the database's changes listed as deleted so far, so one changed in a later page was made again too.
+    private var deletedHere: Set<SyncZone> = []
     /// The engine's latest state.
     var state: Data?
     /// How many of the engine's fetches this joins, begun and not yet ended; the SDK promises one end for each begin. A
@@ -38,8 +46,10 @@ struct CloudKitFetchAssembly {
     /// it's the engine's own, never taken as whole: ending while sync's call is out doesn't make it that call's.
     private(set) var isAsked = false
 
-    init(isWhole: Bool) {
+    /// `held` names zones found made again before (`CloudKitTransportState.remade`), still waiting for a whole fetch.
+    init(isWhole: Bool, holding held: Set<SyncZone> = []) {
         self.isWhole = isWhole
+        self.held = isWhole ? [] : held
     }
 
     /// A fetch the engine began, joined to this one.
@@ -58,6 +68,30 @@ struct CloudKitFetchAssembly {
         named.insert(zone)
     }
 
+    /// The database's changes, as the engine lists them: the zones changed are named, and the deletions to report come
+    /// back. In an incremental fetch, a zone both deleted and changed was made again: what this Mac knew of the old one
+    /// and what the new one holds are settled only by a whole fetch, so this one falls short, neither reporting the
+    /// deletion, which would set the workspace aside, nor delivering the zone's records over the old one's (`remade`). A
+    /// whole fetch delivers each zone as it stands, whatever was said of it.
+    mutating func databaseChanged(
+        changed: [SyncZone],
+        deleted: [(SyncZone, SyncZoneDeletionReason)]
+    ) -> [(SyncZone, SyncZoneDeletionReason)] {
+        changed.forEach { name($0) }
+        guard !isWhole else {
+            return deleted
+        }
+        // One deleted in an earlier page has had its deletion reported, which falling short holds for the whole fetch.
+        deletedHere.formUnion(deleted.filter { $0.1 == .deleted }.map(\.0))
+        let remakes = deletedHere.intersection(changed)
+        guard !remakes.isEmpty else {
+            return deleted
+        }
+        remade.formUnion(remakes)
+        failed = true
+        return deleted.filter { !remakes.contains($0.0) }
+    }
+
     /// A zone's fetch began; one that ends with no changes still delivers, empty. A whole zone arrives once: a second,
     /// partial delivery would read what it lacks as deleted, so the fetch falls short instead.
     mutating func begin(_ zone: SyncZone) {
@@ -68,30 +102,31 @@ struct CloudKitFetchAssembly {
             failed = true
             return
         }
-        zones[zone] = SyncFetchedZone(zone: zone, changed: [], deleted: [], isWhole: isWhole)
+        zones[zone] = CloudKitLatestWords()
     }
 
-    /// The latest word on each record wins, should the engine report one twice.
+    /// The latest word on each record wins, should the engine report one twice; the copy staged for a version replaced
+    /// goes.
     mutating func changed(_ record: SyncRecord) {
         let zone = record.id.zone
         begin(zone)
-        zones[zone]?.deleted.removeAll { $0 == record.id }
-        zones[zone]?.changed.removeAll { $0.id == record.id }
-        zones[zone]?.changed.append(record)
+        if let replaced = zones[zone]?.change(record.id, to: record) {
+            CloudKitServerCheck.discard([replaced])
+        }
     }
 
     mutating func deleted(_ id: SyncRecordID) {
         begin(id.zone)
-        zones[id.zone]?.changed.removeAll { $0.id == id }
-        zones[id.zone]?.deleted.removeAll { $0 == id }
-        zones[id.zone]?.deleted.append(id)
+        if let replaced = zones[id.zone]?.delete(id) {
+            CloudKitServerCheck.discard([replaced])
+        }
     }
 
     /// The zone to deliver now that its fetch completed; `nil` when it failed, which drops what it held, or never began
     /// here, as one begun before a failed fetch was dropped, which would arrive incomplete. A whole fetch's zones wait for the
     /// end instead (`Outcome.zones`).
     mutating func finish(_ zone: SyncZone, failed zoneFailed: Bool) -> SyncFetchedZone? {
-        guard let fetched = zones.removeValue(forKey: zone) else {
+        guard let words = zones.removeValue(forKey: zone) else {
             failed = true
             return nil
         }
@@ -99,6 +134,11 @@ struct CloudKitFetchAssembly {
             failed = true
             return nil
         }
+        guard !remade.contains(zone), !held.contains(zone) else {
+            CloudKitServerCheck.discard(words.changed)
+            return nil
+        }
+        let fetched = SyncFetchedZone(zone: zone, changed: words.changed, deleted: words.deleted, isWhole: isWhole)
         delivered.insert(zone)
         guard !isWhole else {
             completed.append(fetched)

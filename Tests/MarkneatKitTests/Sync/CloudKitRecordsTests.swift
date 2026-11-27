@@ -217,6 +217,89 @@ struct CloudKitFetchAssemblyTests {
         #expect(zone.deleted.map(\.name) == ["a"])
     }
 
+    /// A zone the engine lists as both deleted and changed was made again: an incremental fetch reports no deletion for it
+    /// (a purge still is), leaves its records undelivered, their staged copies removed, and falls short, so a whole fetch
+    /// settles it; a whole fetch reports every deletion and delivers the zone, as it does any.
+    @Test
+    func aZoneMadeAgainLeavesAnIncrementalFetchShort() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let staged = try folder.write("new zone", to: "a")
+        var fetch = CloudKitFetchAssembly(isWhole: false)
+        let reported = fetch.databaseChanged(changed: [first], deleted: [(first, .deleted), (second, .deleted)])
+        fetch.changed(SyncRecord(id: SyncRecordID(zone: first, name: "a"), type: .file, payload: Data("{}".utf8), content: .file(staged)))
+        let delivered = fetch.finish(first, failed: false)
+
+        #expect(reported.map(\.0) == [second])
+        #expect(fetch.remade == [first])
+        #expect(delivered == nil)
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+        #expect(fetch.finish().lostChanges)
+
+        var whole = CloudKitFetchAssembly(isWhole: true)
+        #expect(whole.databaseChanged(changed: [first], deleted: [(first, .deleted)]).map(\.0) == [first])
+        whole.begin(first)
+        _ = whole.finish(first, failed: false)
+        #expect(whole.finish().zones.map(\.zone) == [first])
+
+        var purge = CloudKitFetchAssembly(isWhole: false)
+        #expect(purge.databaseChanged(changed: [first], deleted: [(first, .purged)]).map(\.1) == [.purged])
+        #expect(!purge.finish().lostChanges)
+
+        // Its deletion in one page and its change in a later one: the deletion went out already, and falling short holds
+        // it for the whole fetch.
+        var paged = CloudKitFetchAssembly(isWhole: false)
+        #expect(paged.databaseChanged(changed: [], deleted: [(first, .deleted)]).map(\.0) == [first])
+        #expect(paged.databaseChanged(changed: [first, second], deleted: []).isEmpty)
+        #expect(paged.remade == [first])
+        #expect(paged.finish().lostChanges)
+        var deletedLater = CloudKitFetchAssembly(isWhole: false)
+        _ = deletedLater.databaseChanged(changed: [first], deleted: [])
+        #expect(deletedLater.databaseChanged(changed: [], deleted: [(first, .deleted)]).map(\.0) == [first])
+        #expect(deletedLater.remade.isEmpty, "Changed, then deleted, it's just gone")
+    }
+
+    /// A zone an earlier fetch found made again stays held back from incremental fetches, after a relaunch too, until a
+    /// whole fetch delivers it.
+    @Test
+    func aZoneHeldBackArrivesOnlyInAWholeFetch() {
+        var incremental = CloudKitFetchAssembly(isWhole: false, holding: [first])
+        incremental.changed(record(in: first, "a"))
+        incremental.changed(record(in: second, "b"))
+        #expect(incremental.finish(first, failed: false) == nil)
+        #expect(incremental.finish(second, failed: false)?.changed.map(\.id.name) == ["b"])
+        #expect(!incremental.finish().lostChanges, "The transport fails sync's fetches while one waits (`fetchChanges`)")
+
+        var whole = CloudKitFetchAssembly(isWhole: true, holding: [first])
+        whole.name(first)
+        whole.changed(record(in: first, "a"))
+        _ = whole.finish(first, failed: false)
+        #expect(whole.finish().zones.map(\.zone) == [first])
+    }
+
+    /// A version the engine reports again replaces the first, whose staged copy goes rather than stays behind.
+    @Test
+    func aVersionReplacedLeavesNoStagedCopy() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let first = try folder.write("first", to: "first")
+        let replacedByDeletion = try folder.write("second", to: "second")
+        var fetch = CloudKitFetchAssembly(isWhole: false)
+        let id = SyncRecordID(zone: self.first, name: "a")
+        let other = SyncRecordID(zone: self.first, name: "b")
+        fetch.changed(SyncRecord(id: id, type: .file, payload: Data("{}".utf8), content: .file(first)))
+        fetch.changed(record(in: self.first, "a"))
+        fetch.changed(SyncRecord(id: other, type: .file, payload: Data("{}".utf8), content: .file(replacedByDeletion)))
+        fetch.deleted(other)
+
+        let finished = fetch.finish(self.first, failed: false)
+        let zone = try #require(finished)
+        #expect(zone.changed.map(\.id) == [id])
+        #expect(zone.deleted == [other])
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+        #expect(!FileManager.default.fileExists(atPath: replacedByDeletion.path))
+    }
+
     private func record(in zone: SyncZone, _ name: String) -> SyncRecord {
         SyncRecord(id: SyncRecordID(zone: zone, name: name), type: .file, payload: Data("{}".utf8))
     }

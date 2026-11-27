@@ -23,6 +23,31 @@ final class CloudKitEngineDelegate: CKSyncEngineDelegate {
     }
 }
 
+extension CloudKitSyncTransport {
+    /// Awaits `call` into the engine from a detached task. A task begun inside one of the engine's callbacks, as many of
+    /// sync's are (a fetch's end offering again what was refused, a sync a delivered change schedules), keeps that
+    /// callback's task-local values, and the engine traps on an await it takes for a call back into its delegate ("BUG IN
+    /// CLIENT OF CLOUDKIT").
+    nonisolated static func detached<Value: Sendable>(_ call: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        try await Task.detached(priority: Task.currentPriority) { try await call() }.value
+    }
+}
+
+extension CKSyncEngine.Event {
+    /// Whether this is part of a fetch, or the engine's state, rather than its account or what it sends.
+    var isFetchOrState: Bool {
+        switch self {
+        case .stateUpdate, .willFetchChanges, .willFetchRecordZoneChanges, .fetchedDatabaseChanges, .fetchedRecordZoneChanges,
+             .didFetchRecordZoneChanges, .didFetchChanges:
+            true
+        case .accountChange, .sentDatabaseChanges, .sentRecordZoneChanges, .willSendChanges, .didSendChanges:
+            false
+        @unknown default:
+            false
+        }
+    }
+}
+
 extension CKSyncEngine.PendingRecordZoneChange {
     var recordID: CKRecord.ID {
         switch self {

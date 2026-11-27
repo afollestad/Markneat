@@ -80,8 +80,9 @@ protocol SyncTransport: AnyObject {
     /// The signed-in account's stable identifier, or `nil` when no account is signed in; throws when it can't be read.
     func accountID() async throws -> String?
     /// Begins syncing the signed-in account from `state`, what `transport(didUpdateState:)` last reported, replacing
-    /// whatever ran for a previous account, whose results are never reported after.
-    func start(with state: Data?)
+    /// whatever ran for a previous account, whose results are never reported after. It may read the server before it
+    /// returns; a stop meanwhile leaves nothing running.
+    func start(with state: Data?) async
     /// Ends whatever runs, its queue included, so nothing syncs for an account until `start(with:)` is called again.
     func stop()
     /// Queues `changes`, sending each zone's in the order queued, across batches too. Saving a record cancels a queued
@@ -91,8 +92,8 @@ protocol SyncTransport: AnyObject {
     func cancelPending(in zone: SyncZone)
     func fetchChanges() async
     func sendChanges() async
-    /// Fetches over from the start, so the next fetch is whole: everything that exists, and no deletion; what's queued to
-    /// send stays queued.
+    /// Fetches over from the start, so the next fetch is whole, everything that exists and no deletion, or fails; what's
+    /// queued to send stays queued.
     func resetState()
 }
 
@@ -100,6 +101,12 @@ protocol SyncTransport: AnyObject {
 protocol SyncTransportDelegate: AnyObject {
     /// The record to send for `id` as this Mac holds it now, or `nil` when it no longer exists, which drops the change.
     func record(for id: SyncRecordID) -> SyncRecord?
+    /// The server's tag (`SyncRecord.changeTag`) for the version of `id` this Mac last agreed on, so a fetch can skip
+    /// downloading a version it already holds, as its own save.
+    func agreedChangeTag(for id: SyncRecordID) -> String?
+    /// The records of `zone` this Mac holds an agreed version of, so a fetch that lists all the zone holds, and no
+    /// deletion, can tell which went.
+    func syncedRecordIDs(in zone: SyncZone) -> Set<SyncRecordID>
     /// Whether `change` may go out now. The transport asks before sending each change, whoever started the send, keeps
     /// one refused queued, and offers it again once a fetch finishes.
     func shouldSend(_ change: SyncPendingChange) -> Bool
@@ -116,4 +123,6 @@ protocol SyncTransportDelegate: AnyObject {
     /// while a zone it covers is still being delivered.
     func transport(didUpdateState state: Data)
     func transportAccountDidChange()
+    /// The transport would fetch now, as when the server is reachable again after it failed to: sync soon.
+    func transportWantsSync()
 }

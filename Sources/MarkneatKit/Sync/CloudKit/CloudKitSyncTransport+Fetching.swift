@@ -14,24 +14,28 @@ extension CloudKitSyncTransport {
     /// The fetch under way, begun here should the engine report changes without announcing one first.
     func ensureFetch() {
         if fetch == nil {
-            fetch = CloudKitFetchAssembly(isWhole: startsFresh)
+            fetch = CloudKitFetchAssembly(isWhole: startsFresh, holding: saved.heldZones)
         }
     }
 
     func fetchedDatabaseChanges(_ changes: CKSyncEngine.Event.FetchedDatabaseChanges) {
         ensureFetch()
-        for zone in changes.modifications.compactMap({ SyncZone(name: $0.zoneID.zoneName) }) {
-            fetch?.name(zone)
+        fetchesBegun += 1
+        let deleted = changes.deletions.compactMap { deletion in
+            SyncZone(name: deletion.zoneID.zoneName).map { ($0, CloudKitSendResults.reason(deletion.reason)) }
         }
-        for deletion in changes.deletions {
-            if let zone = SyncZone(name: deletion.zoneID.zoneName) {
-                delegate?.transport(didDeleteZone: zone, reason: CloudKitSendResults.reason(deletion.reason))
-            }
+        let report = fetch?.databaseChanged(changed: changes.modifications.compactMap { SyncZone(name: $0.zoneID.zoneName) }, deleted: deleted)
+        if let remade = fetch?.remade, !remade.isSubset(of: saved.heldZones) {
+            hold(remade)
+        }
+        for (zone, reason) in report ?? deleted {
+            delegate?.transport(didDeleteZone: zone, reason: reason)
         }
     }
 
     func beginZone(_ zoneID: CKRecordZone.ID) {
         ensureFetch()
+        fetchesBegun += 1
         if let zone = SyncZone(name: zoneID.zoneName) {
             fetch?.begin(zone)
         }
@@ -39,6 +43,7 @@ extension CloudKitSyncTransport {
 
     func fetchedRecordZoneChanges(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges) {
         ensureFetch()
+        fetchesBegun += 1
         for record in changes.modifications.compactMap({ CloudKitRecords.syncRecord($0.record, staging: incomingStaging) }) {
             fetch?.changed(record)
         }
@@ -82,6 +87,8 @@ extension CloudKitSyncTransport {
             report(earlier.outcome, asWhole: false)
         }
         unconfirmed = (outcome, finished.isWhole)
+        // A check waiting for a send to end settles this one, should no call of sync's (`settleLeftoverFetchEnd`).
+        resumeSendEndWaiters()
     }
 
     /// Sync's fetch succeeded: its end is reported as it came, or, should it have delivered nothing at all, as a fetch
@@ -140,7 +147,14 @@ extension CloudKitSyncTransport {
             delegate?.transport(didFetch: zone)
         }
         if let state = outcome.state {
-            delegate?.transport(didUpdateState: state)
+            saved.engine = state
+        }
+        // A whole fetch delivered every zone as it stands, those made again too.
+        if asWhole, outcome.wasWhole {
+            saved.remade = []
+        }
+        if outcome.state != nil || (asWhole && outcome.wasWhole) {
+            reportState()
         }
         if outcome.lostChanges {
             delegate?.transportFetchFailed(Self.fellShort, lostChanges: true)

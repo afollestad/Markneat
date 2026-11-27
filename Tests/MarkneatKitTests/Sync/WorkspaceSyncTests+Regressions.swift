@@ -6,6 +6,30 @@ import MarkneatTestSupport
 
 /// What once lost content or never settled between two Macs.
 extension WorkspaceSyncTests {
+    /// A whole fetch the transport makes on its own, as after a server check starts over, settles what a refetch that fell
+    /// short owed, so a refetch asked for later doesn't wait for Sync Now.
+    @Test
+    func aWholeFetchClearsAShortfallSyncNowWaitedFor() async {
+        await syncBoth()
+        macB.sync.wholeFetchFellShort = true
+        macB.transport.resetState()
+        await macB.sync()
+
+        #expect(!macB.sync.wholeFetchFellShort)
+    }
+
+    /// The transport asks for a sync when it would fetch, as when the server is reachable again, and one follows.
+    @Test
+    func theTransportCanAskForASync() async throws {
+        await syncBoth()
+        try macA.write("from A\n", "Asked.md")
+        await macA.sync()
+
+        let macB = macB
+        macB.sync.transportWantsSync()
+        try await waitUntil { macB.read("Asked.md") == "from A\n" }
+    }
+
     @Test
     func aRenameThatChangesOnlyCaseSettles() async throws {
         try macA.write("text\n", "note.md")

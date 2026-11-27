@@ -179,6 +179,9 @@ extension WorkspaceSync {
                 state.needsRefetch = false
                 state.wholeFetchApplied = true
             }
+            // Nothing is owed any more, so a refetch asked for later needn't wait for Sync Now, as when the transport
+            // fetched everything on its own after one fell short.
+            wholeFetchFellShort = false
         }
         return synced.subtracting(delivered).subtracting(judged).filter { $0 != .library }.map { ($0, .deleted) }
     }
@@ -283,6 +286,14 @@ extension WorkspaceSync: SyncTransportDelegate {
         mayGoOut(change)
     }
 
+    func agreedChangeTag(for id: SyncRecordID) -> String? {
+        store?.base(id)?.changeTag
+    }
+
+    func syncedRecordIDs(in zone: SyncZone) -> Set<SyncRecordID> {
+        Set(store?.baseIDs(in: zone) ?? [])
+    }
+
     func transport(didFetch zone: SyncFetchedZone) {
         SyncLog.logger.info("Fetched \(zone.logSummary, privacy: .public)")
         deliveredZones.insert(zone.zone)
@@ -317,6 +328,12 @@ extension WorkspaceSync: SyncTransportDelegate {
     /// Zones are applied as they're delivered, so the state can be kept at once: it's reported only between fetches.
     func transport(didUpdateState state: Data) {
         store?.update { $0.transportState = state }
+    }
+
+    func transportWantsSync() {
+        Task {
+            await syncNow()
+        }
     }
 
     func transportAccountDidChange() {
