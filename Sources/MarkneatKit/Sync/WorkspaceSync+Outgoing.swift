@@ -196,12 +196,8 @@ extension WorkspaceSync {
                 }
                 registry.mergedRemadeFolder(id)
             }
-            var known: [String: WorkspaceScanner.Known] = [:]
-            for entry in store.entries(in: zone).values where !entry.isFolder {
-                known[entry.path] = WorkspaceScanner.Known(size: entry.size, modified: entry.modified, digest: entry.digest)
-            }
             let applied = appliedGeneration[zone, default: 0]
-            guard let items = await WorkspaceScanner.scanInBackground(root, known: known) else {
+            guard let items = await WorkspaceScanner.scanInBackground(root, known: knownFiles(in: zone)) else {
                 report("Markneat couldn't read everything in “\(registry.workspace(id)?.name ?? "a workspace")”, so its changes wait.")
                 return
             }
@@ -220,16 +216,29 @@ extension WorkspaceSync {
         }
     }
 
+    /// What the last compare read of each of the zone's files, so listing its folder reads again only what changed since.
+    func knownFiles(in zone: SyncZone) -> [String: WorkspaceScanner.Known] {
+        guard let store else {
+            return [:]
+        }
+        var known: [String: WorkspaceScanner.Known] = [:]
+        for entry in store.entries(in: zone).values where !entry.isFolder {
+            known[entry.path] = WorkspaceScanner.Known(size: entry.size, modified: entry.modified, digest: entry.digest, fileID: entry.fileID)
+        }
+        return known
+    }
+
     /// Records what the folder holds under the records syncing it (`SyncItemMatcher`), each item left over under a new
-    /// one, and forgets every entry nothing matched.
-    func applyScan(_ items: [ScannedItem], in zone: SyncZone) {
+    /// one, and forgets every entry nothing matched; `movesOnly` records only what matched, and new folders, which a file
+    /// moved into one goes out after, leaving new files and what's gone here to the next compare.
+    func applyScan(_ items: [ScannedItem], in zone: SyncZone, movesOnly: Bool = false) {
         guard let store else {
             return
         }
         let entries = store.entries(in: zone)
         let matcher = SyncItemMatcher(items: items, entries: entries)
         var matched = matcher.matched
-        for item in matcher.unmatched {
+        for item in matcher.unmatched where !movesOnly || item.isFolder {
             matched[newID(for: item, in: zone, taken: entries)] = item
         }
         for (id, item) in matched {
@@ -242,7 +251,7 @@ extension WorkspaceSync {
                 fileID: item.fileID
             ))
         }
-        for id in matcher.vanished.keys {
+        for id in matcher.vanished.keys where !movesOnly {
             store.setEntry(id, nil)
         }
     }

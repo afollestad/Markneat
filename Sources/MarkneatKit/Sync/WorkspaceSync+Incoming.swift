@@ -22,74 +22,6 @@ extension WorkspaceSync {
         }
     }
 
-    // MARK: - Library
-
-    private func applyLibrary(_ fetched: SyncFetchedZone) {
-        guard let store else {
-            return
-        }
-        for record in fetched.changed where record.type.belongs(in: .library) {
-            if record.type == .tombstone, let workspace = record.id.tombstonedWorkspace {
-                let known = store.base(record.id)?.changeTag
-                store.setBase(record.id, SyncBaseStore.Base().agreeing(with: record))
-                if store.state.outgoingWithdrawals.contains(workspace), let known, known != record.changeTag {
-                    // Deleted again since: that deletion stands, and asks here as any does.
-                    store.update { $0.outgoingWithdrawals.remove(workspace) }
-                }
-                // One this Mac withdraws (`withdrawDeletion`) holds no more, though a fetch before the withdrawal goes out
-                // still brings it.
-                let state = store.state
-                if !state.outgoingWithdrawals.contains(workspace), !state.outgoingTombstones.contains(workspace),
-                   !state.outgoingZoneDeletions.contains(workspace) {
-                    store.update { $0.tombstones.insert(workspace) }
-                }
-            } else if record.type == .settings, record.id == .settings {
-                applySettings(record)
-            }
-        }
-        var deleted = fetched.deleted
-        if fetched.isWhole {
-            // A whole fetch reports no deletions: a tombstone known here, this Mac's own whose zone it still owes the
-            // deletion of, or one it withdraws itself, missing from it was withdrawn.
-            let present = Set(fetched.changed.map(\.id))
-            let owed = store.state.outgoingZoneDeletions.filter { store.base(.tombstone($0)) != nil }
-            let known = store.state.tombstones.union(owed).union(store.state.outgoingWithdrawals)
-            deleted += known.map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
-        }
-        for id in deleted {
-            store.removeBase(id)
-            if let workspace = id.tombstonedWorkspace {
-                tombstoneWithdrawn(workspace, inWholeFetch: fetched.isWhole)
-            } else if id == .settings {
-                reconcileSettings()
-            }
-        }
-    }
-
-    private func applySettings(_ record: SyncRecord) {
-        guard let store, syncsSettings else {
-            return
-        }
-        guard record.schemaVersion <= SyncBaseStore.version else {
-            store.update { state in
-                state.settingsDeferred = true
-                state.deferredAt = SyncBaseStore.version
-            }
-            report("Settings changed on a Mac with a newer Markneat; update Markneat here to sync them.")
-            return
-        }
-        guard let remote = SyncPayloads.decode(AppSettings.self, from: record.payload) else {
-            refetchAfterFailure()
-            return
-        }
-        settings.apply(remote: remote)
-        store.setBase(.settings, SyncBaseStore.Base(digest: SyncDigest.of(record.payload)).agreeing(with: record))
-        // Fields edited here more recently go back out; settings matching the server's clear what was queued.
-        reconcileSettings()
-    }
-
-    // MARK: - Workspaces
-
     private func applyWorkspace(_ fetched: SyncFetchedZone, _ id: WorkspaceID) {
         guard let store, takesChanges(in: fetched, for: id) else {
             return
@@ -133,24 +65,54 @@ extension WorkspaceSync {
         applyItems(changed, of: fetched, present: Set(records.map(\.id)), root: root)
     }
 
-    /// Applies a zone's folders, then its deletions and files: files deleted go before files arriving, which may take
-    /// their paths, and folders deleted go last, once emptied.
+    /// Applies a zone's folders, then its deletions and files, over what moved here since the last compare
+    /// (`followMovesSinceCompare`): files deleted go before files arriving, which may take their paths, and folders
+    /// deleted go last, once emptied.
     private func applyItems(_ changed: [SyncRecord], of fetched: SyncFetchedZone, present: Set<SyncRecordID>, root: URL) {
         guard let store else {
             return
         }
+        // Items are placed by the zone's folders (`placement`) when one is new here or a folder moved here, so only then
+        // are they worked out, and again only once something here moved since.
+        let placesNew = changed.contains { ($0.type == .file || $0.type == .folder) && store.entry($0.id) == nil }
+        let needsPlaces = { placesNew || self.queuesFolderChange(in: fetched.zone) }
+        var places = needsPlaces() ? folderPlaces(in: fetched.zone) : .none
+        let listed = followMovesSinceCompare(
+            changed, deletions: deletions(in: fetched, present: present), in: fetched.zone, root: root, moved: places.moved
+        )
+        if listed, needsPlaces() {
+            places = folderPlaces(in: fetched.zone)
+        }
         let folders = changed.filter { $0.type == .folder }.compactMap { record in
             SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload).map { (record, $0) }
         }
-        for (record, payload) in folders.sorted(by: { Self.depth($0.1.path) < Self.depth($1.1.path) }) {
-            applyFolder(record, payload, root: root)
+        // Folders here before new ones, so a folder moving away, at any depth, leaves its place to one made there since
+        // (a move into a folder not made yet makes it), and new ones go into folders moved here as those left them.
+        let byDepth = folders.sorted { Self.depth($0.1.path) < Self.depth($1.1.path) }
+        let new = byDepth.filter { store.entry($0.0.id) == nil }
+        let payloads = Dictionary(folders.map { ($0.0.id, $0.1) }) { first, _ in first }
+        let arriving = Set(folders.map { $0.1.path.lowercased() })
+        let here = movingAwayFirst(byDepth.map(\.0).filter { store.entry($0.id) != nil })
+        for record in here {
+            let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
+            if changed, needsPlaces() {
+                places = folderPlaces(in: fetched.zone)
+            }
+        }
+        for (record, payload) in new {
+            applyFolder(record, payload, root: root, folders: places, arriving: arriving)
         }
         let deletions = deletions(in: fetched, present: present)
         for id in deletions where store.entry(id)?.isFolder != true {
             applyDeletion(id, root: root)
         }
-        for record in changed where record.type == .file {
-            applyFile(record, root: root)
+        // Files here before new ones, so one moving away leaves its place to one made there since.
+        let files = changed.filter { $0.type == .file }
+        if !folders.isEmpty, !files.isEmpty, needsPlaces() {
+            places = folderPlaces(in: fetched.zone)
+        }
+        for record in movingAwayFirst(files.filter { store.entry($0.id) != nil }) + files.filter({ store.entry($0.id) == nil }) {
+            applyFile(record, root: root, folders: places)
         }
         for id in deletions where store.entry(id)?.isFolder == true {
             applyDeletion(id, root: root)
@@ -248,7 +210,10 @@ extension WorkspaceSync {
         store.clearPending(recordID)
     }
 
-    func applyFile(_ record: SyncRecord, root: URL) {
+    /// Applies another Mac's version of a file. Callers follow what moved here since the last compare first
+    /// (`followMovesSinceCompare`), so the version finds the file where it is now; `folders` is `folderPlaces(in:)` as it
+    /// is now, or `.none` when nothing the fetch brings is new here and no folder moved here (`queuesFolderChange`).
+    func applyFile(_ record: SyncRecord, root: URL, folders: FolderPlaces) {
         guard let store else {
             return
         }
@@ -262,8 +227,8 @@ extension WorkspaceSync {
             return
         }
         let entry = store.entry(id)
-        let target = root.appendingPathComponent(payload.path)
-        let open = [entry.map { root.appendingPathComponent($0.path) }, target].compactMap { $0 }
+        let placement = placement(of: payload.path, for: id, folders: folders, root: root)
+        let open = [entry.map { root.appendingPathComponent($0.path) }, root.appendingPathComponent(placement.target)].compactMap { $0 }
         if open.contains(where: { host?.hasUnsavedEdits(at: $0) == true }) {
             SyncLog.logger.info("Held a file's change until its unsaved edits are saved")
             hold(record)
@@ -274,8 +239,13 @@ extension WorkspaceSync {
             refetchAfterFailure()
             return
         }
-        let agreed = SyncBaseStore.Base(path: payload.path, digest: SyncDigest.of(incoming), origin: payload.origin).agreeing(with: record)
-        var place = FilePlacement(id: id, root: root, incoming: incoming, agreed: agreed, editedOn: payload.editedOn, basedOn: payload.basedOn)
+        let agreed = SyncBaseStore.Base(
+            path: placement.agreed, digest: SyncDigest.of(incoming), origin: payload.origin, movedFrom: placement.movedFrom
+        ).agreeing(with: record)
+        var place = FilePlacement(
+            id: id, root: root, target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
+            editedOn: payload.editedOn, basedOn: payload.basedOn
+        )
         let applied = if let entry, let local = currentDigest(of: entry, id: id, root: root) {
             applyOverLocal(&place, entry: entry, localDigest: local)
         } else {
@@ -300,6 +270,10 @@ extension WorkspaceSync {
     struct FilePlacement {
         let id: SyncRecordID
         let root: URL
+        /// Where the file goes here, which can differ from where it's agreed (`placement`).
+        let target: String
+        /// The zone's folders, which say whether a file moved here or only with its folder.
+        let folders: FolderPlaces
         let incoming: Data
         let agreed: SyncBaseStore.Base
         let editedOn: String?
@@ -310,13 +284,15 @@ extension WorkspaceSync {
     /// The record's file is here: written over, moved, merged, kept beside a conflict copy of theirs, or, unchanged here
     /// but not known to come before theirs, set beside it (`setAside`). `false` when a write or move it needed failed.
     private func applyOverLocal(_ place: inout FilePlacement, entry: SyncBaseStore.Entry, localDigest: String) -> Bool {
-        guard let store, let path = place.agreed.path else {
+        guard let store else {
             return false
         }
+        let path = place.target
         let base = store.base(place.id)
         // Nothing agreed since this Mac forgot the zone: the file as last agreed before says whether it changed here.
         let agreedHere = base?.digest ?? store.priorDigest(of: entry.path, in: place.id.zone)
-        let movedHere = base != nil && entry.path != base?.path
+        // Not where its folder's move here carried it: theirs, as a rename inside the folder, applies.
+        let movedHere = base != nil && entry.path != base?.path && !place.folders.carried(base?.path, to: entry.path)
         var finalPath = entry.path
         if !movedHere, entry.path != path {
             guard makeRoom(at: path, for: place.id, root: place.root), let moved = move(entry.path, to: path, root: place.root) else {
@@ -413,9 +389,10 @@ extension WorkspaceSync {
     /// version here, the other kept as a conflict copy; and of two synced records claiming one path, the lesser ID keeps
     /// it, as every Mac decides alike, and the other moves to a free name. `false` when a write or move it needed failed.
     private func placeNew(_ place: inout FilePlacement) -> Bool {
-        guard let store, let path = place.agreed.path else {
+        guard let store else {
             return false
         }
+        let path = place.target
         let target = place.root.appendingPathComponent(path)
         guard let occupant = WorkspaceScanner.item(at: target, path: path) else {
             return write(place.incoming, at: path, id: place.id, root: place.root)

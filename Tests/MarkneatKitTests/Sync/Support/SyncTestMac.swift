@@ -89,6 +89,12 @@ final class SyncTestMac {
         return url
     }
 
+    /// Moves an item in the workspace's folder, as Finder would.
+    func move(_ path: String, to destination: String, in workspace: WorkspaceID = .notes) throws {
+        let folder = folder(workspace)
+        try FileManager.default.moveItem(at: folder.appendingPathComponent(path), to: folder.appendingPathComponent(destination))
+    }
+
     func read(_ path: String, in workspace: WorkspaceID = .notes) -> String? {
         (try? Data(contentsOf: folder(workspace).appendingPathComponent(path))).flatMap { String(bytes: $0, encoding: .utf8) }
     }

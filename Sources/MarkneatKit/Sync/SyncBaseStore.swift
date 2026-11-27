@@ -25,6 +25,11 @@ final class SyncBaseStore {
         var changeTag: String?
         /// A file's `SyncPayloads.File.origin`, carried into each version this Mac sends.
         var origin: String?
+        /// The path the server's version still names, once `path` followed the folder another Mac moved
+        /// (`WorkspaceSync.moveEntries`), or a version naming it was placed by that move (`WorkspaceSync.placement`): a
+        /// version placing the item in the same folder again, as it was or renamed, comes from a Mac that hadn't seen the
+        /// move.
+        var movedFrom: String?
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {

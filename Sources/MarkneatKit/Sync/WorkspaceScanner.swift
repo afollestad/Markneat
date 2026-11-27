@@ -15,7 +15,7 @@ struct ScannedItem: Equatable, Sendable {
 
 /// Lists what syncs in a workspace's folder: every folder and file but hidden ones and symlinks, which no other Mac
 /// could resolve. Reading a file's content is the expensive part, so a file whose size and modification date match
-/// what's `known` keeps its known digest.
+/// what's `known` of its path, or of its file identifier once renamed, keeps its known digest.
 enum WorkspaceScanner {
     /// Files larger than this don't sync: iCloud takes them, but slowly, and a workspace of notes rarely holds one.
     static let maximumBytes = 50 * 1_024 * 1_024
@@ -24,6 +24,7 @@ enum WorkspaceScanner {
         let size: Int?
         let modified: Date?
         let digest: String?
+        var fileID: UInt64?
     }
 
     /// What's in `root`, off the main actor; `nil` when the folder can't be listed, which must never read as every item
@@ -52,6 +53,7 @@ enum WorkspaceScanner {
         ) else {
             return nil
         }
+        let renamed = Dictionary(known.values.compactMap { item in item.fileID.map { ($0, item) } }) { first, _ in first }
         let rootComponents = root.standardizedFileURL.pathComponents.count
         var items: [ScannedItem] = []
         for case let url as URL in enumerator {
@@ -74,11 +76,9 @@ enum WorkspaceScanner {
                 fileID: values.fileIdentifier
             )
             if let size = values.fileSize, size <= maximumBytes {
-                if let known = known[path], known.size == size, known.modified == values.contentModificationDate, known.digest != nil {
-                    item.digest = known.digest
-                } else {
-                    item.digest = SyncDigest.ofFile(url)
-                }
+                let known = known[path] ?? values.fileIdentifier.flatMap { renamed[$0] }
+                item.digest = known.flatMap { $0.size == size && $0.modified == values.contentModificationDate ? $0.digest : nil }
+                    ?? SyncDigest.ofFile(url)
             }
             items.append(item)
         }

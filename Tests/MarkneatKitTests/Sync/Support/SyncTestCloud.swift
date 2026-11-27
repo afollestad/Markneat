@@ -156,6 +156,13 @@ final class SyncTestCloud {
         }
         return files
     }
+
+    /// The folders a workspace's zone holds, by path.
+    func folders(in workspace: WorkspaceID) -> Set<String> {
+        Set(records.filter { $0.key.zone == .workspace(workspace) && $0.value.type == .folder }.compactMap { record in
+            SyncPayloads.decode(SyncPayloads.Folder.self, from: record.value.payload)?.path
+        })
+    }
 }
 
 /// One Mac's connection to `SyncTestCloud`, sending and fetching only when a test says so. Fetched content larger than
@@ -184,6 +191,8 @@ final class SyncTestTransport: SyncTransport {
     /// Whether a fetch delivers the library zone after the workspaces' rather than first, as `CKSyncEngine` may in an
     /// incremental fetch.
     var deliversLibraryLast = false
+    /// Reorders each zone's changed records as a fetch delivers them, which `CKSyncEngine` does in no particular order.
+    var ordersDelivery: (([SyncRecord]) -> [SyncRecord])?
 
     init(cloud: SyncTestCloud, staging: URL) {
         self.cloud = cloud
@@ -290,9 +299,10 @@ final class SyncTestTransport: SyncTransport {
         let rank = { (zone: SyncZone) in self.deliversLibraryLast && zone == .library ? 1 : 0 }
         for (zone, ids) in changed.sorted(by: { (rank($0.key), $0.key.name) < (rank($1.key), $1.key.name) }) {
             let sorted = ids.sorted()
+            let changed = sorted.compactMap { cloud.record($0).map(staged) }
             delegate?.transport(didFetch: SyncFetchedZone(
                 zone: zone,
-                changed: sorted.compactMap { cloud.record($0).map(staged) },
+                changed: ordersDelivery?(changed) ?? changed,
                 deleted: sorted.filter { cloud.record($0) == nil },
                 isWhole: isWhole
             ))

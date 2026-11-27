@@ -37,7 +37,13 @@ extension WorkspaceSync {
                 continue
             }
             appliedGeneration[id.zone, default: 0] += 1
-            applyFile(record, root: root)
+            // Saved and compared, then renamed before the next compare: it applies where the file is now.
+            let needsPlaces = { self.store?.entry(id) == nil || self.queuesFolderChange(in: id.zone) }
+            var places = needsPlaces() ? folderPlaces(in: id.zone) : .none
+            if followMovesSinceCompare([record], deletions: [], in: id.zone, root: root, moved: places.moved), needsPlaces() {
+                places = folderPlaces(in: id.zone)
+            }
+            applyFile(record, root: root, folders: places)
         }
     }
 
