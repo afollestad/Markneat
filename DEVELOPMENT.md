@@ -129,7 +129,7 @@ The schema forms in Development as Markneat Dev saves records. Before releasing 
 
 ### Trying sync on one Mac
 
-`./scripts/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies "<Mac> (2)". The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
+`./scripts/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies `<Mac> (2)`. The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
 
 Sync logs what it fetches and sends, in counts and CloudKit error codes, never a note's name or content; the process ID tells two copies' lines apart:
 
@@ -137,7 +137,13 @@ Sync logs what it fetches and sends, in counts and CloudKit error codes, never a
 /usr/bin/log stream --level info --predicate 'subsystem == "com.afollestad.markneat.debug" AND category == "sync"'
 ```
 
-For CloudKit's own messages too, use the predicate `(subsystem == "com.afollestad.markneat.debug" AND category == "sync") OR subsystem == "com.apple.cloudkit"`. The records themselves show in the [CloudKit Console](https://icloud.developer.apple.com/), under the Development environment's private database.
+CloudKit also logs each operation Markneat Dev starts and each step of its sync engine, with most details kept `<private>`. `subsystem == "com.apple.cloudkit"` alone matches every process's CloudKit messages, and a release build's process is also named Markneat, so match the debug bundle's path:
+
+```sh
+/usr/bin/log stream --level info --predicate 'processImagePath CONTAINS "/debug/Markneat.app/" AND (subsystem == "com.apple.cloudkit" OR (subsystem == "com.afollestad.markneat.debug" AND category == "sync"))'
+```
+
+The records themselves show in the [CloudKit Console](https://icloud.developer.apple.com/), under the Development environment's private database, once you choose Act as iCloud Account and sign in to the account Markneat Dev uses.
 
 ## App data
 
