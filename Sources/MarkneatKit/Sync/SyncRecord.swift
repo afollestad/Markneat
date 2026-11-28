@@ -137,6 +137,9 @@ struct SyncRecord: Equatable, Sendable {
     var serverModifiedAt: Date?
     /// The server's tag for this version (`CKRecord.recordChangeTag`), the same however the record reached this Mac.
     var changeTag: String?
+    /// When the server first saved the record, the same for each of its versions: one made again, as a workspace's
+    /// record in a zone deleted and made again under its name, has a later one.
+    var serverCreatedAt: Date?
 
     init(
         id: SyncRecordID,
@@ -147,7 +150,8 @@ struct SyncRecord: Equatable, Sendable {
         editedAt: Date = .distantPast,
         systemFields: Data? = nil,
         serverModifiedAt: Date? = nil,
-        changeTag: String? = nil
+        changeTag: String? = nil,
+        serverCreatedAt: Date? = nil
     ) {
         self.id = id
         self.type = type
@@ -158,6 +162,7 @@ struct SyncRecord: Equatable, Sendable {
         self.systemFields = systemFields
         self.serverModifiedAt = serverModifiedAt
         self.changeTag = changeTag
+        self.serverCreatedAt = serverCreatedAt
     }
 
     /// When the edit happened, as far as a merge may trust it.

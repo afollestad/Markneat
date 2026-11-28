@@ -41,6 +41,15 @@ extension WorkspaceSync {
         guard adoptIfNew(id, from: records) else {
             return
         }
+        if isMadeAgain(fetched, records: records) {
+            // A whole fetch brings the new zone whole, merging now; anything else waits for one.
+            let mergesNow = fetched.isWhole && records.contains { $0.id == .workspace(id) }
+            SyncLog.logger.notice("A workspace's zone was made again; merging with it by content\(mergesNow ? "" : " once fetched whole")")
+            forgetToMerge(id, refetching: !mergesNow)
+            guard mergesNow else {
+                return
+            }
+        }
         guard syncRoot(of: id) != nil else {
             holdAway(id)
             return

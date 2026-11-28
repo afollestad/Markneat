@@ -29,6 +29,10 @@ final class SyncTestCloud {
     var contentLimit: Int?
     /// Why zone saves are refused, as with iCloud storage full; `nil` takes them.
     var refusesZoneSaves: String?
+    /// Whether each record's tag counts its own saves, starting again once it's made afresh, as CloudKit's do, so a record
+    /// in a zone made again can carry the tag the old one had; otherwise every change takes the next of one sequence.
+    var tagsCountPerRecord = false
+    private var versions: [SyncRecordID: Int] = [:]
 
     func now() -> Date {
         time += 0.001
@@ -48,9 +52,11 @@ final class SyncTestCloud {
         zones.insert(record.id.zone)
         sequence += 1
         var stored = record
-        stored.systemFields = Data("tag-\(sequence)".utf8)
-        stored.changeTag = "tag-\(sequence)"
+        let tag = nextTag(for: record.id)
+        stored.systemFields = Data(tag.utf8)
+        stored.changeTag = tag
         stored.serverModifiedAt = now()
+        stored.serverCreatedAt = records[record.id]?.serverCreatedAt ?? stored.serverModifiedAt
         records[record.id] = stored
         recordLog.append((sequence, record.id))
     }
@@ -77,12 +83,24 @@ final class SyncTestCloud {
         sequence += 1
         var saved = record
         saved.content = content
-        saved.systemFields = Data("tag-\(sequence)".utf8)
-        saved.changeTag = "tag-\(sequence)"
+        let tag = nextTag(for: record.id)
+        saved.systemFields = Data(tag.utf8)
+        saved.changeTag = tag
         saved.serverModifiedAt = now()
+        saved.serverCreatedAt = records[record.id]?.serverCreatedAt ?? saved.serverModifiedAt
         records[record.id] = saved
         recordLog.append((sequence, record.id))
         return .saved(saved)
+    }
+
+    /// The tag of `id`'s next version (`tagsCountPerRecord`).
+    private func nextTag(for id: SyncRecordID) -> String {
+        guard tagsCountPerRecord else {
+            return "tag-\(sequence)"
+        }
+        let version = (records[id] == nil ? 0 : versions[id] ?? 0) + 1
+        versions[id] = version
+        return "tag-\(version)"
     }
 
     func delete(_ id: SyncRecordID) -> SyncSendResult {
@@ -115,10 +133,11 @@ final class SyncTestCloud {
         let records: [SyncRecordID: SyncRecord]
         let recordLog: [(sequence: Int, id: SyncRecordID)]
         let zoneLog: [ZoneDeletion]
+        let versions: [SyncRecordID: Int]
     }
 
     func snapshot() -> Snapshot {
-        Snapshot(account: account, zones: zones, records: records, recordLog: recordLog, zoneLog: zoneLog)
+        Snapshot(account: account, zones: zones, records: records, recordLog: recordLog, zoneLog: zoneLog, versions: versions)
     }
 
     /// Signs back in to the account `snapshot` was taken of, as it was then.
@@ -128,6 +147,7 @@ final class SyncTestCloud {
         records = snapshot.records
         recordLog = snapshot.recordLog
         zoneLog = snapshot.zoneLog
+        versions = snapshot.versions
     }
 
     /// Signs in as another account, whose database is empty: nothing of the last one's is visible, deleted or not.
@@ -193,6 +213,10 @@ final class SyncTestTransport: SyncTransport {
     var deliversLibraryLast = false
     /// Reorders each zone's changed records as a fetch delivers them, which `CKSyncEngine` does in no particular order.
     var ordersDelivery: (([SyncRecord]) -> [SyncRecord])?
+    /// Zones deleted and made again since a fetch last looked, which, as `CloudKitSyncTransport` does, no fetch delivers
+    /// but a whole one, every other falling short until one ends whole. Unlike the real one's, it's lost with this
+    /// transport, and sends into such a zone aren't held back.
+    private var held: Set<SyncZone> = []
 
     init(cloud: SyncTestCloud, staging: URL) {
         self.cloud = cloud
@@ -282,22 +306,9 @@ final class SyncTestTransport: SyncTransport {
             delegate?.transportDidFinishFetching(wasWhole: false)
             return
         }
-        for entry in cloud.zoneLog where !isWhole && entry.sequence > seen && !cloud.zones.contains(entry.zone) {
-            delegate?.transport(didDeleteZone: entry.zone, reason: entry.reason)
-        }
-        var changed: [SyncZone: Set<SyncRecordID>] = [:]
-        if isWhole {
-            for zone in cloud.zones {
-                changed[zone] = []
-            }
-        }
-        for entry in cloud.recordLog where entry.sequence > seen && cloud.zones.contains(entry.id.zone) {
-            if !isWhole || cloud.record(entry.id) != nil {
-                changed[entry.id.zone, default: []].insert(entry.id)
-            }
-        }
+        reportZoneDeletions(isWhole: isWhole)
         let rank = { (zone: SyncZone) in self.deliversLibraryLast && zone == .library ? 1 : 0 }
-        for (zone, ids) in changed.sorted(by: { (rank($0.key), $0.key.name) < (rank($1.key), $1.key.name) }) {
+        for (zone, ids) in changedRecords(isWhole: isWhole).sorted(by: { (rank($0.key), $0.key.name) < (rank($1.key), $1.key.name) }) {
             let sorted = ids.sorted()
             let changed = sorted.compactMap { cloud.record($0).map(staged) }
             delegate?.transport(didFetch: SyncFetchedZone(
@@ -314,12 +325,46 @@ final class SyncTestTransport: SyncTransport {
         if isWhole {
             endsNextWholeAsIncremental = false
         }
+        // Only a fetch ending whole lets a zone made again go, as `CloudKitTransportState.remade`.
+        if countsAsWhole {
+            held = []
+        } else if !held.isEmpty {
+            delegate?.transportFetchFailed("Fell short", lostChanges: true)
+        }
         delegate?.transportDidFinishFetching(wasWhole: countsAsWhole)
     }
 
     func resetState() {
         seen = 0
         resets += 1
+    }
+
+    /// Reports the zones deleted since the last fetch, and holds those deleted and made again since.
+    private func reportZoneDeletions(isWhole: Bool) {
+        guard !isWhole else {
+            return
+        }
+        for entry in cloud.zoneLog where entry.sequence > seen && !cloud.zones.contains(entry.zone) {
+            delegate?.transport(didDeleteZone: entry.zone, reason: entry.reason)
+        }
+        held.formUnion(cloud.zoneLog.filter { $0.sequence > seen && cloud.zones.contains($0.zone) }.map(\.zone))
+    }
+
+    /// The records each zone the fetch delivers changed since the last one, or holds in a whole fetch, every zone there.
+    private func changedRecords(isWhole: Bool) -> [SyncZone: Set<SyncRecordID>] {
+        var changed: [SyncZone: Set<SyncRecordID>] = [:]
+        if isWhole {
+            for zone in cloud.zones {
+                changed[zone] = []
+            }
+        }
+        let delivers = { (zone: SyncZone) in self.cloud.zones.contains(zone) && (isWhole || !self.held.contains(zone)) }
+        for entry in cloud.recordLog where entry.sequence > seen && delivers(entry.id.zone) {
+            if !isWhole || cloud.record(entry.id) != nil {
+                changed[entry.id.zone, default: []].insert(entry.id)
+            }
+        }
+        return changed
     }
 
     /// The record as a fetch delivers it: content too large to travel inline comes as a file of its own.

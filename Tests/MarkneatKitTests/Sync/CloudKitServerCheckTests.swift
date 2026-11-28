@@ -145,6 +145,19 @@ struct CloudKitServerCheckTests {
         #expect(CloudKitServerCheck.wanted(read) { agreed[$0] }.isEmpty)
     }
 
+    /// CloudKit's tags are small counters, so a zone made again can hold a workspace record tagged as the old one was:
+    /// read from the start, the zone brings it anyway, whose creation time tells the two apart.
+    @Test
+    func aZoneReadFromTheStartBringsItsWorkspaceRecordWhateverItsTag() {
+        let workspace = version(SyncRecordID.workspaceName, "3")
+        var zone = CloudKitServerCheck.ZoneVersions(zone: notes, changed: [workspace, version("own", "1")])
+        let agreed = [workspace.id: "3", id("own"): "1"]
+
+        #expect(CloudKitServerCheck.wanted(CloudKitServerCheck.Read(zones: [zone])) { agreed[$0] }.isEmpty)
+        zone.isFromStart = true
+        #expect(CloudKitServerCheck.wanted(CloudKitServerCheck.Read(zones: [zone])) { agreed[$0] } == [workspace.id])
+    }
+
     /// A zone made again since its deletion isn't reported deleted, which would set the workspace aside: once every other
     /// zone was read, the check falls short, so everything is fetched again. Other zones deleted are reported; a purge or
     /// reset stops sync.
@@ -182,13 +195,14 @@ struct CloudKitServerCheckTests {
             CloudKitServerCheck.ZoneVersions(zone: .library, isFromStart: true)
         ])
         let synced: [SyncZone: Set<SyncRecordID>] = [
-            notes: [id("a"), id("b"), id("d"), id("c")],
+            notes: [id("a"), id("b"), id("d"), id("c"), id(SyncRecordID.workspaceName)],
             other: [id("x", in: other), id("y", in: other)],
             .library: [SyncRecordID.tombstone(.make())]
         ]
 
         let completed = CloudKitServerCheck.completing(read) { synced[$0] ?? [] }
-        #expect(completed.zones[0].deleted == [id("b"), id("c"), id("d")])
+        #expect(completed.zones[0].deleted == [id("b"), id("c"), id("d"), id(SyncRecordID.workspaceName)],
+                "The workspace's own record among them, which says the zone was made again (`WorkspaceSync.isMadeAgain`)")
         #expect(completed.zones[1].deleted.isEmpty, "Read from its token, it listed its own deletions")
         #expect(completed.zones[2].deleted.isEmpty, "The library's withdrawals settle only through a whole fetch")
     }

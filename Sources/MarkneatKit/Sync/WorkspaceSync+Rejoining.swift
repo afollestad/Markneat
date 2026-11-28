@@ -1,7 +1,8 @@
 import Foundation
 
 /// Workspaces coming back to sync after this Mac kept them out of it: Sync Again, and a deletion still asked about that
-/// another Mac withdrew. Either merges with whatever the zone holds by content, as a first sync does.
+/// another Mac withdrew; and a zone made again while this Mac saw neither (`isMadeAgain`). Each merges with whatever the
+/// zone holds by content, as a first sync does.
 extension WorkspaceSync {
     /// Syncs a workspace kept on this Mac (`detachedWorkspaces`) again, under its ID: a Mac that deleted it adopts it as
     /// new, one still asking whether to delete it stops asking, and one that kept it too merges with it once it syncs it
@@ -53,6 +54,8 @@ extension WorkspaceSync {
             return
         }
         store.forget(.workspace(id), keepingPriorDigests: true)
+        // What waited for unsaved edits names the forgotten records; the whole fetch brings the zone's own versions again.
+        dropHeld(in: .workspace(id))
         // A file deleted since says nothing of one made at its path later, which would claim to follow it.
         let prior = store.priorDigests(in: .workspace(id))
         if !prior.isEmpty, let root = registry.intactDirectory(for: id), let present = Self.lowercasedPaths(under: root) {
@@ -65,6 +68,31 @@ extension WorkspaceSync {
             store.update { $0.needsRefetch = true }
         }
     }
+
+    /// Whether `fetched` is a zone deleted and made again under the name of the one this Mac agreed, as by Sync Again on a
+    /// Mac that kept the workspace, while this Mac saw neither the deletion nor its withdrawal: its workspace's record was
+    /// first saved apart from the one agreed, or the zone comes without it, whole or listing it deleted, which Markneat
+    /// never does apart from the zone (a zone made again ahead of its records). Applied over what this Mac agreed of the old
+    /// zone, each synced item the new one lacks would go to the Trash as deleted; so it merges by content instead
+    /// (`forgetToMerge`), as a Mac that was asked does (`tombstoneWithdrawn`). Once merged, the record agreed is the new
+    /// zone's, so this holds once for each remake.
+    func isMadeAgain(_ fetched: SyncFetchedZone, records: [SyncRecord]) -> Bool {
+        guard let store, let id = fetched.zone.workspace, let agreed = store.base(.workspace(id)) else {
+            return false
+        }
+        guard let record = records.first(where: { $0.id == .workspace(id) }) else {
+            // Listed as deleted, as the server check does for a zone it reads from the start that lacks it (`completing`).
+            return fetched.isWhole || fetched.deleted.contains(.workspace(id))
+        }
+        guard let created = record.serverCreatedAt, let agreedCreated = agreed.createdAt else {
+            return false
+        }
+        return abs(created.timeIntervalSince(agreedCreated)) > Self.createdApart
+    }
+
+    /// How far apart from the one agreed a workspace record must have been first saved to be another (`isMadeAgain`):
+    /// the server reports the same time for each version of one record, and a remake follows the original by far more.
+    static let createdApart: TimeInterval = 0.001
 
     /// Every item's path under `root`, lowercased as prior digests are kept, whatever case the volume keeps; `nil` when a
     /// folder can't be listed, which says nothing of what's gone.

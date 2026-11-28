@@ -81,6 +81,12 @@ extension WorkspaceSync {
         case .zoneMissing(let id):
             zoneMissing(for: id)
         case .missingOnServer(let id):
+            // A workspace's own record goes only with its zone, so the zone was made again: saved afresh, it would pass for
+            // the old zone's own, hiding the remake (`isMadeAgain`).
+            if id.name == SyncRecordID.workspaceName, let workspace = id.zone.workspace, isSyncable(workspace) {
+                forgetToMerge(workspace, refetching: true)
+                return
+            }
             store.forgetServerVersion(of: id)
             transport.enqueue([.save(id)])
         case .tooLarge:
@@ -91,7 +97,8 @@ extension WorkspaceSync {
     }
 
     /// Takes `record` as agreed, measuring the clock skew from it, and its change as sent unless this Mac's copy differs
-    /// from it still, as when it was edited while the save was out.
+    /// from it still, as when it was edited while the save was out; unless it's the workspace's own record, first saved
+    /// apart from the one agreed, which says the zone was made again.
     private func saved(_ record: SyncRecord) {
         guard let store else {
             return
@@ -108,6 +115,14 @@ extension WorkspaceSync {
         }
         if let workspace = id.zone.workspace, !isSyncable(workspace) {
             // Saved as the workspace was deleted or set aside here: nothing of it is kept.
+            return
+        }
+        if let workspace = id.zone.workspace, record.type == .workspace, let agreed = store.base(id)?.createdAt,
+           let created = record.serverCreatedAt, abs(created.timeIntervalSince(agreed)) > Self.createdApart {
+            // While a base is held, only a zone made again gives a save another record: tags restart there, so this Mac's
+            // version of the old zone's record can land on the new one's as an update, and agreed it would hide the remake
+            // (`isMadeAgain`).
+            forgetToMerge(workspace, refetching: true)
             return
         }
         let base = Self.agreedBase(of: record).agreeing(with: record)

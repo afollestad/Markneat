@@ -22,12 +22,18 @@ extension SyncBaseStore {
         /// version placing the item in the same folder again, as it was or renamed, comes from a Mac that hadn't seen the
         /// move.
         var movedFrom: String?
+        /// When the server first saved a workspace's record (`SyncRecord.serverCreatedAt`), which tells the zone this Mac
+        /// agreed from one deleted and made again under its name (`WorkspaceSync.isMadeAgain`); kept for that record alone.
+        var createdAt: Date?
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {
             var base = self
             base.systemFields = record.systemFields
             base.changeTag = record.changeTag
+            if record.type == .workspace {
+                base.createdAt = record.serverCreatedAt
+            }
             return base
         }
     }
@@ -126,9 +132,9 @@ extension SyncBaseStore {
         /// was withdrawn, or whose folder was made again at a launch (`InternalWorkspaceRegistry.remadeFolders`), whose
         /// zone this Mac forgot; holding another Mac's change that waited for unsaved edits as sync stopped
         /// (`WorkspaceSync.flush`); held back for a newer Markneat's records until an update; whose changes arrived
-        /// while its folder was moved outside Markneat (`WorkspaceSync.syncRoot`); or whose records' file was lost
-        /// (`SyncBaseStore.loadZones`). Nothing of theirs that never synced goes out until a whole fetch has applied what
-        /// the zone already holds.
+        /// while its folder was moved outside Markneat (`WorkspaceSync.syncRoot`); whose records' file was lost
+        /// (`SyncBaseStore.loadZones`); or whose zone was made again unseen (`WorkspaceSync.isMadeAgain`). Nothing of
+        /// theirs that never synced goes out until a whole fetch has applied what the zone already holds.
         var rejoining: Set<WorkspaceID> = []
         /// Workspaces whose zone's records a fetch skipped while they were deleted or asked about here, so withdrawing that
         /// deletion fetches everything again.

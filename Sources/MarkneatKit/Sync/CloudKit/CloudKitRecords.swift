@@ -100,7 +100,8 @@ enum CloudKitRecords {
             editedAt: (values[editedAtField] as? Date) ?? ckRecord.modificationDate ?? .distantPast,
             systemFields: archive(ckRecord),
             serverModifiedAt: ckRecord.modificationDate,
-            changeTag: ckRecord.recordChangeTag
+            changeTag: ckRecord.recordChangeTag,
+            serverCreatedAt: ckRecord.creationDate
         )
     }
 

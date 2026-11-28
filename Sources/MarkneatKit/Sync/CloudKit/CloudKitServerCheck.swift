@@ -146,13 +146,15 @@ enum CloudKitServerCheck {
     }
 
     /// The records of `read` to fetch in full: those whose version isn't the one this Mac agreed on (`agreed`); none when
-    /// sync stops (`resetsSync`).
+    /// sync stops (`resetsSync`). A zone read from the start brings its workspace's own record whatever its tag: tags are
+    /// small counters, so a zone made again can reuse the old one's, and only creation times tell (`WorkspaceSync.isMadeAgain`).
     static func wanted(_ read: Read, agreed: (SyncRecordID) -> String?) -> [SyncRecordID] {
         guard !read.resetsSync else {
             return []
         }
         return read.zones.flatMap { zone in
-            zone.changed.filter { $0.changeTag == nil || agreed($0.id) != $0.changeTag }.map(\.id)
+            let always = zone.isFromStart ? SyncRecordID.workspaceName : nil
+            return zone.changed.filter { $0.changeTag == nil || agreed($0.id) != $0.changeTag || $0.id.name == always }.map(\.id)
         }
     }
 
