@@ -18,8 +18,8 @@ public enum LinkFollower {
 
     public struct Outcome: Sendable, Equatable {
         public var followed: [FollowedNote] = []
-        /// Notes that still lead where the item was: one Markneat can't read as Markdown or write back (too large, not
-        /// text, read-only), or one with a link the re-parse check refused.
+        /// Notes that still lead where the item was: one Markneat read but can't write back (read-only, or locked), or
+        /// one with a link the re-parse check refused; with `reportingSkipped`, one it left unread too (`look`).
         public var unrewritten: [URL] = []
 
         public init() {}
@@ -60,7 +60,10 @@ public enum LinkFollower {
         for note in followed {
             // A renamed folder's own note went back with it.
             let url = returned(note.url, from: new, to: old)
-            guard FileNames.exists(url) else {
+            // One gone, or that can't be read without holding things up (evicted to iCloud, which a read would download), is
+            // reported, not read.
+            var info = stat()
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, WorkspaceSearcher.isReadable(info) else {
                 unrestored.append(url)
                 continue
             }
@@ -214,9 +217,28 @@ public enum LinkFollower {
             } else {
                 return nil
             }
-            let suffix = AssetAwareMover.splitPath(destination.trimmingCharacters(in: .whitespaces)).suffix
+            // A spelling that still leads there, and isn't the old name as written (a note renamed only in case, written in
+            // a third, where the volume doesn't tell case apart), stays as written. The old name takes the new case, as
+            // a reader that tells case apart (a website, Linux) needs.
+            guard comparable(target.path) != comparable(path) || namesOldExactly(file, reaching: path) else {
+                return nil
+            }
+            let (written, suffix) = AssetAwareMover.splitPath(destination.trimmingCharacters(in: .whitespaces))
             let from = URL(fileURLWithPath: folder.canonicalFilePath)
-            return AssetAwareMover.encoded(AssetAwareMover.relativePath(of: target, from: from)) + suffix
+            let relative = AssetAwareMover.encoded(AssetAwareMover.relativePath(of: target, from: from))
+            // A folder written with its slash keeps it.
+            return relative + (written.hasSuffix("/") && !relative.hasSuffix("/") ? "/" : "") + suffix
+        }
+
+        /// Whether `file`, a link's target as written, spells the item's old name exactly, case and all: its component
+        /// for the item, counted from its end, as `path` (`file` resolved, which takes the case on disk) reaches past it.
+        private func namesOldExactly(_ file: URL, reaching path: String) -> Bool {
+            let rest = (path as NSString).pathComponents.count - (old as NSString).pathComponents.count
+            let written = file.standardizedFileURL.pathComponents
+            guard rest >= 0, written.count > rest else {
+                return false
+            }
+            return written[written.count - 1 - rest] == (old as NSString).lastPathComponent
         }
 
         private func comparable(_ path: String) -> String {

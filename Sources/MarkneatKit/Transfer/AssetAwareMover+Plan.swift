@@ -200,7 +200,9 @@ struct TransferPlan {
         guard written.path != target.standardizedFileURL.path else {
             return nil
         }
-        return AssetAwareMover.encoded(AssetAwareMover.relativePath(of: target, from: document.landingDirectory)) + suffix
+        let relative = AssetAwareMover.encoded(AssetAwareMover.relativePath(of: target, from: document.landingDirectory))
+        // A folder written with its slash keeps it.
+        return relative + (path.hasSuffix("/") && !relative.hasSuffix("/") ? "/" : "") + suffix
     }
 
     /// `preferred`, or, when a different file already holds it, the first free `name-2.png`-style name beside it. A

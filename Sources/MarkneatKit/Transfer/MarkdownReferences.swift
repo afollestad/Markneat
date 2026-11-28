@@ -1,7 +1,8 @@
 import Foundation
 
 /// Where a Markdown document names other files, rewritten in its source with every other byte kept: inline links' and
-/// images' destinations, link reference definitions', and HTML tags' `src`, `href`, and each `srcset` URL.
+/// images' destinations (a footnote definition's too, raw here but read as a paragraph where footnotes are shown), link
+/// reference definitions', and HTML tags' `src`, `href`, and each `srcset` URL.
 ///
 /// The scan reads syntax, not structure, so it also finds look-alikes inside code spans, code blocks, and raw text.
 /// `rewrite(_:_:)` keeps only edits a re-parse confirms (`readsAsRewrite(of:_:transform:)`): the document must read
@@ -196,7 +197,10 @@ public enum MarkdownReferences {
                     }
                 }
             case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
-                for candidate in candidates(in: text) {
+                // What isn't read as a paragraph is counted as written, so a rewrite refused there is reported.
+                let reading = footnoteReading(text, references: document.references)
+                reading.contents.forEach(collect)
+                for candidate in reading.raw.flatMap({ candidates(in: String($0)) }) {
                     counts[candidate.destination, default: 0] += 1
                 }
             default:
@@ -300,6 +304,11 @@ public enum MarkdownReferences {
                 cells.forEach(collect)
             case .text(let text) where leaf.kind == .htmlBlock:
                 collect(html: text)
+            case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
+                // A footnote shows its images where footnotes are shown.
+                let reading = footnoteReading(text, references: document.references)
+                reading.contents.forEach(collect)
+                reading.raw.forEach { collect(html: String($0)) }
             default:
                 break
             }

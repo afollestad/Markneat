@@ -143,6 +143,8 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
     /// The file operation or undo under way, which the next one waits for (`serially`).
     @ObservationIgnored var transferring: Task<Void, Never>?
+    /// Auto-naming's link follows waiting their turn (`autoName`), which a later name of the same file joins.
+    var waitingNameFollows: [NameFollow] = []
     /// The undo manager tests hand in, as there's no window (`fileUndoManager`).
     @ObservationIgnored var undoManagerOverride: UndoManager?
     /// The file steps on the undo manager, or under way, for taking them off (`dropAllFileUndo`).
@@ -316,7 +318,7 @@ final class WorkspaceWindowModel {
         }
         await document.finishEditing()
         autoNameTimer?.cancel()
-        if await services.sessions.release(session, by: owner) {
+        if await releaseClosing(session) {
             services.windows.sessionReleased(at: session.url)
         } else {
             services.sessions.transfer(session, from: owner, to: services.appOwner)

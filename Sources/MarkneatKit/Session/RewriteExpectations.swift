@@ -12,9 +12,16 @@ public final class RewriteExpectations: Sendable {
         let rewritten: Data
     }
 
+    private struct Entry {
+        let text: [UInt8]
+        /// When it came, last.
+        var order: Int
+        /// How many notes it's expected for, as two holding the same text are rewritten the same way.
+        var count: Int
+    }
+
     private struct Entries {
-        /// Each kept rewrite's text, and when it came.
-        var bases: [Key: (text: [UInt8], order: Int)] = [:]
+        var bases: [Key: Entry] = [:]
         /// The rewrites in the order they came, the ones before `start` let go of; one taken, or expected again since,
         /// is let go of already (its order isn't the kept one's).
         var order: [(key: Key, order: Int)] = []
@@ -35,11 +42,16 @@ public final class RewriteExpectations: Sendable {
     public func expect(rewriting base: [UInt8], into rewritten: [UInt8]) {
         let key = Key(base: MarkdownFileStore.digest(ofText: base), rewritten: MarkdownFileStore.digest(ofText: rewritten))
         entries.withLock { entries in
-            entries.total -= entries.bases[key]?.text.count ?? 0
-            entries.bases[key] = (base, entries.next)
+            if var entry = entries.bases[key] {
+                entry.order = entries.next
+                entry.count += 1
+                entries.bases[key] = entry
+            } else {
+                entries.bases[key] = Entry(text: base, order: entries.next, count: 1)
+                entries.total += base.count
+            }
             entries.order.append((key, entries.next))
             entries.next += 1
-            entries.total += base.count
             while entries.total > byteLimit, entries.bases.count > 1, entries.start < entries.order.count {
                 let oldest = entries.order[entries.start]
                 entries.start += 1
@@ -60,10 +72,21 @@ public final class RewriteExpectations: Sendable {
         entries.withLock { $0.bases[Key(base: base, rewritten: digest)]?.text }
     }
 
-    /// Lets go of the rewrite written as `digest` over `base`, once taken.
+    /// Takes the rewrite written as `digest` over `base` for one note, letting it go once every note it was expected
+    /// for took it.
     func take(_ digest: Data, over base: Data) {
+        let key = Key(base: base, rewritten: digest)
         entries.withLock { entries in
-            entries.total -= entries.bases.removeValue(forKey: Key(base: base, rewritten: digest))?.text.count ?? 0
+            guard var entry = entries.bases[key] else {
+                return
+            }
+            entry.count -= 1
+            if entry.count > 0 {
+                entries.bases[key] = entry
+            } else {
+                entries.bases[key] = nil
+                entries.total -= entry.text.count
+            }
         }
     }
 }

@@ -175,11 +175,11 @@ extension WorkspaceWindowModel {
         var parts: [String] = []
         if !moved.isEmpty {
             parts.append("Links or images in \(Self.names(moved)) still point where they did before: Markneat couldn't rewrite them "
-                + "safely, as when they're inside a footnote. Check them in their new place.")
+                + "safely, as when a note is locked or too large. Check them in their new place.")
         }
         if !linking.isEmpty {
             parts.append("Links in \(Self.names(linking)) to “\(item)” still lead to its old place: Markneat couldn't rewrite them "
-                + "safely, as when they're inside a footnote or the note can't be written.")
+                + "safely, as when a note is locked.")
         }
         guard !parts.isEmpty else {
             return

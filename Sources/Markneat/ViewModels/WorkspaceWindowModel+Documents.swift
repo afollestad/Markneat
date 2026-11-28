@@ -219,6 +219,21 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Lets `session` go as the window closes, its views stopped: a rewrite merged in while it saved (a link follow's,
+    /// `DocumentSession.mergeRewrite`) is a new generation, saved on another round, as `closeDocument` does for typing.
+    func releaseClosing(_ session: DocumentSession) async -> Bool {
+        for _ in 0..<3 {
+            let generation = session.contentGeneration
+            if await services.sessions.release(session, by: owner) {
+                return true
+            }
+            if session.contentGeneration == generation {
+                return false
+            }
+        }
+        return false
+    }
+
     /// Saves and lets go of the open file. Typing that lands while it saves is saved too; edits that won't save keep it
     /// open and ask whether to discard them before going to `next`, or moving `trashing` to the Trash.
     private func closeDocument(switchingTo next: String?, trashing: String?) async -> Bool {

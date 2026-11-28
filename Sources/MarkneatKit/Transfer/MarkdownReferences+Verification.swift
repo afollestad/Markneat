@@ -6,7 +6,7 @@ extension MarkdownReferences {
     /// block's kind, a title) fails it.
     static func readsAsRewrite(of old: MarkdownDocument, _ new: MarkdownDocument, transform: (String) -> String?) -> Bool {
         withoutActuallyEscaping(transform) { transform in
-            readsAsRewrite(of: old, new, check: RewriteCheck(transform: transform))
+            readsAsRewrite(of: old, new, check: RewriteCheck(transform: transform, oldReferences: old.references, newReferences: new.references))
         }
     }
 
@@ -37,11 +37,115 @@ extension MarkdownReferences {
         }
         return old == new
     }
+
+    /// A footnote definition leaf's definitions (consecutive ones, with no blank line between, share a leaf), each as
+    /// its `[^label]:` as written, with up to three spaces before it, and what it says after; `nil` if `text` doesn't
+    /// open with one.
+    static func footnotes(in text: String) -> [(label: Substring, body: Substring)]? {
+        var found: [(label: Substring, body: Substring)] = []
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            // Lines as the parse joined them, a line feed apart: a line separator (U+2028) or form feed stays in its line.
+            let lineEnd = text[lineStart...].firstIndex(of: "\n").map { text.index(after: $0) } ?? text.endIndex
+            if let labelEnd = footnoteLabelEnd(in: text, line: lineStart..<lineEnd) {
+                if let last = found.popLast() {
+                    found.append((last.label, text[last.body.startIndex..<lineStart]))
+                }
+                found.append((text[lineStart..<labelEnd], text[labelEnd...]))
+            } else if found.isEmpty {
+                return nil
+            }
+            lineStart = lineEnd
+        }
+        return found.isEmpty ? nil : found
+    }
+
+    /// Where `[^label]:` opening `line`, past up to three spaces, ends; the label runs to the first unescaped `]`.
+    private static func footnoteLabelEnd(in text: String, line: Range<String.Index>) -> String.Index? {
+        var index = line.lowerBound
+        var spaces = 0
+        while index < line.upperBound, text[index] == " ", spaces < 3 {
+            index = text.index(after: index)
+            spaces += 1
+        }
+        guard text[index..<line.upperBound].hasPrefix("[^") else {
+            return nil
+        }
+        index = text.index(index, offsetBy: 2)
+        while index < line.upperBound, text[index] != "]" {
+            index = text.index(after: index)
+            if text[text.index(before: index)] == "\\", index < line.upperBound {
+                index = text.index(after: index)
+            }
+        }
+        guard index < line.upperBound, text.index(after: index) < line.upperBound, text[text.index(after: index)] == ":" else {
+            return nil
+        }
+        return text.index(index, offsetBy: 2)
+    }
+
+    /// A footnote definition leaf's definitions as read where footnotes are shown: those read as a paragraph's text, and
+    /// the rest as written, the whole leaf when it doesn't read as definitions.
+    static func footnoteReading(_ text: String, references: ReferenceTable) -> (contents: [InlineContent], raw: [Substring]) {
+        guard let notes = footnotes(in: text) else {
+            return ([], [text[...]])
+        }
+        var contents: [InlineContent] = []
+        var raw: [Substring] = []
+        for note in notes {
+            if let content = footnoteContent(note.body, references: references) {
+                contents.append(content)
+            } else {
+                raw.append(note.body)
+            }
+        }
+        return (contents, raw)
+    }
+
+    /// What a footnote's `body` says where footnotes are shown: a paragraph's text. `nil` for one with a line that may
+    /// open another block there, whose links may read otherwise (as written, or apart from a code span the paragraph
+    /// reading would run into them); it's compared, and counted, as written. That's HTML or a code fence on any line;
+    /// indented code, past the footnote's own four columns, on its first line with text, as later ones continue a
+    /// paragraph; and, on a later line indented as the footnote's content is, a list item, quote, heading, table row,
+    /// or divider.
+    static func footnoteContent(_ body: Substring, references: ReferenceTable) -> InlineContent? {
+        var isFirst = true
+        for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
+            let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+            let opening = line.drop { $0 == " " || $0 == "\t" }
+            guard !opening.isEmpty else {
+                continue
+            }
+            if opening.hasPrefix("<") || opening.hasPrefix("```") || opening.hasPrefix("~~~") || isFirst && indent >= 8
+                || !isFirst && indent >= 4 && opensBlock(opening) {
+                return nil
+            }
+            isFirst = false
+        }
+        return InlineParser.parse(Array(body.utf8), references: references)
+    }
+
+    /// Whether `line`, its indentation dropped, opens a block that ends a paragraph before it: a list item, quote,
+    /// heading, table row, or divider.
+    private static func opensBlock(_ line: Substring) -> Bool {
+        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") || line.hasPrefix(">") || line.hasPrefix("|")
+            || line.hasPrefix("#") {
+            return true
+        }
+        let digits = line.prefix { $0.isASCII && $0.isNumber }
+        if !digits.isEmpty, let marker = line.dropFirst(digits.count).first, marker == "." || marker == ")" {
+            return true
+        }
+        let marks = line.filter { $0 != " " && $0 != "\t" }
+        return marks.count >= 3 && Set(marks).count == 1 && "-*_".contains(marks.first ?? " ")
+    }
 }
 
 /// Compares the two readings of a rewrite.
 private struct RewriteCheck {
     let transform: (String) -> String?
+    let oldReferences: ReferenceTable
+    let newReferences: ReferenceTable
 
     func destinationMatches(_ old: String, _ new: String) -> Bool {
         new == old || new == transform(old)
@@ -72,11 +176,32 @@ private struct RewriteCheck {
             case .raw(.referenceDefinition):
                 // What a definition says is compared through the reference table.
                 return true
+            case .raw(.footnoteDefinition):
+                return footnotesMatch(before, after)
             default:
                 return before == after
             }
         default:
             return old == new
+        }
+    }
+
+    /// A footnote definition leaf: raw here, but its links are links where footnotes are shown. Each definition in it
+    /// keeps its label as written, and reads as it did but for its destinations.
+    private func footnotesMatch(_ old: String, _ new: String) -> Bool {
+        guard let oldNotes = MarkdownReferences.footnotes(in: old), let newNotes = MarkdownReferences.footnotes(in: new),
+              oldNotes.count == newNotes.count else {
+            return old == new
+        }
+        return zip(oldNotes, newNotes).allSatisfy { before, after in
+            guard before.label == after.label else {
+                return false
+            }
+            guard let oldContent = MarkdownReferences.footnoteContent(before.body, references: oldReferences),
+                  let newContent = MarkdownReferences.footnoteContent(after.body, references: newReferences) else {
+                return before.body == after.body
+            }
+            return inlineMatches(oldContent, newContent)
         }
     }
 

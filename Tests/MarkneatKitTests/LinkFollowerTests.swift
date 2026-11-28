@@ -185,4 +185,58 @@ struct LinkFollowerTests {
         let unrestored = LinkFollower.undo(outcome.followed, from: old, to: new, rewrites: nil)
         #expect(unrestored.map(\.lastPathComponent) == ["Index.md"])
     }
+
+    /// A link in a footnote follows, and a folder written with its slash keeps it.
+    @Test
+    func footnotesFollowAndFoldersKeepTheirSlash() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# J\n", to: "Trips/Japan.md")
+        let index = try workspace.write("See[^1] and [t](Trips/).\n\n[^1]: The [plan](Trips/Japan.md).\n", to: "Index.md")
+        let old = workspace.url.appendingPathComponent("Trips")
+        let new = workspace.url.appendingPathComponent("Travel")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        let outcome = LinkFollower.follow(from: old, to: new, in: [index], carried: false, rewrites: nil)
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(try contents(of: index) == "See[^1] and [t](Travel/).\n\n[^1]: The [plan](Travel/Japan.md).\n")
+    }
+
+    /// A folder renamed only in case: a link into it written with its old name takes the new case.
+    @Test(.enabled(if: FileManager.default.temporaryDirectoryIsCaseInsensitive, "The temporary folder's volume tells case apart"))
+    func aCaseOnlyFolderRenameRespellsTheOldName() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# J\n", to: "Trips/Japan.md")
+        let index = try workspace.write("[a](Trips/Japan.md)\n", to: "Index.md")
+        let old = workspace.url.appendingPathComponent("Trips")
+        let new = workspace.url.appendingPathComponent("trips")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        _ = LinkFollower.follow(from: old, to: new, in: [index], carried: false, rewrites: nil)
+        #expect(try contents(of: index) == "[a](trips/Japan.md)\n")
+    }
+
+    /// A note renamed only in case: a link written as its old name takes the new case, as a reader that tells case
+    /// apart needs; one in a third spelling, which still leads there, stays.
+    @Test(.enabled(if: FileManager.default.temporaryDirectoryIsCaseInsensitive, "The temporary folder's volume tells case apart"))
+    func aCaseOnlyRenameRespellsOnlyTheOldName() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let old = try workspace.write("# J\n", to: "Trips/Japan.md")
+        let index = try workspace.write("[a](Trips/Japan.md) [b](Trips/JAPAN.md)\n", to: "Index.md")
+        let new = workspace.url.appendingPathComponent("Trips/japan.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        _ = LinkFollower.follow(from: old, to: new, in: [index], carried: false, rewrites: nil)
+        #expect(try contents(of: index) == "[a](Trips/japan.md) [b](Trips/JAPAN.md)\n")
+    }
+}
+
+extension FileManager {
+    /// Whether temporary folders are on a volume that doesn't tell names apart by case, as macOS's usually is.
+    var temporaryDirectoryIsCaseInsensitive: Bool {
+        let keys = try? temporaryDirectory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        return keys?.volumeSupportsCaseSensitiveNames == false
+    }
 }

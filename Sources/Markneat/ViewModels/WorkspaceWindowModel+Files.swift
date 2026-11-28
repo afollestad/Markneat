@@ -190,13 +190,25 @@ extension WorkspaceWindowModel {
             // Naming is a convenience: a clash or a locked folder leaves the name as it was until the next pause.
             return
         }
-        // Links to it follow, as for a rename by hand (with nothing to undo), after any file operation under way, so
-        // the next pause's follow comes after this one's. The person may be composing by then: a composition is left as
-        // it is (a note holding one takes the rewrite as a conflict), and isn't interrupted by an alert.
+        // Links to it follow, as for a rename by hand (with nothing to undo), after any file operation under way. One
+        // still waiting its turn takes this name too, so a title typed in pauses is followed once, from its first name
+        // to its last: a link written meanwhile to a name between stays as written.
+        if let waiting = waitingNameFollows.first(where: { $0.latest == url }) {
+            waiting.latest = new
+            return
+        }
+        let follow = NameFollow(first: url, latest: new)
+        waitingNameFollows.append(follow)
         await serially { [self] in
-            let follow = await followLinks(from: url, to: new, carried: false, finishingCompositions: false)
+            waitingNameFollows.removeAll { $0 === follow }
+            // Named back as it was meanwhile: nothing moved.
+            guard follow.first != follow.latest else {
+                return
+            }
+            let outcome = await followLinks(from: follow.first, to: follow.latest, carried: false)
+            // The person may be composing by then, which an alert taking the keyboard would end.
             if document?.renderedEditor.isComposing != true, document?.editor.isComposing != true {
-                reportUnrewritten([], linking: follow.unrewritten, to: url.lastPathComponent)
+                reportUnrewritten([], linking: outcome.unrewritten, to: follow.first.lastPathComponent)
             }
         }
     }
@@ -238,5 +250,17 @@ extension WorkspaceWindowModel {
     @concurrent
     static func offMain<Result: Sendable>(_ work: @Sendable () throws -> Result) async throws -> Result {
         try work()
+    }
+}
+
+/// An auto-named file's rename whose links are yet to follow (`WorkspaceWindowModel.autoName`): from its name when the
+/// follow was queued to its latest.
+final class NameFollow {
+    let first: URL
+    var latest: URL
+
+    init(first: URL, latest: URL) {
+        self.first = first
+        self.latest = latest
     }
 }

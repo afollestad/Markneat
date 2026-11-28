@@ -411,12 +411,10 @@ extension FileTransferTests {
 
     /// A note in a moved folder renamed only in case since is the same note, where the volume doesn't tell case apart:
     /// the move still undoes.
-    @Test
+    @Test(.enabled(if: FileManager.default.temporaryDirectoryIsCaseInsensitive, "The temporary folder's volume tells case apart"))
     func anUndoneFolderMoveTakesANoteRenamedInCase() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
-        let keys = try workspace.url.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
-        try #require(keys.volumeSupportsCaseSensitiveNames == false)
         try workspace.write("# A\n", to: "Trip/a.md")
         let trip = workspace.url.appendingPathComponent("Trip")
         let archive = try workspace.folder("Archive")

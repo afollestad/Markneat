@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 ///
 /// - A Markdown file carries copies of the images (and videos, audio, PDFs) it shows from its own folder or below
 ///   (`assets/photo.png`) to the same place beside its new location. The originals stay: another file may show them in ways no scan can be sure of
-///   (an Obsidian `![[photo.png]]`, a footnote), and deleting one it shows would break it.
+///   (an Obsidian `![[photo.png]]`), and deleting one it shows would break it.
 /// - A folder carries everything in it, so references between its files hold as they are.
 /// - Other references are rewritten to reach the same file from the new location. Into another workspace, an image from
 ///   outside what moved is copied into an `assets` folder beside the file instead, and a link to another file is left as
@@ -41,8 +41,8 @@ public enum AssetAwareMover {
     public struct Outcome: Sendable, Equatable {
         /// Where the item landed.
         public let destination: URL
-        /// Markdown files, where they landed, with a reference that couldn't be rewritten: one inside raw text such as
-        /// a footnote, or in a file too large, or not text, to read and write back as it was.
+        /// Markdown files, where they landed, with a reference that couldn't be rewritten: one the re-parse check
+        /// refused, or in a file too large, or not text, to read and write back as it was.
         public let unrewritten: [URL]
         /// What undoing the transfer needs (`undo(_:trash:)`); `nil` when nothing moved.
         public let undo: Undo?

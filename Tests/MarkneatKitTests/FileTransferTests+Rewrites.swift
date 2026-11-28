@@ -32,10 +32,10 @@ extension FileTransferTests {
             """)
     }
 
-    /// Look-alikes in code and comments are left alone, while the real destinations beside them change; a link the
-    /// rewrite can't reach, in a footnote's raw text, is reported.
+    /// Look-alikes in code and comments are left alone, while the real destinations beside them change, a footnote
+    /// definition's too: raw here, but read as a paragraph where footnotes are shown.
     @Test
-    func leavesCodeAloneAndReportsWhatItCouldNotRewrite() {
+    func leavesCodeAloneAndRewritesFootnotes() {
         let markdown = """
             See `![x](a.png)` for the syntax, then ![x](a.png). <!-- ![x](a.png) -->
 
@@ -43,15 +43,15 @@ extension FileTransferTests {
             ![x](a.png)
             ```
 
-            [^1]: Footnotes stay raw: ![x](a.png)
+            [^1]: In a footnote too: ![x](a.png), not `![x](a.png)`
 
             """
         let result = rewritten(markdown, ["a.png": "b.png"])
         let text = String(utf8: result.bytes)
         #expect(text.contains("See `![x](a.png)` for the syntax, then ![x](b.png). <!-- ![x](a.png) -->"))
         #expect(text.contains("```\n![x](a.png)\n```"))
-        #expect(text.contains("Footnotes stay raw: ![x](a.png)"))
-        #expect(result.skipped == ["a.png"])
+        #expect(text.contains("[^1]: In a footnote too: ![x](b.png), not `![x](a.png)`"))
+        #expect(result.skipped.isEmpty)
         #expect(result.isChanged)
     }
 
@@ -168,5 +168,62 @@ extension FileTransferTests {
         #expect(MarkdownReferences.sameKind(before, renumbered))
         #expect(!MarkdownReferences.sameKind(before, realigned))
         #expect(!MarkdownReferences.sameKind(before, .paragraph))
+    }
+
+    /// Footnote definitions are read one by one, each as a paragraph where footnotes are shown: an indented one's links
+    /// change, a code span in the next isn't paired with a backtick in the one before, and one with a line opening HTML
+    /// or a fence is left as written and reported.
+    @Test
+    func readsFootnotesOneByOne() {
+        let markdown = """
+              [^1]: Indented: ![x](a.png)
+            [^2]: Press ` to open.
+            [^3]: Type `[x](a.png)` literally.
+
+            [^4]: <div>![x](a.png)</div>
+
+            [^5]: An example:
+                ~~~
+                ![x](a.png)
+                ~~~
+
+            [^6]: `[x](a.png) \u{2028}[^7]: y`
+
+            [^8]: Keys: `Esc
+                - Press ` then ![x](a.png) ` to go.
+
+            [^9]: See ![x](a.png)
+                       for details.
+
+            """
+        let result = rewritten(markdown, ["a.png": "b.png"])
+        let text = String(utf8: result.bytes)
+        #expect(text.contains("  [^1]: Indented: ![x](b.png)\n"))
+        #expect(text.contains("[^3]: Type `[x](a.png)` literally."))
+        #expect(text.contains("[^4]: <div>![x](a.png)</div>"))
+        // A fence on a later line, code where footnotes are shown, and a code span across a line separator.
+        #expect(text.contains("    ~~~\n    ![x](a.png)\n    ~~~"))
+        #expect(text.contains("[^6]: `[x](a.png) \u{2028}[^7]: y`"))
+        // A list item in the footnote, whose code its first line's backtick doesn't run into; a hanging indent, text.
+        #expect(text.contains("    - Press ` then ![x](a.png) ` to go."))
+        #expect(text.contains("[^9]: See ![x](b.png)\n           for details."))
+        #expect(result.skipped == ["a.png"])
+    }
+
+    /// An image a footnote shows goes with its note, as the note's others do, and a folder link keeps its slash.
+    @Test
+    func aMovedNoteCarriesItsFootnotesImagesAndKeepsFolderSlashes() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let note = try workspace.write("See[^1] and [t](../Trips/).\n\n[^1]: ![m](assets/map.png)\n", to: "Notes/Trip.md")
+        try Self.image(at: "Notes/assets/map.png", in: workspace)
+        _ = try workspace.folder("Trips")
+        let archive = try workspace.folder("Notes/2026")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false))
+
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(try contents(of: outcome.destination) == "See[^1] and [t](../../Trips/).\n\n[^1]: ![m](assets/map.png)\n")
+        #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent("assets/map.png").path))
     }
 }

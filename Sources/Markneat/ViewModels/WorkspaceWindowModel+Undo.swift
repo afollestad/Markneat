@@ -153,14 +153,14 @@ extension WorkspaceWindowModel {
     }
 
     /// Points the links of this workspace's notes that led to `old` at `new`, once it moved or was renamed there
-    /// (`LinkFollower`), the notes open in any window saved first. `carried` for a move, whose notes the move rewrote
+    /// (`LinkFollower`), the workspace's open notes saved first. `carried` for a move, whose notes the move rewrote
     /// itself. A note open in an editor takes the rewrite as a reload, or merged into what's typed since, so its editor's
     /// Undo starts over there, as for any change on disk.
-    func followLinks(from old: URL, to new: URL, carried: Bool, finishingCompositions: Bool = true) async -> LinkFollower.Outcome {
+    func followLinks(from old: URL, to new: URL, carried: Bool) async -> LinkFollower.Outcome {
         guard let root else {
             return LinkFollower.Outcome()
         }
-        await saveOpenNotes(finishingCompositions: finishingCompositions)
+        await saveOpenNotes()
         // Walked afresh, not the window's list (`fileIndex`), which lags the disk by a moment: a note written just
         // before would be missed.
         let notes = await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
@@ -273,8 +273,9 @@ extension WorkspaceWindowModel {
     ) async throws {
         _ = try place(of: path)
         await settleSwitching()
-        // What's typed but unsaved reaches the disk first, where the undo reads what notes show.
-        await saveOpenNotes()
+        // What's typed but unsaved reaches the disk first, where the undo reads what notes show: here, and in the folder
+        // it landed in, in another workspace too, whose notes beside it may show the image copies it made.
+        await saveOpenNotes(within: (root.map { [$0] } ?? []) + [undo.destination.deletingLastPathComponent()])
         let landed = itemPath(of: undo.destination)
         // A rename open on what goes back ends first, as one does for a move.
         if let landed, let renaming, renaming == landed || renaming.hasPrefix(landed + "/") {
@@ -345,13 +346,29 @@ extension WorkspaceWindowModel {
 
     // MARK: - Bookkeeping
 
-    /// Saves the notes open in every window, what an editor holds uncommitted too, so what's read on disk is what shows;
-    /// with `finishingCompositions` false, an input method's composition stays as it is, unsaved.
-    func saveOpenNotes(finishingCompositions: Bool = true) async {
-        for model in services.windows.models {
-            await model.document?.commitPendingText(finishingCompositions: finishingCompositions)
+    /// Saves the open notes at or inside `places` (this workspace, by default), what an editor holds uncommitted too, so
+    /// what's read on disk is what shows; others' wait for nothing here (a save to a volume gone quiet). An input
+    /// method's composition stays as it is, unsaved: the person may be composing as an operation's turn comes, and a
+    /// note holding one takes a rewrite as a conflict.
+    func saveOpenNotes(within places: [URL]? = nil) async {
+        guard let places = places ?? root.map({ [$0] }) else {
+            return
         }
-        await services.sessions.flushAll()
+        // This window's note, and another's by where it is, as a workspace can hold another's folder: asked only of one
+        // with typing to commit, as it reads the disk.
+        for model in services.windows.models {
+            guard let session = model.document?.session else {
+                continue
+            }
+            let isHere = { places.contains { DocumentSessionRegistry.isAt(session.url, orWithin: $0) } }
+            guard model === self || session.hasUncommittedEdits && isHere() else {
+                continue
+            }
+            await model.document?.commitPendingText(finishingCompositions: false)
+        }
+        for place in places {
+            await services.sessions.flush(within: place)
+        }
     }
 
     /// Waits for the file switches under way: one may be about to open the item an operation works on, or leave it, so

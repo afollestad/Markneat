@@ -100,6 +100,21 @@ public final class DocumentSessionRegistry {
         claims[key, default: 0] += 1
     }
 
+    /// Saves the sessions of the files at `item`, a file or a folder, or inside it; asks only those with something to
+    /// save where they are, which reads the disk.
+    public func flush(within item: URL) async {
+        for session in sessions where session.hasUnsavedChanges && Self.isAt(session.url, orWithin: item) {
+            await session.flush()
+        }
+    }
+
+    /// Whether `url` is `item` or inside it, past symbolic links and `/private` alike, even while it's briefly gone.
+    public static func isAt(_ url: URL, orWithin item: URL) -> Bool {
+        let path = LinkFollower.canonical(url)
+        let base = LinkFollower.canonical(item)
+        return path == base || path.hasPrefix(base.hasSuffix("/") ? base : base + "/")
+    }
+
     /// Saves every session's pending edits, as quitting does.
     public func flushAll() async {
         for session in sessions {

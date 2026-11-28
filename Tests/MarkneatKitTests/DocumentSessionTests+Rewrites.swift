@@ -100,4 +100,36 @@ extension DocumentSessionTests {
         #expect(base("one 1") == Array("one 1".utf8))
         #expect(base("three") == Array("three".utf8))
     }
+
+    /// Two notes holding the same text, rewritten the same way, each take the rewrite: one note's taking it doesn't
+    /// leave the other's a conflict.
+    @Test
+    func aRewriteExpectedTwiceIsTakenTwice() {
+        let rewrites = RewriteExpectations()
+        let base = Array("[i](../Index.md)\n".utf8)
+        let rewritten = Array("[i](../../Index.md)\n".utf8)
+        rewrites.expect(rewriting: base, into: rewritten)
+        rewrites.expect(rewriting: base, into: rewritten)
+        let digest = MarkdownFileStore.digest(ofText: rewritten)
+        let over = MarkdownFileStore.digest(ofText: base)
+        rewrites.take(digest, over: over)
+        #expect(rewrites.base(of: digest, over: over) == base)
+        rewrites.take(digest, over: over)
+        #expect(rewrites.base(of: digest, over: over) == nil)
+    }
+
+    /// A file is at or inside an item through symbolic links, and the item itself counts.
+    @Test
+    func aFileIsWithinTheItemItsAtOrInside() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let note = try folder.write("# N\n", to: "Trips/Japan.md")
+        let trips = folder.url.appendingPathComponent("Trips")
+        let link = folder.url.appendingPathComponent("Link")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "Trips")
+        #expect(DocumentSessionRegistry.isAt(link.appendingPathComponent("Japan.md"), orWithin: trips))
+        #expect(DocumentSessionRegistry.isAt(note, orWithin: note))
+        #expect(!DocumentSessionRegistry.isAt(note, orWithin: folder.url.appendingPathComponent("Trip")))
+        #expect(!DocumentSessionRegistry.isAt(folder.url.appendingPathComponent("Tripsy.md"), orWithin: trips))
+    }
 }
