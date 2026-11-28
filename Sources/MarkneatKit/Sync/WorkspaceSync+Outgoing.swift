@@ -86,13 +86,15 @@ extension WorkspaceSync {
         let kept = Set(registry.workspaces.map(\.id)).union(removing)
         let unlisted = store.zonesWithPriorDigests.subtracting(kept.map(SyncZone.workspace))
         let state = store.state
-        guard !state.detached.isSubset(of: kept) || !state.outgoingWithdrawals.isSubset(of: kept) || !state.rejoining.isSubset(of: kept)
-            || !unlisted.isEmpty else {
+        let sets = [state.detached, state.outgoingWithdrawals, state.withdrawn, state.mergingWithdrawn, state.rejoining]
+        guard sets.contains(where: { !$0.isSubset(of: kept) }) || !unlisted.isEmpty else {
             return
         }
         store.update { state in
             state.detached.formIntersection(kept)
             state.outgoingWithdrawals.formIntersection(kept)
+            state.withdrawn.formIntersection(kept)
+            state.mergingWithdrawn.formIntersection(kept)
             state.rejoining.formIntersection(kept)
         }
         for zone in unlisted {
@@ -111,7 +113,11 @@ extension WorkspaceSync {
         dropHeld(in: zone)
         transport.cancelPending(in: zone)
         // A withdrawal still owed is moot: the tombstone that follows stands.
-        store.update { $0.outgoingWithdrawals.remove(id) }
+        store.update { state in
+            state.outgoingWithdrawals.remove(id)
+            state.withdrawn.remove(id)
+            state.mergingWithdrawn.remove(id)
+        }
         uncompared.remove(id)
         dropIssues(of: id)
         let state = store.state

@@ -20,7 +20,11 @@ extension WorkspaceSync {
                 let state = store.state
                 if !state.outgoingWithdrawals.contains(workspace), !state.outgoingTombstones.contains(workspace),
                    !state.outgoingZoneDeletions.contains(workspace) {
-                    store.update { $0.tombstones.insert(workspace) }
+                    store.update { state in
+                        state.tombstones.insert(workspace)
+                        // Deleted again on purpose: no withdrawal of this Mac's stands any more.
+                        state.withdrawn.remove(workspace)
+                    }
                 }
             } else if record.type == .settings, record.id == .settings {
                 applySettings(record)

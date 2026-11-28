@@ -9,14 +9,15 @@ extension WorkspaceSync {
     /// here, or something the compare never saw stands where an item arrives; as after a rename here that FSEvents hasn't
     /// brought to a compare yet.
     /// Applied at the old path, the renamed file would be written back there beside it. A zone whose entries followed a move
-    /// Markneat made (`Records.followedMoves`) is listed too, since nothing of it was queued: a folder's move goes with its
+    /// heard here (`Records.followedMoves`) is listed too, since nothing of it was queued: a folder's move goes with its
     /// files', and a folder made since with what moved into it.
     ///
     /// The folder is listed now, since a fetch applies as it arrives; new files and what's gone here wait for that compare
     /// (`reconcile`), so a folder made again empty (`InternalWorkspaceRegistry.remadeFolders`) loses nothing. A file another
     /// app saved by replacing it, then moved without coordinating, within one compare's delay, matches nothing and applies as
-    /// before; Markneat's own moves are followed as they're made (`itemMoved`). Each check costs a look at what the fetch
-    /// touches, and every entry only when that leaves it open. `true` when it listed the folder, which changes `folderPlaces`.
+    /// before; coordinated moves, as all of Markneat's are, are followed as they're made (`itemMoved`). Each check costs a
+    /// look at what the fetch touches, and every entry only when that leaves it open. `true` when it listed the folder,
+    /// which changes `folderPlaces`.
     func followMovesSinceCompare(
         _ records: [SyncRecord], deletions: [SyncRecordID], in zone: SyncZone, root: URL, moved: [MovedFolder]
     ) -> Bool {

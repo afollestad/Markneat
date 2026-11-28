@@ -1,10 +1,11 @@
 import Foundation
 
-/// Renames and moves made here through `CoordinatedFiles.move`, as every one Markneat makes is (sidebar renames,
-/// auto-naming, moves), heard at once through a file presenter on the workspaces' folder rather than at the next compare:
-/// the item's entry follows it, so another Mac's change arriving meanwhile applies where it is now. Listing the folder
-/// before the apply (`followMovesSinceCompare`) can't match a note Markneat saved, replacing the file and its identifier,
-/// and then moved: the change would be written back at the old path, and the moved note go up as new.
+/// Renames and moves made here with file coordination, as every one Markneat makes is through `CoordinatedFiles.move`
+/// (sidebar renames, auto-naming, moves) and other apps' often are (TextEdit's Rename), heard at once through a file
+/// presenter on the workspaces' folder rather than at the next compare: the item's entry follows it, so another Mac's
+/// change arriving meanwhile applies where it is now. Listing the folder before the apply (`followMovesSinceCompare`)
+/// can't match a note Markneat saved, replacing the file and its identifier, and then moved: the change would be written
+/// back at the old path, and the moved note go up as new.
 extension WorkspaceSync {
     func startHearingMoves() {
         let (moves, continuation) = AsyncStream.makeStream(of: WorkspaceMovePresenter.Move.self)
@@ -28,9 +29,10 @@ extension WorkspaceSync {
         hearingMoves = nil
     }
 
-    /// Follows an item moved within a workspace that syncs, with everything a folder holds, from an entry whose path holds
-    /// nothing now. A move heard late, as each of sync's own is, finds its entries followed already: none where it began,
-    /// or that place holding an item again, or one already where it went. One onto a place an entry still claims, as an
+    /// Follows an item moved within a workspace that syncs, with everything a folder holds, from entries at or under a path
+    /// that holds nothing now; under it alone for a folder no compare has recorded, as one made since. A move heard late,
+    /// as each of sync's own is, finds its entries followed already: none at or under where it began, or that place
+    /// holding an item again, or one already where it went. One onto a place an entry still claims, as an
     /// item gone since that no compare has seen, is left to the next compare, as is one onto a hidden name, which a
     /// listing skips, as the first half of a case-only rename is (`CoordinatedFiles.temporaryPrefix`), and any in a
     /// workspace made again empty at a launch (`InternalWorkspaceRegistry.remadeFolders`), whose entries hold what it had
@@ -52,13 +54,15 @@ extension WorkspaceSync {
         let zone = SyncZone.workspace(workspace)
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
         let (source, target) = (from.lowercased(), path.lowercased())
-        guard let (id, entry) = entries.filter({ $0.value.path.lowercased() == source }).min(by: { $0.key < $1.key }),
+        let own = entries.filter { $0.value.path.lowercased() == source }.min { $0.key < $1.key }
+        var moved = own.map { [($0.key, $0.value)] } ?? []
+        // A folder no compare has recorded, as one made since, still carries the entries of what moved into it.
+        if own?.value.isFolder != false {
+            moved += entries.filter { $0.value.path.lowercased().hasPrefix(source + "/") }.map { ($0.key, $0.value) }
+        }
+        guard !moved.isEmpty,
               !entries.values.contains(where: { $0.path.lowercased() == target || $0.path.lowercased().hasPrefix(target + "/") }) else {
             return
-        }
-        var moved = [(id, entry)]
-        if entry.isFolder {
-            moved += entries.filter { $0.value.path.lowercased().hasPrefix(source + "/") }.map { ($0.key, $0.value) }
         }
         let depth = from.split(separator: "/").count
         for (id, entry) in moved {

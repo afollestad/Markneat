@@ -155,16 +155,23 @@ extension WorkspaceSync {
                 requestRefetch()
             }
         }
-        if store.state.awaitingConfirmation.contains(workspace) {
+        let asked = store.state.awaitingConfirmation.contains(workspace)
+        if asked {
             forgetToMerge(workspace, refetching: !isWhole)
         } else if store.state.skipped.contains(workspace), !isWhole {
             requestRefetch()
         }
+        // Merging with the zone the Mac that withdrew it made, as one asked here, or synced again here with this Mac's own
+        // withdrawal still owed, so the one that came was another's.
+        let merging = asked || store.state.outgoingWithdrawals.contains(workspace) && store.state.rejoining.contains(workspace)
         store.update { state in
             state.tombstones.remove(workspace)
             state.awaitingConfirmation.removeAll { $0 == workspace }
             state.outgoingWithdrawals.remove(workspace)
             state.skipped.remove(workspace)
+            if merging {
+                state.mergingWithdrawn.insert(workspace)
+            }
         }
         // Changes made to it while the deletion stood weren't compared.
         if isSyncable(workspace) {

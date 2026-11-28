@@ -14,6 +14,7 @@ extension WorkspaceSyncTests {
         case renamedTwice
         case intoAnotherFolder
         case intoANewFolder
+        case intoANewFolderThenItsRename
         case outThenItsFolderRenamed
     }
 
@@ -45,9 +46,17 @@ extension WorkspaceSyncTests {
             let new = try files.createFolder(in: folder)
             _ = try files.move(draft, into: new)
             (path, folders) = (new.lastPathComponent + "/Draft.md", ["Folder", new.lastPathComponent])
+        case .intoANewFolderThenItsRename:
+            let new = try files.createFolder(in: folder)
+            _ = try files.move(draft, into: new)
+            _ = try files.rename(new, to: "Trips")
+            (path, folders, moves) = ("Trips/Draft.md", ["Folder", "Trips"], 2)
         case .outThenItsFolderRenamed:
-            // Spelled through `/private`, as by a mover that resolved links: the note's old folder is gone when it's heard.
-            let real = URL(fileURLWithPath: (folder.path.hasPrefix("/var/") ? "/private" : "") + folder.path)
+            // Spelled as its real path, through `/private` where the temporary folder's `/var` is a link, as by a mover
+            // that resolved links: the note's old folder is gone when it's heard.
+            let resolved = try #require(realpath(folder.path, nil))
+            defer { free(resolved) }
+            let real = URL(fileURLWithPath: String(cString: resolved))
             _ = try files.move(real.appendingPathComponent("Folder/Draft.md"), into: real)
             _ = try files.rename(real.appendingPathComponent("Folder"), to: "Renamed")
             (path, folders, moves) = ("Draft.md", ["Renamed"], 2)
@@ -91,6 +100,8 @@ extension WorkspaceSyncTests {
         let expected = ["Welcome.md": WelcomeTemplate.markdown, "Renamed/Final.md": "one\ntwo\nTHREE\n"]
         #expect(macB.files() == expected)
         #expect(macA.files() == expected)
+        #expect(macB.folders() == ["Renamed"])
+        #expect(macA.folders() == ["Renamed"])
     }
 
     /// With no other Mac's change to meet, a move Markneat makes goes out with the compare that follows it.

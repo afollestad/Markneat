@@ -75,7 +75,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var fetchFailed = false
     /// Another Mac's changes to files open with unsaved edits, applied once those are saved.
     @ObservationIgnored var held: [SyncRecordID: SyncRecord] = [:]
-    /// Counts each zone's applied changes, so a listing of its folder made meanwhile is made again (`reconcile(_:)`).
+    /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
+    /// meanwhile is made again (`reconcile(_:)`).
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
     /// Workspaces whose deletion here waits for sync to stop applying changes to them.
     @ObservationIgnored var removing: Set<WorkspaceID> = []

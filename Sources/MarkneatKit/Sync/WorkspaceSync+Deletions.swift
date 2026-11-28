@@ -4,7 +4,7 @@ import Foundation
 /// first; and what may go out when.
 extension WorkspaceSync {
     /// Whether `change` may go out now: nothing for a workspace held back or on its way out, settings only while they
-    /// sync, nothing of a workspace's items while a move Markneat made there waits for its compare (`Records.followedMoves`),
+    /// sync, nothing of a workspace's items while a move heard there waits for its compare (`Records.followedMoves`),
     /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while
     /// another Mac's version of the file waits here (`held`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
@@ -17,7 +17,9 @@ extension WorkspaceSync {
         case .deleteZone(.library):
             return false
         case .saveZone(.workspace(let id)):
-            return isSyncable(id)
+            // Not while it merges (`rejoining`): made empty first, the zone would pass for one there to merge with, as a
+            // Mac merging after another withdrew the deletion would take one deleted late (`State.mergingWithdrawn`).
+            return isSyncable(id) && !store.state.rejoining.contains(id)
         case .deleteZone(.workspace(let id)):
             // Owed since before this connection, it waits for a fetch, which shows whether the deletion was withdrawn.
             return store.state.outgoingZoneDeletions.contains(id) && lastFetchStarted > .distantPast
@@ -204,13 +206,28 @@ extension WorkspaceSync {
                     || heldAway.contains(id))
             }
             let rejoined = store.state.rejoining.subtracting(unapplied)
+            let deletedLate = rejoined.filter { id in
+                store.state.mergingWithdrawn.contains(id) && !delivered.contains(.workspace(id)) && registry.workspace(id) != nil
+            }
             store.update { state in
                 state.needsRefetch = false
                 // One while workspaces don't sync applied none of theirs, so whether the account holds an item isn't known.
                 state.wholeFetchApplied = state.wholeFetchApplied || self.syncsWorkspaces
                 state.rejoining = unapplied
+                state.mergingWithdrawn.subtract(rejoined)
             }
-            finishRejoining(rejoined)
+            for id in deletedLate.sorted(by: { $0.rawValue < $1.rawValue }) {
+                SyncLog.logger.notice("A workspace's zone was gone when merging after another Mac withdrew its deletion")
+                store.forget(.workspace(id), keepingPriorDigests: true)
+                if store.state.tombstones.contains(id) {
+                    // Deleted again on purpose meanwhile: asked about, as any deletion is.
+                    store.update { $0.awaitingConfirmation.append(id) }
+                } else {
+                    let name = registry.workspace(id)?.name ?? "A workspace"
+                    keepApart(id, saying: "“\(name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
+                }
+            }
+            finishRejoining(rejoined.subtracting(deletedLate))
             // Nothing is owed any more, so a refetch asked for later needn't wait for Sync Now, as when the transport
             // fetched everything on its own after one fell short.
             wholeFetchFellShort = false
@@ -237,7 +254,9 @@ extension WorkspaceSync {
     }
 
     /// A workspace whose zone another Mac deleted on purpose waits for the person to confirm here; one that vanished
-    /// without a tombstone stays, no longer syncing.
+    /// without a tombstone stays, no longer syncing, unless this Mac withdrew its deletion (`State.withdrawn`): then the
+    /// deleting Mac sent the zone's deletion late, and the workspace syncs again, merging by content, so its zone is
+    /// made anew rather than every Mac keeping it apart. The Macs it left apart merge with that by Sync Again.
     private func judgeDeletion(of zone: SyncZone) {
         guard let store else {
             return
@@ -264,6 +283,12 @@ extension WorkspaceSync {
             if !state.awaitingConfirmation.contains(id) {
                 store.update { $0.awaitingConfirmation.append(id) }
             }
+            return
+        }
+        if state.withdrawn.contains(id) {
+            SyncLog.logger.notice("A workspace's zone was deleted after its deletion was withdrawn here; syncing it again")
+            store.update { $0.withdrawn.remove(id) }
+            forgetToMerge(id, refetching: true)
             return
         }
         store.forget(zone, keepingPriorDigests: true)

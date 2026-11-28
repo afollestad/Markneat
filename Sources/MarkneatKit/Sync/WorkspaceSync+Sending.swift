@@ -57,7 +57,12 @@ extension WorkspaceSync {
             store.removeBase(id)
             store.clearPending(id)
             if let workspace = id.tombstonedWorkspace {
-                store.update { $0.outgoingWithdrawals.remove(workspace) }
+                store.update { state in
+                    // This Mac's withdrawal went, so a late deletion of the zone is this Mac's to make anew.
+                    if state.outgoingWithdrawals.remove(workspace) != nil {
+                        state.withdrawn.insert(workspace)
+                    }
+                }
             }
         case .zoneSaved(let zone):
             // What waited in it goes now, as when iCloud refused it only for a while and the engine's retry went through.
@@ -70,10 +75,7 @@ extension WorkspaceSync {
             reportFailure(message)
             failingZones[zone] = message
         case .zoneDeleted(let zone):
-            store.forget(zone)
-            if let workspace = zone.workspace {
-                zoneDeletedHere(workspace)
-            }
+            sentZoneDeletion(of: zone, in: store)
         case .conflict(let id, let server):
             // The server holds a tombstone for it already: as good as saved.
             store.setBase(id, SyncBaseStore.Base().agreeing(with: server))
@@ -164,6 +166,24 @@ extension WorkspaceSync {
             return .init(digest: SyncDigest.of(record.payload))
         case .tombstone:
             return .init()
+        }
+    }
+
+    /// A zone this Mac deleted is gone. One no longer owed went late, as `CKSyncEngine` sends a deletion it already holds,
+    /// after the deletion was withdrawn and the workspace taken back here (`tombstoneWithdrawn`): kept apart as one that
+    /// vanished, it leaves making the zone anew to the Mac whose withdrawal went (`State.withdrawn`), rather than both
+    /// sending each note.
+    private func sentZoneDeletion(of zone: SyncZone, in store: SyncBaseStore) {
+        if let workspace = zone.workspace, !store.state.outgoingZoneDeletions.contains(workspace), store.hasBases(in: zone),
+           store.base(.tombstone(workspace)) == nil, let name = registry.workspace(workspace)?.name {
+            SyncLog.logger.notice("A workspace's zone deletion went after its deletion was withdrawn; keeping it apart")
+            store.forget(zone, keepingPriorDigests: true)
+            keepApart(workspace, saying: "“\(name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
+            return
+        }
+        store.forget(zone, keepingPriorDigests: zone.workspace.flatMap(registry.workspace) != nil)
+        if let workspace = zone.workspace {
+            zoneDeletedHere(workspace)
         }
     }
 

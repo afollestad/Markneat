@@ -78,7 +78,7 @@ extension SyncBaseStore {
         /// which a Mac that hadn't seen the move still names for an item it adds there (`WorkspaceSync.placement`): one
         /// folder's each, the last to move from it, until that one moves again or goes, or another is agreed there.
         var earlierFolders: [String: String] = [:]
-        /// Whether entries followed a move Markneat made here since the zone was last compared (`WorkspaceSync.itemMoved`):
+        /// Whether entries followed a move heard here since the zone was last compared (`WorkspaceSync.itemMoved`):
         /// nothing of it was queued, so its changes wait for that compare, or for the listing before a fetch applies over
         /// it (`followMovesSinceCompare`); kept with the entries it describes, so a relaunch before the compare keeps it.
         var followedMoves = false
@@ -118,6 +118,18 @@ extension SyncBaseStore {
         /// Workspaces another Mac deleted that sync here again, whose tombstone this Mac still has to delete, withdrawing
         /// the deletion, once what it holds of them is up (`WorkspaceSync.isUp`).
         var outgoingWithdrawals: Set<WorkspaceID> = []
+        /// Workspaces whose deletion this Mac withdrew, set once its tombstone's deletion came back done (`handleSent`'s
+        /// `.deleted`), synced again should their zone then be deleted with no tombstone standing
+        /// (`WorkspaceSync.judgeDeletion`): the Mac that deleted one may send the zone's deletion late, as `CKSyncEngine`
+        /// sends one it already holds once its network returns, after the withdrawal. Meant for the one Mac whose
+        /// withdrawal went, so one makes the zone anew; one whose result was lost holds none, and keeps the workspace
+        /// apart as the others do. A deletion made and withdrawn again while this Mac fetched neither as saved leaves a
+        /// second holder. Kept until that, a tombstone for it, or its deletion here.
+        var withdrawn: Set<WorkspaceID> = []
+        /// Workspaces merging with the zone another Mac made as it withdrew their deletion, still asked about here
+        /// (`WorkspaceSync.tombstoneWithdrawn`): one the whole fetch then doesn't bring was deleted late (`withdrawn`), and
+        /// stays apart here, leaving the Mac that withdrew it to make its zone anew rather than both sending each note.
+        var mergingWithdrawn: Set<WorkspaceID> = []
         /// Workspaces another Mac deleted, waiting for the person to confirm here.
         var awaitingConfirmation: [WorkspaceID] = []
         /// Workspaces holding records a newer Markneat wrote, held back until this one is updated.
@@ -167,6 +179,8 @@ extension SyncBaseStore {
             outgoingTombstones = field(.outgoingTombstones, [])
             outgoingZoneDeletions = field(.outgoingZoneDeletions, [])
             outgoingWithdrawals = field(.outgoingWithdrawals, [])
+            withdrawn = field(.withdrawn, [])
+            mergingWithdrawn = field(.mergingWithdrawn, [])
             awaitingConfirmation = field(.awaitingConfirmation, [])
             deferred = field(.deferred, [])
             settingsDeferred = field(.settingsDeferred, false)
@@ -189,6 +203,7 @@ extension SyncBaseStore {
             kept.outgoingTombstones = outgoingTombstones
             kept.outgoingZoneDeletions = outgoingZoneDeletions
             kept.outgoingWithdrawals = outgoingWithdrawals
+            kept.withdrawn = withdrawn
             kept.awaitingConfirmation = awaitingConfirmation
             return kept
         }
@@ -199,6 +214,7 @@ extension SyncBaseStore {
             outgoingTombstones = choices.outgoingTombstones
             outgoingZoneDeletions = choices.outgoingZoneDeletions
             outgoingWithdrawals = choices.outgoingWithdrawals
+            withdrawn = choices.withdrawn
             awaitingConfirmation = choices.awaitingConfirmation
         }
     }
