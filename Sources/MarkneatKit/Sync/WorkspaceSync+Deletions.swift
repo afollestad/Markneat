@@ -4,7 +4,8 @@ import Foundation
 /// first; and what may go out when.
 extension WorkspaceSync {
     /// Whether `change` may go out now: nothing for a workspace held back or on its way out, settings only while they
-    /// sync, nothing of a workspace's items while a move heard there waits for its compare (`Records.followedMoves`),
+    /// sync, a workspace's zone save only while it has none agreed and isn't merging (`rejoining`), nothing of a
+    /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`),
     /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while
     /// another Mac's version of the file waits here (`held`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
@@ -18,8 +19,9 @@ extension WorkspaceSync {
             return false
         case .saveZone(.workspace(let id)):
             // Not while it merges (`rejoining`): made empty first, the zone would pass for one there to merge with, as a
-            // Mac merging after another withdrew the deletion would take one deleted late (`State.mergingWithdrawn`).
-            return isSyncable(id) && !store.state.rejoining.contains(id)
+            // Mac merging after another withdrew the deletion would take one deleted late (`State.mergingWithdrawn`). Nor
+            // once it has records agreed, when only a deletion since makes it go, emptied, as by a send held offline.
+            return isSyncable(id) && !store.state.rejoining.contains(id) && !store.hasBases(in: .workspace(id))
         case .deleteZone(.workspace(let id)):
             // Owed since before this connection, it waits for a fetch, which shows whether the deletion was withdrawn.
             return store.state.outgoingZoneDeletions.contains(id) && lastFetchStarted > .distantPast
@@ -218,10 +220,15 @@ extension WorkspaceSync {
             }
             for id in deletedLate.sorted(by: { $0.rawValue < $1.rawValue }) {
                 SyncLog.logger.notice("A workspace's zone was gone when merging after another Mac withdrew its deletion")
+                // What it queued while it merged, held until now (`mayGoOut`), never goes.
+                transport.cancelPending(in: .workspace(id))
+                dropHeld(in: .workspace(id))
                 store.forget(.workspace(id), keepingPriorDigests: true)
                 if store.state.tombstones.contains(id) {
                     // Deleted again on purpose meanwhile: asked about, as any deletion is.
-                    store.update { $0.awaitingConfirmation.append(id) }
+                    if !store.state.awaitingConfirmation.contains(id) {
+                        store.update { $0.awaitingConfirmation.append(id) }
+                    }
                 } else {
                     let name = registry.workspace(id)?.name ?? "A workspace"
                     keepApart(id, saying: "“\(name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
@@ -289,6 +296,8 @@ extension WorkspaceSync {
             SyncLog.logger.notice("A workspace's zone was deleted after its deletion was withdrawn here; syncing it again")
             store.update { $0.withdrawn.remove(id) }
             forgetToMerge(id, refetching: true)
+            // Judged in a fetch the engine made on its own, nothing else would start the whole fetch it asks for.
+            scheduleLocalSync()
             return
         }
         store.forget(zone, keepingPriorDigests: true)

@@ -31,9 +31,12 @@ extension WorkspaceSync {
 
     /// Keeps `id` on this Mac, no longer syncing, saying why in Settings until it syncs again, it goes, or sync reconnects.
     func keepApart(_ id: WorkspaceID, saying issue: String) {
-        // Kept apart, it doesn't sync whatever its folder does.
+        // Kept apart, it doesn't sync whatever its folder does, and any merge it waited for is over.
         dropIssues(of: id)
-        store?.update { $0.detached.insert(id) }
+        store?.update { state in
+            state.detached.insert(id)
+            state.mergingWithdrawn.remove(id)
+        }
         keptIssues[id] = issue
         report(issue)
     }

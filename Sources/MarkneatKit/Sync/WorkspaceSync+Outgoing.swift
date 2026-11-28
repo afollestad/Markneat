@@ -177,7 +177,8 @@ extension WorkspaceSync {
         store.setEntry(recordID, SyncBaseStore.Entry(path: workspace.name, isFolder: false))
         store.notePending(recordID, fingerprint: "name:" + workspace.name, at: now())
         var changes: [SyncPendingChange] = []
-        if !store.hasBases(in: .workspace(id)) {
+        // Not while it's held for a whole fetch (`rejoining`): `finishRejoining` queues it once that shows the zone gone.
+        if !store.hasBases(in: .workspace(id)), !store.state.rejoining.contains(id) {
             changes.append(.saveZone(.workspace(id)))
         }
         changes.append(.save(recordID))
@@ -278,12 +279,12 @@ extension WorkspaceSync {
 
     /// Queues every folder and file whose entry differs from its base, and a deletion for each base with no entry.
     func queueDifferences(in zone: SyncZone) {
-        guard let store, case .workspace = zone else {
+        guard let store, case .workspace(let id) = zone else {
             return
         }
         let edited = now()
         var changes: [SyncPendingChange] = []
-        if !store.hasBases(in: zone) {
+        if !store.hasBases(in: zone), !store.state.rejoining.contains(id) {
             changes.append(.saveZone(zone))
         }
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }

@@ -126,9 +126,10 @@ extension SyncBaseStore {
         /// apart as the others do. A deletion made and withdrawn again while this Mac fetched neither as saved leaves a
         /// second holder. Kept until that, a tombstone for it, or its deletion here.
         var withdrawn: Set<WorkspaceID> = []
-        /// Workspaces merging with the zone another Mac made as it withdrew their deletion, still asked about here
-        /// (`WorkspaceSync.tombstoneWithdrawn`): one the whole fetch then doesn't bring was deleted late (`withdrawn`), and
-        /// stays apart here, leaving the Mac that withdrew it to make its zone anew rather than both sending each note.
+        /// Workspaces merging with a zone another Mac made as it withdrew their deletion, asked about here or synced again
+        /// with this Mac's own withdrawal owed (`WorkspaceSync.tombstoneWithdrawn`): one the whole fetch then doesn't bring
+        /// was deleted late (`withdrawn`), and stays apart here, leaving the Mac that withdrew it to make its zone anew
+        /// rather than both sending each note.
         var mergingWithdrawn: Set<WorkspaceID> = []
         /// Workspaces another Mac deleted, waiting for the person to confirm here.
         var awaitingConfirmation: [WorkspaceID] = []

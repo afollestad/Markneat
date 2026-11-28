@@ -47,7 +47,7 @@ struct DocumentSessionTests {
         try await waitUntil { session.isAutosaveWaiting }
         #expect(try contents(of: url) == Self.original)
         // The deadline goes too: left sleeping, it would save again at a time later edits didn't set.
-        try await waitUntil { clock.pendingSleepers == 0 }
+        #expect(clock.pendingSleepers == 0)
 
         // Due already, the save goes ahead as soon as they're taken back.
         session.hasUncommittedEdits = false

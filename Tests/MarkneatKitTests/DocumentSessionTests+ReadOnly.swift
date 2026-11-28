@@ -80,7 +80,7 @@ extension DocumentSessionTests {
         storage.failsWrites.withLock { $0 = false }
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
         await session.checkDisk()
-        try await waitUntil { clock.pendingSleepers == 2 }
+        await clock.waitForSleepers(2)
         clock.advance(by: .seconds(1))
         try await waitUntil { !session.hasUnsavedChanges }
         #expect(try contents(of: url) == "# Title\n\nKept\n")
