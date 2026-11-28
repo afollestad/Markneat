@@ -162,6 +162,18 @@ final class SyncBaseStore {
         setBaseContent(nil, for: id)
     }
 
+    /// Whether `zone`'s entries followed a move made here since it was last compared (`Records.followedMoves`).
+    func hasFollowedMoves(in zone: SyncZone) -> Bool {
+        zones[zone]?.followedMoves == true
+    }
+
+    func setFollowedMoves(_ followed: Bool, in zone: SyncZone) {
+        guard hasFollowedMoves(in: zone) != followed else {
+            return
+        }
+        changeRecords(in: zone) { $0.followedMoves = followed }
+    }
+
     /// The folders by where they were before a move of them agreed here (`Records.earlierFolders`).
     func earlierFolders(in zone: SyncZone) -> [String: SyncRecordID] {
         (zones[zone]?.earlierFolders ?? [:]).mapValues { SyncRecordID(zone: zone, name: $0) }

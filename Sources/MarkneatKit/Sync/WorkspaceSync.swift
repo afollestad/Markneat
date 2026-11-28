@@ -41,6 +41,11 @@ public final class WorkspaceSync {
     static let localChangeDelay: Duration = .seconds(2)
 
     @ObservationIgnored var monitor: (any WorkspaceChangeMonitor)?
+    /// Hears of moves made under the workspaces' folder while sync runs (`startHearingMoves`).
+    @ObservationIgnored var movePresenter: WorkspaceMovePresenter?
+    @ObservationIgnored var hearingMoves: Task<Void, Never>?
+    /// Counts the moves heard (`itemMoved`), which arrive in their own time, for a test to await.
+    var movesHeard = 0
     /// Workspaces changed here since they were last compared.
     @ObservationIgnored var dirtyWorkspaces: Set<WorkspaceID> = []
     /// Whether comparing what changed here queued anything since a sync last began (`queueLocal`).
@@ -163,6 +168,7 @@ public final class WorkspaceSync {
         monitor = monitorFactory?(registry.directory) { [weak self] events in
             self?.filesChanged(events)
         }
+        startHearingMoves()
         transport.delegate = self
         await connect()
     }
@@ -181,6 +187,7 @@ public final class WorkspaceSync {
         settings.onLocalChange = nil
         monitor?.stop()
         monitor = nil
+        stopHearingMoves()
         scheduledSync?.cancel()
         scheduledSync = nil
         transport.delegate = nil

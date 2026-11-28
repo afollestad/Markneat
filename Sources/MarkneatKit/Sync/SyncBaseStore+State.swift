@@ -78,6 +78,10 @@ extension SyncBaseStore {
         /// which a Mac that hadn't seen the move still names for an item it adds there (`WorkspaceSync.placement`): one
         /// folder's each, the last to move from it, until that one moves again or goes, or another is agreed there.
         var earlierFolders: [String: String] = [:]
+        /// Whether entries followed a move Markneat made here since the zone was last compared (`WorkspaceSync.itemMoved`):
+        /// nothing of it was queued, so its changes wait for that compare, or for the listing before a fetch applies over
+        /// it (`followMovesSinceCompare`); kept with the entries it describes, so a relaunch before the compare keeps it.
+        var followedMoves = false
 
         init() {}
 
@@ -91,10 +95,12 @@ extension SyncBaseStore {
             tooLarge = try container.decodeIfPresent([String: String].self, forKey: .tooLarge) ?? [:]
             priorDigests = try container.decodeIfPresent([String: String].self, forKey: .priorDigests) ?? [:]
             earlierFolders = try container.decodeIfPresent([String: String].self, forKey: .earlierFolders) ?? [:]
+            followedMoves = try container.decodeIfPresent(Bool.self, forKey: .followedMoves) ?? false
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
+                && !followedMoves
         }
     }
 

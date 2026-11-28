@@ -212,6 +212,7 @@ extension WorkspaceSync {
             }
             applyScan(items, in: zone)
             queueDifferences(in: zone)
+            store.setFollowedMoves(false, in: zone)
             uncompared.remove(id)
             offerWithdrawals()
             return

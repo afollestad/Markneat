@@ -26,7 +26,7 @@ These instructions cover `Sources/MarkneatKit/`: the document model, parsing and
 ## Files and Sessions
 
 - **Move and copy items people pick through `Transfer/AssetAwareMover.swift`**, never `FileOperations.move(_:into:)` or `copy(_:into:)` alone, which carry no images and rewrite no links.
-- **Move and delete workspace items only through `Storage/CoordinatedFiles.swift`** (as `FileOperations`, `FileTrashing`, and `InternalWorkspaceRegistry` do); otherwise an open `DocumentSession` learns of the change only after the fact, and other apps' file presenters never do.
-- **Never make `Session/DocumentFilePresenter.swift` or `Session/DocumentFileAgent.swift` wait for the main actor.** A coordinated move or delete the main actor starts blocks it until every presenter responds.
+- **Move and delete workspace items only through `Storage/CoordinatedFiles.swift`** (as `FileOperations`, `FileTrashing`, and `InternalWorkspaceRegistry` do); otherwise an open `DocumentSession` learns of the change only after the fact, sync can't follow a move before its next compare (`Sync/WorkspaceSync+MovesHere.swift`), and other apps' file presenters never do.
+- **Never make `Session/DocumentFilePresenter.swift`, `Session/DocumentFileAgent.swift`, or `Sync/WorkspaceSync+MovesHere.swift`'s presenter wait for the main actor.** A coordinated move or delete the main actor starts blocks it until every presenter responds.
 - **Read many of a workspace's files on a dispatch queue, never in tasks, and skip evicted ones** (`Search/WorkspaceSearcher.swift`): reads stuck on a slow volume hold every Swift shared thread, and reading a file a cloud provider evicted downloads it.
 - When a change adds a feature or shortcut people would notice, describe it in `Workspace/WelcomeTemplate.swift`.

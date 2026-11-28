@@ -4,8 +4,9 @@ import Foundation
 /// first; and what may go out when.
 extension WorkspaceSync {
     /// Whether `change` may go out now: nothing for a workspace held back or on its way out, settings only while they
-    /// sync, and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never
-    /// while another Mac's version of the file waits here (`held`).
+    /// sync, nothing of a workspace's items while a move Markneat made there waits for its compare (`Records.followedMoves`),
+    /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while
+    /// another Mac's version of the file waits here (`held`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -33,6 +34,10 @@ extension WorkspaceSync {
                 return syncsSettings && !store.state.settingsDeferred
             }
             guard case .workspace(let id) = recordID.zone, isSyncable(id) else {
+                return false
+            }
+            // Built from entries that followed the move, a folder's move would go ahead of the fetch, unlike at its compare.
+            guard recordID.name == SyncRecordID.workspaceName || !store.hasFollowedMoves(in: recordID.zone) else {
                 return false
             }
             // Before a whole fetch has been applied, since this account's first sync here or since the workspace came back

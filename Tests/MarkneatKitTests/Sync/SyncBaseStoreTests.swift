@@ -32,6 +32,7 @@ struct SyncBaseStoreTests {
         store.setEntry(notes, .init(path: "Note.md", isFolder: false, digest: "1"))
         store.notePending(work, fingerprint: nil, at: Date(timeIntervalSince1970: 5))
         store.setTooLarge(work, digest: "9")
+        store.setFollowedMoves(true, in: work.zone)
         store.update { $0.backedUp = true }
         store.save()
 
@@ -40,6 +41,8 @@ struct SyncBaseStoreTests {
         #expect(reopened.entry(notes)?.digest == "1")
         #expect(reopened.pending(work)?.isDeletion == true)
         #expect(reopened.tooLarge(work) == "9")
+        #expect(reopened.hasFollowedMoves(in: work.zone), "Kept with the entries that followed")
+        #expect(!reopened.hasFollowedMoves(in: notes.zone))
         #expect(reopened.state.backedUp)
         #expect(reopened.syncedZones == [notes.zone])
     }

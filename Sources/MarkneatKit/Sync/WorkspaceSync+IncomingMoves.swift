@@ -8,13 +8,15 @@ extension WorkspaceSync {
     /// folder an item arrives in is gone, a folder moved here (`moved`) that an arriving item names is gone from its place
     /// here, or something the compare never saw stands where an item arrives; as after a rename here that FSEvents hasn't
     /// brought to a compare yet.
-    /// Applied at the old path, the renamed file would be written back there beside it.
+    /// Applied at the old path, the renamed file would be written back there beside it. A zone whose entries followed a move
+    /// Markneat made (`Records.followedMoves`) is listed too, since nothing of it was queued: a folder's move goes with its
+    /// files', and a folder made since with what moved into it.
     ///
     /// The folder is listed now, since a fetch applies as it arrives; new files and what's gone here wait for that compare
-    /// (`reconcile`), so a folder made again empty (`InternalWorkspaceRegistry.remadeFolders`) loses nothing. A file saved
-    /// and renamed within one compare's delay matches nothing, since Markneat's saves replace the file and its identifier,
-    /// and applies as before. Each check costs a look at what the fetch touches, and every entry only when that leaves it
-    /// open. `true` when it listed the folder, which changes `folderPlaces`.
+    /// (`reconcile`), so a folder made again empty (`InternalWorkspaceRegistry.remadeFolders`) loses nothing. A file another
+    /// app saved by replacing it, then moved without coordinating, within one compare's delay, matches nothing and applies as
+    /// before; Markneat's own moves are followed as they're made (`itemMoved`). Each check costs a look at what the fetch
+    /// touches, and every entry only when that leaves it open. `true` when it listed the folder, which changes `folderPlaces`.
     func followMovesSinceCompare(
         _ records: [SyncRecord], deletions: [SyncRecordID], in zone: SyncZone, root: URL, moved: [MovedFolder]
     ) -> Bool {
@@ -26,7 +28,8 @@ extension WorkspaceSync {
         }
         let items = records.compactMap { record in Self.path(of: record).map { (record, $0) } }
         let paths = items.map(\.1)
-        var gone = (items.map(\.0.id) + deletions).contains { store.entry($0).map { isGone($0.path, $0.isFolder) } ?? false }
+        var gone = store.hasFollowedMoves(in: zone)
+            || (items.map(\.0.id) + deletions).contains { store.entry($0).map { isGone($0.path, $0.isFolder) } ?? false }
         if !gone {
             let parents = Set(paths.map { ($0 as NSString).deletingLastPathComponent }).filter { !$0.isEmpty }
             let missing = Set(parents.filter { isGone($0, true) }.map { $0.lowercased() })
@@ -55,6 +58,7 @@ extension WorkspaceSync {
         applyScan(listed, in: zone, movesOnly: true)
         // A folder's move goes with its files', which would otherwise make it again where it was on other Macs.
         queueDifferences(in: zone)
+        store.setFollowedMoves(false, in: zone)
         return true
     }
 
