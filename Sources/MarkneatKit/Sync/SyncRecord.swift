@@ -78,6 +78,8 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
     static let workspaceName = "workspace"
     /// `Welcome.md` in Notes: every Mac makes one on its first launch, and a fixed name lets them meet as one file.
     static let welcomeName = "welcome"
+    /// Notes' `Welcome.md`, the one item every Mac names alike (`WorkspaceSync.newID`).
+    static let notesWelcome = SyncRecordID(zone: .workspace(.notes), name: welcomeName)
     static let folderPrefix = "folder-"
     static let filePrefix = "file-"
     static let tombstonePrefix = "tombstone-"

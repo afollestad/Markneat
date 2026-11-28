@@ -203,11 +203,24 @@ final class SyncTestTransport: SyncTransport {
     var afterDelivering: (() async -> Void)?
     /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
     var failsFetch = false
+    /// Whether the next fetch fails for something other than the network, as a busy server: nothing is delivered and
+    /// nothing finishes.
+    var failsNextFetchOtherwise = false
+    /// Whether sending fails, each change kept to be retried as the engine keeps it: as with no network, or, unless
+    /// `cutsOffline`, a busy server.
+    var failsSends = false
+    /// Whether that's the whole send throwing, reported once and for no record, rather than each change failing.
+    var failsSendsWhole = false
     /// Whether a whole fetch is cut short partway, as when the network is lost during one: the engine's tokens moved past
     /// what it fetched undelivered, so only a whole fetch brings that back. Other fetches go as usual.
     var cutsWholeFetches = false
-    /// Whether that cut is the network's, or another failure's.
+    /// Whether the next incremental fetch is cut short, as when a zone fails partway: the engine's position moved past
+    /// what it brought, so only a refetch brings that back.
+    var cutsNextIncrementalFetch = false
+    /// Whether those cuts, and `failsSends`' failures, are the network's, or another failure's.
     var cutsOffline = true
+    /// Runs once a fetch is cut short or fails (`failsFetch`), as the engine beginning a fetch of its own meanwhile.
+    var afterCutting: (() -> Void)?
     /// Whether a fetch from the start falls short, as one whose zone failed, rather than arriving whole.
     var fallsShort = false
     /// Whether the next fetch from the start, though it delivers its zones whole, ends counted as incremental, as a fresh
@@ -265,7 +278,8 @@ final class SyncTestTransport: SyncTransport {
         }
     }
 
-    /// Sends what's ready, in the order queued, as one of `CKSyncEngine`'s batches; `false` when nothing was ready.
+    /// Sends what's ready, in the order queued, as one of `CKSyncEngine`'s batches; `false` when nothing was ready, or
+    /// sending failed.
     @discardableResult
     func sendBatch() -> Bool {
         let ready = pending.filter { delegate?.shouldSend($0) ?? false }
@@ -275,6 +289,17 @@ final class SyncTestTransport: SyncTransport {
         let batch = ready.enumerated()
             .sorted { ($0.element.sendOrder, $0.offset) < ($1.element.sendOrder, $1.offset) }
             .map(\.element)
+        guard !failsSends else {
+            let offline = cutsOffline
+            delegate?.transport(didSend: failsSendsWhole ? [.failed(nil, "Failed", offline: offline)] : batch.map { change in
+                switch change {
+                case .save(let id), .delete(let id): .failed(id, "Failed", offline: offline)
+                case .saveZone(let zone): .zoneSaveFailed(zone, "Failed")
+                case .deleteZone: .failed(nil, "Failed", offline: offline)
+                }
+            })
+            return false
+        }
         pending.removeAll { batch.contains($0) }
         var results: [SyncSendResult] = []
         defer {
@@ -298,6 +323,21 @@ final class SyncTestTransport: SyncTransport {
         return true
     }
 
+    /// Whether this fetch fails before it delivers anything (`failsFetch`, `failsNextFetchOtherwise`), reported so.
+    private func failsAtOnce() -> Bool {
+        if failsFetch {
+            delegate?.transportFetchFailed("Offline", lostChanges: false, offline: true)
+            afterCutting?()
+            return true
+        }
+        if failsNextFetchOtherwise {
+            failsNextFetchOtherwise = false
+            delegate?.transportFetchFailed("Busy", lostChanges: false)
+            return true
+        }
+        return false
+    }
+
     /// A fetch the engine begins on its own, as on a push or once the network is back.
     func fetchOnItsOwn() async {
         delegate?.transportWillFetchOnItsOwn()
@@ -307,14 +347,17 @@ final class SyncTestTransport: SyncTransport {
     /// As `CKSyncEngine` does, a fetch from no state is whole: it returns what exists, and no deletion of a zone or record.
     func fetchChanges() async {
         fetches += 1
-        guard !failsFetch else {
-            delegate?.transportFetchFailed("Offline", lostChanges: false, offline: true)
+        guard !failsAtOnce() else {
             return
         }
         let isWhole = seen == 0
-        if isWhole, cutsWholeFetches {
+        if isWhole ? cutsWholeFetches : cutsNextIncrementalFetch {
+            if !isWhole {
+                cutsNextIncrementalFetch = false
+            }
             seen = cloud.sequence
             delegate?.transportFetchFailed(cutsOffline ? "Offline" : "Failed", lostChanges: true, offline: cutsOffline)
+            afterCutting?()
             return
         }
         if isWhole, fallsShort {

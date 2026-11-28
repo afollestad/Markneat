@@ -267,10 +267,11 @@ extension WorkspaceSync {
     }
 
     /// A new record for an item found here: `Welcome.md` in Notes takes the name every Mac gives it, so the copies each
-    /// Mac made at first launch meet as one.
+    /// Mac made at first launch meet as one. That fixed ID is why its agreed saves wait for a fetch
+    /// (`welcomeWaitsForAFetch`); give no other item one without the same.
     private func newID(for item: ScannedItem, in zone: SyncZone, taken: [SyncRecordID: SyncBaseStore.Entry]) -> SyncRecordID {
-        let welcome = SyncRecordID(zone: zone, name: SyncRecordID.welcomeName)
-        if zone == .workspace(.notes), !item.isFolder, item.path == WelcomeTemplate.fileName, taken[welcome] == nil,
+        let welcome = SyncRecordID.notesWelcome
+        if zone == welcome.zone, !item.isFolder, item.path == WelcomeTemplate.fileName, taken[welcome] == nil,
            store?.entry(welcome) == nil, store?.base(welcome) == nil {
             return welcome
         }

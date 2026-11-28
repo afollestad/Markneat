@@ -54,8 +54,12 @@ final class CloudKitSyncTransport: SyncTransport {
     var fetchEndWaiters: [CheckedContinuation<Void, Never>] = []
     /// Whether `shouldSend` refused a change since the last fetch, which the end of the next one offers again.
     var refusedChanges = false
-    /// Whether the fetch sync asked for reported a loss (`report`), so the check after it doesn't report another.
+    /// Whether a fetch's end reported a loss during this `fetchChanges` call (`report`), so the trailing report for zones
+    /// made again (`saved.remade`) doesn't repeat it.
     var fetchReportedLoss = false
+    /// Whether this `fetchChanges` call's server check failed for the network (`checkFailed`), which the trailing report
+    /// for zones made again says too, so the refetch it asks for waits for the network rather than going offline.
+    var checkWentOffline = false
     /// Send results reported during a whole fetch, held until it ends: a zone sync saved meanwhile, which the fetch may
     /// not deliver, would otherwise read as deleted, or with nothing else delivered, as all of iCloud's data gone.
     var heldResults: [[SyncSendResult]] = []

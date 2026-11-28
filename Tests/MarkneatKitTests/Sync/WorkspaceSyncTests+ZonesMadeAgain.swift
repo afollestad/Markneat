@@ -7,6 +7,58 @@ import MarkneatTestSupport
 /// A workspace's zone deleted and made again under its name while a Mac saw neither, as another Mac's Sync Again does: it
 /// merges with the new zone by content rather than taking what that lacks as deleted.
 extension WorkspaceSyncTests {
+    /// C edits Welcome offline while A deletes Notes and B keeps it and syncs it again, the new zone's Welcome reaching
+    /// the tag C agreed for the old one, as CloudKit's per-record tags can. C's engine sending first, before any fetch,
+    /// would land C's save on B's Welcome as an update, B's edit gone with no conflict copy; it waits for a fetch, which
+    /// finds Notes made again, so the two merge.
+    @Test
+    func aWelcomeOwedAcrossNotesMadeAgainKeepsBothEdits() async throws {
+        cloud.tagsCountPerRecord = true
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        await macC.start()
+        _ = try macA.registry.create(named: "Work")
+        await syncBoth()
+        await macC.sync()
+        await syncBoth()
+
+        macC.transport.failsFetch = true
+        macC.transport.failsSends = true
+        try macC.write("From C.\n\n" + WelcomeTemplate.markdown, "Welcome.md")
+        await macC.sync()
+
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+        await macB.sync()
+        await macB.sync.confirmDeletion(of: .notes, false)
+        try macB.write(WelcomeTemplate.markdown + "\nFrom B.\n", "Welcome.md")
+        await macB.sync.syncAgain(.notes)
+        await macB.sync()
+        await macB.sync()
+        #expect(cloud.files(in: .notes)["Welcome.md"]?.contains("From B.") == true, "B's Welcome is up")
+
+        macC.transport.failsFetch = false
+        // B saves Welcome again until the new zone's record carries the tag C agreed for the old one.
+        let agreed = try #require(macC.sync.agreedChangeTag(for: .notesWelcome))
+        for edit in 0..<5 where cloud.record(.notesWelcome)?.changeTag != agreed {
+            try macB.write(WelcomeTemplate.markdown + "\nFrom B.\n" + String(repeating: "\n", count: edit + 1), "Welcome.md")
+            await macB.sync()
+        }
+        try #require(cloud.record(.notesWelcome)?.changeTag == agreed)
+
+        macC.transport.failsSends = false
+        macC.transport.sendBatch()
+        #expect(cloud.files(in: .notes)["Welcome.md"]?.contains("From B.") == true, "Not overwritten by C's engine")
+        await macC.sync()
+        await macC.sync()
+        await macB.sync()
+        let texts = cloud.files(in: .notes).values.joined()
+        #expect(texts.contains("From B."))
+        #expect(texts.contains("From C."))
+        #expect(cloud.files(in: .notes)["Welcome.md"]?.contains("From B.") == true)
+    }
+
     /// A Mac that saw neither the deletion nor its withdrawal finds the zone made again, holding less than it agreed: it
     /// merges with it by content, as one still asking does, rather than taking what's missing as deleted. With a rename it
     /// owed sent first, and tags counted per record as CloudKit's are, its save lands on the new zone's record as an

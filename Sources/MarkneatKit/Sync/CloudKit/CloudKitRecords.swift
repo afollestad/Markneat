@@ -191,7 +191,8 @@ enum CloudKitSendResults {
             }
             // Already gone, with its zone or alone, is as good as deleted.
             let isGone = [.unknownItem, .zoneNotFound, .userDeletedZone].contains(error.code)
-            results.append(isGone ? .deleted(id) : .failed(id, CloudKitRecords.describe(error)))
+            let offline = CloudKitRecords.isNetworkFailure(error)
+            results.append(isGone ? .deleted(id) : .failed(id, CloudKitRecords.describe(error), offline: offline))
         }
         return results
     }
@@ -200,7 +201,8 @@ enum CloudKitSendResults {
     /// change the engine reported first (`sentRecordZoneChanges`, `sentDatabaseChanges`) and sync handled, as a conflict
     /// merged; reported again, two Macs editing one note would read as a failed sync.
     static func sendFailure(_ error: any Error) -> SyncSendResult? {
-        (error as? CKError)?.code == .partialFailure ? nil : .failed(nil, CloudKitRecords.describe(error))
+        (error as? CKError)?.code == .partialFailure
+            ? nil : .failed(nil, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
     }
 
     static func results(_ sent: CKSyncEngine.Event.SentDatabaseChanges) -> [SyncSendResult] {
@@ -214,7 +216,8 @@ enum CloudKitSendResults {
                 continue
             }
             let isGone = [.zoneNotFound, .userDeletedZone].contains(error.code)
-            results.append(isGone ? .zoneDeleted(zone) : .failed(nil, CloudKitRecords.describe(error)))
+            let offline = CloudKitRecords.isNetworkFailure(error)
+            results.append(isGone ? .zoneDeleted(zone) : .failed(nil, CloudKitRecords.describe(error), offline: offline))
         }
         return results
     }
@@ -244,7 +247,7 @@ enum CloudKitSendResults {
         case .limitExceeded where alone || CloudKitRecords.estimatedSize(record) > CloudKitRecords.recordByteLimit:
             return .tooLarge(id)
         default:
-            return .failed(id, CloudKitRecords.describe(error))
+            return .failed(id, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
         }
     }
 

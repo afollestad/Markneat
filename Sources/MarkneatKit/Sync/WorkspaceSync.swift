@@ -78,9 +78,25 @@ public final class WorkspaceSync {
     /// (`transportFetchFailed`).
     @ObservationIgnored var fetchWentOffline = false
     @ObservationIgnored var fetchFailedOtherwise = false
-    /// Whether a refetch only the network cut short waits for a fetch that reaches iCloud, as once the network is back,
-    /// to go in that sync, rather than for Sync Now (`fetch(into:attempt:)`); syncs meanwhile don't try it.
+    /// The failure a fetch showed this sync (`transportFetchFailed`), which a refetch after it clears, unlike one sending
+    /// showed.
+    @ObservationIgnored var fetchFailureShown: String?
+    /// When the network last failed a fetch, or a save or deletion of Notes' Welcome, a whole send, or a zone's deletion:
+    /// Welcome's agreed save waits for a fetch the network didn't cut begun since (`lastFetchReached`, `mayGoOut`), as
+    /// the engine would otherwise retry it before fetching once the network is back.
+    @ObservationIgnored var lastCutOff: Date = .distantPast
+    /// When the latest fetch pass of this connection that the network didn't cut began: one that reached iCloud, though
+    /// another failure may have cut it short. Welcome's agreed save waits for one begun since its edit and `lastCutOff`.
+    @ObservationIgnored var lastFetchReached: Date = .distantPast
+    /// The edit of Welcome a sync last asked for another to send, as one merged during it (`syncOnce`).
+    @ObservationIgnored var welcomeResyncAskedFor: Date?
+    /// Whether a refetch owed after the network cut a fetch short waits for a fetch that reaches iCloud, as once the
+    /// network is back, to go in that sync, rather than for Sync Now (`settle(refetching:startedAt:in:)`); syncs meanwhile
+    /// don't try it.
     @ObservationIgnored var refetchHeldOffline = false
+    /// Whether the engine began a fetch of its own while a sync ran (`transportWillFetchOnItsOwn`), decided at that sync's
+    /// end, once it's known whether anything waits for the network.
+    @ObservationIgnored var engineFetchedWhileSyncing = false
     /// How many refetches in a row the network cut short: a second, as on a link that keeps dropping, waits for Sync Now
     /// rather than fetching everything again at each return.
     @ObservationIgnored var refetchesCutShort = 0
@@ -330,8 +346,12 @@ public final class WorkspaceSync {
         wholeFetchFellShort = false
         refetchHeldOffline = false
         refetchesCutShort = 0
+        engineFetchedWhileSyncing = false
         removeAllStaged()
         lastFetchStarted = .distantPast
+        lastFetchReached = .distantPast
+        lastCutOff = .distantPast
+        welcomeResyncAskedFor = nil
         held = [:]
         needsReconnect = false
         failedSends = []

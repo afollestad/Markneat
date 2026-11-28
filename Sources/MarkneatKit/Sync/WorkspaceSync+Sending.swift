@@ -93,7 +93,12 @@ extension WorkspaceSync {
             transport.enqueue([.save(id)])
         case .tooLarge:
             break
-        case .failed(_, let message):
+        case .failed(let id, let message, let offline):
+            // The engine retries it once the network is back, perhaps before fetching, so Welcome waits for a fetch first
+            // (`mayGoOut`).
+            if offline, id == nil || id == .notesWelcome {
+                lastCutOff = now()
+            }
             reportFailure(message)
         }
     }

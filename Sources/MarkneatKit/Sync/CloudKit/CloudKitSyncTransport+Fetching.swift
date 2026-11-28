@@ -6,9 +6,9 @@ import Foundation
 /// short, and what was sent meanwhile only after a whole fetch ends.
 extension CloudKitSyncTransport {
     /// A fetch the engine begins while another is open joins that one rather than ending it.
-    /// `asked` when sync asked for it; one the engine began on its own, as once the network is back, is told to sync,
-    /// which may have a refetch waiting for that (`WorkspaceSync.refetchHeldOffline`). Never one of sync's own, which
-    /// would ask again at each failure.
+    /// `asked` when sync asked for it; one the engine began on its own, as once the network is back, is reported, so
+    /// sync syncs if something waits for that (`WorkspaceSync.waitsForTheNetwork`), at once or at the end of the sync
+    /// under way. Never one of sync's own, which would ask again at each failure.
     func beginFetch(asked: Bool) {
         ensureFetch()
         fetch?.join()

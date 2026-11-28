@@ -19,6 +19,12 @@ extension WorkspaceSync {
             syncAsked = (false, false)
             await syncOnce(retryingFailures: retrying)
             retrying = syncAsked.retryingFailures
+            // The engine fetched on its own during this sync, as once the network is back, before what waits for it was
+            // known or while it still waits: it goes now, in another sync, rather than at the next activation.
+            if engineFetchedWhileSyncing {
+                engineFetchedWhileSyncing = false
+                syncAsked.asked = syncAsked.asked || waitsForTheNetwork
+            }
         } while syncAsked.asked
     }
 
@@ -41,6 +47,7 @@ extension WorkspaceSync {
         }
         let attempt = connection
         status = .syncing
+        fetchFailureShown = nil
         // This sync sends whatever was queued so far.
         localChangesQueued = false
         SyncLog.logger.info("Syncing\(retryingFailures ? ", retrying failures" : "", privacy: .public)")
@@ -56,6 +63,14 @@ extension WorkspaceSync {
             return
         }
         store.save()
+        // Welcome noted again after this sync's fetch began, as a merge of what it fetched, missed its send by edit time
+        // alone: another sync, which fetches first, sends it, rather than the next activation. Once per edit, should a
+        // clock set back since it keep every fetch starting before it.
+        if lastCutOff < lastFetchReached, welcomeWaitsToGo, let editedAt = store.pending(.notesWelcome)?.editedAt,
+           editedAt != welcomeResyncAskedFor {
+            welcomeResyncAskedFor = editedAt
+            syncAsked.asked = true
+        }
         if case .syncing = status {
             status = store.state.needsRefetch
                 ? .failed("Some changes from another Mac couldn't be applied yet. Sync Now tries again.")
@@ -72,6 +87,10 @@ extension WorkspaceSync {
             if refetching {
                 SyncLog.logger.notice("Fetching everything again")
                 transport.resetState()
+                // What an earlier pass failed to fetch, this one fetches again, so the sync's end says how this one went.
+                if case .failed(let message) = status, message == fetchFailureShown {
+                    status = .syncing
+                }
             }
             refetchRaised = false
             refetchAskedAnew = false
@@ -83,38 +102,45 @@ extension WorkspaceSync {
             guard attempt == connection else {
                 return false
             }
-            // A fetch that failed brought nothing, so a deletion made before it still waits for one that succeeds.
-            if !fetchFailed {
-                lastFetchStarted = max(lastFetchStarted, started)
-            }
-            // One the network didn't cut shows it's back, so a refetch held for it goes now.
-            if !fetchWentOffline {
-                refetchHeldOffline = false
-            }
-            // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync. One only
-            // the network cut short waits for a fetch that reaches iCloud instead, as when the engine fetches again once
-            // it's back (`transportWantsSync`); cut short a second time in a row, it waits for Sync Now too.
-            let cutOffline = fetchWentOffline && !fetchFailedOtherwise
-            if refetching, refetchRaised || store.state.needsRefetch, !refetchAskedAnew {
-                refetchesCutShort = cutOffline ? refetchesCutShort + 1 : 0
-                if cutOffline, refetchesCutShort < 2 {
-                    refetchHeldOffline = true
-                } else {
-                    wholeFetchFellShort = true
-                    refetchesCutShort = 0
-                }
-            } else if refetching {
-                refetchesCutShort = 0
-            }
-            // Whatever the network cut, a refetch owed waits for it to be back rather than going at once, offline.
-            if cutOffline, store.state.needsRefetch, !wholeFetchFellShort {
-                refetchHeldOffline = true
-            }
-            guard store.state.needsRefetch, !wholeFetchFellShort, !refetchHeldOffline else {
+            guard settle(refetching: refetching, startedAt: started, in: store) else {
                 break
             }
         }
         return true
+    }
+
+    /// Takes stock after a fetch pass; whether another pass should follow.
+    private func settle(refetching: Bool, startedAt started: Date, in store: SyncBaseStore) -> Bool {
+        // A fetch that failed brought nothing, so a deletion made before it still waits for one that succeeds.
+        if !fetchFailed {
+            lastFetchStarted = max(lastFetchStarted, started)
+        }
+        // One the network didn't cut shows it's back, so a refetch held for it goes now.
+        if !fetchWentOffline {
+            refetchHeldOffline = false
+            lastFetchReached = max(lastFetchReached, started)
+        }
+        // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync. One only
+        // the network cut short waits for a fetch that reaches iCloud instead, as when the engine fetches again once
+        // it's back (`transportWillFetchOnItsOwn`); cut short a second time in a row, it waits for Sync Now too.
+        let cutOffline = fetchWentOffline && !fetchFailedOtherwise
+        if refetching, refetchRaised || store.state.needsRefetch, !refetchAskedAnew {
+            refetchesCutShort = cutOffline ? refetchesCutShort + 1 : 0
+            if cutOffline, refetchesCutShort < 2, !wholeFetchFellShort {
+                refetchHeldOffline = true
+            } else {
+                wholeFetchFellShort = true
+                refetchesCutShort = 0
+            }
+        } else if refetching {
+            refetchesCutShort = 0
+        }
+        // Whatever the network cut, a refetch owed waits for it to be back rather than going at once: offline, its fresh
+        // engine's start would fail too, spending a cut and leaving the engine it replaces unable to send.
+        if cutOffline, store.state.needsRefetch, !wholeFetchFellShort {
+            refetchHeldOffline = true
+        }
+        return store.state.needsRefetch && !wholeFetchFellShort && !refetchHeldOffline
     }
 
     var canSync: Bool {

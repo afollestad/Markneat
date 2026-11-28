@@ -128,7 +128,7 @@ final class WelcomeTemplateSyncTests {
         await macB.sync()
         #expect(macB.read(WelcomeTemplate.fileName) == edited)
         // Keeping the agreed text is best effort.
-        macB.sync.store?.setBaseContent(nil, for: SyncRecordID(zone: .workspace(.notes), name: SyncRecordID.welcomeName))
+        macB.sync.store?.setBaseContent(nil, for: .notesWelcome)
 
         try macA.write(edited + "- seven\n", WelcomeTemplate.fileName)
         await macA.sync()

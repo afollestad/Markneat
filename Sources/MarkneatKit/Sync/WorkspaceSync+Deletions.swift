@@ -5,9 +5,10 @@ import Foundation
 extension WorkspaceSync {
     /// Whether `change` may go out now: nothing for a workspace held back or on its way out, settings only while they
     /// sync, a workspace's zone save only while it has none agreed and isn't merging (`rejoining`), nothing of a
-    /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`), and a deletion only
-    /// once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while another Mac's version
-    /// of the file waits here (`held`).
+    /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`), Notes' Welcome once
+    /// agreed only after a fetch the network didn't cut has begun since its edit and the last cut (`lastFetchReached`),
+    /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while
+    /// another Mac's version of the file waits here (`held`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -38,6 +39,9 @@ extension WorkspaceSync {
                 return syncsSettings && !store.state.settingsDeferred
             }
             guard case .workspace(let id) = recordID.zone, isSyncable(id) else {
+                return false
+            }
+            guard !welcomeWaitsForAFetch(recordID, in: store) else {
                 return false
             }
             // Built from entries that followed the move, a folder's move would go ahead of the fetch, unlike at its compare.
@@ -247,7 +251,7 @@ extension WorkspaceSync {
     /// On an account's first whole fetch here, a `Welcome.md` this Mac made at first launch and never touched goes to the
     /// Trash when the account's Notes has none: another Mac deleted it, and sending this one would bring it back there.
     private func dropUntouchedWelcome(ifDeletedFrom delivered: Set<SyncZone>) {
-        let welcome = SyncRecordID(zone: .workspace(.notes), name: SyncRecordID.welcomeName)
+        let welcome = SyncRecordID.notesWelcome
         // Notes held back or kept out of sync applied nothing, so a Welcome missing from it says nothing.
         guard let store, delivered.contains(.workspace(.notes)), isSyncable(.notes), store.base(welcome) == nil,
               let entry = store.entry(welcome), let folder = registry.intactDirectory(for: .notes) else {
@@ -405,8 +409,10 @@ extension WorkspaceSync: SyncTransportDelegate {
         // `message` is Markneat's own fixed text (`CloudKitRecords.describe`).
         SyncLog.logger.error("Fetch failed\(lostChanges ? "; fetching everything again" : "", privacy: .public): \(message, privacy: .public)")
         fetchFailed = true
+        fetchFailureShown = message
         if offline {
             fetchWentOffline = true
+            lastCutOff = now()
         } else {
             fetchFailedOtherwise = true
         }
@@ -427,13 +433,44 @@ extension WorkspaceSync: SyncTransportDelegate {
         }
     }
 
-    /// The engine began a fetch of its own, as once the network is back: a refetch held for that goes now.
+    /// The engine began a fetch of its own, as once the network is back: what waits for the network goes now, or, during
+    /// a sync, once that sync shows whether anything still does (`syncNow`).
     func transportWillFetchOnItsOwn() {
-        guard refetchHeldOffline else {
+        guard !isSyncing else {
+            engineFetchedWhileSyncing = true
             return
         }
-        SyncLog.logger.info("The engine fetched on its own while a refetch waited for the network; syncing")
+        guard waitsForTheNetwork else {
+            return
+        }
+        SyncLog.logger.info("The engine fetched on its own while sync waited for the network; syncing")
         transportWantsSync()
+    }
+
+    /// Whether `recordID` is Notes' Welcome, agreed, waiting for a fetch the network didn't cut, begun since its edit and
+    /// the last cut, to find a remake first (`isMadeAgain`). It's the one item a zone made again can hold under the ID
+    /// agreed here (the rest take new IDs once their zone is forgotten), and the new zone counts its change tags from the
+    /// start again, so a save matching the tag agreed would pass for an update to the other version.
+    private func welcomeWaitsForAFetch(_ recordID: SyncRecordID, in store: SyncBaseStore) -> Bool {
+        guard recordID == .notesWelcome, store.base(recordID) != nil else {
+            return false
+        }
+        let editedAt = store.pending(recordID)?.editedAt ?? .distantPast
+        return editedAt >= lastFetchReached || lastCutOff >= lastFetchReached
+    }
+
+    /// Whether Notes' Welcome, agreed, is owed and held for a fetch (`welcomeWaitsForAFetch`).
+    var welcomeWaitsToGo: Bool {
+        guard let store, store.pending(.notesWelcome) != nil else {
+            return false
+        }
+        return welcomeWaitsForAFetch(.notesWelcome, in: store)
+    }
+
+    /// Whether something waits for a fetch that reaches iCloud: a refetch held for the network, or, since the network
+    /// cut a fetch or a send (`lastCutOff`), Welcome's save, which the engine would otherwise have sent once it was back.
+    var waitsForTheNetwork: Bool {
+        refetchHeldOffline || lastCutOff > lastFetchReached && welcomeWaitsToGo
     }
 
     func transportAccountDidChange() {

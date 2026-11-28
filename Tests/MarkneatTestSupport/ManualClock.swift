@@ -70,7 +70,7 @@ public final class ManualClock: Clock, Sendable {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 let (immediate, woken) = state.withLock { state -> (Result<Void, any Error>?, [CheckedContinuation<Void, Never>]) in
-                    if state.cancelled.contains(id) {
+                    if state.cancelled.remove(id) != nil {
                         return (.failure(CancellationError()), [])
                     }
                     if deadline <= state.now {
@@ -89,8 +89,9 @@ public final class ManualClock: Clock, Sendable {
             }
         } onCancel: {
             let sleeper = state.withLock { state -> Sleeper? in
-                state.cancelled.insert(id)
                 guard let index = state.sleepers.firstIndex(where: { $0.id == id }) else {
+                    // Not sleeping yet, it sees this as it would sleep, and doesn't; done already, this is never read.
+                    state.cancelled.insert(id)
                     return nil
                 }
                 return state.sleepers.remove(at: index)

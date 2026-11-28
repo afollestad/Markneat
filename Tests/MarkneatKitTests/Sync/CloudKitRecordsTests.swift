@@ -106,8 +106,9 @@ struct CloudKitRecordsTests {
         #expect(conflicted == id)
         #expect(server.id == id)
         guard case .zoneMissing = result(.zoneNotFound), case .missingOnServer = result(.unknownItem),
-              case .failed = result(.userDeletedZone), case .failed(_, let message) = result(.quotaExceeded) else {
-            Issue.record("Expected a missing zone, a record missing on the server, and failures")
+              case .failed = result(.userDeletedZone), case .failed(_, let message, offline: false) = result(.quotaExceeded),
+              case .failed(_, _, offline: true) = result(.networkFailure) else {
+            Issue.record("Expected a missing zone, a record missing on the server, and failures, the network's offline")
             return
         }
         #expect(message == "Your iCloud storage is full, so some changes stay on this Mac. Make room, then choose Sync Now.")
@@ -120,12 +121,12 @@ struct CloudKitRecordsTests {
     @Test
     func aSendThatFailedInPartIsntReportedAgain() {
         #expect(CloudKitSendResults.sendFailure(CKError(.partialFailure)) == nil)
-        guard case .failed(nil, let message) = CloudKitSendResults.sendFailure(CKError(.networkUnavailable)) else {
+        guard case .failed(nil, let message, offline: true) = CloudKitSendResults.sendFailure(CKError(.networkUnavailable)) else {
             Issue.record("Expected a failure")
             return
         }
         #expect(message == CloudKitRecords.describe(CKError(.networkUnavailable)))
-        guard case .failed(nil, _) = CloudKitSendResults.sendFailure(CocoaError(.fileReadUnknown)) else {
+        guard case .failed(nil, _, offline: false) = CloudKitSendResults.sendFailure(CocoaError(.fileReadUnknown)) else {
             Issue.record("Expected a failure for an error CloudKit didn't make")
             return
         }
@@ -218,12 +219,12 @@ struct CloudKitFetchAssemblyTests {
         #expect(unfinishedOutcome.lostChanges)
     }
 
-    /// A fetch whose zones failed only for the network is lost but offline, so a refetch it cut short is tried once
-    /// more; another failure among them (a zone failed otherwise, made again, delivered twice, or never begun), or a
-    /// zone left unfinished, makes it not.
+    /// A fetch whose zones failed only for the network is lost but offline, so a refetch it cut short waits for the
+    /// network; another failure among them (a zone failed otherwise, made again, delivered twice, or never begun unless it
+    /// failed for the network), or a zone left unfinished, makes it not.
     @Test
     func zonesThatFailedOnlyForTheNetworkAreOffline() {
-        /// A whole fetch whose first zone failed for the network, then `also`.
+        /// A fetch whose first zone failed for the network, then `also`.
         func fetch(isWhole: Bool = true, also: (inout CloudKitFetchAssembly) -> Void) -> CloudKitFetchAssembly.Outcome {
             var fetch = CloudKitFetchAssembly(isWhole: isWhole)
             fetch.changed(record(in: first, "a"))
@@ -244,6 +245,7 @@ struct CloudKitFetchAssemblyTests {
 
         #expect(outcomes.map(\.lostChanges) == Array(repeating: true, count: outcomes.count))
         #expect(outcomes.map(\.offline) == [true, true, false, false, false, false, false, true])
+        #expect(outcomes.map(\.failedOtherwise) == [false, false, true, true, true, true, false, false])
     }
 
     @Test

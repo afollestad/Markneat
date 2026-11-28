@@ -44,15 +44,15 @@ enum SyncSendResult: Sendable {
     /// The server no longer has the record this save expected.
     case missingOnServer(SyncRecordID)
     case tooLarge(SyncRecordID)
-    /// Worth trying again later: the network, a quota, a busy server.
-    case failed(SyncRecordID?, String)
+    /// Worth trying again later: the network (`offline`), a quota, a busy server.
+    case failed(SyncRecordID?, String, offline: Bool = false)
 
     /// The record this result is about, if one.
     var recordID: SyncRecordID? {
         switch self {
         case .saved(let record): record.id
         case .deleted(let id), .conflict(let id, _), .zoneMissing(let id), .missingOnServer(let id), .tooLarge(let id): id
-        case .failed(let id, _): id
+        case .failed(let id, _, _): id
         case .zoneSaved, .zoneDeleted, .zoneSaveFailed: nil
         }
     }
@@ -120,7 +120,7 @@ protocol SyncTransportDelegate: AnyObject {
     /// A fetch failed, as when the network dropped. With `lostChanges`, changes it fetched were dropped undelivered,
     /// which the next incremental fetch won't bring again, so everything must be fetched again.
     /// `offline` when it failed for the network: a refetch only the network cut short waits for a fetch that reaches
-    /// iCloud, rather than for Sync Now as one that fell short does.
+    /// iCloud, rather than for Sync Now as one that fell short does, and so does Notes' Welcome (`WorkspaceSync.lastCutOff`).
     func transportFetchFailed(_ message: String, lostChanges: Bool, offline: Bool)
     /// The transport's state changed; persist it once what it covers is applied. Reported only between fetches, never
     /// while a zone it covers is still being delivered.

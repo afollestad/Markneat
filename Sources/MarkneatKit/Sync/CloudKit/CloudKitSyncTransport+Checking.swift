@@ -25,6 +25,7 @@ extension CloudKitSyncTransport {
         }
         let generation = generation
         fetchReportedLoss = false
+        checkWentOffline = false
         guard await fetch(from: engine, generation: generation) else {
             return
         }
@@ -34,7 +35,7 @@ extension CloudKitSyncTransport {
         // Until a whole fetch delivers a zone made again, the server wasn't read whole: the fetch fails, so the deletion
         // gate stays shut; one that reported its loss already, as a cut the network made, says so already.
         if !saved.remade.isEmpty, generation == self.generation, !fetchReportedLoss {
-            delegate?.transportFetchFailed(Self.fellShort, lostChanges: true)
+            delegate?.transportFetchFailed(Self.fellShort, lostChanges: true, offline: checkWentOffline)
         }
     }
 
@@ -249,7 +250,16 @@ extension CloudKitSyncTransport {
         let state = saved
         let listed = try await readServer { try await CloudKitServerCheck.versions(in: database, since: state) }
         // A stop meanwhile cancelled nothing yet to come: the download after this is left undone.
-        guard generation == self.generation, isQuiet(since: quiet) else {
+        guard generation == self.generation else {
+            return nil
+        }
+        // A zone made again is held from sending at once, whatever else this read meets: Notes' Welcome, saved before a
+        // fetch, would otherwise land on the new zone's as an update (`WorkspaceSync.welcomeWaitsForAFetch`); the fetch's
+        // end asks for the refetch that settles it.
+        if !listed.remade.isSubset(of: saved.heldZones) {
+            hold(listed.remade)
+        }
+        guard isQuiet(since: quiet) else {
             return nil
         }
         let read = CloudKitServerCheck.completing(listed) { delegate?.syncedRecordIDs(in: $0) ?? [] }
@@ -337,6 +347,7 @@ extension CloudKitSyncTransport {
             saved.forgetCheck()
             reportState()
         }
+        checkWentOffline = checkWentOffline || CloudKitRecords.isNetworkFailure(error)
         delegate?.transportFetchFailed(
             expired ? Self.fellShort : CloudKitRecords.describe(error), lostChanges: expired, offline: CloudKitRecords.isNetworkFailure(error)
         )

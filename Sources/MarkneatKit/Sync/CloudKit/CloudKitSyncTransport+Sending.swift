@@ -120,7 +120,7 @@ extension CloudKitSyncTransport {
         }
         let resent = Set(overflowed.compactMap(CloudKitRecords.syncID))
         reportSent(results.filter { result in
-            guard case .failed(let id?, _) = result else {
+            guard case .failed(let id?, _, _) = result else {
                 return true
             }
             return !resent.contains(id)
