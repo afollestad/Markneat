@@ -203,6 +203,11 @@ final class SyncTestTransport: SyncTransport {
     var afterDelivering: (() async -> Void)?
     /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
     var failsFetch = false
+    /// Whether a whole fetch is cut short partway, as when the network is lost during one: the engine's tokens moved past
+    /// what it fetched undelivered, so only a whole fetch brings that back. Other fetches go as usual.
+    var cutsWholeFetches = false
+    /// Whether that cut is the network's, or another failure's.
+    var cutsOffline = true
     /// Whether a fetch from the start falls short, as one whose zone failed, rather than arriving whole.
     var fallsShort = false
     /// Whether the next fetch from the start, though it delivers its zones whole, ends counted as incremental, as a fresh
@@ -293,14 +298,25 @@ final class SyncTestTransport: SyncTransport {
         return true
     }
 
+    /// A fetch the engine begins on its own, as on a push or once the network is back.
+    func fetchOnItsOwn() async {
+        delegate?.transportWillFetchOnItsOwn()
+        await fetchChanges()
+    }
+
     /// As `CKSyncEngine` does, a fetch from no state is whole: it returns what exists, and no deletion of a zone or record.
     func fetchChanges() async {
         fetches += 1
         guard !failsFetch else {
-            delegate?.transportFetchFailed("Offline", lostChanges: false)
+            delegate?.transportFetchFailed("Offline", lostChanges: false, offline: true)
             return
         }
         let isWhole = seen == 0
+        if isWhole, cutsWholeFetches {
+            seen = cloud.sequence
+            delegate?.transportFetchFailed(cutsOffline ? "Offline" : "Failed", lostChanges: true, offline: cutsOffline)
+            return
+        }
         if isWhole, fallsShort {
             delegate?.transportFetchFailed("Fell short", lostChanges: true)
             delegate?.transportDidFinishFetching(wasWhole: false)

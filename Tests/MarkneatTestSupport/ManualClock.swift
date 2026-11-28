@@ -120,7 +120,7 @@ public final class ManualClock: Clock, Sendable {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let ready = state.withLock { state in
-                    guard state.sleepers.count < count, !state.cancelledWaiters.contains(id) else {
+                    guard state.cancelledWaiters.remove(id) == nil, state.sleepers.count < count else {
                         return true
                     }
                     state.waiters.append(Waiter(id: id, count: count, continuation: continuation))
@@ -132,8 +132,9 @@ public final class ManualClock: Clock, Sendable {
             }
         } onCancel: {
             let waiter = state.withLock { state -> CheckedContinuation<Void, Never>? in
-                state.cancelledWaiters.insert(id)
                 guard let index = state.waiters.firstIndex(where: { $0.id == id }) else {
+                    // Not waiting yet, it sees this as it would wait, and doesn't; done already, its id is never used again.
+                    state.cancelledWaiters.insert(id)
                     return nil
                 }
                 return state.waiters.remove(at: index).continuation

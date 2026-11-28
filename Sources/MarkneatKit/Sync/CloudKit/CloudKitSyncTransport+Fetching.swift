@@ -6,9 +6,15 @@ import Foundation
 /// short, and what was sent meanwhile only after a whole fetch ends.
 extension CloudKitSyncTransport {
     /// A fetch the engine begins while another is open joins that one rather than ending it.
-    func beginFetch() {
+    /// `asked` when sync asked for it; one the engine began on its own, as once the network is back, is told to sync,
+    /// which may have a refetch waiting for that (`WorkspaceSync.refetchHeldOffline`). Never one of sync's own, which
+    /// would ask again at each failure.
+    func beginFetch(asked: Bool) {
         ensureFetch()
         fetch?.join()
+        if !asked {
+            delegate?.transportWillFetchOnItsOwn()
+        }
     }
 
     /// The fetch under way, begun here should the engine report changes without announcing one first.
@@ -41,7 +47,7 @@ extension CloudKitSyncTransport {
         }
     }
 
-    /// `records` are its modifications, converted and staged as the event was first handled (`CloudKitWaitingEvent`).
+    /// `records` are its modifications, converted and staged as the event was first handled (`CloudKitConvertedEvent`).
     func fetchedRecordZoneChanges(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges, records: [SyncRecord]) {
         ensureFetch()
         fetchesBegun += 1
@@ -54,8 +60,9 @@ extension CloudKitSyncTransport {
     }
 
     /// Delivers a zone whose fetch completed; one that failed is dropped, and the fetch falls short.
-    func finishZone(_ zoneID: CKRecordZone.ID, failed: Bool) {
-        guard let zone = SyncZone(name: zoneID.zoneName), let fetched = fetch?.finish(zone, failed: failed) else {
+    func finishZone(_ zoneID: CKRecordZone.ID, error: (any Error)?) {
+        let offline = error.map(CloudKitRecords.isNetworkFailure) ?? false
+        guard let zone = SyncZone(name: zoneID.zoneName), let fetched = fetch?.finish(zone, failed: error != nil, offline: offline) else {
             return
         }
         delegate?.transport(didFetch: fetched)
@@ -113,7 +120,7 @@ extension CloudKitSyncTransport {
         // Fixed for the loop: one that stops the engine partway, as a reset, leaves the rest to be dropped and discarded.
         let generation = generation
         for (index, event) in waiting.enumerated() {
-            handle(event.event, from: generation, waiting: event)
+            handle(event, from: generation)
             if unconfirmed != nil {
                 // Another fetch of sync's own ended among them; the rest wait for it in turn.
                 waitingEvents = Array(waiting[(index + 1)...]) + waitingEvents
@@ -126,6 +133,9 @@ extension CloudKitSyncTransport {
     /// or failed to bring, is fetched again whole.
     func failFetch(_ error: any Error) {
         SyncLog.logger.error("Fetching failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
+        // Offline only when nothing it dropped was dropped for another reason.
+        let otherwise = unconfirmed?.outcome.failedOtherwise == true || fetch?.failedOtherwise == true
+        let offline = CloudKitRecords.isNetworkFailure(error) && !otherwise
         var lost = unconfirmed.map { $0.outcome.lostChanges || $0.isWhole } ?? false
         unconfirmed?.outcome.discard()
         unconfirmed = nil
@@ -139,7 +149,7 @@ extension CloudKitSyncTransport {
                 startsFresh = false
             }
         }
-        delegate?.transportFetchFailed(lost ? Self.fellShort : CloudKitRecords.describe(error), lostChanges: lost)
+        delegate?.transportFetchFailed(lost ? Self.fellShort : CloudKitRecords.describe(error), lostChanges: lost, offline: offline)
         releaseHeldResults()
         releaseZoneChanges()
         handleWaitingEvents()
@@ -162,7 +172,8 @@ extension CloudKitSyncTransport {
             reportState()
         }
         if outcome.lostChanges {
-            delegate?.transportFetchFailed(Self.fellShort, lostChanges: true)
+            fetchReportedLoss = true
+            delegate?.transportFetchFailed(Self.fellShort, lostChanges: true, offline: outcome.offline)
         }
         delegate?.transportDidFinishFetching(wasWhole: asWhole && outcome.wasWhole)
         releaseHeldResults()

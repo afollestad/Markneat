@@ -24,6 +24,7 @@ extension CloudKitSyncTransport {
             return
         }
         let generation = generation
+        fetchReportedLoss = false
         guard await fetch(from: engine, generation: generation) else {
             return
         }
@@ -31,8 +32,8 @@ extension CloudKitSyncTransport {
             await checkServer(from: generation)
         }
         // Until a whole fetch delivers a zone made again, the server wasn't read whole: the fetch fails, so the deletion
-        // gate stays shut.
-        if !saved.remade.isEmpty, generation == self.generation {
+        // gate stays shut; one that reported its loss already, as a cut the network made, says so already.
+        if !saved.remade.isEmpty, generation == self.generation, !fetchReportedLoss {
             delegate?.transportFetchFailed(Self.fellShort, lostChanges: true)
         }
     }
@@ -141,7 +142,7 @@ extension CloudKitSyncTransport {
             guard generation == self.generation else {
                 return false
             }
-            delegate?.transportFetchFailed(CloudKitRecords.describe(error), lostChanges: true)
+            delegate?.transportFetchFailed(CloudKitRecords.describe(error), lostChanges: true, offline: CloudKitRecords.isNetworkFailure(error))
             return false
         }
         // What the engine is sending reports its results first, rather than being lost with the engine.
@@ -336,7 +337,9 @@ extension CloudKitSyncTransport {
             saved.forgetCheck()
             reportState()
         }
-        delegate?.transportFetchFailed(expired ? Self.fellShort : CloudKitRecords.describe(error), lostChanges: expired)
+        delegate?.transportFetchFailed(
+            expired ? Self.fellShort : CloudKitRecords.describe(error), lostChanges: expired, offline: CloudKitRecords.isNetworkFailure(error)
+        )
     }
 
     /// The engine began sending: a check waits for it to end before reading, so no save of this Mac's is read before

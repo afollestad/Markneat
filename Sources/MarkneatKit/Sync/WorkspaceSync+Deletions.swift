@@ -72,7 +72,7 @@ extension WorkspaceSync {
         deliveredZones = []
         var deletions = heldZoneDeletions
         heldZoneDeletions = []
-        if refetchRaised, delivered == nil {
+        if refetchRaised || refetchHeldOffline, delivered == nil {
             // The tombstone saying a zone went on purpose may be among what this fetch dropped, so a deletion waits for
             // the refetch, which knows them all; a reset of the account's data can't wait.
             heldZoneDeletions = deletions.filter { $0.1 == .deleted }
@@ -128,7 +128,7 @@ extension WorkspaceSync {
                     guard await remove(id, ifStill: stillSettling) else {
                         // Withdrawn while it waited: the zone's records came meanwhile, and were skipped.
                         if self.store === store, registry.workspace(id) != nil, !store.state.tombstones.contains(id) {
-                            if !store.state.needsRefetch || wholeFetchFellShort {
+                            if !store.state.needsRefetch || wholeFetchFellShort || refetchHeldOffline {
                                 requestRefetch()
                             }
                             store.save()
@@ -238,6 +238,8 @@ extension WorkspaceSync {
             // Nothing is owed any more, so a refetch asked for later needn't wait for Sync Now, as when the transport
             // fetched everything on its own after one fell short.
             wholeFetchFellShort = false
+            refetchHeldOffline = false
+            refetchesCutShort = 0
         }
         return synced.subtracting(delivered).subtracting(judged).filter { $0 != .library }.map { ($0, .deleted) }
     }
@@ -319,7 +321,7 @@ extension WorkspaceSync {
                 // Withdrawn while it went: the fetches meanwhile skipped what its zone holds, which a whole one brings, to
                 // take it back or merge with it. One still to come or under way serves, as the transport delivers a whole
                 // fetch's zones only as it ends (`CloudKitFetchAssembly`), when this removal has either ended or not.
-                if !store.state.needsRefetch || wholeFetchFellShort {
+                if !store.state.needsRefetch || wholeFetchFellShort || refetchHeldOffline {
                     requestRefetch()
                 }
                 store.save()
@@ -399,10 +401,15 @@ extension WorkspaceSync: SyncTransportDelegate {
         handleSent(results)
     }
 
-    func transportFetchFailed(_ message: String, lostChanges: Bool) {
+    func transportFetchFailed(_ message: String, lostChanges: Bool, offline: Bool) {
         // `message` is Markneat's own fixed text (`CloudKitRecords.describe`).
         SyncLog.logger.error("Fetch failed\(lostChanges ? "; fetching everything again" : "", privacy: .public): \(message, privacy: .public)")
         fetchFailed = true
+        if offline {
+            fetchWentOffline = true
+        } else {
+            fetchFailedOtherwise = true
+        }
         reportFailure(message)
         if lostChanges {
             refetchAfterFailure()
@@ -418,6 +425,15 @@ extension WorkspaceSync: SyncTransportDelegate {
         Task {
             await syncNow()
         }
+    }
+
+    /// The engine began a fetch of its own, as once the network is back: a refetch held for that goes now.
+    func transportWillFetchOnItsOwn() {
+        guard refetchHeldOffline else {
+            return
+        }
+        SyncLog.logger.info("The engine fetched on its own while a refetch waited for the network; syncing")
+        transportWantsSync()
     }
 
     func transportAccountDidChange() {

@@ -59,7 +59,7 @@ extension DocumentSessionTests {
 
     /// A file that turns read-only after a save failed shows why nothing saves now, not the failure beside it; writable
     /// again, the edits from before save on their own, as edits do.
-    @Test(.timeLimit(.minutes(1)))
+    @Test
     func aTurnToReadOnlyAndBackSavesTheEditsFromBefore() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

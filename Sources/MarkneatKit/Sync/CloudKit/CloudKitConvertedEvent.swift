@@ -2,10 +2,10 @@ import CloudKit
 import Foundation
 
 /// An engine event with what its records carry converted, and their assets staged, as it's first handled
-/// (`CloudKitSyncTransport.handle`), whether then or after waiting for a fetch's end: the engine may remove an event's
-/// asset files once `handleEvent` returns, so a large file fetched, or returned as a conflict's server record, while
-/// it waited would otherwise arrive without its content.
-struct CloudKitWaitingEvent {
+/// (`CloudKitSyncTransport.handle`), whether then or after waiting for a fetch's end (`waitingEvents`): the engine may
+/// remove an event's asset files once `handleEvent` returns, so a large file fetched, or returned as a conflict's server
+/// record, while it waited would otherwise arrive without its content.
+struct CloudKitConvertedEvent {
     let event: CKSyncEngine.Event
     /// A fetch's changed records (`fetchedRecordZoneChanges`), empty for any other event.
     let fetched: [SyncRecord]

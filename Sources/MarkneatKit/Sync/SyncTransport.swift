@@ -119,11 +119,21 @@ protocol SyncTransportDelegate: AnyObject {
     func transport(didSend results: [SyncSendResult])
     /// A fetch failed, as when the network dropped. With `lostChanges`, changes it fetched were dropped undelivered,
     /// which the next incremental fetch won't bring again, so everything must be fetched again.
-    func transportFetchFailed(_ message: String, lostChanges: Bool)
+    /// `offline` when it failed for the network: a refetch only the network cut short waits for a fetch that reaches
+    /// iCloud, rather than for Sync Now as one that fell short does.
+    func transportFetchFailed(_ message: String, lostChanges: Bool, offline: Bool)
     /// The transport's state changed; persist it once what it covers is applied. Reported only between fetches, never
     /// while a zone it covers is still being delivered.
     func transport(didUpdateState state: Data)
     func transportAccountDidChange()
     /// The transport would fetch now, as when the server is reachable again after it failed to: sync soon.
     func transportWantsSync()
+    /// The engine began a fetch of its own, as on a push or once the network is back.
+    func transportWillFetchOnItsOwn()
+}
+
+extension SyncTransportDelegate {
+    func transportFetchFailed(_ message: String, lostChanges: Bool) {
+        transportFetchFailed(message, lostChanges: lostChanges, offline: false)
+    }
 }

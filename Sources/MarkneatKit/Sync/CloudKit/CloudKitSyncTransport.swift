@@ -48,12 +48,14 @@ final class CloudKitSyncTransport: SyncTransport {
     var unconfirmed: (outcome: CloudKitFetchAssembly.Outcome, isWhole: Bool)?
     /// What the engine reported while `unconfirmed` waited, handled once it's settled, so that fetch's end is judged
     /// with only its own zones delivered (`WorkspaceSync.deliveredZones`), not a later fetch's; their assets staged as
-    /// they began to wait (`CloudKitWaitingEvent`).
-    var waitingEvents: [CloudKitWaitingEvent] = []
+    /// they began to wait (`CloudKitConvertedEvent`).
+    var waitingEvents: [CloudKitConvertedEvent] = []
     /// Sync's calls that returned while a fetch joined to theirs was still open, each waiting for it to end.
     var fetchEndWaiters: [CheckedContinuation<Void, Never>] = []
     /// Whether `shouldSend` refused a change since the last fetch, which the end of the next one offers again.
     var refusedChanges = false
+    /// Whether the fetch sync asked for reported a loss (`report`), so the check after it doesn't report another.
+    var fetchReportedLoss = false
     /// Send results reported during a whole fetch, held until it ends: a zone sync saved meanwhile, which the fetch may
     /// not deliver, would otherwise read as deleted, or with nothing else delivered, as all of iCloud's data gone.
     var heldResults: [[SyncSendResult]] = []
@@ -298,13 +300,22 @@ final class CloudKitSyncTransport: SyncTransport {
 
     // MARK: - Events
 
-    /// Handles an event the engine reported, or one that waited (`waiting`), with what it carried converted already.
-    func handle(_ event: CKSyncEngine.Event, from generation: Int, waiting: CloudKitWaitingEvent? = nil) {
+    /// Handles an event the engine reported.
+    func handle(_ event: CKSyncEngine.Event, from generation: Int) {
+        handle(event, from: generation, waiting: nil)
+    }
+
+    /// Handles an event that waited for a fetch's end, with what it carried converted as it began to wait.
+    func handle(_ waiting: CloudKitConvertedEvent, from generation: Int) {
+        handle(waiting.event, from: generation, waiting: waiting)
+    }
+
+    private func handle(_ event: CKSyncEngine.Event, from generation: Int, waiting: CloudKitConvertedEvent?) {
         guard generation == self.generation, !isDroppedAsRetiring(event) else {
             waiting?.discard()
             return
         }
-        let converted = waiting ?? CloudKitWaitingEvent(event, staging: incomingStaging)
+        let converted = waiting ?? CloudKitConvertedEvent(event, staging: incomingStaging)
         guard unconfirmed == nil else {
             waitingEvents.append(converted)
             return
@@ -328,12 +339,12 @@ final class CloudKitSyncTransport: SyncTransport {
             reportSent(CloudKitSendResults.results(sent))
         case .sentRecordZoneChanges(let sent):
             sentRecordZoneChanges(sent, results: converted.sent)
-        case .willFetchChanges:
-            beginFetch()
+        case .willFetchChanges(let will):
+            beginFetch(asked: will.context.reason == .manual)
         case .willFetchRecordZoneChanges(let zone):
             beginZone(zone.zoneID)
         case .didFetchRecordZoneChanges(let zone):
-            finishZone(zone.zoneID, failed: zone.error != nil)
+            finishZone(zone.zoneID, error: zone.error)
         case .didFetchChanges(let done):
             finishFetch(asked: done.context.reason == .manual)
         case .willSendChanges:

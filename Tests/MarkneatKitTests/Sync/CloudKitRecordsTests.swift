@@ -218,6 +218,49 @@ struct CloudKitFetchAssemblyTests {
         #expect(unfinishedOutcome.lostChanges)
     }
 
+    /// A fetch whose zones failed only for the network is lost but offline, so a refetch it cut short is tried once
+    /// more; another failure among them (a zone failed otherwise, made again, delivered twice, or never begun), or a
+    /// zone left unfinished, makes it not.
+    @Test
+    func zonesThatFailedOnlyForTheNetworkAreOffline() {
+        /// A whole fetch whose first zone failed for the network, then `also`.
+        func fetch(isWhole: Bool = true, also: (inout CloudKitFetchAssembly) -> Void) -> CloudKitFetchAssembly.Outcome {
+            var fetch = CloudKitFetchAssembly(isWhole: isWhole)
+            fetch.changed(record(in: first, "a"))
+            _ = fetch.finish(first, failed: true, offline: true)
+            also(&fetch)
+            return fetch.finish()
+        }
+        let outcomes = [
+            fetch { _ in },
+            fetch { $0.changed(record(in: second, "b")); _ = $0.finish(second, failed: true, offline: true) },
+            fetch { $0.changed(record(in: second, "b")); _ = $0.finish(second, failed: true) },
+            fetch(isWhole: false) { _ = $0.databaseChanged(changed: [second], deleted: [(second, .deleted)]) },
+            fetch { $0.changed(record(in: second, "b")); _ = $0.finish(second, failed: false); $0.begin(second) },
+            fetch { _ = $0.finish(second, failed: false) },
+            fetch { $0.changed(record(in: second, "b")) },
+            fetch { _ = $0.finish(second, failed: true, offline: true) }
+        ]
+
+        #expect(outcomes.map(\.lostChanges) == Array(repeating: true, count: outcomes.count))
+        #expect(outcomes.map(\.offline) == [true, true, false, false, false, false, false, true])
+    }
+
+    @Test
+    func onlyNetworkErrorsAreOffline() {
+        #expect(CloudKitRecords.isNetworkFailure(CKError(.networkUnavailable)))
+        #expect(CloudKitRecords.isNetworkFailure(CKError(.networkFailure)))
+        #expect(!CloudKitRecords.isNetworkFailure(CKError(.serverRejectedRequest)))
+        #expect(!CloudKitRecords.isNetworkFailure(CKError(.zoneNotFound)))
+        #expect(!CloudKitRecords.isNetworkFailure(CocoaError(.fileNoSuchFile)))
+        let partial = { (parts: [CKError]) in
+            let byItem = Dictionary(uniqueKeysWithValues: parts.enumerated().map { ($0.offset, $0.element) })
+            return CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: byItem])
+        }
+        #expect(CloudKitRecords.isNetworkFailure(partial([CKError(.networkFailure), CKError(.networkUnavailable)])))
+        #expect(!CloudKitRecords.isNetworkFailure(partial([CKError(.networkFailure), CKError(.serverRejectedRequest)])))
+    }
+
     @Test
     func theLatestWordOnARecordWins() throws {
         var fetch = CloudKitFetchAssembly(isWhole: false)

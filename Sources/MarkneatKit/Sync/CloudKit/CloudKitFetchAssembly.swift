@@ -17,6 +17,11 @@ struct CloudKitFetchAssembly {
         /// Whether changes it fetched were dropped undelivered, which only a fetch from the start brings back, since the
         /// engine's tokens may have moved past them.
         let lostChanges: Bool
+        /// Whether all it dropped was dropped for the network, as zones that failed for it, none left unfinished, so a
+        /// refetch it cut short waits for the network rather than for Sync Now.
+        var offline = false
+        /// Whether something failed for a reason other than the network (`CloudKitFetchAssembly.failedOtherwise`).
+        var failedOtherwise = false
 
         /// Removes the copies its zones' assets were staged as, for an outcome that won't be delivered.
         func discard() {
@@ -33,6 +38,10 @@ struct CloudKitFetchAssembly {
     /// A whole fetch's completed zones, held for `Outcome.zones`.
     private var completed: [SyncFetchedZone] = []
     private var failed = false
+    /// Whether a zone failed for the network (`finish(_:failed:offline:)`), and whether anything failed for another
+    /// reason, as a zone made again or delivered twice.
+    private var failedOffline = false
+    private(set) var failedOtherwise = false
     /// Zones an incremental fetch found deleted and made again, whose records it leaves for the whole fetch it falls
     /// short to (`databaseChanged`).
     private(set) var remade: Set<SyncZone> = []
@@ -94,6 +103,7 @@ struct CloudKitFetchAssembly {
         }
         remade.formUnion(remakes)
         failed = true
+        failedOtherwise = true
         return deleted.filter { !remakes.contains($0.0) }
     }
 
@@ -105,6 +115,7 @@ struct CloudKitFetchAssembly {
         }
         if isWhole, delivered.contains(zone) {
             failed = true
+            failedOtherwise = true
             return
         }
         zones[zone] = CloudKitLatestWords()
@@ -134,13 +145,24 @@ struct CloudKitFetchAssembly {
     /// The zone to deliver now that its fetch completed; `nil` when it failed, which drops what it held, or never began
     /// here, as one begun before a failed fetch was dropped, which would arrive incomplete. A whole fetch's zones wait for the
     /// end instead (`Outcome.zones`).
-    mutating func finish(_ zone: SyncZone, failed zoneFailed: Bool) -> SyncFetchedZone? {
+    /// `offline` when the zone failed for the network.
+    mutating func finish(_ zone: SyncZone, failed zoneFailed: Bool, offline: Bool = false) -> SyncFetchedZone? {
         guard let words = zones.removeValue(forKey: zone) else {
             failed = true
+            if zoneFailed, offline {
+                failedOffline = true
+            } else {
+                failedOtherwise = true
+            }
             return nil
         }
         guard !zoneFailed else {
             failed = true
+            if offline {
+                failedOffline = true
+            } else {
+                failedOtherwise = true
+            }
             CloudKitServerCheck.discard(words.changed)
             return nil
         }
@@ -182,11 +204,14 @@ struct CloudKitFetchAssembly {
         // The library first: its tombstones say which workspaces' zones apply, and a whole fetch's zones otherwise come in
         // whatever order they finished.
         let ordered = completed.filter { $0.zone == .library } + completed.filter { $0.zone != .library }
-        return Outcome(
+        var outcome = Outcome(
             zones: complete ? ordered : [],
             state: state,
             wasWhole: isWhole && complete,
             lostChanges: lost || (isWhole && !complete)
         )
+        outcome.offline = failedOffline && !failedOtherwise && zones.isEmpty
+        outcome.failedOtherwise = failedOtherwise
+        return outcome
     }
 }

@@ -240,8 +240,10 @@ extension WorkspaceSyncTests {
             _ = cloud.deleteZone(.workspace(.notes))
         }
         await macC.start()
-
         #expect(!cloud.zones.contains(.workspace(.notes)))
+
+        await macC.sync()
+        #expect(!cloud.zones.contains(.workspace(.notes)), "Nor on a later sync")
     }
 
     /// The records of `work`'s folders and files in the cloud, which `cloud.files(in:)`, keyed by path, would show as one

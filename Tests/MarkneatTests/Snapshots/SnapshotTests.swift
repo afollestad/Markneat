@@ -6,7 +6,7 @@ import Testing
 
 /// Every image snapshot, app and editor alike. Companion files (`SnapshotTests+<Topic>.swift`) extend this suite, so
 /// its serialization covers them: snapshots host real windows, which must never render concurrently.
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct SnapshotTests {
     /// Records a `light` and a `dark` baseline of `view`.
     func assertBothAppearances<V: View>(

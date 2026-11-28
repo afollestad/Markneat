@@ -36,6 +36,8 @@ extension WorkspaceSync {
         }
         if retryingFailures {
             wholeFetchFellShort = false
+            refetchHeldOffline = false
+            refetchesCutShort = 0
         }
         let attempt = connection
         status = .syncing
@@ -62,11 +64,11 @@ extension WorkspaceSync {
         SyncLog.logger.info("Sync ended: \(self.status.logKind, privacy: .public)")
     }
 
-    /// Fetches, refetching whole first when asked, and once more should this fetch ask again. `false` when a stop or
-    /// another connection replaced `attempt` meanwhile.
+    /// Fetches, refetching whole first when asked, and once more should this fetch ask again, or reach iCloud while a
+    /// refetch waits for the network. `false` when a stop or another connection replaced `attempt` meanwhile.
     private func fetch(into store: SyncBaseStore, attempt: Int) async -> Bool {
         for _ in 0..<2 {
-            let refetching = store.state.needsRefetch && !wholeFetchFellShort
+            let refetching = store.state.needsRefetch && !wholeFetchFellShort && !refetchHeldOffline
             if refetching {
                 SyncLog.logger.notice("Fetching everything again")
                 transport.resetState()
@@ -75,6 +77,8 @@ extension WorkspaceSync {
             refetchAskedAnew = false
             let started = now()
             fetchFailed = false
+            fetchWentOffline = false
+            fetchFailedOtherwise = false
             await transport.fetchChanges()
             guard attempt == connection else {
                 return false
@@ -83,11 +87,30 @@ extension WorkspaceSync {
             if !fetchFailed {
                 lastFetchStarted = max(lastFetchStarted, started)
             }
-            // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync.
-            if refetching, refetchRaised || store.state.needsRefetch, !refetchAskedAnew {
-                wholeFetchFellShort = true
+            // One the network didn't cut shows it's back, so a refetch held for it goes now.
+            if !fetchWentOffline {
+                refetchHeldOffline = false
             }
-            guard store.state.needsRefetch, !wholeFetchFellShort else {
+            // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync. One only
+            // the network cut short waits for a fetch that reaches iCloud instead, as when the engine fetches again once
+            // it's back (`transportWantsSync`); cut short a second time in a row, it waits for Sync Now too.
+            let cutOffline = fetchWentOffline && !fetchFailedOtherwise
+            if refetching, refetchRaised || store.state.needsRefetch, !refetchAskedAnew {
+                refetchesCutShort = cutOffline ? refetchesCutShort + 1 : 0
+                if cutOffline, refetchesCutShort < 2 {
+                    refetchHeldOffline = true
+                } else {
+                    wholeFetchFellShort = true
+                    refetchesCutShort = 0
+                }
+            } else if refetching {
+                refetchesCutShort = 0
+            }
+            // Whatever the network cut, a refetch owed waits for it to be back rather than going at once, offline.
+            if cutOffline, store.state.needsRefetch, !wholeFetchFellShort {
+                refetchHeldOffline = true
+            }
+            guard store.state.needsRefetch, !wholeFetchFellShort, !refetchHeldOffline else {
                 break
             }
         }
@@ -117,6 +140,8 @@ extension WorkspaceSync {
         refetchAfterFailure()
         refetchAskedAnew = true
         wholeFetchFellShort = false
+        refetchHeldOffline = false
+        refetchesCutShort = 0
     }
 
     /// Asks for a refetch because something fetched couldn't be applied; repeated failures wait for Sync Now.

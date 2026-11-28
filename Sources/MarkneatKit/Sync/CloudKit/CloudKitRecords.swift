@@ -127,6 +127,18 @@ enum CloudKitRecords {
         return CKRecord(coder: unarchiver)
     }
 
+    /// Whether `error` says the network is down, or every part of a partial failure does, which a refetch is tried once
+    /// more for, rather than taken as one that fell short (`SyncTransportDelegate.transportFetchFailed`).
+    static func isNetworkFailure(_ error: any Error) -> Bool {
+        guard let error = error as? CKError else {
+            return false
+        }
+        if error.code == .partialFailure, let parts = error.partialErrorsByItemID?.values, !parts.isEmpty {
+            return parts.allSatisfy(isNetworkFailure)
+        }
+        return [.networkUnavailable, .networkFailure].contains(error.code)
+    }
+
     /// `error`'s CloudKit code, for a log; -1 for an error of another kind.
     static func code(of error: any Error) -> Int {
         (error as? CKError)?.code.rawValue ?? -1

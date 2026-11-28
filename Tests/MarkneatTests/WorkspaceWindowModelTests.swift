@@ -6,6 +6,7 @@ import Testing
 @testable import Markneat
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct WorkspaceWindowModelTests {
     @Test
     func activatingListsTheSidebarAndReopensTheLastFile() async throws {

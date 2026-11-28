@@ -61,7 +61,8 @@ public final class WorkspaceSync {
     /// Whether a refetch was asked for since the current fetch began, so finishing a whole one keeps the request.
     @ObservationIgnored var refetchRaised = false
     /// Whether one of those asks gave a new reason (`requestRefetch`), as workspaces turned on partway, which the fetch
-    /// under way can't have served: it isn't counted as falling short, so the refetch runs right after it.
+    /// under way can't have served: it isn't counted as falling short, so the refetch runs right after it, or once the
+    /// network is back should it have cut that fetch short (`refetchHeldOffline`).
     @ObservationIgnored var refetchAskedAnew = false
     /// Whether a whole fetch left something to fetch again, which another won't fix before a relaunch or Sync Now.
     @ObservationIgnored var wholeFetchFellShort = false
@@ -73,6 +74,16 @@ public final class WorkspaceSync {
     @ObservationIgnored var lastFetchStarted: Date = .distantPast
     /// Whether a fetch failed since sync's own last began (`transportFetchFailed`), so it can't open the deletion gate.
     @ObservationIgnored var fetchFailed = false
+    /// Whether one of that fetch's failures was for the network, and whether one was for anything else
+    /// (`transportFetchFailed`).
+    @ObservationIgnored var fetchWentOffline = false
+    @ObservationIgnored var fetchFailedOtherwise = false
+    /// Whether a refetch only the network cut short waits for a fetch that reaches iCloud, as once the network is back,
+    /// to go in that sync, rather than for Sync Now (`fetch(into:attempt:)`); syncs meanwhile don't try it.
+    @ObservationIgnored var refetchHeldOffline = false
+    /// How many refetches in a row the network cut short: a second, as on a link that keeps dropping, waits for Sync Now
+    /// rather than fetching everything again at each return.
+    @ObservationIgnored var refetchesCutShort = 0
     /// Another Mac's changes to files open with unsaved edits, applied once those are saved.
     @ObservationIgnored var held: [SyncRecordID: SyncRecord] = [:]
     /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
@@ -317,6 +328,8 @@ public final class WorkspaceSync {
         refetchRaised = false
         refetchAskedAnew = false
         wholeFetchFellShort = false
+        refetchHeldOffline = false
+        refetchesCutShort = 0
         removeAllStaged()
         lastFetchStarted = .distantPast
         held = [:]

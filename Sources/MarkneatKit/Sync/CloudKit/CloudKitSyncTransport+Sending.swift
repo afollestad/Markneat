@@ -101,7 +101,7 @@ extension CloudKitSyncTransport {
     }
 
     /// Reports what was sent; a batch refused as too large for the request, not for any one record, makes the next
-    /// smaller. `results` are its results, converted and staged as the event was first handled (`CloudKitWaitingEvent`).
+    /// smaller. `results` are its results, converted and staged as the event was first handled (`CloudKitConvertedEvent`).
     func sentRecordZoneChanges(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, results: [SyncSendResult]) {
         let reported = Set(sent.savedRecords.map(\.recordID) + sent.failedRecordSaves.map(\.record.recordID)
             + sent.deletedRecordIDs + Array(sent.failedRecordDeletes.keys))
