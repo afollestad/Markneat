@@ -10,6 +10,7 @@ import Foundation
 /// the file to the Trash, unless it changed here since, which wins over the deletion.
 extension WorkspaceSync {
     func apply(_ fetched: SyncFetchedZone) {
+        defer { discardStaged(fetched.changed) }
         guard store != nil else {
             return
         }
@@ -166,7 +167,7 @@ extension WorkspaceSync {
             return false
         }
         // A new folder: nothing in it has a history here, whatever this Mac kept of one it trashed.
-        store.update { $0.priorDigests[SyncZone.workspace(id).name] = nil }
+        store.setPriorDigests([:], in: .workspace(id))
         store.setEntry(.workspace(id), .init(path: adopted.name, isFolder: false))
         return true
     }

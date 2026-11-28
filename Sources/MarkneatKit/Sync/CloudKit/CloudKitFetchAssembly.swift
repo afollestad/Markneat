@@ -17,6 +17,11 @@ struct CloudKitFetchAssembly {
         /// Whether changes it fetched were dropped undelivered, which only a fetch from the start brings back, since the
         /// engine's tokens may have moved past them.
         let lostChanges: Bool
+
+        /// Removes the copies its zones' assets were staged as, for an outcome that won't be delivered.
+        func discard() {
+            zones.forEach { CloudKitServerCheck.discard($0.changed) }
+        }
     }
 
     let isWhole: Bool
@@ -106,10 +111,14 @@ struct CloudKitFetchAssembly {
     }
 
     /// The latest word on each record wins, should the engine report one twice; the copy staged for a version replaced
-    /// goes.
+    /// goes, as does that of one in a zone refused a second delivery.
     mutating func changed(_ record: SyncRecord) {
         let zone = record.id.zone
         begin(zone)
+        guard zones[zone] != nil else {
+            CloudKitServerCheck.discard([record])
+            return
+        }
         if let replaced = zones[zone]?.change(record.id, to: record) {
             CloudKitServerCheck.discard([replaced])
         }
@@ -132,6 +141,7 @@ struct CloudKitFetchAssembly {
         }
         guard !zoneFailed else {
             failed = true
+            CloudKitServerCheck.discard(words.changed)
             return nil
         }
         guard !remade.contains(zone), !held.contains(zone) else {
@@ -147,6 +157,12 @@ struct CloudKitFetchAssembly {
         return fetched
     }
 
+    /// Removes the copies every asset it holds was staged as, for a fetch dropped before it ends (`finish`).
+    func discard() {
+        zones.values.forEach { CloudKitServerCheck.discard($0.changed) }
+        completed.forEach { CloudKitServerCheck.discard($0.changed) }
+    }
+
     /// Whether ending the fetch here, unfinished, drops changes the engine may be past: a zone's that began, or a whole
     /// fetch's once the account's zones were named. One that ended before either fetches the same next time.
     var dropsChangesIfAbandoned: Bool {
@@ -154,10 +170,15 @@ struct CloudKitFetchAssembly {
     }
 
     /// The fetch ended. Changes pushed while it ran may wait for the next fetch; a whole one is complete all the same
-    /// once each zone it named arrived, since none it leaves out still exists.
+    /// once each zone it named arrived, since none it leaves out still exists. What it drops undelivered, a zone left
+    /// unfinished or a whole fetch's that fell short, has its staged copies removed.
     func finish() -> Outcome {
         let lost = failed || !zones.isEmpty
         let complete = !lost && named.isSubset(of: delivered)
+        zones.values.forEach { CloudKitServerCheck.discard($0.changed) }
+        if !complete {
+            completed.forEach { CloudKitServerCheck.discard($0.changed) }
+        }
         // The library first: its tombstones say which workspaces' zones apply, and a whole fetch's zones otherwise come in
         // whatever order they finished.
         let ordered = completed.filter { $0.zone == .library } + completed.filter { $0.zone != .library }

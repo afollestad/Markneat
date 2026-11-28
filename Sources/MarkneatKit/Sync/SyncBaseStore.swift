@@ -5,173 +5,15 @@ import Foundation
 /// server's opaque version; each folder and file as this Mac's folder last held it, under the record that syncs it;
 /// which local edits still wait to be sent; and the workspaces it holds back.
 ///
-/// Kept in `<directory>/<account>/state.json`, whose folder is a digest of the account, so one account's bases never
-/// meet another's records. The person's choices are also kept apart in `choices.json`, written only when they change,
-/// so a damaged `state.json` can't bring back a workspace kept out. A text file's agreed content is kept under `Bases/`
-/// for merging (`LineMerge`): the workspaces' own files are in Application Support beside it, so this adds no exposure.
+/// Kept under `<directory>/<account>/`, whose folder is a digest of the account, so one account's bases never meet
+/// another's records. Each zone's records are a file of their own under `Zones/`, so a save rewrites only the zones that
+/// changed, and `state.json` holds the rest (`State`), naming each zone's file: written last, it's what makes a save take
+/// effect, and a quit before it leaves the save before whole. The person's choices are also kept apart in
+/// `choices.json`, written only when they change, so a damaged `state.json` can't bring back a workspace kept out. A text
+/// file's agreed content is kept under `Bases/` for merging (`LineMerge`): the workspaces' own files are in Application
+/// Support beside it, so this adds no exposure.
 @MainActor
 final class SyncBaseStore {
-    /// What this Mac and the server last agreed a record held.
-    struct Base: Codable, Equatable {
-        /// A folder's or file's path in its workspace.
-        var path: String?
-        /// A file's content digest, or the digest of the settings payload.
-        var digest: String?
-        /// A workspace's name.
-        var name: String?
-        /// The server's version, opaque.
-        var systemFields: Data?
-        /// The server's tag for that version (`SyncRecord.changeTag`).
-        var changeTag: String?
-        /// A file's `SyncPayloads.File.origin`, carried into each version this Mac sends.
-        var origin: String?
-        /// The path the server's version still names, once `path` followed the folder another Mac moved
-        /// (`WorkspaceSync.moveEntries`), or a version naming it was placed by that move (`WorkspaceSync.placement`): a
-        /// version placing the item in the same folder again, as it was or renamed, comes from a Mac that hadn't seen the
-        /// move.
-        var movedFrom: String?
-
-        /// This base as the server's version of `record`.
-        func agreeing(with record: SyncRecord) -> Base {
-            var base = self
-            base.systemFields = record.systemFields
-            base.changeTag = record.changeTag
-            return base
-        }
-    }
-
-    /// A folder or file as this Mac's folder last held it. The size, modification date, and file identifier say
-    /// whether it changed since (a digest is computed again only then) and follow a rename.
-    struct Entry: Codable, Equatable {
-        var path: String
-        var isFolder: Bool
-        var digest: String?
-        var size: Int?
-        var modified: Date?
-        var fileID: UInt64?
-    }
-
-    /// An edit not yet confirmed saved: when it was made, and a fingerprint of what it holds, so reconciling an unchanged
-    /// edit again keeps its time.
-    struct Pending: Codable, Equatable {
-        var editedAt: Date
-        /// What's queued, or `nil` for a deletion.
-        var fingerprint: String?
-
-        var isDeletion: Bool {
-            fingerprint == nil
-        }
-    }
-
-    struct State: Codable, Equatable {
-        var bases: [String: Base] = [:]
-        var entries: [String: Entry] = [:]
-        var pending: [String: Pending] = [:]
-        /// Workspaces that stay on this Mac and no longer sync: their zone vanished without a tombstone, or their
-        /// deletion on another Mac was declined.
-        var detached: Set<WorkspaceID> = []
-        /// Workspaces deleted on purpose, by another Mac or, once its zone is gone, this one.
-        var tombstones: Set<WorkspaceID> = []
-        /// Workspaces deleted here whose tombstone must be saved before their zone is deleted.
-        var outgoingTombstones: Set<WorkspaceID> = []
-        /// Workspaces whose tombstone is saved and whose zone still has to be deleted.
-        var outgoingZoneDeletions: Set<WorkspaceID> = []
-        /// Workspaces another Mac deleted that sync here again, whose tombstone this Mac still has to delete, withdrawing
-        /// the deletion, once what it holds of them is up (`WorkspaceSync.isUp`).
-        var outgoingWithdrawals: Set<WorkspaceID> = []
-        /// Workspaces another Mac deleted, waiting for the person to confirm here.
-        var awaitingConfirmation: [WorkspaceID] = []
-        /// Workspaces holding records a newer Markneat wrote, held back until this one is updated.
-        var deferred: Set<WorkspaceID> = []
-        /// Whether the settings record was held back likewise.
-        var settingsDeferred = false
-        /// `SyncBaseStore.version` when something was last deferred, so only an update fetches it all again.
-        var deferredAt: Int?
-        /// Records iCloud refused as too large, by the digest refused, so the same content isn't sent again.
-        var tooLarge: [String: String] = [:]
-        /// The transport's own state (`CKSyncEngine.State.Serialization`), saved only once what it covers is applied.
-        var transportState: Data?
-        /// Whether some fetched change couldn't be applied, so everything must be fetched again; cleared only once a whole
-        /// fetch is applied.
-        var needsRefetch = false
-        /// How far this Mac's clock runs ahead of the server's, as the latest save measured it.
-        var clockSkew: TimeInterval = 0
-        /// Whether the copy taken before syncing starts from no bases was made, so a quit midway doesn't retake it from
-        /// what was half merged.
-        var backedUp = false
-        /// Whether a whole fetch has been applied while workspaces sync: until then an item that never synced can't tell
-        /// whether the account already holds it, so it isn't sent (`WorkspaceSync.mayGoOut`).
-        var wholeFetchApplied = false
-        /// Workspaces synced again after being kept here (`WorkspaceSync.syncAgain`), after a deletion still asked about
-        /// was withdrawn, or whose folder was made again at a launch (`InternalWorkspaceRegistry.remadeFolders`), whose
-        /// zone this Mac forgot; holding another Mac's change that waited for unsaved edits as sync stopped
-        /// (`WorkspaceSync.flush`); held back for a newer Markneat's records until an update; or whose changes arrived
-        /// while its folder was moved outside Markneat (`WorkspaceSync.syncRoot`). Nothing of theirs that never synced
-        /// goes out until a whole fetch has applied what the zone already holds.
-        var rejoining: Set<WorkspaceID> = []
-        /// What each file of a zone forgotten while its workspace stays here (kept apart, or merging again) held when last
-        /// agreed: digests by lowercased path, under the zone's name, each kept until the file is agreed again, a conflict
-        /// copy takes its path, it's gone as the workspace merges, or the workspace goes. When they merge, a file unchanged
-        /// since takes the zone's version when that supersedes it (`SyncPayloads.File.basedOn`, `origin`), and otherwise
-        /// is kept beside it, unless a Welcome note merges over its templates.
-        var priorDigests: [String: [String: String]] = [:]
-        /// Workspaces whose zone's records a fetch skipped while they were deleted or asked about here, so withdrawing that
-        /// deletion fetches everything again.
-        var skipped: Set<WorkspaceID> = []
-
-        init() {}
-
-        /// Each field on its own, so damage to one, such as the bases, doesn't lose which workspaces are held back.
-        init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            func field<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
-                (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
-            }
-            bases = field(.bases, [:])
-            entries = field(.entries, [:])
-            pending = field(.pending, [:])
-            detached = field(.detached, [])
-            tombstones = field(.tombstones, [])
-            outgoingTombstones = field(.outgoingTombstones, [])
-            outgoingZoneDeletions = field(.outgoingZoneDeletions, [])
-            outgoingWithdrawals = field(.outgoingWithdrawals, [])
-            awaitingConfirmation = field(.awaitingConfirmation, [])
-            deferred = field(.deferred, [])
-            settingsDeferred = field(.settingsDeferred, false)
-            deferredAt = field(.deferredAt, nil)
-            tooLarge = field(.tooLarge, [:])
-            transportState = field(.transportState, nil)
-            needsRefetch = field(.needsRefetch, false)
-            clockSkew = field(.clockSkew, 0)
-            backedUp = field(.backedUp, false)
-            wholeFetchApplied = field(.wholeFetchApplied, false)
-            rejoining = field(.rejoining, [])
-            priorDigests = field(.priorDigests, [:])
-            skipped = field(.skipped, [])
-        }
-
-        /// The person's choices and promises still to keep, without anything a damaged file invalidates.
-        var choices: State {
-            var kept = State()
-            kept.detached = detached
-            kept.tombstones = tombstones
-            kept.outgoingTombstones = outgoingTombstones
-            kept.outgoingZoneDeletions = outgoingZoneDeletions
-            kept.outgoingWithdrawals = outgoingWithdrawals
-            kept.awaitingConfirmation = awaitingConfirmation
-            return kept
-        }
-
-        mutating func adopt(_ choices: State) {
-            detached = choices.detached
-            tombstones = choices.tombstones
-            outgoingTombstones = choices.outgoingTombstones
-            outgoingZoneDeletions = choices.outgoingZoneDeletions
-            outgoingWithdrawals = choices.outgoingWithdrawals
-            awaitingConfirmation = choices.awaitingConfirmation
-        }
-    }
-
     /// This version's sync schema, which a record must not exceed to be applied.
     static let version = SyncPayloads.schemaVersion
     /// The folder in an account's that holds the copy made before its first sync (`WorkspaceSync.backUp`).
@@ -179,7 +21,12 @@ final class SyncBaseStore {
 
     let directory: URL
     private(set) var state: State
+    /// Each zone's records.
+    private var zones: [SyncZone: Records] = [:]
+    /// Whether `state` changed since it was saved.
     private var isDirty = false
+    /// The zones whose records changed since they were saved.
+    private var dirtyZones: Set<SyncZone> = []
     /// The choices `choices.json` holds.
     private var savedChoices: State?
 
@@ -198,6 +45,8 @@ final class SyncBaseStore {
                     decoded.adopt(choices.choices)
                 }
                 state = decoded
+                loadZones()
+                adoptEarlierRecords(from: data)
             } else {
                 UndecodableFileBackup.preserve(url)
                 state = choices?.choices ?? State()
@@ -206,6 +55,8 @@ final class SyncBaseStore {
         } else {
             state = choices?.choices ?? State()
         }
+        // What a quit left between writing a zone's file and naming it.
+        removeZoneFiles(except: state.zoneFiles)
     }
 
     /// The account's folder name: a hash of its identifier, so the folder doesn't name it.
@@ -216,55 +67,58 @@ final class SyncBaseStore {
     // MARK: - Reading
 
     func base(_ id: SyncRecordID) -> Base? {
-        state.bases[id.description]
+        zones[id.zone]?.bases[id.name]
     }
 
     func entry(_ id: SyncRecordID) -> Entry? {
-        state.entries[id.description]
+        zones[id.zone]?.entries[id.name]
     }
 
     func pending(_ id: SyncRecordID) -> Pending? {
-        state.pending[id.description]
+        zones[id.zone]?.pending[id.name]
+    }
+
+    /// The digest iCloud refused `id` as too large with, so the same content isn't sent again.
+    func tooLarge(_ id: SyncRecordID) -> String? {
+        zones[id.zone]?.tooLarge[id.name]
     }
 
     /// The IDs of `zone`'s records with a base.
     func baseIDs(in zone: SyncZone) -> [SyncRecordID] {
-        ids(in: state.bases.keys, zone: zone)
+        zones[zone]?.bases.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
     }
 
     /// `zone`'s folders and files as this Mac last held them.
     func entries(in zone: SyncZone) -> [SyncRecordID: Entry] {
-        let prefix = zone.name + "/"
         var found: [SyncRecordID: Entry] = [:]
-        for (key, entry) in state.entries where key.hasPrefix(prefix) {
-            found[SyncRecordID(zone: zone, name: String(key.dropFirst(prefix.count)))] = entry
+        for (name, entry) in zones[zone]?.entries ?? [:] {
+            found[SyncRecordID(zone: zone, name: name)] = entry
         }
         return found
     }
 
     func pendingIDs(in zone: SyncZone) -> [SyncRecordID] {
-        ids(in: state.pending.keys, zone: zone)
+        zones[zone]?.pending.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
+    }
+
+    /// Whether a deletion waits to be sent, in any zone.
+    var hasPendingDeletion: Bool {
+        zones.values.contains { $0.pending.values.contains(where: \.isDeletion) }
     }
 
     /// Every zone with a record synced here.
     var syncedZones: Set<SyncZone> {
-        Set(state.bases.keys.compactMap { $0.split(separator: "/").first.flatMap { SyncZone(name: String($0)) } })
+        Set(zones.filter { !$0.value.bases.isEmpty }.keys)
     }
 
     func hasBases(in zone: SyncZone) -> Bool {
-        let prefix = zone.name + "/"
-        return state.bases.keys.contains { $0.hasPrefix(prefix) }
-    }
-
-    private func ids(in keys: some Sequence<String>, zone: SyncZone) -> [SyncRecordID] {
-        let prefix = zone.name + "/"
-        return keys.filter { $0.hasPrefix(prefix) }.map { SyncRecordID(zone: zone, name: String($0.dropFirst(prefix.count))) }
+        zones[zone]?.bases.isEmpty == false
     }
 
     // MARK: - Writing
 
-    /// Changes the state. Marked changed without comparing, since comparing the whole state on every record would make
-    /// applying a large workspace quadratic.
+    /// Changes what's kept beside the records. Marked changed without comparing, since comparing on every record would
+    /// make applying a large workspace quadratic.
     func update(_ body: (inout State) -> Void) {
         body(&state)
         isDirty = true
@@ -273,77 +127,113 @@ final class SyncBaseStore {
     /// Records `base` as what this Mac and the server now agree `id` holds, keeping the server's version when `base`
     /// carries none.
     func setBase(_ id: SyncRecordID, _ base: Base) {
-        let key = id.description
         var base = base
+        let earlier = self.base(id)
         if base.systemFields == nil {
-            base.systemFields = state.bases[key]?.systemFields
-            base.changeTag = state.bases[key]?.changeTag
+            base.systemFields = earlier?.systemFields
+            base.changeTag = earlier?.changeTag
         }
-        state.bases[key] = base
-        state.tooLarge[key] = nil
-        // Agreed again: what the file held before this Mac forgot its zone no longer serves.
-        if let path = base.path?.lowercased(), state.priorDigests[id.zone.name]?.removeValue(forKey: path) != nil,
-           state.priorDigests[id.zone.name]?.isEmpty == true {
-            state.priorDigests[id.zone.name] = nil
+        changeRecords(in: id.zone) { records in
+            records.bases[id.name] = base
+            records.tooLarge[id.name] = nil
+            // Agreed again: what the file held before this Mac forgot its zone no longer serves.
+            if let path = base.path?.lowercased() {
+                records.priorDigests[path] = nil
+            }
         }
-        isDirty = true
     }
 
     func removeBase(_ id: SyncRecordID) {
-        state.bases[id.description] = nil
+        changeRecords(in: id.zone) { $0.bases[id.name] = nil }
         setBaseContent(nil, for: id)
-        isDirty = true
+    }
+
+    /// Drops the server's version of `id`, as for a record the server no longer has, so it's saved afresh.
+    func forgetServerVersion(of id: SyncRecordID) {
+        changeRecords(in: id.zone) { records in
+            records.bases[id.name]?.systemFields = nil
+            records.bases[id.name]?.changeTag = nil
+        }
     }
 
     func setEntry(_ id: SyncRecordID, _ entry: Entry?) {
-        state.entries[id.description] = entry
-        isDirty = true
+        changeRecords(in: id.zone) { $0.entries[id.name] = entry }
     }
 
     /// Notes an edit to send: a new time only when what it holds changed since it was queued.
     func notePending(_ id: SyncRecordID, fingerprint: String?, at date: Date) {
-        let key = id.description
-        if let existing = state.pending[key], existing.fingerprint == fingerprint {
+        if let existing = pending(id), existing.fingerprint == fingerprint {
             return
         }
-        state.pending[key] = Pending(editedAt: date, fingerprint: fingerprint)
-        isDirty = true
+        changeRecords(in: id.zone) { $0.pending[id.name] = Pending(editedAt: date, fingerprint: fingerprint) }
     }
 
     func clearPending(_ id: SyncRecordID) {
-        guard state.pending[id.description] != nil else {
+        guard pending(id) != nil else {
             return
         }
-        state.pending[id.description] = nil
-        isDirty = true
+        changeRecords(in: id.zone) { $0.pending[id.name] = nil }
+    }
+
+    /// Notes that iCloud refused `id` as too large holding `digest`.
+    func setTooLarge(_ id: SyncRecordID, digest: String) {
+        changeRecords(in: id.zone) { $0.tooLarge[id.name] = digest }
     }
 
     /// Drops everything kept for `zone`'s records. `keepingPriorDigests`, as when its workspace stays here, keeps each
-    /// file's agreed digest (`State.priorDigests`), beside those kept before for files not agreed since.
+    /// file's agreed digest (`Records.priorDigests`), beside those kept before for files not agreed since.
     func forget(_ zone: SyncZone, keepingPriorDigests: Bool = false) {
-        let prefix = zone.name + "/"
-        var prior: [String: String] = [:]
-        for (key, base) in state.bases where key.hasPrefix(prefix) {
-            if let path = base.path, let digest = base.digest {
-                prior[path.lowercased()] = digest
+        var kept = Records()
+        if keepingPriorDigests, let records = zones[zone] {
+            kept.priorDigests = records.priorDigests
+            for base in records.bases.values {
+                if let path = base.path, let digest = base.digest {
+                    kept.priorDigests[path.lowercased()] = digest
+                }
             }
         }
-        if !keepingPriorDigests {
-            state.priorDigests[zone.name] = nil
-        } else if !prior.isEmpty {
-            state.priorDigests[zone.name, default: [:]].merge(prior) { _, agreed in agreed }
-        }
-        state.bases = state.bases.filter { !$0.key.hasPrefix(prefix) }
-        state.entries = state.entries.filter { !$0.key.hasPrefix(prefix) }
-        state.pending = state.pending.filter { !$0.key.hasPrefix(prefix) }
-        state.tooLarge = state.tooLarge.filter { !$0.key.hasPrefix(prefix) }
+        zones[zone] = kept.isEmpty ? nil : kept
+        dirtyZones.insert(zone)
         try? FileManager.default.removeItem(at: basesDirectory.appendingPathComponent(zone.name, isDirectory: true))
-        isDirty = true
     }
 
     /// What the file at `path` in `zone` held when last agreed before this Mac forgot the zone, if it kept that.
     func priorDigest(of path: String, in zone: SyncZone) -> String? {
-        state.priorDigests[zone.name]?[path.lowercased()]
+        zones[zone]?.priorDigests[path.lowercased()]
+    }
+
+    /// Every digest `zone` keeps of what its files held before this Mac forgot it, by lowercased path.
+    func priorDigests(in zone: SyncZone) -> [String: String] {
+        zones[zone]?.priorDigests ?? [:]
+    }
+
+    /// The zones keeping what their files held before this Mac forgot them.
+    var zonesWithPriorDigests: Set<SyncZone> {
+        Set(zones.filter { !$0.value.priorDigests.isEmpty }.keys)
+    }
+
+    /// Keeps only `kept` of the digests `zone` keeps of what its files held before this Mac forgot it.
+    func setPriorDigests(_ kept: [String: String], in zone: SyncZone) {
+        guard kept != priorDigests(in: zone) else {
+            return
+        }
+        changeRecords(in: zone) { $0.priorDigests = kept }
+    }
+
+    /// Drops what `zone` keeps of what the file at `path` held before this Mac forgot the zone.
+    func dropPriorDigest(of path: String, in zone: SyncZone) {
+        guard priorDigest(of: path, in: zone) != nil else {
+            return
+        }
+        changeRecords(in: zone) { $0.priorDigests[path.lowercased()] = nil }
+    }
+
+    private func changeRecords(in zone: SyncZone, _ body: (inout Records) -> Void) {
+        body(&zones[zone, default: Records()])
+        if zones[zone]?.isEmpty == true {
+            zones[zone] = nil
+        }
+        dirtyZones.insert(zone)
     }
 
     // MARK: - Base contents
@@ -378,30 +268,119 @@ final class SyncBaseStore {
 
     // MARK: - Saving
 
-    /// Writes the state if it changed, readable by this user only. A write that fails is retried with the next one;
-    /// what's lost meanwhile is redone by the next reconcile against the bases still on disk.
+    /// Writes what changed, readable by this user only: each changed zone's records to a new file, then `state.json`
+    /// naming them, then the files they replace go. A write that fails is retried with the next one; what's lost meanwhile
+    /// is redone by the next reconcile against the bases still on disk.
     func save() {
-        guard isDirty else {
+        guard isDirty || !dirtyZones.isEmpty else {
             return
         }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let choices = state.choices
             if choices != savedChoices {
-                try write(choices, to: "choices.json")
+                try write(JSONEncoder().encode(choices), to: directory.appendingPathComponent("choices.json"))
                 savedChoices = choices
             }
-            try write(state, to: "state.json")
+            var files = state.zoneFiles
+            if !dirtyZones.isEmpty {
+                try FileManager.default.createDirectory(at: zonesDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            }
+            for zone in dirtyZones {
+                guard let records = zones[zone], !records.isEmpty else {
+                    files[zone.name] = nil
+                    continue
+                }
+                // A file a failed save left at that number is named by nothing, so it's written over.
+                let generation = (files[zone.name] ?? 0) + 1
+                try write(JSONEncoder().encode(records), to: zoneFileURL(zone.name, generation))
+                files[zone.name] = generation
+            }
+            var saved = state
+            saved.zoneFiles = files
+            try write(JSONEncoder().encode(saved), to: directory.appendingPathComponent("state.json"))
+            let replaced = state.zoneFiles.filter { files[$0.key] != $0.value }
+            state.zoneFiles = files
             isDirty = false
+            dirtyZones = []
+            for (name, generation) in replaced {
+                try? FileManager.default.removeItem(at: zoneFileURL(name, generation))
+            }
         } catch {
             // Kept dirty, so the next save tries again.
         }
     }
 
-    private func write(_ state: State, to name: String) throws {
-        let url = directory.appendingPathComponent(name)
-        try JSONEncoder().encode(state).write(to: url, options: [.atomic])
+    private func write(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: [.atomic])
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private var zonesDirectory: URL {
+        directory.appendingPathComponent("Zones", isDirectory: true)
+    }
+
+    private func zoneFileURL(_ name: String, _ generation: Int) -> URL {
+        zonesDirectory.appendingPathComponent("\(name).\(generation).json")
+    }
+
+    /// Reads each zone's records from the file `state` names. One missing or damaged is set aside, and its zone merges
+    /// again as one forgotten does (`WorkspaceSync.forgetToMerge`), its text files' agreed content (`Bases/`) kept for
+    /// merging: everything is fetched again, and nothing of its workspace that never synced goes out until that's applied,
+    /// since without bases it can't tell what the zone already holds.
+    private func loadZones() {
+        for (name, generation) in state.zoneFiles {
+            guard let zone = SyncZone(name: name) else {
+                state.zoneFiles[name] = nil
+                continue
+            }
+            let url = zoneFileURL(name, generation)
+            if let records = (try? Data(contentsOf: url)).flatMap({ try? JSONDecoder().decode(Records.self, from: $0) }) {
+                zones[zone] = records
+                continue
+            }
+            SyncLog.logger.error("A zone's sync records couldn't be read; fetching everything again")
+            if FileManager.default.fileExists(atPath: url.path) {
+                UndecodableFileBackup.preserve(url)
+            }
+            state.zoneFiles[name] = nil
+            state.needsRefetch = true
+            if let workspace = zone.workspace {
+                state.rejoining.insert(workspace)
+            }
+            isDirty = true
+        }
+    }
+
+    /// Takes the records an earlier Markneat kept in `state.json` itself, which the next save writes to their zones' files.
+    /// Should some not be readable, nothing that never synced goes out until everything is fetched again and applied,
+    /// since any zone may lack the bases that would say what it already holds.
+    private func adoptEarlierRecords(from data: Data) {
+        guard let earlier = try? JSONDecoder().decode(EarlierSyncRecords.self, from: data) else {
+            return
+        }
+        for (zone, records) in earlier.byZone where zones[zone] == nil {
+            zones[zone] = records
+            dirtyZones.insert(zone)
+            isDirty = true
+        }
+        if earlier.isDamaged {
+            SyncLog.logger.error("Some sync records couldn't be read; fetching everything again")
+            state.needsRefetch = true
+            state.wholeFetchApplied = false
+            isDirty = true
+        }
+    }
+
+    /// Removes zone files other than those `names` names; what a damaged one was set aside as stays.
+    private func removeZoneFiles(except names: [String: Int]) {
+        let current = Set(names.map { "\($0.key).\($0.value).json" })
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: zonesDirectory.path)) ?? [] where !current.contains(file) {
+            let parts = file.split(separator: ".")
+            if parts.count == 3, parts[2] == "json", Int(parts[1]) != nil {
+                try? FileManager.default.removeItem(at: zonesDirectory.appendingPathComponent(file))
+            }
+        }
     }
 
     /// Drops what this Mac knew of the account's server: a cache, so it goes for good rather than to the Trash. Which
@@ -416,6 +395,8 @@ final class SyncBaseStore {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
         state = kept
+        zones = [:]
+        dirtyZones = []
         savedChoices = nil
         isDirty = true
         save()

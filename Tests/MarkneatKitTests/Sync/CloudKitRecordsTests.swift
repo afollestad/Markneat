@@ -316,6 +316,60 @@ struct CloudKitFetchAssemblyTests {
         #expect(!FileManager.default.fileExists(atPath: replacedByDeletion.path))
     }
 
+    /// What a fetch drops undelivered has its staged copies removed, rather than leaving them until the next connection
+    /// clears the staging folder: a large whole fetch abandoned partway could hold most of the account.
+    @Test
+    func whatAFetchDropsLeavesNoStagedCopy() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        var copies: [String: URL] = [:]
+        func staged(_ name: String, in zone: SyncZone) throws -> SyncRecord {
+            copies[name] = try folder.write(name, to: name)
+            let content = copies[name].map(SyncContent.file)
+            return SyncRecord(id: SyncRecordID(zone: zone, name: name), type: .file, payload: Data("{}".utf8), content: content)
+        }
+        func kept(_ name: String) -> Bool {
+            copies[name].map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        }
+
+        var incremental = CloudKitFetchAssembly(isWhole: false)
+        incremental.changed(try staged("failed", in: first))
+        incremental.changed(try staged("unfinished", in: second))
+        _ = incremental.finish(first, failed: true)
+        _ = incremental.finish()
+        #expect(!kept("failed"))
+        #expect(!kept("unfinished"))
+
+        var short = CloudKitFetchAssembly(isWhole: true)
+        short.name(first)
+        short.name(second)
+        short.changed(try staged("completed", in: first))
+        _ = short.finish(first, failed: false)
+        short.changed(try staged("again", in: first))
+        #expect(!kept("again"), "A whole zone delivered twice keeps neither")
+        _ = short.finish()
+        #expect(!kept("completed"), "Not delivered: the fetch fell short")
+
+        var dropped = CloudKitFetchAssembly(isWhole: true)
+        dropped.name(first)
+        dropped.name(second)
+        dropped.changed(try staged("done", in: first))
+        _ = dropped.finish(first, failed: false)
+        dropped.changed(try staged("open", in: second))
+        dropped.discard()
+        #expect(!kept("done"))
+        #expect(!kept("open"))
+
+        var whole = CloudKitFetchAssembly(isWhole: true)
+        whole.name(first)
+        whole.changed(try staged("delivered", in: first))
+        _ = whole.finish(first, failed: false)
+        let outcome = whole.finish()
+        #expect(kept("delivered"), "What's delivered is sync's to apply")
+        outcome.discard()
+        #expect(!kept("delivered"))
+    }
+
     private func record(in zone: SyncZone, _ name: String) -> SyncRecord {
         SyncRecord(id: SyncRecordID(zone: zone, name: name), type: .file, payload: Data("{}".utf8))
     }

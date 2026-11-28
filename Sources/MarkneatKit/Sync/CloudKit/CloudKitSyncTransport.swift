@@ -228,9 +228,14 @@ final class CloudKitSyncTransport: SyncTransport {
         self.engine = engine
     }
 
-    /// Ends the engine in use; anything it still reports is dropped.
+    /// Ends the engine in use; anything it still reports is dropped, and what it fetched undelivered, staged copies and all.
     private func stopEngine() {
         generation += 1
+        fetch?.discard()
+        unconfirmed?.outcome.discard()
+        CloudKitServerCheck.discard(heldResults.joined().compactMap { result in
+            if case .conflict(_, let server) = result { server } else { nil }
+        })
         fetch = nil
         refusedChanges = false
         if let engine {

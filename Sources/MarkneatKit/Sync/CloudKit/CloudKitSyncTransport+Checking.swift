@@ -124,9 +124,11 @@ extension CloudKitSyncTransport {
         // From here the engine fetches nothing sync sees until it's replaced (`handle`); a fetch it had open can't end as
         // assembled, and one of sync's own left waiting is no call's now, its parked send events handled.
         retiringGeneration = generation
+        fetch?.discard()
         fetch = nil
         resumeFetchEndWaiters()
-        if unconfirmed != nil {
+        if let dropped = unconfirmed {
+            dropped.outcome.discard()
             unconfirmed = nil
             // What was sent during a whole fetch goes before what was sent after it.
             releaseHeldResults()

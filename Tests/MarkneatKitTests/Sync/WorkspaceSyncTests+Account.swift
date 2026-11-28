@@ -314,4 +314,42 @@ extension WorkspaceSyncTests {
         #expect(macB.read("Note.md") == "two\n")
         #expect(macB.files().count == 2, "No conflict copy after restarting")
     }
+
+    /// A change fetched for a workspace that takes none leaves no downloaded copy behind until the next connection.
+    @Test
+    func aSkippedChangeLeavesNoDownloadedCopy() async throws {
+        await syncBoth()
+        macB.sync.store?.update { $0.detached.insert(.notes) }
+        try macA.write(String(repeating: "x", count: WorkspaceSync.inlineLimit + 1), "Large.md")
+        await macA.sync()
+        await macB.sync()
+
+        #expect(macB.read("Large.md") == nil, "Kept apart, it takes nothing")
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: macB.transport.staging.path)) ?? []).isEmpty)
+    }
+
+    /// Without its bases every note would read as never synced and go up again beside the zone's own; the workspace
+    /// merges with the zone by content instead, as one forgotten does.
+    @Test
+    func aDamagedZoneFileMergesItsWorkspaceAgain() async throws {
+        try macA.write("one\n", "Note.md")
+        await syncBoth()
+        let records = cloud.records.count
+        let zones = try #require(macB.sync.store).directory.appendingPathComponent("Zones")
+
+        await macB.restart { _ in
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: zones.path)) ?? []
+            for name in names where name.hasPrefix("workspace-notes.") {
+                try? Data("{".utf8).write(to: zones.appendingPathComponent(name))
+            }
+        }
+        await macB.sync()
+        await macA.sync()
+
+        #expect(cloud.records.count == records, "Nothing goes up again")
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Note.md": "one\n"]
+        #expect(macA.files() == expected)
+        #expect(macB.files() == expected)
+        #expect(macB.sync.store?.base(.workspace(.notes)) != nil, "Agreed again")
+    }
 }

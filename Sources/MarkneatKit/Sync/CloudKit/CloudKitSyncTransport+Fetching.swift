@@ -124,9 +124,11 @@ extension CloudKitSyncTransport {
     func failFetch(_ error: any Error) {
         SyncLog.logger.error("Fetching failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
         var lost = unconfirmed.map { $0.outcome.lostChanges || $0.isWhole } ?? false
+        unconfirmed?.outcome.discard()
         unconfirmed = nil
         resumeFetchEndWaiters()
         if let fetch {
+            fetch.discard()
             self.fetch = nil
             // One that failed before reaching anything, as with no network, starts over as it was.
             if fetch.dropsChangesIfAbandoned {

@@ -156,7 +156,7 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | `workspace-state.json` | Each workspace window's open file, expanded folders, files still named after their first line, whether the outline shows, and the files opened lately |
 | `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
-| `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
+| `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, a file per zone (`Zones/`), text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
 
 Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten.
 

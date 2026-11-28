@@ -102,8 +102,7 @@ extension WorkspaceSync {
     /// Whether the zone has a folder's change queued, as a folder moved here has until it's agreed, so placing even items
     /// held here already needs `folderPlaces`.
     func queuesFolderChange(in zone: SyncZone) -> Bool {
-        let prefix = SyncRecordID(zone: zone, name: SyncRecordID.folderPrefix).description
-        return store?.state.pending.keys.contains { $0.hasPrefix(prefix) } ?? false
+        store?.pendingIDs(in: zone).contains { $0.name.hasPrefix(SyncRecordID.folderPrefix) } ?? false
     }
 
     /// The zone's folders as `placement` places items by them, and `carried` reads them, worked out once for all the items

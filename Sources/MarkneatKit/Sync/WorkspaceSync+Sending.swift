@@ -81,10 +81,7 @@ extension WorkspaceSync {
         case .zoneMissing(let id):
             zoneMissing(for: id)
         case .missingOnServer(let id):
-            store.update { state in
-                state.bases[id.description]?.systemFields = nil
-                state.bases[id.description]?.changeTag = nil
-            }
+            store.forgetServerVersion(of: id)
             transport.enqueue([.save(id)])
         case .tooLarge:
             break
@@ -205,7 +202,7 @@ extension WorkspaceSync {
             return
         }
         if let digest = sent[id]?.base.digest ?? store.entry(id)?.digest {
-            store.update { $0.tooLarge[id.description] = digest }
+            store.setTooLarge(id, digest: digest)
         }
         let name = store.entry(id).map { ($0.path as NSString).lastPathComponent } ?? "An item"
         report("“\(name)” is too large for iCloud, so it stays on this Mac.")

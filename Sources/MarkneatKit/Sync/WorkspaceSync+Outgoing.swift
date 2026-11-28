@@ -84,17 +84,19 @@ extension WorkspaceSync {
     /// again.
     private func forgetUnlisted(in store: SyncBaseStore) {
         let kept = Set(registry.workspaces.map(\.id)).union(removing)
-        let keptZones = Set(kept.map { SyncZone.workspace($0).name })
+        let unlisted = store.zonesWithPriorDigests.subtracting(kept.map(SyncZone.workspace))
         let state = store.state
         guard !state.detached.isSubset(of: kept) || !state.outgoingWithdrawals.isSubset(of: kept) || !state.rejoining.isSubset(of: kept)
-            || !Set(state.priorDigests.keys).isSubset(of: keptZones) else {
+            || !unlisted.isEmpty else {
             return
         }
         store.update { state in
             state.detached.formIntersection(kept)
             state.outgoingWithdrawals.formIntersection(kept)
             state.rejoining.formIntersection(kept)
-            state.priorDigests = state.priorDigests.filter { keptZones.contains($0.key) }
+        }
+        for zone in unlisted {
+            store.setPriorDigests([:], in: zone)
         }
         publishChoices()
     }
@@ -290,7 +292,7 @@ extension WorkspaceSync {
                 store.clearPending(id)
                 continue
             }
-            if let refused = store.state.tooLarge[id.description], refused == entry.digest {
+            if let refused = store.tooLarge(id), refused == entry.digest {
                 continue
             }
             store.notePending(id, fingerprint: entry.path + "|" + (entry.digest ?? ""), at: edited)
@@ -385,7 +387,7 @@ extension WorkspaceSync {
             entry.fileID = current.fileID
             store.setEntry(id, entry)
         }
-        if store.state.tooLarge[id.description] == read.digest {
+        if store.tooLarge(id) == read.digest {
             if let staged = read.staged {
                 try? FileManager.default.removeItem(at: staged)
             }

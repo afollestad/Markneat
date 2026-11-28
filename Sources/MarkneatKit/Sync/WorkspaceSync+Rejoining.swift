@@ -54,10 +54,9 @@ extension WorkspaceSync {
         }
         store.forget(.workspace(id), keepingPriorDigests: true)
         // A file deleted since says nothing of one made at its path later, which would claim to follow it.
-        let zone = SyncZone.workspace(id).name
-        if let prior = store.state.priorDigests[zone], let root = registry.intactDirectory(for: id), let present = Self.lowercasedPaths(under: root) {
-            let kept = prior.filter { present.contains($0.key) }
-            store.update { $0.priorDigests[zone] = kept.isEmpty ? nil : kept }
+        let prior = store.priorDigests(in: .workspace(id))
+        if !prior.isEmpty, let root = registry.intactDirectory(for: id), let present = Self.lowercasedPaths(under: root) {
+            store.setPriorDigests(prior.filter { present.contains($0.key) }, in: .workspace(id))
         }
         store.update { $0.rejoining.insert(id) }
         if refetching {
@@ -169,7 +168,7 @@ extension WorkspaceSync {
             guard store.base(recordID) == nil, recordID.name != SyncRecordID.workspaceName, !entry.isFolder else {
                 return store.base(recordID) != nil
             }
-            return entry.digest == nil || store.state.tooLarge[recordID.description] == entry.digest
+            return entry.digest == nil || store.tooLarge(recordID) == entry.digest
         }
     }
 

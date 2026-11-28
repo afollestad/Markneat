@@ -437,7 +437,7 @@ extension WorkspaceSyncTests {
 
         #expect(macB.sync.detachedWorkspaces.isEmpty)
         #expect(macB.sync.issues.isEmpty, "Settings no longer says it stays here")
-        #expect(macB.sync.store?.state.priorDigests.isEmpty == true, "What it held as last agreed goes too")
+        #expect(macB.sync.store?.zonesWithPriorDigests.isEmpty == true, "What it held as last agreed goes too")
     }
 
     @Test

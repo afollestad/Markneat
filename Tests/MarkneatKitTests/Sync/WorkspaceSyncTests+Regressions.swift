@@ -324,6 +324,27 @@ extension WorkspaceSyncTests {
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: staged.path)) ?? []).isEmpty)
     }
 
+    /// A large file held for unsaved edits keeps the copy that arrived, and takes it once they're saved, rather than
+    /// fetching everything again for it.
+    @Test
+    func aHeldLargeFileAppliesFromItsDownloadOnceSaved() async throws {
+        let text = String(repeating: "A long line of a long note.\n", count: 30_000)
+        try macA.write(text, "Long.md")
+        await syncBoth()
+        macB.host.unsaved = [macB.folder().appendingPathComponent("Long.md").standardizedFileURL.path]
+        try macA.write(text + "more\n", "Long.md")
+        await macA.sync()
+        await macB.sync()
+        #expect(macB.read("Long.md") == text, "Held for the unsaved edits")
+        let resets = macB.transport.resets
+
+        macB.host.unsaved = []
+        await macB.sync()
+
+        #expect(macB.read("Long.md") == text + "more\n")
+        #expect(macB.transport.resets == resets, "Taken from the copy kept, not fetched again")
+    }
+
     @Test
     func syncsOwnWritesNeedNoFetchButAnEditDoes() async throws {
         try macA.write("one\n", "Note.md")

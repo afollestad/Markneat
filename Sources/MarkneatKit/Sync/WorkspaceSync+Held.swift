@@ -19,6 +19,16 @@ extension WorkspaceSync {
         held[id] = nil
     }
 
+    /// Removes the downloaded copies of `records` that wait in `held` for nothing: one applied is in place already, and
+    /// one skipped, as for a workspace that takes no changes now, would otherwise stay until the next connection.
+    func discardStaged(_ records: [SyncRecord]) {
+        for record in records {
+            if case .file(let staged) = record.content, held[record.id]?.content != .file(staged) {
+                try? FileManager.default.removeItem(at: staged)
+            }
+        }
+    }
+
     func dropHeld(in zone: SyncZone) {
         for id in held.keys where id.zone == zone {
             dropHeld(id)

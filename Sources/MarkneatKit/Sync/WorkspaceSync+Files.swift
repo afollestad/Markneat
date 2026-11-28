@@ -91,12 +91,7 @@ extension WorkspaceSync {
         }
         // A new file, which what an earlier one at its path held before this Mac forgot the zone mustn't claim to follow.
         let copyPath = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
-        store?.update { state in
-            state.priorDigests[zone.name]?[copyPath.lowercased()] = nil
-            if state.priorDigests[zone.name]?.isEmpty == true {
-                state.priorDigests[zone.name] = nil
-            }
-        }
+        store?.dropPriorDigest(of: copyPath, in: zone)
         if let workspace = zone.workspace {
             dirtyWorkspaces.insert(workspace)
             // A withdrawal waits for it to go up too (`isUp`).
