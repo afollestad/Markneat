@@ -131,7 +131,8 @@ struct TransferPlan {
         }
         let isComplete = rewrite.skipped.isEmpty && !missedCopy
         if rewrite.isChanged {
-            let expectation = landed.stamp.map { WriteExpectation.stamp($0) } ?? .anything
+            request.rewrites?.expect(rewriting: landed.source.bytes, into: rewrite.bytes)
+            let expectation = LinkFollower.expectation(for: landed)
             let written = try? MarkdownFileStore.write(rewrite.bytes, encoding: landed.encoding, to: document.landing, expecting: expectation)
             guard written != nil else {
                 failedDocuments.insert(document.landing)
@@ -165,7 +166,8 @@ struct TransferPlan {
             linkTarget: linkTarget,
             landedLinkTarget: linkTarget == nil ? nil : try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path),
             tree: request.mode == .copy ? AssetAwareMover.tree(of: destination) : [:],
-            landedIdentity: request.mode == .move ? FileIdentity(of: destination) : nil
+            landedIdentity: request.mode == .move ? FileIdentity(of: destination) : nil,
+            landedMarkdown: request.mode == .move && isFolder ? Set(AssetAwareMover.markdownFiles(in: destination)) : nil
         )
     }
 

@@ -293,6 +293,71 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// Links elsewhere in the workspace follow a move, and go back with its undo, and follow again on redo.
+    @Test
+    func linksFollowAMoveAndItsUndo() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# Trip\n".utf8).write(to: folder.appendingPathComponent("Trip.md"))
+        try Data("[t](Trip.md)\n".utf8).write(to: folder.appendingPathComponent("Index.md"))
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Archive"), withIntermediateDirectories: false)
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        let index = folder.appendingPathComponent("Index.md")
+
+        await asOneEvent(manager) { await window.transfer("Trip.md", into: "Archive", copying: false) }
+        #expect(try contents(of: index) == "[t](Archive/Trip.md)\n")
+        await settle(window) { manager.undo() }
+        #expect(try contents(of: index) == "[t](Trip.md)\n")
+        await settle(window) { manager.redo() }
+        #expect(try contents(of: index) == "[t](Archive/Trip.md)\n")
+        await window.deactivate()
+    }
+
+    /// Links follow a rename by hand, and go back with its undo.
+    @Test
+    func linksFollowARenameAndItsUndo() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# Trip\n".utf8).write(to: folder.appendingPathComponent("Trip.md"))
+        try Data("[t](Trip.md)\n".utf8).write(to: folder.appendingPathComponent("Index.md"))
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        let index = folder.appendingPathComponent("Index.md")
+
+        await asOneEvent(manager) {
+            window.beginRename("Trip.md")
+            await window.endRename("Trip.md", to: "Plans")
+        }
+        #expect(try contents(of: index) == "[t](Plans.md)\n")
+        await settle(window) { manager.undo() }
+        #expect(try contents(of: index) == "[t](Trip.md)\n")
+        await settle(window) { manager.redo() }
+        #expect(try contents(of: index) == "[t](Plans.md)\n")
+        await window.deactivate()
+    }
+
+    /// A rename open on what an undo moves back ends, as one does for a move, rather than committing over a path gone.
+    @Test
+    func anUndoEndsARenameOpenOnWhatItMoves() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# Trip\n".utf8).write(to: folder.appendingPathComponent("Trip.md"))
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Archive"), withIntermediateDirectories: false)
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.transfer("Trip.md", into: "Archive", copying: false) }
+        window.beginRename("Archive/Trip.md")
+
+        await settle(window) { manager.undo() }
+        #expect(window.renaming == nil)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Trip.md").path))
+        await window.deactivate()
+    }
+
     /// A move whose note changed since isn't undone: undoing says why, and the file operations' steps go.
     @Test
     func anUndoOverAChangeIsRefused() async throws {

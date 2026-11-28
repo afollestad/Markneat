@@ -148,7 +148,7 @@ extension DocumentSession {
         case .changed(let version):
             restoreIfDeleted()
             if duringSave {
-                hold(version)
+                await holdOrMerge(version)
             } else {
                 await reload(version)
             }
@@ -157,7 +157,7 @@ extension DocumentSession {
 
     private func reload(_ version: DiskVersion) async {
         guard !hasUnsavedChanges else {
-            hold(version)
+            await holdOrMerge(version)
             return
         }
         let previous = document
@@ -168,13 +168,62 @@ extension DocumentSession {
         // An edit made while parsing turns the reload into a conflict instead of discarding it. Saves stay stopped
         // meanwhile, so that edit can't have overwritten the change.
         guard !hasUnsavedChanges else {
-            hold(version)
+            await holdOrMerge(version)
             return
         }
         setIncoming(nil)
         adopt(parsed, from: version.file, digest: version.digest)
         reloadCount += 1
         onDocumentReplaced?()
+    }
+
+    /// Merges `version` into unsaved edits when it's a rewrite of the file's links Markneat made (`mergeRewrite`), and
+    /// otherwise holds it as a conflict.
+    private func holdOrMerge(_ version: DiskVersion) async {
+        if await mergeRewrite(version) {
+            return
+        }
+        hold(version)
+    }
+
+    /// Takes `version`, a rewrite of the file's links Markneat made as what they point at moved (`RewriteExpectations`),
+    /// together with the unsaved edits made since the text it rewrote: the two merged by lines (`LineMerge`), the edits
+    /// still unsaved over the version on disk. Only over the very text the document was built from (`replacing`), with
+    /// no conflict held: another writer's change in between would be reverted. `false`, leaving a conflict, when it's no
+    /// such rewrite, the two touch the same lines, an editor holds keystrokes it hasn't committed (which the merged
+    /// document would drop), or an edit lands while it merges.
+    private func mergeRewrite(_ version: DiskVersion) async -> Bool {
+        guard let rewrites, let replacing = version.replacing, let base = rewrites.base(of: version.digest, over: replacing),
+              incoming == nil, !hasUncommittedEdits, version.file.readOnlyReason == nil, let current = document else {
+            return false
+        }
+        let merging = contentGeneration
+        guard let parsed = await Self.merged(base: base, ours: current, theirs: version.file.source.bytes),
+              phase == .ready, contentGeneration == merging, !hasUncommittedEdits, incoming == nil else {
+            return false
+        }
+        rewrites.take(version.digest, over: replacing)
+        setIncoming(nil)
+        state.update { $0.clearUnreviewed(version.digest) }
+        setDocument(parsed)
+        turnReadOnly(nil)
+        hasUnsavedEdits = true
+        scheduleAutosave()
+        reloadCount += 1
+        onDocumentReplaced?()
+        return true
+    }
+
+    /// `ours`, written, and `theirs` merged by lines over `base`, and parsed with `ours`' identities kept; off the main
+    /// actor, as a large note's merge takes a while. `nil` when they touch the same lines, or they aren't text.
+    @concurrent
+    private static func merged(base: [UInt8], ours: MarkdownDocument, theirs: [UInt8]) async -> MarkdownDocument? {
+        guard let baseText = String(bytes: base, encoding: .utf8), let theirsText = String(bytes: theirs, encoding: .utf8),
+              let oursText = String(bytes: MarkdownSerializer.serialize(ours).bytes, encoding: .utf8),
+              let merged = LineMerge.merge(base: baseText, ours: oursText, theirs: theirsText) else {
+            return nil
+        }
+        return await MarkdownParser.parseInBackground(SourceBuffer(bytes: Array(merged.utf8))).adoptingIdentitiesInBackground(from: ours)
     }
 
     /// Holds `version` as a conflict, writable or not as it is: Keep Mine writes over it where it can be written.

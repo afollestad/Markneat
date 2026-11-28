@@ -27,6 +27,9 @@ public final class DocumentSessionRegistry {
     @ObservationIgnored private var claims: [ObjectIdentifier: Int] = [:]
     @ObservationIgnored private let storage: any DocumentStorage
     @ObservationIgnored private let clock: any Clock<Duration>
+    /// Rewrites of notes' links Markneat is making as what they point at moves, which open sessions merge into unsaved
+    /// edits; every writer of such a rewrite expects it here first.
+    public let rewrites = RewriteExpectations()
 
     public init(storage: any DocumentStorage = FileSystemDocumentStorage(), clock: any Clock<Duration> = ContinuousClock()) {
         self.storage = storage
@@ -44,7 +47,7 @@ public final class DocumentSessionRegistry {
             claims[key, default: 0] += 1
             return .session(existing)
         }
-        let session = DocumentSession(url: url, storage: storage, clock: clock)
+        let session = DocumentSession(url: url, storage: storage, clock: clock, rewrites: rewrites)
         let key = ObjectIdentifier(session)
         sessions.append(session)
         owners[key] = owner

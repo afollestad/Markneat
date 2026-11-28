@@ -127,7 +127,9 @@ extension WorkspaceWindowModel {
         guard await settleOpenFile(within: path, leaving: crosses && !copying || reopening != nil) else {
             return nil
         }
-        let request = AssetAwareMover.Request(item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses)
+        let request = AssetAwareMover.Request(
+            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites
+        )
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
         let outcome: AssetAwareMover.Outcome
@@ -149,8 +151,11 @@ extension WorkspaceWindowModel {
         } else if !copying {
             await left(path)
         }
-        reportUnrewritten(outcome.unrewritten)
-        return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks) }
+        // Links elsewhere in the workspace follow a move within it; a copy leaves them on the original.
+        let follow = !copying && !crosses && outcome.undo != nil
+            ? await followLinks(from: item, to: outcome.destination, carried: true) : LinkFollower.Outcome()
+        reportUnrewritten(outcome.unrewritten, linking: follow.unrewritten, to: item.lastPathComponent)
+        return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed) }
     }
 
     /// The folder `destination` names now, and the workspace it's in; `nil` for a workspace that's gone.
@@ -164,16 +169,27 @@ extension WorkspaceWindowModel {
     }
 
     /// Says which files that went still have references pointing where they did before.
-    private func reportUnrewritten(_ unrewritten: [URL]) {
-        guard !unrewritten.isEmpty else {
+    /// Says which notes still lead where they did: `moved` ones the item carried, and `linking` ones elsewhere in the
+    /// workspace whose links to it, named `item`, didn't follow (`followLinks`).
+    func reportUnrewritten(_ moved: [URL], linking: [URL] = [], to item: String) {
+        var parts: [String] = []
+        if !moved.isEmpty {
+            parts.append("Links or images in \(Self.names(moved)) still point where they did before: Markneat couldn't rewrite them "
+                + "safely, as when they're inside a footnote. Check them in their new place.")
+        }
+        if !linking.isEmpty {
+            parts.append("Links in \(Self.names(linking)) to “\(item)” still lead to its old place: Markneat couldn't rewrite them "
+                + "safely, as when they're inside a footnote or the note can't be written.")
+        }
+        guard !parts.isEmpty else {
             return
         }
-        let names = unrewritten.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
-        error = WorkspaceError(
-            "Some Links Weren't Updated",
-            message: "Links or images in \(names) still point where they did before: Markneat couldn't rewrite them safely, "
-                + "as when they're inside a footnote. Check them in their new place."
-        )
+        error = WorkspaceError("Some Links Weren't Updated", message: parts.joined(separator: " "))
+    }
+
+    /// `urls`' names, quoted, for an alert.
+    static func names(_ urls: [URL]) -> String {
+        urls.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
     }
 
     /// Saves the open file if it's `path` or inside it, so what goes is what's shown; closes it instead when it's

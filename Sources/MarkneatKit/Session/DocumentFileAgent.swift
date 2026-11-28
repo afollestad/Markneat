@@ -51,6 +51,9 @@ enum DiskCheck: Sendable {
 struct DiskVersion: Sendable {
     let file: LoadedMarkdownFile
     let digest: Data
+    /// The text's digest the agent knew on disk before this, which the session's document was built from: a rewrite
+    /// merges into unsaved edits only over that (`DocumentSession.mergeRewrite`).
+    var replacing: Data?
 }
 
 /// One result of the agent's, numbered in the order the agent produced it.
@@ -197,9 +200,10 @@ actor DocumentFileAgent {
         guard digest != knownDigest else {
             return .unchanged(file.readOnlyReason)
         }
+        let replacing = knownDigest
         knownDigest = digest
         state.update { $0.unreviewedDigest = digest }
-        return .changed(DiskVersion(file: file, digest: digest))
+        return .changed(DiskVersion(file: file, digest: digest, replacing: replacing))
     }
 
     private static func digest(_ bytes: [UInt8]) -> Data {

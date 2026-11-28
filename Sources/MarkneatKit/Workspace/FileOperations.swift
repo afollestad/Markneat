@@ -79,8 +79,8 @@ public struct FileOperations: Sendable {
     /// Undoes a move or copy (`AssetAwareMover.undo(_:trash:)`), whose image copies go to this Trash; returns the notes
     /// whose links couldn't be put back.
     @discardableResult
-    public func undo(_ transfer: AssetAwareMover.Undo) throws -> [URL] {
-        try AssetAwareMover.undo(transfer, trash: trash)
+    public func undo(_ transfer: AssetAwareMover.Undo, rewrites: RewriteExpectations? = nil) throws -> [URL] {
+        try AssetAwareMover.undo(transfer, trash: trash, rewrites: rewrites)
     }
 
     /// Puts `trashed`, an item `moveToTrash(_:)` sent to the Trash, back at `original`, as undoing the move does; only

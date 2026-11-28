@@ -130,9 +130,18 @@ public final class DocumentSession {
         await MarkdownParser.parseInBackground($0, continuing: $1)
     }
 
-    public init(url: URL, storage: any DocumentStorage = FileSystemDocumentStorage(), clock: any Clock<Duration> = ContinuousClock()) {
+    /// Rewrites of the file's links Markneat expects to make, which merge into unsaved edits (`RewriteExpectations`).
+    @ObservationIgnored let rewrites: RewriteExpectations?
+
+    public init(
+        url: URL,
+        storage: any DocumentStorage = FileSystemDocumentStorage(),
+        clock: any Clock<Duration> = ContinuousClock(),
+        rewrites: RewriteExpectations? = nil
+    ) {
         self.url = url
         self.clock = clock
+        self.rewrites = rewrites
         state = SessionState(url: url)
         let (events, continuation) = AsyncStream.makeStream(of: SessionEvent.self)
         self.events = events

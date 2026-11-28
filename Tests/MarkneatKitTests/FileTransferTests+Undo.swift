@@ -377,4 +377,54 @@ extension FileTransferTests {
         }
         #expect(!FileManager.default.fileExists(atPath: note.path))
     }
+
+    /// A note added to a moved folder since isn't moved back with it: its links from there would break.
+    @Test
+    func anUndoneFolderMoveRefusesANoteAddedSince() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# A\n", to: "Trip/A.md")
+        let trip = workspace.url.appendingPathComponent("Trip")
+        let archive = try workspace.folder("Archive")
+        let outcome = try AssetAwareMover.transfer(.init(item: trip, folder: archive, mode: .move, crossesWorkspaces: false))
+        try workspace.write("[b](../../Budget.md)\n", to: "Archive/Trip/New.md")
+
+        #expect(throws: FileUndoError.changed(outcome.destination)) {
+            try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+        }
+    }
+
+    /// A copy whose name isn't all ASCII, shown by another note in a percent-encoded spelling, stays.
+    @Test
+    func anUndoneMoveKeepsACopyShownByAnEncodedUnicodeName() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let trip = try workspace.write("![p](Fotoğraf.png)\n", to: "Notes/Trip.md")
+        try Self.image(at: "Notes/Fotoğraf.png", in: workspace)
+        let archive = try workspace.folder("Archive")
+        let outcome = try AssetAwareMover.transfer(.init(item: trip, folder: archive, mode: .move, crossesWorkspaces: false))
+        try workspace.write("![p](Foto%C4%9Fraf.png)\n", to: "Archive/Other.md")
+
+        try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+        #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent("Fotoğraf.png").path))
+    }
+
+    /// A note in a moved folder renamed only in case since is the same note, where the volume doesn't tell case apart:
+    /// the move still undoes.
+    @Test
+    func anUndoneFolderMoveTakesANoteRenamedInCase() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let keys = try workspace.url.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        try #require(keys.volumeSupportsCaseSensitiveNames == false)
+        try workspace.write("# A\n", to: "Trip/a.md")
+        let trip = workspace.url.appendingPathComponent("Trip")
+        let archive = try workspace.folder("Archive")
+        let outcome = try AssetAwareMover.transfer(.init(item: trip, folder: archive, mode: .move, crossesWorkspaces: false))
+        let landed = archive.appendingPathComponent("Trip")
+        try FileManager.default.moveItem(at: landed.appendingPathComponent("a.md"), to: landed.appendingPathComponent("A.md"))
+
+        try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+        #expect(FileManager.default.fileExists(atPath: trip.appendingPathComponent("A.md").path))
+    }
 }

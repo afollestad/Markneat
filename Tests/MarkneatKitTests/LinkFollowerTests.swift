@@ -1,0 +1,188 @@
+import CryptoKit
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+import MarkneatTestSupport
+
+/// The links of a workspace's other notes following an item that moved or was renamed (`LinkFollower`), and going
+/// back with an undo.
+struct LinkFollowerTests {
+    private func notes(in workspace: TemporaryFolder) -> [URL] {
+        let index = FileManager.default.enumerator(at: workspace.url, includingPropertiesForKeys: nil)
+        return (index?.allObjects as? [URL] ?? []).filter { MarkdownFileTypes.isMarkdown($0) }
+    }
+
+    /// Every spelling of a link to the moved note follows it, written as the move writes one: relative, percent-encoded,
+    /// angled, a reference definition, an HTML tag, with its anchor; other links stay.
+    @Test
+    func linksToAMovedNoteFollowIt() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# Trip\n", to: "Notes/Trip Plan.md")
+        let markdown = "[a](Notes/Trip%20Plan.md#day-1) [b](<Notes/Trip Plan.md>) [c][r] <a href=\"Notes/Trip%20Plan.md\">d</a> "
+            + "[e](Notes/Other.md) [f](https://x.org)\n\n[r]: ./Notes/Trip%20Plan.md\n"
+        let index = try workspace.write(markdown, to: "Index.md")
+        let old = workspace.url.appendingPathComponent("Notes/Trip Plan.md")
+        let new = try workspace.folder("Archive").appendingPathComponent("Trip Plan.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        let outcome = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil)
+
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(outcome.followed.map(\.url.lastPathComponent) == ["Index.md"])
+        let followed = try contents(of: index)
+        #expect(followed == "[a](Archive/Trip%20Plan.md#day-1) [b](<Archive/Trip%20Plan.md>) [c][r] "
+            + "<a href=\"Archive/Trip%20Plan.md\">d</a> [e](Notes/Other.md) [f](https://x.org)\n\n[r]: Archive/Trip%20Plan.md\n")
+    }
+
+    /// Links into a moved folder follow it; a renamed folder's own notes, climbing out and back in by the old name, do too.
+    @Test
+    func linksIntoARenamedFolderFollowIt() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# J\n", to: "Trips/Japan.md")
+        let inside = try workspace.write("[j](../Trips/Japan.md)\n", to: "Trips/Index.md")
+        let outside = try workspace.write("![m](Trips/map.png) [j](trips/japan.md)\n", to: "Home.md")
+        let old = workspace.url.appendingPathComponent("Trips")
+        let new = workspace.url.appendingPathComponent("Travel")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        let outcome = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), carried: false, rewrites: nil)
+
+        #expect(outcome.unrewritten.isEmpty)
+        #expect(try contents(of: new.appendingPathComponent("Index.md")) == "[j](Japan.md)\n")
+        let home = try contents(of: outside)
+        // What's past the folder keeps its spelling, which the volume reads in any case.
+        #expect(home == "![m](Travel/map.png) [j](Travel/japan.md)\n")
+        _ = inside
+    }
+
+    /// Undone, each note goes back as it was; one edited since follows back instead, its edit kept.
+    @Test
+    func anUndoPutsLinksBack() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# Trip\n", to: "Notes/Trip.md")
+        let kept = try workspace.write("[t](<Notes/Trip.md>)\n", to: "A.md")
+        let edited = try workspace.write("[t](Notes/Trip.md)\n", to: "B.md")
+        let old = workspace.url.appendingPathComponent("Notes/Trip.md")
+        let new = try workspace.folder("Archive").appendingPathComponent("Trip.md")
+        try FileManager.default.moveItem(at: old, to: new)
+        let outcome = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil)
+        try Data("Edited. [t](Archive/Trip.md)\n".utf8).write(to: edited)
+        try FileManager.default.moveItem(at: new, to: old)
+
+        let unrestored = LinkFollower.undo(outcome.followed, from: old, to: new, rewrites: nil)
+
+        #expect(unrestored.isEmpty)
+        #expect(try contents(of: kept) == "[t](<Notes/Trip.md>)\n")
+        #expect(try contents(of: edited) == "Edited. [t](Notes/Trip.md)\n")
+    }
+
+    /// A renamed folder's own notes go back with it on undo, their links as they were.
+    @Test
+    func anUndoneFolderRenamePutsItsOwnNotesBack() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# J\n", to: "Trips/Japan.md")
+        try workspace.write("[j](../Trips/Japan.md)\n", to: "Trips/Index.md")
+        let old = workspace.url.appendingPathComponent("Trips")
+        let new = workspace.url.appendingPathComponent("Travel")
+        try FileManager.default.moveItem(at: old, to: new)
+        let outcome = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), carried: false, rewrites: nil)
+        try FileManager.default.moveItem(at: new, to: old)
+
+        let unrestored = LinkFollower.undo(outcome.followed, from: old, to: new, rewrites: nil)
+        #expect(unrestored.isEmpty)
+        #expect(try contents(of: old.appendingPathComponent("Index.md")) == "[j](../Trips/Japan.md)\n")
+    }
+
+    /// Links to a renamed alias (a symbolic link) stay links to it, not to the note it leads to.
+    @Test
+    func linksToARenamedAliasStayOnIt() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# Real\n", to: "Real.md")
+        let index = try workspace.write("[a](Alias.md)\n", to: "Index.md")
+        let old = workspace.url.appendingPathComponent("Alias.md")
+        let new = workspace.url.appendingPathComponent("Alias 2.md")
+        try FileManager.default.createSymbolicLink(atPath: new.path, withDestinationPath: "Real.md")
+
+        _ = LinkFollower.follow(from: old, to: new, in: [index], carried: false, rewrites: nil)
+        #expect(try contents(of: index) == "[a](Alias%202.md)\n")
+    }
+
+    /// Links to a note named in another script follow it in each spelling: as written, and percent-encoded.
+    @Test
+    func linksToANoteNamedInAnotherScriptFollowIt() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# 日本\n", to: "日本.md")
+        let written = try workspace.write("[a](日本.md)\n", to: "Written.md")
+        let encoded = try workspace.write("[b](%E6%97%A5%E6%9C%AC.md)\n", to: "Encoded.md")
+        let old = workspace.url.appendingPathComponent("日本.md")
+        let new = workspace.url.appendingPathComponent("旅行.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        _ = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), carried: false, rewrites: nil)
+        #expect(try contents(of: written) == "[a](旅行.md)\n")
+        #expect(try contents(of: encoded) == "[b](旅行.md)\n")
+    }
+
+    /// An alias note (a symbolic link) is left as it is, never written through to the note it leads to, whose links
+    /// lead from its own folder.
+    @Test
+    func anAliasNoteIsntWrittenThrough() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let real = try workspace.write("[s](Status.md)\n", to: "Projects/Plan.md")
+        try workspace.write("# S\n", to: "Projects/Status.md")
+        let old = try workspace.write("# S\n", to: "Inbox/Status.md")
+        let alias = workspace.url.appendingPathComponent("Inbox/Plan.md")
+        try FileManager.default.createSymbolicLink(atPath: alias.path, withDestinationPath: "../Projects/Plan.md")
+        let new = workspace.url.appendingPathComponent("Inbox/Done.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        _ = LinkFollower.follow(from: old, to: new, in: [alias, real], carried: false, rewrites: nil)
+        #expect(try contents(of: real) == "[s](Status.md)\n")
+    }
+
+    /// A note in a legacy encoding, whose bytes spell a name in other letters, is read all the same: rewritten, or
+    /// reported.
+    @Test
+    func aLegacyEncodedNoteIsRead() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# É\n", to: "Été.md")
+        let note = workspace.url.appendingPathComponent("Latin.md")
+        try Data(Array("[x](".utf8) + [0xC9, 0x74, 0xE9] + Array(".md) caf".utf8) + [0xE9, 0x0A]).write(to: note)
+        let old = workspace.url.appendingPathComponent("Été.md")
+        let new = workspace.url.appendingPathComponent("Summer.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        let outcome = LinkFollower.follow(from: old, to: new, in: [note], carried: false, rewrites: nil)
+        #expect((outcome.followed.map(\.url) + outcome.unrewritten).map(\.lastPathComponent) == ["Latin.md"])
+    }
+
+    /// An undo reports a followed note it can't read any more (made an alias since), rather than leaving its links
+    /// leading where the item was without a word.
+    @Test
+    func anUndoReportsAFollowedNoteItCantRead() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# T\n", to: "Trip.md")
+        try workspace.write("# O\n", to: "Other.md")
+        let index = try workspace.write("[t](Trip.md)\n", to: "Index.md")
+        let old = workspace.url.appendingPathComponent("Trip.md")
+        let new = workspace.url.appendingPathComponent("Plans.md")
+        try FileManager.default.moveItem(at: old, to: new)
+        let outcome = LinkFollower.follow(from: old, to: new, in: [index], carried: false, rewrites: nil)
+        try FileManager.default.moveItem(at: new, to: old)
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.createSymbolicLink(atPath: index.path, withDestinationPath: "Other.md")
+
+        let unrestored = LinkFollower.undo(outcome.followed, from: old, to: new, rewrites: nil)
+        #expect(unrestored.map(\.lastPathComponent) == ["Index.md"])
+    }
+}

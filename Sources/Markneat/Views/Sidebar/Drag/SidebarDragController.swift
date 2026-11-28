@@ -324,6 +324,8 @@ final class SidebarDragController {
         guard model.columnVisibility != .detailOnly, let target = session.frozenCandidate?.target else {
             return
         }
+        // The table takes the keyboard, as a click on a row gives it, so Edit ▸ Undo reaches the move just made.
+        listHost.focusTable()
         let model = model
         dropping = Task { await model.transfer(session.source, into: target, copying: session.copies) }
     }

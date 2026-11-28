@@ -29,7 +29,7 @@ public struct SourceEditorView: NSViewRepresentable {
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = SourceScrollView()
         scrollView.hasVerticalScroller = true
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = true
@@ -158,5 +158,15 @@ public struct SourceEditorView: NSViewRepresentable {
             }
         }
 
+    }
+}
+
+/// Source mode's scroll view, whose find bar's field undoes its own typing alone, never the window's (which holds the
+/// sidebar's file steps); the text view keeps its own history (`SourceTextView`).
+final class SourceScrollView: NSScrollView {
+    private let fieldsUndoManager = UndoManager()
+
+    override var undoManager: UndoManager? {
+        fieldsUndoManager
     }
 }

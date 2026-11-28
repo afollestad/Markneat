@@ -72,6 +72,9 @@ extension AssetAwareMover {
         let tree: [String: ItemStamp]
         /// Which file a move landed, so another put in its place since isn't taken for it.
         let landedIdentity: FileIdentity?
+        /// The notes a moved folder held as it landed: one added since would go back with it unread, its links from
+        /// there broken.
+        let landedMarkdown: Set<String>?
     }
 
     /// Undoes `undo`'s transfer, and returns the notes whose links couldn't be put back, as when one changed while it
@@ -80,7 +83,7 @@ extension AssetAwareMover {
     /// changed since stay. Nothing is touched when something it left is gone, changed, or in the way. Blocks while it
     /// reads and moves, so call it off the main actor.
     @discardableResult
-    public static func undo(_ undo: Undo, trash: any FileTrashing) throws -> [URL] {
+    public static func undo(_ undo: Undo, trash: any FileTrashing, rewrites: RewriteExpectations? = nil) throws -> [URL] {
         guard FileNames.exists(undo.destination) else {
             throw FileUndoError.gone(undo.destination)
         }
@@ -94,11 +97,11 @@ extension AssetAwareMover {
             discard(undo.copies.filter { !isInside($0.url, undo.destination) }, folders: undo.folders, trash: trash)
             return []
         case .move:
-            return try undoMove(undo, trash: trash)
+            return try undoMove(undo, trash: trash, rewrites: rewrites)
         }
     }
 
-    private static func undoMove(_ undo: Undo, trash: any FileTrashing) throws -> [URL] {
+    private static func undoMove(_ undo: Undo, trash: any FileTrashing, rewrites: RewriteExpectations?) throws -> [URL] {
         try checkMove(undo)
         try CoordinatedFiles.move(undo.destination, to: undo.item)
         var unrestored: [URL] = []
@@ -112,8 +115,8 @@ extension AssetAwareMover {
                 continue
             }
             let bytes = note.reversal.undo(file.source.bytes)
-            let expectation = file.stamp.map { WriteExpectation.stamp($0) } ?? .anything
-            if (try? MarkdownFileStore.write(bytes, encoding: file.encoding, to: back, expecting: expectation)) == nil {
+            rewrites?.expect(rewriting: file.source.bytes, into: bytes)
+            if (try? MarkdownFileStore.write(bytes, encoding: file.encoding, to: back, expecting: LinkFollower.expectation(for: file))) == nil {
                 unrestored.append(back)
             }
         }
@@ -135,6 +138,14 @@ extension AssetAwareMover {
     private static func checkMove(_ undo: Undo) throws {
         guard undo.landedIdentity?.isSame(as: FileIdentity(of: undo.destination)) != false else {
             throw FileUndoError.gone(undo.destination)
+        }
+        if let landed = undo.landedMarkdown {
+            // A note renamed only in case is the same note where the volume doesn't tell case apart.
+            let keys = try? undo.destination.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            let fold: (Set<String>) -> Set<String> = keys?.volumeSupportsCaseSensitiveNames == true ? { $0 } : { Set($0.map { $0.lowercased() }) }
+            guard fold(Set(markdownFiles(in: undo.destination))) == fold(landed) else {
+                throw FileUndoError.changed(undo.destination)
+            }
         }
         let folder = undo.item.deletingLastPathComponent()
         guard FileNames.exists(folder) else {
@@ -244,11 +255,11 @@ extension AssetAwareMover {
     /// `folders` left empty, deepest first.
     private static func discard(_ copies: [LandedFile], folders: [URL], trash: any FileTrashing) {
         for (folder, copies) in Dictionary(grouping: copies, by: \.noteFolder) {
-            // The longest run of letters and digits in each name, which every spelling of it holds, percent-encoded or as
-            // an HTML entity.
+            // The longest run of ASCII letters and digits in each name, which every spelling of it holds, percent-encoded
+            // or as an HTML entity.
             let names = Set(copies.map { copy -> String in
                 let runs = copy.url.lastPathComponent.lowercased().split(whereSeparator: { (character: Character) in
-                    !character.isLetter && !character.isNumber
+                    !character.isLetter && !character.isNumber || !character.isASCII
                 })
                 return runs.max { $0.count < $1.count }.map(String.init) ?? ""
             })

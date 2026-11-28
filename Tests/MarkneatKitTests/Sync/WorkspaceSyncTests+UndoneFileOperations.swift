@@ -76,4 +76,23 @@ extension WorkspaceSyncTests {
         #expect(macA.files()["Trip.md"] == nil)
         #expect(macB.files()["Trip.md"] == nil)
     }
+
+    /// A move's links followed in other notes arrive on the other Mac as edits to those notes, not as conflict copies.
+    @Test
+    func linksAMoveFollowedArriveAsEdits() async throws {
+        let note = try macA.write("# Trip\n", "Trip.md")
+        try macA.write("[t](Trip.md)\n", "Index.md")
+        _ = try macA.write("", "Archive/.keep")
+        await syncBoth()
+        let archive = macA.folder().appendingPathComponent("Archive")
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false))
+        let notes = [macA.folder().appendingPathComponent("Index.md")]
+        _ = LinkFollower.follow(from: note, to: outcome.destination, in: notes, rewrites: nil)
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macB.files()["Index.md"] == "[t](Archive/Trip.md)\n")
+        #expect(macB.files()["Archive/Trip.md"] == "# Trip\n")
+        #expect(macA.files() == macB.files(), "No conflict copies")
+    }
 }

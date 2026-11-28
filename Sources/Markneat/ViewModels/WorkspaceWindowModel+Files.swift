@@ -79,9 +79,15 @@ extension WorkspaceWindowModel {
             do {
                 let state = services.workspaceState
                 let wasAutoNamed = state.isAutoNamed(path, in: workspace)
+                let old = try place(of: path)
                 let newPath = try await rename(path, to: name)
                 state.setAutoNamed(false, newPath, in: workspace)
-                return newPath == path ? nil : renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed)
+                guard newPath != path else {
+                    return nil
+                }
+                let follow = await followLinks(from: old, to: try place(of: newPath), carried: false)
+                reportUnrewritten([], linking: follow.unrewritten, to: (path as NSString).lastPathComponent)
+                return renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: follow.followed)
             } catch {
                 self.error = WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error)
                 return nil
@@ -173,10 +179,25 @@ extension WorkspaceWindowModel {
         guard let proposed = AutoNamer.proposedURL(for: url, document: model) else {
             return
         }
+        let new: URL
         do {
-            try await rename(openFile, to: proposed.lastPathComponent)
+            let renamed = try await rename(openFile, to: proposed.lastPathComponent)
+            guard renamed != openFile else {
+                return
+            }
+            new = try place(of: renamed)
         } catch {
             // Naming is a convenience: a clash or a locked folder leaves the name as it was until the next pause.
+            return
+        }
+        // Links to it follow, as for a rename by hand (with nothing to undo), after any file operation under way, so
+        // the next pause's follow comes after this one's. The person may be composing by then: a composition is left as
+        // it is (a note holding one takes the rewrite as a conflict), and isn't interrupted by an alert.
+        await serially { [self] in
+            let follow = await followLinks(from: url, to: new, carried: false, finishingCompositions: false)
+            if document?.renderedEditor.isComposing != true, document?.editor.isComposing != true {
+                reportUnrewritten([], linking: follow.unrewritten, to: url.lastPathComponent)
+            }
         }
     }
 

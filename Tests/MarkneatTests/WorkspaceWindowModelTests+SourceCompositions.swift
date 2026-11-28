@@ -38,6 +38,37 @@ extension WorkspaceWindowModelTests {
         await source.window.deactivate()
     }
 
+    /// A note naming itself after its first line renames at once, with a file operation under way; the links to it
+    /// follow once that's done, leaving a composition begun meanwhile for the person to finish.
+    @Test
+    func anAutoNamesLinksFollowInTurnAndLeaveACompositionBe() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let source = try await OpenSource(app)
+        let window = source.window
+        let index = source.session.url.deletingLastPathComponent().appendingPathComponent("Index.md")
+        try Data("[w](Welcome.md)\n".utf8).write(to: index)
+        app.services.workspaceState.setAutoNamed(true, "Welcome.md", in: window.workspace)
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let (started, begin) = AsyncStream<Void>.makeStream()
+        let busy = Task { await window.serially { begin.yield(); for await _ in gate {} } }
+        for await _ in started {
+            break
+        }
+
+        let naming = Task { await window.autoName() }
+        try await waitUntil { window.openFile != "Welcome.md" }
+        let name = try #require(window.openFile)
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[w](Welcome.md)\n")
+        source.compose("ご")
+        release.finish()
+        await busy.value
+        await naming.value
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[w](\(name.replacingOccurrences(of: " ", with: "%20")))\n")
+        #expect(source.view.hasMarkedText())
+        await window.deactivate()
+    }
+
     /// A pause in typing leaves a composition to the person, and the typing before it waits for it, still held: its
     /// text isn't chosen yet. Once it ends, the typing lands a pause later.
     @Test

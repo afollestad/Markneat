@@ -27,11 +27,14 @@ public enum AssetAwareMover {
         public var mode: Mode
         /// Whether `folder` is in another workspace than `item`.
         public var crossesWorkspaces: Bool
-        public init(item: URL, folder: URL, mode: Mode, crossesWorkspaces: Bool) {
+        /// Where each rewrite is expected before it's written, so an open note merges it into unsaved edits.
+        public var rewrites: RewriteExpectations?
+        public init(item: URL, folder: URL, mode: Mode, crossesWorkspaces: Bool, rewrites: RewriteExpectations? = nil) {
             self.item = item
             self.folder = folder
             self.mode = mode
             self.crossesWorkspaces = crossesWorkspaces
+            self.rewrites = rewrites
         }
     }
 

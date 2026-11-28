@@ -124,8 +124,9 @@ extension WorkspaceWindowModel {
 
     // MARK: - Rename
 
-    /// The step that renames `path` back to `name`, as it was, auto-named or not; refused once another item is there.
-    func renameStep(_ path: String, back name: String, autoNamed: Bool) -> FileUndoStep {
+    /// The step that renames `path` to `name`, auto-named or not; refused once another item is there. Undoing a rename,
+    /// it puts back the links that followed it (`followed`); redoing one (`nil`), they follow it again.
+    func renameStep(_ path: String, back name: String, autoNamed: Bool, followed: [LinkFollower.FollowedNote]?) -> FileUndoStep {
         let identity = (try? place(of: path)).flatMap(FileIdentity.init(of:))
         return FileUndoStep("Rename") { model in
             let url = try model.place(of: path)
@@ -136,7 +137,55 @@ extension WorkspaceWindowModel {
             let wasAutoNamed = state.isAutoNamed(path, in: model.workspace)
             let renamed = try await model.rename(path, to: name)
             state.setAutoNamed(autoNamed, renamed, in: model.workspace)
-            return model.renameStep(renamed, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed)
+            let renamedURL = try model.place(of: renamed)
+            var next: [LinkFollower.FollowedNote]?
+            if let followed {
+                // The rename it undoes went from here (`renamedURL`) to where it's leaving (`url`).
+                let unrestored = await model.undoFollowed(followed, from: renamedURL, to: url)
+                model.reportUnrestored([], linking: unrestored, to: url.lastPathComponent)
+            } else {
+                let follow = await model.followLinks(from: url, to: renamedURL, carried: false)
+                model.reportUnrewritten([], linking: follow.unrewritten, to: url.lastPathComponent)
+                next = follow.followed
+            }
+            return model.renameStep(renamed, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: next)
+        }
+    }
+
+    /// Points the links of this workspace's notes that led to `old` at `new`, once it moved or was renamed there
+    /// (`LinkFollower`), the notes open in any window saved first. `carried` for a move, whose notes the move rewrote
+    /// itself. A note open in an editor takes the rewrite as a reload, or merged into what's typed since, so its editor's
+    /// Undo starts over there, as for any change on disk.
+    func followLinks(from old: URL, to new: URL, carried: Bool, finishingCompositions: Bool = true) async -> LinkFollower.Outcome {
+        guard let root else {
+            return LinkFollower.Outcome()
+        }
+        await saveOpenNotes(finishingCompositions: finishingCompositions)
+        // Walked afresh, not the window's list (`fileIndex`), which lags the disk by a moment: a note written just
+        // before would be missed.
+        let notes = await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
+        let rewrites = services.sessions.rewrites
+        return await Self.onFileQueue { LinkFollower.follow(from: old, to: new, in: notes, carried: carried, rewrites: rewrites) }
+    }
+
+    /// Puts back the links that followed an item from `old` to `new`, once it's back at `old`, the open notes saved
+    /// first; returns the notes still leading to `new`.
+    func undoFollowed(_ followed: [LinkFollower.FollowedNote], from old: URL, to new: URL) async -> [URL] {
+        guard !followed.isEmpty else {
+            return []
+        }
+        await saveOpenNotes()
+        let rewrites = services.sessions.rewrites
+        return await Self.onFileQueue { LinkFollower.undo(followed, from: old, to: new, rewrites: rewrites) }
+    }
+
+    /// Runs `work`, which reads many of the workspace's notes, on a dispatch queue rather than as a task: a read stuck on
+    /// a slow volume holds its thread, and Swift's shared ones are few (`Sources/MarkneatKit/AGENTS.md`).
+    static func onFileQueue<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: work())
+            }
         }
     }
 
@@ -194,11 +243,12 @@ extension WorkspaceWindowModel {
         _ undo: AssetAwareMover.Undo,
         of path: String,
         to destination: TransferDestination.Place,
-        marks: ItemMarks?
+        marks: ItemMarks?,
+        followed: [LinkFollower.FollowedNote]
     ) -> FileUndoStep {
         let copying = undo.mode == .copy
         return FileUndoStep(copying ? "Copy" : "Move") { model in
-            try await model.undoTransfer(undo, of: path, marks: marks)
+            try await model.undoTransfer(undo, of: path, marks: marks, followed: followed)
             return FileUndoStep(copying ? "Copy" : "Move") { model in
                 let shown = model.error?.id
                 guard let step = await model.performTransfer(path, to: destination, copying: copying) else {
@@ -215,10 +265,21 @@ extension WorkspaceWindowModel {
     /// Undoes a transfer of `path` that `undo` describes. What landed here is saved first if it's open, as for a move; a
     /// copy that goes is let go of, and a note open through a link that moves back reopens where it is then. Edits that
     /// won't save keep everything as it is.
-    private func undoTransfer(_ undo: AssetAwareMover.Undo, of path: String, marks: ItemMarks?) async throws {
+    private func undoTransfer(
+        _ undo: AssetAwareMover.Undo,
+        of path: String,
+        marks: ItemMarks?,
+        followed: [LinkFollower.FollowedNote]
+    ) async throws {
         _ = try place(of: path)
         await settleSwitching()
+        // What's typed but unsaved reaches the disk first, where the undo reads what notes show.
+        await saveOpenNotes()
         let landed = itemPath(of: undo.destination)
+        // A rename open on what goes back ends first, as one does for a move.
+        if let landed, let renaming, renaming == landed || renaming.hasPrefix(landed + "/") {
+            self.renaming = nil
+        }
         let isLink = (try? undo.destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         let reopening = isLink && undo.mode == .move
             ? openFile.flatMap { open in landed.flatMap { open == $0 || open.hasPrefix($0 + "/") ? open : nil } } : nil
@@ -230,9 +291,10 @@ extension WorkspaceWindowModel {
         let files = services.files
         renamingFrom.insert(landed ?? path)
         defer { renamingFrom.remove(landed ?? path) }
-        let unrestored: [URL]
+        let rewrites = services.sessions.rewrites
+        var unrestored: [URL]
         do {
-            unrestored = try await Self.offMain { try files.undo(undo) }
+            unrestored = try await Self.offMain { try files.undo(undo, rewrites: rewrites) }
         } catch {
             // Refused, everything stays where it is: the note closed for it opens again, unless another was opened meanwhile.
             if let closing, openFile == nil {
@@ -252,28 +314,45 @@ extension WorkspaceWindowModel {
         case (.move, nil):
             await cameBack(path, marks: marks ?? .nothing)
         }
+        // The links that followed it go back too, once it's back.
+        let linking = await undoFollowed(followed, from: undo.item, to: undo.destination)
         if let reopening, let landed, openFile == nil {
             let reopened = Self.moved(reopening, from: landed, to: path)
             selectedPath = reopened
             await open(reopened)
         }
-        reportUnrestored(unrestored)
+        reportUnrestored(unrestored, linking: linking, to: undo.destination.lastPathComponent)
     }
 
     /// Says which notes still point where the move took them, as one edited while it went back.
-    private func reportUnrestored(_ unrestored: [URL]) {
-        guard !unrestored.isEmpty else {
+    /// Says which notes an undo couldn't put back: `moved` ones that went back with the item, and `linking` ones
+    /// elsewhere whose links still lead to `item`, as named before the undo (`LinkFollower.undo`).
+    func reportUnrestored(_ moved: [URL], linking: [URL] = [], to item: String) {
+        var parts: [String] = []
+        if !moved.isEmpty {
+            parts.append("Links or images in \(Self.names(moved)) still point where they did after the move: they changed as it went "
+                + "back. Check them, and the images beside where they were.")
+        }
+        if !linking.isEmpty {
+            parts.append("Links in \(Self.names(linking)) still lead to where “\(item)” was before the undo: they changed, or went, "
+                + "as it was undone. Check them.")
+        }
+        guard !parts.isEmpty else {
             return
         }
-        let names = unrestored.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
-        error = WorkspaceError(
-            "Some Links Weren't Put Back",
-            message: "Links or images in \(names) still point where they did after the move: they changed as it went back. "
-                + "Check them, and the images beside where they were."
-        )
+        error = WorkspaceError("Some Links Weren't Put Back", message: parts.joined(separator: " "))
     }
 
     // MARK: - Bookkeeping
+
+    /// Saves the notes open in every window, what an editor holds uncommitted too, so what's read on disk is what shows;
+    /// with `finishingCompositions` false, an input method's composition stays as it is, unsaved.
+    func saveOpenNotes(finishingCompositions: Bool = true) async {
+        for model in services.windows.models {
+            await model.document?.commitPendingText(finishingCompositions: finishingCompositions)
+        }
+        await services.sessions.flushAll()
+    }
 
     /// Waits for the file switches under way: one may be about to open the item an operation works on, or leave it, so
     /// what's open is what's checked; and closing the open file for it mustn't take the place of a switch asked for first.
