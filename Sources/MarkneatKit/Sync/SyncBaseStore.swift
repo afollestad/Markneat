@@ -27,6 +27,9 @@ final class SyncBaseStore {
     private var isDirty = false
     /// The zones whose records changed since they were saved.
     private var dirtyZones: Set<SyncZone> = []
+    /// Each zone's folders by where they're agreed to be, lowercased: worked out when first asked for and kept up to date,
+    /// so noting a folder's earlier place (`setEarlierPath`) needn't visit every base.
+    private var agreedFolders: [SyncZone: [String: Set<String>]] = [:]
     /// The choices `choices.json` holds.
     private var savedChoices: State?
 
@@ -129,6 +132,7 @@ final class SyncBaseStore {
     func setBase(_ id: SyncRecordID, _ base: Base) {
         var base = base
         let earlier = self.base(id)
+        noteAgreedFolder(id, at: base.path, from: earlier?.path)
         if base.systemFields == nil {
             base.systemFields = earlier?.systemFields
             base.changeTag = earlier?.changeTag
@@ -139,13 +143,72 @@ final class SyncBaseStore {
             // Agreed again: what the file held before this Mac forgot its zone no longer serves.
             if let path = base.path?.lowercased() {
                 records.priorDigests[path] = nil
+                // A folder agreed where another was: the place is its own now.
+                if id.name.hasPrefix(SyncRecordID.folderPrefix) {
+                    records.earlierFolders[path] = nil
+                }
             }
         }
     }
 
     func removeBase(_ id: SyncRecordID) {
-        changeRecords(in: id.zone) { $0.bases[id.name] = nil }
+        noteAgreedFolder(id, at: nil, from: base(id)?.path)
+        changeRecords(in: id.zone) { records in
+            records.bases[id.name] = nil
+            if id.name.hasPrefix(SyncRecordID.folderPrefix), let earlier = records.earlierFolders.first(where: { $0.value == id.name })?.key {
+                records.earlierFolders[earlier] = nil
+            }
+        }
         setBaseContent(nil, for: id)
+    }
+
+    /// The folders by where they were before a move of them agreed here (`Records.earlierFolders`).
+    func earlierFolders(in zone: SyncZone) -> [String: SyncRecordID] {
+        (zones[zone]?.earlierFolders ?? [:]).mapValues { SyncRecordID(zone: zone, name: $0) }
+    }
+
+    /// Notes that the folder `id` moved from `path`, a move now agreed, and from wherever it was before no longer; unless
+    /// another folder is agreed at `path`, whose it is, as it would be had that one been agreed after (`setBase`).
+    func setEarlierPath(_ path: String, of id: SyncRecordID) {
+        let taken = !folders(agreedAt: path, in: id.zone).subtracting([id.name]).isEmpty
+        changeRecords(in: id.zone) { records in
+            if let earlier = records.earlierFolders.first(where: { $0.value == id.name })?.key {
+                records.earlierFolders[earlier] = nil
+            }
+            if !taken {
+                records.earlierFolders[path.lowercased()] = id.name
+            }
+        }
+    }
+
+    /// The folders agreed at `path` in `zone` (`agreedFolders`).
+    private func folders(agreedAt path: String, in zone: SyncZone) -> Set<String> {
+        if agreedFolders[zone] == nil {
+            var folders: [String: Set<String>] = [:]
+            for (name, base) in zones[zone]?.bases ?? [:] where name.hasPrefix(SyncRecordID.folderPrefix) {
+                if let path = base.path?.lowercased() {
+                    folders[path, default: []].insert(name)
+                }
+            }
+            agreedFolders[zone] = folders
+        }
+        return agreedFolders[zone]?[path.lowercased()] ?? []
+    }
+
+    /// Keeps `agreedFolders`, once worked out, up to date as the folder `id` is agreed at `path` rather than `old`.
+    private func noteAgreedFolder(_ id: SyncRecordID, at path: String?, from old: String?) {
+        guard id.name.hasPrefix(SyncRecordID.folderPrefix), agreedFolders[id.zone] != nil, path != old else {
+            return
+        }
+        if let old = old?.lowercased() {
+            agreedFolders[id.zone]?[old]?.remove(id.name)
+            if agreedFolders[id.zone]?[old]?.isEmpty == true {
+                agreedFolders[id.zone]?[old] = nil
+            }
+        }
+        if let path = path?.lowercased() {
+            agreedFolders[id.zone]?[path, default: []].insert(id.name)
+        }
     }
 
     /// Drops the server's version of `id`, as for a record the server no longer has, so it's saved afresh.
@@ -193,6 +256,7 @@ final class SyncBaseStore {
             }
         }
         zones[zone] = kept.isEmpty ? nil : kept
+        agreedFolders[zone] = nil
         dirtyZones.insert(zone)
         try? FileManager.default.removeItem(at: basesDirectory.appendingPathComponent(zone.name, isDirectory: true))
     }
@@ -396,6 +460,7 @@ final class SyncBaseStore {
         }
         state = kept
         zones = [:]
+        agreedFolders = [:]
         dirtyZones = []
         savedChoices = nil
         isDirty = true

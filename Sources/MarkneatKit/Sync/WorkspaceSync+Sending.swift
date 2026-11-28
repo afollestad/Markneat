@@ -126,7 +126,11 @@ extension WorkspaceSync {
             return
         }
         let base = Self.agreedBase(of: record).agreeing(with: record)
+        let before = store.base(id)
         store.setBase(id, base)
+        if record.type == .folder {
+            noteMove(of: id, from: before)
+        }
         if record.type == .file {
             store.setBaseContent(outgoing?.baseContent, for: id)
         }

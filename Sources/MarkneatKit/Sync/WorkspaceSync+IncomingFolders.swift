@@ -8,9 +8,28 @@ extension WorkspaceSync {
     /// changed where it's agreed to be, which changes `folderPlaces` for what applies after it.
     @discardableResult
     func applyFolder(_ record: SyncRecord, _ payload: SyncPayloads.Folder, root: URL, folders: FolderPlaces, arriving: Set<String>) -> Bool {
-        let before = store?.base(record.id)?.path
+        let before = store?.base(record.id)
         let moved = placeFolder(record, payload, root: root, folders: folders, arriving: arriving)
-        return moved || store?.base(record.id)?.path != before
+        noteMove(of: record.id, from: before)
+        return moved || store?.base(record.id)?.path != before?.path
+    }
+
+    /// Notes where the folder `id` was agreed to be before a move of it agreed now, more than a change of case, for what
+    /// another Mac still sends there (`SyncBaseStore.setEarlierPath`): where the server's version last put it, which a
+    /// folder carried with the one holding it keeps (`Base.movedFrom`), so every Mac notes the place the Mac that moved
+    /// it does, whether its own version comes with that move or later.
+    func noteMove(of id: SyncRecordID, from earlier: SyncBaseStore.Base?) {
+        guard let earlier else {
+            return
+        }
+        noteMove(of: id, from: earlier.movedFrom ?? earlier.path)
+    }
+
+    private func noteMove(of id: SyncRecordID, from before: String?) {
+        guard let store, let before, let after = store.base(id)?.path, before.lowercased() != after.lowercased() else {
+            return
+        }
+        store.setEarlierPath(before, of: id)
     }
 
     /// `applyFolder`'s work; `true` when it moved the folder here, and with it what it holds.
@@ -25,7 +44,7 @@ extension WorkspaceSync {
         let id = record.id
         var moved = false
         let placement = placement(of: payload.path, for: id, folders: folders, root: root, arriving: arriving)
-        let path = placement.target
+        let path = besideAFile(placement.target, root: root, arriving: arriving)
         let agreed = SyncBaseStore.Base(path: placement.agreed, movedFrom: placement.movedFrom).agreeing(with: record)
         let target = root.appendingPathComponent(path, isDirectory: true)
         if let entry = store.entry(id), entry.path != path {
@@ -38,8 +57,9 @@ extension WorkspaceSync {
                 return false
             }
             let current = root.appendingPathComponent(entry.path, isDirectory: true)
-            // A rename that changes only case finds its own folder at the target, which isn't taken.
-            if FileManager.default.fileExists(atPath: current.path), !FileNames.isTaken(target, excluding: current) {
+            // A rename that changes only case finds its own folder at the target, which isn't taken; a file now where the
+            // folder was isn't it.
+            if Self.isFolder(current), !FileNames.isTaken(target, excluding: current) {
                 try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 guard (try? CoordinatedFiles.move(current, to: target)) != nil else {
                     report("Markneat couldn't move “\(current.lastPathComponent)” as another Mac did. It tries again with the next sync.")
@@ -67,6 +87,17 @@ extension WorkspaceSync {
         // Placed inside a folder moved here, it goes out from there (`placement`).
         queueIfDiffering(id)
         return moved
+    }
+
+    /// Where a folder goes that's to be at `path`: beside a file holding its name there, as an extensionless `Archive` made
+    /// while the workspace was kept apart, as a file goes beside a folder (`placeNew`), since making it there fails every
+    /// fetch; at a name no folder arriving (lowercased) takes either. Its new name goes out (`queueIfDiffering`), and its
+    /// old one stays known once that's agreed (`noteMove`), for what's still to come there.
+    private func besideAFile(_ path: String, root: URL, arriving: Set<String>) -> String {
+        guard let occupant = WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path), !occupant.isFolder else {
+            return path
+        }
+        return freePath(beside: path, root: root, avoiding: arriving)
     }
 
     /// Settles which record holds the folder at `path` when another here claims it too, as when two Macs each made it
@@ -189,6 +220,10 @@ extension WorkspaceSync {
             base.movedFrom = base.movedFrom ?? path
             base.path = new
             store.setBase(id, base)
+            if id.name.hasPrefix(SyncRecordID.folderPrefix) {
+                // As on the Mac that moved it, which saves each folder at its new place (`saved`).
+                noteMove(of: id, from: base.movedFrom)
+            }
         }
     }
 }

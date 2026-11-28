@@ -55,6 +55,9 @@ public final class WorkspaceSync {
     @ObservationIgnored var heldAway: Set<WorkspaceID> = []
     /// Whether a refetch was asked for since the current fetch began, so finishing a whole one keeps the request.
     @ObservationIgnored var refetchRaised = false
+    /// Whether one of those asks gave a new reason (`requestRefetch`), as workspaces turned on partway, which the fetch
+    /// under way can't have served: it isn't counted as falling short, so the refetch runs right after it.
+    @ObservationIgnored var refetchAskedAnew = false
     /// Whether a whole fetch left something to fetch again, which another won't fix before a relaunch or Sync Now.
     @ObservationIgnored var wholeFetchFellShort = false
     /// What each record out for saving held, to record as agreed once it's saved.
@@ -304,6 +307,7 @@ public final class WorkspaceSync {
         deliveredZones = []
         heldAway = []
         refetchRaised = false
+        refetchAskedAnew = false
         wholeFetchFellShort = false
         removeAllStaged()
         lastFetchStarted = .distantPast

@@ -66,8 +66,8 @@ struct SyncFetchedZone: Equatable, Sendable {
     /// Whether this came from a fetch from the start, so `changed` is every record the zone holds and `deleted` is empty:
     /// such a fetch reports no deletions, so whatever this Mac synced that's missing from it was deleted. A whole fetch
     /// delivers each zone that exists once, with all its records, from a snapshot no older than any save already
-    /// reported, or what it leaves out is deleted here; one without its workspace's own record was made again, and merges
-    /// instead (`WorkspaceSync.isMadeAgain`).
+    /// reported, or what it leaves out is deleted here. One without the workspace's own record this Mac agreed was made
+    /// again instead: this Mac forgets it, and merges with it by content at the next whole fetch (`WorkspaceSync.isMadeAgain`).
     var isWhole = false
 }
 

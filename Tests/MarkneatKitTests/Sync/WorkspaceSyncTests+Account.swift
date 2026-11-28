@@ -69,6 +69,42 @@ extension WorkspaceSyncTests {
         #expect(isUpToDate(macA))
     }
 
+    /// Turned on while a whole fetch runs, a first one or a refetch another toggle asked for, workspaces come with a
+    /// refetch right after it rather than at the next Sync Now.
+    @Test(arguments: [false, true])
+    func workspacesTurnedOnDuringAWholeFetchComeWithTheRefetchRightAfter(duringARefetch: Bool) async throws {
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("x\n", "X.md", in: work.id)
+        await macA.sync()
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        macC.settings.update { settings in
+            settings.syncsWorkspaces = false
+            settings.syncsSettings = !duringARefetch
+        }
+        let transport = macC.transport
+        let turnOnWhileFetching = {
+            transport.afterDelivering = {
+                transport.afterDelivering = nil
+                macC.settings.update { $0.syncsWorkspaces = true }
+                await macC.sync.optionsChanged()
+            }
+        }
+
+        if duringARefetch {
+            await macC.start()
+            turnOnWhileFetching()
+            macC.settings.update { $0.syncsSettings = true }
+            await macC.sync.optionsChanged()
+        } else {
+            turnOnWhileFetching()
+            await macC.start()
+        }
+        try #require(macC.registry.workspace(work.id) != nil)
+        #expect(macC.files(in: work.id) == ["X.md": "x\n"])
+        #expect(isUpToDate(macC))
+    }
+
     // MARK: - Accounts
 
     @Test

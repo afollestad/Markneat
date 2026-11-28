@@ -74,6 +74,10 @@ extension SyncBaseStore {
         /// since takes the zone's version when that supersedes it (`SyncPayloads.File.basedOn`, `origin`), and otherwise
         /// is kept beside it, unless a Welcome note merges over its templates.
         var priorDigests: [String: String] = [:]
+        /// Folders by where they were before a move of them, or of a folder holding them, agreed here, by lowercased path,
+        /// which a Mac that hadn't seen the move still names for an item it adds there (`WorkspaceSync.placement`): one
+        /// folder's each, the last to move from it, until that one moves again or goes, or another is agreed there.
+        var earlierFolders: [String: String] = [:]
 
         init() {}
 
@@ -86,10 +90,11 @@ extension SyncBaseStore {
             pending = try container.decodeIfPresent([String: Pending].self, forKey: .pending) ?? [:]
             tooLarge = try container.decodeIfPresent([String: String].self, forKey: .tooLarge) ?? [:]
             priorDigests = try container.decodeIfPresent([String: String].self, forKey: .priorDigests) ?? [:]
+            earlierFolders = try container.decodeIfPresent([String: String].self, forKey: .earlierFolders) ?? [:]
         }
 
         var isEmpty: Bool {
-            bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty
+            bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
         }
     }
 

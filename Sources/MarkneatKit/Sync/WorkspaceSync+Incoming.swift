@@ -42,10 +42,15 @@ extension WorkspaceSync {
             return
         }
         if isMadeAgain(fetched, records: records) {
-            // A whole fetch brings the new zone whole, merging now; anything else waits for one.
+            // A whole fetch that brings the zone's record merges now. One without found the zone not yet filled, as while
+            // another Mac saves its records, and another now would find the same, so it fell short; anything else asks for one.
             let mergesNow = fetched.isWhole && records.contains { $0.id == .workspace(id) }
-            SyncLog.logger.notice("A workspace's zone was made again; merging with it by content\(mergesNow ? "" : " once fetched whole")")
-            forgetToMerge(id, refetching: !mergesNow)
+            let when = mergesNow ? "" : " once fetched whole"
+            SyncLog.logger.notice("A workspace's zone was made again; merging with it by content\(when, privacy: .public)")
+            forgetToMerge(id, refetching: !fetched.isWhole)
+            if fetched.isWhole, !mergesNow {
+                refetchAfterFailure()
+            }
             guard mergesNow else {
                 return
             }
@@ -75,9 +80,9 @@ extension WorkspaceSync {
         applyItems(changed, of: fetched, present: Set(records.map(\.id)), root: root)
     }
 
-    /// Applies a zone's folders, then its deletions and files, over what moved here since the last compare
-    /// (`followMovesSinceCompare`): files deleted go before files arriving, which may take their paths, and folders
-    /// deleted go last, once emptied.
+    /// Applies a zone's deletions of files, then its folders and files, over what moved here since the last compare
+    /// (`followMovesSinceCompare`): files deleted go before folders and files arriving, which may take their paths, and
+    /// folders deleted go last, once emptied, with any record a folder claimed let go of (`claimFolder`).
     private func applyItems(_ changed: [SyncRecord], of fetched: SyncFetchedZone, present: Set<SyncRecordID>, root: URL) {
         guard let store else {
             return
@@ -88,7 +93,7 @@ extension WorkspaceSync {
         let needsPlaces = { placesNew || self.queuesFolderChange(in: fetched.zone) }
         var places = needsPlaces() ? folderPlaces(in: fetched.zone) : .none
         let listed = followMovesSinceCompare(
-            changed, deletions: deletions(in: fetched, present: present), in: fetched.zone, root: root, moved: places.moved
+            changed, deletions: deletions(in: fetched, present: present), in: fetched.zone, root: root, moved: places.moved + places.earlier
         )
         if listed, needsPlaces() {
             places = folderPlaces(in: fetched.zone)
@@ -96,37 +101,79 @@ extension WorkspaceSync {
         let folders = changed.filter { $0.type == .folder }.compactMap { record in
             SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload).map { (record, $0) }
         }
-        // Folders here before new ones, so a folder moving away, at any depth, leaves its place to one made there since
-        // (a move into a folder not made yet makes it), and new ones go into folders moved here as those left them.
+        let arriving = Set(folders.map { $0.1.path.lowercased() })
+        // Files deleted go first, leaving their places to folders, as one another Mac replaced with a folder of its name;
+        // so do files moving away from where a folder arrives, which would otherwise go beside it (`besideAFile`), and it
+        // beside them in turn on the other Mac.
+        for id in deletions(in: fetched, present: present) where store.entry(id)?.isFolder != true {
+            applyDeletion(id, root: root)
+        }
+        let files = changed.filter { $0.type == .file }
+        let leaving = filesLeaving(files, from: arriving)
+        for record in movingAwayFirst(files.filter { leaving.contains($0.id) }) {
+            applyFile(record, root: root, folders: places)
+        }
+        applyFolders(folders, in: fetched.zone, root: root, places: &places, needsPlaces: needsPlaces)
+        // Files here before new ones, so one moving away leaves its place to one made there since.
+        let rest = files.filter { !leaving.contains($0.id) }
+        if !folders.isEmpty, !rest.isEmpty, needsPlaces() {
+            places = folderPlaces(in: fetched.zone)
+        }
+        for record in movingAwayFirst(rest.filter { store.entry($0.id) != nil }) + rest.filter({ store.entry($0.id) == nil }) {
+            applyFile(record, root: root, folders: places)
+        }
+        for id in deletions(in: fetched, present: present) where store.entry(id)?.isFolder == true || store.base(id) != nil {
+            applyDeletion(id, root: root)
+        }
+    }
+
+    /// Applies a fetch's folders. Folders here go before new ones, so a folder moving away, at any depth, leaves its place
+    /// to one made there since (a move into a folder not made yet makes it), and new ones go into folders moved here as
+    /// those left them; `places` follows each that changes them.
+    private func applyFolders(
+        _ folders: [(SyncRecord, SyncPayloads.Folder)],
+        in zone: SyncZone,
+        root: URL,
+        places: inout FolderPlaces,
+        needsPlaces: () -> Bool
+    ) {
+        guard let store else {
+            return
+        }
         let byDepth = folders.sorted { Self.depth($0.1.path) < Self.depth($1.1.path) }
         let new = byDepth.filter { store.entry($0.0.id) == nil }
         let payloads = Dictionary(folders.map { ($0.0.id, $0.1) }) { first, _ in first }
         let arriving = Set(folders.map { $0.1.path.lowercased() })
-        let here = movingAwayFirst(byDepth.map(\.0).filter { store.entry($0.id) != nil })
-        for record in here {
+        for record in movingAwayFirst(byDepth.map(\.0).filter { store.entry($0.id) != nil }) {
             let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
             if changed, needsPlaces() {
-                places = folderPlaces(in: fetched.zone)
+                places = folderPlaces(in: zone)
             }
         }
         for (record, payload) in new {
             applyFolder(record, payload, root: root, folders: places, arriving: arriving)
+            // Named apart from the version, as beside a file holding its name, it takes what arrives in it.
+            if let entry = store.entry(record.id), (entry.path as NSString).lastPathComponent != (payload.path as NSString).lastPathComponent {
+                places = folderPlaces(in: zone)
+            }
         }
-        let deletions = deletions(in: fetched, present: present)
-        for id in deletions where store.entry(id)?.isFolder != true {
-            applyDeletion(id, root: root)
+    }
+
+    /// The files here that `files`, another Mac's versions, move away from where a folder arrives (`arriving`, lowercased);
+    /// not into that folder, as one put in a folder then given its name, which can't be made while the file holds its place:
+    /// the folder goes beside it, and the file follows.
+    private func filesLeaving(_ files: [SyncRecord], from arriving: Set<String>) -> Set<SyncRecordID> {
+        guard let store, !arriving.isEmpty else {
+            return []
         }
-        // Files here before new ones, so one moving away leaves its place to one made there since.
-        let files = changed.filter { $0.type == .file }
-        if !folders.isEmpty, !files.isEmpty, needsPlaces() {
-            places = folderPlaces(in: fetched.zone)
-        }
-        for record in movingAwayFirst(files.filter { store.entry($0.id) != nil }) + files.filter({ store.entry($0.id) == nil }) {
-            applyFile(record, root: root, folders: places)
-        }
-        for id in deletions where store.entry(id)?.isFolder == true {
-            applyDeletion(id, root: root)
-        }
+        return Set(files.filter { record in
+            guard let entry = store.entry(record.id), arriving.contains(entry.path.lowercased()),
+                  let path = Self.path(of: record)?.lowercased() else {
+                return false
+            }
+            let current = entry.path.lowercased()
+            return path != current && !path.hasPrefix(current + "/")
+        }.map(\.id))
     }
 
     /// Whether the workspace takes another Mac's changes now: it syncs here, and isn't kept apart, on its way out, asked
@@ -440,48 +487,5 @@ extension WorkspaceSync {
         setEntry(occupantID, path: moved, root: place.root)
         queueIfDiffering(occupantID)
         return write(place.incoming, at: path, id: place.id, root: place.root)
-    }
-
-    private func applyDeletion(_ id: SyncRecordID, root: URL) {
-        guard let store else {
-            return
-        }
-        let base = store.base(id)
-        store.removeBase(id)
-        store.clearPending(id)
-        dropHeld(id)
-        guard let entry = store.entry(id) else {
-            return
-        }
-        let url = root.appendingPathComponent(entry.path)
-        if entry.isFolder {
-            let claimed = store.entries(in: id.zone).contains {
-                $0.key != id && $0.value.isFolder && $0.value.path.lowercased() == entry.path.lowercased()
-            }
-            guard !claimed else {
-                // Another record holds the folder here (`claimFolder`): only this record goes.
-                store.setEntry(id, nil)
-                return
-            }
-            let children = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-            if children.isEmpty, (try? trash.trash(url)) != nil {
-                store.setEntry(id, nil)
-            } else {
-                // Holding something new here: it stays, and syncs as a folder of its own again.
-                queueIfDiffering(id)
-            }
-            return
-        }
-        guard let local = currentDigest(of: entry, id: id, root: root) else {
-            store.setEntry(id, nil)
-            return
-        }
-        guard let base, local == base.digest, entry.path == base.path, host?.hasUnsavedEdits(at: url) != true,
-              (try? trash.trash(url)) != nil else {
-            // Changed here since: the edit wins, and goes out as the file again.
-            queueIfDiffering(id)
-            return
-        }
-        store.setEntry(id, nil)
     }
 }

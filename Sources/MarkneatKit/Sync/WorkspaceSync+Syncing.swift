@@ -72,6 +72,7 @@ extension WorkspaceSync {
                 transport.resetState()
             }
             refetchRaised = false
+            refetchAskedAnew = false
             let started = now()
             fetchFailed = false
             await transport.fetchChanges()
@@ -83,7 +84,7 @@ extension WorkspaceSync {
                 lastFetchStarted = max(lastFetchStarted, started)
             }
             // A refetch that didn't settle what it was for waits for Sync Now rather than repeating on every sync.
-            if refetching, refetchRaised || store.state.needsRefetch {
+            if refetching, refetchRaised || store.state.needsRefetch, !refetchAskedAnew {
                 wholeFetchFellShort = true
             }
             guard store.state.needsRefetch, !wholeFetchFellShort else {
@@ -110,10 +111,11 @@ extension WorkspaceSync {
         await syncNow()
     }
 
-    /// Asks for everything to be fetched again as soon as a sync can, for a new reason, which a whole fetch that fell
-    /// short before mustn't hold up.
+    /// Asks for everything to be fetched again as soon as a sync can, for a new reason: a whole fetch that fell short
+    /// before mustn't hold it up, and one under way can't serve it (`refetchAskedAnew`).
     func requestRefetch() {
         refetchAfterFailure()
+        refetchAskedAnew = true
         wholeFetchFellShort = false
     }
 

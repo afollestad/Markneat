@@ -5,11 +5,18 @@ public enum FileNames {
     /// `stem.pathExtension`, or the first `stem N.pathExtension` (N ≥ 2) that names nothing else in `directory`.
     ///
     /// `excluding` is the item being renamed: its own name never counts as taken, so renaming `trip.md` to `Trip.md`
-    /// works on a case-insensitive volume, where both names are the same file.
-    public static func unique(stem: String, pathExtension: String, in directory: URL, excluding: URL? = nil) -> URL {
+    /// works on a case-insensitive volume, where both names are the same file. `taken` names more that do, as items not
+    /// there yet.
+    public static func unique(
+        stem: String,
+        pathExtension: String,
+        in directory: URL,
+        excluding: URL? = nil,
+        taken: (URL) -> Bool = { _ in false }
+    ) -> URL {
         var candidate = url(stem: stem, pathExtension: pathExtension, in: directory)
         var counter = 2
-        while isTaken(candidate, excluding: excluding) {
+        while isTaken(candidate, excluding: excluding) || taken(candidate) {
             candidate = url(stem: "\(stem) \(counter)", pathExtension: pathExtension, in: directory)
             counter += 1
         }

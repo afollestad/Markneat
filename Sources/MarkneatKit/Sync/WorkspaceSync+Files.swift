@@ -151,17 +151,19 @@ extension WorkspaceSync {
         }
     }
 
-    /// `path`, or the first `name N` beside it that holds nothing but `excluding`.
-    func freePath(beside path: String, root: URL, excluding: URL? = nil) -> String {
+    /// `path`, or the first `name N` beside it that holds nothing but `excluding`, and that no path in `avoiding`
+    /// (lowercased, as items arriving) names.
+    func freePath(beside path: String, root: URL, excluding: URL? = nil, avoiding: Set<String> = []) -> String {
         let url = root.appendingPathComponent(path)
+        let parent = (path as NSString).deletingLastPathComponent
+        let inParent = { (name: String) in parent.isEmpty ? name : parent + "/" + name }
         let free = FileNames.unique(
             stem: url.deletingPathExtension().lastPathComponent,
             pathExtension: url.pathExtension,
             in: url.deletingLastPathComponent(),
             excluding: excluding
-        )
-        let parent = (path as NSString).deletingLastPathComponent
-        return parent.isEmpty ? free.lastPathComponent : parent + "/" + free.lastPathComponent
+        ) { avoiding.contains(inParent($0.lastPathComponent).lowercased()) }
+        return inParent(free.lastPathComponent)
     }
 
     /// Records the file at `path` as `id`'s entry, as it is on disk now.
@@ -210,5 +212,49 @@ extension WorkspaceSync {
         return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { component in
             !component.isEmpty && !component.hasPrefix(".") && component.utf8.count <= 255
         }
+    }
+
+    /// Another Mac's deletion of an item: gone here too, unless it changed here since, or a folder holds something new.
+    func applyDeletion(_ id: SyncRecordID, root: URL) {
+        guard let store else {
+            return
+        }
+        let base = store.base(id)
+        store.removeBase(id)
+        store.clearPending(id)
+        dropHeld(id)
+        guard let entry = store.entry(id) else {
+            return
+        }
+        let url = root.appendingPathComponent(entry.path)
+        if entry.isFolder {
+            let claimed = store.entries(in: id.zone).contains {
+                $0.key != id && $0.value.isFolder && $0.value.path.lowercased() == entry.path.lowercased()
+            }
+            guard !claimed else {
+                // Another record holds the folder here (`claimFolder`): only this record goes.
+                store.setEntry(id, nil)
+                return
+            }
+            let children = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            if children.isEmpty, (try? trash.trash(url)) != nil {
+                store.setEntry(id, nil)
+            } else {
+                // Holding something new here: it stays, and syncs as a folder of its own again.
+                queueIfDiffering(id)
+            }
+            return
+        }
+        guard let local = currentDigest(of: entry, id: id, root: root) else {
+            store.setEntry(id, nil)
+            return
+        }
+        guard let base, local == base.digest, entry.path == base.path, host?.hasUnsavedEdits(at: url) != true,
+              (try? trash.trash(url)) != nil else {
+            // Changed here since: the edit wins, and goes out as the file again.
+            queueIfDiffering(id)
+            return
+        }
+        store.setEntry(id, nil)
     }
 }

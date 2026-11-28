@@ -70,6 +70,9 @@ extension WorkspaceSync {
     ///   again from there with the folder's move; unless a folder agreed at the old place is there again, or arrives there
     ///   in this fetch, as one another Mac made there. One this Mac made or moved there since doesn't count: the item
     ///   follows the folder the other Mac put it in.
+    /// - One placed inside a folder by where it was before a move agreed here (`SyncBaseStore.earlierFolders`), as a Mac
+    ///   that hadn't seen the move adds one, goes where the folder is here, agreed where the version named it; unless a
+    ///   folder is at that place here, or arrives there in this fetch, as one made there since.
     func placement(of path: String, for id: SyncRecordID, folders: FolderPlaces, root: URL, arriving: Set<String> = []) -> Placement {
         let asNamed = Placement(target: path, agreed: path)
         guard let store else {
@@ -89,6 +92,10 @@ extension WorkspaceSync {
             return placeTaken ? asNamed : Placement(target: here, agreed: target, movedFrom: path)
         }
         guard let (old, new) = folders.movedHere(holding: path) else {
+            if let (old, new) = folders.movedEarlier(holding: path), !folders.here.contains(old.lowercased()),
+               !arriving.contains(old.lowercased()) {
+                return Placement(target: new, agreed: path)
+            }
             return asNamed
         }
         var isDirectory: ObjCBool = false
@@ -112,14 +119,21 @@ extension WorkspaceSync {
             return .none
         }
         var places = FolderPlaces.none
+        let components = { (path: String) in path.split(separator: "/").map { $0.lowercased() } }
         for (id, entry) in store.entries(in: zone) where entry.isFolder {
+            places.here.insert(entry.path.lowercased())
             guard let agreed = store.base(id)?.path else {
                 continue
             }
             if agreed == entry.path {
                 places.agreed.insert(agreed.lowercased())
             } else {
-                places.moved.append(MovedFolder(agreed: agreed.split(separator: "/").map { $0.lowercased() }, path: entry.path))
+                places.moved.append(MovedFolder(agreed: components(agreed), path: entry.path))
+            }
+        }
+        for (earlier, id) in store.earlierFolders(in: zone) {
+            if let entry = store.entry(id), entry.isFolder {
+                places.earlier.append(MovedFolder(agreed: components(earlier), path: entry.path))
             }
         }
         return places
@@ -132,13 +146,26 @@ extension WorkspaceSync {
         var moved: [MovedFolder]
         /// Where folders are agreed to be, lowercased.
         var agreed: Set<String>
+        /// Folders by where they were before a move agreed here (`SyncBaseStore.earlierFolders`).
+        var earlier: [MovedFolder] = []
+        /// Where folders are here, lowercased.
+        var here: Set<String> = []
 
         /// The deepest folder moved here that holds `path` by its agreed place: that place, as `path` names it, and `path`
         /// under where the folder is now.
         func movedHere(holding path: String) -> (old: String, new: String)? {
+            Self.deepest(of: moved, holding: path)
+        }
+
+        /// As `movedHere`, by where folders were before a move agreed here.
+        func movedEarlier(holding path: String) -> (old: String, new: String)? {
+            Self.deepest(of: earlier, holding: path)
+        }
+
+        private static func deepest(of folders: [MovedFolder], holding path: String) -> (old: String, new: String)? {
             let components = path.split(separator: "/")
             let lowercased = components.map { $0.lowercased() }
-            let holding = moved.filter { $0.agreed.count < lowercased.count && Array(lowercased.prefix($0.agreed.count)) == $0.agreed }
+            let holding = folders.filter { $0.agreed.count < lowercased.count && Array(lowercased.prefix($0.agreed.count)) == $0.agreed }
             guard let folder = holding.max(by: { $0.agreed.count < $1.agreed.count }) else {
                 return nil
             }
@@ -152,9 +179,10 @@ extension WorkspaceSync {
         }
     }
 
-    /// A folder moved here since it was last agreed: its entry's path differs from its base's.
+    /// A folder moved here since it was last agreed, its entry's path differing from its base's, or one by where it was
+    /// before a move agreed here.
     struct MovedFolder {
-        /// Its agreed path, by lowercased component.
+        /// Its agreed path, or its earlier one, by lowercased component.
         let agreed: [String]
         /// Where it is here.
         let path: String
@@ -205,7 +233,7 @@ extension WorkspaceSync {
     }
 
     /// Where a folder's or file's record places it.
-    private static func path(of record: SyncRecord) -> String? {
+    static func path(of record: SyncRecord) -> String? {
         switch record.type {
         case .file:
             SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)?.path

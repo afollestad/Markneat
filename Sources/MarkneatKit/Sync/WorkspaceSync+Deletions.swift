@@ -185,7 +185,7 @@ extension WorkspaceSync {
             return [(.library, .purged)]
         }
         if refetchRaised {
-            wholeFetchFellShort = true
+            wholeFetchFellShort = !refetchAskedAnew
         } else {
             if !store.state.wholeFetchApplied {
                 dropUntouchedWelcome(ifDeletedFrom: delivered)
