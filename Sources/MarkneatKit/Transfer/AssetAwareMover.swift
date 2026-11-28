@@ -29,12 +29,22 @@ public enum AssetAwareMover {
         public var crossesWorkspaces: Bool
         /// Where each rewrite is expected before it's written, so an open note merges it into unsaved edits.
         public var rewrites: RewriteExpectations?
-        public init(item: URL, folder: URL, mode: Mode, crossesWorkspaces: Bool, rewrites: RewriteExpectations? = nil) {
+        /// The workspace's folder, for the moved notes' wiki links that name what moved by its old place.
+        public var root: URL?
+        public init(
+            item: URL,
+            folder: URL,
+            mode: Mode,
+            crossesWorkspaces: Bool,
+            rewrites: RewriteExpectations? = nil,
+            root: URL? = nil
+        ) {
             self.item = item
             self.folder = folder
             self.mode = mode
             self.crossesWorkspaces = crossesWorkspaces
             self.rewrites = rewrites
+            self.root = root
         }
     }
 

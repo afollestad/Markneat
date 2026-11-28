@@ -47,7 +47,38 @@ extension WorkspaceWindowModelTests {
         await busy.value
         await first.value
         await second.value
+        #expect(window.runningNameFollow == nil)
         #expect(try String(contentsOf: index, encoding: .utf8) == "[u](Trip%20Plans.md)\n")
+        await window.deactivate()
+    }
+
+    /// A note whose links are being followed from its last name isn't named again until that's done, the follow's
+    /// listing finding neither name otherwise, and is named a pause after, though no more is typed.
+    @Test
+    func anAutoNamedNoteWaitsForItsFollowToBeNamedAgain() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.newFile()
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        let url = try window.place(of: "Untitled.md")
+        let running = NameFollow(first: url, latest: url)
+        window.runningNameFollow = running
+
+        document.editor.load("# Trip\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        #expect(window.openFile == "Untitled.md")
+        #expect(running.namesAgain)
+        // Once the follow is done, a pause later (a new timer), with no more typing; the pause itself named at once.
+        let timer = window.autoNameTimer
+        window.finishNameFollow(running)
+        #expect(window.runningNameFollow == nil)
+        #expect(window.autoNameTimer != timer)
+        window.autoNameTimer?.cancel()
+        await window.autoName()
+        #expect(window.openFile == "Trip.md")
         await window.deactivate()
     }
 

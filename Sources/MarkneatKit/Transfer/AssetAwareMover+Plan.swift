@@ -12,6 +12,20 @@ struct TransferPlan {
         let directory: URL
     }
 
+    /// A destination as one note writes it: the same text leads elsewhere from each note's folder. A wiki link's target
+    /// is apart from a path link's that reads the same.
+    private struct Written: Hashable {
+        let directory: String
+        let destination: String
+        let isWiki: Bool
+
+        init(_ destination: String, in document: TravellingDocument, isWiki: Bool = false) {
+            directory = document.originDirectory.standardizedFileURL.path
+            self.destination = destination
+            self.isWiki = isWiki
+        }
+    }
+
     let item: URL
     let destination: URL
     let isFolder: Bool
@@ -26,21 +40,31 @@ struct TransferPlan {
     private var created: [URL] = []
     /// Outside copies that failed after a folder went, whose references stay as written.
     private var failedCopies: Set<URL> = []
-    /// For a folder, each destination its notes write that leads inside it (or to the folder itself, `""`), as written,
-    /// to its path from the folder: taken before the move, since afterwards the old paths lead nowhere. Keyed by the
-    /// destination, not the file it resolves to, because resolving a path with `..` consults the disk, so the same
-    /// destination resolves differently once the folder is gone; and a path written in another case
-    /// (`../trip/B.md` in `Trip`) only matches the folder through the disk.
-    private var withinItem: [String: String] = [:]
+    /// For a folder, each destination its notes write that leads inside it (or to the folder itself, `""`), as each note
+    /// writes it, to its path from the folder: taken before the move, since afterwards the old paths lead nowhere. Keyed
+    /// by the destination and the note's folder, not the file it resolves to, because resolving a path with `..`
+    /// consults the disk, so the same destination resolves differently once the folder is gone; and a path written in
+    /// another case (`../trip/B.md` in `Trip`) only matches the folder through the disk. A relative wiki link's target
+    /// is keyed apart (`isWiki`), its path to the file it named (a note's, `.md` added, first).
+    private var withinItem: [Written: String] = [:]
     private var failedDocuments: Set<URL> = []
     /// The notes landed, as they landed (rewritten or not), for undoing the transfer.
     private var landedNotes: [AssetAwareMover.LandedNote] = []
+    /// The move, for its notes' wiki links by name: within a workspace, as a copy's keep leading to what they copied.
+    private let wikiMove: LinkFollower.Move?
+    /// The moved folder's path past symbolic links, and its identity, for what's inside it (`insidePath`): read once.
+    private let itemComponents: [String]
+    private let itemIdentity: NSObject?
 
     init(item: URL, destination: URL, isFolder: Bool, request: AssetAwareMover.Request) {
         self.item = item
         self.destination = destination
         self.isFolder = isFolder
         self.request = request
+        wikiMove = request.mode == .copy || request.crossesWorkspaces ? nil
+            : request.root.map { LinkFollower.Move(old: item, new: destination, root: $0) }
+        itemComponents = URL(fileURLWithPath: item.canonicalFilePath).pathComponents
+        itemIdentity = (try? item.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
     }
 
     /// Plans where `document`'s images go. A single file carries only images really inside its folder: one reached
@@ -53,7 +77,7 @@ struct TransferPlan {
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image) else {
                 continue
             }
-            if isFolder, withinItem[source] != nil {
+            if isFolder, withinItem[Written(source, in: document)] != nil {
                 continue
             }
             // One already inside where the note lands (moving `Index.md` into `Trips`, which holds the image) is
@@ -121,7 +145,13 @@ struct TransferPlan {
             failedDocuments.insert(document.landing)
             return false
         }
-        let rewrite = MarkdownReferences.rewrite(landed.source.bytes) { transformed($0, in: document) }
+        // A copy for the wiki links' re-aiming, which outlives this call's borrow of the plan.
+        let plan = self
+        let rewrite = MarkdownReferences.rewrite(
+            landed.source.bytes,
+            { transformed($0, in: document) },
+            wiki: { plan.wikiTransformed($0, in: document) }
+        )
         let missedCopy = document.shownSources.contains { source in
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory),
                   let copy = outsideCopies[Placement(image: image, directory: document.landingDirectory)] else {
@@ -171,6 +201,56 @@ struct TransferPlan {
         )
     }
 
+    /// What a wiki link's `target`, written in `document`, becomes once it lands: one opening `./` or `../` is from the
+    /// note's folder, so it's re-aimed as a path link is (`transformed`), still opening so; one by name, which Obsidian
+    /// finds anywhere in the vault, follows only when it led to what moved (a moved folder's notes naming each other
+    /// through its old place), as other notes' do (`LinkFollower.Move.wikiDestination`).
+    private func wikiTransformed(_ target: String, in document: TravellingDocument) -> String? {
+        let written = target.trimmingCharacters(in: .whitespaces)
+        guard written.hasPrefix("./") || written.hasPrefix("../") else {
+            return wikiMove?.wikiDestination(for: target, in: document.landingDirectory, byNameOnly: true)
+        }
+        let keepsExtension = written.lowercased().hasSuffix(".md")
+        // Inside a moved folder, as its notes named it before the move: where the folder landed (`Alpha 2`, beside
+        // another), as its path links do.
+        if isFolder, let inside = withinItem[Written(written, in: document, isWiki: true)] {
+            let landed = destination.appendingPathComponent(inside).standardizedFileURL
+            // Written so it still leads there (`./sub/../B`), it stays as written.
+            let named = inside.lowercased().hasSuffix(".md") && !keepsExtension ? written + ".md" : written
+            guard document.landingDirectory.appendingPathComponent(named).standardizedFileURL.path != landed.path else {
+                return nil
+            }
+            var path = AssetAwareMover.relativePath(of: landed, from: document.landingDirectory)
+            if !keepsExtension, path.lowercased().hasSuffix(".md") {
+                path = String(path.dropLast(3))
+            }
+            path = path.hasPrefix("./") || path.hasPrefix("../") ? path : "./" + path
+            return path == written ? nil : target.replacingOccurrences(of: written, with: path)
+        }
+        // The file it names, as it was: a note's with `.md` added first, as Obsidian reads it, or the name as written;
+        // never a folder, which Obsidian doesn't link.
+        for candidate in keepsExtension ? [written] : [written + ".md", written] {
+            let encoded = AssetAwareMover.encoded(candidate)
+            guard let file = AssetAwareMover.localFile(encoded, in: document.originDirectory) else {
+                continue
+            }
+            let isFile = (try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            guard carried[file] != nil || file.path == document.origin.standardizedFileURL.path || isFile else {
+                continue
+            }
+            guard let rewritten = transformed(encoded, in: document) else {
+                return nil
+            }
+            var path = rewritten.removingPercentEncoding ?? rewritten
+            if candidate != written, path.lowercased().hasSuffix(".md") {
+                path = String(path.dropLast(3))
+            }
+            path = path.hasPrefix("./") || path.hasPrefix("../") ? path : "./" + path
+            return target.replacingOccurrences(of: written, with: path)
+        }
+        return nil
+    }
+
     /// What `destination`, written in `document`, becomes once it lands; `nil` when it stays as written.
     private func transformed(_ destination: String, in document: TravellingDocument) -> String? {
         guard let file = AssetAwareMover.localFile(destination, in: document.originDirectory) else {
@@ -179,7 +259,7 @@ struct TransferPlan {
         let target: URL
         if let landing = carried[file] {
             target = landing
-        } else if isFolder, let inside = withinItem[destination] {
+        } else if isFolder, let inside = withinItem[Written(destination, in: document)] {
             // Inside a moved folder, or the folder itself: a path that climbs out and back in through its old name needs
             // its new one.
             target = inside.isEmpty ? self.destination : self.destination.appendingPathComponent(inside)
@@ -260,29 +340,47 @@ struct TransferPlan {
     /// Records where `document`'s references inside the moved folder lead (`withinItem`), every one the scan or the
     /// parse finds.
     private mutating func noteFolderReferences(of document: TravellingDocument, reading contents: TravellingDocument.Contents) {
-        let folder = URL(fileURLWithPath: item.canonicalFilePath).pathComponents
-        let folderIdentity = (try? item.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
-        let destinations = Set(MarkdownReferences.candidates(in: String(utf8: contents.bytes)).map(\.destination))
+        let text = String(utf8: contents.bytes)
+        let destinations = Set(MarkdownReferences.candidates(in: text).map(\.destination))
             .union(MarkdownReferences.destinationCounts(in: contents.parsed).keys)
-        for destination in destinations {
-            guard withinItem[destination] == nil, let file = AssetAwareMover.localFile(destination, in: document.originDirectory) else {
+        for destination in destinations where withinItem[Written(destination, in: document)] == nil {
+            guard let file = AssetAwareMover.localFile(destination, in: document.originDirectory), let inside = insidePath(of: file) else {
                 continue
             }
-            let components = URL(fileURLWithPath: file.canonicalFilePath).pathComponents
-            let prefix = Array(components.prefix(folder.count))
-            guard prefix.count == folder.count, zip(prefix, folder).allSatisfy({ $0.caseInsensitiveCompare($1) == .orderedSame }) else {
-                continue
-            }
-            // Spelled in another case, it's the same folder only on a volume that ignores case: the disk says.
-            if prefix != folder {
-                let candidate = URL(fileURLWithPath: NSString.path(withComponents: prefix))
-                let identity = (try? candidate.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
-                guard let identity, let folderIdentity, identity.isEqual(folderIdentity) else {
-                    continue
-                }
-            }
-            withinItem[destination] = components.dropFirst(folder.count).joined(separator: "/")
+            withinItem[Written(destination, in: document)] = inside
         }
+        // A relative wiki link, as the file it names: a note's, `.md` added, first; never a folder.
+        for link in MarkdownReferences.wikiCandidates(in: text) {
+            let written = link.destination.trimmingCharacters(in: .whitespaces)
+            guard written.hasPrefix("./") || written.hasPrefix("../") else {
+                continue
+            }
+            let candidates = written.lowercased().hasSuffix(".md") ? [written] : [written + ".md", written]
+            let named = candidates.lazy.compactMap { AssetAwareMover.localFile(AssetAwareMover.encoded($0), in: document.originDirectory) }
+                .first { (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
+            if let named, let inside = insidePath(of: named) {
+                withinItem[Written(written, in: document, isWiki: true)] = inside
+            }
+        }
+    }
+
+    /// `file`'s path inside the moved folder (`""` for the folder itself); `nil` outside it. Spelled in another case,
+    /// it's the same folder only on a volume that ignores case, which the disk says.
+    private func insidePath(of file: URL) -> String? {
+        let folder = itemComponents
+        let components = URL(fileURLWithPath: file.canonicalFilePath).pathComponents
+        let prefix = Array(components.prefix(folder.count))
+        guard prefix.count == folder.count, zip(prefix, folder).allSatisfy({ $0.caseInsensitiveCompare($1) == .orderedSame }) else {
+            return nil
+        }
+        if prefix != folder {
+            let candidate = URL(fileURLWithPath: NSString.path(withComponents: prefix))
+            let identity = (try? candidate.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
+            guard let identity, let itemIdentity, identity.isEqual(itemIdentity) else {
+                return nil
+            }
+        }
+        return components.dropFirst(folder.count).joined(separator: "/")
     }
 
     /// Copies `image` to `landing`, making the folders it needs; records what it made, so a failure can remove it.

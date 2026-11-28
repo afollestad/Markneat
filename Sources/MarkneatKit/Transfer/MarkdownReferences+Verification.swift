@@ -2,11 +2,17 @@ import Foundation
 
 extension MarkdownReferences {
     /// Whether `new` reads exactly as `old`, block for block, apart from link and image destinations, each of which is
-    /// either as it was or what `transform` makes of it. Anything else an edit changed (text in a code span or block, a
-    /// block's kind, a title) fails it.
-    static func readsAsRewrite(of old: MarkdownDocument, _ new: MarkdownDocument, transform: (String) -> String?) -> Bool {
+    /// either as it was or what `transform` makes of it, and wiki links' targets, as they were or what `wiki` makes of
+    /// them. Anything else an edit changed (text in a code span or block, a block's kind, a title) fails it.
+    static func readsAsRewrite(
+        of old: MarkdownDocument,
+        _ new: MarkdownDocument,
+        transform: (String) -> String?,
+        wiki: ((String) -> String?)? = nil
+    ) -> Bool {
         withoutActuallyEscaping(transform) { transform in
-            readsAsRewrite(of: old, new, check: RewriteCheck(transform: transform, oldReferences: old.references, newReferences: new.references))
+            let check = RewriteCheck(transform: transform, wiki: wiki, oldReferences: old.references, newReferences: new.references)
+            return readsAsRewrite(of: old, new, check: check)
         }
     }
 
@@ -105,9 +111,8 @@ extension MarkdownReferences {
     /// What a footnote's `body` says where footnotes are shown: a paragraph's text. `nil` for one with a line that may
     /// open another block there, whose links may read otherwise (as written, or apart from a code span the paragraph
     /// reading would run into them); it's compared, and counted, as written. That's HTML or a code fence on any line;
-    /// indented code, past the footnote's own four columns, on its first line with text, as later ones continue a
-    /// paragraph; and, on a later line indented as the footnote's content is, a list item, quote, heading, table row,
-    /// or divider.
+    /// indented code, past the footnote's own four columns, on its first line with text; and a line that may open, or
+    /// underline, another block (`mayOpenBlock`) on its first, or on a later one indented as its content is.
     static func footnoteContent(_ body: Substring, references: ReferenceTable) -> InlineContent? {
         var isFirst = true
         for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -116,8 +121,9 @@ extension MarkdownReferences {
             guard !opening.isEmpty else {
                 continue
             }
+            // A later line indented less than the footnote's content continues its paragraph, whatever it opens with.
             if opening.hasPrefix("<") || opening.hasPrefix("```") || opening.hasPrefix("~~~") || isFirst && indent >= 8
-                || !isFirst && indent >= 4 && opensBlock(opening) {
+                || (isFirst || indent >= 4) && mayOpenBlock(opening) {
                 return nil
             }
             isFirst = false
@@ -125,25 +131,33 @@ extension MarkdownReferences {
         return InlineParser.parse(Array(body.utf8), references: references)
     }
 
-    /// Whether `line`, its indentation dropped, opens a block that ends a paragraph before it: a list item, quote,
-    /// heading, table row, or divider.
-    private static func opensBlock(_ line: Substring) -> Bool {
-        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") || line.hasPrefix(">") || line.hasPrefix("|")
-            || line.hasPrefix("#") {
-            return true
+    /// Whether `line`, its indentation dropped, may open a block, or underline a heading, where footnotes are shown, by
+    /// its whole shape: a quote or table row; a heading (one to six `#` before a space, a tab or the line's end); a
+    /// bullet or number before one; a setext underline, divider, or table delimiter row, nothing but its marks.
+    private static func mayOpenBlock(_ line: Substring) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard let first = trimmed.first else {
+            return false
         }
-        let digits = line.prefix { $0.isASCII && $0.isNumber }
-        if !digits.isEmpty, let marker = line.dropFirst(digits.count).first, marker == "." || marker == ")" {
-            return true
-        }
-        let marks = line.filter { $0 != " " && $0 != "\t" }
-        return marks.count >= 3 && Set(marks).count == 1 && "-*_".contains(marks.first ?? " ")
+        let isGap = { (character: Character?) in character.map { $0 == " " || $0 == "\t" } ?? true }
+        let hashes = trimmed.prefix { $0 == "#" }.count
+        let digits = trimmed.prefix { $0.isASCII && $0.isNumber }.count
+        let marks = trimmed.filter { $0 != " " && $0 != "\t" }
+        let single = Set(marks).count == 1 ? marks.first : nil
+        return first == ">" || first == "|"
+            || (1...6).contains(hashes) && isGap(trimmed.dropFirst(hashes).first)
+            || "-*+".contains(first) && isGap(trimmed.dropFirst().first)
+            || (1...9).contains(digits) && trimmed.dropFirst(digits).first.map { $0 == "." || $0 == ")" } == true
+                && isGap(trimmed.dropFirst(digits + 1).first)
+            || single.map { "=-".contains($0) || marks.count >= 3 && "*_".contains($0) } == true
+            || marks.contains("-") && marks.allSatisfy { "|:-".contains($0) } && marks.contains { $0 == "|" || $0 == ":" }
     }
 }
 
 /// Compares the two readings of a rewrite.
 private struct RewriteCheck {
     let transform: (String) -> String?
+    let wiki: ((String) -> String?)?
     let oldReferences: ReferenceTable
     let newReferences: ReferenceTable
 
@@ -178,12 +192,42 @@ private struct RewriteCheck {
                 return true
             case .raw(.footnoteDefinition):
                 return footnotesMatch(before, after)
+            case .frontMatter where wiki != nil:
+                return wikiTextMatches(before, after)
             default:
                 return before == after
             }
         default:
             return old == new
         }
+    }
+
+    /// Text read as written that may differ only at its wiki links' targets, each as it was or what `wiki` makes of it:
+    /// front matter's properties (`up: "[[Projects]]"`).
+    private func wikiTextMatches(_ old: String, _ new: String) -> Bool {
+        guard old != new else {
+            return true
+        }
+        let oldLinks = MarkdownReferences.wikiLinks(in: old)
+        let newLinks = MarkdownReferences.wikiLinks(in: new)
+        guard oldLinks.count == newLinks.count else {
+            return false
+        }
+        var oldStart = old.startIndex
+        var newStart = new.startIndex
+        for (before, after) in zip(oldLinks, newLinks) {
+            let oldTarget = String(old[before.target])
+            let newTarget = String(new[after.target])
+            // YAML's quoting around it (`up: "[[Old]]"`) can't take a quote or backslash it didn't have.
+            let quoting = { (target: String) in target.filter { "\"'\\".contains($0) } }
+            guard old[oldStart..<before.target.lowerBound] == new[newStart..<after.target.lowerBound],
+                  oldTarget == newTarget || wiki?(oldTarget) == newTarget && quoting(newTarget) == quoting(oldTarget) else {
+                return false
+            }
+            oldStart = before.target.upperBound
+            newStart = after.target.upperBound
+        }
+        return old[oldStart...] == new[newStart...]
     }
 
     /// A footnote definition leaf: raw here, but its links are links where footnotes are shown. Each definition in it
@@ -213,7 +257,7 @@ private struct RewriteCheck {
         if old.text == new.text {
             moved = { $0 }
         } else {
-            guard let shifts = rawTagShifts(old, new) else {
+            guard let shifts = editShifts(old, new) else {
                 return false
             }
             moved = { offset in Self.shifted(offset, by: shifts) }
@@ -241,27 +285,49 @@ private struct RewriteCheck {
         }
     }
 
-    /// Where an inline tag shown as written (`<audio src>`), whose link attribute alone may differ, makes the text longer
-    /// or shorter: each tag's end in `old`, with the change in length up to there. `nil` if anything else differs.
-    private func rawTagShifts(_ old: InlineContent, _ new: InlineContent) -> [(end: Int, delta: Int)]? {
+    /// A run of a block's text an edit may change: an inline tag shown as written, or a wiki link's target (`wiki`).
+    private struct Piece {
+        let range: Range<Int>
+        let wiki: String?
+    }
+
+    /// `content`'s pieces, in order: its inline tags shown as written, and, with `wiki`, its wiki links' targets.
+    private func pieces(of content: InlineContent) -> [Piece] {
+        let tags = content.spans.filter { if case .raw = $0.style { true } else { false } }.map { Piece(range: $0.range, wiki: nil) }
+        let links = wiki == nil ? [] : MarkdownReferences.wikiTargets(in: content).map { Piece(range: $0.range, wiki: $0.target) }
+        return (tags + links).sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// Where the runs an edit may change make the text longer or shorter: an inline tag shown as written (`<audio src>`),
+    /// whose link attributes alone may differ, and a wiki link's target, as it was or what `wiki` makes of it. Each
+    /// run's end in `old`, with the change in length up to there; `nil` if anything else differs.
+    private func editShifts(_ old: InlineContent, _ new: InlineContent) -> [(end: Int, delta: Int)]? {
         let oldText = Array(old.text.utf16)
         let newText = Array(new.text.utf16)
-        let tags = zip(old.spans, new.spans)
-            .filter { if case .raw = $0.0.style { true } else { false } }
-            .sorted { $0.0.range.lowerBound < $1.0.range.lowerBound }
+        let oldPieces = pieces(of: old)
+        let newPieces = pieces(of: new)
+        guard oldPieces.count == newPieces.count else {
+            return nil
+        }
         var shifts: [(end: Int, delta: Int)] = []
         var delta = 0
         var compared = 0
-        for (before, after) in tags {
-            guard case .raw = after.style, before.range.lowerBound >= compared, before.range.upperBound <= oldText.count,
+        for (before, after) in zip(oldPieces, newPieces) {
+            guard (before.wiki == nil) == (after.wiki == nil), before.range.lowerBound >= compared, before.range.upperBound <= oldText.count,
                   after.range.lowerBound == before.range.lowerBound + delta, after.range.upperBound <= newText.count,
                   oldText[compared..<before.range.lowerBound] == newText[(compared + delta)..<after.range.lowerBound] else {
                 return nil
             }
-            let oldTag = String(decoding: oldText[before.range], as: UTF16.self)
-            let newTag = String(decoding: newText[after.range], as: UTF16.self)
-            guard oldTag == newTag || htmlMatches(oldTag, newTag) else {
-                return nil
+            if let oldTarget = before.wiki, let newTarget = after.wiki {
+                guard oldTarget == newTarget || wiki?(oldTarget) == newTarget else {
+                    return nil
+                }
+            } else {
+                let oldTag = String(decoding: oldText[before.range], as: UTF16.self)
+                let newTag = String(decoding: newText[after.range], as: UTF16.self)
+                guard oldTag == newTag || htmlMatches(oldTag, newTag) else {
+                    return nil
+                }
             }
             delta += after.range.count - before.range.count
             shifts.append((before.range.upperBound, delta))

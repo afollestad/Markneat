@@ -101,15 +101,31 @@ public final class DocumentSessionRegistry {
     }
 
     /// Saves the sessions of the files at `item`, a file or a folder, or inside it; asks only those with something to
-    /// save where they are, which reads the disk.
+    /// save where they are, which reads the disk, and does that off the main actor: a volume gone quiet holds a read.
     public func flush(within item: URL) async {
-        for session in sessions where session.hasUnsavedChanges && Self.isAt(session.url, orWithin: item) {
+        let unsaved = sessions.filter(\.hasUnsavedChanges)
+        let urls = unsaved.map(\.url)
+        let inside = await Self.whichAreAt(urls, orWithin: [item])
+        for (session, isInside) in zip(unsaved, inside) where isInside {
             await session.flush()
         }
     }
 
+    /// Whether each of `urls` is at or inside any of `items` (`isAt`), worked out on a dispatch queue, as the reads may
+    /// wait on a slow volume, holding a thread a task would take from Swift's few.
+    public nonisolated static func whichAreAt(_ urls: [URL], orWithin items: [URL]) async -> [Bool] {
+        guard !urls.isEmpty else {
+            return []
+        }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: urls.map { url in items.contains { isAt(url, orWithin: $0) } })
+            }
+        }
+    }
+
     /// Whether `url` is `item` or inside it, past symbolic links and `/private` alike, even while it's briefly gone.
-    public static func isAt(_ url: URL, orWithin item: URL) -> Bool {
+    public nonisolated static func isAt(_ url: URL, orWithin item: URL) -> Bool {
         let path = LinkFollower.canonical(url)
         let base = LinkFollower.canonical(item)
         return path == base || path.hasPrefix(base.hasSuffix("/") ? base : base + "/")

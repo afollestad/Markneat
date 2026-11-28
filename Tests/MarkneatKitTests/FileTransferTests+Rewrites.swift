@@ -210,6 +210,45 @@ extension FileTransferTests {
         #expect(result.skipped == ["a.png"])
     }
 
+    /// A footnote's lines are read by their shapes where footnotes are shown: a heading or setext underline, after which
+    /// code follows, is left as written and reported; emphasis, a number, or a tag opening a line, and a line not indented
+    /// as the content is, are text.
+    @Test
+    func readsFootnoteLinesByTheirShapes() {
+        let markdown = """
+            [^10]: ## Sources
+                    ![x](a.png)
+
+            [^11]: Sources
+                ===
+                    ![x](a.png)
+
+            [^12]: See ![x](a.png) and
+                **especially** the appendix.
+
+            [^13]: 3.5% of users, per ![x](a.png)
+
+            [^14]: #tag ![x](a.png)
+
+            [^15]: Figures from ![x](a.png), first run in
+            2019. Updated yearly.
+
+            """
+        let result = rewritten(markdown, ["a.png": "b.png"])
+        let text = String(utf8: result.bytes)
+        // Code after a heading, or a setext underline, where footnotes are shown.
+        #expect(text.contains("[^10]: ## Sources\n        ![x](a.png)"))
+        #expect(text.contains("    ===\n        ![x](a.png)"))
+        // Emphasis opening a line is text, not a list.
+        #expect(text.contains("[^12]: See ![x](b.png) and\n    **especially** the appendix."))
+        // A number or tag opening the first line is text too.
+        #expect(text.contains("[^13]: 3.5% of users, per ![x](b.png)"))
+        #expect(text.contains("[^14]: #tag ![x](b.png)"))
+        // A line not indented as the footnote's content continues its paragraph.
+        #expect(text.contains("[^15]: Figures from ![x](b.png), first run in\n2019. Updated yearly."))
+        #expect(result.skipped == ["a.png"])
+    }
+
     /// An image a footnote shows goes with its note, as the note's others do, and a folder link keeps its slash.
     @Test
     func aMovedNoteCarriesItsFootnotesImagesAndKeepsFolderSlashes() throws {
@@ -225,5 +264,134 @@ extension FileTransferTests {
         #expect(outcome.unrewritten.isEmpty)
         #expect(try contents(of: outcome.destination) == "See[^1] and [t](../../Trips/).\n\n[^1]: ![m](assets/map.png)\n")
         #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent("assets/map.png").path))
+    }
+
+    /// An image only a footnote read as written shows (one with a list in it) goes with its note into another
+    /// workspace, as its scan finds it.
+    @Test
+    func aNoteMovedAcrossWorkspacesCarriesAnImageItsRawFootnoteShows() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let other = try TemporaryFolder()
+        defer { other.cleanUp() }
+        let note = try workspace.write("Photos[^p].\n\n[^p]: From the trip:\n    - ![Beach](assets/beach.png)\n", to: "Notes/Trip.md")
+        try Self.image(at: "Notes/assets/beach.png", in: workspace)
+
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: other.url, mode: .move, crossesWorkspaces: true))
+        #expect(FileManager.default.fileExists(atPath: other.url.appendingPathComponent("assets/beach.png").path))
+        _ = outcome
+    }
+
+    /// Obsidian's wiki links, text here, have their targets rewritten, their headings and aliases kept, in a table
+    /// cell's escaped form too; look-alikes in code stay.
+    @Test
+    func rewritesWikiLinkTargets() {
+        let markdown = """
+            See [[Japan]], [[Japan#Day 1|the trip]], ![[Japan]] and `[[Japan]]`, [[[Japan]].
+            Shown as [[Japan#split|`split()`]] and [[Japan|<b>J</b>]].
+
+            | Trip |
+            | --- |
+            | [[Japan\\|alias]] |
+
+            ```
+            [[Japan]]
+            ```
+
+            """
+        let result = MarkdownReferences.rewrite(Array(markdown.utf8), { _ in nil }, wiki: { $0 == "Japan" ? "Travel/Japan" : nil })
+        let written = "See [[Travel/Japan]], [[Travel/Japan#Day 1|the trip]], ![[Travel/Japan]]"
+        #expect(String(utf8: result.bytes) == markdown
+            .replacingOccurrences(of: "See [[Japan]], [[Japan#Day 1|the trip]], ![[Japan]]", with: written)
+            .replacingOccurrences(of: "[[[Japan]]", with: "[[[Travel/Japan]]")
+            .replacingOccurrences(of: "[[Japan#split|", with: "[[Travel/Japan#split|")
+            .replacingOccurrences(of: "[[Japan|<b>", with: "[[Travel/Japan|<b>")
+            .replacingOccurrences(of: "[[Japan\\|alias]]", with: "[[Travel/Japan\\|alias]]"))
+        #expect(result.skipped.isEmpty)
+    }
+
+    /// A moved note's wiki link opening `../` is re-aimed from its new folder; one by name, which Obsidian finds
+    /// anywhere, stays as written.
+    @Test
+    func aMovedNoteReaimsItsRelativeWikiLinks() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# L\n", to: "Ideas/List.md")
+        let note = try workspace.write("[[../Ideas/List]] and [[List]]\n", to: "Notes/Trip.md")
+        let year = try workspace.folder("Notes/2026")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: year, mode: .move, crossesWorkspaces: false))
+        #expect(try contents(of: outcome.destination) == "[[../../Ideas/List]] and [[List]]\n")
+    }
+
+    /// A moved folder's notes' wiki links naming each other through its old place follow it, as the mover's own rewrite,
+    /// which its undo puts back.
+    @Test
+    func aMovedFoldersWikiLinksThroughItsOldPlaceFollow() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# T\n", to: "Projects/Alpha/Tasks.md")
+        try workspace.write("[[Projects/Alpha/Tasks]] [[Tasks]]\n", to: "Projects/Alpha/Plan.md")
+        let alpha = workspace.url.appendingPathComponent("Projects/Alpha")
+        let archive = try workspace.folder("Archive")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: alpha, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
+        #expect(try contents(of: outcome.destination.appendingPathComponent("Plan.md")) == "[[Archive/Alpha/Tasks]] [[Tasks]]\n")
+        try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+        #expect(try contents(of: alpha.appendingPathComponent("Plan.md")) == "[[Projects/Alpha/Tasks]] [[Tasks]]\n")
+    }
+
+    /// A moved folder landing beside one of its name (`Alpha 2`) takes its relative wiki links into itself along.
+    @Test
+    func aFolderLandingUnderAnotherNameReaimsItsRelativeWikiLinks() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# T\n", to: "Projects/Alpha/Tasks.md")
+        try workspace.write("[[../Alpha/Tasks]]\n", to: "Projects/Alpha/Plan.md")
+        try workspace.write("# Other\n", to: "Archive/Alpha/Tasks.md")
+        let alpha = workspace.url.appendingPathComponent("Projects/Alpha")
+        let archive = workspace.url.appendingPathComponent("Archive")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: alpha, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
+        #expect(outcome.destination.lastPathComponent == "Alpha 2")
+        // From the note's own folder, which is where it leads now.
+        #expect(try contents(of: outcome.destination.appendingPathComponent("Plan.md")) == "[[./Tasks]]\n")
+    }
+
+    /// A moved folder's notes each keep their own relative links: the same text leads elsewhere from each one's folder.
+    @Test
+    func aMovedFoldersNotesKeepTheirOwnRelativeLinks() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("![a](assets/a.png)\n", to: "Trip/Day1.md")
+        try workspace.write("![a](assets/a.png)\n", to: "Trip/Japan/Day2.md")
+        try Self.image(at: "Trip/assets/a.png", in: workspace)
+        try Self.image(at: "Trip/Japan/assets/a.png", in: workspace)
+        let trip = workspace.url.appendingPathComponent("Trip")
+        let archive = try workspace.folder("Archive")
+
+        let outcome = try AssetAwareMover.transfer(.init(item: trip, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
+        #expect(try contents(of: outcome.destination.appendingPathComponent("Day1.md")) == "![a](assets/a.png)\n")
+        #expect(try contents(of: outcome.destination.appendingPathComponent("Japan/Day2.md")) == "![a](assets/a.png)\n")
+    }
+
+    /// A tag inside wiki brackets is HTML, whose file is rewritten, not a wiki link's target.
+    @Test
+    func aTagInWikiBracketsIsRewrittenAsHTML() {
+        let markdown = "See [[<img src=\"photo.png\">]].\n\n<img alt=\"[[x\" src=\"photo.png\">]]\n"
+        let result = MarkdownReferences.rewrite(Array(markdown.utf8), { $0 == "photo.png" ? "../photo.png" : nil }, wiki: { _ in nil })
+        // A tag's file wins over a wiki link's target it overlaps (`[[x" src=…`).
+        #expect(String(utf8: result.bytes) == "See [[<img src=\"../photo.png\">]].\n\n<img alt=\"[[x\" src=\"../photo.png\">]]\n")
+    }
+
+    /// A wiki look-alike the re-parse check refuses (a query's, in code) costs no path link: they're tried apart.
+    @Test
+    func aRefusedWikiLookAlikeCostsNoPathLinks() {
+        let links = (0..<70).map { "[l\($0)](a\($0).md)" }.joined(separator: " ")
+        let markdown = links + "\n\n```dataview\nFROM [[Trips/Kyoto]]\n```\n"
+        let result = MarkdownReferences.rewrite(Array(markdown.utf8), { destination in "x/" + destination }, wiki: { _ in "Archive/Kyoto" })
+        let text = String(utf8: result.bytes)
+        #expect(text.contains("[l69](x/a69.md)"))
+        #expect(text.contains("FROM [[Trips/Kyoto]]"))
     }
 }

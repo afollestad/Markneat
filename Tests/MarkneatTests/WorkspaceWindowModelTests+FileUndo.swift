@@ -322,7 +322,7 @@ extension WorkspaceWindowModelTests {
         defer { app.cleanUp() }
         let folder = try #require(app.services.workspaces.directory(for: .notes))
         try Data("# Trip\n".utf8).write(to: folder.appendingPathComponent("Trip.md"))
-        try Data("[t](Trip.md)\n".utf8).write(to: folder.appendingPathComponent("Index.md"))
+        try Data("[t](Trip.md) [[Trip]]\n".utf8).write(to: folder.appendingPathComponent("Index.md"))
         let window = await app.window(.internal(.notes))
         let manager = undoable(window)
         let index = folder.appendingPathComponent("Index.md")
@@ -331,11 +331,11 @@ extension WorkspaceWindowModelTests {
             window.beginRename("Trip.md")
             await window.endRename("Trip.md", to: "Plans")
         }
-        #expect(try contents(of: index) == "[t](Plans.md)\n")
+        #expect(try contents(of: index) == "[t](Plans.md) [[Plans]]\n")
         await settle(window) { manager.undo() }
-        #expect(try contents(of: index) == "[t](Trip.md)\n")
+        #expect(try contents(of: index) == "[t](Trip.md) [[Trip]]\n")
         await settle(window) { manager.redo() }
-        #expect(try contents(of: index) == "[t](Plans.md)\n")
+        #expect(try contents(of: index) == "[t](Plans.md) [[Plans]]\n")
         await window.deactivate()
     }
 

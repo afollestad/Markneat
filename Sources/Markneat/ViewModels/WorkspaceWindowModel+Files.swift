@@ -176,6 +176,12 @@ extension WorkspaceWindowModel {
               let model = document?.session?.document else {
             return
         }
+        // Its links are being followed from its last name, whose listing would miss both names: it's named once that's
+        // done (`finishNameFollow`).
+        if let running = runningNameFollow, running.latest == url {
+            running.namesAgain = true
+            return
+        }
         guard let proposed = AutoNamer.proposedURL(for: url, document: model) else {
             return
         }
@@ -193,7 +199,8 @@ extension WorkspaceWindowModel {
         // Links to it follow, as for a rename by hand (with nothing to undo), after any file operation under way. One
         // still waiting its turn takes this name too, so a title typed in pauses is followed once, from its first name
         // to its last: a link written meanwhile to a name between stays as written.
-        if let waiting = waitingNameFollows.first(where: { $0.latest == url }) {
+        // The latest to land there: an earlier one's file may have been renamed elsewhere since, freeing the name.
+        if let waiting = waitingNameFollows.last(where: { $0.latest == url }) {
             waiting.latest = new
             return
         }
@@ -205,11 +212,23 @@ extension WorkspaceWindowModel {
             guard follow.first != follow.latest else {
                 return
             }
+            runningNameFollow = follow
+            defer { finishNameFollow(follow) }
             let outcome = await followLinks(from: follow.first, to: follow.latest, carried: false)
             // The person may be composing by then, which an alert taking the keyboard would end.
             if document?.renderedEditor.isComposing != true, document?.editor.isComposing != true {
                 reportUnrewritten([], linking: outcome.unrewritten, to: follow.first.lastPathComponent)
             }
+        }
+    }
+
+    /// Ends `follow`'s turn; a name its file was to take meanwhile (`NameFollow.namesAgain`) comes a pause later, if
+    /// it's still open. Not by `autoName` itself, which waits for the turns this one holds.
+    func finishNameFollow(_ follow: NameFollow) {
+        runningNameFollow = nil
+        // A window closing, or the app quitting, names nothing more.
+        if isActive, follow.namesAgain, openFileURL == follow.latest {
+            documentTextChanged()
         }
     }
 
@@ -258,6 +277,8 @@ extension WorkspaceWindowModel {
 final class NameFollow {
     let first: URL
     var latest: URL
+    /// Whether its file was to take another name while it ran (`WorkspaceWindowModel.finishNameFollow`).
+    var namesAgain = false
 
     init(first: URL, latest: URL) {
         self.first = first

@@ -145,6 +145,8 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var transferring: Task<Void, Never>?
     /// Auto-naming's link follows waiting their turn (`autoName`), which a later name of the same file joins.
     var waitingNameFollows: [NameFollow] = []
+    /// The one under way, whose file isn't named again until it's done: its listing would miss both names.
+    @ObservationIgnored var runningNameFollow: NameFollow?
     /// The undo manager tests hand in, as there's no window (`fileUndoManager`).
     @ObservationIgnored var undoManagerOverride: UndoManager?
     /// The file steps on the undo manager, or under way, for taking them off (`dropAllFileUndo`).

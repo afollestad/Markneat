@@ -16,6 +16,8 @@ public enum MarkdownReferences {
         public let isChanged: Bool
         /// The edits made, undone, which give back the bytes as they were from `bytes` alone.
         public let reversal: Reversal
+        /// The wiki links' targets it rewrote, as they were: what an undo puts back by name.
+        public let wikiTargets: [String]
     }
 
     /// A rewrite's edits undone: each range of the rewritten bytes and what it held before, so undoing a move puts a
@@ -52,6 +54,7 @@ public enum MarkdownReferences {
         let range: Range<String.Index>
         let replacement: String
         let destination: String
+        let isWiki: Bool
     }
 
     /// How many edits are tried one at a time, re-parsing the document for each, when they don't all hold together,
@@ -60,31 +63,37 @@ public enum MarkdownReferences {
     static let separateCheckBudget = 32_000_000
 
     /// `bytes` with each destination `transform` maps (given as read, returning the new one percent-encoded as it
-    /// should be written, or `nil` to keep it) rewritten in place. `parsed` is `bytes` already parsed, if at hand.
+    /// should be written, or `nil` to keep it) rewritten in place, and each wiki link's target `wiki` maps (given and
+    /// returned as written; `MarkdownReferences+Wiki.swift`). `parsed` is `bytes` already parsed, if at hand.
     ///
     /// Whatever stays as it was though `transform` maps it is reported in `skipped`: an edit the re-parse refused, and,
     /// by reading the result back, a destination the scan never found (written on the next line, or after an unclosed
     /// `<style>` mentioned in code).
-    public static func rewrite(_ bytes: [UInt8], parsed: MarkdownDocument? = nil, _ transform: (String) -> String?) -> Rewrite {
-        rewrite(bytes, parsed: parsed, budget: separateCheckBudget, transform)
+    public static func rewrite(
+        _ bytes: [UInt8],
+        parsed: MarkdownDocument? = nil,
+        _ transform: (String) -> String?,
+        wiki: ((String) -> String?)? = nil
+    ) -> Rewrite {
+        rewrite(bytes, parsed: parsed, budget: separateCheckBudget, transform, wiki: wiki)
     }
 
-    /// `rewrite(_:parsed:_:)` with `budget` bytes of separate re-parses.
-    static func rewrite(_ bytes: [UInt8], parsed: MarkdownDocument?, budget: Int, _ transform: (String) -> String?) -> Rewrite {
+    /// `rewrite(_:parsed:_:wiki:)` with `budget` bytes of separate re-parses.
+    static func rewrite(
+        _ bytes: [UInt8],
+        parsed: MarkdownDocument?,
+        budget: Int,
+        _ transform: (String) -> String?,
+        wiki: ((String) -> String?)? = nil
+    ) -> Rewrite {
         let text = String(utf8: bytes)
-        var edits: [Edit] = []
-        for candidate in candidates(in: text) {
-            guard let new = transform(candidate.destination), new != candidate.destination,
-                  edits.last.map({ $0.range.upperBound <= candidate.range.lowerBound }) ?? true else {
-                continue
-            }
-            edits.append(Edit(range: candidate.range, replacement: written(new, as: candidate.syntax), destination: candidate.destination))
-        }
+        let edits = edits(in: text, transform, wiki: wiki)
         let original = parsed ?? MarkdownParser.parse(SourceBuffer(bytes: bytes))
         func holds(_ applied: [Edit]) -> Applied? {
             let rewritten = Array(apply(applied, to: text).utf8)
             let document = MarkdownParser.parse(SourceBuffer(bytes: rewritten))
-            return readsAsRewrite(of: original, document, transform: transform) ? Applied(bytes: rewritten, document: document, edits: applied) : nil
+            let reads = readsAsRewrite(of: original, document, transform: transform, wiki: wiki)
+            return reads ? Applied(bytes: rewritten, document: document, edits: applied) : nil
         }
         var result = Applied(bytes: bytes, document: original, edits: [])
         var skipped: [String] = []
@@ -94,32 +103,66 @@ public enum MarkdownReferences {
                 skipped.append(destination)
             }
         }
-        if let all = edits.isEmpty ? nil : holds(edits) {
-            result = all
-        } else if !edits.isEmpty {
-            // Some edit landed somewhere that only looks like a destination (inside code, say): keep each that holds alone,
-            // as many as the budget allows, then try the rest together, since the one at fault is usually among the first.
-            var accepted: [Edit] = []
-            let checks = min(maxSeparateChecks, budget / max(bytes.count, 1))
-            for edit in edits.prefix(checks) {
-                if let rewritten = holds(accepted + [edit]) {
-                    accepted.append(edit)
-                    result = rewritten
-                }
-            }
-            let rest = Array(edits.dropFirst(checks))
-            if !rest.isEmpty, let rewritten = holds(accepted + rest) {
-                result = rewritten
-            }
+        // Path links' and tags' edits first, then wiki links' on top, so a refused wiki look-alike (a query's, in code)
+        // can only cost other wiki links.
+        var checks = min(maxSeparateChecks, budget / max(bytes.count, 1))
+        for batch in [edits.filter { !$0.isWiki }, edits.filter(\.isWiki)] where !batch.isEmpty {
+            result = accepted(batch, onto: result, checks: &checks, holds: holds)
         }
         // What's reported is what the result still reads unrewritten, not each edit turned away: one turned away in a
         // comment or code was only a look-alike, and reporting it would cry wolf.
         for destination in unrewritten(from: original, to: result.document, transform: transform) {
             skip(destination)
         }
+        if let wiki {
+            for target in unrewritten(from: original, to: result.document, transform: wiki, counts: wikiTargetCounts) {
+                skip("[[" + target + "]]")
+            }
+        }
         let isChanged = result.bytes != bytes
         let reversal = isChanged ? reversal(of: result.edits, in: text) : .none
-        return Rewrite(bytes: result.bytes, skipped: skipped, isChanged: isChanged, reversal: reversal)
+        let targets = result.edits.filter(\.isWiki).map(\.destination)
+        return Rewrite(bytes: result.bytes, skipped: skipped, isChanged: isChanged, reversal: reversal, wikiTargets: targets)
+    }
+
+    /// `batch`'s edits on top of `base`'s: all, if they hold together; otherwise each that holds alone (some edit landed
+    /// somewhere that only looks like a destination, inside code, say), as many as `checks` allows, then the rest
+    /// together, since the one at fault is usually among the first.
+    private static func accepted(_ batch: [Edit], onto base: Applied, checks: inout Int, holds: ([Edit]) -> Applied?) -> Applied {
+        if let all = holds(base.edits + batch) {
+            return all
+        }
+        var result = base
+        var accepted = base.edits
+        let separate = min(checks, batch.count)
+        for edit in batch.prefix(separate) {
+            if let rewritten = holds(accepted + [edit]) {
+                accepted.append(edit)
+                result = rewritten
+            }
+        }
+        checks -= separate
+        let rest = Array(batch.dropFirst(separate))
+        if !rest.isEmpty, let rewritten = holds(accepted + rest) {
+            result = rewritten
+        }
+        return result
+    }
+
+    /// An edit for each candidate in `text` that `transform`, or `wiki` for a wiki link, maps, in order and apart.
+    private static func edits(in text: String, _ transform: (String) -> String?, wiki: ((String) -> String?)?) -> [Edit] {
+        var edits: [Edit] = []
+        for candidate in candidates(in: text, wiki: wiki != nil) {
+            let mapped = candidate.syntax == .wiki ? wiki?(candidate.destination) : transform(candidate.destination)
+            guard let new = mapped, new != candidate.destination, candidate.syntax != .wiki || isWikiTarget(new),
+                  edits.last.map({ $0.range.upperBound <= candidate.range.lowerBound }) ?? true else {
+                continue
+            }
+            let replacement = written(new, as: candidate.syntax)
+            let isWiki = candidate.syntax == .wiki
+            edits.append(Edit(range: candidate.range, replacement: replacement, destination: candidate.destination, isWiki: isWiki))
+        }
+        return edits
     }
 
     /// Edits applied, and what they gave.
@@ -146,8 +189,18 @@ public enum MarkdownReferences {
     /// The destinations `transform` maps that `rewritten` still reads more often than rewriting others into them
     /// accounts for: those some reference kept.
     private static func unrewritten(from original: MarkdownDocument, to rewritten: MarkdownDocument, transform: (String) -> String?) -> [String] {
-        let before = destinationCounts(in: original)
-        let after = destinationCounts(in: rewritten)
+        unrewritten(from: original, to: rewritten, transform: transform, counts: destinationCounts)
+    }
+
+    /// `unrewritten(from:to:transform:)`, of what `counts` counts.
+    private static func unrewritten(
+        from original: MarkdownDocument,
+        to rewritten: MarkdownDocument,
+        transform: (String) -> String?,
+        counts: (MarkdownDocument) -> [String: Int]
+    ) -> [String] {
+        let before = counts(original)
+        let after = counts(rewritten)
         var targets: [String: String] = [:]
         var produced: [String: Int] = [:]
         for (destination, count) in before {
@@ -213,9 +266,24 @@ public enum MarkdownReferences {
         return counts
     }
 
-    /// Every destination-shaped run in `text`, in order and without overlaps.
-    static func candidates(in text: String) -> [Candidate] {
-        let found = inlineDestinations(in: text) + definitionDestinations(in: text) + htmlDestinations(in: text)
+    /// Whether `target` can be written as a wiki link's target: nothing that would end it, or the link, early.
+    static func isWikiTarget(_ target: String) -> Bool {
+        !target.isEmpty && !target.contains { "[]|#".contains($0) || $0.isNewline }
+    }
+
+    /// Every destination-shaped run in `text`, in order and without overlaps; with `wiki`, wiki links' targets too.
+    static func candidates(in text: String, wiki: Bool = false) -> [Candidate] {
+        let paths = ordered(inlineDestinations(in: text) + definitionDestinations(in: text) + htmlDestinations(in: text))
+        guard wiki else {
+            return paths
+        }
+        // A path link's or tag's destination wins over a wiki link's target it overlaps.
+        let links = wikiCandidates(in: text).filter { link in !paths.contains { $0.range.overlaps(link.range) } }
+        return ordered(paths + links)
+    }
+
+    /// `found`, in order and without overlaps, the first of two that overlap kept.
+    private static func ordered(_ found: [Candidate]) -> [Candidate] {
         var ordered: [Candidate] = []
         for candidate in found.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
             if let last = ordered.last, candidate.range.lowerBound < last.range.upperBound {
@@ -263,6 +331,8 @@ public enum MarkdownReferences {
                 return "\"" + value + "\""
             }
             return value
+        case .wiki:
+            return destination
         }
     }
 
@@ -305,10 +375,14 @@ public enum MarkdownReferences {
             case .text(let text) where leaf.kind == .htmlBlock:
                 collect(html: text)
             case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
-                // A footnote shows its images where footnotes are shown.
+                // A footnote shows its images where footnotes are shown; one read as written, the images its scan finds,
+                // as a look-alike only costs a copy.
                 let reading = footnoteReading(text, references: document.references)
                 reading.contents.forEach(collect)
-                reading.raw.forEach { collect(html: String($0)) }
+                for body in reading.raw {
+                    collect(html: String(body))
+                    sources.formUnion(imageDestinations(in: String(body)))
+                }
             default:
                 break
             }
@@ -378,10 +452,12 @@ struct RewritePiece: Sendable, Equatable {
 }
 
 /// How a destination is written, which a rewrite of it keeps (`MarkdownReferences`).
-enum MarkdownReferenceSyntax {
+enum MarkdownReferenceSyntax: Equatable {
     /// A Markdown destination, written between `<` and `>` or bare; its range covers it, brackets included.
     case markdown(angled: Bool)
     /// An HTML attribute's value, or one URL in a `srcset`, inside the quotes `quote` (`nil` for an unquoted value);
     /// its range covers just that.
     case html(quote: Character?)
+    /// A wiki link's target, written as is (`MarkdownReferences+Wiki.swift`).
+    case wiki
 }

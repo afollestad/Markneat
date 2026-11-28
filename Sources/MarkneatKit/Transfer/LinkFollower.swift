@@ -14,6 +14,8 @@ public enum LinkFollower {
         public let url: URL
         let digest: Data
         let reversal: MarkdownReferences.Reversal
+        /// The wiki links' targets the reversal puts back, by name (`MarkdownReferences.Rewrite.wikiTargets`).
+        var wikiTargets: [String] = []
     }
 
     public struct Outcome: Sendable, Equatable {
@@ -32,15 +34,17 @@ public enum LinkFollower {
     /// or inside it, are skipped (`carried`): the move rewrote its own; a rename's aren't, as one climbing out through
     /// `..` and back in by the old name needs the new. A note is read only when its text names `old`'s name
     /// (`mentionsName`). `reportingSkipped` for notes known to lead there (an undo's), so one left unread is reported.
+    /// With the workspace's `root`, Obsidian's wiki links follow too, found by name in it (`LinkFollower+Wiki.swift`).
     public static func follow(
         from old: URL,
         to new: URL,
         in notes: [URL],
         carried: Bool = true,
         rewrites: RewriteExpectations?,
-        reportingSkipped: Bool = false
+        reportingSkipped: Bool = false,
+        root: URL? = nil
     ) -> Outcome {
-        let move = Move(old: old, new: new)
+        let move = Move(old: old, new: new, root: root)
         var outcome = Outcome()
         for note in notes where !carried || !move.isAtNew(note) {
             if !follow(note, move, rewrites: rewrites, into: &outcome), reportingSkipped {
@@ -54,9 +58,16 @@ public enum LinkFollower {
     /// written goes back byte for byte; one changed since is followed back from `new` to `old`, its edits kept. Returns
     /// the notes still leading to `new`.
     @discardableResult
-    public static func undo(_ followed: [FollowedNote], from old: URL, to new: URL, rewrites: RewriteExpectations?) -> [URL] {
+    public static func undo(
+        _ followed: [FollowedNote],
+        from old: URL,
+        to new: URL,
+        rewrites: RewriteExpectations?,
+        root: URL? = nil
+    ) -> [URL] {
         var unrestored: [URL] = []
         var changed: [URL] = []
+        var restoredByName: [(url: URL, targets: [String])] = []
         for note in followed {
             // A renamed folder's own note went back with it.
             let url = returned(note.url, from: new, to: old)
@@ -75,10 +86,18 @@ public enum LinkFollower {
             rewrites?.expect(rewriting: file.source.bytes, into: bytes)
             if (try? MarkdownFileStore.write(bytes, encoding: file.encoding, to: url, expecting: expectation(for: file))) == nil {
                 changed.append(url)
+            } else if !note.wikiTargets.isEmpty {
+                restoredByName.append((url, note.wikiTargets))
             }
         }
-        let back = follow(from: new, to: old, in: changed, carried: false, rewrites: rewrites, reportingSkipped: true)
+        let back = follow(from: new, to: old, in: changed, carried: false, rewrites: rewrites, reportingSkipped: true, root: root)
         unrestored += back.unrewritten
+        // A wiki link put back by name leads where it did only while its name still leads there alone: a file that took
+        // the name since (a new note) would have it lead there instead, so its note is reported.
+        if let root, !restoredByName.isEmpty {
+            let undone = Move(old: new, new: old, root: root)
+            unrestored += restoredByName.filter { $0.targets.contains { !undone.wikiLeadsToItem($0) } }.map(\.url)
+        }
         return unrestored
     }
 
@@ -109,7 +128,11 @@ public enum LinkFollower {
             guard let file = try? MarkdownFileStore.read(note) else {
                 return false
             }
-            let rewrite = MarkdownReferences.rewrite(file.source.bytes) { move.destination(for: $0, in: folder) }
+            let rewrite = MarkdownReferences.rewrite(
+                file.source.bytes,
+                { move.destination(for: $0, in: folder) },
+                wiki: move.wiki == nil ? nil : { move.wikiDestination(for: $0, in: folder) }
+            )
             guard rewrite.isChanged else {
                 if !rewrite.skipped.isEmpty {
                     outcome.unrewritten.append(note)
@@ -130,7 +153,8 @@ public enum LinkFollower {
                 outcome.unrewritten.append(note)
                 return true
             }
-            outcome.followed.append(FollowedNote(url: note, digest: Data(SHA256.hash(data: rewrite.bytes)), reversal: rewrite.reversal))
+            let digest = Data(SHA256.hash(data: rewrite.bytes))
+            outcome.followed.append(FollowedNote(url: note, digest: digest, reversal: rewrite.reversal, wikiTargets: rewrite.wikiTargets))
             if !rewrite.skipped.isEmpty {
                 outcome.unrewritten.append(note)
             }
@@ -164,7 +188,7 @@ public enum LinkFollower {
     }
 
     /// An item's move from `old` to `new`, as links name it.
-    private struct Move {
+    struct Move {
         /// Their paths past symbolic links (`canonical`), as each note's links are resolved and written from its own.
         let old: String
         let new: URL
@@ -172,13 +196,20 @@ public enum LinkFollower {
         let isCaseSensitive: Bool
         /// What every spelling of a link to it holds one of, its ASCII letters lowered (`LinkFollower.needles`).
         let needles: [[UInt8]]
+        /// The workspace's files, for wiki links, when its root is known.
+        let wiki: WikiIndex?
 
-        init(old: URL, new: URL) {
-            self.old = LinkFollower.canonical(old)
-            self.new = URL(fileURLWithPath: LinkFollower.canonical(new))
+        init(old: URL, new: URL, root: URL? = nil) {
+            let oldPath = LinkFollower.canonical(old)
+            let newPath = LinkFollower.canonical(new)
+            self.old = oldPath
+            self.new = URL(fileURLWithPath: newPath)
             let volume = new.deletingLastPathComponent()
-            isCaseSensitive = (try? volume.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames == true
+            let keys = try? volume.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+            let isCaseSensitive = keys?.volumeSupportsCaseSensitiveNames == true
+            self.isCaseSensitive = isCaseSensitive
             needles = LinkFollower.needles(for: old.deletingPathExtension().lastPathComponent)
+            wiki = root.map { WikiIndex(root: $0, old: old, new: new, isCaseSensitive: isCaseSensitive) }
         }
 
         func isAtNew(_ note: URL) -> Bool {

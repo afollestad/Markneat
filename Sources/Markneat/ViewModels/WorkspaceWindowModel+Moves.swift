@@ -128,7 +128,8 @@ extension WorkspaceWindowModel {
             return nil
         }
         let request = AssetAwareMover.Request(
-            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites
+            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
+            root: root
         )
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }

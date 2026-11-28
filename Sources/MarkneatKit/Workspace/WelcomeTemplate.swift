@@ -52,7 +52,7 @@ enum WelcomeTemplate {
     a copy, or a trip to the Trash
     - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \
     send them to another workspace too. A moved note takes its images along, its links keep working, and links to it \
-    from your other notes follow it, through renames too
+    from your other notes follow it, through renames too, Obsidian `[[wiki links]]` included
     - File ▸ Import Folder into iCloud Workspace… copies a folder of notes in, and Export Workspace… copies one out
     - ⇧⌘L opens the iCloud workspace you used last
     - Settings ▸ iCloud chooses whether workspaces and settings sync, and its Sync Again puts a workspace this Mac \

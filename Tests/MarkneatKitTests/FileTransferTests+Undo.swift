@@ -7,7 +7,7 @@ import MarkneatTestSupport
 
 /// Undoing a transfer (`AssetAwareMover.undo(_:trash:)`) and putting a trashed item back (`FileOperations.putBack`).
 extension FileTransferTests {
-    private func trash(in workspace: TemporaryFolder) -> DirectoryTrash {
+    func trash(in workspace: TemporaryFolder) -> DirectoryTrash {
         DirectoryTrash(directory: workspace.url.appendingPathComponent(".Trash-test", isDirectory: true))
     }
 

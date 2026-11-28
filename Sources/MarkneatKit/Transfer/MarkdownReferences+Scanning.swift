@@ -16,6 +16,32 @@ extension MarkdownReferences {
         return found
     }
 
+    /// The destination of each `![…](…)` in `text`, as read: the `](` closing the first `[` after the `!`, counting the
+    /// brackets between.
+    static func imageDestinations(in text: String) -> [String] {
+        var found: [String] = []
+        var searchStart = text.startIndex
+        while let marker = text.range(of: "![", range: searchStart..<text.endIndex) {
+            searchStart = marker.upperBound
+            var depth = 1
+            var index = marker.upperBound
+            // Its brackets read on only to the next `![`, so a line of them isn't read again for each.
+            while index < text.endIndex, depth > 0, !text[index].isNewline, !text[index...].hasPrefix("![") {
+                if text[index] == "[" {
+                    depth += 1
+                } else if text[index] == "]" {
+                    depth -= 1
+                }
+                index = text.index(after: index)
+            }
+            guard depth == 0, index < text.endIndex, text[index] == "(", let candidate = destination(in: text, from: text.index(after: index)) else {
+                continue
+            }
+            found.append(candidate.destination)
+        }
+        return found
+    }
+
     /// Each line opening, past any quote markers, list markers, and indentation, with `[label]:` and a destination.
     static func definitionDestinations(in text: String) -> [Candidate] {
         var found: [Candidate] = []

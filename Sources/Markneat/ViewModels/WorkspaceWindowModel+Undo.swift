@@ -165,7 +165,7 @@ extension WorkspaceWindowModel {
         // before would be missed.
         let notes = await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
         let rewrites = services.sessions.rewrites
-        return await Self.onFileQueue { LinkFollower.follow(from: old, to: new, in: notes, carried: carried, rewrites: rewrites) }
+        return await Self.onFileQueue { LinkFollower.follow(from: old, to: new, in: notes, carried: carried, rewrites: rewrites, root: root) }
     }
 
     /// Puts back the links that followed an item from `old` to `new`, once it's back at `old`, the open notes saved
@@ -176,7 +176,8 @@ extension WorkspaceWindowModel {
         }
         await saveOpenNotes()
         let rewrites = services.sessions.rewrites
-        return await Self.onFileQueue { LinkFollower.undo(followed, from: old, to: new, rewrites: rewrites) }
+        let root = root
+        return await Self.onFileQueue { LinkFollower.undo(followed, from: old, to: new, rewrites: rewrites, root: root) }
     }
 
     /// Runs `work`, which reads many of the workspace's notes, on a dispatch queue rather than as a task: a read stuck on
@@ -355,15 +356,10 @@ extension WorkspaceWindowModel {
             return
         }
         // This window's note, and another's by where it is, as a workspace can hold another's folder: asked only of one
-        // with typing to commit, as it reads the disk.
-        for model in services.windows.models {
-            guard let session = model.document?.session else {
-                continue
-            }
-            let isHere = { places.contains { DocumentSessionRegistry.isAt(session.url, orWithin: $0) } }
-            guard model === self || session.hasUncommittedEdits && isHere() else {
-                continue
-            }
+        // with typing to commit, as it reads the disk (off the main actor).
+        let others = services.windows.models.filter { $0 !== self && $0.document?.session?.hasUncommittedEdits == true }
+        let here = await DocumentSessionRegistry.whichAreAt(others.compactMap { $0.document?.session?.url }, orWithin: places)
+        for model in [self] + zip(others, here).filter(\.1).map(\.0) {
             await model.document?.commitPendingText(finishingCompositions: false)
         }
         for place in places {
