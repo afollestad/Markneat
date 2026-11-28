@@ -75,40 +75,31 @@ extension WorkspaceWindowModel {
         guard let name else {
             return
         }
-        do {
-            let newPath = try await rename(path, to: name)
-            services.workspaceState.setAutoNamed(false, newPath, in: workspace)
-        } catch {
-            self.error = WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error)
+        await undoably("Rename") { [self] in
+            do {
+                let state = services.workspaceState
+                let wasAutoNamed = state.isAutoNamed(path, in: workspace)
+                let newPath = try await rename(path, to: name)
+                state.setAutoNamed(false, newPath, in: workspace)
+                return newPath == path ? nil : renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed)
+            } catch {
+                self.error = WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error)
+                return nil
+            }
         }
     }
 
     /// Moves `path` to the Trash, letting go of the open file first when it's inside.
     func moveToTrash(_ path: String) async {
-        guard let root else {
-            return
-        }
-        func holdsOpenFile() -> Bool {
-            openFile.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
-        }
-        if holdsOpenFile() {
-            await closeOpenFile()
-            guard !holdsOpenFile() else {
-                return
+        await undoably("Move to Trash") { [self] in
+            do {
+                // Edits that won't save keep the open file: discarding them, should the person choose to, goes on to
+                // trash it (`trashItem`).
+                return try await trashItem(path)
+            } catch {
+                self.error = WorkspaceError("Couldn't Move “\((path as NSString).lastPathComponent)” to the Trash", error)
+                return nil
             }
-        }
-        let files = services.files
-        let url = WorkspacePaths.url(of: path, in: root)
-        do {
-            try await Self.offMain { try files.moveToTrash(url) }
-            services.workspaceState.itemRemoved(path, in: workspace)
-            expandedFolders = expandedFolders.filter { $0 != path && !$0.hasPrefix(path + "/") }
-            if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
-                self.selectedPath = nil
-            }
-            await load(WorkspacePaths.parent(of: path))
-        } catch {
-            self.error = WorkspaceError("Couldn't Move “\(url.lastPathComponent)” to the Trash", error)
         }
     }
 

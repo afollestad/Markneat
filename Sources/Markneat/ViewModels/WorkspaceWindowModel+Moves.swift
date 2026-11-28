@@ -93,25 +93,17 @@ extension WorkspaceWindowModel {
     /// Moves or copies `path` to `destination`, one transfer at a time, each after the one before: a second planned
     /// while the first runs would read paths and images the first is changing.
     func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
-        let previous = transferring
-        let task = Task {
-            await previous?.value
+        await undoably(copying ? "Copy" : "Move") { [self] in
             await performTransfer(path, to: destination, copying: copying)
         }
-        transferring = task
-        await task.value
     }
 
-    private func performTransfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
-        // A file switch under way may be about to open the item; it settles first, so what's open is what's checked.
-        while let latest = switching {
-            await latest.value
-            if switching == latest {
-                break
-            }
-        }
+    /// Moves or copies `path` now, showing what went wrong should it fail; the step that undoes it, or `nil` when
+    /// nothing went.
+    func performTransfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async -> FileUndoStep? {
+        await settleSwitching()
         guard isActive, let root, !path.isEmpty else {
-            return
+            return nil
         }
         // A rename open on what moves ends first, as Escape would: its row goes away, maybe before the move is done
         // (the folder watcher can list the old folder first), and a field committing then would rename a file that's gone.
@@ -120,7 +112,9 @@ extension WorkspaceWindowModel {
         }
         // Where it goes is worked out now, after the wait: a workspace renamed meanwhile has moved its folder.
         guard let (folder, target) = resolved(destination, in: root) else {
-            return
+            let name = (path as NSString).lastPathComponent
+            error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", message: "The workspace it was going to is gone.")
+            return nil
         }
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
@@ -131,7 +125,7 @@ extension WorkspaceWindowModel {
         let isLink = (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         let reopening = isLink && !copying ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
         guard await settleOpenFile(within: path, leaving: crosses && !copying || reopening != nil) else {
-            return
+            return nil
         }
         let request = AssetAwareMover.Request(item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses)
         renamingFrom.insert(path)
@@ -141,8 +135,10 @@ extension WorkspaceWindowModel {
             outcome = try await Self.offMain { try AssetAwareMover.transfer(request) }
         } catch {
             self.error = WorkspaceError(copying ? "Couldn't Copy “\(itemName)”" : "Couldn't Move “\(itemName)”", error)
-            return
+            return nil
         }
+        // Moved out of this workspace, what this Mac remembered of it goes, and comes back should the move be undone.
+        let marks = crosses && !copying ? services.workspaceState.marks(within: path, in: workspace) : nil
         if !crosses, let landed = itemPath(of: outcome.destination) {
             await landedHere(path, at: landed, copying: copying)
             if let reopening {
@@ -154,6 +150,7 @@ extension WorkspaceWindowModel {
             await left(path)
         }
         reportUnrewritten(outcome.unrewritten)
+        return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks) }
     }
 
     /// The folder `destination` names now, and the workspace it's in; `nil` for a workspace that's gone.
@@ -181,7 +178,7 @@ extension WorkspaceWindowModel {
 
     /// Saves the open file if it's `path` or inside it, so what goes is what's shown; closes it instead when it's
     /// `leaving` the workspace. `false` when edits that won't save keep it here.
-    private func settleOpenFile(within path: String, leaving: Bool) async -> Bool {
+    func settleOpenFile(within path: String, leaving: Bool) async -> Bool {
         guard let openFile, openFile == path || openFile.hasPrefix(path + "/") else {
             return true
         }
@@ -211,7 +208,7 @@ extension WorkspaceWindowModel {
     }
 
     /// `path` moved, or was copied, to `landed` in this workspace: the sidebar follows it there and shows it.
-    private func landedHere(_ path: String, at landed: String, copying: Bool) async {
+    func landedHere(_ path: String, at landed: String, copying: Bool) async {
         if !copying, landed != path {
             services.workspaceState.itemMoved(from: path, to: landed, in: workspace)
             expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: landed) })
@@ -246,12 +243,7 @@ extension WorkspaceWindowModel {
 
     /// `path` moved out of this workspace.
     private func left(_ path: String) async {
-        services.workspaceState.itemRemoved(path, in: workspace)
-        expandedFolders = expandedFolders.filter { $0 != path && !$0.hasPrefix(path + "/") }
-        persistExpandedFolders()
-        if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
-            self.selectedPath = nil
-        }
+        forgetItem(path)
         await load(WorkspacePaths.parent(of: path))
     }
 }

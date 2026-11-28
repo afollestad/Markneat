@@ -13,6 +13,29 @@ public enum MarkdownReferences {
         /// once, in order.
         public let skipped: [String]
         public let isChanged: Bool
+        /// The edits made, undone, which give back the bytes as they were from `bytes` alone.
+        public let reversal: Reversal
+    }
+
+    /// A rewrite's edits undone: each range of the rewritten bytes and what it held before, so undoing a move puts a
+    /// note back byte for byte without keeping the whole of it.
+    public struct Reversal: Sendable, Equatable {
+        let pieces: [RewritePiece]
+
+        public static let none = Reversal(pieces: [])
+
+        public var isEmpty: Bool {
+            pieces.isEmpty
+        }
+
+        /// `rewritten`, the very bytes the rewrite gave, as they were before it.
+        public func undo(_ rewritten: [UInt8]) -> [UInt8] {
+            var bytes = rewritten
+            for piece in pieces.reversed() {
+                bytes.replaceSubrange(piece.offset..<(piece.offset + piece.length), with: piece.original)
+            }
+            return bytes
+        }
     }
 
     /// One destination as written.
@@ -57,12 +80,12 @@ public enum MarkdownReferences {
             edits.append(Edit(range: candidate.range, replacement: written(new, as: candidate.syntax), destination: candidate.destination))
         }
         let original = parsed ?? MarkdownParser.parse(SourceBuffer(bytes: bytes))
-        func holds(_ applied: [Edit]) -> (bytes: [UInt8], document: MarkdownDocument)? {
+        func holds(_ applied: [Edit]) -> Applied? {
             let rewritten = Array(apply(applied, to: text).utf8)
             let document = MarkdownParser.parse(SourceBuffer(bytes: rewritten))
-            return readsAsRewrite(of: original, document, transform: transform) ? (rewritten, document) : nil
+            return readsAsRewrite(of: original, document, transform: transform) ? Applied(bytes: rewritten, document: document, edits: applied) : nil
         }
-        var result = (bytes: bytes, document: original)
+        var result = Applied(bytes: bytes, document: original, edits: [])
         var skipped: [String] = []
         var isSkipped: Set<String> = []
         func skip(_ destination: String) {
@@ -93,7 +116,30 @@ public enum MarkdownReferences {
         for destination in unrewritten(from: original, to: result.document, transform: transform) {
             skip(destination)
         }
-        return Rewrite(bytes: result.bytes, skipped: skipped, isChanged: result.bytes != bytes)
+        let isChanged = result.bytes != bytes
+        let reversal = isChanged ? reversal(of: result.edits, in: text) : .none
+        return Rewrite(bytes: result.bytes, skipped: skipped, isChanged: isChanged, reversal: reversal)
+    }
+
+    /// Edits applied, and what they gave.
+    private struct Applied {
+        let bytes: [UInt8]
+        let document: MarkdownDocument
+        let edits: [Edit]
+    }
+
+    /// `edits`, applied to `text`, undone: offsets move by what each edit before added or took away.
+    private static func reversal(of edits: [Edit], in text: String) -> Reversal {
+        var pieces: [RewritePiece] = []
+        var shift = 0
+        for edit in edits.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
+            let start = text.utf8.distance(from: text.startIndex, to: edit.range.lowerBound)
+            let original = Array(text[edit.range].utf8)
+            let length = edit.replacement.utf8.count
+            pieces.append(RewritePiece(offset: start + shift, length: length, original: original))
+            shift += length - original.count
+        }
+        return Reversal(pieces: pieces)
     }
 
     /// The destinations `transform` maps that `rewritten` still reads more often than rewriting others into them
@@ -312,6 +358,14 @@ public enum MarkdownReferences {
         }
         return result + text[written...]
     }
+}
+
+/// One edit of a rewrite, undone (`MarkdownReferences.Reversal`): where its replacement starts in the rewritten bytes,
+/// how long it is, and what it replaced.
+struct RewritePiece: Sendable, Equatable {
+    let offset: Int
+    let length: Int
+    let original: [UInt8]
 }
 
 /// How a destination is written, which a rewrite of it keeps (`MarkdownReferences`).

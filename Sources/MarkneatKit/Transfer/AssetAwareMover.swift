@@ -41,6 +41,8 @@ public enum AssetAwareMover {
         /// Markdown files, where they landed, with a reference that couldn't be rewritten: one inside raw text such as
         /// a footnote, or in a file too large, or not text, to read and write back as it was.
         public let unrewritten: [URL]
+        /// What undoing the transfer needs (`undo(_:trash:)`); `nil` when nothing moved.
+        public let undo: Undo?
     }
 
     /// Larger Markdown files travel as they are: reading one back twice to check a rewrite would take too long.
@@ -57,7 +59,7 @@ public enum AssetAwareMover {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSURLErrorKey: folder, NSFilePathErrorKey: folder.path])
         }
         if request.mode == .move, item.deletingLastPathComponent().canonicalFilePath == folder.canonicalFilePath {
-            return Outcome(destination: request.item, unrewritten: [])
+            return Outcome(destination: request.item, unrewritten: [], undo: nil)
         }
         let destination = try FileOperations.destination(for: item, in: folder)
         let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -92,7 +94,7 @@ public enum AssetAwareMover {
             reaim(destination, whichLedTo: linkTarget, from: item.deletingLastPathComponent())
         }
         let unrewritten = unread + documents.filter { !plan.rewrite($0) }.map(\.landing)
-        return Outcome(destination: destination, unrewritten: unrewritten)
+        return Outcome(destination: destination, unrewritten: unrewritten, undo: plan.undo(linkTarget: linkTarget))
     }
 
     /// Points `link`, a symbolic link that moved or was copied, at what it led to from `folder`, where it was: a
@@ -103,17 +105,28 @@ public enum AssetAwareMover {
             return
         }
         let resolved = URL(fileURLWithPath: folder.appendingPathComponent(target).standardizedFileURL.path)
-        let reaimed = relativePath(of: resolved, from: link.deletingLastPathComponent())
-        guard reaimed != target else {
-            return
+        retarget(link, to: relativePath(of: resolved, from: link.deletingLastPathComponent()))
+    }
+
+    /// Points the symbolic link `link` at `target`, the new link taking the old one's place in one step, so it never
+    /// goes missing; returns whether it leads there. Anything but a link stays as it is, never replaced by one.
+    @discardableResult
+    static func retarget(_ link: URL, to target: String) -> Bool {
+        guard let current = try? FileManager.default.destinationOfSymbolicLink(atPath: link.path) else {
+            return false
+        }
+        guard current != target else {
+            return true
         }
         let temporary = link.deletingLastPathComponent().appendingPathComponent(".markneat-link-\(UUID().uuidString)")
-        guard (try? FileManager.default.createSymbolicLink(atPath: temporary.path, withDestinationPath: reaimed)) != nil else {
-            return
+        guard (try? FileManager.default.createSymbolicLink(atPath: temporary.path, withDestinationPath: target)) != nil else {
+            return false
         }
         if rename(temporary.path, link.path) != 0 {
             try? FileManager.default.removeItem(at: temporary)
+            return false
         }
+        return true
     }
 
     /// Folders a moved folder's walk never enters: tools' files, thousands of them, and no notes of the person's.

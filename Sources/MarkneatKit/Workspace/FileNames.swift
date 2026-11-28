@@ -39,6 +39,12 @@ public enum FileNames {
         return number >= 2
     }
 
+    /// Whether anything is at `url`, a symbolic link counting as itself, unfollowed: one leading nowhere from where it
+    /// is (out of the Trash, say) is still there.
+    static func exists(_ url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+
     /// Whether something already exists at `candidate`, other than `excluding` itself. Symlinks count without being
     /// followed, so a broken one still holds its name.
     static func isTaken(_ candidate: URL, excluding: URL?) -> Bool {

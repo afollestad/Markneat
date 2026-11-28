@@ -109,7 +109,7 @@ struct WorkspaceWindow: View {
         switch model.confirmation {
         case .deleteICloudWorkspace(let id):
             "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
-        case .discardUnsavedEdits(let file, _):
+        case .discardUnsavedEdits(let file, _, _):
             "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
         case .openLink(let url):
             "Open “\(url.absoluteString)”?"
@@ -138,8 +138,10 @@ private struct WorkspaceConfirmationActions: View {
         switch confirmation {
         case .deleteICloudWorkspace(let id):
             Button("Delete", role: .destructive) { Task { await model.deleteICloudWorkspace(id) } }
-        case .discardUnsavedEdits(_, let next):
-            Button("Discard Changes", role: .destructive) { Task { await model.discardUnsavedEdits(then: next) } }
+        case .discardUnsavedEdits(_, let next, let trashing):
+            Button("Discard Changes", role: .destructive) {
+                Task { await model.discardUnsavedEdits(then: next, trashing: trashing) }
+            }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
         }

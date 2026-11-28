@@ -33,6 +33,8 @@ struct TransferPlan {
     /// (`../trip/B.md` in `Trip`) only matches the folder through the disk.
     private var withinItem: [String: String] = [:]
     private var failedDocuments: Set<URL> = []
+    /// The notes landed, as they landed (rewritten or not), for undoing the transfer.
+    private var landedNotes: [AssetAwareMover.LandedNote] = []
 
     init(item: URL, destination: URL, isFolder: Bool, request: AssetAwareMover.Request) {
         self.item = item
@@ -133,13 +135,38 @@ struct TransferPlan {
             let written = try? MarkdownFileStore.write(rewrite.bytes, encoding: landed.encoding, to: document.landing, expecting: expectation)
             guard written != nil else {
                 failedDocuments.insert(document.landing)
+                landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: landed.source.bytes, reversal: .none))
                 return false
             }
+            landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: rewrite.bytes, reversal: rewrite.reversal))
+        } else {
+            landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: landed.source.bytes, reversal: .none))
         }
         if !isComplete {
             failedDocuments.insert(document.landing)
         }
         return isComplete
+    }
+
+    /// What undoing this transfer needs, once its item went and its notes were rewritten; `linkTarget` is what the item,
+    /// a symbolic link, led to as it was.
+    func undo(linkTarget: String?) -> AssetAwareMover.Undo {
+        let made = Set(created)
+        // Each copy with the folder of the note it was made for.
+        let copies = carried.values.filter(made.contains).map { ($0, destination.deletingLastPathComponent()) }
+            + outsideCopies.filter { made.contains($0.value) }.map { ($0.value, $0.key.directory) }
+        return AssetAwareMover.Undo(
+            mode: request.mode,
+            item: item,
+            destination: destination,
+            notes: landedNotes,
+            copies: copies.compactMap { AssetAwareMover.LandedFile(url: $0.0, noteFolder: $0.1) },
+            folders: created.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true },
+            linkTarget: linkTarget,
+            landedLinkTarget: linkTarget == nil ? nil : try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path),
+            tree: request.mode == .copy ? AssetAwareMover.tree(of: destination) : [:],
+            landedIdentity: request.mode == .move ? FileIdentity(of: destination) : nil
+        )
     }
 
     /// What `destination`, written in `document`, becomes once it lands; `nil` when it stays as written.

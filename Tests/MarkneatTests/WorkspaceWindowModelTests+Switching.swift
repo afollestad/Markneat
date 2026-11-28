@@ -198,7 +198,7 @@ extension WorkspaceWindowModelTests {
 
         window.select("A.md")
         try await waitUntil { window.confirmation != nil }
-        guard case .discardUnsavedEdits(_, let next) = window.confirmation else {
+        guard case .discardUnsavedEdits(_, let next, _) = window.confirmation else {
             Issue.record("Expected the question about discarding")
             return
         }
@@ -283,6 +283,37 @@ extension WorkspaceWindowModelTests {
         await opening.value
         #expect(window.openFile == "A.md")
         #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Welcome.md").path))
+        await window.deactivate()
+    }
+
+    /// ⌘⌫ on the open file whose edits won't save asks to discard them; discarding goes on to move it to the Trash, as
+    /// asked, rather than only closing it.
+    @Test
+    func discardingTheOpenFilesEditsToTrashItTrashesIt() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        let welcome = notes.appendingPathComponent("Welcome.md")
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let document = try #require(window.document)
+        let session = try #require(document.session)
+        try await waitUntil { document.isTextLoaded }
+        session.edit { $0 = MarkdownParser.parse(SourceBuffer("# Mine\n")) }
+        try coordinatedWrite("# Theirs\n", to: session.url)
+        try await waitUntil { session.hasConflict }
+
+        await window.moveToTrash("Welcome.md")
+        guard case .discardUnsavedEdits(_, nil, let trashing?) = window.confirmation else {
+            Issue.record("Expected the question about discarding, going on to the Trash")
+            return
+        }
+        #expect(trashing == "Welcome.md")
+        #expect(FileManager.default.fileExists(atPath: welcome.path), "Not before the edits are discarded")
+        window.confirmation = nil
+        await window.discardUnsavedEdits(then: nil, trashing: trashing)
+        #expect(window.openFile == nil)
+        #expect(!FileManager.default.fileExists(atPath: welcome.path))
         await window.deactivate()
     }
 

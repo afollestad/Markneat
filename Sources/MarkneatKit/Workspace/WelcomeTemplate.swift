@@ -48,7 +48,8 @@ enum WelcomeTemplate {
     - ⌘P prints, and File ▸ Export as PDF… and Export as HTML… save copies to share
     - Writing Tools, in the menu when you Control-click a selection, proofread or rewrite it across paragraphs, and ⌘Z \
     undoes it all at once
-    - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash
+    - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash; there, ⌘Z undoes a rename, a move, \
+    a copy, or a trip to the Trash
     - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \
     send them to another workspace too. A moved note takes its images along, and its links keep working
     - File ▸ Import Folder into iCloud Workspace… copies a folder of notes in, and Export Workspace… copies one out

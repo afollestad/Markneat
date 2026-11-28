@@ -146,6 +146,25 @@ public final class WorkspaceStateStore {
         }
     }
 
+    /// What this Mac remembers of `path` and everything below it (auto-naming, web images allowed, folders open), for
+    /// giving it back should the item come back (`restore(_:in:)`), as undoing its move to the Trash does.
+    public func marks(within path: String, in workspace: WorkspaceRef) -> ItemMarks {
+        let state = state(for: workspace)
+        return ItemMarks(
+            autoNamed: state.autoNamedFiles.filter { Self.isWithin($0, path) },
+            remoteImages: state.remoteImageFiles.filter { Self.isWithin($0, path) },
+            expanded: state.expandedFolders.filter { Self.isWithin($0, path) }
+        )
+    }
+
+    public func restore(_ marks: ItemMarks, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            state.autoNamedFiles.formUnion(marks.autoNamed)
+            state.remoteImageFiles.formUnion(marks.remoteImages)
+            state.expandedFolders.formUnion(marks.expanded)
+        }
+    }
+
     /// Forgets `path` and everything below it, after it's deleted or moved out of the workspace.
     public func itemRemoved(_ path: String, in workspace: WorkspaceRef) {
         update(workspace) { state in
@@ -203,4 +222,14 @@ public final class WorkspaceStateStore {
         // View state is a convenience; losing a write costs a remembered selection, never a document.
         try? file.save(states)
     }
+}
+
+/// What `WorkspaceStateStore` remembers of one item and what's inside it (`marks(within:in:)`).
+public struct ItemMarks: Sendable, Equatable {
+    public var autoNamed: Set<String>
+    public var remoteImages: Set<String>
+    public var expanded: Set<String>
+
+    /// Nothing remembered.
+    public static let nothing = ItemMarks(autoNamed: [], remoteImages: [], expanded: [])
 }

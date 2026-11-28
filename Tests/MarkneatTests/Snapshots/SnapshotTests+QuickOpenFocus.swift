@@ -104,7 +104,7 @@ extension SnapshotTests {
         let question = hosted.window.confirmation
         _ = await hosted.settle { hosted.host.attachedSheet != nil }
         hosted.window.confirmation = nil
-        if discarding, case .discardUnsavedEdits(_, let next) = question {
+        if discarding, case .discardUnsavedEdits(_, let next, _) = question {
             await hosted.window.discardUnsavedEdits(then: next)
             #expect(hosted.window.openFile == "B.md")
             let opened = try await hosted.list()
@@ -142,7 +142,7 @@ extension SnapshotTests {
         hosted.window.openQuickly("B.md")
         try await waitUntil { hosted.window.confirmation != nil }
         #expect(await hosted.settle { hosted.searchFieldHasKeyboard })
-        guard case .discardUnsavedEdits(_, let next) = hosted.window.confirmation else {
+        guard case .discardUnsavedEdits(_, let next, _) = hosted.window.confirmation else {
             Issue.record("Expected the question about discarding")
             await hosted.window.deactivate()
             return

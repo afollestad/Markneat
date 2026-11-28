@@ -149,7 +149,7 @@ extension WorkspaceSync {
         mergeContents(of: old, into: new, root: root, in: zone)
         let source = root.appendingPathComponent(old, isDirectory: true)
         if !Self.holdsFiles(source) {
-            try? trash.trash(source)
+            _ = try? trash.trash(source)
         }
     }
 

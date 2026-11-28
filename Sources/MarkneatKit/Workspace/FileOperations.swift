@@ -70,8 +70,33 @@ public struct FileOperations: Sendable {
         return destination
     }
 
-    public func moveToTrash(_ url: URL) throws {
-        try trash.trash(url)
+    /// Moves `url` to the Trash and returns what's there now, for putting it back; `nil` when the Trash didn't say where.
+    @discardableResult
+    public func moveToTrash(_ url: URL) throws -> TrashedItem? {
+        try trash.trash(url).map { TrashedItem(url: $0, identity: FileIdentity(of: $0)) }
+    }
+
+    /// Undoes a move or copy (`AssetAwareMover.undo(_:trash:)`), whose image copies go to this Trash; returns the notes
+    /// whose links couldn't be put back.
+    @discardableResult
+    public func undo(_ transfer: AssetAwareMover.Undo) throws -> [URL] {
+        try AssetAwareMover.undo(transfer, trash: trash)
+    }
+
+    /// Puts `trashed`, an item `moveToTrash(_:)` sent to the Trash, back at `original`, as undoing the move does; only
+    /// when that very item is still there (not another put where it was once the Trash was emptied) and nothing has
+    /// taken its place since.
+    public func putBack(_ trashed: TrashedItem, to original: URL) throws {
+        guard FileNames.exists(trashed.url), trashed.identity?.isSame(as: FileIdentity(of: trashed.url)) != false else {
+            throw FileUndoError.gone(original)
+        }
+        guard FileNames.exists(original.deletingLastPathComponent()) else {
+            throw FileUndoError.gone(original.deletingLastPathComponent())
+        }
+        guard !FileNames.isTaken(original, excluding: trashed.url) else {
+            throw FileUndoError.placeTaken(original)
+        }
+        try CoordinatedFiles.move(trashed.url, to: original)
     }
 
     /// Moves `url` into `folder`, numbering its name when `folder` already has one like it, and returns where it went.
@@ -103,5 +128,40 @@ public struct FileOperations: Sendable {
         let pathExtension = isFolder ? "" : url.pathExtension
         let stem = pathExtension.isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
         return FileNames.unique(stem: stem, pathExtension: pathExtension, in: folder)
+    }
+}
+
+/// An item `FileOperations.moveToTrash(_:)` sent to the Trash: where it is there, and which file it is.
+public struct TrashedItem: Sendable, Equatable {
+    public let url: URL
+    let identity: FileIdentity?
+}
+
+/// Which file something is, unfollowed, across moves on its volume and saves that replace it: its volume's UUID (which,
+/// unlike its device number, holds across the volume being ejected and connected again), its file number, and its
+/// creation date, which a save through `MarkdownFileStore` keeps though the file it swaps in has a new number.
+public struct FileIdentity: Sendable, Equatable {
+    let volume: String?
+    let file: Int
+    let created: Date?
+
+    public init?(of url: URL) {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let file = (attributes[.systemFileNumber] as? NSNumber)?.intValue else {
+            return nil
+        }
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.volumeUUIDStringKey])
+        volume = values?.volumeUUIDString
+        self.file = file
+        created = attributes[.creationDate] as? Date
+    }
+
+    /// Whether `other`, read since, is the same file: on the same volume, with the same number or, once saved since,
+    /// the same creation date. `nil` (unreadable) is never the same.
+    public func isSame(as other: FileIdentity?) -> Bool {
+        guard let other, volume == other.volume else {
+            return false
+        }
+        return file == other.file || created != nil && created == other.created
     }
 }

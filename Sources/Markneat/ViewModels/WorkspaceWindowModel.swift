@@ -141,8 +141,16 @@ final class WorkspaceWindowModel {
     /// The print or PDF under way (`isPrinting`), from asking where a PDF goes until the print panel closes.
     var exporting: Task<Void, Never>?
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
-    /// The move or copy under way, which the next one waits for (`transfer(_:to:copying:)`).
+    /// The file operation or undo under way, which the next one waits for (`serially`).
     @ObservationIgnored var transferring: Task<Void, Never>?
+    /// The undo manager tests hand in, as there's no window (`fileUndoManager`).
+    @ObservationIgnored var undoManagerOverride: UndoManager?
+    /// The file steps on the undo manager, or under way, for taking them off (`dropAllFileUndo`).
+    @ObservationIgnored var fileUndoSteps = NSHashTable<FileUndoStep>.weakObjects()
+    /// How many file steps went on the undo manager (`FileUndoStep.registeredAt`).
+    @ObservationIgnored var fileUndoCount = 0
+    /// The undo or redo last started (`runFileUndo`), which tests wait for.
+    @ObservationIgnored var lastFileUndo: Task<Void, Never>?
     /// Follows what Quick Open ranks while it shows (`rankQuickOpen()`), and how many rankings it has made, which tests
     /// count.
     @ObservationIgnored var quickOpenRanker: Task<Void, Never>?
@@ -280,6 +288,8 @@ final class WorkspaceWindowModel {
             return
         }
         isActive = false
+        // Its file operations' steps go with it: the window that undoes them is closing.
+        dropAllFileUndo()
         monitor?.stop()
         monitor = nil
         autoNameTimer?.cancel()

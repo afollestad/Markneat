@@ -125,9 +125,10 @@ extension WorkspaceWindowModel {
     }
 
     /// Closes the open file. Its edits couldn't be saved when it's still open after; the window then asks whether to
-    /// discard them. A switch asked for meanwhile may have opened another file, so callers check what's open now.
-    func closeOpenFile() async {
-        await switchDocument(to: nil, focusingEditor: false)
+    /// discard them, and to go on to move `trashing` to the Trash once they are. A switch asked for meanwhile may have
+    /// opened another file, so callers check what's open now.
+    func closeOpenFile(trashing: String? = nil) async {
+        await switchDocument(to: nil, focusingEditor: false, trashing: trashing)
         // A newer switch skips this one; wait for it, and any after it, so what's open now is settled.
         while let latest = switching {
             await latest.value
@@ -139,7 +140,7 @@ extension WorkspaceWindowModel {
 
     /// One switch at a time: each waits for the one before, and only the latest asked for goes ahead, so picking files
     /// faster than they save never leaves the editor on one file and the sidebar on another.
-    private func switchDocument(to path: String?, focusingEditor: Bool) async {
+    private func switchDocument(to path: String?, focusingEditor: Bool, trashing: String? = nil) async {
         switchesUnderway += 1
         defer { switchesUnderway -= 1 }
         if path != quickOpenPick {
@@ -156,20 +157,20 @@ extension WorkspaceWindowModel {
             guard generation == switchGeneration, isActive else {
                 return
             }
-            await performSwitch(to: path, focusingEditor: focusingEditor)
+            await performSwitch(to: path, focusingEditor: focusingEditor, trashing: trashing)
         }
         switching = task
         await task.value
     }
 
-    private func performSwitch(to path: String?, focusingEditor: Bool) async {
+    private func performSwitch(to path: String?, focusingEditor: Bool, trashing: String?) async {
         if let path, path == openFile {
             if focusingEditor {
                 focusEditor()
             }
             return
         }
-        guard await closeDocument(switchingTo: path), isActive, let path, let root else {
+        guard await closeDocument(switchingTo: path, trashing: trashing), isActive, let path, let root else {
             return
         }
         openFile = path
@@ -219,8 +220,8 @@ extension WorkspaceWindowModel {
     }
 
     /// Saves and lets go of the open file. Typing that lands while it saves is saved too; edits that won't save keep it
-    /// open and ask whether to discard them before going to `next`.
-    private func closeDocument(switchingTo next: String?) async -> Bool {
+    /// open and ask whether to discard them before going to `next`, or moving `trashing` to the Trash.
+    private func closeDocument(switchingTo next: String?, trashing: String?) async -> Bool {
         guard let document, let openFile else {
             return true
         }
@@ -243,7 +244,7 @@ extension WorkspaceWindowModel {
             guard released else {
                 // The sidebar goes back to the file still open, so its keys act on that, not the one asked for.
                 selectedPath = openFile
-                confirmation = .discardUnsavedEdits(file: openFile, then: next)
+                confirmation = .discardUnsavedEdits(file: openFile, then: next, trashing: trashing)
                 if let next, next == quickOpenPick {
                     // Before the question shows: a sheet over a window with nothing holding the keyboard (Quick Open
                     // let go of it) gives the window's first key view the keyboard. It goes back where it was instead,
@@ -263,8 +264,9 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    /// Lets go of the open file's unsaved edits and goes where the person was headed.
-    func discardUnsavedEdits(then next: String?) async {
+    /// Lets go of the open file's unsaved edits and goes where the person was headed: to `next`, or on to move
+    /// `trashing` to the Trash, which those edits had kept from going.
+    func discardUnsavedEdits(then next: String?, trashing: String? = nil) async {
         // A Quick Open pick's file takes the keyboard from where the pick put it back as the question showed
         // (`keyboardForPick`), not from where the person has put it since.
         let handsOnKeyboard = next != nil && quickOpenPickAsked == next && keyboardForPick != nil
@@ -295,6 +297,8 @@ extension WorkspaceWindowModel {
             if handsOnKeyboard, openFile == next {
                 focusOpenFileIfFree()
             }
+        } else if let trashing {
+            await moveToTrash(trashing)
         }
     }
 

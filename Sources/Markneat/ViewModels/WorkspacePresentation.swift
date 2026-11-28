@@ -20,8 +20,9 @@ enum WorkspaceSheet: Identifiable, Equatable {
 enum WorkspaceConfirmation: Identifiable, Equatable {
     /// Deleting an iCloud workspace moves its folder to the Trash.
     case deleteICloudWorkspace(WorkspaceID)
-    /// The open file has edits that couldn't be saved; switching to `then` (or closing, for `nil`) would lose them.
-    case discardUnsavedEdits(file: String, then: String?)
+    /// The open file has edits that couldn't be saved; switching to `then` (or closing, for `nil`) would lose them, as
+    /// would moving `trashing` (it or a folder holding it) to the Trash, which discarding then goes on to do.
+    case discardUnsavedEdits(file: String, then: String?, trashing: String?)
     /// A link whose scheme could open any app, ⌘-clicked.
     case openLink(URL)
 
@@ -31,8 +32,8 @@ enum WorkspaceConfirmation: Identifiable, Equatable {
             "link-\(url.absoluteString)"
         case .deleteICloudWorkspace(let id):
             "delete-\(id.rawValue)"
-        case .discardUnsavedEdits(let file, let then):
-            "discard-\(file)-\(then ?? "")"
+        case .discardUnsavedEdits(let file, let then, let trashing):
+            "discard-\(file)-\(then ?? "")-\(trashing ?? "")"
         }
     }
 }

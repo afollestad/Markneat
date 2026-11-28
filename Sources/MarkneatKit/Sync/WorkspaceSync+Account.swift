@@ -95,7 +95,7 @@ extension WorkspaceSync {
             let files = FileManager.default
             let children = (try? files.contentsOfDirectory(at: notes, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
             for child in children {
-                try? trash.trash(child)
+                _ = try? trash.trash(child)
             }
         } else {
             _ = try? registry.adoptSynced(.notes, name: InternalWorkspaceRegistry.defaultName)

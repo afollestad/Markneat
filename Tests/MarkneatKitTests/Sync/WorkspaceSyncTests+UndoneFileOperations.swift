@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+import MarkneatTestSupport
+
+/// File operations undone in a synced workspace (`FileOperations.putBack`, `AssetAwareMover.undo(_:trash:)`): every
+/// Mac ends up where the undo left this one, without duplicates, and nothing another Mac deleted since comes back.
+extension WorkspaceSyncTests {
+    /// A note put back from the Trash comes back on the other Mac once, at its place, whether its deletion went out first
+    /// or not.
+    @Test(arguments: [false, true])
+    func aNotePutBackFromTheTrashComesBackOnceEverywhere(deletionWentOut: Bool) async throws {
+        let note = try macA.write("# Trip\n", "Trip.md")
+        await syncBoth()
+        let operations = FileOperations(trash: macA.profile.trash)
+        let trashed = try #require(try operations.moveToTrash(note))
+        if deletionWentOut {
+            await syncBoth()
+            #expect(macB.files()["Trip.md"] == nil)
+        }
+
+        try operations.putBack(trashed, to: note)
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macA.files()["Trip.md"] == "# Trip\n")
+        #expect(macB.files()["Trip.md"] == "# Trip\n")
+        #expect(macB.files().count == macA.files().count, "Once, with no copy beside it")
+        #expect(cloud.files(in: .notes).filter { $0.key.hasPrefix("Trip") }.count == 1)
+    }
+
+    /// A move undone lands back at its path on the other Mac too, its note as it was.
+    @Test
+    func anUndoneMoveLandsBackEverywhere() async throws {
+        let note = try macA.write("[o](Other.md)\n", "Trip.md")
+        try macA.write("# Other\n", "Other.md")
+        _ = try macA.write("", "Archive/.keep")
+        await syncBoth()
+        let request = AssetAwareMover.Request(
+            item: note, folder: macA.folder().appendingPathComponent("Archive"), mode: .move, crossesWorkspaces: false
+        )
+        let outcome = try AssetAwareMover.transfer(request)
+        await syncBoth()
+        #expect(macB.files()["Archive/Trip.md"] == "[o](../Other.md)\n")
+
+        try AssetAwareMover.undo(try #require(outcome.undo), trash: macA.profile.trash)
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macB.files()["Trip.md"] == "[o](Other.md)\n")
+        #expect(macB.files()["Archive/Trip.md"] == nil)
+        #expect(macA.files() == macB.files())
+    }
+
+    /// A moved note another Mac deleted since isn't brought back by undoing the move: the undo is refused.
+    @Test
+    func anUndoDoesntBringBackWhatAnotherMacDeleted() async throws {
+        let note = try macA.write("# Trip\n", "Trip.md")
+        _ = try macA.write("", "Archive/.keep")
+        await syncBoth()
+        let request = AssetAwareMover.Request(
+            item: note, folder: macA.folder().appendingPathComponent("Archive"), mode: .move, crossesWorkspaces: false
+        )
+        let outcome = try AssetAwareMover.transfer(request)
+        await syncBoth()
+        try FileManager.default.removeItem(at: macB.folder().appendingPathComponent("Archive/Trip.md"))
+        await syncBoth()
+        await syncBoth()
+        #expect(macA.files()["Archive/Trip.md"] == nil)
+
+        #expect(throws: FileUndoError.gone(outcome.destination)) {
+            try AssetAwareMover.undo(try #require(outcome.undo), trash: macA.profile.trash)
+        }
+        await syncBoth()
+        #expect(macA.files()["Trip.md"] == nil)
+        #expect(macB.files()["Trip.md"] == nil)
+    }
+}
