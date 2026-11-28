@@ -227,6 +227,23 @@ extension WorkspaceSyncTests {
         #expect(macC.sync.detachedWorkspaces.isEmpty)
     }
 
+    /// A first sync queues Notes' zone save before its whole fetch brings the zone; once that gives Notes records agreed,
+    /// the save never goes, so a zone deleted meanwhile, as late, stays gone rather than made again empty.
+    @Test
+    func aZoneSaveQueuedBeforeTheZoneArrivedNeverMakesItAgainOnceDeleted() async throws {
+        await syncBoth()
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        let cloud = cloud
+        macC.transport.afterDelivering = {
+            macC.transport.afterDelivering = nil
+            _ = cloud.deleteZone(.workspace(.notes))
+        }
+        await macC.start()
+
+        #expect(!cloud.zones.contains(.workspace(.notes)))
+    }
+
     /// The records of `work`'s folders and files in the cloud, which `cloud.files(in:)`, keyed by path, would show as one
     /// where two notes share a path.
     func itemRecords(in work: WorkspaceID) -> Int {

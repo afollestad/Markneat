@@ -41,10 +41,11 @@ extension CloudKitSyncTransport {
         }
     }
 
-    func fetchedRecordZoneChanges(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges) {
+    /// `records` are its modifications, converted and staged as the event was first handled (`CloudKitWaitingEvent`).
+    func fetchedRecordZoneChanges(_ changes: CKSyncEngine.Event.FetchedRecordZoneChanges, records: [SyncRecord]) {
         ensureFetch()
         fetchesBegun += 1
-        for record in changes.modifications.compactMap({ CloudKitRecords.syncRecord($0.record, staging: incomingStaging) }) {
+        for record in records {
             fetch?.changed(record)
         }
         for id in changes.deletions.compactMap({ CloudKitRecords.syncID($0.recordID) }) {
@@ -109,8 +110,10 @@ extension CloudKitSyncTransport {
     func handleWaitingEvents() {
         let waiting = waitingEvents
         waitingEvents = []
+        // Fixed for the loop: one that stops the engine partway, as a reset, leaves the rest to be dropped and discarded.
+        let generation = generation
         for (index, event) in waiting.enumerated() {
-            handle(event, from: generation)
+            handle(event.event, from: generation, waiting: event)
             if unconfirmed != nil {
                 // Another fetch of sync's own ended among them; the rest wait for it in turn.
                 waitingEvents = Array(waiting[(index + 1)...]) + waitingEvents

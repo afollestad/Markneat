@@ -158,6 +158,11 @@ enum CloudKitRecords {
 /// was a passing one, so each failure says what sync must do instead (`WorkspaceSync.handleSent`), which sends anything
 /// merely failed again on Sync Now.
 enum CloudKitSendResults {
+    /// Whether a send refused its one record alone, which is then too large on its own, whatever its estimate said.
+    static func isAlone(_ sent: CKSyncEngine.Event.SentRecordZoneChanges) -> Bool {
+        sent.failedRecordSaves.count == 1 && sent.savedRecords.isEmpty && sent.deletedRecordIDs.isEmpty && sent.failedRecordDeletes.isEmpty
+    }
+
     /// `alone` when one record was all that was sent, so a refusal as too large is its own. A conflict's server record
     /// copies its asset into `staging` to apply it.
     static func results(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, alone: Bool = false, staging: URL) -> [SyncSendResult] {

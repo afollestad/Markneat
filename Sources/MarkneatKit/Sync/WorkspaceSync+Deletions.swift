@@ -5,9 +5,9 @@ import Foundation
 extension WorkspaceSync {
     /// Whether `change` may go out now: nothing for a workspace held back or on its way out, settings only while they
     /// sync, a workspace's zone save only while it has none agreed and isn't merging (`rejoining`), nothing of a
-    /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`),
-    /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while
-    /// another Mac's version of the file waits here (`held`).
+    /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`), and a deletion only
+    /// once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while another Mac's version
+    /// of the file waits here (`held`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -296,7 +296,7 @@ extension WorkspaceSync {
             SyncLog.logger.notice("A workspace's zone was deleted after its deletion was withdrawn here; syncing it again")
             store.update { $0.withdrawn.remove(id) }
             forgetToMerge(id, refetching: true)
-            // Judged in a fetch the engine made on its own, nothing else would start the whole fetch it asks for.
+            // A fetch the engine made on its own leaves nothing to start the whole fetch this asks for.
             scheduleLocalSync()
             return
         }

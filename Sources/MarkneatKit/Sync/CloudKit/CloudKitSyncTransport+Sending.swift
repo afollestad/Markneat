@@ -101,14 +101,12 @@ extension CloudKitSyncTransport {
     }
 
     /// Reports what was sent; a batch refused as too large for the request, not for any one record, makes the next
-    /// smaller.
-    func sentRecordZoneChanges(_ sent: CKSyncEngine.Event.SentRecordZoneChanges) {
+    /// smaller. `results` are its results, converted and staged as the event was first handled (`CloudKitWaitingEvent`).
+    func sentRecordZoneChanges(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, results: [SyncSendResult]) {
         let reported = Set(sent.savedRecords.map(\.recordID) + sent.failedRecordSaves.map(\.record.recordID)
             + sent.deletedRecordIDs + Array(sent.failedRecordDeletes.keys))
         handedOver.removeAll { reported.contains($0.recordID) }
-        // A record refused alone is too large on its own, whatever its estimate said.
-        let alone = sent.failedRecordSaves.count == 1 && sent.savedRecords.isEmpty && sent.deletedRecordIDs.isEmpty
-            && sent.failedRecordDeletes.isEmpty
+        let alone = CloudKitSendResults.isAlone(sent)
         // Saves refused only because their batch overflowed go again, in smaller batches, unreported: the engine drops them.
         let overflowed = alone ? [] : sent.failedRecordSaves.filter { failure in
             failure.error.code == .limitExceeded && CloudKitRecords.estimatedSize(failure.record) <= CloudKitRecords.recordByteLimit
@@ -121,7 +119,7 @@ extension CloudKitSyncTransport {
             handedOver += requeued
         }
         let resent = Set(overflowed.compactMap(CloudKitRecords.syncID))
-        reportSent(CloudKitSendResults.results(sent, alone: alone, staging: incomingStaging).filter { result in
+        reportSent(results.filter { result in
             guard case .failed(let id?, _) = result else {
                 return true
             }

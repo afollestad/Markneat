@@ -47,8 +47,9 @@ final class CloudKitSyncTransport: SyncTransport {
     /// which taken as whole would read as all of iCloud's data deleted.
     var unconfirmed: (outcome: CloudKitFetchAssembly.Outcome, isWhole: Bool)?
     /// What the engine reported while `unconfirmed` waited, handled once it's settled, so that fetch's end is judged
-    /// with only its own zones delivered (`WorkspaceSync.deliveredZones`), not a later fetch's.
-    var waitingEvents: [CKSyncEngine.Event] = []
+    /// with only its own zones delivered (`WorkspaceSync.deliveredZones`), not a later fetch's; their assets staged as
+    /// they began to wait (`CloudKitWaitingEvent`).
+    var waitingEvents: [CloudKitWaitingEvent] = []
     /// Sync's calls that returned while a fetch joined to theirs was still open, each waiting for it to end.
     var fetchEndWaiters: [CheckedContinuation<Void, Never>] = []
     /// Whether `shouldSend` refused a change since the last fetch, which the end of the next one offers again.
@@ -250,6 +251,7 @@ final class CloudKitSyncTransport: SyncTransport {
         handedOverZones = []
         heldResults = []
         unconfirmed = nil
+        waitingEvents.forEach { $0.discard() }
         waitingEvents = []
         sendsOpen = 0
         isCheckingServer = false
@@ -285,35 +287,26 @@ final class CloudKitSyncTransport: SyncTransport {
             }
             return true
         }
-        if !released.isEmpty {
-            SyncLog.logger.info("Handed \(released.count, privacy: .public) zone saves or deletions to the engine")
+        // One refused for good, as a zone save once its records are agreed, stays held and is asked about again here.
+        guard !released.isEmpty else {
+            return
         }
+        SyncLog.logger.info("Handed \(released.count, privacy: .public) zone saves or deletions to the engine")
         engine.state.add(pendingDatabaseChanges: released)
         handedOverZones += released
     }
 
     // MARK: - Events
 
-    func handle(_ event: CKSyncEngine.Event, from generation: Int) {
-        guard generation == self.generation else {
+    /// Handles an event the engine reported, or one that waited (`waiting`), with what it carried converted already.
+    func handle(_ event: CKSyncEngine.Event, from generation: Int, waiting: CloudKitWaitingEvent? = nil) {
+        guard generation == self.generation, !isDroppedAsRetiring(event) else {
+            waiting?.discard()
             return
         }
-        // An engine being replaced fetches nothing sync sees, even should `catchUp` fail and keep it a while: the whole
-        // fetch after the starting point reads everything again, and what this one read, judged now, would settle what
-        // that one does (a fetch's end judging deletions, a fetch taken as whole that isn't); what it sends still counts.
-        if event.isFetchOrState, retiringGeneration == generation {
-            // It fetches on its own when the server is reachable again: sync then, so `catchUp` replaces it.
-            if case .willFetchChanges = event {
-                let syncs = catchingUp != generation
-                SyncLog.logger.info("A fetch of the engine being replaced was dropped\(syncs ? "; syncing" : "", privacy: .public)")
-                if syncs {
-                    delegate?.transportWantsSync()
-                }
-            }
-            return
-        }
+        let converted = waiting ?? CloudKitWaitingEvent(event, staging: incomingStaging)
         guard unconfirmed == nil else {
-            waitingEvents.append(event)
+            waitingEvents.append(converted)
             return
         }
         log(event)
@@ -325,7 +318,7 @@ final class CloudKitSyncTransport: SyncTransport {
         case .fetchedDatabaseChanges(let changes):
             fetchedDatabaseChanges(changes)
         case .fetchedRecordZoneChanges(let changes):
-            fetchedRecordZoneChanges(changes)
+            fetchedRecordZoneChanges(changes, records: converted.fetched)
         case .sentDatabaseChanges(let sent):
             // Zone saves and deletions go out without a batch.
             sendsBegun += 1
@@ -334,7 +327,7 @@ final class CloudKitSyncTransport: SyncTransport {
             handedOverZones.removeAll { reported.contains($0.zoneID) }
             reportSent(CloudKitSendResults.results(sent))
         case .sentRecordZoneChanges(let sent):
-            sentRecordZoneChanges(sent)
+            sentRecordZoneChanges(sent, results: converted.sent)
         case .willFetchChanges:
             beginFetch()
         case .willFetchRecordZoneChanges(let zone):
@@ -350,6 +343,25 @@ final class CloudKitSyncTransport: SyncTransport {
         @unknown default:
             break
         }
+    }
+
+    /// Whether `event` is one of an engine being replaced that sync never sees. It fetches nothing sync sees, even should
+    /// `catchUp` fail and keep it a while: the whole fetch after the starting point reads everything again, and what this
+    /// one read, judged now, would settle what that one does (a fetch's end judging deletions, a fetch taken as whole that
+    /// isn't); what it sends still counts.
+    private func isDroppedAsRetiring(_ event: CKSyncEngine.Event) -> Bool {
+        guard event.isFetchOrState, retiringGeneration == generation else {
+            return false
+        }
+        // It fetches on its own when the server is reachable again: sync then, so `catchUp` replaces it.
+        if case .willFetchChanges = event {
+            let syncs = catchingUp != generation
+            SyncLog.logger.info("A fetch of the engine being replaced was dropped\(syncs ? "; syncing" : "", privacy: .public)")
+            if syncs {
+                delegate?.transportWantsSync()
+            }
+        }
+        return true
     }
 
     private func stateChanged(_ serialization: CKSyncEngine.State.Serialization) {
