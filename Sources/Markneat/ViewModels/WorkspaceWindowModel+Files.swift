@@ -216,11 +216,11 @@ extension WorkspaceWindowModel {
             defer { finishNameFollow(follow) }
             // A name it took on the way (`Kyoto`, typing `Kyoto Trip`) leaves the links it took from another file as they
             // were: not this note's.
-            var earlier = lastNameFollow?.histories(from: follow.first, operation: fileOperationsBegun - 1) ?? [:]
+            let last = lastNameFollow?.histories(from: follow.first, operation: operationsBegun.all - 1) ?? [:]
             // The note's own links, under the name it had, and no other file's that was at this one's place.
-            earlier[follow.latest] = earlier.removeValue(forKey: follow.first)
+            let earlier = LinkFollower.histories(last, movedFrom: follow.first, to: follow.latest)
             let outcome = await followLinks(from: follow.first, to: follow.latest, carried: false, leaving: earlier)
-            lastNameFollow = NameFollowHistory(named: follow.latest, operation: fileOperationsBegun, histories: outcome.histories)
+            lastNameFollow = NameFollowHistory(named: follow.latest, operation: operationsBegun.all, histories: outcome.histories)
             // The person may be composing by then, which an alert taking the keyboard would end.
             if document?.renderedEditor.isComposing != true, document?.editor.isComposing != true {
                 // By the name it took, which the person sees, not the `Untitled.md` it may have been.
@@ -283,7 +283,7 @@ extension WorkspaceWindowModel {
 /// from the place it named the file, leaves.
 struct NameFollowHistory {
     let named: URL
-    /// Which of the window's operations it was (`WorkspaceWindowModel.fileOperationsBegun`).
+    /// Which of the window's operations it was (`OperationsBegun.all`).
     let operation: Int
     let histories: [URL: LinkFollower.WikiHistory]
 

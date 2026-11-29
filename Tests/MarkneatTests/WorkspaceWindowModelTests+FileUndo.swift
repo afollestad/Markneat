@@ -9,7 +9,7 @@ import Testing
 /// Trash, moves and copies each go back, and come again, and never over a change made since.
 extension WorkspaceWindowModelTests {
     /// The window's undo manager, as tests hand it in: grouped by hand, as each event would be.
-    private func undoable(_ window: WorkspaceWindowModel) -> UndoManager {
+    func undoable(_ window: WorkspaceWindowModel) -> UndoManager {
         let manager = UndoManager()
         manager.groupsByEvent = false
         window.undoManagerOverride = manager
@@ -17,7 +17,7 @@ extension WorkspaceWindowModelTests {
     }
 
     /// Does `operation` as one event's work, as a person's command is.
-    private func asOneEvent(_ manager: UndoManager, _ operation: () async -> Void) async {
+    func asOneEvent(_ manager: UndoManager, _ operation: () async -> Void) async {
         manager.beginUndoGrouping()
         await operation()
         manager.endUndoGrouping()
@@ -33,7 +33,7 @@ extension WorkspaceWindowModelTests {
     }
 
     /// Undoes or redoes, then waits for the file operation it started.
-    private func settle(_ window: WorkspaceWindowModel, _ action: () -> Void) async {
+    func settle(_ window: WorkspaceWindowModel, _ action: () -> Void) async {
         action()
         await window.lastFileUndo?.value
     }
@@ -415,34 +415,4 @@ extension WorkspaceWindowModelTests {
         window.autoNameTimer?.cancel()
         await window.deactivate()
     }
-
-    /// A note's move counts what's typed in an open note, unsaved, as showing its image, which then stays where it is.
-    @Test
-    func aMoveCountsAnOpenNotesUnsavedTypingAsShowingItsImage() async throws {
-        let app = TestApp()
-        defer { app.cleanUp() }
-        let folder = try #require(app.services.workspaces.directory(for: .notes))
-        try Data("![p](assets/p.png)\n".utf8).write(to: folder.appendingPathComponent("Trip.md"))
-        try FileManager.default.createDirectory(at: folder.appendingPathComponent("assets"), withIntermediateDirectories: true)
-        try FileTransferImages.png.write(to: folder.appendingPathComponent("assets/p.png"))
-        try Data("# Other\n".utf8).write(to: folder.appendingPathComponent("Other.md"))
-        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Archive"), withIntermediateDirectories: true)
-        let window = await app.window(.internal(.notes))
-        let manager = undoable(window)
-        await window.open("Other.md")
-        let document = try #require(window.document)
-        try await waitUntil { document.isTextLoaded }
-        document.editor.load("# Other\n\n![p](assets/p.png)\n")
-        document.editor.onTextChange?()
-
-        await asOneEvent(manager) { await window.transfer("Trip.md", into: "Archive", copying: false) }
-        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Archive/Trip.md").path))
-        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("assets/p.png").path))
-        await window.deactivate()
-    }
-}
-
-/// An image file's bytes, for tests whose image only needs to be one.
-private enum FileTransferImages {
-    static let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
 }

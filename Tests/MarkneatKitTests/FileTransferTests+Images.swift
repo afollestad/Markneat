@@ -343,4 +343,73 @@ extension FileTransferTests {
         try based.write("x", to: "Pages/assets/p 1.png")
         #expect(try movesTrip(in: based).stayed)
     }
+
+    /// A link that leads nowhere names an image by its decoded name (`Q%26A.png`), which Obsidian then finds it by; and a
+    /// move whose notes may not all be on disk (`movesImages`) takes none along.
+    @Test
+    func aNameLeadingNowhereOrAnUnsavedNoteKeepsAnImageShared() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let note = try workspace.write("![q](assets/Q%26A.png)\n", to: "Notes/Trip.md")
+        try Self.image(at: "Notes/assets/Q&A.png", in: workspace)
+        try workspace.write("![q](Gone/Q%26A.png)\n", to: "Work/B.md")
+        let archive = try workspace.folder("Archive")
+        _ = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/Q&A.png").path))
+
+        let unsaved = try tripWorkspace()
+        defer { unsaved.cleanUp() }
+        let trip = unsaved.url.appendingPathComponent("Notes/Trip.md")
+        let request = AssetAwareMover.Request(
+            item: trip, folder: try unsaved.folder("Archive"), mode: .move, crossesWorkspaces: false, root: unsaved.url, movesImages: false
+        )
+        _ = try AssetAwareMover.transfer(request)
+        #expect(FileManager.default.fileExists(atPath: unsaved.url.appendingPathComponent("Notes/assets/p 1.png").path))
+    }
+
+    /// A root note naming its image outside its links (front matter) copies it, as it may show it from where it lands;
+    /// a copy of a root note, which owns none of its images, points at the rest where they are.
+    @Test
+    func aRootNoteCopiesWhatItNamesAndItsCopyPointsAtItsImages() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let index = try workspace.write("---\ncover: assets/x.png\n---\n![x](assets/x.png)\n", to: "Index.md")
+        try Self.image(at: "assets/x.png", in: workspace)
+        let archive = try workspace.folder("Archive")
+        _ = try AssetAwareMover.transfer(.init(item: index, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
+        #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent("assets/x.png").path))
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("assets/x.png").path))
+
+        // So too when nothing moves (a note won't save), or for a copy.
+        for (mode, movesImages) in [(AssetAwareMover.Mode.move, false), (.copy, true)] {
+            let held = try TemporaryFolder()
+            defer { held.cleanUp() }
+            let note = try held.write("---\ncover: assets/x.png\n---\n![x](assets/x.png)\n", to: "Index.md")
+            try Self.image(at: "assets/x.png", in: held)
+            let folder = try held.folder("Archive")
+            let request = AssetAwareMover.Request(
+                item: note, folder: folder, mode: mode, crossesWorkspaces: false, root: held.url, movesImages: movesImages
+            )
+            _ = try AssetAwareMover.transfer(request)
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("assets/x.png").path), "\(mode)")
+        }
+
+        let copied = try TemporaryFolder()
+        defer { copied.cleanUp() }
+        let root = try copied.write("![x](assets/x.png)\n", to: "Index.md")
+        try Self.image(at: "assets/x.png", in: copied)
+        let trips = try copied.folder("Trips")
+        let outcome = try AssetAwareMover.transfer(.init(item: root, folder: trips, mode: .copy, crossesWorkspaces: false, root: copied.url))
+        #expect(try contents(of: outcome.destination) == "![x](../assets/x.png)\n")
+        #expect(!FileManager.default.fileExists(atPath: trips.appendingPathComponent("assets").path))
+    }
+
+    /// Tools' folders (`node_modules`) aren't the person's notes: what they name doesn't keep an image shared.
+    @Test
+    func aToolsFolderDoesntKeepAnImageShared() throws {
+        let workspace = try tripWorkspace()
+        defer { workspace.cleanUp() }
+        try workspace.write("![x](../../Notes/assets/p%201.png)\n", to: "node_modules/pkg/README.md")
+        #expect(try !movesTrip(in: workspace).stayed)
+    }
 }

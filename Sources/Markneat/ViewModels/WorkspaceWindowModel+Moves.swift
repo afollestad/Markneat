@@ -100,7 +100,12 @@ extension WorkspaceWindowModel {
 
     /// Moves or copies `path` now, showing what went wrong should it fail; the step that undoes it, or `nil` when
     /// nothing went.
-    func performTransfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async -> FileUndoStep? {
+    func performTransfer(
+        _ path: String,
+        to destination: TransferDestination.Place,
+        copying: Bool,
+        leaving histories: [URL: LinkFollower.WikiHistory] = [:]
+    ) async -> FileUndoStep? {
         await settleSwitching()
         guard isActive, let root, !path.isEmpty else {
             return nil
@@ -118,7 +123,6 @@ extension WorkspaceWindowModel {
         }
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
-        let itemName = item.lastPathComponent
         // File coordination doesn't reliably tell a session watching through a symbolic link that the link moved, which
         // would leave it saving to the old path. So a note open through a link that moves (the link itself, or a folder
         // link it's inside) closes first, and reopens after.
@@ -127,19 +131,9 @@ extension WorkspaceWindowModel {
         guard await settleOpenFile(within: path, leaving: crosses && !copying || reopening != nil) else {
             return nil
         }
-        await saveOpenNotes(beforeMoving: item, copying: copying)
-        let request = AssetAwareMover.Request(
-            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
-            root: root
-        )
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
-        let outcome: AssetAwareMover.Outcome
-        do {
-            // On a dispatch queue: following the moved notes' wiki links reads the workspace.
-            outcome = try await Self.onFileQueue { try AssetAwareMover.transfer(request) }
-        } catch {
-            self.error = WorkspaceError(copying ? "Couldn't Copy “\(itemName)”" : "Couldn't Move “\(itemName)”", error)
+        guard let outcome = await transferred(item, into: folder, copying: copying, crossing: crosses, root: root) else {
             return nil
         }
         // Moved out of this workspace, what this Mac remembered of it goes, and comes back should the move be undone.
@@ -154,19 +148,50 @@ extension WorkspaceWindowModel {
         } else if !copying {
             await left(path)
         }
-        // Links elsewhere in the workspace follow a move within it; a copy leaves them on the original.
+        // Links elsewhere in the workspace follow a move within it, leaving what a redo's undo found, each note where it
+        // is now, which the undo after it carries on; a copy leaves them on the original.
+        let found = LinkFollower.histories(histories, movedFrom: item, to: outcome.destination)
         let follow = !copying && !crosses && outcome.undo != nil
-            ? await followLinks(from: item, to: outcome.destination, carried: true) : LinkFollower.Outcome()
+            ? await followLinks(from: item, to: outcome.destination, carried: true, leaving: found) : LinkFollower.Outcome()
         reportUnrewritten(outcome.unrewritten, linking: follow.unrewritten, to: item.lastPathComponent)
-        return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed) }
+        // A note it read again is as it found it now.
+        let leaving = StepHistories(histories: found.merging(follow.histories) { $1 }, operation: operationsBegun.serial)
+        return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed, leaving: leaving) }
+    }
+
+    /// Moves or copies `item` into `folder` (`AssetAwareMover`), its images going along only once every open note is on
+    /// disk; `nil`, said, when it fails. On a dispatch queue: following the moved notes' wiki links reads the workspace.
+    private func transferred(
+        _ item: URL,
+        into folder: URL,
+        copying: Bool,
+        crossing crosses: Bool,
+        root: URL
+    ) async -> AssetAwareMover.Outcome? {
+        let movesImages = await saveOpenNotes(beforeMoving: item, copying: copying)
+        let request = AssetAwareMover.Request(
+            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
+            root: root, movesImages: movesImages
+        )
+        do {
+            return try await Self.onFileQueue { try AssetAwareMover.transfer(request) }
+        } catch {
+            let name = item.lastPathComponent
+            self.error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", error)
+            return nil
+        }
     }
 
     /// Saves the workspace's open notes before a note moves: it takes along the images no other note shows
-    /// (`AssetAwareMover.unshared`), so what's typed in the others counts.
-    private func saveOpenNotes(beforeMoving item: URL, copying: Bool) async {
-        if !copying, MarkdownFileTypes.isMarkdown(item) {
-            await saveOpenNotes()
+    /// (`AssetAwareMover.unshared`), so what's typed in the others counts. Returns whether each is on disk: one whose
+    /// edits won't save (in conflict, or whose file went) may show any image in them, so none moves.
+    private func saveOpenNotes(beforeMoving item: URL, copying: Bool) async -> Bool {
+        guard !copying, MarkdownFileTypes.isMarkdown(item), let root else {
+            return true
         }
+        await saveOpenNotes()
+        let unsaved = services.sessions.sessionsWithUnsavedChanges.map(\.url)
+        return !(await DocumentSessionRegistry.whichAreAt(unsaved, orWithin: [root])).contains(true)
     }
 
     /// The folder `destination` names now, and the workspace it's in; `nil` for a workspace that's gone.
@@ -179,7 +204,6 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Says which files that went still have references pointing where they did before.
     /// Says which notes still lead where they did: `moved` ones the item carried, and `linking` ones elsewhere in the
     /// workspace whose links to it, named `item`, didn't follow (`followLinks`).
     func reportUnrewritten(_ moved: [URL], linking: [URL] = [], to item: String) {

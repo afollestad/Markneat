@@ -1,6 +1,28 @@
 import AppKit
 import MarkneatKit
 
+/// How many file operations a window has begun: every one, undos and redos included (`all`), which an auto-name chain's
+/// findings go stale by (`NameFollowHistory`); and those through `serially` alone (`serial`), which an undo's findings go
+/// stale by (`StepHistories`), as another entry's undo and redo between it and its redo cancel out, and a new operation
+/// with a step of its own clears Redo.
+struct OperationsBegun {
+    var all = 0
+    var serial = 0
+}
+
+/// What an undo or redo's link follow found of wiki links (`LinkFollower.WikiHistory`), for the step that does it the
+/// other way, and how many operations through `serially` had begun then (`OperationsBegun.serial`): another since, an
+/// auto-name's follow say, leaves them stale.
+struct StepHistories {
+    var histories: [URL: LinkFollower.WikiHistory] = [:]
+    var operation = -1
+
+    /// The histories, for a step with no operation through `serially` begun since them.
+    func fresh(at operation: Int) -> [URL: LinkFollower.WikiHistory] {
+        self.operation == operation ? histories : [:]
+    }
+}
+
 /// One step of the sidebar's file undo: running it does what it's for, and gives back the step that does it the other
 /// way (`WorkspaceWindowModel.registerFileUndo(_:)`).
 @MainActor
@@ -42,7 +64,8 @@ extension WorkspaceWindowModel {
         let previous = transferring
         let task = Task {
             await previous?.value
-            fileOperationsBegun += 1
+            operationsBegun.all += 1
+            operationsBegun.serial += 1
             await work()
         }
         transferring = task
@@ -105,7 +128,7 @@ extension WorkspaceWindowModel {
         let previous = transferring
         let task = Task { [self] in
             await previous?.value
-            fileOperationsBegun += 1
+            operationsBegun.all += 1
             // What it undoes never went, or a step before it failed meanwhile.
             guard isActive, !step.isDropped, let run = step.run else {
                 dropFileUndo(back)
@@ -127,8 +150,15 @@ extension WorkspaceWindowModel {
     // MARK: - Rename
 
     /// The step that renames `path` to `name`, auto-named or not; refused once another item is there. Undoing a rename,
-    /// it puts back the links that followed it (`followed`); redoing one (`nil`), they follow it again.
-    func renameStep(_ path: String, back name: String, autoNamed: Bool, followed: [LinkFollower.FollowedNote]?) -> FileUndoStep {
+    /// it puts back the links that followed it (`followed`); redoing one (`nil`), they follow it again, leaving what the
+    /// undo found its name took (`leaving`).
+    func renameStep(
+        _ path: String,
+        back name: String,
+        autoNamed: Bool,
+        followed: [LinkFollower.FollowedNote]?,
+        leaving carried: StepHistories = StepHistories()
+    ) -> FileUndoStep {
         let identity = (try? place(of: path)).flatMap(FileIdentity.init(of:))
         return FileUndoStep("Rename") { model in
             let url = try model.place(of: path)
@@ -141,16 +171,24 @@ extension WorkspaceWindowModel {
             state.setAutoNamed(autoNamed, renamed, in: model.workspace)
             let renamedURL = try model.place(of: renamed)
             var next: [LinkFollower.FollowedNote]?
+            // What the step before found, each note where it is now, carried on through undos and redos run one after
+            // another.
+            var found = LinkFollower.histories(carried.fresh(at: model.operationsBegun.serial), movedFrom: url, to: renamedURL)
             if let followed {
                 // The rename it undoes went from here (`renamedURL`) to where it's leaving (`url`).
-                let unrestored = await model.undoFollowed(followed, from: renamedURL, to: url)
-                model.reportUnrestored([], linking: unrestored, to: url.lastPathComponent)
+                let undone = await model.undoFollowed(followed, from: renamedURL, to: url)
+                model.reportUnrestored([], linking: undone.unrestored, to: url.lastPathComponent)
+                found.merge(undone.histories) { $1 }
             } else {
-                let follow = await model.followLinks(from: url, to: renamedURL, carried: false)
+                let follow = await model.followLinks(from: url, to: renamedURL, carried: false, leaving: found)
                 model.reportUnrewritten([], linking: follow.unrewritten, to: url.lastPathComponent)
                 next = follow.followed
+                // A note it read again is as it found it now.
+                found.merge(follow.histories) { $1 }
             }
-            return model.renameStep(renamed, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: next)
+            let back = (path as NSString).lastPathComponent
+            let leaving = StepHistories(histories: found, operation: model.operationsBegun.serial)
+            return model.renameStep(renamed, back: back, autoNamed: wasAutoNamed, followed: next, leaving: leaving)
         }
     }
 
@@ -179,15 +217,15 @@ extension WorkspaceWindowModel {
     }
 
     /// Puts back the links that followed an item from `old` to `new`, once it's back at `old`, the open notes saved
-    /// first; returns the notes still leading to `new`.
-    func undoFollowed(_ followed: [LinkFollower.FollowedNote], from old: URL, to new: URL) async -> [URL] {
+    /// first; returns what `LinkFollower.undoing` does: the notes still leading to `new`, and what its follow back found.
+    func undoFollowed(_ followed: [LinkFollower.FollowedNote], from old: URL, to new: URL) async -> LinkFollower.Undone {
         guard !followed.isEmpty else {
-            return []
+            return LinkFollower.Undone()
         }
         await saveOpenNotes()
         let rewrites = services.sessions.rewrites
         let root = root
-        return await Self.onFileQueue { LinkFollower.undo(followed, from: old, to: new, rewrites: rewrites, root: root) }
+        return await Self.onFileQueue { LinkFollower.undoing(followed, from: old, to: new, rewrites: rewrites, root: root) }
     }
 
     /// Runs `work`, which reads many of the workspace's notes, on a dispatch queue rather than as a task: a read stuck on
@@ -264,14 +302,19 @@ extension WorkspaceWindowModel {
         of path: String,
         to destination: TransferDestination.Place,
         marks: ItemMarks?,
-        followed: [LinkFollower.FollowedNote]
+        followed: [LinkFollower.FollowedNote],
+        leaving carried: StepHistories = StepHistories()
     ) -> FileUndoStep {
         let copying = undo.mode == .copy
         return FileUndoStep(copying ? "Copy" : "Move") { model in
-            try await model.undoTransfer(undo, of: path, marks: marks, followed: followed)
+            // What the redo before found, each note where it is once the item went back, and what this undo finds.
+            var found = LinkFollower.histories(carried.fresh(at: model.operationsBegun.serial), movedFrom: undo.destination, to: undo.item)
+            found.merge(try await model.undoTransfer(undo, of: path, marks: marks, followed: followed)) { $1 }
+            let leaving = StepHistories(histories: found, operation: model.operationsBegun.serial)
             return FileUndoStep(copying ? "Copy" : "Move") { model in
                 let shown = model.error?.id
-                guard let step = await model.performTransfer(path, to: destination, copying: copying) else {
+                let found = leaving.fresh(at: model.operationsBegun.serial)
+                guard let step = await model.performTransfer(path, to: destination, copying: copying, leaving: found) else {
                     // One refused before it moved anything has said nothing, as a destination that's gone, unless it
                     // asked about the open file's unsaved edits.
                     let said = model.error?.id != shown || model.confirmation != nil
@@ -290,7 +333,7 @@ extension WorkspaceWindowModel {
         of path: String,
         marks: ItemMarks?,
         followed: [LinkFollower.FollowedNote]
-    ) async throws {
+    ) async throws -> [URL: LinkFollower.WikiHistory] {
         _ = try place(of: path)
         await settleSwitching()
         // What's typed but unsaved reaches the disk first, where the undo reads what notes show: here, and in the folder
@@ -343,21 +386,21 @@ extension WorkspaceWindowModel {
             selectedPath = reopened
             await open(reopened)
         }
-        reportUnrestored(unrestored, linking: linking, to: undo.destination.lastPathComponent)
+        reportUnrestored(unrestored, linking: linking.unrestored, to: undo.destination.lastPathComponent)
+        return linking.histories
     }
 
-    /// Says which notes still point where the move took them, as one edited while it went back.
     /// Says which notes an undo couldn't put back: `moved` ones that went back with the item, and `linking` ones
     /// elsewhere whose links still lead to `item`, as named before the undo (`LinkFollower.undo`).
     func reportUnrestored(_ moved: [URL], linking: [URL] = [], to item: String) {
         var parts: [String] = []
         if !moved.isEmpty {
-            parts.append("Links or images in \(Self.names(moved)) still point where they did after the move: they changed as it went "
-                + "back. Check them, and the images beside where they were.")
+            parts.append("Links or images in \(Self.names(moved)) may not lead where they did before the move: they, or the images "
+                + "they show, changed as it went back. Check them, and the images beside where they were.")
         }
         if !linking.isEmpty {
             parts.append("Links in \(Self.names(linking)) still lead to where “\(item)” was before the undo: they changed, or went, "
-                + "as it was undone. Check them.")
+                + "as it was undone, or another file shares the name. Check them.")
         }
         guard !parts.isEmpty else {
             return

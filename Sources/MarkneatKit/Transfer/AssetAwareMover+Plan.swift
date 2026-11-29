@@ -36,7 +36,8 @@ struct TransferPlan {
     private var moving: Set<URL> = []
     /// The images moved so far, from where they were to where they landed, newest last.
     private var moved: [(origin: URL, landing: URL)] = []
-    /// Images from outside what moves that a transfer into another workspace copies beside a document.
+    /// Images from outside what moves (or a root note's that it doesn't carry) that a transfer into another workspace
+    /// copies beside a document.
     private var outsideCopies: [Placement: URL] = [:]
     /// Landing places that already hold the same image, which nothing is copied over.
     private var reused: Set<URL> = []
@@ -73,15 +74,17 @@ struct TransferPlan {
 
     /// Plans where `document`'s images go. A single file carries only images really inside its folder: one reached
     /// through a symbolic link to somewhere else is referenced where it is. A move takes along those nothing else in the
-    /// workspace may use (`ownedImages`) and copies the rest; a note at the workspace's root, whose folder holds every
-    /// image there, carries only the ones it owns, and points at the others where they are.
+    /// workspace may use (`ownedImages`) and copies the rest. A note at the workspace's root, whose folder holds every
+    /// image there, carries only the ones it owns, and copies of those it names outside its links (front matter), and
+    /// points at the others where they are, or copies them into `assets/` in another workspace; a copy of one, which
+    /// owns none, points at the rest.
     mutating func add(_ document: TravellingDocument, reading contents: TravellingDocument.Contents) {
         if isFolder {
             noteFolderReferences(of: document, reading: contents)
         }
         // By the file each is, however the note spells it: one spelling moves, and the others are copies of it.
-        let owned = isFolder ? [] : ownedImages(of: document, reading: contents)
-        let ownedFiles = Set(owned.compactMap(AssetAwareMover.FileNode.init(of:)))
+        let (owned, ownNamed) = isFolder ? ([], []) : ownedImages(of: document, reading: contents)
+        let atRootCarried = Set(owned.union(ownNamed).compactMap(AssetAwareMover.FileNode.init(of:)))
         let destinations = owned.isEmpty ? [] : Set(MarkdownReferences.candidates(in: String(utf8: contents.bytes)).map(\.destination))
             .union(document.shownSources)
         let isAtRoot = request.root.map { document.originDirectory.canonicalFilePath == $0.canonicalFilePath } == true
@@ -96,7 +99,7 @@ struct TransferPlan {
             // pointed at where it is, rather than copied into a mirror of itself.
             let isBeside = !isFolder && AssetAwareMover.isReallyInside(image, document.originDirectory)
                 && !AssetAwareMover.isReallyInside(image, document.landingDirectory)
-            if isBeside, !isAtRoot || AssetAwareMover.FileNode(of: image).map(ownedFiles.contains) == true {
+            if isBeside, !isAtRoot || AssetAwareMover.FileNode(of: image).map(atRootCarried.contains) == true {
                 guard carried[image] == nil else {
                     continue
                 }
@@ -457,11 +460,15 @@ struct TransferPlan {
     /// The images `document` shows from its own folder that a move takes along rather than copying: ordinary files,
     /// not links, that nothing else in the workspace may use (`AssetAwareMover.unshared`), and that the note itself shows
     /// only through links from its folder, which its rewrite follows (`AssetAwareMover.shown`), not by a path from the
-    /// root, an absolute one, or a name elsewhere (front matter, a wiki embed). None for a copy, or without the
-    /// workspace's folder to look through.
-    private func ownedImages(of document: TravellingDocument, reading contents: TravellingDocument.Contents) -> Set<URL> {
-        guard request.mode == .move, let root = request.root else {
-            return []
+    /// root, an absolute one, or a name elsewhere (front matter, a wiki embed); and those it names so. None owned for a
+    /// copy, or for a move whose notes may not all be on disk (`Request.movesImages`); neither without the workspace's
+    /// folder to look through.
+    private func ownedImages(
+        of document: TravellingDocument,
+        reading contents: TravellingDocument.Contents
+    ) -> (owned: Set<URL>, named: Set<URL>) {
+        guard let root = request.root else {
+            return ([], [])
         }
         let images = Set(document.shownSources.compactMap { source -> URL? in
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image),
@@ -472,9 +479,12 @@ struct TransferPlan {
             var info = stat()
             return lstat(image.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG ? image : nil
         })
-        let ownNamed = AssetAwareMover.shown(
+        let ownNamed = Set(AssetAwareMover.shown(
             Array(images), in: String(utf8: contents.bytes), at: document.originDirectory, root: root, isMoving: true
-        )
-        return AssetAwareMover.unshared(images.subtracting(ownNamed), besides: document.origin, in: root)
+        ))
+        guard request.mode == .move, request.movesImages else {
+            return ([], ownNamed)
+        }
+        return (AssetAwareMover.unshared(images.subtracting(ownNamed), besides: document.origin, in: root), ownNamed)
     }
 }

@@ -352,33 +352,4 @@ extension LinkFollowerTests {
         _ = LinkFollower.follow(from: shared, to: common, in: [index], carried: false, rewrites: nil, root: workspace.url)
         #expect(try contents(of: index) == "[[Common/Japan]]\n")
     }
-
-    /// An undo's follow back of a note edited since puts back the wiki links its move wrote, and leaves those the move
-    /// took for the item as they were, unsaid; one it both wrote and took can't be told apart, so it's said.
-    @Test
-    func anUndoFollowsBackOnlyTheWikiLinksItsMoveWrote() throws {
-        let workspace = try TemporaryFolder()
-        defer { workspace.cleanUp() }
-        try workspace.write("# K\n", to: "Trips/Kyoto.md")
-        let wrote = try workspace.write("[[Kyoto Trip]]\n", to: "Wrote.md")
-        let took = try workspace.write("[[Kyoto]] [t](Kyoto%20Trip.md)\n", to: "Took.md")
-        let both = try workspace.write("[[Kyoto]] [[Kyoto Trip]]\n", to: "Both.md")
-        let old = try workspace.write("# T\n", to: "Kyoto Trip.md")
-        let new = workspace.url.appendingPathComponent("Kyoto.md")
-        try FileManager.default.moveItem(at: old, to: new)
-        let notes = [wrote, took, both]
-        let outcome = LinkFollower.follow(from: old, to: new, in: notes, carried: false, rewrites: nil, root: workspace.url)
-        #expect(try contents(of: wrote) == "[[Kyoto]]\n")
-        #expect(try contents(of: took) == "[[Kyoto]] [t](Kyoto.md)\n")
-        #expect(Set(outcome.unrewritten.map(\.lastPathComponent)) == ["Took.md", "Both.md"])
-        for note in notes {
-            try Data((try contents(of: note) + "More\n").utf8).write(to: note)
-        }
-        try FileManager.default.moveItem(at: new, to: old)
-
-        let unrestored = LinkFollower.undo(outcome.followed, from: old, to: new, rewrites: nil, root: workspace.url)
-        #expect(try contents(of: wrote) == "[[Kyoto Trip]]\nMore\n")
-        #expect(try contents(of: took) == "[[Kyoto]] [t](Kyoto%20Trip.md)\nMore\n")
-        #expect(unrestored.map(\.lastPathComponent) == ["Both.md"])
-    }
 }

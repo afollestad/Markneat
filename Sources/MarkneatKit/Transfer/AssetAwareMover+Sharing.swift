@@ -22,24 +22,27 @@ extension AssetAwareMover {
         }
     }
 
-    /// An image a scan looks for: the file it is, and how a text may spell its name.
+    /// An image a scan looks for: the file it is, how a text may spell its name, and the bytes every spelling of its
+    /// name holds one of (`LinkFollower.needles`).
     struct Sought {
         let url: URL
         let node: FileNode?
         let spellings: Set<String>
+        let needles: [[UInt8]]
 
         init(_ url: URL) {
             self.url = url
             node = FileNode(of: url)
             spellings = AssetAwareMover.spellings(of: url.lastPathComponent)
+            needles = LinkFollower.needles(for: url.deletingPathExtension().lastPathComponent)
         }
     }
 
     /// Of `images`, those nothing in the workspace at `root` but `note` may use: no note, canvas, or web page shows one
     /// (`shown`), and no symbolic link leads to one. A file that merely mentions one costs only a copy. Empty when one
-    /// of those files can't be read (evicted to iCloud, too large, unreadable), as any image may be its. Lists the
-    /// workspace as Obsidian does (`LinkFollower.listing`), folders linked in included. One image spelled two ways comes
-    /// back once.
+    /// of those files can't be read (evicted to iCloud, too large, unreadable, not text it can decode whole) or one of its
+    /// folders can't be listed, as any image may be its. Lists the workspace as Obsidian does (`LinkFollower.listing`),
+    /// folders linked in included, tools' folders (`unwalkedFolders`) left out. One image spelled two ways comes back once.
     static func unshared(_ images: Set<URL>, besides note: URL, in root: URL) -> Set<URL> {
         var remaining: [FileNode: Sought] = [:]
         for image in images.sorted(by: { $0.path < $1.path }) {
@@ -52,7 +55,7 @@ extension AssetAwareMover {
             return []
         }
         let noteNode = FileNode(of: note)
-        let listing = LinkFollower.listing(of: root)
+        let listing = LinkFollower.listing(of: root, skipping: unwalkedFolders)
         // A folder it couldn't read may hold anything.
         guard listing.isComplete else {
             return []
@@ -82,7 +85,7 @@ extension AssetAwareMover {
     }
 
     /// Which of `images` the file at `url`, in the workspace at `root`, may show (`shown`); `nil` when it can't be read
-    /// without holding things up.
+    /// without holding things up, or isn't text it can decode whole.
     private static func shownImages(in url: URL, of images: [Sought], root: URL) -> [Sought]? {
         var info = stat()
         guard stat(url.path, &info) == 0, WorkspaceSearcher.isReadable(info), let data = try? Data(contentsOf: url) else {
@@ -90,8 +93,7 @@ extension AssetAwareMover {
         }
         // Skipped unread when it holds none of the names' letters, where its bytes tell; an image whose name has none
         // makes every file read.
-        let needles = images.map { LinkFollower.needles(for: $0.url.deletingPathExtension().lastPathComponent) }
-        guard needles.contains(where: \.isEmpty) || LinkFollower.mayHold(data, any: needles.flatMap { $0 }) else {
+        guard images.contains(where: \.needles.isEmpty) || LinkFollower.mayHold(data, any: Array(Set(images.flatMap(\.needles)))) else {
             return []
         }
         // Decoded as a note is, in whatever encoding it's in; one it can't tell may hold anything.
@@ -147,7 +149,9 @@ extension AssetAwareMover {
             let isFollowed = mentioned.contains { $0.node.map(places.contains) == true }
             if !isFollowed {
                 let led = Self.places(of: destination, from: [folder, root])
+                // Leading nowhere, it may find one by its name (as Obsidian does), decoded (`Q%26A.png`).
                 guard !led.isEmpty else {
+                    found += mentioned
                     continue
                 }
                 found += mentioned.filter { $0.node.map(led.contains) == true }

@@ -68,7 +68,9 @@ extension MarkdownReferences {
 
     /// A link reference definitions leaf's footnotes, and its definitions, each line with the definition or footnote it
     /// opens or continues (cmark, footnotes off, reads a footnote among definitions, with no blank line between, as
-    /// another definition); `footnotes` is `nil` if there are none. A label on a later line counts past any indentation.
+    /// another definition); `footnotes` is `nil` if there are none. A label counts past any indentation; a footnote's
+    /// later lines keep theirs, as it reads them. A footnote whose label holds a space (`[^my note]:`) is no definition to
+    /// cmark, so it ends the leaf rather than joining it, and a rewrite of a link in it there is refused and reported.
     static func definitionParts(of text: String) -> (definitions: String, footnotes: String?) {
         var definitions = ""
         var footnotes = ""
@@ -76,15 +78,15 @@ extension MarkdownReferences {
         var lineStart = text.startIndex
         while lineStart < text.endIndex {
             let lineEnd = text[lineStart...].firstIndex(of: "\n").map { text.index(after: $0) } ?? text.endIndex
-            let opening = lineStart == text.startIndex ? lineStart
-                : text[lineStart..<lineEnd].firstIndex { $0 != " " && $0 != "\t" } ?? lineStart
-            if footnoteLabelEnd(in: text, line: opening..<lineEnd) != nil {
+            let opening = text[lineStart..<lineEnd].firstIndex { $0 != " " && $0 != "\t" } ?? lineStart
+            let opensFootnote = footnoteLabelEnd(in: text, line: opening..<lineEnd) != nil
+            if opensFootnote {
                 inFootnote = true
             } else if definition(in: text, line: opening..<lineEnd) != nil {
                 inFootnote = false
             }
             if inFootnote {
-                footnotes += text[opening..<lineEnd]
+                footnotes += text[(opensFootnote ? opening : lineStart)..<lineEnd]
             } else {
                 definitions += text[lineStart..<lineEnd]
             }

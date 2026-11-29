@@ -23,9 +23,11 @@ public enum LinkFollower {
     /// What a follow found of a note's wiki links by name, so a later follow of the same item undoes or carries on only
     /// what this one did: the next name an auto-named note takes (`follow(…leaving:)`), or an undo's follow back.
     public struct WikiHistory: Sendable, Equatable {
-        /// Targets that led elsewhere and lead to the item now, alone or among others: another file's, so a later follow
-        /// leaves them as written.
-        var taken: Set<String> = []
+        /// Targets that led elsewhere and lead to the item now, alone or among others, or that may have led to it among
+        /// others, left as they were: another file's, so a later follow of the item leaves them as written, while the note
+        /// reads them, saying them where they may lead amiss. Each with how many links the note read by it (look-alikes in
+        /// code left out), so one written since, which may be the item's, is told apart.
+        var taken: [String: Int] = [:]
         /// Targets it wrote, to lead to the item.
         var written: Set<String> = []
 
@@ -78,26 +80,63 @@ public enum LinkFollower {
         histories: [URL: WikiHistory]
     ) -> Outcome {
         var outcome = Outcome()
+        // By path, however each URL spells it.
+        let earlier = Dictionary(histories.map { ($0.key.standardizedFileURL.path, $0.value) }) { $1 }
         for note in notes {
-            if !follow(note, move, rewrites: rewrites, earlier: histories[note], into: &outcome), reportingSkipped {
+            if !follow(note, move, rewrites: rewrites, earlier: earlier[note.standardizedFileURL.path], into: &outcome), reportingSkipped {
                 outcome.unrewritten.append(note)
             }
         }
         return outcome
     }
 
+    /// What undoing a follow did (`undoing`): the notes still leading to where the item was, and what its follow back
+    /// found of the wiki links in notes changed since (`WikiHistory`), which a redo's follow leaves (`follow(…leaving:)`).
+    public struct Undone: Sendable, Equatable {
+        public var unrestored: [URL]
+        public var histories: [URL: WikiHistory]
+
+        public init(unrestored: [URL] = [], histories: [URL: WikiHistory] = [:]) {
+            self.unrestored = unrestored
+            self.histories = histories
+        }
+    }
+
+    /// `histories` (`Outcome.histories`) with each note at or inside `old` found where it is once that moved to `new`,
+    /// and none left for a note that was at `new` before: for a later follow of the item, once it moved again.
+    public static func histories(_ histories: [URL: WikiHistory], movedFrom old: URL, to new: URL) -> [URL: WikiHistory] {
+        let oldPath = old.standardizedFileURL.path
+        let newPath = new.standardizedFileURL.path
+        let inside = { (path: String, item: String) in path == item || path.hasPrefix(item + "/") }
+        var moved: [URL: WikiHistory] = [:]
+        for (url, history) in histories {
+            let path = url.standardizedFileURL.path
+            if inside(path, oldPath) {
+                moved[path == oldPath ? new : new.appendingPathComponent(String(path.dropFirst(oldPath.count + 1)))] = history
+            } else if !inside(path, newPath) {
+                moved[url] = history
+            }
+        }
+        return moved
+    }
+
+    /// `undoing`'s notes still leading to where the item was.
+    @discardableResult
+    public static func undo(_ followed: [FollowedNote], from old: URL, to new: URL, rewrites: RewriteExpectations?, root: URL? = nil) -> [URL] {
+        undoing(followed, from: old, to: new, rewrites: rewrites, root: root).unrestored
+    }
+
     /// Undoes `followed`, the notes a follow from `old` to `new` rewrote, once the item is back at `old`: a note as
     /// written goes back byte for byte; one changed since is followed back from `new` to `old`, its edits kept, and the
     /// wiki links the move took for the item left as they were (`WikiHistory`). Returns the notes still leading to `new`,
-    /// and those put back by a wiki name another file took since.
-    @discardableResult
-    public static func undo(
+    /// and those put back by a wiki name another file took since, with what its follow back found (`Undone`).
+    public static func undoing(
         _ followed: [FollowedNote],
         from old: URL,
         to new: URL,
         rewrites: RewriteExpectations?,
         root: URL? = nil
-    ) -> [URL] {
+    ) -> Undone {
         var unrestored: [URL] = []
         var changed: [URL] = []
         var histories: [URL: WikiHistory] = [:]
@@ -132,7 +171,7 @@ public enum LinkFollower {
         }
         let back = follow(undone, in: changed, rewrites: rewrites, reportingSkipped: true, histories: histories)
         unrestored += back.unrewritten
-        return unrestored
+        return Undone(unrestored: unrestored, histories: back.histories)
     }
 
     /// Writes over `file` only as it was read, its text checked too where the volume's clock is coarse.
@@ -162,6 +201,10 @@ public enum LinkFollower {
     ) -> Bool {
         let look = look(at: note, move)
         guard look == .read else {
+            // One naming neither of the item's names (a taken link deleted since) holds nothing taken now.
+            if look == .settled, earlier != nil {
+                outcome.histories[note] = WikiHistory()
+            }
             return look == .settled
         }
         let folder = note.deletingLastPathComponent()
@@ -169,8 +212,10 @@ public enum LinkFollower {
             guard let file = try? MarkdownFileStore.read(note) else {
                 return false
             }
-            let (rewrite, history) = rewrite(file.source.bytes, in: folder, move, earlier: earlier)
-            outcome.histories[note] = history.isEmpty ? nil : history
+            let parsed = MarkdownParser.parse(file.source)
+            let (rewrite, history) = rewrite(file.source.bytes, parsed: parsed, in: folder, move, earlier: earlier)
+            // One with an earlier history is as found now, though nothing's left of it.
+            outcome.histories[note] = history.isEmpty && earlier == nil ? nil : history
             guard rewrite.isChanged else {
                 if !rewrite.skipped.isEmpty {
                     outcome.unrewritten.append(note)
@@ -209,28 +254,41 @@ public enum LinkFollower {
     /// told from them, is said.
     private static func rewrite(
         _ bytes: [UInt8],
+        parsed: MarkdownDocument,
         in folder: URL,
         _ move: Move,
         earlier: WikiHistory?
     ) -> (MarkdownReferences.Rewrite, WikiHistory) {
         var history = WikiHistory()
         var proposed: [String: String] = [:]
+        var carriedWritten: Set<String> = []
+        // How many links the note reads by each target, look-alikes in code left out.
+        let counts = move.wiki == nil ? [:] : Dictionary(
+            MarkdownReferences.wikiTargetCounts(in: parsed).map { ($0.key.trimmingCharacters(in: .whitespaces), $0.value) },
+            uniquingKeysWith: +
+        )
         let rewrite = MarkdownReferences.rewrite(
             bytes,
+            parsed: parsed,
             { move.destination(for: $0, in: folder) },
             wiki: move.wiki == nil ? nil : { target in
                 let written = target.trimmingCharacters(in: .whitespaces)
-                if let earlier, earlier.taken.contains(written) {
-                    // Taken still, as it reaches the item yet, it stays so for the next; given back, the next reads it
-                    // afresh, so a name that takes it again says so.
-                    if move.wikiReaches(written) {
-                        history.taken.insert(written)
+                if let earlier, let taken = earlier.taken[written] {
+                    // Taken, it's never rewritten, and stays so for the next follow of the item while the note reads it.
+                    if counts[written, default: 0] > 0 {
+                        history.taken[written] = taken
+                        if earlier.written.contains(written) {
+                            carriedWritten.insert(written)
+                        }
                     }
-                    return earlier.written.contains(written) ? LinkFollower.ambiguousTarget : nil
+                    // Said where it may lead amiss: written by the earlier follow too, more of it read now than were taken
+                    // (one written since may be the item's), or leading to the item alone now, as written.
+                    let isSaid = earlier.written.contains(written) || counts[written, default: 0] > taken || move.wikiLeadsToItem(written)
+                    return isSaid ? LinkFollower.ambiguousTarget : nil
                 }
                 let destination = move.wikiDestination(for: target, in: folder)
-                if move.wikiTakes(written) {
-                    history.taken.insert(written)
+                if move.wikiTakes(written), let read = counts[written], read > 0 {
+                    history.taken[written] = read
                 }
                 if let destination, destination != LinkFollower.ambiguousTarget {
                     proposed[target] = destination
@@ -238,7 +296,7 @@ public enum LinkFollower {
                 return destination
             }
         )
-        history.written = Set(rewrite.wikiTargets.compactMap { proposed[$0]?.trimmingCharacters(in: .whitespaces) })
+        history.written = Set(rewrite.wikiTargets.compactMap { proposed[$0]?.trimmingCharacters(in: .whitespaces) }).union(carriedWritten)
         return (rewrite, history)
     }
 

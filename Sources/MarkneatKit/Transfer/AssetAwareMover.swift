@@ -34,13 +34,16 @@ public enum AssetAwareMover {
         /// The workspace's folder: for the moved notes' wiki links that name what moved by its old place, and for which of
         /// a moving note's images nothing else uses (`unshared`), which go with it.
         public var root: URL?
+        /// Whether a moving note may take its images along: not while a note whose edits won't save may show them.
+        public var movesImages: Bool
         public init(
             item: URL,
             folder: URL,
             mode: Mode,
             crossesWorkspaces: Bool,
             rewrites: RewriteExpectations? = nil,
-            root: URL? = nil
+            root: URL? = nil,
+            movesImages: Bool = true
         ) {
             self.item = item
             self.folder = folder
@@ -48,6 +51,7 @@ public enum AssetAwareMover {
             self.crossesWorkspaces = crossesWorkspaces
             self.rewrites = rewrites
             self.root = root
+            self.movesImages = movesImages
         }
     }
 
