@@ -99,12 +99,12 @@ func sidebarDropCandidate(
     )
 }
 
-/// What a drop of items from `allowed`'s source does, by Finder's rules: a move on the same volume, a copy onto another;
-/// any operation but `.copy` moves. The source's mask carries the keys held, as Finder's own drags' does: Option narrows
-/// it to a copy, Command to a move (`.generic`, which is answered as is, AppKit taking only an operation the mask holds),
-/// whichever volume. Anything else, such as a link (Control), does nothing.
+/// What a drop of items from `allowed`'s source does, by Finder's rules: a move on the same volume, a copy onto another.
+/// The source's mask carries the keys held, as Finder's own drags' does: Option narrows it to a copy, Command to a move
+/// (`.generic`, which is answered as is, AppKit taking only an operation the mask holds), whichever volume. A source
+/// offering a copy and `.generic` but no move copies. Anything else, such as a link (Control), does nothing.
 func sidebarDropOperation(allowed: NSDragOperation, sameVolume: Bool) -> NSDragOperation {
-    let canMove = !allowed.isDisjoint(with: [.move, .generic])
+    let canMove = allowed.contains(.move) || allowed.contains(.generic) && !allowed.contains(.copy)
     let canCopy = allowed.contains(.copy)
     if canMove, sameVolume || !canCopy {
         return allowed.contains(.move) ? .move : .generic

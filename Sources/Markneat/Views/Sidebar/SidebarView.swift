@@ -102,15 +102,20 @@ struct SidebarView: View {
         }
     }
 
-    /// Gives the list the keyboard for a Quick Open pick that shows a file another window has, as picking it here
-    /// would, unless something has it or the list isn't showing (the sidebar hidden, search results in its place).
+    /// Gives the list the keyboard as `wantsListFocus` asks, unless the list isn't showing (the sidebar hidden, search
+    /// results in its place): for a Quick Open pick that shows a file another window has, as picking it here would,
+    /// only if nothing has it; for another window's drop, from the editor too, but never from a rename or Quick Open,
+    /// whose field would end with what's typed so far.
     private func takeListFocus() {
-        guard model.wantsListFocus else {
+        guard let request = model.wantsListFocus else {
             return
         }
-        model.wantsListFocus = false
-        guard let window = model.hostWindow, window.firstResponder == nil || window.firstResponder === window,
-              model.searchQuery.isEmpty, drag.listHost.isOnScreen else {
+        model.wantsListFocus = nil
+        let isFree = { (window: NSWindow) in window.firstResponder == nil || window.firstResponder === window }
+        let mayTake = { (window: NSWindow) in
+            request == .always ? model.renaming == nil && !model.showsQuickOpen : isFree(window)
+        }
+        guard let window = model.hostWindow, mayTake(window), model.searchQuery.isEmpty, drag.listHost.isOnScreen else {
             return
         }
         drag.listHost.focusTable()

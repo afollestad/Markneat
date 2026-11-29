@@ -80,9 +80,9 @@ final class WorkspaceWindowModel {
     /// Set by Find in Workspace… until the sidebar's search field takes the keyboard, which the sidebar may show only
     /// later (it was hidden).
     var wantsSearchFocus = false
-    /// Set by a Quick Open pick that shows a file another window has, until the sidebar's list takes the keyboard, as
-    /// when the file is picked there.
-    var wantsListFocus = false
+    /// Set until the sidebar's list takes the keyboard: by a Quick Open pick that shows a file another window has, as
+    /// when the file is picked there, and by another window's drop of this list's item, whose undo is here.
+    var wantsListFocus: SidebarListFocus?
     /// Whether Quick Open closed by handing the keyboard on (a pick, Find in Workspace…) rather than back: it mustn't
     /// go back to the file being left, where typing meant for the next would land unseen.
     @ObservationIgnored var quickOpenHandsOnKeyboard = false
@@ -185,6 +185,10 @@ final class WorkspaceWindowModel {
     @ObservationIgnored let services: AppServices
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
     @ObservationIgnored var autoNameTimer: Task<Void, Never>?
+    /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`): naming it after
+    /// its first line then would leave the drag carrying a path that's gone, so `autoName()` waits, however its timer
+    /// comes round.
+    @ObservationIgnored var holdsNaming = false
     @ObservationIgnored var isActive = false
     /// The open file's real path as FSEvents reports it, to tell its changes from others'.
     @ObservationIgnored var openFileRealPath: String?
@@ -471,6 +475,14 @@ final class WorkspaceWindowModel {
             Task { await session.checkDisk() }
         }
     }
+}
+
+/// How the sidebar's list asks for the keyboard (`WorkspaceWindowModel.wantsListFocus`).
+enum SidebarListFocus: Equatable {
+    /// Only if nothing has it, as a Quick Open pick's file would take it.
+    case ifFree
+    /// From whatever has it, as the list's own drop takes it, so Edit ▸ Undo reaches the step a drop registered.
+    case always
 }
 
 /// A folder's visible rows, and what they were shaped from.

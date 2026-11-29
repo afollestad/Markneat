@@ -7,10 +7,11 @@ import MarkneatKit
 /// drag does; the drop goes to `WorkspaceWindowModel.drop(_:into:copying:)`.
 extension SidebarDragController {
     /// Where a native drag over the list would drop as it moves, or rests (AppKit asks again), and what it would do
-    /// there: nothing while the list's own drag is under way, the sidebar or list isn't showing, or a row is being
-    /// renamed, as for the list's own drag: the drop would end the rename, which goes first, away from the folder shown.
+    /// there: nothing while the list's own drag is under way over it, the sidebar or list isn't showing, or a row is
+    /// being renamed, as for the list's own drag: the drop would end the rename, which goes first, away from the folder
+    /// shown.
     func nativeDragMoved(_ drag: SidebarNativeDrag) -> NSDragOperation {
-        guard isIdle, model.columnVisibility != .detailOnly, model.searchQuery.isEmpty, model.renaming == nil else {
+        guard takesNativeDrags, model.columnVisibility != .detailOnly, model.searchQuery.isEmpty, model.renaming == nil else {
             nativeDragEnded()
             return []
         }

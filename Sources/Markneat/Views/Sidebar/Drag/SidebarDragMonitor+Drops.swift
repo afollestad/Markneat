@@ -38,7 +38,8 @@ extension SidebarDragMonitorView {
 
     private func nativeDragEnded() {
         drag?.nativeDragEnded()
-        if state == .idle {
+        // Not while the list's own drag scrolls it, but once that's handed off too.
+        if state.session == nil {
             pointerLocation = nil
             stopAutoscroll()
         }

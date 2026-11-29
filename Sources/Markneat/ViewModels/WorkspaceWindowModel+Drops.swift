@@ -101,7 +101,8 @@ extension WorkspaceWindowModel {
     private static func holds(_ item: URL, _ folder: URL) -> Bool {
         let item = item.canonicalFilePath
         let folder = folder.canonicalFilePath
-        return item == folder || folder.hasPrefix(item + "/")
+        // The startup disk's path already ends in its slash.
+        return item == folder || folder.hasPrefix(item.hasSuffix("/") ? item : item + "/")
     }
 
     /// The item at `url`, by the window whose workspace holds it, which moves it: this one first, so links here follow
@@ -150,7 +151,12 @@ extension WorkspaceWindowModel {
         let landings = DropLandings()
         var mine: [DroppedItem] = []
         var tookTheirs = false
-        for item in inDropOrder(items) {
+        let ordered = inDropOrder(items)
+        // Their lists take the keyboard first, so Edit ▸ Undo there reaches the steps, as after their own drags.
+        for case .there(let other, _) in ordered {
+            other.wantsListFocus = .always
+        }
+        for item in ordered {
             guard case .there(let other, let path) = item else {
                 mine.append(item)
                 continue
@@ -190,9 +196,12 @@ extension WorkspaceWindowModel {
 
     /// `items` as a drop takes them: one inside another goes with that one, never on its own; and what isn't a note
     /// before the notes, so a note finds the images and folders it shows where they land rather than copying them in
-    /// beside it, with the dropped ones then set apart under new names. Otherwise as they came.
+    /// beside it, with the dropped ones then set apart under new names. Otherwise as they came. Each by its own name in
+    /// its folder's real path, as a symbolic link moves as itself, not what it leads to.
     private func inDropOrder(_ items: [DroppedItem]) -> [DroppedItem] {
-        let paths = items.map { url(of: $0)?.canonicalFilePath }
+        let paths = items.map { item in
+            url(of: item).map { ($0.deletingLastPathComponent().canonicalFilePath as NSString).appendingPathComponent($0.lastPathComponent) }
+        }
         let all = Set(paths.compactMap { $0 })
         let kept = items.indices.compactMap { index -> DroppedItem? in
             guard let path = paths[index] else {

@@ -162,8 +162,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand, and the line
-    /// suggests another name.
+    /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand or dragged out
+    /// of the sidebar (`holdsNaming`), and the line suggests another name.
     func autoName() async {
         // An input method's composition keeps its text until the person picks a candidate; committing it now would
         // write the unconverted text. Naming waits for the next pause.
@@ -172,7 +172,7 @@ extension WorkspaceWindowModel {
         }
         // The model, which both modes commit to; source mode's last keystrokes may still be on their way.
         await document?.commitPendingText()
-        guard renaming == nil, let openFile, let url = openFileURL, services.workspaceState.isAutoNamed(openFile, in: workspace),
+        guard renaming == nil, !holdsNaming, let openFile, let url = openFileURL, services.workspaceState.isAutoNamed(openFile, in: workspace),
               let model = document?.session?.document else {
             return
         }

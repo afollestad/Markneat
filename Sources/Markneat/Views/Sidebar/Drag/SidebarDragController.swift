@@ -6,7 +6,8 @@ import SwiftUI
 /// The sidebar's drag, from a row's gesture passing its threshold to the drop, after Reqling's: rows stay put and the
 /// dragged ones fade, a border shows the folder a drop goes into, and nothing changes until the mouse comes up. Option
 /// held at the drop copies instead of moving. Escape cancels, a closed folder opens if the pointer rests on it, and the
-/// list scrolls near its edges (`SidebarDragMonitorView`).
+/// list scrolls near its edges (`SidebarDragMonitorView`). Leaving the list hands it to AppKit (`handOff()`), so it
+/// can drop in Finder or another window.
 ///
 /// A row's gesture only starts the drag; from there the event monitor at the list's root drives it, since the row can
 /// scroll out of the list mid-drag and take its gesture with it. Observed state is only what draws: `state`, which every
@@ -43,11 +44,13 @@ final class SidebarDragController {
     @ObservationIgnored private var pendingMonitorLocation: CGPoint?
     @ObservationIgnored var geometryMissToken: UUID?
     @ObservationIgnored private var springLoad: (target: String, task: Task<Void, Never>)?
-    /// The move or copy the last drop started, which tests wait on.
+    /// The move or copy the last drop started, or the save or listing reload a drag out did, which tests wait on.
     @ObservationIgnored var dropping: Task<Void, Never>?
     /// A drag AppKit runs over the list (from Finder, another window, or this list's own once it left), while it's over
     /// it.
     @ObservationIgnored var nativeDrag: SidebarNativeDrop?
+    /// The hand-off holding the open note's naming (`WorkspaceWindowModel.holdsNaming`) until it ends.
+    @ObservationIgnored private var namingHeldBy: UUID?
 
     /// `initialDrag` starts a drag at a pointer for a snapshot, which can't move a mouse.
     init(model: WorkspaceWindowModel, system: SidebarDragSystem, initialDrag: (source: String, pointer: CGPoint)? = nil) {
@@ -72,9 +75,21 @@ final class SidebarDragController {
         reducesMotion ? nil : .easeInOut(duration: 0.16)
     }
 
-    /// Whether `path`'s row fades: the dragged item, or inside it.
+    /// Whether `path`'s row fades: the dragged item, or inside it, there or handed off.
     func isDragged(_ path: String) -> Bool {
-        state.session?.isDragged(path) ?? false
+        if case .handedOff(let session) = state {
+            return session.isDragged(path)
+        }
+        return state.session?.isDragged(path) ?? false
+    }
+
+    /// Whether a drag AppKit runs may drop on the list: not while the list's own is under way over it, but once that
+    /// left, so it can come back.
+    var takesNativeDrags: Bool {
+        if case .handedOff = state {
+            return true
+        }
+        return isIdle
     }
 
     /// Whether `path`'s gesture may start or continue a drag; only the dragged row's may while one is under way.
@@ -82,7 +97,7 @@ final class SidebarDragController {
         switch state {
         case .idle: true
         case .active(let session): session.source == path
-        case .cancelledUntilMouseUp: false
+        case .cancelledUntilMouseUp, .handedOff: false
         }
     }
 
@@ -136,7 +151,7 @@ final class SidebarDragController {
             }
         case .cancelledUntilMouseUp:
             clear()
-        case .active, .idle:
+        case .active, .idle, .handedOff:
             break
         }
     }
@@ -155,7 +170,7 @@ final class SidebarDragController {
             }
             session.location = point
             updateCandidate(reason: .pointer)
-        case .cancelledUntilMouseUp:
+        case .cancelledUntilMouseUp, .handedOff:
             break
         }
     }
@@ -175,6 +190,12 @@ final class SidebarDragController {
                 if case .cancelledUntilMouseUp(id) = self.state {
                     self.clear()
                 }
+            }
+        case .handedOff(let session):
+            // AppKit's session ends it (`handOffEnded`); a release seen here is one no session took.
+            Task { @MainActor in
+                self.endHandOff(session.id)
+                self.releaseNaming(session.id)
             }
         case .idle:
             pendingMonitorLocation = nil
@@ -341,6 +362,75 @@ final class SidebarDragController {
         springLoad = nil
     }
 
+    // MARK: - Leaving the list
+
+    /// Hands the list's drag to AppKit as the pointer leaves the list, so it can drop in Finder, another app, or another
+    /// window's sidebar: what it carries, which `SidebarDragMonitorView` begins AppKit's session with; `nil` without one
+    /// under way. What's typed in an open note it holds is saved, as the file goes as it is on disk, and the note isn't
+    /// named after its first line until the drag ends, which would leave it carrying a path that's gone.
+    func handOff() -> SidebarHandOff? {
+        guard case .active(let session) = state, let root = model.root else {
+            return nil
+        }
+        if model.openFile.map(session.isDragged) == true {
+            model.holdsNaming = true
+            namingHeldBy = session.id
+        }
+        cancelSpringLoad()
+        geometryMissToken = nil
+        pendingMonitorLocation = nil
+        withAnimation(animation) {
+            candidate = nil
+            state = .handedOff(session)
+        }
+        let url = WorkspacePaths.url(of: session.source, in: root)
+        let model = model
+        dropping = Task { await model.saveOpenNotes(within: [url]) }
+        return SidebarHandOff(
+            id: session.id,
+            url: url,
+            item: SidebarDraggedItem(launch: SidebarDraggedItem.thisLaunch, workspace: model.workspace, path: session.source)
+        )
+    }
+
+    /// AppKit's session for `handOff` ended with `operation`, the rows free again whatever it did: no row's drag can
+    /// start until a new press, as theirs stayed off. A move that already took the item from its place (Finder's) shows
+    /// now rather than once the folder watcher tells it, which forgets what this Mac remembered of it, sparing the open
+    /// note, whose session carries it; one a sidebar took moves it afterwards, and shows it itself, where a listing read
+    /// now could put it back.
+    func handOffEnded(_ handOff: SidebarHandOff, operation: NSDragOperation) {
+        endHandOff(handOff.id)
+        releaseNaming(handOff.id)
+        guard !operation.isDisjoint(with: [.move, .generic, .delete]),
+              (try? FileManager.default.attributesOfItem(atPath: handOff.url.path)) == nil else {
+            return
+        }
+        let model = model
+        dropping = Task { await model.load(WorkspacePaths.parent(of: handOff.item.path)) }
+    }
+
+    /// Lets the open note be named after its first line again once the hand-off holding it ends, after the usual pause
+    /// (`documentTextChanged()`, which checks it's still open here and named so); not as the window loses focus mid-drag
+    /// (`teardown()`), while AppKit's session still carries its path.
+    private func releaseNaming(_ id: UUID) {
+        guard namingHeldBy == id else {
+            return
+        }
+        namingHeldBy = nil
+        model.holdsNaming = false
+        model.documentTextChanged()
+    }
+
+    /// Back to idle, leaving a native drag over the list (the handed-off one, come back) to drop.
+    private func endHandOff(_ id: UUID) {
+        guard case .handedOff(let session) = state, session.id == id else {
+            return
+        }
+        withAnimation(animation) {
+            state = .idle
+        }
+    }
+
     // MARK: - Ending
 
     private func finish(_ sessionID: UUID) {
@@ -373,6 +463,14 @@ final class SidebarDragController {
             }
         }
     }
+}
+
+/// The list's drag as AppKit runs it once it left the list (`SidebarDragController.handOff()`): the item's file, and the
+/// item as a sidebar of this run reads it back.
+struct SidebarHandOff: Equatable {
+    let id: UUID
+    let url: URL
+    let item: SidebarDraggedItem
 }
 
 /// A drag over the list, as its drop is worked out: where the pointer is, in the window's coordinates, this workspace's

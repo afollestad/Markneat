@@ -150,7 +150,7 @@ extension WorkspaceWindowModel {
         }
         // Moved out of this workspace, what this Mac remembered of it goes, and comes back should the move be undone.
         let marks = crosses && !copying ? services.workspaceState.marks(within: path, in: workspace) : nil
-        await follow(path, to: outcome.destination, crosses: crosses, copying: copying, reopening: reopening)
+        await sidebarFollows(path, to: outcome.destination, crosses: crosses, copying: copying, reopening: reopening)
         // Links elsewhere in the workspace follow a move within it, leaving what a redo's undo found, each note where it
         // is now, which the undo after it carries on; a copy leaves them on the original.
         let found = LinkFollower.histories(histories, movedFrom: item, to: outcome.destination)
@@ -167,7 +167,7 @@ extension WorkspaceWindowModel {
 
     /// The sidebar follows `path`, transferred to `destination`: there, when it's in this workspace, the note open
     /// through a link that moved opening again (`reopening`), or gone, when it moved out.
-    private func follow(_ path: String, to destination: URL, crosses: Bool, copying: Bool, reopening: String?) async {
+    private func sidebarFollows(_ path: String, to destination: URL, crosses: Bool, copying: Bool, reopening: String?) async {
         if !crosses, let landed = itemPath(of: destination) {
             await landedHere(path, at: landed, copying: copying)
             if let reopening {

@@ -9,7 +9,9 @@ import SwiftUI
 /// are in the list's own coordinates.
 ///
 /// Its view is also where AppKit drops land on the list (`SidebarDragMonitor+Drops.swift`): AppKit finds a drop's view
-/// by the types it's registered for, never asking `hitTest(_:)`, which leaves clicks to the rows.
+/// by the types it's registered for, never asking `hitTest(_:)`, which leaves clicks to the rows. And it hands the list's
+/// own drag to AppKit as the pointer leaves the list (`SidebarDragMonitor+DragOut.swift`), its event monitor being what
+/// still sees that drag out there.
 struct SidebarDragMonitor: NSViewRepresentable {
     let drag: SidebarDragController
     /// Read here, so the view updates as a drag starts and ends.
@@ -47,6 +49,8 @@ final class SidebarDragMonitorView: NSView {
     var pointerLocation: CGPoint?
     /// Whether the cursor shows a copy's plus, for Option held over a drop.
     private var showsCopyCursor = false
+    /// The list's drag AppKit runs, from leaving the list until its session ends, and that session.
+    var dragOut: (handOff: SidebarHandOff, session: NSDraggingSession)?
 
     override var isFlipped: Bool {
         true
@@ -89,7 +93,7 @@ final class SidebarDragMonitorView: NSView {
             }
             updateAutoscroll()
             startEscapeWatch()
-        case .cancelledUntilMouseUp, .idle:
+        case .cancelledUntilMouseUp, .idle, .handedOff:
             stopEscapeWatch()
             // A native drag scrolls the list without the list's own drag under way.
             if drag?.nativeDrag == nil {
@@ -139,6 +143,10 @@ final class SidebarDragMonitorView: NSView {
             return false
         case .pointerMoved:
             let location = convert(event.locationInWindow, from: nil)
+            if state.session != nil, !bounds.contains(location), let handOff = drag?.handOff() {
+                beginDragOut(handOff, at: location, with: event)
+                return false
+            }
             pointerLocation = location
             drag?.monitorMoved(to: location)
             updateAutoscroll()
@@ -293,10 +301,10 @@ func sidebarDragMonitorAction(
         }
         return SidebarDragKeyCode.suppressedDuringDrag.contains(keyCode) ? .consumeKey : .passThrough
     case .leftMouseDragged:
-        if case .cancelledUntilMouseUp = state {
-            return .passThrough
+        switch state {
+        case .cancelledUntilMouseUp, .handedOff: return .passThrough
+        case .idle, .active: return .pointerMoved
         }
-        return .pointerMoved
     case .leftMouseUp:
         return .mouseUp
     case .flagsChanged:

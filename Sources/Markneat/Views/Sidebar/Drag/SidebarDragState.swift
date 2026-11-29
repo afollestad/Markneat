@@ -7,6 +7,9 @@ enum SidebarDragState: Equatable {
     case idle
     case active(SidebarDragSession)
     case cancelledUntilMouseUp(UUID)
+    /// The session left the list, and AppKit runs it from there (`SidebarDragController.handOff()`) until it ends; no
+    /// row clicks or starts a drag meanwhile, and its row stays faded.
+    case handedOff(SidebarDragSession)
 
     var session: SidebarDragSession? {
         if case .active(let session) = self {

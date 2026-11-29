@@ -204,6 +204,38 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// The list takes the keyboard as asked: for Quick Open's pick only if nothing has it, for another window's drop of
+    /// its item from the editor too, so Edit ▸ Undo reaches the move; but never from a rename or Quick Open.
+    @Test
+    @MainActor
+    func theListTakesTheKeyboardFromTheEditorForADropAlone() async throws {
+        let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n", "B.md": "Beta.\n"], open: "A.md")
+        defer { hosted.close() }
+        let canvas = try await hosted.list().canvas
+        #expect(hosted.host.makeFirstResponder(canvas))
+
+        hosted.window.wantsListFocus = .ifFree
+        #expect(await hosted.settle { hosted.window.wantsListFocus == nil })
+        #expect(hosted.host.firstResponder === canvas)
+        hosted.window.wantsListFocus = .always
+        #expect(await hosted.settle { hosted.host.firstResponder is NSTableView })
+
+        hosted.window.beginRename("B.md")
+        let renaming = { (hosted.host.firstResponder as? NSTextView)?.isFieldEditor == true }
+        #expect(await hosted.settle(renaming))
+        hosted.window.wantsListFocus = .always
+        #expect(await hosted.settle { hosted.window.wantsListFocus == nil })
+        #expect(renaming() && hosted.window.renaming == "B.md")
+        hosted.window.renaming = nil
+
+        hosted.window.showQuickOpen()
+        #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
+        hosted.window.wantsListFocus = .always
+        #expect(await hosted.settle { hosted.window.wantsListFocus == nil })
+        #expect(hosted.quickOpenHasKeyboard)
+        await hosted.window.deactivate()
+    }
+
     /// Find in Workspace takes the keyboard from Quick Open to the sidebar's search field, closing Quick Open.
     @Test
     @MainActor

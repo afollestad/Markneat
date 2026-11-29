@@ -197,7 +197,7 @@ extension WorkspaceWindowModel {
         }
         switch document.content {
         case .elsewhere:
-            wantsListFocus = true
+            wantsListFocus = .ifFree
         case .session:
             if showsSource {
                 document.editor.focusIfFree()

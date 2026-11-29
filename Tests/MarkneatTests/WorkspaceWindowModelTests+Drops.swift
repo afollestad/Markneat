@@ -11,7 +11,7 @@ import Testing
 /// framed as the list lays them out.
 extension WorkspaceWindowModelTests {
     /// Every operation Finder's own drags offer, with no key held.
-    private static let finderMask: NSDragOperation = [.copy, .link, .generic, .move, .delete]
+    static let finderMask: NSDragOperation = [.copy, .link, .generic, .move, .delete]
 
     /// A note from Finder dropped on a folder moves in, copies of the images it shows beside it, its links to other
     /// files as written; a resting pointer opens the folder on the way; and one undo takes it back out.
@@ -283,6 +283,8 @@ extension WorkspaceWindowModelTests {
         #expect(sidebarDropOperation(allowed: .generic, sameVolume: false) == .generic)
         #expect(sidebarDropOperation(allowed: .move, sameVolume: false) == .move)
         #expect(sidebarDropOperation(allowed: .link, sameVolume: true) == [])
+        #expect(sidebarDropOperation(allowed: [.copy, .generic], sameVolume: true) == .copy, "Offering no move")
+        #expect(sidebarDropOperation(allowed: [.generic, .link], sameVolume: false) == .generic)
     }
 
     /// The workspace's own note, dragged from Finder or back into the list it left, moves as the list's own drag
@@ -325,8 +327,9 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
-    /// An item dragged from another window's sidebar goes through that window, onto its undo, which takes it back;
-    /// one from another run of the app goes by its file, through the window holding it all the same.
+    /// An item dragged from another window's sidebar goes through that window, onto its undo, which takes it back, its
+    /// list asked to take the keyboard; one from another run of the app goes by its file, through the window holding it
+    /// all the same.
     @Test
     func anItemFromAnotherWindowMovesThroughThatWindow() async throws {
         let app = TestApp()
@@ -360,6 +363,7 @@ extension WorkspaceWindowModelTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(sourceUndo.undoActionName == "Move")
         #expect(!windowUndo.canUndo)
+        #expect(source.wantsListFocus == .always, "Its list asks for the keyboard, whatever has it")
         await settle(source) { sourceUndo.undo() }
         #expect(try contents(of: url) == "# Trip\n")
         #expect(!FileManager.default.fileExists(atPath: journalFolder.appendingPathComponent("Days/Trip.md").path))
@@ -383,7 +387,7 @@ extension WorkspaceWindowModelTests {
         defer { outside.cleanUp() }
         let note = try outside.write("# Note\n", to: "Note.md")
 
-        for folder in [notes, notes.deletingLastPathComponent()] {
+        for folder in [notes, notes.deletingLastPathComponent(), URL(fileURLWithPath: "/")] {
             #expect(window.droppedItems(SidebarDropPayload(files: [note, folder])) == nil)
             #expect(Self.nativeDrag(drag, SidebarDropPayload(files: [folder]), over: "Archive", allowing: Self.finderMask) == [])
             #expect(drag.candidate == nil)
@@ -416,7 +420,7 @@ extension WorkspaceWindowModelTests {
 
     /// A native drag of `payload` over the middle of `path`'s row, or below the rows for `nil`; what it would do.
     @discardableResult
-    private static func nativeDrag(
+    static func nativeDrag(
         _ drag: SidebarDragController,
         _ payload: SidebarDropPayload,
         over path: String?,
@@ -427,7 +431,7 @@ extension WorkspaceWindowModelTests {
     }
 
     /// Drops it there; whether it went.
-    private static func nativeDrop(
+    static func nativeDrop(
         _ drag: SidebarDragController,
         _ payload: SidebarDropPayload,
         over path: String?,

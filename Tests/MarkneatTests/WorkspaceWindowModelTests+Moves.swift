@@ -400,14 +400,14 @@ extension WorkspaceWindowModelTests {
         ))
     }
 
-    private static func start(_ drag: SidebarDragController, _ path: String) {
+    static func start(_ drag: SidebarDragController, _ path: String) {
         drag.geometryChanged(geometry(drag.model))
         drag.sourceChanged(path)
         #expect(!drag.isIdle, "The drag of \(path) started")
     }
 
     /// The middle of `path`'s row.
-    private static func point(_ drag: SidebarDragController, at path: String) {
+    static func point(_ drag: SidebarDragController, at path: String) {
         drag.geometryChanged(geometry(drag.model))
         let frame = geometry(drag.model).rows[path] ?? .zero
         drag.monitorMoved(to: CGPoint(x: frame.midX, y: frame.midY))
