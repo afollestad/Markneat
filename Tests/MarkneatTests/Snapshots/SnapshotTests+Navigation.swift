@@ -19,6 +19,7 @@ extension SnapshotTests {
         defer { notes.cleanUp() }
         let window = notes.window
         window.showsSource = false
+        window.showsOutline = true
         await window.open("Styles.md")
         let document = try #require(window.document)
         try await waitUntil { document.session?.phase == .ready }

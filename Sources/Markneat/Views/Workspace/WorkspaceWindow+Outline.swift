@@ -3,7 +3,7 @@ import MarkneatKit
 import SwiftUI
 
 /// The outline inspector (View ▸ Show Outline, ⌥⌘I): the open file's headings, indented by level, each taking the file
-/// to its heading. It reads them again a moment after each edit.
+/// to its heading. It reads them again a moment after each edit, and only while it shows (`OutlineList`).
 struct OutlinePane: View {
     let model: WorkspaceWindowModel
 
@@ -31,53 +31,39 @@ private struct OutlineList: View {
     let document: OpenDocument
     let session: DocumentSession
     let model: WorkspaceWindowModel
+    /// Whether the outline has read since it last showed: shown afresh, it reads at once; while it shows, it lets typing
+    /// pause first.
+    @State private var readsWhileShowing = false
 
     var body: some View {
         let headings = document.headings
-        // The shallowest heading sits at the edge, so a file of `##` sections doesn't start indented.
-        let top = headings.map(\.level).min() ?? 1
-        List {
-            Section("Outline") {
-                ForEach(headings) { heading in
-                    // A button, so the keyboard and VoiceOver can take it too.
-                    Button {
-                        Task { await model.jump(to: heading) }
-                    } label: {
-                        OutlineRow(heading: heading, indent: CGFloat(heading.level - top) * OutlineRow.indentPerLevel)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+        OutlineTable(headings: headings) { [model] heading in
+            Task { await model.jump(to: heading) }
         }
-        .listStyle(.sidebar)
         .overlay {
-            if headings.isEmpty {
+            if headings.isEmpty, document.hasReadHeadings {
                 CompactEmptyState(systemImage: "list.bullet.indent", title: "No Headings", message: "Headings in this file show here.") {
                     EmptyView()
                 }
             }
         }
-        .task(id: session.contentGeneration) {
-            await document.refreshHeadings(waiting: true)
+        // Through `document`, which is observed: `contentGeneration` alone isn't, and an edit would never run this body.
+        .task(id: OutlineReading(generation: session.document.map { _ in session.contentGeneration }, shows: model.showsOutline)) {
+            // Hidden, it reads nothing: the inspector builds its content hidden too, and a large file's headings walk
+            // every block.
+            guard model.showsOutline else {
+                readsWhileShowing = false
+                return
+            }
+            let waiting = readsWhileShowing
+            readsWhileShowing = true
+            await document.refreshHeadings(waiting: waiting)
         }
     }
 }
 
-private struct OutlineRow: View, Equatable {
-    static let indentPerLevel: CGFloat = 12
-
-    let heading: OutlineHeading
-    let indent: CGFloat
-
-    var body: some View {
-        Text(heading.title.isEmpty ? "Untitled Heading" : heading.title)
-            .fontWeight(heading.level <= 2 ? .semibold : .regular)
-            .foregroundStyle(heading.title.isEmpty ? .secondary : .primary)
-            .lineLimit(1)
-            .padding(.leading, indent)
-            .help(heading.title)
-            .accessibilityLabel("\(heading.title.isEmpty ? "Untitled Heading" : heading.title), heading level \(heading.level)")
-    }
+/// What the outline reads its headings again for: an edit, or showing.
+private struct OutlineReading: Equatable {
+    let generation: Int?
+    let shows: Bool
 }

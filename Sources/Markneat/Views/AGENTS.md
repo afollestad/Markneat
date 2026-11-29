@@ -13,6 +13,7 @@ These are view-layer defaults for files under `Sources/Markneat/Views/` unless a
 - **Never use `ViewThatFits` in a window's root layout.** The root hosting view recomputes the window's minimum size on every frame of a resize, and `ViewThatFits` re-measures every candidate each time.
 - **Hoist every view-model read above a `GeometryReader`.** Its closure re-runs on each geometry change.
 - **Give list rows an `Equatable` conformance that excludes their closures**, so a parent that re-renders doesn't rebuild every row.
+- **Show rows that grow with a file's size in an AppKit table (`Workspace/WorkspaceWindow+OutlineTable.swift`), or cap them as search caps its matches; never in a bare SwiftUI `List`.** A `List` diffs every row through SwiftUI's graph as its data changes, running it out of memory.
 - **Present a window root's sheet from a model `Bool` (`showsExportProgress`), never `value != nil` of a property that changes while it shows.** The root would redraw at every change, such as each progress step.
 
 ## Focus And Keyboard

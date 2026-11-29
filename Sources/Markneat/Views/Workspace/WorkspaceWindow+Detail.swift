@@ -70,7 +70,6 @@ private struct SessionPane: View {
                 } else {
                     RenderedPane(
                         session: session,
-                        isReady: isReady,
                         theme: model.editorTheme(accent: accent),
                         allowsRemoteImages: model.allowsRemoteImages,
                         controller: document.renderedEditor
@@ -98,15 +97,17 @@ private struct SessionPane: View {
 }
 
 /// The rendered view of the session's document. It reads the document itself, so each commit, which changes it, runs only
-/// this body, not `SessionPane`'s, which builds the theme (font matching for a named family).
+/// this body, not `SessionPane`'s, which builds the theme (font matching for a named family). It reads whether the file
+/// is whole here too: this body can run before `SessionPane`'s once a large file's rest has parsed, and with the parent's
+/// stale answer it passed the gone preview (`nil`) as the document, taking the generation the whole file then needed.
 private struct RenderedPane: View {
     let session: DocumentSession
-    let isReady: Bool
     let theme: EditorTheme
     let allowsRemoteImages: Bool
     let controller: EditorController
 
     var body: some View {
+        let isReady = session.phase == .ready
         MarkdownEditorView(
             document: isReady ? session.document : session.preview,
             generation: session.contentGeneration,

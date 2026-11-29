@@ -113,7 +113,7 @@ public enum DocumentOutline {
             return 0
         }
         // A long one whole (blocks selected whole, ⌘A in one long block) from its summary, no text read. A short one's
-        // text is read whole too: a summary counts some words apart (`**` inside a word, an image's), which would make
+        // text is read whole too: a parse's summary counts a word with `**` inside it as more than one, which would make
         // the count jump as a selection reached the block's end.
         if lower <= 0, end == nil, isLong {
             return leaf.summary.words

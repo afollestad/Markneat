@@ -260,9 +260,12 @@ struct HostedWorkspace {
     let host: NSWindow
     let notes: URL
 
-    init(files: [String: String], open: String) async throws {
+    /// Hosts a window over the Notes workspace holding `files`, with `open` showing once it, or its start, shows;
+    /// `preparing` runs on each session before it opens.
+    init(files: [String: String], open: String, preparing: @escaping (DocumentSession) -> Void = { _ in }) async throws {
         let app = TestApp()
         self.app = app
+        app.services.sessions.preparingSession = preparing
         do {
             notes = try #require(app.services.workspaces.directory(for: .notes))
             for (name, text) in files {
@@ -286,7 +289,9 @@ struct HostedWorkspace {
         let opened = window
         do {
             let document = try #require(window.document)
-            try await waitUntil { document.session?.phase == .ready && opened.document === document }
+            try await waitUntil {
+                (document.session?.phase == .ready || document.session?.preview != nil) && opened.document === document
+            }
         } catch {
             close()
             throw error

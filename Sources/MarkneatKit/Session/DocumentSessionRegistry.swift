@@ -30,6 +30,8 @@ public final class DocumentSessionRegistry {
     /// Rewrites of notes' links Markneat is making as what they point at moves, which open sessions merge into unsaved
     /// edits; every writer of such a rewrite expects it here first.
     public let rewrites = RewriteExpectations()
+    /// Run on each new session before it opens, so a test can stand in for its parsing (a large file's start shown first).
+    @ObservationIgnored var preparingSession: (DocumentSession) -> Void = { _ in }
 
     public init(storage: any DocumentStorage = FileSystemDocumentStorage(), clock: any Clock<Duration> = ContinuousClock()) {
         self.storage = storage
@@ -52,6 +54,7 @@ public final class DocumentSessionRegistry {
         sessions.append(session)
         owners[key] = owner
         claims[key] = 1
+        preparingSession(session)
         Task { await session.open() }
         return .session(session)
     }

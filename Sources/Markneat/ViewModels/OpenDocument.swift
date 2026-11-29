@@ -39,6 +39,8 @@ final class OpenDocument {
 
     /// The file's headings, for the outline inspector, as of the last `refreshHeadings(waiting:)`.
     private(set) var headings: [OutlineHeading] = []
+    /// Whether `headings` has been read yet, so the outline tells a file with none from one it hasn't read.
+    private(set) var hasReadHeadings = false
     /// The words in the rendered view's selection, while it has one, for the status bar.
     private(set) var selectedWords: Int?
     /// How long the outline waits after an edit before reading the headings again.
@@ -398,6 +400,9 @@ final class OpenDocument {
         headingsGeneration = generation
         if found != headings {
             headings = found
+        }
+        if !hasReadHeadings {
+            hasReadHeadings = true
         }
     }
 

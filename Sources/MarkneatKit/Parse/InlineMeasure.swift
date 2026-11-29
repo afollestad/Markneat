@@ -158,16 +158,27 @@ enum InlineMeasure {
         return (bytes[(first + 1)..<(last - 1)], last - 1)
     }
 
-    /// Counts runs of letters and digits; any byte at or above 0x80 counts as a letter, so non-Latin words count too.
+    /// Counts runs of letters and digits; any byte at or above 0x80 counts as a letter, so non-Latin words count too, but
+    /// for a hard break's U+2028 and an image's U+FFFC in a leaf's text (`InlineContent`), which part words as a parse's
+    /// count does: otherwise an edit made "one⏎two" one word, and a break after "end." another.
     /// Bytes in contiguous memory (a native string's) are read straight from it, much faster than through an iterator.
     static func countWords<S: Sequence>(in utf8: S) -> Int where S.Element == UInt8 {
-        utf8.withContiguousStorageIfAvailable { countWords(inBytes: $0) } ?? countWords(inBytes: utf8)
+        utf8.withContiguousStorageIfAvailable { countWords(inBytes: $0) }
+            ?? Array(utf8).withUnsafeBufferPointer { countWords(inBytes: $0) }
     }
 
-    private static func countWords<S: Sequence>(inBytes utf8: S) -> Int where S.Element == UInt8 {
+    private static func countWords(inBytes bytes: UnsafeBufferPointer<UInt8>) -> Int {
         var count = 0
         var inWord = false
-        for byte in utf8 {
+        var index = 0
+        while index < bytes.count {
+            let byte = bytes[index]
+            if byte == 0xE2 || byte == 0xEF, index + 2 < bytes.count, isStandIn(byte, bytes[index + 1], bytes[index + 2]) {
+                inWord = false
+                index += 3
+                continue
+            }
+            index += 1
             let isWordByte = byte >= 0x80
                 || (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "z"))
                 || (byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "Z"))
@@ -179,5 +190,10 @@ enum InlineMeasure {
             inWord = isWordByte
         }
         return count
+    }
+
+    /// Whether three bytes are U+2028 or U+FFFC in UTF-8.
+    private static func isStandIn(_ first: UInt8, _ second: UInt8, _ third: UInt8) -> Bool {
+        (first == 0xE2 && second == 0x80 && third == 0xA8) || (first == 0xEF && second == 0xBF && third == 0xBC)
     }
 }

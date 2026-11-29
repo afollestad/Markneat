@@ -85,6 +85,31 @@ struct DocumentOutlineTests {
         #expect(DocumentOutline.wordCount(of: document, from: start, to: DocumentPosition(index: 0, offset: shown)) == 2)
     }
 
+    /// An edited block with hard breaks and images counts the words a parse of it does, and so does a selection of it: a
+    /// break and an image part words, and neither is one, where the edit's count read their stand-in characters as letters.
+    @Test
+    func anEditedBlockCountsBreaksAndImagesAsItsParseDoes() {
+        var document = MarkdownParser.parse(SourceBuffer("Words here\\\nmore\n\nSee ![a](x.png) it\n\nLast one.<br>\n"))
+        let parsed = (0..<3).map { document.leaves[$0].summary.words }
+        #expect(parsed == [3, 2, 2])
+        let replaced = [
+            document.replaceText(in: 0..<5, ofLeaf: 0, with: "Many"),
+            document.replaceText(in: 0..<3, ofLeaf: 1, with: "Saw"),
+            document.replaceText(in: 0..<4, ofLeaf: 2, with: "Past")
+        ]
+        #expect(replaced == [true, true, true])
+        #expect((0..<3).map { document.leaves[$0].summary.words } == parsed)
+        let selected = (0..<3).map { index in
+            let shown = PlainTextProjection.text(of: document.content(at: index)).utf16.count
+            return DocumentOutline.wordCount(
+                of: document,
+                from: DocumentPosition(index: index, offset: 0),
+                to: DocumentPosition(index: index, offset: shown)
+            )
+        }
+        #expect(selected == parsed)
+    }
+
     /// The page holds the document's HTML (a hard break as `<br>`) under the style given, its local images (an HTML
     /// block's in `<pre>` too) pointed into the folder beside it, once each, and web images left as they are.
     @Test
