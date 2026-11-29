@@ -84,7 +84,7 @@ work_dir="$repo_root/.build/screenshot-work"
 
 cleanup() {
   stop_demo_app
-  defaults delete "$demo_bundle_id" >/dev/null 2>&1 || true
+  forget_demo_preferences
   rm -rf "$demo_storage" "$work_dir/frames"
 }
 trap cleanup EXIT

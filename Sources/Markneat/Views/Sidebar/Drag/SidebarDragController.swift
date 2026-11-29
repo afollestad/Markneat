@@ -92,7 +92,8 @@ final class SidebarDragController {
         return isIdle
     }
 
-    /// Whether `path`'s gesture may start or continue a drag; only the dragged row's may while one is under way.
+    /// Whether `path`'s gesture may start or continue a drag; only the dragged row's may while one is under way, and none
+    /// while it's cancelled or handed off.
     func isSourceEnabled(_ path: String) -> Bool {
         switch state {
         case .idle: true

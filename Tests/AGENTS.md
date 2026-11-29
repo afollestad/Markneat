@@ -4,6 +4,7 @@ These instructions apply to everything under `Tests/`. `Tests/MarkneatTests/Snap
 
 - `MarkneatKitTests` covers `MarkneatKit`; `MarkneatEditorTests` covers the editing engine (unit, window-mounted, and attributed-string text dumps); `MarkneatTests` covers the app through `@testable import Markneat`, and holds every image snapshot. `MarkneatBenchmarksTests` covers the benchmarks' own checks: layout artifacts, targets, and arguments.
 - Write tests with Swift Testing (`@Suite`, `@Test`, `#expect`), never XCTest.
+- **Never `#expect` or `#require` a member of a parenthesized `??` whose left side holds a closure and an optional chain** (`#expect((xs.sorted { … }.first?.name ?? "").isEmpty)`): the macro ignores the result and passes, warning only that it's unused. Hoist the value into a `let`.
 - Put helpers more than one test target needs (clocks, temporary folders, `waitUntil`) in `MarkneatTestSupport`; app tests build their services with `TestApp` (`MarkneatTests/Support/AppTestSupport.swift`).
 - Run the smallest relevant scope you can, typically `./scripts/test.sh <filter>` with a `swift test --filter` pattern such as `MarkneatKitTests.WorkspaceRefTests`.
 - When updating UI, verify whether snapshot tests need to be updated and run the relevant snapshot checks before finishing.

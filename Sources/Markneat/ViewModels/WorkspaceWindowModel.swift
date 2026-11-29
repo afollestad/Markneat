@@ -80,8 +80,9 @@ final class WorkspaceWindowModel {
     /// Set by Find in Workspace… until the sidebar's search field takes the keyboard, which the sidebar may show only
     /// later (it was hidden).
     var wantsSearchFocus = false
-    /// Set until the sidebar's list takes the keyboard: by a Quick Open pick that shows a file another window has, as
-    /// when the file is picked there, and by another window's drop of this list's item, whose undo is here.
+    /// Asks the sidebar's list for the keyboard, once: the sidebar clears it as it answers, giving the list the keyboard
+    /// only where `SidebarListFocus` and the list showing allow. Set by a Quick Open pick that shows a file another window
+    /// has, as when the file is picked there, and by another window's drop of this list's item, whose undo is here.
     var wantsListFocus: SidebarListFocus?
     /// Whether Quick Open closed by handing the keyboard on (a pick, Find in Workspace…) rather than back: it mustn't
     /// go back to the file being left, where typing meant for the next would land unseen.
@@ -481,7 +482,8 @@ final class WorkspaceWindowModel {
 enum SidebarListFocus: Equatable {
     /// Only if nothing has it, as a Quick Open pick's file would take it.
     case ifFree
-    /// From whatever has it, as the list's own drop takes it, so Edit ▸ Undo reaches the step a drop registered.
+    /// From whatever has it but a rename's field or Quick Open, as the list's own drop takes it, so Edit ▸ Undo reaches
+    /// the step a drop registered.
     case always
 }
 

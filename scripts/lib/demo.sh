@@ -56,11 +56,19 @@ prepare_demo_app() {
   fi
 }
 
-# Opens a new copy of `demo_app` in scene `$1`, passing any further arguments on to the app. The window frame a previous
-# demo saved is forgotten first, so the window opens at `DemoMode.windowSize`.
+# Forgets what AppKit saved in the demo copy's defaults domain (its window and split view frames); call it once
+# `stop_demo_app` has run, or the demo writes them back. `defaults delete` empties the domain but leaves its file, so the
+# file goes too.
+forget_demo_preferences() {
+  defaults delete "$demo_bundle_id" >/dev/null 2>&1 || true
+  rm -f "$HOME/Library/Preferences/$demo_bundle_id.plist"
+}
+
+# Opens a new copy of `demo_app` in scene `$1`, passing any further arguments on to the app; call it once `stop_demo_app`
+# has run. The window frame a previous demo saved is forgotten first, so the window opens at `DemoMode.windowSize`.
 launch_demo_app() {
   local scene=$1
   shift
-  defaults delete "$demo_bundle_id" >/dev/null 2>&1 || true
+  forget_demo_preferences
   open -n -a "$demo_app" --args -DemoScene "$scene" -ApplePersistenceIgnoreState YES "$@"
 }
