@@ -129,7 +129,7 @@ extension AssetAwareMover {
     private static func undoMove(_ undo: Undo, trash: any FileTrashing, rewrites: RewriteExpectations?) throws -> [URL] {
         try checkMove(undo)
         // The images first, so a note open as it goes back finds them there; forward again should it not go.
-        let back = putBack(undo.moved, besides: undo.destination)
+        let back = putBack(undo.moved, besides: undo.destination, root: undo.root)
         do {
             try CoordinatedFiles.move(undo.destination, to: undo.item)
         } catch {
@@ -159,7 +159,8 @@ extension AssetAwareMover {
                     noteFolder: returned(copy.noteFolder, from: undo.destination, to: undo.item)
                 )
             }
-            discard(copies, folders: undo.folders.map { returned($0, from: undo.destination, to: undo.item) }, trash: trash)
+            let folders = undo.folders.map { returned($0, from: undo.destination, to: undo.item) }
+            discard(copies, folders: folders, besides: undo.item, root: undo.root, trash: trash)
         }
         return unrestored + misnamed
     }
@@ -244,21 +245,22 @@ extension AssetAwareMover {
 
     /// Everything at `url`, a file or a folder, by its path there, as it is now: each file's size and date, and each
     /// folder by its being there, as Finder dates a folder it merely shows (writing its `.DS_Store`, left out too). A
-    /// symbolic link is itself alone, unfollowed.
-    static func tree(of url: URL, digests: Bool = true) -> [String: ItemStamp] {
+    /// symbolic link is itself alone, unfollowed. A note's digest is read, unless it's `known`, by its path there, as a
+    /// copy's are from what it wrote.
+    static func tree(of url: URL, digests: Bool = true, known: [String: Data] = [:]) -> [String: ItemStamp] {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
-        func stamp(_ url: URL) -> ItemStamp {
+        func stamp(_ url: URL, at path: String) -> ItemStamp {
             let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: Set(keys))
             guard values?.isDirectory != true || values?.isSymbolicLink == true else {
                 return ItemStamp(size: nil, modified: nil)
             }
             var stamp = ItemStamp(size: values?.fileSize, modified: values?.contentModificationDate)
             if digests, values?.isSymbolicLink != true, MarkdownFileTypes.isMarkdown(url), (values?.fileSize ?? .max) <= maxRewrittenFileSize {
-                stamp.digest = digest(of: url)
+                stamp.digest = known[path] ?? digest(of: url)
             }
             return stamp
         }
-        var tree = ["": stamp(url)]
+        var tree = ["": stamp(url, at: "")]
         let isLink = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         guard !isLink, let enumerator = FileManager.default.enumerator(
             at: url, includingPropertiesForKeys: keys, options: [.skipsPackageDescendants]
@@ -272,7 +274,8 @@ extension AssetAwareMover {
                 tree[relativePath(of: inside, from: url)] = ItemStamp(size: nil, modified: nil)
                 continue
             }
-            tree[relativePath(of: inside, from: url)] = stamp(inside)
+            let path = relativePath(of: inside, from: url)
+            tree[path] = stamp(inside, at: path)
         }
         return tree
     }
@@ -333,22 +336,36 @@ extension AssetAwareMover {
     }
 
     /// Moves each of `moved` back where it was, before `note`, the one it went with, goes back; or copies it back where
-    /// another note in the folder it went to shows it now, or where it won't move.
-    private static func putBack(_ moved: [MovedFile], besides note: URL) -> PutBack {
+    /// another note shows it now (`unshown`), or where it won't move.
+    private static func putBack(_ moved: [MovedFile], besides note: URL, root: URL?) -> PutBack {
         var done = PutBack()
-        for (folder, images) in Dictionary(grouping: moved, by: \.noteFolder) {
-            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: images.map(\.landing)), besides: note)
-            for image in images {
-                if FileIdentity(of: image.landing).map(shown.contains) != true, (try? CoordinatedFiles.move(image.landing, to: image.origin)) != nil {
-                    done.moved.append(image)
-                } else if (try? CoordinatedFiles.copy(image.landing, to: image.origin)) != nil {
-                    done.copied.append(image.origin)
-                } else {
-                    done.isComplete = false
-                }
+        let free = unshown(moved.map { ($0.landing, $0.noteFolder) }, besides: note, root: root)
+        for image in moved {
+            if free.contains(image.landing), (try? CoordinatedFiles.move(image.landing, to: image.origin)) != nil {
+                done.moved.append(image)
+            } else if (try? CoordinatedFiles.copy(image.landing, to: image.origin)) != nil {
+                done.copied.append(image.origin)
+            } else {
+                done.isComplete = false
             }
         }
         return done
+    }
+
+    /// Of `files`, each made or moved for a note in its `noteFolder`, those no note but `note` may show now: none in the
+    /// workspace at `root`, where a move within one knows it (`unshared`), as a note anywhere in it may have come to show
+    /// one since; otherwise none in the folder it was made for (`shownFiles`), the other workspace's notes beside it.
+    /// Either way, notes it can't read count as showing none.
+    private static func unshown(_ files: [(url: URL, noteFolder: URL)], besides note: URL?, root: URL?) -> Set<URL> {
+        if let root {
+            return unshared(Set(files.map(\.url)), besides: note ?? root, in: root, skippingUnread: true)
+        }
+        var free: Set<URL> = []
+        for (folder, group) in Dictionary(grouping: files, by: \.noteFolder) {
+            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: group.map(\.url)), besides: note)
+            free.formUnion(group.map(\.url).filter { FileIdentity(of: $0).map(shown.contains) != true })
+        }
+        return free
     }
 
     /// The longest run of ASCII letters and digits in each of `files`' names, which every spelling of it holds,
@@ -362,17 +379,12 @@ extension AssetAwareMover {
         })
     }
 
-    /// Trashes each of `copies` still as copied and shown by no note in the folder it was made for, then removes
-    /// `folders` left empty, deepest first.
-    private static func discard(_ copies: [LandedFile], folders: [URL], trash: any FileTrashing) {
-        for (folder, copies) in Dictionary(grouping: copies, by: \.noteFolder) {
-            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: copies.map(\.url)))
-            for copy in copies where copy.isUnchanged {
-                guard let identity = FileIdentity(of: copy.url), !shown.contains(identity) else {
-                    continue
-                }
-                _ = try? trash.trash(copy.url)
-            }
+    /// Trashes each of `copies` still as copied and shown by no note but `note` (`unshown`), then removes `folders` left
+    /// empty, deepest first.
+    private static func discard(_ copies: [LandedFile], folders: [URL], besides note: URL? = nil, root: URL? = nil, trash: any FileTrashing) {
+        let free = unshown(copies.map { ($0.url, $0.noteFolder) }, besides: note, root: root)
+        for copy in copies where copy.isUnchanged && free.contains(copy.url) {
+            _ = try? trash.trash(copy.url)
         }
         for folder in folders.reversed() where (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
             try? FileManager.default.removeItem(at: folder)

@@ -339,8 +339,9 @@ extension LinkFollower.Move {
     /// the item alone now, as it didn't; away from it, where one of its links may have been the item's (the earlier
     /// follow wrote it, more are read than were taken, or it may have led there among others); or to it among others,
     /// having led there alone or among others too, where one of its links is the item's (written, or more read), as a
-    /// follow without a history says such a link. Not where it never reached the item, so a link said once isn't said at
-    /// each name an auto-named note takes, nor where it reaches the item as it did with none of the item's among it.
+    /// follow without a history says such a link. Not where the name never reached the item, so a link said once isn't
+    /// said again at each name an auto-named note takes; nor where it comes to reach the item only among others; nor
+    /// where it reaches the item as it did, alone, or among others with none of its links the item's.
     func says(taken written: String, earlier: LinkFollower.WikiHistory, read: Int) -> Bool {
         let isItems = earlier.written.contains(written) || read > earlier.taken[written, default: 0]
         guard let before = wikiReach(of: written, before: true), let now = wikiReach(of: written, before: false) else {

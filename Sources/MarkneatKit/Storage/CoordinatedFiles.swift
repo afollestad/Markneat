@@ -10,10 +10,23 @@ enum CoordinatedFiles {
     ///
     /// A rename that changes only letter case goes through a hidden temporary name: on a case-insensitive volume the
     /// destination is the source itself, and file coordination neither moves presenters nor treats it as a move.
-    static func move(_ source: URL, to destination: URL) throws {
+    ///
+    /// With `progress`, a move to another volume, which copies, copies file by file (`FolderCopier`), counting its bytes
+    /// and stopping between files, as long as `progress` isn't committed, once it's cancelled; only then is the original
+    /// removed. Either way the move commits `progress` before it's made, throwing `CancellationError` once it's cancelled.
+    /// `acrossVolumes` is for tests, which have one volume.
+    static func move(_ source: URL, to destination: URL, progress: CopyProgress? = nil, acrossVolumes: Bool? = nil) throws {
         let sameFolder = source.deletingLastPathComponent().standardizedFileURL == destination.deletingLastPathComponent().standardizedFileURL
         let sameName = source.lastPathComponent.caseInsensitiveCompare(destination.lastPathComponent) == .orderedSame
         guard sameFolder, sameName, source.lastPathComponent != destination.lastPathComponent else {
+            if let progress, acrossVolumes ?? !sharesVolume(source, destination.deletingLastPathComponent()) {
+                return try moveOnce(source, to: destination) { origin, target in
+                    try copyAcrossVolumes(origin, to: target, progress: progress)
+                }
+            }
+            guard progress?.commit() != false else {
+                throw CancellationError()
+            }
             return try moveOnce(source, to: destination)
         }
         // Short, so a name near the 255-byte limit still has room for it.
@@ -30,7 +43,67 @@ enum CoordinatedFiles {
     /// Starts the hidden name a case-only rename passes through, which sessions don't report as their URL.
     static let temporaryPrefix = ".markneat-rename-"
 
-    private static func moveOnce(_ source: URL, to destination: URL) throws {
+    /// Whether `item` and `folder` are on the same volume, past symbolic links (a folder linked in from another disk),
+    /// so a move between them is a rename; `true` where either can't say, as `FileManager` copies across volumes itself.
+    static func sharesVolume(_ item: URL, _ folder: URL) -> Bool {
+        let volumes = [item.deletingLastPathComponent(), folder].map {
+            (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject
+        }
+        guard let first = volumes[0], let second = volumes[1] else {
+            return true
+        }
+        return first.isEqual(second)
+    }
+
+    /// Moves `origin` to another volume's `target`, inside the move's coordination: copies it there (a folder file by
+    /// file, everything in it, its symbolic links as written), commits `progress`, then removes the original. Cancelled
+    /// before it commits, the copy goes and the original stays; once the original can't all be removed (a file locked in
+    /// it), the copy stays too, so nothing is lost.
+    private static func copyAcrossVolumes(_ origin: URL, to target: URL, progress: CopyProgress) throws {
+        let size = (try? origin.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        do {
+            try copyCounting(origin, to: target, progress: progress, reaimsLinks: false) {
+                progress.advance(by: Int64(size))
+            }
+        } catch {
+            throw progress.isCancelled ? CancellationError() : error
+        }
+        try FileManager.default.removeItem(at: origin)
+    }
+
+    /// Copies `origin`, a file, or a folder with everything in it, file by file (`FolderCopier`), counting its bytes on
+    /// `progress`, then commits that; cancelled first, it removes the copy and throws `CancellationError`. A file's
+    /// bytes are counted done (`counted`) before it commits; a folder commits before its folders' attributes go on, as
+    /// one that can't be written to would keep the copy from being removed.
+    private static func copyCounting(
+        _ origin: URL,
+        to target: URL,
+        progress: CopyProgress,
+        clones: Bool = true,
+        reaimsLinks: Bool = true,
+        counted: () -> Void
+    ) throws {
+        let values = try? origin.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        if values?.isDirectory == true, values?.isSymbolicLink != true {
+            let inventory = try FolderCopier.scan(origin, contents: .everything) { progress.isCancelled }
+            try FolderCopier.copy(
+                inventory, from: origin, into: target, progress: progress, coordinates: false, reaimsLinks: reaimsLinks, commits: true
+            )
+            return
+        }
+        try copyFile(origin, to: target, progress: progress, clones: clones)
+        counted()
+        guard progress.commit() else {
+            try? FileManager.default.removeItem(at: target)
+            throw CancellationError()
+        }
+    }
+
+    private static func moveOnce(
+        _ source: URL,
+        to destination: URL,
+        by move: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
+    ) throws {
         let coordinator = NSFileCoordinator()
         var coordinationError: NSError?
         var moveError: (any Error)?
@@ -43,7 +116,7 @@ enum CoordinatedFiles {
         ) { origin, target in
             do {
                 coordinator.item(at: origin, willMoveTo: target)
-                try FileManager.default.moveItem(at: origin, to: target)
+                try move(origin, target)
                 coordinator.item(at: origin, didMoveTo: target)
             } catch {
                 moveError = error
@@ -56,8 +129,15 @@ enum CoordinatedFiles {
 
     /// Copies `source` to `destination`, a name nothing else holds. With `progress`, it counts the bytes copied there
     /// and stops, throwing `CocoaError(.userCancelled)` and leaving no partial copy, once it's cancelled; `clones` is
-    /// for tests, to copy a file's bytes where the volume would clone it at once.
-    static func copy(_ source: URL, to destination: URL, progress: CopyProgress? = nil, clones: Bool = true) throws {
+    /// for tests, to copy a file's bytes where the volume would clone it at once. With `committing`, which is called
+    /// once the file's bytes are all counted, the copy then commits `progress` (`copyCounting`).
+    static func copy(
+        _ source: URL,
+        to destination: URL,
+        progress: CopyProgress? = nil,
+        clones: Bool = true,
+        committing: (() -> Void)? = nil
+    ) throws {
         let coordinator = NSFileCoordinator()
         guard progress?.waits(in: coordinator) ?? true else {
             throw CocoaError(.userCancelled)
@@ -73,7 +153,9 @@ enum CoordinatedFiles {
             error: &coordinationError
         ) { origin, target in
             do {
-                if let progress {
+                if let progress, let committing {
+                    try copyCounting(origin, to: target, progress: progress, clones: clones, counted: committing)
+                } else if let progress {
                     try copyFile(origin, to: target, progress: progress, clones: clones)
                 } else {
                     try FileManager.default.copyItem(at: origin, to: target)
@@ -87,6 +169,12 @@ enum CoordinatedFiles {
         if let error = coordinationError ?? copyError {
             throw progress?.isCancelled == true ? CocoaError(.userCancelled) : error
         }
+    }
+
+    /// Copies the file `source` to `destination` as `copy(_:to:progress:)` does, without coordinating: for a copy made
+    /// inside a coordinated move, which holds both already (`FolderCopier`).
+    static func copyUncoordinated(_ source: URL, to destination: URL, progress: CopyProgress) throws {
+        try copyFile(source, to: destination, progress: progress, clones: true)
     }
 
     /// Copies a file as `FileManager.copyItem` does (`copyfile`, cloning where the volume can), reporting its bytes as

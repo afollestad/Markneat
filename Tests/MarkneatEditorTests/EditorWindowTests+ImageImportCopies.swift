@@ -1,7 +1,6 @@
 import AppKit
 import MarkneatKit
 import MarkneatTestSupport
-import Observation
 import Testing
 
 @testable import MarkneatEditor
@@ -204,51 +203,4 @@ extension EditorWindowTests {
         #expect(await afterEscape.value)
         #expect(editing.markdown == "Before ![slow](assets/slow-2.png)![slow](assets/slow.png)![near](near.png)after.\n\n```\ncode\n```\n")
     }
-}
-
-/// Holds coordinated reads of a file, as a cloud provider downloading it does, until the test lets them go, or for at
-/// most 5 seconds, so a read made on the main actor ends the wait rather than the test.
-private nonisolated final class HeldReads: NSObject, NSFilePresenter, @unchecked Sendable {
-    let presentedItemURL: URL?
-    let presentedItemOperationQueue = OperationQueue()
-    let state: HoldState
-    private let release = DispatchSemaphore(value: 0)
-
-    @MainActor
-    init(of file: URL) {
-        presentedItemURL = file
-        state = HoldState()
-        super.init()
-        NSFileCoordinator.addFilePresenter(self)
-    }
-
-    func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
-        let state = state
-        Task { @MainActor in
-            state.holding += 1
-        }
-        if release.wait(timeout: .now() + 5) == .timedOut {
-            Task { @MainActor in
-                state.gaveUp += 1
-            }
-        }
-        reader(nil)
-    }
-
-    func letGo() {
-        release.signal()
-    }
-
-    func stop() {
-        NSFileCoordinator.removeFilePresenter(self)
-        release.signal()
-    }
-}
-
-/// Reads `HeldReads` held, and gave up holding, observably, for `waitUntil`.
-@MainActor
-@Observable
-private final class HoldState {
-    var holding = 0
-    var gaveUp = 0
 }

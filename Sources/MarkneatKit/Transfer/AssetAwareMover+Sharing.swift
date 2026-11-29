@@ -43,8 +43,10 @@ extension AssetAwareMover {
     /// of those files can't be read (evicted to iCloud, too large, unreadable, not text it can decode whole), is one of
     /// the notes whose edits aren't on disk (`unsaved`), or one of its folders can't be listed, as any image may be its.
     /// Lists the workspace as Obsidian does (`LinkFollower.listing`), folders linked in included, tools' folders
-    /// (`unwalkedFolders`) left out. One image spelled two ways comes back once.
-    static func unshared(_ images: Set<URL>, besides note: URL, in root: URL, unsaved: [URL] = []) -> Set<URL> {
+    /// (`unwalkedFolders`) left out. One image spelled two ways comes back once. `skippingUnread` takes a file it can't
+    /// read, or a folder it can't list, to show none, as undoing a move does: there, keeping one would leave a copy
+    /// behind at each undo while a workspace holds an evicted note.
+    static func unshared(_ images: Set<URL>, besides note: URL, in root: URL, unsaved: [URL] = [], skippingUnread: Bool = false) -> Set<URL> {
         var remaining = sought(images)
         // One in the workspace by its path, as it's written or past links, though gone from there (it may be saved
         // again), or by its file below.
@@ -58,7 +60,7 @@ extension AssetAwareMover {
         let unsavedNodes = Set(unsaved.compactMap(FileNode.init(of:)))
         let listing = LinkFollower.listing(of: root, skipping: unwalkedFolders)
         // A folder it couldn't read may hold anything.
-        guard listing.isComplete else {
+        guard listing.isComplete || skippingUnread else {
             return []
         }
         for place in listing.files {
@@ -75,7 +77,7 @@ extension AssetAwareMover {
             guard node != noteNode, MarkdownFileTypes.isMarkdown(url) || showingExtensions.contains(url.pathExtension.lowercased()) else {
                 continue
             }
-            guard let shown = shownImages(in: url, of: Array(remaining.values), root: root) else {
+            guard let shown = shownImages(in: url, of: Array(remaining.values), root: root) ?? (skippingUnread ? [] : nil) else {
                 return []
             }
             for node in shown.compactMap(\.node) {

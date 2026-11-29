@@ -39,7 +39,8 @@ public enum LinkFollower {
     /// `..` and back in by the old name needs the new. A note is read only when its text names `old`'s name or `new`'s
     /// (`mentionsName`). `reportingSkipped` for notes known to lead there (an undo's), so one left unread is reported.
     /// With the workspace's `root`, Obsidian's wiki links follow too, found by name in it (`LinkFollower+Wiki.swift`),
-    /// each note's leaving what an earlier follow of the item, to `old`, found its name took (`histories`).
+    /// each note's leaving what an earlier follow of the item, to `old`, found its name took (`histories`). Counts each
+    /// note on `progress` as it's done, out of all of them, which it expects.
     public static func follow(
         from old: URL,
         to new: URL,
@@ -48,11 +49,12 @@ public enum LinkFollower {
         rewrites: RewriteExpectations?,
         reportingSkipped: Bool = false,
         root: URL? = nil,
-        leaving histories: [URL: WikiHistory] = [:]
+        leaving histories: [URL: WikiHistory] = [:],
+        progress: CopyProgress? = nil
     ) -> Outcome {
         let move = Move(old: old, new: new, root: root)
         let notes = carried ? notes.filter { !move.isAtNew($0) } : notes
-        return follow(move, in: notes, rewrites: rewrites, reportingSkipped: reportingSkipped, histories: histories)
+        return follow(move, in: notes, rewrites: rewrites, reportingSkipped: reportingSkipped, histories: histories, progress: progress)
     }
 
     /// `follow(from:to:in:…)`, for `move`, whose listing a caller may have read already, in each of `notes`.
@@ -61,15 +63,18 @@ public enum LinkFollower {
         in notes: [URL],
         rewrites: RewriteExpectations?,
         reportingSkipped: Bool,
-        histories: [URL: WikiHistory]
+        histories: [URL: WikiHistory],
+        progress: CopyProgress? = nil
     ) -> Outcome {
         var outcome = Outcome()
         // By path, however each URL spells it.
         let earlier = Dictionary(histories.map { ($0.key.standardizedFileURL.path, $0.value) }) { $1 }
+        progress?.expect(Int64(notes.count))
         for note in notes {
             if !follow(note, move, rewrites: rewrites, earlier: earlier[note.standardizedFileURL.path], into: &outcome), reportingSkipped {
                 outcome.unrewritten.append(note)
             }
+            progress?.advance(by: 1)
         }
         return outcome
     }

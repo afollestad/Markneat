@@ -32,7 +32,7 @@ extension FileTransferTests {
     }
 
     /// An image nothing else uses goes with its note, its link as written, and an undo brings it back, the folder made
-    /// for it gone.
+    /// for it gone; once a note anywhere in the workspace comes to show it where it went, an undo leaves it there too.
     @Test
     func anUnsharedImageMovesWithItsNoteAndComesBack() throws {
         let workspace = try tripWorkspace()
@@ -45,6 +45,45 @@ extension FileTransferTests {
         try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/p 1.png").path))
         #expect(!FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Archive/assets").path))
+
+        let again = try movesTrip(in: workspace).outcome
+        try workspace.write("![p](../Archive/assets/p%201.png)\n", to: "Elsewhere/B.md")
+        try AssetAwareMover.undo(try #require(again.undo), trash: trash(in: workspace))
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/p 1.png").path))
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Archive/assets/p 1.png").path))
+    }
+
+    /// An image copy a move made for its note stays on undo once a note anywhere in the workspace comes to show it.
+    @Test
+    func anUndoLeavesAnImageCopyANoteElsewhereShows() throws {
+        let workspace = try tripWorkspace()
+        defer { workspace.cleanUp() }
+        try workspace.write("![p](assets/p%201.png)\n", to: "Notes/Other.md")
+        let (outcome, stayed) = try movesTrip(in: workspace)
+        #expect(stayed)
+        try workspace.write("![p](../Archive/assets/p%201.png)\n", to: "Elsewhere/B.md")
+
+        try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Archive/assets/p 1.png").path))
+    }
+
+    /// An undo counts a note it can't read, or a folder it can't list, as showing none, as it did looking beside the note:
+    /// otherwise every undo would leave the moved image, or the copy, behind while one is evicted to iCloud.
+    @Test
+    func anUndoLooksPastWhatItCantRead() throws {
+        for shared in [false, true] {
+            let workspace = try tripWorkspace()
+            defer { workspace.cleanUp() }
+            try workspace.write(shared ? "![p](assets/p%201.png)\n" : "# Other\n", to: "Notes/Other.md")
+            let outcome = try movesTrip(in: workspace).outcome
+            let closed = try workspace.folder("Closed")
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: closed.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path) }
+
+            try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+            #expect(!FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Archive/assets").path), "\(shared)")
+            #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/p 1.png").path))
+        }
     }
 
     /// An image another note names in any spelling is copied, not taken: in another case, through `./` and `..`,
@@ -351,7 +390,8 @@ extension FileTransferTests {
 
     /// A link that leads nowhere names an image by its decoded name (`Q%26A.png`), which Obsidian then finds it by; and a
     /// move while a note the workspace reaches isn't on disk (`unsavedNotes`) takes none along: one in it by its path,
-    /// though gone, or through a folder linked in, by its path there or its file. One elsewhere holds nothing back.
+    /// however spelled, though gone, or through a folder linked in, by its path there or its file. One elsewhere holds
+    /// nothing back.
     @Test
     func aNameLeadingNowhereOrAnUnsavedNoteKeepsAnImageShared() throws {
         let workspace = try TemporaryFolder()
@@ -377,6 +417,12 @@ extension FileTransferTests {
             let note = unsaved.hasPrefix("/") ? URL(fileURLWithPath: unsaved) : held.url.appendingPathComponent(unsaved)
             #expect(try movesTrip(in: held, unsaved: [note]).stayed == stays, "\(unsaved)")
         }
+        // Gone, and spelled past `/private`, as the system spells the temporary folder the workspace is spelled without.
+        let held = try tripWorkspace()
+        defer { held.cleanUp() }
+        let gone = URL(fileURLWithPath: "/private" + held.url.standardizedFileURL.path).appendingPathComponent("Work/Gone.md")
+        #expect(!gone.path.hasPrefix(held.url.standardizedFileURL.path + "/"))
+        #expect(try movesTrip(in: held, unsaved: [gone]).stayed)
     }
 
     /// A root note naming its image outside its links (front matter) copies it, as it may show it from where it lands;

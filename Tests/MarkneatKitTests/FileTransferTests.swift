@@ -412,18 +412,20 @@ struct FileTransferTests {
         try folder.write("[core]", to: ".git/config")
         try folder.write("", to: ".DS_Store")
         try folder.write("png", to: ".attachments/p.png")
+        try folder.write("p", to: "Map.bundle/Contents/x")
         _ = try folder.folder("Empty")
         try FileManager.default.createSymbolicLink(atPath: folder.url.appendingPathComponent("Link.md").path, withDestinationPath: "/etc/hosts")
 
         let inventory = try await FolderCopier.inventory(of: folder.url)
         // A hidden folder of images comes along; tools' folders and hidden files don't.
-        #expect(Set(inventory.files.map(\.path)) == ["A.md", "Sub/B.txt", ".attachments/p.png"])
+        #expect(Set(inventory.files.map(\.path)) == ["A.md", "Sub/B.txt", ".attachments/p.png", "Map.bundle"])
         #expect(Set(inventory.folders) == ["Sub", "Empty", ".attachments"])
 
         let progress = ProgressLog()
         let copy = destination.url.appendingPathComponent("Copy")
         try await FolderCopier.copy(inventory, from: folder.url, into: copy) { progress.record($0) }
         #expect(try contents(of: copy.appendingPathComponent("Sub/B.txt")) == "b")
+        #expect(try contents(of: copy.appendingPathComponent("Map.bundle/Contents/x")) == "p")
         #expect(FileManager.default.fileExists(atPath: copy.appendingPathComponent("Empty").path))
         #expect(!FileManager.default.fileExists(atPath: copy.appendingPathComponent(".obsidian").path))
         #expect(progress.values.last == 1)

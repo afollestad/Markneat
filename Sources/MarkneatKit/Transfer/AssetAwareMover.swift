@@ -38,6 +38,10 @@ public enum AssetAwareMover {
         /// while one in the workspace, however it's reached (a folder linked in), may show any image, a moving note takes
         /// none along.
         public var unsavedNotes: [URL]
+        /// Counts the transfer's work in bytes (its notes read, the item copied, its notes rewritten), and stops it,
+        /// throwing `CancellationError` with nothing changed, once it's cancelled before the item goes; then it's
+        /// committed (`CopyProgress.commit()`), as a move whose notes were left half rewritten would break their links.
+        public var progress: CopyProgress?
         public init(
             item: URL,
             folder: URL,
@@ -45,7 +49,8 @@ public enum AssetAwareMover {
             crossesWorkspaces: Bool,
             rewrites: RewriteExpectations? = nil,
             root: URL? = nil,
-            unsavedNotes: [URL] = []
+            unsavedNotes: [URL] = [],
+            progress: CopyProgress? = nil
         ) {
             self.item = item
             self.folder = folder
@@ -54,6 +59,7 @@ public enum AssetAwareMover {
             self.rewrites = rewrites
             self.root = root
             self.unsavedNotes = unsavedNotes
+            self.progress = progress
         }
     }
 
@@ -86,37 +92,81 @@ public enum AssetAwareMover {
         let destination = try FileOperations.destination(for: item, in: folder)
         let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         let isFolder = values?.isDirectory == true
-        // A symbolic link goes as the link it is: rewriting the note through it would change the note it leads to,
-        // which stays where it was.
-        let travelling: [(origin: URL, landing: URL)] = if values?.isSymbolicLink == true {
-            []
-        } else if isFolder {
-            markdownFiles(in: item).map { (item.appendingPathComponent($0), destination.appendingPathComponent($0)) }
-        } else if MarkdownFileTypes.isMarkdown(item) {
-            [(item, destination)]
-        } else {
-            []
-        }
-        // Each note is planned from its contents, then let go: a folder of large notes mustn't be held in memory at once.
-        // Its rewrite reads it again, and only writes over what was planned from (`TravellingDocument.digest`).
-        var plan = TransferPlan(item: item, destination: destination, isFolder: isFolder, request: request)
-        var documents: [TravellingDocument] = []
-        var unread: [URL] = []
-        for (origin, landing) in travelling {
-            guard let (document, contents) = TravellingDocument.read(origin, landing: landing) else {
-                unread.append(landing)
-                continue
-            }
-            plan.add(document, reading: contents)
-            documents.append(document)
-        }
+        let travelling = travellingNotes(of: item, to: destination, isFolder: isFolder, isLink: values?.isSymbolicLink == true)
+        let progress = request.progress ?? CopyProgress()
+        let sizes = travelling.map { TravellingDocument.rewrittenSize(of: $0.origin) }
+        progress.expect(Int64(2 * sizes.reduce(0, +) + bytesCopied(by: request, of: item, isLink: values?.isSymbolicLink == true, progress)))
+        var plan = TransferPlan(item: item, destination: destination, isFolder: isFolder, request: request, progress: progress)
+        let (documents, unread) = try read(travelling, sizes: sizes, into: &plan, progress: progress)
         let linkTarget = values?.isSymbolicLink == true ? try? FileManager.default.destinationOfSymbolicLink(atPath: item.path) : nil
         try plan.copyImagesAndTransferItem()
         if let linkTarget {
             reaim(destination, whichLedTo: linkTarget, from: item.deletingLastPathComponent())
         }
-        let unrewritten = unread + documents.filter { !plan.rewrite($0) }.map(\.landing)
+        var unrewritten = unread
+        for (document, size) in documents {
+            if !plan.rewrite(document) {
+                unrewritten.append(document.landing)
+            }
+            progress.advance(by: Int64(size))
+        }
         return Outcome(destination: destination, unrewritten: unrewritten, undo: plan.undo(linkTarget: linkTarget))
+    }
+
+    /// The Markdown files that go, each from where it is to where it lands: a folder's, or the item itself. A symbolic
+    /// link goes as the link it is: rewriting the note through it would change the note it leads to, which stays where
+    /// it was.
+    private static func travellingNotes(of item: URL, to destination: URL, isFolder: Bool, isLink: Bool) -> [(origin: URL, landing: URL)] {
+        if isLink {
+            return []
+        }
+        if isFolder {
+            return markdownFiles(in: item).map { (item.appendingPathComponent($0), destination.appendingPathComponent($0)) }
+        }
+        return MarkdownFileTypes.isMarkdown(item) ? [(item, destination)] : []
+    }
+
+    /// Reads each of `travelling` into `plan`, counting its bytes (`sizes`) on `progress`, and stops, throwing
+    /// `CancellationError`, once that's cancelled; returns the notes read, each with its size as counted, and where
+    /// those it couldn't read land. Each is planned from its contents, then let go: a folder of large notes mustn't be
+    /// held in memory at once. Its rewrite reads it again, and only writes over what was planned from
+    /// (`TravellingDocument.digest`).
+    private static func read(
+        _ travelling: [(origin: URL, landing: URL)],
+        sizes: [Int],
+        into plan: inout TransferPlan,
+        progress: CopyProgress
+    ) throws -> (documents: [(TravellingDocument, Int)], unread: [URL]) {
+        var documents: [(TravellingDocument, Int)] = []
+        var unread: [URL] = []
+        for ((origin, landing), size) in zip(travelling, sizes) {
+            guard !progress.isCancelled else {
+                throw CancellationError()
+            }
+            guard let (document, contents) = TravellingDocument.read(origin, landing: landing) else {
+                unread.append(landing)
+                // Its rewrite's share too, as it has none.
+                progress.advance(by: Int64(2 * size))
+                continue
+            }
+            plan.add(document, reading: contents)
+            documents.append((document, size))
+            progress.advance(by: Int64(size))
+        }
+        return (documents, unread)
+    }
+
+    /// The bytes transferring `item` copies, as far as a look now tells: all of a copy's, and a move's to another
+    /// volume, which copies too; none for a move that's a rename, or of a symbolic link, which goes as itself.
+    private static func bytesCopied(by request: Request, of item: URL, isLink: Bool, _ progress: CopyProgress) -> Int {
+        guard !isLink, request.mode == .copy || !CoordinatedFiles.sharesVolume(item, request.folder) else {
+            return 0
+        }
+        let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+        guard values?.isDirectory == true else {
+            return values?.fileSize ?? 0
+        }
+        return (try? FolderCopier.scan(item, contents: .everything) { progress.isCancelled })?.byteCount ?? 0
     }
 
     /// Points `link`, a symbolic link that moved or was copied, at what it led to from `folder`, where it was: a
@@ -286,6 +336,13 @@ struct TravellingDocument {
             shownSources: MarkdownReferences.shownSources(in: parsed)
         )
         return (document, Contents(bytes: file.source.bytes, parsed: parsed))
+    }
+
+    /// The bytes a transfer reads, and then rewrites, of the note at `url`, as its progress counts them: none of one too
+    /// large to rewrite (`AssetAwareMover.maxRewrittenFileSize`), which only travels.
+    static func rewrittenSize(of url: URL) -> Int {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return size <= AssetAwareMover.maxRewrittenFileSize ? size : 0
     }
 
     var originDirectory: URL {

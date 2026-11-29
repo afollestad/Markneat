@@ -7,9 +7,9 @@ import MarkneatTestSupport
 /// What a follow finds of a note's wiki links (`LinkFollower.WikiHistory`) and a later follow of the item leaves: taken
 /// links counted, kept while read, said where they may lead amiss, and carried through an undo to its redo.
 extension LinkFollowerTests {
-    /// A look-alike in code isn't a link a move took, so the one the move wrote beside it follows back on undo; a link
-    /// the move left as ambiguous stays as it was on undo; and a note holding more of a taken name than were taken is
-    /// said, not left, at the next follow.
+    /// A look-alike in code isn't a link a move took, so the one the move wrote beside it follows back on undo; and a
+    /// link said as its name came to lead to the item alone stays as it was on undo, unsaid as it leads there among
+    /// others again, and is said again on redo.
     @Test
     func takenLinksAreCountedAmongTheLinksANoteReads() throws {
         let workspace = try TemporaryFolder()

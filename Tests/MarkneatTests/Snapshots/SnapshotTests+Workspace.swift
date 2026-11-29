@@ -138,6 +138,30 @@ extension SnapshotTests {
 
         assertBothAppearances(WorkspaceNameSheet(sheet: .newICloudWorkspace, model: window), size: CGSize(width: 360, height: 170))
     }
+
+    /// A sidebar move that's taken a while, which Cancel stops.
+    @Test
+    @MainActor
+    func moveProgressSheet() async {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips", fraction: 0.4)
+
+        assertBothAppearances(FolderTransferSheet(model: window), size: CGSize(width: 320, height: 110))
+    }
+
+    /// A sidebar move's links following it, which Cancel can't stop halfway.
+    @Test
+    @MainActor
+    func linksFollowingSheet() async {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips", fraction: 0.7, isCancellable: false, isFollowingLinks: true)
+
+        assertBothAppearances(FolderTransferSheet(model: window), size: CGSize(width: 320, height: 110))
+    }
 }
 
 /// A folder workspace named "Field Notes" with a folder, two Markdown files, and a text file, spelling off so no

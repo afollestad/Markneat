@@ -1,19 +1,42 @@
 import Foundation
 import MarkneatKit
 
-/// A folder copying into or out of Markneat, and how far it's got, for the window's progress sheet.
+/// A folder copying into or out of Markneat, or a sidebar item moving or copying, and how far it's got, for the
+/// window's progress sheet.
 struct FolderTransferProgress: Equatable {
     enum Direction: Equatable {
         case importing
         case exporting
+        /// A sidebar item moving or copying (`ItemTransfer`).
+        case moving
+        case copying
     }
 
     let direction: Direction
-    /// The folder or workspace being copied.
+    /// The folder, workspace, or item being copied or moved.
     let name: String
     var fraction: Double = 0
+    /// Whether Cancel still stops it: a move or copy no longer can once its item has gone (`CopyProgress.commit()`).
+    var isCancellable = true
+    /// Whether the links of the workspace's other notes are following the item that moved (`followLinks`).
+    var isFollowingLinks = false
     /// Tells this transfer's progress reports from an earlier one's, which may arrive late.
     let id = UUID()
+}
+
+/// A sidebar move or copy under way (`performTransfer`), which the window's progress sheet shows once it's taken
+/// `printProgressDelay`: what the sheet shows of it, kept as it goes, and the progress of its stage under way, the
+/// transfer's own and then its links following.
+@MainActor
+final class ItemTransfer {
+    var shown: FolderTransferProgress
+    fileprivate(set) var progress = CopyProgress()
+    fileprivate var throttle = ProgressThrottle()
+    fileprivate var showing: Task<Void, Never>?
+
+    fileprivate init(_ shown: FolderTransferProgress) {
+        self.shown = shown
+    }
 }
 
 /// Lets a copy's progress through about once per percent, from whatever thread reports it: a report per file would
@@ -84,9 +107,87 @@ extension WorkspaceWindowModel {
         run(FolderTransferProgress(direction: .exporting, name: name), from: root, to: destination) {}
     }
 
-    /// Stops the import or export under way; what it copied so far is removed (`FolderCopier`).
+    /// Stops the import, export, or sidebar move or copy the sheet shows; what it copied so far is removed
+    /// (`FolderCopier`, `AssetAwareMover`), unless a move or copy has gone too far to stop.
     func cancelFolderTransfer() {
-        folderTransferTask?.cancel()
+        if let itemTransfer, folderTransfer?.id == itemTransfer.shown.id {
+            itemTransfer.progress.cancel()
+            // Pressed once, as it takes back what it copied.
+            itemTransfer.shown.isCancellable = false
+            showProgress(of: itemTransfer)
+        } else {
+            folderTransferTask?.cancel()
+        }
+    }
+
+    // MARK: - Sidebar moves and copies
+
+    /// Starts counting a sidebar move or copy of `name`, shown once it has taken `printProgressDelay` while the window
+    /// shows no other progress (an import, a print, images coming in), as it shows one sheet at a time; its progress
+    /// (`ItemTransfer.progress`) goes to the transfer, which Cancel stops.
+    func beginItemTransfer(of name: String, copying: Bool) -> ItemTransfer {
+        let transfer = ItemTransfer(FolderTransferProgress(direction: copying ? .copying : .moving, name: name))
+        transfer.progress = stageProgress(of: transfer)
+        itemTransfer = transfer
+        let clock = services.clock
+        transfer.showing = Task { [weak self, weak transfer] in
+            guard (try? await clock.sleep(for: Self.printProgressDelay)) != nil, let self, let transfer, itemTransfer === transfer,
+                  folderTransfer == nil, imageImport == nil, exportProgress == nil else {
+                return
+            }
+            folderTransfer = transfer.shown
+        }
+        return transfer
+    }
+
+    /// Moves `transfer` on to its links following the item, which it can't stop: the item has gone. Returns the
+    /// progress their follow counts on (`LinkFollower.follow(…progress:)`).
+    func followingLinks(of transfer: ItemTransfer) -> CopyProgress {
+        transfer.progress = stageProgress(of: transfer)
+        transfer.throttle = ProgressThrottle()
+        transfer.shown.fraction = 0
+        transfer.shown.isCancellable = false
+        transfer.shown.isFollowingLinks = true
+        showProgress(of: transfer)
+        return transfer.progress
+    }
+
+    /// Ends `transfer`, shown or not yet.
+    func endItemTransfer(_ transfer: ItemTransfer) {
+        transfer.showing?.cancel()
+        if itemTransfer === transfer {
+            itemTransfer = nil
+        }
+        if folderTransfer?.id == transfer.shown.id {
+            folderTransfer = nil
+        }
+    }
+
+    /// A progress for `transfer`'s next stage, whose reports, from whatever thread counts it, it takes on the main actor.
+    private func stageProgress(of transfer: ItemTransfer) -> CopyProgress {
+        CopyProgress { [weak self, weak transfer] in
+            Task { @MainActor in
+                guard let self, let transfer else {
+                    return
+                }
+                let (done, total) = transfer.progress.takeReport()
+                let fraction = total > 0 ? min(Double(done) / Double(total), 1) : 0
+                let isCancellable = !transfer.shown.isFollowingLinks && !transfer.progress.isCommitted && !transfer.progress.isCancelled
+                guard transfer.throttle.admits(fraction) || isCancellable != transfer.shown.isCancellable else {
+                    return
+                }
+                transfer.shown.fraction = fraction
+                transfer.shown.isCancellable = isCancellable
+                self.showProgress(of: transfer)
+            }
+        }
+    }
+
+    /// Shows how far `transfer` has got, where the sheet shows it.
+    private func showProgress(of transfer: ItemTransfer) {
+        if folderTransfer?.id == transfer.shown.id {
+            folderTransfer = transfer.shown
+        }
     }
 
     /// Stops the import or export under way and waits until what it copied is removed, as the window closes or the app

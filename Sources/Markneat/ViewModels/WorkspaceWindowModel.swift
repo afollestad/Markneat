@@ -115,7 +115,7 @@ final class WorkspaceWindowModel {
     /// Every image import under way, shown or not yet, oldest first, and those that have taken long enough to show.
     @ObservationIgnored var imageImports: [ImageImportProgress] = []
     @ObservationIgnored var dueImageImports: Set<ObjectIdentifier> = []
-    /// The folder import or workspace export under way, which the window's progress sheet shows.
+    /// The import, export, or sidebar move or copy (`itemTransfer`) under way, which the window's progress sheet shows.
     var folderTransfer: FolderTransferProgress? {
         didSet {
             showsFolderTransfer = folderTransfer != nil
@@ -128,8 +128,7 @@ final class WorkspaceWindowModel {
     /// the sidebar, Quick Open, a link's card.
     private(set) var keyboard: DocumentKeyboard?
 
-    /// The crawl and index updates under way, in order, each waiting on the one before, and a count telling stale ones
-    /// apart.
+    /// The crawl and index updates under way, in order, each after the one before, and a count telling stale ones apart.
     @ObservationIgnored var indexingChain: [Task<Void, Never>] = []
     @ObservationIgnored var indexGeneration = 0
     @ObservationIgnored var folderDestinationCache: FolderDestinationCache?
@@ -141,6 +140,7 @@ final class WorkspaceWindowModel {
     /// The print or PDF under way (`isPrinting`), from asking where a PDF goes until the print panel closes.
     var exporting: Task<Void, Never>?
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
+    @ObservationIgnored var itemTransfer: ItemTransfer?
     /// The file operation or undo under way, which the next one waits for (`serially`).
     @ObservationIgnored var transferring: Task<Void, Never>?
     /// Auto-naming's link follows waiting their turn (`autoName`), which a later name of the same file joins.

@@ -136,6 +136,10 @@ extension WorkspaceWindowModel {
             }
             do {
                 back.run = try await run(self).run
+            } catch is CancellationError {
+                // Stopped by its Cancel before anything went (a redone copy, `performTransfer`), it leaves things as
+                // they were, which the steps before it still undo; only its own undo goes.
+                dropFileUndo(back)
             } catch {
                 dropAllFileUndo(through: back.registeredAt)
                 if !(error is FileUndoReported) {
@@ -196,12 +200,13 @@ extension WorkspaceWindowModel {
     /// (`LinkFollower`), the workspace's open notes saved first. `carried` for a move, whose notes the move rewrote
     /// itself. A note open in an editor takes the rewrite as a reload, or merged into what's typed since, so its editor's
     /// Undo starts over there, as for any change on disk. `leaving` what an earlier follow of the item, to `old`, found
-    /// its name took (`LinkFollower.WikiHistory`).
+    /// its name took (`LinkFollower.WikiHistory`); counting each note on `progress`, which a move's sheet shows.
     func followLinks(
         from old: URL,
         to new: URL,
         carried: Bool,
-        leaving histories: [URL: LinkFollower.WikiHistory] = [:]
+        leaving histories: [URL: LinkFollower.WikiHistory] = [:],
+        progress: CopyProgress? = nil
     ) async -> LinkFollower.Outcome {
         guard let root else {
             return LinkFollower.Outcome()
@@ -212,7 +217,9 @@ extension WorkspaceWindowModel {
         let notes = await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
         let rewrites = services.sessions.rewrites
         return await Self.onFileQueue {
-            LinkFollower.follow(from: old, to: new, in: notes, carried: carried, rewrites: rewrites, root: root, leaving: histories)
+            LinkFollower.follow(
+                from: old, to: new, in: notes, carried: carried, rewrites: rewrites, root: root, leaving: histories, progress: progress
+            )
         }
     }
 
@@ -314,7 +321,7 @@ extension WorkspaceWindowModel {
             return FileUndoStep(copying ? "Copy" : "Move") { model in
                 let shown = model.error?.id
                 let found = leaving.fresh(at: model.operationsBegun.serial)
-                guard let step = await model.performTransfer(path, to: destination, copying: copying, leaving: found) else {
+                guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found) else {
                     // One refused before it moved anything has said nothing, as a destination that's gone, unless it
                     // asked about the open file's unsaved edits.
                     let said = model.error?.id != shown || model.confirmation != nil

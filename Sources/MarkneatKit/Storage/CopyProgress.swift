@@ -2,9 +2,11 @@ import Foundation
 import Synchronization
 
 /// How far a copy has got, in bytes, and a way to stop it from another thread (`CoordinatedFiles.copy(_:to:progress:)`).
+/// A sidebar move or copy counts its notes' bytes too, as it reads and rewrites them (`AssetAwareMover.Request.progress`).
 ///
 /// Cancelling stops a copy wherever it is: between a file's chunks, and while its coordinated read still waits, as it
-/// does for a file a cloud provider has to download first, which no check between files would reach.
+/// does for a file a cloud provider has to download first, which no check between files would reach. Once the work
+/// passes the point where stopping would leave it half done (`commit()`), it no longer stops.
 public final class CopyProgress: Sendable {
     private struct State {
         /// Bytes of the items done, and of the file being copied.
@@ -13,6 +15,7 @@ public final class CopyProgress: Sendable {
         /// Bytes the whole copy takes, as far as it's known (`expect(_:)`).
         var total: Int64 = 0
         var isCancelled = false
+        var isCommitted = false
         var isReportPending = false
         var coordinator: Coordinator?
     }
@@ -35,13 +38,37 @@ public final class CopyProgress: Sendable {
         state.withLock(\.isCancelled)
     }
 
-    /// Stops the copy as soon as it can.
+    /// Whether the work has passed the point where stopping would leave it half done (`commit()`).
+    public var isCommitted: Bool {
+        state.withLock(\.isCommitted)
+    }
+
+    /// Stops the copy as soon as it can; nothing, once it's committed.
     public func cancel() {
-        let coordinator = state.withLock { state in
+        let coordinator = state.withLock { state -> Coordinator? in
+            guard !state.isCommitted else {
+                return nil
+            }
             state.isCancelled = true
             return state.coordinator
         }
         coordinator?.coordinator.cancel()
+    }
+
+    /// Ends what `cancel()` can stop, as the work reaches the step that can't be taken back halfway; `false`, changing
+    /// nothing, when it was cancelled first. Reports the change, so whoever shows a Cancel button can turn it off.
+    public func commit() -> Bool {
+        let committed = state.withLock { state in
+            guard !state.isCancelled else {
+                return false
+            }
+            state.isCommitted = true
+            return true
+        }
+        if committed {
+            update { _ in }
+        }
+        return committed
     }
 
     /// The bytes copied so far, of the total expected, ending the pending report.

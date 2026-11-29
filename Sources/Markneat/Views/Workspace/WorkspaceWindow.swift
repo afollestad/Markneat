@@ -87,7 +87,11 @@ struct WorkspaceWindow: View {
             .sheet(isPresented: Binding(get: { model.showsExportProgress }, set: { if !$0 { model.cancelExport() } })) {
                 PrintProgressSheet(model: model)
             }
-            .sheet(isPresented: Binding(get: { model.showsFolderTransfer }, set: { if !$0 { model.cancelFolderTransfer() } })) {
+            // Dismissed only by its Cancel: one closing as its move ends mustn't cancel the next, still to show.
+            .sheet(isPresented: Binding(
+                get: { model.showsFolderTransfer },
+                set: { if !$0, model.folderTransfer != nil { model.cancelFolderTransfer() } }
+            )) {
                 FolderTransferSheet(model: model)
             }
             // Dismissed only by its Cancel: one closing as its import ends mustn't cancel the next, still to show.
@@ -208,24 +212,35 @@ private struct ImageImportSheet: View {
     }
 }
 
-/// A folder copying into a new iCloud workspace, or a workspace out to a folder, which can be stopped.
-private struct FolderTransferSheet: View {
+/// A folder copying into a new iCloud workspace, or a workspace out to a folder, or a sidebar item moving or copying,
+/// which can be stopped until a move or copy has gone too far to (its links following it).
+struct FolderTransferSheet: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
         let transfer = model.folderTransfer
-        let name = transfer?.name ?? ""
         VStack(alignment: .leading, spacing: 12) {
-            Text(transfer?.direction == .exporting ? "Exporting “\(name)”…" : "Importing “\(name)”…")
+            Text(Self.title(of: transfer))
                 .font(.headline)
             ProgressView(value: transfer?.fraction ?? 0)
             HStack {
                 Spacer()
                 Button("Cancel") { model.cancelFolderTransfer() }
                     .keyboardShortcut(.cancelAction)
+                    .disabled(transfer?.isCancellable == false)
             }
         }
         .padding(20)
         .frame(width: 320)
+    }
+
+    private static func title(of transfer: FolderTransferProgress?) -> String {
+        let name = transfer?.name ?? ""
+        return switch transfer?.direction {
+        case .exporting: "Exporting “\(name)”…"
+        case .moving: transfer?.isFollowingLinks == true ? "Updating Links to “\(name)”…" : "Moving “\(name)”…"
+        case .copying: "Copying “\(name)”…"
+        case .importing, nil: "Importing “\(name)”…"
+        }
     }
 }

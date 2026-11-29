@@ -30,6 +30,8 @@ struct TransferPlan {
     let destination: URL
     let isFolder: Bool
     let request: AssetAwareMover.Request
+    /// The transfer's progress, whose cancelling stops it between files until the item goes (`Request.progress`).
+    let progress: CopyProgress
     /// Images a single Markdown file carries, by where they are now, to where they land.
     private var carried: [URL: URL] = [:]
     /// Those of `carried` a move takes along rather than copying: nothing else in the workspace may use them.
@@ -61,11 +63,12 @@ struct TransferPlan {
     private let itemComponents: [String]
     private let itemIdentity: NSObject?
 
-    init(item: URL, destination: URL, isFolder: Bool, request: AssetAwareMover.Request) {
+    init(item: URL, destination: URL, isFolder: Bool, request: AssetAwareMover.Request, progress: CopyProgress) {
         self.item = item
         self.destination = destination
         self.isFolder = isFolder
         self.request = request
+        self.progress = progress
         wikiMove = request.mode == .copy || request.crossesWorkspaces ? nil
             : request.root.map { LinkFollower.Move(old: item, new: destination, root: $0) }
         itemComponents = URL(fileURLWithPath: item.canonicalFilePath).pathComponents
@@ -123,17 +126,20 @@ struct TransferPlan {
     }
 
     /// Copies or moves a file's images, then moves or copies the item; a folder goes first, since its images land
-    /// inside it. If a file's images or the item fail, the copies made so far are removed and the images moved go back;
-    /// an image a folder's file needs from outside that fails to copy leaves that file's reference to it as written.
+    /// inside it. If a file's images or the item fail, or the transfer is cancelled before the item goes, the copies
+    /// made so far are removed and the images moved go back; an image a folder's file needs from outside that fails to
+    /// copy leaves that file's reference to it as written.
     mutating func copyImagesAndTransferItem() throws {
         let copies = carried.map { ($0.key, $0.value) } + outsideCopies.map { ($0.key.image, $0.value) }
         do {
             if !isFolder {
                 // The copies first, from images all still in place (one spelled two ways is a copy and a move).
                 for (image, landing) in copies where !reused.contains(landing) && !moving.contains(image) {
+                    try checkCancelled()
                     try copy(image, to: landing)
                 }
                 for (image, landing) in copies where !reused.contains(landing) && moving.contains(image) {
+                    try checkCancelled()
                     try makeFolders(for: landing)
                     // Back, should it go, by its name on disk, which the note may spell in another case.
                     let name = (try? image.resourceValues(forKeys: [.nameKey]))?.name ?? image.lastPathComponent
@@ -144,9 +150,9 @@ struct TransferPlan {
             }
             switch request.mode {
             case .move:
-                try CoordinatedFiles.move(item, to: destination)
+                try CoordinatedFiles.move(item, to: destination, progress: progress)
             case .copy:
-                try CoordinatedFiles.copy(item, to: destination)
+                try copyItem()
             }
         } catch {
             // One that won't move back is copied back, so the note that stays still shows it.
@@ -155,7 +161,7 @@ struct TransferPlan {
             }
             moved = []
             Self.removeCreated(created)
-            throw error
+            throw progress.isCancelled ? CancellationError() : error
         }
         if isFolder {
             for (image, landing) in copies where !reused.contains(landing) {
@@ -234,11 +240,20 @@ struct TransferPlan {
             folders: created.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true },
             linkTarget: linkTarget,
             landedLinkTarget: linkTarget == nil ? nil : try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path),
-            tree: request.mode == .copy ? AssetAwareMover.tree(of: destination) : [:],
+            tree: request.mode == .copy ? AssetAwareMover.tree(of: destination, known: landedDigests) : [:],
             landedIdentity: request.mode == .move ? FileIdentity(of: destination) : nil,
             landedMarkdown: request.mode == .move && isFolder ? Set(AssetAwareMover.markdownFiles(in: destination)) : nil,
             root: wikiMove == nil ? nil : request.root
         )
+    }
+
+    /// The digests of the notes landed, as written, by their paths in what landed (`""` for a note copied alone), so a
+    /// copy's tree needn't read them again (`AssetAwareMover.tree(of:known:)`).
+    private var landedDigests: [String: Data] {
+        Dictionary(landedNotes.map { note in
+            let path = AssetAwareMover.relativePath(of: note.url, from: destination)
+            return (path == "." ? "" : path, note.digest)
+        }) { $1 }
     }
 
     /// What a wiki link's `target`, written in `document`, becomes once it lands: one opening `./` or `../` is from the
@@ -360,21 +375,6 @@ struct TransferPlan {
             place = item.appendingPathComponent(AssetAwareMover.relativePath(of: landing, from: destination))
         }
         return FileManager.default.fileExists(atPath: place.path) ? place : nil
-    }
-
-    /// Removes what a failed transfer made, newest first: its image copies, and its folders only once they're empty,
-    /// so a file something else put in one meanwhile (an image pasted there, another window's transfer) stays.
-    static func removeCreated(_ created: [URL]) {
-        for url in created.reversed() {
-            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-                if (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true {
-                    try? FileManager.default.removeItem(at: url)
-                }
-            } else {
-                // Coordinated, as every delete in a workspace is: another app may already be presenting the copy.
-                try? CoordinatedFiles.delete(url) { try FileManager.default.removeItem(at: $0) }
-            }
-        }
     }
 
     /// Records where `document`'s references inside the moved folder lead (`withinItem`), every one the scan or the

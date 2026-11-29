@@ -94,18 +94,18 @@ extension WorkspaceWindowModel {
     /// while the first runs would read paths and images the first is changing.
     func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
         await undoably(copying ? "Copy" : "Move") { [self] in
-            await performTransfer(path, to: destination, copying: copying)
+            try? await performTransfer(path, to: destination, copying: copying)
         }
     }
 
     /// Moves or copies `path` now, showing what went wrong should it fail; the step that undoes it, or `nil` when
-    /// nothing went.
+    /// nothing went. Throws `CancellationError`, having said nothing, when Cancel stopped it before anything went.
     func performTransfer(
         _ path: String,
         to destination: TransferDestination.Place,
         copying: Bool,
         leaving histories: [URL: LinkFollower.WikiHistory] = [:]
-    ) async -> FileUndoStep? {
+    ) async throws -> FileUndoStep? {
         await settleSwitching()
         guard isActive, let root, !path.isEmpty else {
             return nil
@@ -128,12 +128,20 @@ extension WorkspaceWindowModel {
         // link it's inside) closes first, and reopens after.
         let isLink = (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         let reopening = isLink && !copying ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
-        guard await settleOpenFile(within: path, leaving: crosses && !copying || reopening != nil) else {
+        let leavesHere = crosses && !copying || reopening != nil
+        let closing = leavesHere ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
+        guard await settleOpenFile(within: path, leaving: leavesHere) else {
             return nil
         }
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
-        guard let outcome = await transferred(item, into: folder, copying: copying, crossing: crosses, root: root) else {
+        let progress = beginItemTransfer(of: item.lastPathComponent, copying: copying)
+        defer { endItemTransfer(progress) }
+        let request = AssetAwareMover.Request(
+            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
+            root: root, progress: progress.progress
+        )
+        guard let outcome = try await transferred(request, reopening: closing) else {
             return nil
         }
         // Moved out of this workspace, what this Mac remembered of it goes, and comes back should the move be undone.
@@ -152,31 +160,34 @@ extension WorkspaceWindowModel {
         // is now, which the undo after it carries on; a copy leaves them on the original.
         let found = LinkFollower.histories(histories, movedFrom: item, to: outcome.destination)
         let follow = !copying && !crosses && outcome.undo != nil
-            ? await followLinks(from: item, to: outcome.destination, carried: true, leaving: found) : LinkFollower.Outcome()
+            ? await followLinks(from: item, to: outcome.destination, carried: true, leaving: found, progress: followingLinks(of: progress))
+            : LinkFollower.Outcome()
         reportUnrewritten(outcome.unrewritten, linking: follow.unrewritten, to: item.lastPathComponent)
         // A note it read again is as it found it now.
         let leaving = StepHistories(histories: found.merging(follow.histories) { $1 }, operation: operationsBegun.serial)
         return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed, leaving: leaving) }
     }
 
-    /// Moves or copies `item` into `folder` (`AssetAwareMover`), its images going along only once every open note is on
-    /// disk; `nil`, said, when it fails. On a dispatch queue: following the moved notes' wiki links reads the workspace.
-    private func transferred(
-        _ item: URL,
-        into folder: URL,
-        copying: Bool,
-        crossing crosses: Bool,
-        root: URL
-    ) async -> AssetAwareMover.Outcome? {
-        let unsaved = await saveOpenNotes(beforeMoving: item, copying: copying)
-        let request = AssetAwareMover.Request(
-            item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
-            root: root, unsavedNotes: unsaved
-        )
+    /// Makes `request`'s move or copy (`AssetAwareMover`), the open notes saved first, so the images it takes along are
+    /// ones no note shows as typed; `nil` when it fails, said, and throwing `CancellationError` when it's cancelled
+    /// through its progress. Either way the note `closed` for it to leave opens again. On a dispatch queue: following
+    /// the moved notes' wiki links reads the workspace.
+    private func transferred(_ request: AssetAwareMover.Request, reopening closed: String?) async throws -> AssetAwareMover.Outcome? {
+        var request = request
+        let copying = request.mode == .copy
+        request.unsavedNotes = await saveOpenNotes(beforeMoving: request.item, copying: copying)
         do {
-            return try await Self.onFileQueue { try AssetAwareMover.transfer(request) }
+            return try await Self.onFileQueue { [request] in try AssetAwareMover.transfer(request) }
         } catch {
-            let name = item.lastPathComponent
+            // Unless another was opened meanwhile.
+            if let closed, openFile == nil {
+                selectedPath = closed
+                await open(closed)
+            }
+            if error is CancellationError {
+                throw error
+            }
+            let name = request.item.lastPathComponent
             self.error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", error)
             return nil
         }
