@@ -425,4 +425,23 @@ extension FileTransferTests {
         try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
         #expect(FileManager.default.fileExists(atPath: trip.appendingPathComponent("A.md").path))
     }
+
+    /// An undone move whose note, put back, names by a path another file now ends with too is reported, and still lets
+    /// go of the image copies it no longer shows.
+    @Test
+    func anUndoneMoveReportsAMisnamedNoteAndStillTrashesItsCopies() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let note = try workspace.write("[[Notes/A]] ![p](pic.png)\n", to: "Sub/Notes/A.md")
+        try Self.image(at: "Sub/Notes/pic.png", in: workspace)
+        let archive = try workspace.folder("Archive")
+        let outcome = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
+        #expect(try contents(of: outcome.destination) == "[[Archive/A]] ![p](pic.png)\n")
+        try workspace.write("# Other\n", to: "X/Notes/A.md")
+
+        let unrestored = try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
+        #expect(try contents(of: note) == "[[Notes/A]] ![p](pic.png)\n")
+        #expect(unrestored.map(\.lastPathComponent) == ["A.md"])
+        #expect(!FileManager.default.fileExists(atPath: archive.appendingPathComponent("pic.png").path))
+    }
 }

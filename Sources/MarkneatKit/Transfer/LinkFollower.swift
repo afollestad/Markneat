@@ -16,10 +16,28 @@ public enum LinkFollower {
         let reversal: MarkdownReferences.Reversal
         /// The wiki links' targets the reversal puts back, by name (`MarkdownReferences.Rewrite.wikiTargets`).
         var wikiTargets: [String] = []
+        /// What its follow found of its wiki links, which an undo's follow back leaves as it found them.
+        var history = WikiHistory()
+    }
+
+    /// What a follow found of a note's wiki links by name, so a later follow of the same item undoes or carries on only
+    /// what this one did: the next name an auto-named note takes (`follow(…leaving:)`), or an undo's follow back.
+    public struct WikiHistory: Sendable, Equatable {
+        /// Targets that led elsewhere and lead to the item now, alone or among others: another file's, so a later follow
+        /// leaves them as written.
+        var taken: Set<String> = []
+        /// Targets it wrote, to lead to the item.
+        var written: Set<String> = []
+
+        var isEmpty: Bool {
+            taken.isEmpty && written.isEmpty
+        }
     }
 
     public struct Outcome: Sendable, Equatable {
         public var followed: [FollowedNote] = []
+        /// Each note's `WikiHistory`, where it has one, for a later follow of the same item.
+        public var histories: [URL: WikiHistory] = [:]
         /// Notes that still lead where the item was: one Markneat read but can't write back (read-only, or locked), or
         /// one with a link the re-parse check refused; with `reportingSkipped`, one it left unread too (`look`).
         public var unrewritten: [URL] = []
@@ -32,9 +50,10 @@ public enum LinkFollower {
 
     /// In each of `notes`, rewrites each link that led to `old`, or into it, to lead to `new`. A move's notes at `new`,
     /// or inside it, are skipped (`carried`): the move rewrote its own; a rename's aren't, as one climbing out through
-    /// `..` and back in by the old name needs the new. A note is read only when its text names `old`'s name
+    /// `..` and back in by the old name needs the new. A note is read only when its text names `old`'s name or `new`'s
     /// (`mentionsName`). `reportingSkipped` for notes known to lead there (an undo's), so one left unread is reported.
-    /// With the workspace's `root`, Obsidian's wiki links follow too, found by name in it (`LinkFollower+Wiki.swift`).
+    /// With the workspace's `root`, Obsidian's wiki links follow too, found by name in it (`LinkFollower+Wiki.swift`),
+    /// each note's leaving what an earlier follow of the item, to `old`, found its name took (`histories`).
     public static func follow(
         from old: URL,
         to new: URL,
@@ -42,12 +61,25 @@ public enum LinkFollower {
         carried: Bool = true,
         rewrites: RewriteExpectations?,
         reportingSkipped: Bool = false,
-        root: URL? = nil
+        root: URL? = nil,
+        leaving histories: [URL: WikiHistory] = [:]
     ) -> Outcome {
         let move = Move(old: old, new: new, root: root)
+        let notes = carried ? notes.filter { !move.isAtNew($0) } : notes
+        return follow(move, in: notes, rewrites: rewrites, reportingSkipped: reportingSkipped, histories: histories)
+    }
+
+    /// `follow(from:to:in:…)`, for `move`, whose listing a caller may have read already, in each of `notes`.
+    private static func follow(
+        _ move: Move,
+        in notes: [URL],
+        rewrites: RewriteExpectations?,
+        reportingSkipped: Bool,
+        histories: [URL: WikiHistory]
+    ) -> Outcome {
         var outcome = Outcome()
-        for note in notes where !carried || !move.isAtNew(note) {
-            if !follow(note, move, rewrites: rewrites, into: &outcome), reportingSkipped {
+        for note in notes {
+            if !follow(note, move, rewrites: rewrites, earlier: histories[note], into: &outcome), reportingSkipped {
                 outcome.unrewritten.append(note)
             }
         }
@@ -55,8 +87,9 @@ public enum LinkFollower {
     }
 
     /// Undoes `followed`, the notes a follow from `old` to `new` rewrote, once the item is back at `old`: a note as
-    /// written goes back byte for byte; one changed since is followed back from `new` to `old`, its edits kept. Returns
-    /// the notes still leading to `new`.
+    /// written goes back byte for byte; one changed since is followed back from `new` to `old`, its edits kept, and the
+    /// wiki links the move took for the item left as they were (`WikiHistory`). Returns the notes still leading to `new`,
+    /// and those put back by a wiki name another file took since.
     @discardableResult
     public static func undo(
         _ followed: [FollowedNote],
@@ -67,7 +100,9 @@ public enum LinkFollower {
     ) -> [URL] {
         var unrestored: [URL] = []
         var changed: [URL] = []
-        var restoredByName: [(url: URL, targets: [String])] = []
+        var histories: [URL: WikiHistory] = [:]
+        // The move undone, from where it went back to where it is, for what its wiki links' names lead to now.
+        let undone = Move(old: new, new: old, root: root)
         for note in followed {
             // A renamed folder's own note went back with it.
             let url = returned(note.url, from: new, to: old)
@@ -80,24 +115,23 @@ public enum LinkFollower {
             }
             guard let file = try? MarkdownFileStore.read(url), Data(SHA256.hash(data: file.source.bytes)) == note.digest else {
                 changed.append(url)
+                histories[url] = note.history
                 continue
             }
             let bytes = note.reversal.undo(file.source.bytes)
             rewrites?.expect(rewriting: file.source.bytes, into: bytes)
             if (try? MarkdownFileStore.write(bytes, encoding: file.encoding, to: url, expecting: expectation(for: file))) == nil {
                 changed.append(url)
-            } else if !note.wikiTargets.isEmpty {
-                restoredByName.append((url, note.wikiTargets))
+                histories[url] = note.history
+            } else if !note.wikiTargets.allSatisfy(undone.wikiLeadsToItem) {
+                // A wiki link put back by name leads where it did only while its name still leads there alone: one a file
+                // took since (a new note) is reported, as written before. Following it back by a path instead would pin
+                // a place an earlier undo may leave.
+                unrestored.append(url)
             }
         }
-        let back = follow(from: new, to: old, in: changed, carried: false, rewrites: rewrites, reportingSkipped: true, root: root)
+        let back = follow(undone, in: changed, rewrites: rewrites, reportingSkipped: true, histories: histories)
         unrestored += back.unrewritten
-        // A wiki link put back by name leads where it did only while its name still leads there alone: a file that took
-        // the name since (a new note) would have it lead there instead, so its note is reported.
-        if let root, !restoredByName.isEmpty {
-            let undone = Move(old: new, new: old, root: root)
-            unrestored += restoredByName.filter { $0.targets.contains { !undone.wikiLeadsToItem($0) } }.map(\.url)
-        }
         return unrestored
     }
 
@@ -116,9 +150,16 @@ public enum LinkFollower {
         return path.hasPrefix(newPath + "/") ? old.appendingPathComponent(String(path.dropFirst(newPath.count + 1))) : url
     }
 
-    /// Follows `move` in `note`; `false` when it was left unread though it may lead there (it can't be read, or is an
-    /// alias), `true` once it's settled: rewritten, reported, gone, or not naming the item.
-    private static func follow(_ note: URL, _ move: Move, rewrites: RewriteExpectations?, into outcome: inout Outcome) -> Bool {
+    /// Follows `move` in `note`, leaving the wiki links an `earlier` follow of the item found it took; `false` when it was
+    /// left unread though it may lead there (it can't be read, or is an alias), `true` once it's settled: rewritten,
+    /// reported, gone, or not naming the item.
+    private static func follow(
+        _ note: URL,
+        _ move: Move,
+        rewrites: RewriteExpectations?,
+        earlier: WikiHistory?,
+        into outcome: inout Outcome
+    ) -> Bool {
         let look = look(at: note, move)
         guard look == .read else {
             return look == .settled
@@ -128,11 +169,8 @@ public enum LinkFollower {
             guard let file = try? MarkdownFileStore.read(note) else {
                 return false
             }
-            let rewrite = MarkdownReferences.rewrite(
-                file.source.bytes,
-                { move.destination(for: $0, in: folder) },
-                wiki: move.wiki == nil ? nil : { move.wikiDestination(for: $0, in: folder) }
-            )
+            let (rewrite, history) = rewrite(file.source.bytes, in: folder, move, earlier: earlier)
+            outcome.histories[note] = history.isEmpty ? nil : history
             guard rewrite.isChanged else {
                 if !rewrite.skipped.isEmpty {
                     outcome.unrewritten.append(note)
@@ -154,7 +192,9 @@ public enum LinkFollower {
                 return true
             }
             let digest = Data(SHA256.hash(data: rewrite.bytes))
-            outcome.followed.append(FollowedNote(url: note, digest: digest, reversal: rewrite.reversal, wikiTargets: rewrite.wikiTargets))
+            outcome.followed.append(
+                FollowedNote(url: note, digest: digest, reversal: rewrite.reversal, wikiTargets: rewrite.wikiTargets, history: history)
+            )
             if !rewrite.skipped.isEmpty {
                 outcome.unrewritten.append(note)
             }
@@ -162,6 +202,44 @@ public enum LinkFollower {
         }
         outcome.unrewritten.append(note)
         return true
+    }
+
+    /// `bytes`, a note's in `folder`, with `move` followed, and what it found of its wiki links: those an `earlier`
+    /// follow found the item took stay as they were (another file's, or none's), and one it also wrote, which can't be
+    /// told from them, is said.
+    private static func rewrite(
+        _ bytes: [UInt8],
+        in folder: URL,
+        _ move: Move,
+        earlier: WikiHistory?
+    ) -> (MarkdownReferences.Rewrite, WikiHistory) {
+        var history = WikiHistory()
+        var proposed: [String: String] = [:]
+        let rewrite = MarkdownReferences.rewrite(
+            bytes,
+            { move.destination(for: $0, in: folder) },
+            wiki: move.wiki == nil ? nil : { target in
+                let written = target.trimmingCharacters(in: .whitespaces)
+                if let earlier, earlier.taken.contains(written) {
+                    // Taken still, as it reaches the item yet, it stays so for the next; given back, the next reads it
+                    // afresh, so a name that takes it again says so.
+                    if move.wikiReaches(written) {
+                        history.taken.insert(written)
+                    }
+                    return earlier.written.contains(written) ? LinkFollower.ambiguousTarget : nil
+                }
+                let destination = move.wikiDestination(for: target, in: folder)
+                if move.wikiTakes(written) {
+                    history.taken.insert(written)
+                }
+                if let destination, destination != LinkFollower.ambiguousTarget {
+                    proposed[target] = destination
+                }
+                return destination
+            }
+        )
+        history.written = Set(rewrite.wikiTargets.compactMap { proposed[$0]?.trimmingCharacters(in: .whitespaces) })
+        return (rewrite, history)
     }
 
     private enum Look {
@@ -194,7 +272,8 @@ public enum LinkFollower {
         let new: URL
         /// Whether its volume tells names apart by case, where `Trip.md` and `trip.md` are different files.
         let isCaseSensitive: Bool
-        /// What every spelling of a link to it holds one of, its ASCII letters lowered (`LinkFollower.needles`).
+        /// What every spelling of a link to it, by its old name or new one, holds one of, its ASCII letters lowered
+        /// (`LinkFollower.needles`).
         let needles: [[UInt8]]
         /// The workspace's files, for wiki links, when its root is known.
         let wiki: WikiIndex?
@@ -208,8 +287,18 @@ public enum LinkFollower {
             let keys = try? volume.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
             let isCaseSensitive = keys?.volumeSupportsCaseSensitiveNames == true
             self.isCaseSensitive = isCaseSensitive
-            needles = LinkFollower.needles(for: old.deletingPathExtension().lastPathComponent)
-            wiki = root.map { WikiIndex(root: $0, old: old, new: new, isCaseSensitive: isCaseSensitive) }
+            // The new name's too: a link reaching into a folder by one inside it (`[[Sub/Kyoto]]`) may lead elsewhere
+            // once the folder takes that name, and one to another note of the new name may lead to the item now.
+            let oldNeedles = LinkFollower.needles(for: old.deletingPathExtension().lastPathComponent)
+            let newNeedles = LinkFollower.needles(for: new.deletingPathExtension().lastPathComponent)
+            // Either name having none reads every note.
+            needles = oldNeedles.isEmpty || newNeedles.isEmpty ? [] : oldNeedles + newNeedles
+            // Whichever place is there (the mover makes its move before the item lands), a folder linked in included.
+            let isFolder = [new, old].contains { url in
+                var isDirectory: ObjCBool = false
+                return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+            }
+            wiki = root.map { WikiIndex(root: $0, old: old, new: new, isFolder: isFolder, isCaseSensitive: isCaseSensitive) }
         }
 
         func isAtNew(_ note: URL) -> Bool {

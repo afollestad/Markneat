@@ -169,7 +169,9 @@ struct TransferPlan {
                 landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: landed.source.bytes, reversal: .none))
                 return false
             }
-            landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: rewrite.bytes, reversal: rewrite.reversal))
+            landedNotes.append(AssetAwareMover.LandedNote(
+                url: document.landing, bytes: rewrite.bytes, reversal: rewrite.reversal, wikiTargets: rewrite.wikiTargets
+            ))
         } else {
             landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: landed.source.bytes, reversal: .none))
         }
@@ -197,7 +199,8 @@ struct TransferPlan {
             landedLinkTarget: linkTarget == nil ? nil : try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path),
             tree: request.mode == .copy ? AssetAwareMover.tree(of: destination) : [:],
             landedIdentity: request.mode == .move ? FileIdentity(of: destination) : nil,
-            landedMarkdown: request.mode == .move && isFolder ? Set(AssetAwareMover.markdownFiles(in: destination)) : nil
+            landedMarkdown: request.mode == .move && isFolder ? Set(AssetAwareMover.markdownFiles(in: destination)) : nil,
+            root: wikiMove == nil ? nil : request.root
         )
     }
 

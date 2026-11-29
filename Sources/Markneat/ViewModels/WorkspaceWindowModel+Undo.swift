@@ -42,6 +42,7 @@ extension WorkspaceWindowModel {
         let previous = transferring
         let task = Task {
             await previous?.value
+            fileOperationsBegun += 1
             await work()
         }
         transferring = task
@@ -104,6 +105,7 @@ extension WorkspaceWindowModel {
         let previous = transferring
         let task = Task { [self] in
             await previous?.value
+            fileOperationsBegun += 1
             // What it undoes never went, or a step before it failed meanwhile.
             guard isActive, !step.isDropped, let run = step.run else {
                 dropFileUndo(back)
@@ -155,8 +157,14 @@ extension WorkspaceWindowModel {
     /// Points the links of this workspace's notes that led to `old` at `new`, once it moved or was renamed there
     /// (`LinkFollower`), the workspace's open notes saved first. `carried` for a move, whose notes the move rewrote
     /// itself. A note open in an editor takes the rewrite as a reload, or merged into what's typed since, so its editor's
-    /// Undo starts over there, as for any change on disk.
-    func followLinks(from old: URL, to new: URL, carried: Bool) async -> LinkFollower.Outcome {
+    /// Undo starts over there, as for any change on disk. `leaving` what an earlier follow of the item, to `old`, found
+    /// its name took (`LinkFollower.WikiHistory`).
+    func followLinks(
+        from old: URL,
+        to new: URL,
+        carried: Bool,
+        leaving histories: [URL: LinkFollower.WikiHistory] = [:]
+    ) async -> LinkFollower.Outcome {
         guard let root else {
             return LinkFollower.Outcome()
         }
@@ -165,7 +173,9 @@ extension WorkspaceWindowModel {
         // before would be missed.
         let notes = await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
         let rewrites = services.sessions.rewrites
-        return await Self.onFileQueue { LinkFollower.follow(from: old, to: new, in: notes, carried: carried, rewrites: rewrites, root: root) }
+        return await Self.onFileQueue {
+            LinkFollower.follow(from: old, to: new, in: notes, carried: carried, rewrites: rewrites, root: root, leaving: histories)
+        }
     }
 
     /// Puts back the links that followed an item from `old` to `new`, once it's back at `old`, the open notes saved
@@ -186,6 +196,15 @@ extension WorkspaceWindowModel {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(returning: work())
+            }
+        }
+    }
+
+    /// `onFileQueue`, for `work` that throws.
+    static func onFileQueue<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Swift.Result { try work() })
             }
         }
     }
@@ -296,7 +315,8 @@ extension WorkspaceWindowModel {
         let rewrites = services.sessions.rewrites
         var unrestored: [URL]
         do {
-            unrestored = try await Self.offMain { try files.undo(undo, rewrites: rewrites) }
+            // On a dispatch queue: putting a moved note's wiki links back reads the workspace.
+            unrestored = try await Self.onFileQueue { try files.undo(undo, rewrites: rewrites) }
         } catch {
             // Refused, everything stays where it is: the note closed for it opens again, unless another was opened meanwhile.
             if let closing, openFile == nil {

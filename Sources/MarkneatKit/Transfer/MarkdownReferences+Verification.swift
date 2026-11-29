@@ -66,6 +66,38 @@ extension MarkdownReferences {
         return found.isEmpty ? nil : found
     }
 
+    /// A link reference definitions leaf's footnotes, and its definitions, each line with the definition or footnote it
+    /// opens or continues (cmark, footnotes off, reads a footnote among definitions, with no blank line between, as
+    /// another definition); `footnotes` is `nil` if there are none. A label on a later line counts past any indentation.
+    static func definitionParts(of text: String) -> (definitions: String, footnotes: String?) {
+        var definitions = ""
+        var footnotes = ""
+        var inFootnote = false
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            let lineEnd = text[lineStart...].firstIndex(of: "\n").map { text.index(after: $0) } ?? text.endIndex
+            let opening = lineStart == text.startIndex ? lineStart
+                : text[lineStart..<lineEnd].firstIndex { $0 != " " && $0 != "\t" } ?? lineStart
+            if footnoteLabelEnd(in: text, line: opening..<lineEnd) != nil {
+                inFootnote = true
+            } else if definition(in: text, line: opening..<lineEnd) != nil {
+                inFootnote = false
+            }
+            if inFootnote {
+                footnotes += text[opening..<lineEnd]
+            } else {
+                definitions += text[lineStart..<lineEnd]
+            }
+            lineStart = lineEnd
+        }
+        return (definitions, footnotes.isEmpty ? nil : footnotes)
+    }
+
+    /// The footnotes a link reference definitions leaf holds among its definitions (`definitionParts`); `nil` if none.
+    static func footnotePart(of text: String) -> String? {
+        definitionParts(of: text).footnotes
+    }
+
     /// Where `[^label]:` opening `line`, past up to three spaces, ends; the label runs to the first unescaped `]`.
     private static func footnoteLabelEnd(in text: String, line: Range<String.Index>) -> String.Index? {
         var index = line.lowerBound
@@ -188,8 +220,9 @@ private struct RewriteCheck {
             case .htmlBlock:
                 return htmlMatches(before, after)
             case .raw(.referenceDefinition):
-                // What a definition says is compared through the reference table.
-                return true
+                // What a definition says is compared through the reference table; around its destinations, a duplicate
+                // the table doesn't hold must read as it did too.
+                return definitionTextMatches(before, after)
             case .raw(.footnoteDefinition):
                 return footnotesMatch(before, after)
             case .frontMatter where wiki != nil:
@@ -230,6 +263,23 @@ private struct RewriteCheck {
         return old[oldStart...] == new[newStart...]
     }
 
+    /// A link reference definition leaf's text around its destinations, as written; footnotes among the definitions
+    /// in it (no blank line between) are compared as footnotes (`footnotesMatch`).
+    private func definitionTextMatches(_ old: String, _ new: String) -> Bool {
+        guard old != new else {
+            return true
+        }
+        let (oldDefinitions, oldFootnotes) = MarkdownReferences.definitionParts(of: old)
+        let (newDefinitions, newFootnotes) = MarkdownReferences.definitionParts(of: new)
+        let around = { (text: String) in
+            MarkdownReferences.around(MarkdownReferences.definitionDestinations(in: text).map(\.range), in: text)
+        }
+        guard around(oldDefinitions) == around(newDefinitions), (oldFootnotes == nil) == (newFootnotes == nil) else {
+            return false
+        }
+        return oldFootnotes.map { footnotesMatch($0, newFootnotes ?? "") } ?? true
+    }
+
     /// A footnote definition leaf: raw here, but its links are links where footnotes are shown. Each definition in it
     /// keeps its label as written, and reads as it did but for its destinations.
     private func footnotesMatch(_ old: String, _ new: String) -> Bool {
@@ -243,7 +293,12 @@ private struct RewriteCheck {
             }
             guard let oldContent = MarkdownReferences.footnoteContent(before.body, references: oldReferences),
                   let newContent = MarkdownReferences.footnoteContent(after.body, references: newReferences) else {
-                return before.body == after.body
+                // One opening with HTML is an HTML block where footnotes are shown, whose tags' files may change; one with
+                // code or an escape (an inline tag, then `<img …>` in a code span or fence) may read as a paragraph, compared
+                // exactly.
+                let opening = before.body.drop { $0 == " " || $0 == "\t" }
+                let isHTML = opening.hasPrefix("<") && !opening.contains { $0 == "`" || $0 == "\\" } && !opening.contains("~~~")
+                return isHTML ? htmlMatches(String(before.body), String(after.body)) : before.body == after.body
             }
             return inlineMatches(oldContent, newContent)
         }
@@ -399,6 +454,18 @@ private struct RewriteCheck {
 
     /// The text around `ranges`, in order.
     private func around(_ ranges: [Range<String.Index>], in text: String) -> [Substring] {
+        MarkdownReferences.around(ranges, in: text)
+    }
+
+    /// The text around `tags`.
+    private func between(_ tags: [(range: Range<String.Index>, tag: HTMLTag)], in html: String) -> [Substring] {
+        around(tags.map(\.range), in: html)
+    }
+}
+
+extension MarkdownReferences {
+    /// The text around `ranges`, in order.
+    static func around(_ ranges: [Range<String.Index>], in text: String) -> [Substring] {
         var pieces: [Substring] = []
         var start = text.startIndex
         for range in ranges {
@@ -407,10 +474,5 @@ private struct RewriteCheck {
         }
         pieces.append(text[start...])
         return pieces
-    }
-
-    /// The text around `tags`.
-    private func between(_ tags: [(range: Range<String.Index>, tag: HTMLTag)], in html: String) -> [Substring] {
-        around(tags.map(\.range), in: html)
     }
 }

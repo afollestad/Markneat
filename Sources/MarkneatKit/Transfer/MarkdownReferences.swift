@@ -103,11 +103,17 @@ public enum MarkdownReferences {
                 skipped.append(destination)
             }
         }
-        // Path links' and tags' edits first, then wiki links' on top, so a refused wiki look-alike (a query's, in code)
-        // can only cost other wiki links.
+        // All of them together first; refused, path links' and tags' edits, then wiki links' on top, so a refused wiki
+        // look-alike (a query's, in code) can only cost other wiki links.
         var checks = min(maxSeparateChecks, budget / max(bytes.count, 1))
-        for batch in [edits.filter { !$0.isWiki }, edits.filter(\.isWiki)] where !batch.isEmpty {
-            result = accepted(batch, onto: result, checks: &checks, holds: holds)
+        if let all = edits.isEmpty ? nil : holds(edits) {
+            result = all
+        } else if !edits.isEmpty {
+            for batch in [edits.filter { !$0.isWiki }, edits.filter(\.isWiki)] where !batch.isEmpty {
+                // When it's all of them, together they're refused already.
+                let isAll = result.edits.count + batch.count == edits.count
+                result = accepted(batch, onto: result, checks: &checks, isKnownToFail: isAll, holds: holds)
+            }
         }
         // What's reported is what the result still reads unrewritten, not each edit turned away: one turned away in a
         // comment or code was only a look-alike, and reporting it would cry wolf.
@@ -128,8 +134,14 @@ public enum MarkdownReferences {
     /// `batch`'s edits on top of `base`'s: all, if they hold together; otherwise each that holds alone (some edit landed
     /// somewhere that only looks like a destination, inside code, say), as many as `checks` allows, then the rest
     /// together, since the one at fault is usually among the first.
-    private static func accepted(_ batch: [Edit], onto base: Applied, checks: inout Int, holds: ([Edit]) -> Applied?) -> Applied {
-        if let all = holds(base.edits + batch) {
+    private static func accepted(
+        _ batch: [Edit],
+        onto base: Applied,
+        checks: inout Int,
+        isKnownToFail: Bool,
+        holds: ([Edit]) -> Applied?
+    ) -> Applied {
+        if !isKnownToFail, let all = holds(base.edits + batch) {
             return all
         }
         var result = base
@@ -142,8 +154,9 @@ public enum MarkdownReferences {
             }
         }
         checks -= separate
+        // With none tried apart, the rest is the batch, refused already.
         let rest = Array(batch.dropFirst(separate))
-        if !rest.isEmpty, let rewritten = holds(accepted + rest) {
+        if separate > 0, !rest.isEmpty, let rewritten = holds(accepted + rest) {
             result = rewritten
         }
         return result
@@ -249,8 +262,12 @@ public enum MarkdownReferences {
                         counts[reference.destination, default: 0] += 1
                     }
                 }
-            case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
-                // What isn't read as a paragraph is counted as written, so a rewrite refused there is reported.
+            case .text(let text) where leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition):
+                // What isn't read as a paragraph is counted as written, so a rewrite refused there is reported. A
+                // definitions leaf's footnotes after them are footnotes too; its definitions are the table's.
+                guard let text = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
+                    break
+                }
                 let reading = footnoteReading(text, references: document.references)
                 reading.contents.forEach(collect)
                 for candidate in reading.raw.flatMap({ candidates(in: String($0)) }) {
@@ -277,8 +294,17 @@ public enum MarkdownReferences {
         guard wiki else {
             return paths
         }
-        // A path link's or tag's destination wins over a wiki link's target it overlaps.
-        let links = wikiCandidates(in: text).filter { link in !paths.contains { $0.range.overlaps(link.range) } }
+        // A path link's or tag's destination wins over a wiki link's target it overlaps; both are in order, so one pass.
+        var links: [Candidate] = []
+        var next = paths.startIndex
+        for link in wikiCandidates(in: text) {
+            while next < paths.endIndex, paths[next].range.upperBound <= link.range.lowerBound {
+                next += 1
+            }
+            if next == paths.endIndex || !paths[next].range.overlaps(link.range) {
+                links.append(link)
+            }
+        }
         return ordered(paths + links)
     }
 

@@ -147,6 +147,9 @@ final class WorkspaceWindowModel {
     var waitingNameFollows: [NameFollow] = []
     /// The one under way, whose file isn't named again until it's done: its listing would miss both names.
     @ObservationIgnored var runningNameFollow: NameFollow?
+    /// The last one's findings for the next (`NameFollowHistory`), and the operations `serially` began, telling them stale.
+    @ObservationIgnored var lastNameFollow: NameFollowHistory?
+    @ObservationIgnored var fileOperationsBegun = 0
     /// The undo manager tests hand in, as there's no window (`fileUndoManager`).
     @ObservationIgnored var undoManagerOverride: UndoManager?
     /// The file steps on the undo manager, or under way, for taking them off (`dropAllFileUndo`).

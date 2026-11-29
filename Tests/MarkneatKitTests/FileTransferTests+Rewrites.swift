@@ -394,4 +394,52 @@ extension FileTransferTests {
         #expect(text.contains("[l69](x/a69.md)"))
         #expect(text.contains("FROM [[Trips/Kyoto]]"))
     }
+
+    /// A duplicate reference definition, which nothing reads, keeps its text: a wiki look-alike in its title isn't
+    /// rewritten.
+    @Test
+    func aDuplicateDefinitionsTitleStays() {
+        let markdown = "[a]\n\n[a]: x.md\n[a]: y.md \"see [[Japan]]\"\n"
+        let result = MarkdownReferences.rewrite(Array(markdown.utf8), { _ in nil }, wiki: { $0 == "Japan" ? "Nippon" : nil })
+        #expect(String(utf8: result.bytes) == markdown)
+    }
+
+    /// A footnote right after a reference definition, in one leaf (cmark, footnotes off, reads both as definitions), is a
+    /// footnote still: its links follow.
+    @Test
+    func aFootnoteAfterADefinitionFollows() {
+        // Each a single run, so cmark reads it as a definition too.
+        let markdown = "[ref]: https://x.org\n[^1]: [[Kyoto]]\n[^2]: [Spec](spec.md)\n"
+        let result = MarkdownReferences.rewrite(
+            Array(markdown.utf8), { $0 == "spec.md" ? "docs/spec.md" : nil }, wiki: { $0 == "Kyoto" ? "Nara" : nil }
+        )
+        #expect(String(utf8: result.bytes) == "[ref]: https://x.org\n[^1]: [[Nara]]\n[^2]: [Spec](docs/spec.md)\n")
+        #expect(result.skipped.isEmpty)
+
+        // A definition after the footnote, in the same leaf, is a definition still: its destination follows.
+        let after = "See [plan][b].\n\n[a]: https://x.org\n[^1]: note\n[b]: Plan.md\n"
+        let rewrite = MarkdownReferences.rewrite(Array(after.utf8), { $0 == "Plan.md" ? "Archive/Plan.md" : nil }, wiki: { _ in nil })
+        #expect(String(utf8: rewrite.bytes) == after.replacingOccurrences(of: "[b]: Plan.md", with: "[b]: Archive/Plan.md"))
+        #expect(rewrite.skipped.isEmpty)
+
+        // A footnote of HTML alone, a definition to cmark too, is an HTML block where footnotes are shown: its tag's file
+        // follows.
+        let html = "[ref]: https://x.org\n[^1]: <img src=\"Japan/k.png\">\n"
+        let image = MarkdownReferences.rewrite(Array(html.utf8), { $0 == "Japan/k.png" ? "Nippon/k.png" : nil }, wiki: { _ in nil })
+        #expect(String(utf8: image.bytes) == html.replacingOccurrences(of: "Japan/k.png", with: "Nippon/k.png"))
+
+        // Lines ending CRLF split as lines; a tag in code after an inline one is code.
+        let crlf = "[ref]: https://x.org\r\n[^1]: [[Kyoto]]\r\n"
+        let split = MarkdownReferences.rewrite(Array(crlf.utf8), { _ in nil }, wiki: { $0 == "Kyoto" ? "Nara" : nil })
+        #expect(String(utf8: split.bytes) == crlf.replacingOccurrences(of: "Kyoto", with: "Nara"))
+        for code in [
+            "Tip[^1].\n\n[^1]: <kbd>Tip</kbd> `<img src=\"Japan/k.png\">`\n",
+            "Tip[^1].\n\n[^1]: <kbd>Tip</kbd> see\n    `<img src=\"Japan/k.png\">`\n",
+            "Tip[^1].\n\n[^1]: <kbd>Tip</kbd> see\n    \\<img src=\"Japan/k.png\">\n",
+            "Tip[^1].\n\n[^1]: <b>Photos</b> of Kyoto\n    ~~~\n    <img src=\"Japan/k.png\">\n    ~~~\n"
+        ] {
+            let kept = MarkdownReferences.rewrite(Array(code.utf8), { $0 == "Japan/k.png" ? "Nippon/k.png" : nil }, wiki: { _ in nil })
+            #expect(String(utf8: kept.bytes) == code)
+        }
+    }
 }

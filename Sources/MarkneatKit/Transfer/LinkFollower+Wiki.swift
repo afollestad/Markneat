@@ -7,9 +7,10 @@ import Foundation
 /// written, that leads only there (its whole path, at worst); one that may have led to another file of its name is
 /// left, and its note reported.
 extension LinkFollower {
-    /// A wiki link's target that can't be written (`MarkdownReferences.isWikiTarget`): what a link that may have led to
-    /// the item among others becomes, so the rewrite leaves it and reports it, as for any it refuses, and only where a
-    /// block reads it (not in code).
+    /// A wiki link's target that can't be written (`MarkdownReferences.isWikiTarget`): what a link becomes when where it
+    /// should lead can't be told (it may have led to the item among others, the item took it from another file, or an
+    /// earlier follow both took and wrote it), so the rewrite leaves it and reports it, as for any it refuses, and only
+    /// where a block reads it (not in code).
     static let ambiguousTarget = "[ambiguous]"
 
     /// The workspace's files by their paths in it: as they are, and as they were before the move, for what a link led to
@@ -23,18 +24,22 @@ extension LinkFollower {
         private let oldURL: URL
         private let newURL: URL
         /// Whether the item's paths are in the workspace as it lists them; when not (reached by a way the listing can't
-        /// follow, or one it doesn't list), a link naming its old name is reported rather than followed.
+        /// follow, or one it doesn't list), a link naming its old name or its new one is reported rather than followed.
         private var placed: Bool
         /// The root as the workspace spells it, which notes' folders are given under.
         private let spelled: String
+        /// Whether the item is a folder, which links name by their folders, not their file's name.
+        let isFolder: Bool
         private let isCaseSensitive: Bool
         private var listed: WikiListing?
+        /// Targets by name that led elsewhere and lead to the item once it moved, alone or among others.
+        private(set) var taken: Set<String> = []
         /// What each target written by name becomes, worked out once a follow.
         private var named: [String: String?] = [:]
 
         /// The item's paths, `old` and `new`, are taken as the workspace reaches them (through a folder linked into it
         /// too), or resolved like the root, which is listed from where it really is.
-        init(root: URL, old: URL, new: URL, isCaseSensitive: Bool) {
+        init(root: URL, old: URL, new: URL, isFolder: Bool, isCaseSensitive: Bool) {
             let spelled = root.standardizedFileURL.path
             let base = root.canonicalFilePath
             func path(_ url: URL) -> [String]? {
@@ -53,6 +58,7 @@ extension LinkFollower {
             self.old = oldPath ?? [old.lastPathComponent]
             self.new = newPath ?? [new.lastPathComponent]
             placed = oldPath != nil && newPath != nil
+            self.isFolder = isFolder
             self.isCaseSensitive = isCaseSensitive
         }
 
@@ -62,7 +68,8 @@ extension LinkFollower {
             return placed
         }
 
-        /// `folder`'s path in the workspace, as the workspace spells it, or resolved like the root.
+        /// `folder`'s path in the workspace as the listing walks it, by the rule the item's paths are placed by
+        /// (`walkedPath`): as the workspace spells it, or its real place under the root.
         func place(of folder: URL) -> [String]? {
             let written = folder.standardizedFileURL.path
             if written == spelled || written == root.path {
@@ -71,7 +78,26 @@ extension LinkFollower {
             let resolved = LinkFollower.canonical(folder)
             let inside = written.hasPrefix(spelled + "/") ? written.dropFirst(spelled.count + 1)
                 : resolved.hasPrefix(root.path + "/") ? resolved.dropFirst(root.path.count + 1) : nil
-            return inside.map { $0.split(separator: "/").map(String.init) }
+            guard let path = inside.map({ $0.split(separator: "/").map(String.init) }) else {
+                return nil
+            }
+            // A folder's place is its own, not its parent's: the walk lists the folders it entered.
+            return walkedPath(path + ["x"], folder.appendingPathComponent("x")).map { Array($0.dropLast()) }
+        }
+
+        /// `path`, the workspace's spelling of `url`, as the listing walks it: one in a folder reached through a link it
+        /// skips (inside the vault) is the folder's real place instead, which links name it by; `nil` neither way.
+        private func walkedPath(_ path: [String], _ url: URL) -> [String]? {
+            let walked = list().walked
+            if walked.contains(key(Array(path.dropLast()))) {
+                return path
+            }
+            let resolved = LinkFollower.canonical(url)
+            guard resolved.hasPrefix(root.path + "/") else {
+                return nil
+            }
+            let real = resolved.dropFirst(root.path.count + 1).split(separator: "/").map(String.init)
+            return walked.contains(key(Array(real.dropLast()))) ? real : nil
         }
 
         /// Whether `path`, in the workspace, is a file there as it's listed (an alias note's included), not a folder: what
@@ -96,6 +122,11 @@ extension LinkFollower {
             // A path from the root is that file, though others end with it.
             let exact = found.filter { $0.count == parts.count }
             return exact.count == 1 ? exact : found
+        }
+
+        /// Records `written`, a target by name, as one the item took (`LinkFollower.WikiHistory.taken`).
+        func take(_ written: String) {
+            taken.insert(written)
         }
 
         /// What `written`, a target by name, becomes, from `work` once a follow.
@@ -127,25 +158,16 @@ extension LinkFollower {
             }
             var listing = WikiListing()
             let (found, folders) = LinkFollower.listing(of: root)
-            // Each of the item's paths as the listing walks it: one in a folder reached through a link it skips (inside
-            // the vault) is the folder's real place instead, which links name it by; one neither way can't be placed.
-            let walked = Set(folders.map(key)).union([""])
-            func walkedPath(_ path: [String], _ url: URL) -> [String]? {
-                if walked.contains(key(Array(path.dropLast()))) {
-                    return path
-                }
-                let resolved = LinkFollower.canonical(url)
-                guard resolved.hasPrefix(root.path + "/") else {
-                    return nil
-                }
-                let real = resolved.dropFirst(root.path.count + 1).split(separator: "/").map(String.init)
-                return walked.contains(key(Array(real.dropLast()))) ? real : nil
-            }
-            if placed, let oldWalked = walkedPath(old, oldURL), let newWalked = walkedPath(new, newURL) {
-                old = oldWalked
-                new = newWalked
-            } else {
-                placed = false
+            listing.walked = Set(folders.map(key)).union([""])
+            listed = listing
+            // Each of the item's paths as the listing walks it (`walkedPath`); one placed neither way can't be, and is
+            // reported, though the other still matches what it can.
+            if placed {
+                let oldWalked = walkedPath(old, oldURL)
+                let newWalked = walkedPath(new, newURL)
+                old = oldWalked ?? old
+                new = newWalked ?? new
+                placed = oldWalked != nil && newWalked != nil
             }
             // One the listing doesn't reach where the workspace does (linked in twice) can't be placed either; a folder
             // it walked, though empty, can.
@@ -203,7 +225,7 @@ extension LinkFollower {
                         // A folder already listed, or one holding one (a link out to `~`, or to the vault's own
                         // folders), isn't walked again.
                         let real = target.canonicalFilePath
-                        guard !visited.contains(where: { $0 == real || $0.hasPrefix(real + "/") || real.hasPrefix($0 + "/") }) else {
+                        guard !visited.contains(where: { $0 == real || isAncestor(real, of: $0) || isAncestor($0, of: real) }) else {
                             continue
                         }
                         visited.append(real)
@@ -214,6 +236,11 @@ extension LinkFollower {
             }
         }
         return (found, folders)
+    }
+
+    /// Whether the folder at path `ancestor` holds `path`, `/` all of them.
+    static func isAncestor(_ ancestor: String, of path: String) -> Bool {
+        path.hasPrefix(ancestor.hasSuffix("/") ? ancestor : ancestor + "/")
     }
 
     /// Whether `path` ends with `parts`, as Obsidian matches a link: in any case, a note's `.md` left off or not.
@@ -281,6 +308,22 @@ extension LinkFollower.Move {
         return leading + rewritten + trailing
     }
 
+    /// Whether `written`, a wiki link's target by name, is one the item took (`WikiIndex.take`), as its destination was
+    /// found.
+    func wikiTakes(_ written: String) -> Bool {
+        wiki?.taken.contains(written) == true
+    }
+
+    /// Whether `written`, a wiki link's target by name, leads to the item where it is now, alone or among others.
+    func wikiReaches(_ written: String) -> Bool {
+        guard let index = wiki, index.isPlaced, !written.hasPrefix("./"), !written.hasPrefix("../") else {
+            return false
+        }
+        let fromRoot = written.hasPrefix("/")
+        let parts = written.split(separator: "/").map(String.init)
+        return index.files(named: parts, before: false).filter { !fromRoot || $0.count == parts.count }.contains(where: index.isItemAfter)
+    }
+
     /// Whether `target`, a wiki link's, leads to the item where it is now, alone, as Obsidian reads it: by name, or
     /// opening `./` or `../`, which leads to a file by its path, as written.
     func wikiLeadsToItem(_ target: String) -> Bool {
@@ -304,15 +347,30 @@ extension LinkFollower.Move {
         guard !parts.isEmpty else {
             return nil
         }
-        // An item the listing doesn't reach: a link naming its old name may lead there, so it's reported.
+        // One naming the item by neither its old name nor its new one leads where it did, and the workspace isn't listed
+        // for it (a look-alike in code, say): a folder is named by a link's folders (`[[Japan/Kyoto]]`, or `[[Sub/Kyoto]]`
+        // reaching into it by one inside, which `Japan` renamed `Sub` gives another file), a file by its file part.
+        let names = LinkFollower.names(of: index.old.last ?? "") + LinkFollower.names(of: index.new.last ?? "")
+        let naming = index.isFolder ? parts.dropLast() : parts.suffix(1)
+        guard naming.contains(where: { names.contains(LinkFollower.folded($0)) }) else {
+            return nil
+        }
+        // An item the listing doesn't reach: a link naming its old name or its new one may lead there, so it's reported.
         guard index.isPlaced else {
-            let names = LinkFollower.names(of: index.old.last ?? "")
-            return parts.contains { names.contains(LinkFollower.folded($0)) } ? LinkFollower.ambiguousTarget : nil
+            return LinkFollower.ambiguousTarget
         }
         let files = { (before: Bool) in index.files(named: parts, before: before).filter { !fromRoot || $0.count == parts.count } }
         let led = files(true)
         guard let reached = led.first(where: index.isItemBefore) else {
-            return nil
+            let now = files(false)
+            // Another file's, taken; one that led nowhere is the item's now, mended, and follows it on.
+            if !led.isEmpty, now.contains(where: index.isItemAfter) {
+                index.take(written)
+            }
+            // It led elsewhere, and leads to the item alone now (a note renamed to a name a path from the root, or the only
+            // file, now gives it): it's said, not rewritten. One that led nowhere and leads somewhere now is mended; one
+            // the rename only makes ambiguous isn't the item's to say.
+            return !led.isEmpty && now != led && now.count == 1 && now.allSatisfy(index.isItemAfter) ? LinkFollower.ambiguousTarget : nil
         }
         guard led.count == 1 else {
             return LinkFollower.ambiguousTarget
@@ -322,19 +380,31 @@ extension LinkFollower.Move {
         if files(false) == [landed] {
             return nil
         }
+        return Self.newTarget(for: landed, written: written, parts: parts, fromRoot: fromRoot, index: index)
+    }
+
+    /// What a link written `written` (`parts`) that led to the item becomes for its file now at `landed`: its path from
+    /// the root for one opening `/`; otherwise the shortest end of it, no shorter than written, that leads only there,
+    /// its `.md` kept or left off as it was.
+    private static func newTarget(
+        for landed: [String],
+        written: String,
+        parts: [String],
+        fromRoot: Bool,
+        index: LinkFollower.WikiIndex
+    ) -> String {
         let keepsExtension = written.lowercased().hasSuffix(".md")
-        if fromRoot {
-            var path = landed
-            if !keepsExtension, let last = path.last, last.lowercased().hasSuffix(".md") {
-                path[path.count - 1] = String(last.dropLast(3))
+        func spelled(_ path: [String]) -> [String] {
+            guard !keepsExtension, let last = path.last, last.lowercased().hasSuffix(".md") else {
+                return path
             }
-            return "/" + path.joined(separator: "/")
+            return Array(path.dropLast()) + [String(last.dropLast(3))]
+        }
+        if fromRoot {
+            return "/" + spelled(landed).joined(separator: "/")
         }
         for count in parts.count...max(parts.count, landed.count) {
-            var suffix = Array(landed.suffix(count))
-            if !keepsExtension, let last = suffix.last, last.lowercased().hasSuffix(".md") {
-                suffix[suffix.count - 1] = String(last.dropLast(3))
-            }
+            let suffix = spelled(Array(landed.suffix(count)))
             if index.files(named: suffix, before: false) == [landed] {
                 return suffix.joined(separator: "/")
             }
@@ -382,6 +452,8 @@ extension LinkFollower.Move {
 private struct WikiListing {
     var before: [[String]] = []
     var after: [[String]] = []
+    /// The folders walked, folded as `files` is, the root as `""`.
+    var walked: Set<String> = []
     /// Every file's path, folded for case where the volume ignores it, for `isFile`.
     var files: Set<String> = []
     /// Each file's index in both, by its folded name, and by it without `.md`.

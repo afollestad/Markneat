@@ -98,7 +98,10 @@ extension MarkdownReferences {
                 collect(content)
             case .cells(let cells):
                 cells.forEach(collect)
-            case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
+            case .text(let text) where leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition):
+                guard let text = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
+                    break
+                }
                 let reading = footnoteReading(text, references: document.references)
                 reading.contents.forEach(collect)
                 reading.raw.forEach { collect(written: String($0)) }

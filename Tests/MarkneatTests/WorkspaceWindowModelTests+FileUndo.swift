@@ -334,8 +334,10 @@ extension WorkspaceWindowModelTests {
         #expect(try contents(of: index) == "[t](Plans.md) [[Plans]]\n")
         await settle(window) { manager.undo() }
         #expect(try contents(of: index) == "[t](Trip.md) [[Trip]]\n")
+        #expect(window.error == nil)
         await settle(window) { manager.redo() }
         #expect(try contents(of: index) == "[t](Plans.md) [[Plans]]\n")
+        #expect(window.error == nil)
         await window.deactivate()
     }
 
@@ -376,6 +378,41 @@ extension WorkspaceWindowModelTests {
         #expect(try contents(of: folder.appendingPathComponent("Archive/Trip.md")) == "# Edited\n")
         #expect(!manager.canUndo)
         #expect(!manager.canRedo)
+        await window.deactivate()
+    }
+
+    /// An undo or redo between an auto-named note's title pauses is an operation like any other: the next name reads
+    /// the links afresh, not as the last one found them, so a link given back to a note the redo trashed follows on.
+    @Test
+    func aRedoBetweenTitlePausesLeavesTheLastNamesFindingsStale() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try Data("# K\n".utf8).write(to: folder.appendingPathComponent("Trips/Kyoto.md"))
+        let index = folder.appendingPathComponent("Index.md")
+        try Data("[[Kyoto]]\n".utf8).write(to: index)
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.newFile() }
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        await asOneEvent(manager) { await window.moveToTrash("Trips/Kyoto.md") }
+        await settle(window) { manager.undo() }
+
+        document.editor.load("# Kyoto\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        #expect(window.openFile == "Kyoto.md")
+        #expect(window.error != nil)
+        window.error = nil
+        await settle(window) { manager.redo() }
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("Trips/Kyoto.md").path))
+        document.editor.load("# Kyoto Trip\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[[Kyoto Trip]]\n")
+        window.autoNameTimer?.cancel()
         await window.deactivate()
     }
 }

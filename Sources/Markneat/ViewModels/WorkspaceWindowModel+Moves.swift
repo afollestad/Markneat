@@ -135,7 +135,8 @@ extension WorkspaceWindowModel {
         defer { renamingFrom.remove(path) }
         let outcome: AssetAwareMover.Outcome
         do {
-            outcome = try await Self.offMain { try AssetAwareMover.transfer(request) }
+            // On a dispatch queue: following the moved notes' wiki links reads the workspace.
+            outcome = try await Self.onFileQueue { try AssetAwareMover.transfer(request) }
         } catch {
             self.error = WorkspaceError(copying ? "Couldn't Copy “\(itemName)”" : "Couldn't Move “\(itemName)”", error)
             return nil
@@ -179,8 +180,8 @@ extension WorkspaceWindowModel {
                 + "safely, as when a note is locked or too large. Check them in their new place.")
         }
         if !linking.isEmpty {
-            parts.append("Links in \(Self.names(linking)) to “\(item)” still lead to its old place: Markneat couldn't rewrite them "
-                + "safely, as when a note is locked.")
+            parts.append("Links in \(Self.names(linking)) may not lead where they should now that “\(item)” changed: Markneat "
+                + "couldn't rewrite them safely, as when a note is locked or another file shares the name.")
         }
         guard !parts.isEmpty else {
             return

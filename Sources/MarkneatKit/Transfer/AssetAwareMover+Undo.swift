@@ -11,11 +11,14 @@ extension AssetAwareMover {
         public let url: URL
         let digest: Data
         let reversal: MarkdownReferences.Reversal
+        /// The wiki links' targets the reversal puts back, by name (`MarkdownReferences.Rewrite.wikiTargets`).
+        let wikiTargets: [String]
 
-        init(url: URL, bytes: [UInt8], reversal: MarkdownReferences.Reversal) {
+        init(url: URL, bytes: [UInt8], reversal: MarkdownReferences.Reversal, wikiTargets: [String] = []) {
             self.url = url
             digest = Data(SHA256.hash(data: bytes))
             self.reversal = reversal
+            self.wikiTargets = wikiTargets
         }
     }
 
@@ -75,13 +78,16 @@ extension AssetAwareMover {
         /// The notes a moved folder held as it landed: one added since would go back with it unread, its links from
         /// there broken.
         let landedMarkdown: Set<String>?
+        /// The workspace's folder, when its notes' wiki links by name were followed, for what their names lead to as
+        /// they go back.
+        let root: URL?
     }
 
     /// Undoes `undo`'s transfer, and returns the notes whose links couldn't be put back, as when one changed while it
-    /// went: a move goes back where it was, its rewritten notes as they were, its image copies to the Trash unless one
-    /// of those notes still shows them; a copy goes to the Trash, the copies it made outside it with it. Image copies
-    /// changed since stay. Nothing is touched when something it left is gone, changed, or in the way. Blocks while it
-    /// reads and moves, so call it off the main actor.
+    /// went, or were put back by a wiki name another file took since: a move goes back where it was, its rewritten notes
+    /// as they were, its image copies to the Trash unless one of those notes still shows them; a copy goes to the Trash,
+    /// the copies it made outside it with it. Image copies changed since stay. Nothing is touched when something it left
+    /// is gone, changed, or in the way. Blocks while it reads and moves, so call it off the main actor.
     @discardableResult
     public static func undo(_ undo: Undo, trash: any FileTrashing, rewrites: RewriteExpectations? = nil) throws -> [URL] {
         guard FileNames.exists(undo.destination) else {
@@ -108,6 +114,11 @@ extension AssetAwareMover {
         if let linkTarget = undo.linkTarget, !retarget(undo.item, to: linkTarget) {
             unrestored.append(undo.item)
         }
+        // The move undone, for what a wiki link put back by name leads to now: a name a file took since (a new note)
+        // leads there instead, and its note is reported.
+        let undone = undo.root.map { LinkFollower.Move(old: undo.destination, new: undo.item, root: $0) }
+        // Put back, but by a name that leads elsewhere now: reported, though it shows no copy beside it.
+        var misnamed: [URL] = []
         for note in undo.notes where !note.reversal.isEmpty {
             let back = returned(note.url, from: undo.destination, to: undo.item)
             guard let file = try? MarkdownFileStore.read(back), Data(SHA256.hash(data: file.source.bytes)) == note.digest else {
@@ -118,6 +129,8 @@ extension AssetAwareMover {
             rewrites?.expect(rewriting: file.source.bytes, into: bytes)
             if (try? MarkdownFileStore.write(bytes, encoding: file.encoding, to: back, expecting: LinkFollower.expectation(for: file))) == nil {
                 unrestored.append(back)
+            } else if undone.map({ !note.wikiTargets.allSatisfy($0.wikiLeadsToItem) }) == true {
+                misnamed.append(back)
             }
         }
         // A note left rewritten still shows the copies beside it.
@@ -131,7 +144,7 @@ extension AssetAwareMover {
             }
             discard(copies, folders: undo.folders.map { returned($0, from: undo.destination, to: undo.item) }, trash: trash)
         }
-        return unrestored
+        return unrestored + misnamed
     }
 
     /// Refuses a move's undo when anything it would touch isn't as the move left it.

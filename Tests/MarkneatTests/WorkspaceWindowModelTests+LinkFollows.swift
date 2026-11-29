@@ -52,6 +52,53 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// An auto-named note's next name leaves the links its last one took from another note as they were, unsaid: typing
+    /// `Kyoto Trip` past a pause at `Kyoto` gives `[[Kyoto]]` back to `Trips/Kyoto.md`, not to the new note.
+    @Test
+    func anAutoNamedNotesNextNameLeavesTheLinksItsLastTook() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try Data("# K\n".utf8).write(to: folder.appendingPathComponent("Trips/Kyoto.md"))
+        let index = folder.appendingPathComponent("Index.md")
+        try Data("[[Kyoto]]\n".utf8).write(to: index)
+        let window = await app.window(.internal(.notes))
+        await window.newFile()
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        // Its own link to the other note too, under the name it had.
+        document.editor.load("# Kyoto\n\nSee [[Kyoto]]\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        #expect(window.openFile == "Kyoto.md")
+        // The capture said as it happened.
+        #expect(window.error != nil)
+        window.error = nil
+        document.editor.load("# Kyoto Trip\n\nSee [[Kyoto]]\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        #expect(window.openFile == "Kyoto Trip.md")
+        #expect(window.error == nil)
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[[Kyoto]]\n")
+        let own = folder.appendingPathComponent("Kyoto Trip.md")
+        #expect(try String(contentsOf: own, encoding: .utf8) == "# Kyoto Trip\n\nSee [[Kyoto]]\n")
+
+        // Another operation between leaves what the last found stale: with the other note gone, the link is this one's.
+        document.editor.load("# Kyoto\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        window.error = nil
+        await window.moveToTrash("Trips/Kyoto.md")
+        document.editor.load("# Kyoto Trip\n")
+        document.editor.onTextChange?()
+        await window.autoName()
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[[Kyoto Trip]]\n")
+        window.autoNameTimer?.cancel()
+        await window.deactivate()
+    }
+
     /// A note whose links are being followed from its last name isn't named again until that's done, the follow's
     /// listing finding neither name otherwise, and is named a pause after, though no more is typed.
     @Test
