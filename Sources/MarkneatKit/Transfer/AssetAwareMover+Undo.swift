@@ -246,10 +246,12 @@ extension AssetAwareMover {
     /// Everything at `url`, a file or a folder, by its path there, as it is now: each file's size and date, and each
     /// folder by its being there, as Finder dates a folder it merely shows (writing its `.DS_Store`, left out too). A
     /// symbolic link is itself alone, unfollowed. A note's digest is read, unless it's `known`, by its path there, as a
-    /// copy's are from what it wrote.
+    /// copy's are from what it wrote; not inside a package or a tool's folder (`unwalkedFolders`) within `url`, whose
+    /// notes a transfer of `url` doesn't rewrite, but which a copy takes whole, so what changes in them since would go
+    /// with its undo too.
     static func tree(of url: URL, digests: Bool = true, known: [String: Data] = [:]) -> [String: ItemStamp] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
-        func stamp(_ url: URL, at path: String) -> ItemStamp {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
+        func stamp(_ url: URL, at path: String, reading digests: Bool) -> ItemStamp {
             let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: Set(keys))
             guard values?.isDirectory != true || values?.isSymbolicLink == true else {
                 return ItemStamp(size: nil, modified: nil)
@@ -260,22 +262,23 @@ extension AssetAwareMover {
             }
             return stamp
         }
-        var tree = ["": stamp(url, at: "")]
+        var tree = ["": stamp(url, at: "", reading: digests)]
         let isLink = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
-        guard !isLink, let enumerator = FileManager.default.enumerator(
-            at: url, includingPropertiesForKeys: keys, options: [.skipsPackageDescendants]
-        ) else {
+        guard !isLink, let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else {
             return tree
         }
-        // Packages and tools' folders are there by their presence alone, as a move's walk never reads them.
+        // The level of the package or tool's folder being listed, whose insides follow it, until one at its level or above.
+        var opaqueLevel: Int?
         for case let inside as URL in enumerator where inside.lastPathComponent != ".DS_Store" {
-            if unwalkedFolders.contains(inside.lastPathComponent) {
-                enumerator.skipDescendants()
-                tree[relativePath(of: inside, from: url)] = ItemStamp(size: nil, modified: nil)
-                continue
+            if let level = opaqueLevel, enumerator.level <= level {
+                opaqueLevel = nil
             }
             let path = relativePath(of: inside, from: url)
-            tree[path] = stamp(inside, at: path)
+            tree[path] = stamp(inside, at: path, reading: digests && opaqueLevel == nil)
+            if opaqueLevel == nil, unwalkedFolders.contains(inside.lastPathComponent)
+                || (try? inside.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true {
+                opaqueLevel = enumerator.level
+            }
         }
         return tree
     }

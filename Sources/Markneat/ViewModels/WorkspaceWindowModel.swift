@@ -103,15 +103,22 @@ final class WorkspaceWindowModel {
     var exportProgress: Double? {
         didSet {
             showsExportProgress = exportProgress != nil
+            shownExportProgress = exportProgress ?? shownExportProgress
         }
     }
     /// Whether the print's progress sheet shows, which the window's root reads instead of `exportProgress`: reading that
     /// would redraw the whole window at every step, as each block measured takes one.
     private(set) var showsExportProgress = false
+    /// How far the latest print or PDF got, which its sheet keeps showing as it slides away once it's laid out.
+    private(set) var shownExportProgress = 0.0
     /// How far a print or PDF has got laying itself out, shown or not yet.
     @ObservationIgnored var printPrepared: Double?
     /// Images coming into the open file, once they've taken long enough to show (`importingImages(_:)`).
-    var imageImport: ImageImportProgress?
+    var imageImport: ImageImportProgress? {
+        didSet { shownImageImport = imageImport ?? shownImageImport }
+    }
+    /// The latest images shown coming in, which their sheet keeps showing as it slides away once they're in.
+    private(set) var shownImageImport: ImageImportProgress?
     /// Every image import under way, shown or not yet, oldest first, and those that have taken long enough to show.
     @ObservationIgnored var imageImports: [ImageImportProgress] = []
     @ObservationIgnored var dueImageImports: Set<ObjectIdentifier> = []
@@ -119,11 +126,14 @@ final class WorkspaceWindowModel {
     var folderTransfer: FolderTransferProgress? {
         didSet {
             showsFolderTransfer = folderTransfer != nil
+            shownFolderTransfer = folderTransfer ?? shownFolderTransfer
         }
     }
     /// Whether a folder transfer is under way, which the window's root (its sheet) and the menus (Import and Export)
     /// read instead of `folderTransfer`, whose progress would redraw them at every step.
     private(set) var showsFolderTransfer = false
+    /// The latest folder transfer, which its sheet keeps showing as it slides away once the transfer's over.
+    private(set) var shownFolderTransfer: FolderTransferProgress?
     /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it:
     /// the sidebar, Quick Open, a link's card.
     private(set) var keyboard: DocumentKeyboard?
@@ -425,35 +435,6 @@ final class WorkspaceWindowModel {
 
     func node(at path: String) -> FileTreeNode? {
         tree?.children(of: WorkspacePaths.parent(of: path))?.first { $0.relativePath == path }
-    }
-
-    func isExpanded(_ folder: String) -> Bool {
-        expandedFolders.contains(folder)
-    }
-
-    func setExpanded(_ isExpanded: Bool, folder: String) {
-        if isExpanded {
-            expandedFolders.insert(folder)
-        } else {
-            expandedFolders.remove(folder)
-        }
-        persistExpandedFolders()
-        if isExpanded {
-            Task { await load(folder) }
-        }
-    }
-
-    func persistExpandedFolders() {
-        let expanded = expandedFolders
-        services.workspaceState.update(workspace) { $0.expandedFolders = expanded }
-    }
-
-    /// Lists the root and every expanded folder not listed yet, parents first.
-    func loadTree() async {
-        await load("")
-        for folder in expandedFolders.sorted() where tree?.isLoaded(folder) == false {
-            await load(folder)
-        }
     }
 
     /// Lists `folder` off the main actor, unless its parent isn't listed yet.

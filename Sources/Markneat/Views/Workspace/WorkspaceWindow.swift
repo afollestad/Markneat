@@ -171,14 +171,14 @@ private struct OutlineToolbarButton: ToolbarContent {
 }
 
 /// A print or PDF laying itself out, once that has taken a moment (a long document, slow web images), which can be stopped.
-private struct PrintProgressSheet: View {
+struct PrintProgressSheet: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Preparing Pages…")
                 .font(.headline)
-            ProgressView(value: model.exportProgress ?? 0)
+            ProgressView(value: model.shownExportProgress)
             HStack {
                 Spacer()
                 Button("Cancel") { model.cancelExport() }
@@ -192,11 +192,11 @@ private struct PrintProgressSheet: View {
 
 /// Images pasted, dropped, or inserted, copying beside the file, once that has taken a moment (a large file, one a
 /// cloud provider has to download first), which can be stopped.
-private struct ImageImportSheet: View {
+struct ImageImportSheet: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        let progress = model.imageImport
+        let progress = model.shownImageImport
         VStack(alignment: .leading, spacing: 12) {
             Text(progress?.count == 1 ? "Copying Image…" : "Copying Images…")
                 .font(.headline)
@@ -218,7 +218,7 @@ struct FolderTransferSheet: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        let transfer = model.folderTransfer
+        let transfer = model.shownFolderTransfer
         VStack(alignment: .leading, spacing: 12) {
             Text(Self.title(of: transfer))
                 .font(.headline)

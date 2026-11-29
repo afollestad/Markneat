@@ -189,22 +189,25 @@ extension FileTransferTests {
         #expect(try contents(of: link) == "# Real\n")
     }
 
-    /// A copy that gained a file, or had one change, since isn't undone: it would go to the Trash with it.
-    @Test
-    func anUndoneCopyRefusesWhatWasAddedSince() throws {
+    /// A copy that gained a file, or had one change, since isn't undone: it would go to the Trash with it. So too inside
+    /// a package or a tool's folder, which the copy took whole.
+    @Test(arguments: ["New.md", "A.md", "Map.bundle/Contents/x", ".git/config", ".git/New"])
+    func anUndoneCopyRefusesWhatWasAddedSince(written: String) throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         try workspace.write("# A\n", to: "Trip/A.md")
+        try workspace.write("p", to: "Trip/Map.bundle/Contents/x")
+        try workspace.write("[core]\n", to: "Trip/.git/config")
         let archive = try workspace.folder("Archive")
         let outcome = try AssetAwareMover.transfer(.init(
             item: workspace.url.appendingPathComponent("Trip"), folder: archive, mode: .copy, crossesWorkspaces: false
         ))
-        try workspace.write("# New\n", to: "Archive/Trip/New.md")
+        try workspace.write("Changed since\n", to: "Archive/Trip/" + written)
 
         #expect(throws: FileUndoError.changed(outcome.destination)) {
             try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))
         }
-        #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent("Trip/New.md").path))
+        #expect(try String(contentsOf: archive.appendingPathComponent("Trip/" + written), encoding: .utf8) == "Changed since\n")
     }
 
     /// A note a moved folder carried, edited since, isn't moved back: what the edit points at from where it landed would

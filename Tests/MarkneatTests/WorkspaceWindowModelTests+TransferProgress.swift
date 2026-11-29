@@ -45,8 +45,9 @@ extension WorkspaceWindowModelTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: notes.appendingPathComponent("Archive").path).isEmpty)
 
         hold.stop()
+        let idle = app.clock.pendingSleepers
         await window.transfer("Trips", into: "Archive", copying: true)
-        app.clock.advance(by: WorkspaceWindowModel.printProgressDelay)
+        #expect(app.clock.pendingSleepers == idle, "Nothing left waiting to show it")
         #expect(window.folderTransfer == nil)
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Trips/p.png").path))
         #expect(manager.canUndo)

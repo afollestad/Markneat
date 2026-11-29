@@ -149,7 +149,7 @@ struct DocumentOutlineTests {
     }
 
     /// An image the document already shows from the folder the page's images go in stays as it is, not copied over
-    /// itself, which would drop its tags and part it from its hard links.
+    /// itself, which would swap in a new file, parted from its hard links.
     @Test
     func exportingLeavesAnImageAlreadyBesideThePageAsItIs() async throws {
         let folder = try TemporaryFolder()

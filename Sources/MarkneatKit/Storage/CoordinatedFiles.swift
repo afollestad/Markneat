@@ -226,13 +226,16 @@ enum CoordinatedFiles {
         throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
     }
 
-    /// Writes `data` as a new file at `url`, atomically.
+    /// Writes `data` at `url`, atomically. A file there already keeps its creation date, permissions, and extended
+    /// attributes, swapped for one holding `data` as an edit saved here is (`MarkdownFileStore.write`): written atomically
+    /// alone, a file another Mac edits would be a new one, which a sidebar undo here takes for another item and refuses
+    /// (`FileIdentity`).
     static func write(_ data: Data, to url: URL) throws {
         var coordinationError: NSError?
         var writeError: (any Error)?
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
             do {
-                try data.write(to: target, options: .atomic)
+                try replace(target, with: data)
             } catch {
                 writeError = error
             }
@@ -240,6 +243,23 @@ enum CoordinatedFiles {
         if let error = coordinationError ?? writeError {
             throw error
         }
+    }
+
+    /// Writes `data` at `url` through a scratch file `replaceItemAt` swaps in, where a file is there; atomically, as a
+    /// new file, otherwise, which replaces a symbolic link there with the file, rather than writing where it leads.
+    private static func replace(_ url: URL, with data: Data) throws {
+        let fileManager = FileManager.default
+        guard (try? fileManager.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType == .typeRegular else {
+            try data.write(to: url, options: .atomic)
+            return
+        }
+        let scratch = try fileManager.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url.deletingLastPathComponent(), create: true
+        )
+        defer { try? fileManager.removeItem(at: scratch) }
+        let replacement = scratch.appendingPathComponent(url.lastPathComponent)
+        try data.write(to: replacement)
+        _ = try fileManager.replaceItemAt(url, withItemAt: replacement)
     }
 
     /// Deletes `url` with `remove`, after presenters of it, or of anything inside it, have accommodated the deletion.

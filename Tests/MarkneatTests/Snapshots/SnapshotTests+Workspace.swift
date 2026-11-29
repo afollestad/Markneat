@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 
 @testable import Markneat
+@testable import MarkneatEditor
 
 /// Workspace windows: the sidebar and its footer, the source editor, and what stands in for a file.
 extension SnapshotTests {
@@ -139,16 +140,56 @@ extension SnapshotTests {
         assertBothAppearances(WorkspaceNameSheet(sheet: .newICloudWorkspace, model: window), size: CGSize(width: 360, height: 170))
     }
 
-    /// A sidebar move that's taken a while, which Cancel stops.
+    /// A sidebar move that's taken a while, which Cancel stops, after an import; ended, as its sheet slides away, still
+    /// saying what it was and how far it got.
     @Test
     @MainActor
     func moveProgressSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }
         let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
-        window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips", fraction: 0.4)
+        window.folderTransfer = FolderTransferProgress(direction: .importing, name: "Old", fraction: 0.9)
+        window.folderTransfer = nil
+        window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips")
+        window.folderTransfer?.fraction = 0.4
+        window.folderTransfer = nil
 
         assertBothAppearances(FolderTransferSheet(model: window), size: CGSize(width: 320, height: 110))
+    }
+
+    /// A print laying itself out, after another; done, as its sheet slides away, still showing how far it got.
+    @Test
+    @MainActor
+    func printProgressSheet() async {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        window.exportProgress = 0.9
+        window.exportProgress = nil
+        window.exportProgress = 0.2
+        window.exportProgress = 0.6
+        window.exportProgress = nil
+
+        assertBothAppearances(PrintProgressSheet(model: window), size: CGSize(width: 320, height: 110))
+    }
+
+    /// One image coming in, after two did; in, as its sheet slides away, still saying it's one and how far it got.
+    @Test
+    @MainActor
+    func imageImportSheet() async {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        window.imageImport = ImageImportProgress(count: 2)
+        window.imageImport = nil
+        let image = ImageImportProgress(count: 1)
+        window.imageImport = image
+        image.copy.expect(10)
+        image.copy.advance(by: 4)
+        image.finish()
+        window.imageImport = nil
+
+        assertBothAppearances(ImageImportSheet(model: window), size: CGSize(width: 320, height: 110))
     }
 
     /// A sidebar move's links following it, which Cancel can't stop halfway.

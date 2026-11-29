@@ -139,7 +139,8 @@ public struct TrashedItem: Sendable, Equatable {
 
 /// Which file something is, unfollowed, across moves on its volume and saves that replace it: its volume's UUID (which,
 /// unlike its device number, holds across the volume being ejected and connected again), its file number, and its
-/// creation date, which a save through `MarkdownFileStore` keeps though the file it swaps in has a new number.
+/// creation date, which a save through `MarkdownFileStore` or a sync write (`CoordinatedFiles.write`) keeps though the
+/// file it swaps in has a new number.
 public struct FileIdentity: Sendable, Equatable {
     let volume: String?
     let file: Int

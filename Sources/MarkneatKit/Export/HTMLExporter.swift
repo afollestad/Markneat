@@ -90,7 +90,7 @@ public enum HTMLExporter {
 
     /// Writes the page to `destination` and copies its images into the folder beside it, replacing files of the same
     /// names from an earlier export. An image already there, the document showing it from that folder, is left as it is:
-    /// writing a copy over it would drop its tags and other attributes, and part it from its hard links.
+    /// writing a copy over it would swap in a new file, parted from its hard links.
     public static func write(_ page: Page, to destination: URL) throws {
         try CoordinatedFiles.write(Data(page.html.utf8), to: destination)
         guard !page.assets.isEmpty else {

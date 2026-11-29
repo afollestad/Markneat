@@ -231,10 +231,11 @@ public enum FolderCopier {
         }
     }
 
-    /// Holds a copy's progress for its own report, which can't name it as it's made.
+    /// Holds a copy's progress for its own report, which can't name it as it's made; weakly, as the progress holds the
+    /// report, which holds this.
     private final class ProgressBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var held: CopyProgress?
+        private weak var held: CopyProgress?
 
         var progress: CopyProgress? {
             get { lock.withLock { held } }

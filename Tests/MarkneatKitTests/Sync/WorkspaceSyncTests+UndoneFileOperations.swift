@@ -77,6 +77,23 @@ extension WorkspaceSyncTests {
         #expect(macB.files()["Trip.md"] == nil)
     }
 
+    /// An edit from another Mac lands in the note it changes rather than a new file in its place: a rename here still
+    /// finds the item it left, to undo (`FileIdentity`), and the note keeps what this Mac gave it, its permissions say.
+    @Test
+    func anEditFromAnotherMacKeepsItsNoteTheSameFile() async throws {
+        let note = try macA.write("# Trip\n", "Trip.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: note.path)
+        await syncBoth()
+        let identity = try #require(FileIdentity(of: note))
+
+        try macB.write("# Trip\n\nMore.\n", "Trip.md")
+        await syncBoth()
+
+        #expect(macA.files()["Trip.md"] == "# Trip\n\nMore.\n")
+        #expect(identity.isSame(as: FileIdentity(of: note)))
+        #expect(try FileManager.default.attributesOfItem(atPath: note.path)[.posixPermissions] as? Int == 0o600)
+    }
+
     /// A move's links followed in other notes arrive on the other Mac as edits to those notes, not as conflict copies.
     @Test
     func linksAMoveFollowedArriveAsEdits() async throws {
