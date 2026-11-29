@@ -314,13 +314,7 @@ public enum LinkFollower {
             guard !needles.isEmpty, let data = try? Data(contentsOf: note) else {
                 return true
             }
-            if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
-                return true
-            }
-            return data.withUnsafeBytes { bytes in
-                needles.contains { LinkFollower.holds(bytes, $0) }
-                    || needles.contains { $0.contains { $0 >= 0x80 } } && !LinkFollower.isUTF8(bytes)
-            }
+            return LinkFollower.mayHold(data, any: needles)
         }
 
         /// What `destination`, written in a note in `folder`, becomes: `nil` unless it led to the item or into it.
@@ -406,6 +400,17 @@ public enum LinkFollower {
             }
         }
         return false
+    }
+
+    /// Whether `data`, a text file's bytes, may hold one of `needles` (`needles(for:)`): it does, or its encoding hides
+    /// them (UTF-16, or a needle's letters beyond ASCII in another encoding than UTF-8). No needles may be in anything.
+    static func mayHold(_ data: Data, any needles: [[UInt8]]) -> Bool {
+        guard !needles.isEmpty, !data.starts(with: [0xFF, 0xFE]), !data.starts(with: [0xFE, 0xFF]) else {
+            return true
+        }
+        return data.withUnsafeBytes { bytes in
+            needles.contains { holds(bytes, $0) } || needles.contains { $0.contains { $0 >= 0x80 } } && !isUTF8(bytes)
+        }
     }
 
     /// Whether `bytes` are valid UTF-8, checked in place.

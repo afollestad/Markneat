@@ -127,6 +127,7 @@ extension WorkspaceWindowModel {
         guard await settleOpenFile(within: path, leaving: crosses && !copying || reopening != nil) else {
             return nil
         }
+        await saveOpenNotes(beforeMoving: item, copying: copying)
         let request = AssetAwareMover.Request(
             item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
             root: root
@@ -158,6 +159,14 @@ extension WorkspaceWindowModel {
             ? await followLinks(from: item, to: outcome.destination, carried: true) : LinkFollower.Outcome()
         reportUnrewritten(outcome.unrewritten, linking: follow.unrewritten, to: item.lastPathComponent)
         return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed) }
+    }
+
+    /// Saves the workspace's open notes before a note moves: it takes along the images no other note shows
+    /// (`AssetAwareMover.unshared`), so what's typed in the others counts.
+    private func saveOpenNotes(beforeMoving item: URL, copying: Bool) async {
+        if !copying, MarkdownFileTypes.isMarkdown(item) {
+            await saveOpenNotes()
+        }
     }
 
     /// The folder `destination` names now, and the workspace it's in; `nil` for a workspace that's gone.

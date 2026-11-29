@@ -1,9 +1,9 @@
 import CryptoKit
 import Foundation
 
-/// Undoing a transfer: a move's item goes back, its rewritten notes as they were and its image copies to the Trash; a
-/// copy goes to the Trash. Only while everything is as the transfer left it (`FileUndoError`): undoing never writes over
-/// a change.
+/// Undoing a transfer: a move's item goes back, its rewritten notes as they were, the images it took along back where
+/// they were, and its image copies to the Trash; a copy goes to the Trash. Only while everything is as the transfer
+/// left it (`FileUndoError`): undoing never writes over a change.
 extension AssetAwareMover {
     /// A note a transfer landed, as it left it: undoing checks it's unchanged, then puts its references back if it rewrote
     /// them.
@@ -49,6 +49,22 @@ extension AssetAwareMover {
         }
     }
 
+    /// An image a move took along, from where it was to where it landed, as the file it was there, and the folder of the
+    /// note it went with.
+    public struct MovedFile: Sendable, Equatable {
+        let origin: URL
+        let landing: URL
+        let identity: FileIdentity?
+        let noteFolder: URL
+
+        init(origin: URL, landing: URL, noteFolder: URL) {
+            self.origin = origin
+            self.landing = landing
+            identity = FileIdentity(of: landing)
+            self.noteFolder = noteFolder
+        }
+    }
+
     /// One file of a copy, as the copy left it: its size and when it last changed, so an edit or addition since shows,
     /// and a note's digest, so one written back as it was (its rewrite undone) still matches.
     struct ItemStamp: Sendable, Equatable {
@@ -66,7 +82,9 @@ extension AssetAwareMover {
         /// The notes the transfer landed and read, whose references undoing puts back where it rewrote them.
         let notes: [LandedNote]
         let copies: [LandedFile]
-        /// Folders made to hold `copies`, removed once empty.
+        /// The images a move took along rather than copying (`TransferPlan.add`).
+        let moved: [MovedFile]
+        /// Folders made to hold `copies` and `moved`, removed once empty.
         let folders: [URL]
         /// What the item, a symbolic link, led to before the transfer re-aimed it (`reaim`), and after.
         let linkTarget: String?
@@ -85,7 +103,8 @@ extension AssetAwareMover {
 
     /// Undoes `undo`'s transfer, and returns the notes whose links couldn't be put back, as when one changed while it
     /// went, or were put back by a wiki name another file took since: a move goes back where it was, its rewritten notes
-    /// as they were, its image copies to the Trash unless one of those notes still shows them; a copy goes to the Trash,
+    /// as they were, the images it took along back where they were (copied back where a note there shows one now), its
+    /// image copies to the Trash unless one of those notes still shows them; a copy goes to the Trash,
     /// the copies it made outside it with it. Image copies changed since stay. Nothing is touched when something it left
     /// is gone, changed, or in the way. Blocks while it reads and moves, so call it off the main actor.
     @discardableResult
@@ -109,15 +128,49 @@ extension AssetAwareMover {
 
     private static func undoMove(_ undo: Undo, trash: any FileTrashing, rewrites: RewriteExpectations?) throws -> [URL] {
         try checkMove(undo)
-        try CoordinatedFiles.move(undo.destination, to: undo.item)
+        // The images first, so a note open as it goes back finds them there; forward again should it not go.
+        let back = putBack(undo.moved, besides: undo.destination)
+        do {
+            try CoordinatedFiles.move(undo.destination, to: undo.item)
+        } catch {
+            for image in back.moved {
+                try? CoordinatedFiles.move(image.origin, to: image.landing)
+            }
+            for copy in back.copied {
+                try? CoordinatedFiles.delete(copy) { try FileManager.default.removeItem(at: $0) }
+            }
+            throw error
+        }
         var unrestored: [URL] = []
         if let linkTarget = undo.linkTarget, !retarget(undo.item, to: linkTarget) {
             unrestored.append(undo.item)
         }
-        // The move undone, for what a wiki link put back by name leads to now: a name a file took since (a new note)
-        // leads there instead, and its note is reported.
+        let (left, misnamed) = restoreNotes(of: undo, rewrites: rewrites)
+        unrestored += left
+        if !back.isComplete {
+            unrestored.append(undo.item)
+        }
+        // A note left rewritten still shows the copies beside it.
+        if unrestored.isEmpty {
+            let copies = undo.copies.map { copy in
+                LandedFile(
+                    url: returned(copy.url, from: undo.destination, to: undo.item),
+                    digest: copy.digest,
+                    noteFolder: returned(copy.noteFolder, from: undo.destination, to: undo.item)
+                )
+            }
+            discard(copies, folders: undo.folders.map { returned($0, from: undo.destination, to: undo.item) }, trash: trash)
+        }
+        return unrestored + misnamed
+    }
+
+    /// Puts back the references `undo`'s move rewrote in its notes, once they're back; returns those left rewritten (one
+    /// changed since, or that won't write), and those put back by a wiki name that leads elsewhere now (a new note took
+    /// it), which are reported, though they show no copy beside them.
+    private static func restoreNotes(of undo: Undo, rewrites: RewriteExpectations?) -> (unrestored: [URL], misnamed: [URL]) {
+        // The move undone, for what a wiki link put back by name leads to now.
         let undone = undo.root.map { LinkFollower.Move(old: undo.destination, new: undo.item, root: $0) }
-        // Put back, but by a name that leads elsewhere now: reported, though it shows no copy beside it.
+        var unrestored: [URL] = []
         var misnamed: [URL] = []
         for note in undo.notes where !note.reversal.isEmpty {
             let back = returned(note.url, from: undo.destination, to: undo.item)
@@ -133,18 +186,7 @@ extension AssetAwareMover {
                 misnamed.append(back)
             }
         }
-        // A note left rewritten still shows the copies beside it.
-        if unrestored.isEmpty {
-            let copies = undo.copies.map { copy in
-                LandedFile(
-                    url: returned(copy.url, from: undo.destination, to: undo.item),
-                    digest: copy.digest,
-                    noteFolder: returned(copy.noteFolder, from: undo.destination, to: undo.item)
-                )
-            }
-            discard(copies, folders: undo.folders.map { returned($0, from: undo.destination, to: undo.item) }, trash: trash)
-        }
-        return unrestored + misnamed
+        return (unrestored, misnamed)
     }
 
     /// Refuses a move's undo when anything it would touch isn't as the move left it.
@@ -167,6 +209,7 @@ extension AssetAwareMover {
         guard !FileNames.isTaken(undo.item, excluding: undo.destination) else {
             throw FileUndoError.placeTaken(undo.item)
         }
+        try checkMoved(undo.moved)
         // A link is still the one the move left, not a file that took its place, which re-aiming would replace.
         if undo.linkTarget != nil, (try? FileManager.default.destinationOfSymbolicLink(atPath: undo.destination.path)) != undo.landedLinkTarget {
             throw FileUndoError.changed(undo.destination)
@@ -180,6 +223,21 @@ extension AssetAwareMover {
             }
             guard digest(of: note.url) == note.digest else {
                 throw FileUndoError.changed(note.url)
+            }
+        }
+    }
+
+    /// Refuses a move's undo when an image it took along isn't the one it moved, or has no place to go back to.
+    private static func checkMoved(_ moved: [MovedFile]) throws {
+        for image in moved {
+            guard let identity = FileIdentity(of: image.landing), image.identity?.isSame(as: identity) != false else {
+                throw FileUndoError.gone(image.landing)
+            }
+            guard FileNames.exists(image.origin.deletingLastPathComponent()) else {
+                throw FileUndoError.gone(image.origin.deletingLastPathComponent())
+            }
+            guard !FileNames.isTaken(image.origin, excluding: image.landing) else {
+                throw FileUndoError.placeTaken(image.origin)
             }
         }
     }
@@ -237,10 +295,13 @@ extension AssetAwareMover {
     /// The files the notes in `folder` show, each by its identity: a later transfer landing a note there takes a copy
     /// already there for its own (`TransferPlan.landingPlace`). Notes a read would hold up (a pipe, one too large, one
     /// iCloud Drive evicted) are left out, as search leaves them, as are ones that name none of `names`.
-    private static func shownFiles(byNotesIn folder: URL, naming names: Set<String>) -> [FileIdentity] {
+    private static func shownFiles(byNotesIn folder: URL, naming names: Set<String>, besides excluded: URL? = nil) -> [FileIdentity] {
         var shown: [FileIdentity] = []
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
             let note = folder.appendingPathComponent(name)
+            guard note.standardizedFileURL.path != excluded?.standardizedFileURL.path else {
+                continue
+            }
             var info = stat()
             guard MarkdownFileTypes.isMarkdown(note), stat(note.path, &info) == 0, WorkspaceSearcher.isReadable(info),
                   let read = try? MarkdownFileStore.read(note) else {
@@ -264,19 +325,48 @@ extension AssetAwareMover {
         (try? MarkdownFileStore.read(note)).map { Data(SHA256.hash(data: $0.source.bytes)) }
     }
 
+    /// What `putBack` did: the images it moved back, the copies it made where they were, and whether each is back.
+    private struct PutBack {
+        var moved: [MovedFile] = []
+        var copied: [URL] = []
+        var isComplete = true
+    }
+
+    /// Moves each of `moved` back where it was, before `note`, the one it went with, goes back; or copies it back where
+    /// another note in the folder it went to shows it now, or where it won't move.
+    private static func putBack(_ moved: [MovedFile], besides note: URL) -> PutBack {
+        var done = PutBack()
+        for (folder, images) in Dictionary(grouping: moved, by: \.noteFolder) {
+            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: images.map(\.landing)), besides: note)
+            for image in images {
+                if FileIdentity(of: image.landing).map(shown.contains) != true, (try? CoordinatedFiles.move(image.landing, to: image.origin)) != nil {
+                    done.moved.append(image)
+                } else if (try? CoordinatedFiles.copy(image.landing, to: image.origin)) != nil {
+                    done.copied.append(image.origin)
+                } else {
+                    done.isComplete = false
+                }
+            }
+        }
+        return done
+    }
+
+    /// The longest run of ASCII letters and digits in each of `files`' names, which every spelling of it holds,
+    /// percent-encoded or as an HTML entity (`shownFiles`).
+    private static func shortNames(of files: [URL]) -> Set<String> {
+        Set(files.map { file -> String in
+            let runs = file.lastPathComponent.lowercased().split(whereSeparator: { (character: Character) in
+                !character.isLetter && !character.isNumber || !character.isASCII
+            })
+            return runs.max { $0.count < $1.count }.map(String.init) ?? file.lastPathComponent.lowercased()
+        })
+    }
+
     /// Trashes each of `copies` still as copied and shown by no note in the folder it was made for, then removes
     /// `folders` left empty, deepest first.
     private static func discard(_ copies: [LandedFile], folders: [URL], trash: any FileTrashing) {
         for (folder, copies) in Dictionary(grouping: copies, by: \.noteFolder) {
-            // The longest run of ASCII letters and digits in each name, which every spelling of it holds, percent-encoded
-            // or as an HTML entity.
-            let names = Set(copies.map { copy -> String in
-                let runs = copy.url.lastPathComponent.lowercased().split(whereSeparator: { (character: Character) in
-                    !character.isLetter && !character.isNumber || !character.isASCII
-                })
-                return runs.max { $0.count < $1.count }.map(String.init) ?? ""
-            })
-            let shown = shownFiles(byNotesIn: folder, naming: names)
+            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: copies.map(\.url)))
             for copy in copies where copy.isUnchanged {
                 guard let identity = FileIdentity(of: copy.url), !shown.contains(identity) else {
                     continue

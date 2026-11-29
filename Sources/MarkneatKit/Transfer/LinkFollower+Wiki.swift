@@ -157,7 +157,8 @@ extension LinkFollower {
                 return listed
             }
             var listing = WikiListing()
-            let (found, folders) = LinkFollower.listing(of: root)
+            let walk = LinkFollower.listing(of: root)
+            let (found, folders) = (walk.files, walk.folders)
             listing.walked = Set(folders.map(key)).union([""])
             listed = listing
             // Each of the item's paths as the listing walks it (`walkedPath`); one placed neither way can't be, and is
@@ -192,19 +193,36 @@ extension LinkFollower {
         }
     }
 
+    /// A workspace as `listing(of:)` walks it.
+    struct Listing {
+        /// Every file, by its path from the root.
+        let files: [[String]]
+        /// Every folder walked.
+        let folders: [[String]]
+        /// Whether every folder could be listed.
+        let isComplete: Bool
+    }
+
     /// Every file in `root`, by its path from it, as Obsidian lists a vault: hidden ones and packages' contents left out,
     /// an alias note (a symbolic link) as its note, and a folder linked in as its contents, each real folder once; and
     /// every folder it walked.
-    static func listing(of root: URL) -> (files: [[String]], folders: [[String]]) {
+    static func listing(of root: URL) -> Listing {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .isPackageKey]
         var found: [[String]] = []
         var folders: [[String]] = []
         var pending: [(folder: URL, path: [String])] = [(root, [])]
         var visited: [String] = [root.canonicalFilePath]
+        let failures = ListingFailures()
         while let (folder, path) = pending.popLast() {
             let enumerator = FileManager.default.enumerator(
                 at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles, .skipsPackageDescendants]
-            )
+            ) { _, _ in
+                failures.count += 1
+                return true
+            }
+            if enumerator == nil {
+                failures.count += 1
+            }
             let base = folder.standardizedFileURL.path
             while let url = enumerator?.nextObject() as? URL {
                 let full = url.standardizedFileURL.path
@@ -235,7 +253,7 @@ extension LinkFollower {
                 }
             }
         }
-        return (found, folders)
+        return Listing(files: found, folders: folders, isComplete: failures.count == 0)
     }
 
     /// Whether the folder at path `ancestor` holds `path`, `/` all of them.
@@ -458,4 +476,9 @@ private struct WikiListing {
     var files: Set<String> = []
     /// Each file's index in both, by its folded name, and by it without `.md`.
     var byName: [String: [Int]] = [:]
+}
+
+/// The folders a listing couldn't read (`LinkFollower.listing`), counted as its enumerators come on them.
+private final class ListingFailures {
+    var count = 0
 }

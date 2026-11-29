@@ -5,9 +5,11 @@ import UniformTypeIdentifiers
 /// Moves or copies a file or folder into another folder, of the same workspace or another, so the Markdown files that
 /// go keep pointing at what they pointed at before (`MarkdownReferences`).
 ///
-/// - A Markdown file carries copies of the images (and videos, audio, PDFs) it shows from its own folder or below
-///   (`assets/photo.png`) to the same place beside its new location. The originals stay: another file may show them in ways no scan can be sure of
-///   (an Obsidian `![[photo.png]]`), and deleting one it shows would break it.
+/// - A Markdown file carries the images (and videos, audio, PDFs) it shows from its own folder or below
+///   (`assets/photo.png`) to the same place beside its new location. A move takes along those nothing else in the
+///   workspace may use, judged by where links lead and, where none does, by name, as no scan can be sure what an
+///   Obsidian `![[photo.png]]` finds (`unshared`); the others are copied, their originals left for what else shows them.
+///   A note at the workspace's root, whose folder holds every image there, carries only the ones it takes along.
 /// - A folder carries everything in it, so references between its files hold as they are.
 /// - Other references are rewritten to reach the same file from the new location. Into another workspace, an image from
 ///   outside what moved is copied into an `assets` folder beside the file instead, and a link to another file is left as
@@ -29,7 +31,8 @@ public enum AssetAwareMover {
         public var crossesWorkspaces: Bool
         /// Where each rewrite is expected before it's written, so an open note merges it into unsaved edits.
         public var rewrites: RewriteExpectations?
-        /// The workspace's folder, for the moved notes' wiki links that name what moved by its old place.
+        /// The workspace's folder: for the moved notes' wiki links that name what moved by its old place, and for which of
+        /// a moving note's images nothing else uses (`unshared`), which go with it.
         public var root: URL?
         public init(
             item: URL,

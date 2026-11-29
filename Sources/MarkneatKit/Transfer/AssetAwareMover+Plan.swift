@@ -32,6 +32,10 @@ struct TransferPlan {
     let request: AssetAwareMover.Request
     /// Images a single Markdown file carries, by where they are now, to where they land.
     private var carried: [URL: URL] = [:]
+    /// Those of `carried` a move takes along rather than copying: nothing else in the workspace may use them.
+    private var moving: Set<URL> = []
+    /// The images moved so far, from where they were to where they landed, newest last.
+    private var moved: [(origin: URL, landing: URL)] = []
     /// Images from outside what moves that a transfer into another workspace copies beside a document.
     private var outsideCopies: [Placement: URL] = [:]
     /// Landing places that already hold the same image, which nothing is copied over.
@@ -68,11 +72,19 @@ struct TransferPlan {
     }
 
     /// Plans where `document`'s images go. A single file carries only images really inside its folder: one reached
-    /// through a symbolic link to somewhere else is referenced where it is.
+    /// through a symbolic link to somewhere else is referenced where it is. A move takes along those nothing else in the
+    /// workspace may use (`ownedImages`) and copies the rest; a note at the workspace's root, whose folder holds every
+    /// image there, carries only the ones it owns, and points at the others where they are.
     mutating func add(_ document: TravellingDocument, reading contents: TravellingDocument.Contents) {
         if isFolder {
             noteFolderReferences(of: document, reading: contents)
         }
+        // By the file each is, however the note spells it: one spelling moves, and the others are copies of it.
+        let owned = isFolder ? [] : ownedImages(of: document, reading: contents)
+        let ownedFiles = Set(owned.compactMap(AssetAwareMover.FileNode.init(of:)))
+        let destinations = owned.isEmpty ? [] : Set(MarkdownReferences.candidates(in: String(utf8: contents.bytes)).map(\.destination))
+            .union(document.shownSources)
+        let isAtRoot = request.root.map { document.originDirectory.canonicalFilePath == $0.canonicalFilePath } == true
         for source in document.shownSources.sorted() {
             guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image) else {
                 continue
@@ -82,13 +94,18 @@ struct TransferPlan {
             }
             // One already inside where the note lands (moving `Index.md` into `Trips`, which holds the image) is
             // pointed at where it is, rather than copied into a mirror of itself.
-            if !isFolder, AssetAwareMover.isReallyInside(image, document.originDirectory),
-               !AssetAwareMover.isReallyInside(image, document.landingDirectory) {
+            let isBeside = !isFolder && AssetAwareMover.isReallyInside(image, document.originDirectory)
+                && !AssetAwareMover.isReallyInside(image, document.landingDirectory)
+            if isBeside, !isAtRoot || AssetAwareMover.FileNode(of: image).map(ownedFiles.contains) == true {
                 guard carried[image] == nil else {
                     continue
                 }
                 let path = AssetAwareMover.relativePath(of: image, from: document.originDirectory)
-                carried[image] = landingPlace(for: image, at: document.landingDirectory.appendingPathComponent(path))
+                let landing = landingPlace(for: image, at: document.landingDirectory.appendingPathComponent(path))
+                carried[image] = landing
+                if owned.contains(image), Self.leadThere(destinations, to: image, landing: landing, for: document) {
+                    moving.insert(image)
+                }
             } else if request.crossesWorkspaces {
                 let placement = Placement(image: image, directory: document.landingDirectory)
                 guard outsideCopies[placement] == nil else {
@@ -102,15 +119,24 @@ struct TransferPlan {
         }
     }
 
-    /// Copies a file's images, then moves or copies the item; a folder goes first, since its images land inside it. If
-    /// a file's images or the item fail, the copies made so far are removed; an image a folder's file needs from
-    /// outside that fails to copy leaves that file's reference to it as written.
+    /// Copies or moves a file's images, then moves or copies the item; a folder goes first, since its images land
+    /// inside it. If a file's images or the item fail, the copies made so far are removed and the images moved go back;
+    /// an image a folder's file needs from outside that fails to copy leaves that file's reference to it as written.
     mutating func copyImagesAndTransferItem() throws {
         let copies = carried.map { ($0.key, $0.value) } + outsideCopies.map { ($0.key.image, $0.value) }
         do {
             if !isFolder {
-                for (image, landing) in copies where !reused.contains(landing) {
+                // The copies first, from images all still in place (one spelled two ways is a copy and a move).
+                for (image, landing) in copies where !reused.contains(landing) && !moving.contains(image) {
                     try copy(image, to: landing)
+                }
+                for (image, landing) in copies where !reused.contains(landing) && moving.contains(image) {
+                    try makeFolders(for: landing)
+                    // Back, should it go, by its name on disk, which the note may spell in another case.
+                    let name = (try? image.resourceValues(forKeys: [.nameKey]))?.name ?? image.lastPathComponent
+                    let origin = image.deletingLastPathComponent().appendingPathComponent(name)
+                    try CoordinatedFiles.move(image, to: landing)
+                    moved.append((origin, landing))
                 }
             }
             switch request.mode {
@@ -120,6 +146,11 @@ struct TransferPlan {
                 try CoordinatedFiles.copy(item, to: destination)
             }
         } catch {
+            // One that won't move back is copied back, so the note that stays still shows it.
+            for (image, landing) in moved.reversed() where (try? CoordinatedFiles.move(landing, to: image)) == nil {
+                try? CoordinatedFiles.copy(landing, to: image)
+            }
+            moved = []
             Self.removeCreated(created)
             throw error
         }
@@ -194,6 +225,9 @@ struct TransferPlan {
             destination: destination,
             notes: landedNotes,
             copies: copies.compactMap { AssetAwareMover.LandedFile(url: $0.0, noteFolder: $0.1) },
+            moved: moved.map {
+                AssetAwareMover.MovedFile(origin: $0.origin, landing: $0.landing, noteFolder: destination.deletingLastPathComponent())
+            },
             folders: created.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true },
             linkTarget: linkTarget,
             landedLinkTarget: linkTarget == nil ? nil : try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path),
@@ -388,6 +422,26 @@ struct TransferPlan {
 
     /// Copies `image` to `landing`, making the folders it needs; records what it made, so a failure can remove it.
     private mutating func copy(_ image: URL, to landing: URL) throws {
+        try makeFolders(for: landing)
+        try CoordinatedFiles.copy(image.resolvingSymlinksInPath(), to: landing)
+        created.append(landing)
+    }
+
+    /// Whether each of `destinations` that leads to `image` from `document`'s folder, as written, leads to `landing` from
+    /// where the note lands: the move needs no rewrite for it, which the re-parse check could refuse, leaving a link to
+    /// where the image was (one climbing out and back in, `../Notes/assets/p.png`, or a landing numbered `p-2.png`).
+    private static func leadThere(_ destinations: Set<String>, to image: URL, landing: URL, for document: TravellingDocument) -> Bool {
+        let node = AssetAwareMover.FileNode(of: image)
+        return destinations.allSatisfy { destination in
+            guard let file = AssetAwareMover.localFile(destination, in: document.originDirectory), AssetAwareMover.FileNode(of: file) == node else {
+                return true
+            }
+            return AssetAwareMover.localFile(destination, in: document.landingDirectory)?.standardizedFileURL.path == landing.standardizedFileURL.path
+        }
+    }
+
+    /// Makes the folders `landing` needs, recording each, so a failure can remove it.
+    private mutating func makeFolders(for landing: URL) throws {
         var missing: [URL] = []
         var current = landing.deletingLastPathComponent()
         while !FileManager.default.fileExists(atPath: current.path) {
@@ -398,7 +452,29 @@ struct TransferPlan {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             created.append(folder)
         }
-        try CoordinatedFiles.copy(image.resolvingSymlinksInPath(), to: landing)
-        created.append(landing)
+    }
+
+    /// The images `document` shows from its own folder that a move takes along rather than copying: ordinary files,
+    /// not links, that nothing else in the workspace may use (`AssetAwareMover.unshared`), and that the note itself shows
+    /// only through links from its folder, which its rewrite follows (`AssetAwareMover.shown`), not by a path from the
+    /// root, an absolute one, or a name elsewhere (front matter, a wiki embed). None for a copy, or without the
+    /// workspace's folder to look through.
+    private func ownedImages(of document: TravellingDocument, reading contents: TravellingDocument.Contents) -> Set<URL> {
+        guard request.mode == .move, let root = request.root else {
+            return []
+        }
+        let images = Set(document.shownSources.compactMap { source -> URL? in
+            guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image),
+                  AssetAwareMover.isReallyInside(image, document.originDirectory),
+                  !AssetAwareMover.isReallyInside(image, document.landingDirectory) else {
+                return nil
+            }
+            var info = stat()
+            return lstat(image.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG ? image : nil
+        })
+        let ownNamed = AssetAwareMover.shown(
+            Array(images), in: String(utf8: contents.bytes), at: document.originDirectory, root: root, isMoving: true
+        )
+        return AssetAwareMover.unshared(images.subtracting(ownNamed), besides: document.origin, in: root)
     }
 }
