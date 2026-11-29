@@ -168,10 +168,10 @@ extension WorkspaceWindowModel {
         crossing crosses: Bool,
         root: URL
     ) async -> AssetAwareMover.Outcome? {
-        let movesImages = await saveOpenNotes(beforeMoving: item, copying: copying)
+        let unsaved = await saveOpenNotes(beforeMoving: item, copying: copying)
         let request = AssetAwareMover.Request(
             item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
-            root: root, movesImages: movesImages
+            root: root, unsavedNotes: unsaved
         )
         do {
             return try await Self.onFileQueue { try AssetAwareMover.transfer(request) }
@@ -183,15 +183,15 @@ extension WorkspaceWindowModel {
     }
 
     /// Saves the workspace's open notes before a note moves: it takes along the images no other note shows
-    /// (`AssetAwareMover.unshared`), so what's typed in the others counts. Returns whether each is on disk: one whose
-    /// edits won't save (in conflict, or whose file went) may show any image in them, so none moves.
-    private func saveOpenNotes(beforeMoving item: URL, copying: Bool) async -> Bool {
-        guard !copying, MarkdownFileTypes.isMarkdown(item), let root else {
-            return true
+    /// (`AssetAwareMover.unshared`), so what's typed in the others counts. Returns the notes whose edits still aren't on
+    /// disk, anywhere (in conflict, whose file went, or out of the save's reach, as through a folder linked in): one the
+    /// workspace reaches may show any image, so none moves.
+    private func saveOpenNotes(beforeMoving item: URL, copying: Bool) async -> [URL] {
+        guard !copying, MarkdownFileTypes.isMarkdown(item), root != nil else {
+            return []
         }
         await saveOpenNotes()
-        let unsaved = services.sessions.sessionsWithUnsavedChanges.map(\.url)
-        return !(await DocumentSessionRegistry.whichAreAt(unsaved, orWithin: [root])).contains(true)
+        return services.sessions.sessionsWithUnsavedChanges.map(\.url)
     }
 
     /// The folder `destination` names now, and the workspace it's in; `nil` for a workspace that's gone.

@@ -20,22 +20,6 @@ public enum LinkFollower {
         var history = WikiHistory()
     }
 
-    /// What a follow found of a note's wiki links by name, so a later follow of the same item undoes or carries on only
-    /// what this one did: the next name an auto-named note takes (`follow(…leaving:)`), or an undo's follow back.
-    public struct WikiHistory: Sendable, Equatable {
-        /// Targets that led elsewhere and lead to the item now, alone or among others, or that may have led to it among
-        /// others, left as they were: another file's, so a later follow of the item leaves them as written, while the note
-        /// reads them, saying them where they may lead amiss. Each with how many links the note read by it (look-alikes in
-        /// code left out), so one written since, which may be the item's, is told apart.
-        var taken: [String: Int] = [:]
-        /// Targets it wrote, to lead to the item.
-        var written: Set<String> = []
-
-        var isEmpty: Bool {
-            taken.isEmpty && written.isEmpty
-        }
-    }
-
     public struct Outcome: Sendable, Equatable {
         public var followed: [FollowedNote] = []
         /// Each note's `WikiHistory`, where it has one, for a later follow of the same item.
@@ -250,8 +234,8 @@ public enum LinkFollower {
     }
 
     /// `bytes`, a note's in `folder`, with `move` followed, and what it found of its wiki links: those an `earlier`
-    /// follow found the item took stay as they were (another file's, or none's), and one it also wrote, which can't be
-    /// told from them, is said.
+    /// follow found the item took stay as they were, and stay taken while the note reads them, said where this follow
+    /// may leave them leading amiss (`Move.says(taken:earlier:read:)`).
     private static func rewrite(
         _ bytes: [UInt8],
         parsed: MarkdownDocument,
@@ -273,22 +257,27 @@ public enum LinkFollower {
             { move.destination(for: $0, in: folder) },
             wiki: move.wiki == nil ? nil : { target in
                 let written = target.trimmingCharacters(in: .whitespaces)
+                let read = counts[written, default: 0]
                 if let earlier, let taken = earlier.taken[written] {
-                    // Taken, it's never rewritten, and stays so for the next follow of the item while the note reads it.
-                    if counts[written, default: 0] > 0 {
-                        history.taken[written] = taken
+                    // Taken, it's never rewritten, and stays so for the next follow of the item while the note reads it,
+                    // counted as fewer once some are gone, so one written since is told apart.
+                    if read > 0 {
+                        history.taken[written] = min(taken, read)
                         if earlier.written.contains(written) {
                             carriedWritten.insert(written)
                         }
+                        if earlier.ambiguous.contains(written) {
+                            history.ambiguous.insert(written)
+                        }
                     }
-                    // Said where it may lead amiss: written by the earlier follow too, more of it read now than were taken
-                    // (one written since may be the item's), or leading to the item alone now, as written.
-                    let isSaid = earlier.written.contains(written) || counts[written, default: 0] > taken || move.wikiLeadsToItem(written)
-                    return isSaid ? LinkFollower.ambiguousTarget : nil
+                    return move.says(taken: written, earlier: earlier, read: read) ? LinkFollower.ambiguousTarget : nil
                 }
                 let destination = move.wikiDestination(for: target, in: folder)
-                if move.wikiTakes(written), let read = counts[written], read > 0 {
+                if move.wikiTakes(written), read > 0 {
                     history.taken[written] = read
+                    if move.wikiTakesAsAmbiguous(written) {
+                        history.ambiguous.insert(written)
+                    }
                 }
                 if let destination, destination != LinkFollower.ambiguousTarget {
                     proposed[target] = destination

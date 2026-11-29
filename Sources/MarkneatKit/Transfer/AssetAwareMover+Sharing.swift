@@ -40,21 +40,22 @@ extension AssetAwareMover {
 
     /// Of `images`, those nothing in the workspace at `root` but `note` may use: no note, canvas, or web page shows one
     /// (`shown`), and no symbolic link leads to one. A file that merely mentions one costs only a copy. Empty when one
-    /// of those files can't be read (evicted to iCloud, too large, unreadable, not text it can decode whole) or one of its
-    /// folders can't be listed, as any image may be its. Lists the workspace as Obsidian does (`LinkFollower.listing`),
-    /// folders linked in included, tools' folders (`unwalkedFolders`) left out. One image spelled two ways comes back once.
-    static func unshared(_ images: Set<URL>, besides note: URL, in root: URL) -> Set<URL> {
-        var remaining: [FileNode: Sought] = [:]
-        for image in images.sorted(by: { $0.path < $1.path }) {
-            let sought = Sought(image)
-            if let node = sought.node, remaining[node] == nil {
-                remaining[node] = sought
-            }
-        }
-        guard !remaining.isEmpty else {
+    /// of those files can't be read (evicted to iCloud, too large, unreadable, not text it can decode whole), is one of
+    /// the notes whose edits aren't on disk (`unsaved`), or one of its folders can't be listed, as any image may be its.
+    /// Lists the workspace as Obsidian does (`LinkFollower.listing`), folders linked in included, tools' folders
+    /// (`unwalkedFolders`) left out. One image spelled two ways comes back once.
+    static func unshared(_ images: Set<URL>, besides note: URL, in root: URL, unsaved: [URL] = []) -> Set<URL> {
+        var remaining = sought(images)
+        // One in the workspace by its path, as it's written or past links, though gone from there (it may be saved
+        // again), or by its file below.
+        let spelled = root.standardizedFileURL.path + "/"
+        let isInside = { (url: URL) in url.standardizedFileURL.path.hasPrefix(spelled) || DocumentSessionRegistry.isAt(url, orWithin: root) }
+        guard !remaining.isEmpty, !unsaved.contains(where: isInside) else {
             return []
         }
         let noteNode = FileNode(of: note)
+        // By the file, as the listing may reach one through a folder linked in.
+        let unsavedNodes = Set(unsaved.compactMap(FileNode.init(of:)))
         let listing = LinkFollower.listing(of: root, skipping: unwalkedFolders)
         // A folder it couldn't read may hold anything.
         guard listing.isComplete else {
@@ -63,6 +64,9 @@ extension AssetAwareMover {
         for place in listing.files {
             let url = root.appendingPathComponent(place.joined(separator: "/"))
             let node = FileNode(of: url)
+            if let node, unsavedNodes.contains(node) {
+                return []
+            }
             // A symbolic link to an image, which moving the image would break (or an image that is one).
             var info = stat()
             if let node, remaining[node] != nil, lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
@@ -82,6 +86,18 @@ extension AssetAwareMover {
             }
         }
         return Set(remaining.values.map(\.url))
+    }
+
+    /// `images` by the file each is, one spelled two ways once.
+    private static func sought(_ images: Set<URL>) -> [FileNode: Sought] {
+        var sought: [FileNode: Sought] = [:]
+        for image in images.sorted(by: { $0.path < $1.path }) {
+            let found = Sought(image)
+            if let node = found.node, sought[node] == nil {
+                sought[node] = found
+            }
+        }
+        return sought
     }
 
     /// Which of `images` the file at `url`, in the workspace at `root`, may show (`shown`); `nil` when it can't be read

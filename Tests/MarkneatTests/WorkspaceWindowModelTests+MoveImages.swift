@@ -33,21 +33,25 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
-    /// A note whose unsaved edits won't save, being in conflict, may show any image: none moves with a note.
-    @Test
-    func aMoveTakesNoImageWhileANoteWontSave() async throws {
+    /// A note whose unsaved edits won't save, being in conflict, may show any image: none moves with a note. So too for
+    /// one open through a folder linked into the workspace, which the window hands on though its place is elsewhere.
+    @Test(arguments: ["Other.md", "Shared/Other.md"])
+    func aMoveTakesNoImageWhileANoteWontSave(_ path: String) async throws {
         let app = TestApp()
         defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
         let folder = try #require(app.services.workspaces.directory(for: .notes))
         try Data("![p](assets/p.png)\n".utf8).write(to: folder.appendingPathComponent("Trip.md"))
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("assets"), withIntermediateDirectories: true)
         try FileTransferImages.png.write(to: folder.appendingPathComponent("assets/p.png"))
-        let other = folder.appendingPathComponent("Other.md")
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("Shared"), withDestinationURL: try outside.folder("Shared"))
+        let other = folder.appendingPathComponent(path)
         try Data("# Other\n".utf8).write(to: other)
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("Archive"), withIntermediateDirectories: true)
         let window = await app.window(.internal(.notes))
         let manager = undoable(window)
-        await window.open("Other.md")
+        await window.open(path)
         let document = try #require(window.document)
         try await waitUntil { document.isTextLoaded }
         let session = try #require(document.session)

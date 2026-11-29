@@ -34,8 +34,10 @@ public enum AssetAwareMover {
         /// The workspace's folder: for the moved notes' wiki links that name what moved by its old place, and for which of
         /// a moving note's images nothing else uses (`unshared`), which go with it.
         public var root: URL?
-        /// Whether a moving note may take its images along: not while a note whose edits won't save may show them.
-        public var movesImages: Bool
+        /// The notes whose edits aren't on disk (in conflict, whose file went, or a save didn't reach), wherever they are:
+        /// while one in the workspace, however it's reached (a folder linked in), may show any image, a moving note takes
+        /// none along.
+        public var unsavedNotes: [URL]
         public init(
             item: URL,
             folder: URL,
@@ -43,7 +45,7 @@ public enum AssetAwareMover {
             crossesWorkspaces: Bool,
             rewrites: RewriteExpectations? = nil,
             root: URL? = nil,
-            movesImages: Bool = true
+            unsavedNotes: [URL] = []
         ) {
             self.item = item
             self.folder = folder
@@ -51,7 +53,7 @@ public enum AssetAwareMover {
             self.crossesWorkspaces = crossesWorkspaces
             self.rewrites = rewrites
             self.root = root
-            self.movesImages = movesImages
+            self.unsavedNotes = unsavedNotes
         }
     }
 
@@ -149,7 +151,8 @@ public enum AssetAwareMover {
         return true
     }
 
-    /// Folders a moved folder's walk never enters: tools' files, thousands of them, and no notes of the person's.
+    /// Folders a moved folder's walk (`markdownFiles`) and the scan for an image's other users (`unshared`) never enter:
+    /// tools' files, thousands of them, and no notes of the person's.
     static let unwalkedFolders: Set<String> = [".git", "node_modules"]
 
     /// The Markdown files in `folder` and below, as paths from `folder`: hidden ones too (`.drafts/x.md`), which go

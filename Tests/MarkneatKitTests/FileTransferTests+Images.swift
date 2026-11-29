@@ -15,12 +15,17 @@ extension FileTransferTests {
         return workspace
     }
 
-    /// Moves `tripWorkspace`'s note into `Archive`, the workspace given to look through, and says whether its image
-    /// stayed where it was; either way one lands beside the note.
-    private func movesTrip(in workspace: TemporaryFolder) throws -> (outcome: AssetAwareMover.Outcome, stayed: Bool) {
+    /// Moves `tripWorkspace`'s note into `Archive`, the workspace given to look through, with `unsaved` notes, and says
+    /// whether its image stayed where it was; either way one lands beside the note.
+    private func movesTrip(
+        in workspace: TemporaryFolder,
+        unsaved: [URL] = []
+    ) throws -> (outcome: AssetAwareMover.Outcome, stayed: Bool) {
         let note = workspace.url.appendingPathComponent("Notes/Trip.md")
         let archive = try workspace.folder("Archive")
-        let request = AssetAwareMover.Request(item: note, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url)
+        let request = AssetAwareMover.Request(
+            item: note, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url, unsavedNotes: unsaved
+        )
         let outcome = try AssetAwareMover.transfer(request)
         #expect(FileManager.default.fileExists(atPath: archive.appendingPathComponent("assets/p 1.png").path))
         return (outcome, FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/p 1.png").path))
@@ -345,7 +350,8 @@ extension FileTransferTests {
     }
 
     /// A link that leads nowhere names an image by its decoded name (`Q%26A.png`), which Obsidian then finds it by; and a
-    /// move whose notes may not all be on disk (`movesImages`) takes none along.
+    /// move while a note the workspace reaches isn't on disk (`unsavedNotes`) takes none along: one in it by its path,
+    /// though gone, or through a folder linked in, by its path there or its file. One elsewhere holds nothing back.
     @Test
     func aNameLeadingNowhereOrAnUnsavedNoteKeepsAnImageShared() throws {
         let workspace = try TemporaryFolder()
@@ -357,14 +363,20 @@ extension FileTransferTests {
         _ = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/Q&A.png").path))
 
-        let unsaved = try tripWorkspace()
-        defer { unsaved.cleanUp() }
-        let trip = unsaved.url.appendingPathComponent("Notes/Trip.md")
-        let request = AssetAwareMover.Request(
-            item: trip, folder: try unsaved.folder("Archive"), mode: .move, crossesWorkspaces: false, root: unsaved.url, movesImages: false
-        )
-        _ = try AssetAwareMover.transfer(request)
-        #expect(FileManager.default.fileExists(atPath: unsaved.url.appendingPathComponent("Notes/assets/p 1.png").path))
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let linked = try outside.write("# L\n", to: "Shared/Linked.md")
+        let elsewhere = try outside.write("# E\n", to: "Elsewhere.md")
+        // In its folders, gone; through the folder linked in as it's spelled there, gone, or by its own place; elsewhere.
+        for (unsaved, stays) in [("Work/Gone.md", true), ("Shared/Gone.md", true), (linked.path, true), (elsewhere.path, false)] {
+            let held = try tripWorkspace()
+            defer { held.cleanUp() }
+            try FileManager.default.createSymbolicLink(
+                at: held.url.appendingPathComponent("Shared"), withDestinationURL: outside.url.appendingPathComponent("Shared")
+            )
+            let note = unsaved.hasPrefix("/") ? URL(fileURLWithPath: unsaved) : held.url.appendingPathComponent(unsaved)
+            #expect(try movesTrip(in: held, unsaved: [note]).stayed == stays, "\(unsaved)")
+        }
     }
 
     /// A root note naming its image outside its links (front matter) copies it, as it may show it from where it lands;
@@ -381,14 +393,15 @@ extension FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("assets/x.png").path))
 
         // So too when nothing moves (a note won't save), or for a copy.
-        for (mode, movesImages) in [(AssetAwareMover.Mode.move, false), (.copy, true)] {
+        for (mode, unsaved) in [(AssetAwareMover.Mode.move, ["Gone.md"]), (.copy, [])] {
             let held = try TemporaryFolder()
             defer { held.cleanUp() }
             let note = try held.write("---\ncover: assets/x.png\n---\n![x](assets/x.png)\n", to: "Index.md")
             try Self.image(at: "assets/x.png", in: held)
             let folder = try held.folder("Archive")
             let request = AssetAwareMover.Request(
-                item: note, folder: folder, mode: mode, crossesWorkspaces: false, root: held.url, movesImages: movesImages
+                item: note, folder: folder, mode: mode, crossesWorkspaces: false, root: held.url,
+                unsavedNotes: unsaved.map(held.url.appendingPathComponent)
             )
             _ = try AssetAwareMover.transfer(request)
             #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("assets/x.png").path), "\(mode)")

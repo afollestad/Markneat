@@ -461,8 +461,8 @@ struct TransferPlan {
     /// not links, that nothing else in the workspace may use (`AssetAwareMover.unshared`), and that the note itself shows
     /// only through links from its folder, which its rewrite follows (`AssetAwareMover.shown`), not by a path from the
     /// root, an absolute one, or a name elsewhere (front matter, a wiki embed); and those it names so. None owned for a
-    /// copy, or for a move whose notes may not all be on disk (`Request.movesImages`); neither without the workspace's
-    /// folder to look through.
+    /// copy, or for a move while a note in the workspace isn't on disk (`Request.unsavedNotes`); neither without the
+    /// workspace's folder to look through.
     private func ownedImages(
         of document: TravellingDocument,
         reading contents: TravellingDocument.Contents
@@ -482,9 +482,10 @@ struct TransferPlan {
         let ownNamed = Set(AssetAwareMover.shown(
             Array(images), in: String(utf8: contents.bytes), at: document.originDirectory, root: root, isMoving: true
         ))
-        guard request.mode == .move, request.movesImages else {
+        guard request.mode == .move else {
             return ([], ownNamed)
         }
-        return (AssetAwareMover.unshared(images.subtracting(ownNamed), besides: document.origin, in: root), ownNamed)
+        let owned = AssetAwareMover.unshared(images.subtracting(ownNamed), besides: document.origin, in: root, unsaved: request.unsavedNotes)
+        return (owned, ownNamed)
     }
 }

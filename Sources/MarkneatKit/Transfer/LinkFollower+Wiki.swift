@@ -8,10 +8,29 @@ import Foundation
 /// left, and its note reported.
 extension LinkFollower {
     /// A wiki link's target that can't be written (`MarkdownReferences.isWikiTarget`): what a link becomes when where it
-    /// should lead can't be told (it may have led to the item among others, the item took it from another file, or an
-    /// earlier follow both took and wrote it), so the rewrite leaves it and reports it, as for any it refuses, and only
-    /// where a block reads it (not in code).
+    /// should lead can't be told (it may have led to the item among others, the item takes it from another file, or one
+    /// an earlier follow found taken may lead amiss now: `Move.says(taken:earlier:read:)`), so the rewrite leaves it and
+    /// reports it, as for any it refuses, and only where a block reads it (not in code).
     static let ambiguousTarget = "[ambiguous]"
+
+    /// What a follow found of a note's wiki links by name, so a later follow of the same item undoes or carries on only
+    /// what this one did: the next name an auto-named note takes, an undo's follow back, or a redo's follow after its
+    /// undo (`follow(…leaving:)`).
+    public struct WikiHistory: Sendable, Equatable {
+        /// Targets that led elsewhere and lead to the item now, alone or among others, or that may have led to it among
+        /// others, left as they were: another file's, so a later follow of the item leaves them as written, while the note
+        /// reads them, saying them where they may lead amiss. Each with how many links the note read by it (look-alikes in
+        /// code left out), so one written since, which may be the item's, is told apart.
+        var taken: [String: Int] = [:]
+        /// Of `taken`, those that may have led to the item among others: one of them may be the item's.
+        var ambiguous: Set<String> = []
+        /// Targets it wrote, to lead to the item.
+        var written: Set<String> = []
+
+        var isEmpty: Bool {
+            taken.isEmpty && written.isEmpty
+        }
+    }
 
     /// The workspace's files by their paths in it: as they are, and as they were before the move, for what a link led to
     /// then. Listed the first time a note holds a wiki link, each file under its folded name, with and without `.md`.
@@ -33,8 +52,9 @@ extension LinkFollower {
         private let isCaseSensitive: Bool
         private var listed: WikiListing?
         /// Targets by name that led elsewhere and lead to the item once it moved, alone or among others, or that may have
-        /// led to it among others.
+        /// led to it among others (`ambiguous` too).
         private(set) var taken: Set<String> = []
+        private(set) var ambiguous: Set<String> = []
         /// What each target written by name becomes, worked out once a follow.
         private var named: [String: String?] = [:]
 
@@ -125,10 +145,13 @@ extension LinkFollower {
             return exact.count == 1 ? exact : found
         }
 
-        /// Records `written`, a target by name, as one the item took, or may have led to it among others
-        /// (`LinkFollower.WikiHistory.taken`).
-        func take(_ written: String) {
+        /// Records `written`, a target by name, as one the item took, or, `ambiguous`, one that may have led to it among
+        /// others (`LinkFollower.WikiHistory.taken`).
+        func take(_ written: String, ambiguous: Bool = false) {
             taken.insert(written)
+            if ambiguous {
+                self.ambiguous.insert(written)
+            }
         }
 
         /// What `written`, a target by name, becomes, from `work` once a follow.
@@ -271,20 +294,69 @@ extension LinkFollower.Move {
         wiki?.taken.contains(written) == true
     }
 
+    /// Of those the item took (`wikiTakes`), whether `written` may have led to it among others.
+    func wikiTakesAsAmbiguous(_ written: String) -> Bool {
+        wiki?.ambiguous.contains(written) == true
+    }
+
     /// Whether `target`, a wiki link's, leads to the item where it is now, alone, as Obsidian reads it: by name, or
     /// opening `./` or `../`, which leads to a file by its path, as written.
     func wikiLeadsToItem(_ target: String) -> Bool {
-        guard let index = wiki else {
+        guard wiki != nil else {
             return true
         }
         let written = target.trimmingCharacters(in: .whitespaces)
         guard !written.hasPrefix("./"), !written.hasPrefix("../") else {
             return true
         }
+        return wikiReach(of: written, before: false) == .alone
+    }
+
+    /// How a wiki link's target by name reaches the item, as Obsidian reads it.
+    enum WikiReach {
+        case none
+        case amongOthers
+        case alone
+    }
+
+    /// How `written`, a wiki link's target by name, reaches the item `before` the move or now; `nil` where the workspace
+    /// can't place it (`WikiIndex.isPlaced`).
+    func wikiReach(of written: String, before: Bool) -> WikiReach? {
+        guard let index = wiki, index.isPlaced else {
+            return nil
+        }
         let fromRoot = written.hasPrefix("/")
         let parts = written.split(separator: "/").map(String.init)
-        let found = index.files(named: parts, before: false).filter { !fromRoot || $0.count == parts.count }
-        return index.isPlaced && found.count == 1 && found.allSatisfy(index.isItemAfter)
+        let found = index.files(named: parts, before: before).filter { !fromRoot || $0.count == parts.count }
+        guard found.contains(where: before ? index.isItemBefore : index.isItemAfter) else {
+            return WikiReach.none
+        }
+        return found.count == 1 ? .alone : .amongOthers
+    }
+
+    /// Whether this follow says a link by `written`, which the `earlier` follow of the item found taken and the note
+    /// reads `read` of now, rather than leaving it unsaid. It does where a link may lead amiss once the item moves: to
+    /// the item alone now, as it didn't; away from it, where one of its links may have been the item's (the earlier
+    /// follow wrote it, more are read than were taken, or it may have led there among others); or to it among others,
+    /// having led there alone or among others too, where one of its links is the item's (written, or more read), as a
+    /// follow without a history says such a link. Not where it never reached the item, so a link said once isn't said at
+    /// each name an auto-named note takes, nor where it reaches the item as it did with none of the item's among it.
+    func says(taken written: String, earlier: LinkFollower.WikiHistory, read: Int) -> Bool {
+        let isItems = earlier.written.contains(written) || read > earlier.taken[written, default: 0]
+        guard let before = wikiReach(of: written, before: true), let now = wikiReach(of: written, before: false) else {
+            // Where the item can't be placed, said where one of them may be the item's.
+            return isItems || earlier.ambiguous.contains(written)
+        }
+        switch (before, now) {
+        case (.none, .alone), (.amongOthers, .alone):
+            return true
+        case (.alone, .none), (.amongOthers, .none):
+            return isItems || earlier.ambiguous.contains(written)
+        case (.alone, .amongOthers), (.amongOthers, .amongOthers):
+            return isItems
+        default:
+            return false
+        }
     }
 
     private func namedWikiDestination(_ written: String, index: LinkFollower.WikiIndex) -> String? {
@@ -321,7 +393,7 @@ extension LinkFollower.Move {
         }
         guard led.count == 1 else {
             // It may have led to the item among others: left as it is, and so by a later follow of the item.
-            index.take(written)
+            index.take(written, ambiguous: true)
             return LinkFollower.ambiguousTarget
         }
         let landed = index.new + reached.dropFirst(index.old.count)
