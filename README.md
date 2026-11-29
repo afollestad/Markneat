@@ -9,6 +9,12 @@
 
 <p align="center">A fast, native Markdown editor for macOS that shows your writing the way it reads.</p>
 
+<p align="center">
+  <a href="https://github.com/afollestad/Markneat/releases/latest/download/Markneat.app.zip">
+    <img src=".github/download-macos.svg" alt="Download Markneat for macOS (latest release)" width="280" height="48">
+  </a>
+</p>
+
 ## Features
 
 - **Write in a rendered view.** Headings, lists, quotes, links, images, tables, and code look finished while you type, and typing Markdown (`# `, `> `, `**bold**`, `[link](url)`) turns into formatting as you go.
