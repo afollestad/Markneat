@@ -310,7 +310,8 @@ extension WorkspaceWindowModel {
         to destination: TransferDestination.Place,
         marks: ItemMarks?,
         followed: [LinkFollower.FollowedNote],
-        leaving carried: StepHistories = StepHistories()
+        leaving carried: StepHistories = StepHistories(),
+        landings: DropLandings? = nil
     ) -> FileUndoStep {
         let copying = undo.mode == .copy
         return FileUndoStep(copying ? "Copy" : "Move") { model in
@@ -321,7 +322,7 @@ extension WorkspaceWindowModel {
             return FileUndoStep(copying ? "Copy" : "Move") { model in
                 let shown = model.error?.id
                 let found = leaving.fresh(at: model.operationsBegun.serial)
-                guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found) else {
+                guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found, landings: landings) else {
                     // One refused before it moved anything has said nothing, as a destination that's gone, unless it
                     // asked about the open file's unsaved edits.
                     let said = model.error?.id != shown || model.confirmation != nil

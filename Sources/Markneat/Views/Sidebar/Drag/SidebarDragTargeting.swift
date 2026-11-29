@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import MarkneatKit
 
 /// The sidebar's rows as a drag sees them, in the order they show. Rebuilt for every targeting pass, since a folder
@@ -50,14 +50,17 @@ struct SidebarDropCandidate: Equatable {
     var opensAfterPause = false
 }
 
-/// The drop under `point` for a drag of `source`, or `nil` where a drop would do nothing.
+/// The drop under `point` for a drag of `dragged`, this workspace's items, and `fromElsewhere` items from anywhere else,
+/// or `nil` where a drop would do nothing.
 ///
 /// Each mounted row owns a band reaching halfway to the rows either side of it, so the gaps between rows still hit one;
 /// past the last row is the top level. A folder's row drops into it; a file's, into the folder it's in. Nothing goes
-/// into the dragged item, anything inside it, a folder that leads back up the tree, or the folder it's already in.
+/// into a dragged item, anything inside one, a folder that leads back up the tree, or the folder every item is already
+/// in.
 func sidebarDropCandidate(
     at point: CGPoint,
-    source: String,
+    dragged: [String],
+    fromElsewhere: Bool = false,
     layout: SidebarDragLayout,
     frames: [String: CGRect],
     visible: CGRect
@@ -77,8 +80,9 @@ func sidebarDropCandidate(
         }
     }
     let target = hit.map { $0.isFolder ? $0.path : WorkspacePaths.parent(of: $0.path) } ?? ""
-    let isDragged = target == source || target.hasPrefix(source + "/")
-    guard !isDragged, target != WorkspacePaths.parent(of: source), layout.row(target)?.isCycle != true else {
+    let isDragged = dragged.contains { target == $0 || target.hasPrefix($0 + "/") }
+    let staysPut = !fromElsewhere && !dragged.isEmpty && dragged.allSatisfy { WorkspacePaths.parent(of: $0) == target }
+    guard !isDragged, !staysPut, layout.row(target)?.isCycle != true else {
         return nil
     }
     guard !target.isEmpty else {
@@ -93,4 +97,17 @@ func sidebarDropCandidate(
         border: CGRect(x: visible.minX, y: top, width: visible.width, height: max(bottom - top, 0)),
         opensAfterPause: hit?.path == target && hit?.opensAfterPause == true
     )
+}
+
+/// What a drop of items from `allowed`'s source does, by Finder's rules: a move on the same volume, a copy onto another;
+/// any operation but `.copy` moves. The source's mask carries the keys held, as Finder's own drags' does: Option narrows
+/// it to a copy, Command to a move (`.generic`, which is answered as is, AppKit taking only an operation the mask holds),
+/// whichever volume. Anything else, such as a link (Control), does nothing.
+func sidebarDropOperation(allowed: NSDragOperation, sameVolume: Bool) -> NSDragOperation {
+    let canMove = !allowed.isDisjoint(with: [.move, .generic])
+    let canCopy = allowed.contains(.copy)
+    if canMove, sameVolume || !canCopy {
+        return allowed.contains(.move) ? .move : .generic
+    }
+    return canCopy ? .copy : []
 }

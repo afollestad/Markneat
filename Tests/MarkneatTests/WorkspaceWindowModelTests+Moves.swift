@@ -376,7 +376,7 @@ extension WorkspaceWindowModelTests {
     // MARK: - Helpers
 
     /// The Notes workspace's folder, with `files` written into it.
-    private static func notes(in app: TestApp, files: [String: String]) throws -> URL {
+    static func notes(in app: TestApp, files: [String: String]) throws -> URL {
         let notes = try #require(app.services.workspaces.directory(for: .notes))
         for (path, text) in files {
             try Data(text.utf8).write(to: file(path, in: notes))
@@ -385,13 +385,13 @@ extension WorkspaceWindowModelTests {
     }
 
     /// `path` in `folder`, its folders made.
-    private static func file(_ path: String, in folder: URL) throws -> URL {
+    static func file(_ path: String, in folder: URL) throws -> URL {
         let url = folder.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         return url
     }
 
-    private static func drag(_ window: WorkspaceWindowModel, option: Bool = false) -> SidebarDragController {
+    static func drag(_ window: WorkspaceWindowModel, option: Bool = false) -> SidebarDragController {
         SidebarDragController(model: window, system: SidebarDragSystem(
             sleep: { _ in },
             isEscapePressed: { false },
@@ -414,7 +414,7 @@ extension WorkspaceWindowModelTests {
     }
 
     /// Every shown row, in the list's order, 28pt apart with 16pt frames.
-    private static func geometry(_ window: WorkspaceWindowModel) -> SidebarDragGeometry {
+    static func geometry(_ window: WorkspaceWindowModel) -> SidebarDragGeometry {
         let layout = SidebarDragLayout.make(children: window.children(of:), isExpanded: window.isExpanded)
         var rows: [String: CGRect] = [:]
         for (index, row) in layout.rows.enumerated() {

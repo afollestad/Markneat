@@ -7,7 +7,9 @@ struct TransferDestination: Identifiable, Hashable {
     enum Place: Hashable {
         /// A folder of this workspace, `""` for its top level.
         case folder(String)
-        case workspace(WorkspaceRef)
+        /// A folder of another workspace: its top level for Move To, the one a drop from this window's sidebar lands on
+        /// in another's (`WorkspaceWindowModel.drop(_:into:copying:)`).
+        case workspace(WorkspaceRef, folder: String = "")
     }
 
     let place: Place
@@ -92,9 +94,10 @@ extension WorkspaceWindowModel {
 
     /// Moves or copies `path` to `destination`, one transfer at a time, each after the one before: a second planned
     /// while the first runs would read paths and images the first is changing.
-    func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool) async {
+    /// `landings` records where it went, and reads where items moved before it in the same drop went.
+    func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool, landings: DropLandings? = nil) async {
         await undoably(copying ? "Copy" : "Move") { [self] in
-            try? await performTransfer(path, to: destination, copying: copying)
+            try? await performTransfer(path, to: destination, copying: copying, landings: landings)
         }
     }
 
@@ -104,7 +107,8 @@ extension WorkspaceWindowModel {
         _ path: String,
         to destination: TransferDestination.Place,
         copying: Bool,
-        leaving histories: [URL: LinkFollower.WikiHistory] = [:]
+        leaving histories: [URL: LinkFollower.WikiHistory] = [:],
+        landings: DropLandings? = nil
     ) async throws -> FileUndoStep? {
         await settleSwitching()
         guard isActive, let root, !path.isEmpty else {
@@ -141,21 +145,12 @@ extension WorkspaceWindowModel {
             item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
             root: root, progress: progress.progress
         )
-        guard let outcome = try await transferred(request, reopening: closing) else {
+        guard let outcome = try await transferred(request, reopening: closing, landings: landings) else {
             return nil
         }
         // Moved out of this workspace, what this Mac remembered of it goes, and comes back should the move be undone.
         let marks = crosses && !copying ? services.workspaceState.marks(within: path, in: workspace) : nil
-        if !crosses, let landed = itemPath(of: outcome.destination) {
-            await landedHere(path, at: landed, copying: copying)
-            if let reopening {
-                let reopened = Self.moved(reopening, from: path, to: landed)
-                selectedPath = reopened
-                await open(reopened)
-            }
-        } else if !copying {
-            await left(path)
-        }
+        await follow(path, to: outcome.destination, crosses: crosses, copying: copying, reopening: reopening)
         // Links elsewhere in the workspace follow a move within it, leaving what a redo's undo found, each note where it
         // is now, which the undo after it carries on; a copy leaves them on the original.
         let found = LinkFollower.histories(histories, movedFrom: item, to: outcome.destination)
@@ -165,19 +160,44 @@ extension WorkspaceWindowModel {
         reportUnrewritten(outcome.unrewritten, linking: follow.unrewritten, to: item.lastPathComponent)
         // A note it read again is as it found it now.
         let leaving = StepHistories(histories: found.merging(follow.histories) { $1 }, operation: operationsBegun.serial)
-        return outcome.undo.map { transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed, leaving: leaving) }
+        return outcome.undo.map {
+            transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed, leaving: leaving, landings: landings)
+        }
+    }
+
+    /// The sidebar follows `path`, transferred to `destination`: there, when it's in this workspace, the note open
+    /// through a link that moved opening again (`reopening`), or gone, when it moved out.
+    private func follow(_ path: String, to destination: URL, crosses: Bool, copying: Bool, reopening: String?) async {
+        if !crosses, let landed = itemPath(of: destination) {
+            await landedHere(path, at: landed, copying: copying)
+            if let reopening {
+                let reopened = Self.moved(reopening, from: path, to: landed)
+                selectedPath = reopened
+                await open(reopened)
+            }
+        } else if !copying {
+            await left(path)
+        }
     }
 
     /// Makes `request`'s move or copy (`AssetAwareMover`), the open notes saved first, so the images it takes along are
     /// ones no note shows as typed; `nil` when it fails, said, and throwing `CancellationError` when it's cancelled
     /// through its progress. Either way the note `closed` for it to leave opens again. On a dispatch queue: following
-    /// the moved notes' wiki links reads the workspace.
-    private func transferred(_ request: AssetAwareMover.Request, reopening closed: String?) async throws -> AssetAwareMover.Outcome? {
+    /// the moved notes' wiki links reads the workspace. `landings` gives where items moved before it in the same drop
+    /// went, and records where it went.
+    func transferred(
+        _ request: AssetAwareMover.Request,
+        reopening closed: String?,
+        landings: DropLandings? = nil
+    ) async throws -> AssetAwareMover.Outcome? {
         var request = request
         let copying = request.mode == .copy
         request.unsavedNotes = await saveOpenNotes(beforeMoving: request.item, copying: copying)
+        request.earlier = landings?.moved ?? [:]
         do {
-            return try await Self.onFileQueue { [request] in try AssetAwareMover.transfer(request) }
+            let outcome = try await Self.onFileQueue { [request] in try AssetAwareMover.transfer(request) }
+            landings?.record(request, landedAt: outcome.destination)
+            return outcome
         } catch {
             // Unless another was opened meanwhile.
             if let closed, openFile == nil {
@@ -210,8 +230,8 @@ extension WorkspaceWindowModel {
         switch destination {
         case .folder(let path):
             (WorkspacePaths.url(of: path, in: root), workspace)
-        case .workspace(let other):
-            services.root(of: other).map { ($0, other) }
+        case .workspace(let other, let folder):
+            services.root(of: other).map { (WorkspacePaths.url(of: folder, in: $0), other) }
         }
     }
 

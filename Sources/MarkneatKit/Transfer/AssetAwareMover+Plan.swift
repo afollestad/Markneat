@@ -325,6 +325,9 @@ struct TransferPlan {
                 return nil
             }
             target = copy
+        } else if !FileManager.default.fileExists(atPath: file.path), let landed = AssetAwareMover.landing(of: file, among: request.earlier) {
+            // Gone with an item moved before this one: it leads where that went, under the name it took there.
+            target = landed
         } else if request.crossesWorkspaces || !FileManager.default.fileExists(atPath: file.path) {
             return nil
         } else {

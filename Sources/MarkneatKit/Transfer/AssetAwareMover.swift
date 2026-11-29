@@ -42,6 +42,10 @@ public enum AssetAwareMover {
         /// throwing `CancellationError` with nothing changed, once it's cancelled before the item goes; then it's
         /// committed (`CopyProgress.commit()`), as a move whose notes were left half rewritten would break their links.
         public var progress: CopyProgress?
+        /// Where items moved before this one, together with it (one drop of several), went, by where they were: a
+        /// reference to one, or to something inside one, that's gone from where it was written leads where it went, as
+        /// one written to the note's own images would (`landing(of:among:)`).
+        public var earlier: [URL: URL]
         public init(
             item: URL,
             folder: URL,
@@ -50,7 +54,8 @@ public enum AssetAwareMover {
             rewrites: RewriteExpectations? = nil,
             root: URL? = nil,
             unsavedNotes: [URL] = [],
-            progress: CopyProgress? = nil
+            progress: CopyProgress? = nil,
+            earlier: [URL: URL] = [:]
         ) {
             self.item = item
             self.folder = folder
@@ -60,6 +65,7 @@ public enum AssetAwareMover {
             self.root = root
             self.unsavedNotes = unsavedNotes
             self.progress = progress
+            self.earlier = earlier
         }
     }
 
@@ -245,6 +251,21 @@ public enum AssetAwareMover {
             return nil
         }
         return URL(fileURLWithPath: directory.appendingPathComponent(path.removingPercentEncoding ?? path).standardizedFileURL.path)
+    }
+
+    /// Where `file` went with one of `earlier`'s items, by where each was: the item itself, or what's inside it.
+    static func landing(of file: URL, among earlier: [URL: URL]) -> URL? {
+        let path = file.standardizedFileURL.path
+        for (origin, landing) in earlier {
+            let item = origin.standardizedFileURL.path
+            if path == item {
+                return landing
+            }
+            if path.hasPrefix(item + "/") {
+                return landing.appendingPathComponent(String(path.dropFirst(item.count + 1)))
+            }
+        }
+        return nil
     }
 
     /// `file`'s path from `directory`, climbing with `..` where it must.

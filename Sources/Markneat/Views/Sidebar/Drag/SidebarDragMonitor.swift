@@ -7,6 +7,9 @@ import SwiftUI
 /// It stays at the list's root, above the rows: SwiftUI's gesture only gets a drag past its threshold, and the row can
 /// then scroll out of the list, taking a hook it owned with it and leaving the drag without an end. Points arriving here
 /// are in the list's own coordinates.
+///
+/// Its view is also where AppKit drops land on the list (`SidebarDragMonitor+Drops.swift`): AppKit finds a drop's view
+/// by the types it's registered for, never asking `hitTest(_:)`, which leaves clicks to the rows.
 struct SidebarDragMonitor: NSViewRepresentable {
     let drag: SidebarDragController
     /// Read here, so the view updates as a drag starts and ends.
@@ -41,7 +44,7 @@ final class SidebarDragMonitorView: NSView {
     var escapeWatchTimer: Timer?
     /// Consecutive watch ticks that saw the button up.
     var pointerReleasedTicks = 0
-    private var pointerLocation: CGPoint?
+    var pointerLocation: CGPoint?
     /// Whether the cursor shows a copy's plus, for Option held over a drop.
     private var showsCopyCursor = false
 
@@ -52,6 +55,7 @@ final class SidebarDragMonitorView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(false)
+        registerForDraggedTypes(SidebarPasteboard.types)
     }
 
     @available(*, unavailable)
@@ -86,9 +90,12 @@ final class SidebarDragMonitorView: NSView {
             updateAutoscroll()
             startEscapeWatch()
         case .cancelledUntilMouseUp, .idle:
-            pointerLocation = nil
-            stopAutoscroll()
             stopEscapeWatch()
+            // A native drag scrolls the list without the list's own drag under way.
+            if drag?.nativeDrag == nil {
+                pointerLocation = nil
+                stopAutoscroll()
+            }
         }
         updateCursor(optionDown: false)
     }
@@ -201,17 +208,17 @@ final class SidebarDragMonitorView: NSView {
         return visible.offsetBy(dx: -drag.listOrigin.x, dy: -drag.listOrigin.y)
     }
 
-    private func updateAutoscroll() {
-        guard case .active(let session) = state, let pointerLocation,
+    func updateAutoscroll() {
+        guard let dragID = drag?.dragID, let pointerLocation,
               sidebarAutoscrollVelocity(location: pointerLocation, viewport: visibleBounds) != 0 else {
             stopAutoscroll()
             return
         }
-        if autoscrollTimer != nil, autoscrollSessionID == session.id {
+        if autoscrollTimer != nil, autoscrollSessionID == dragID {
             return
         }
         stopAutoscroll()
-        let sessionID = session.id
+        let sessionID = dragID
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.autoscrollTick(sessionID: sessionID)
@@ -233,7 +240,7 @@ final class SidebarDragMonitorView: NSView {
         guard autoscrollSessionID == sessionID else {
             return
         }
-        guard state.session?.id == sessionID, let pointerLocation else {
+        guard drag?.dragID == sessionID, let pointerLocation else {
             stopAutoscroll()
             return
         }

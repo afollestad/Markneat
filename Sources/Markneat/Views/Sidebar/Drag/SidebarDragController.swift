@@ -41,10 +41,13 @@ final class SidebarDragController {
     @ObservationIgnored private var frames: [String: CGRect] = [:]
     /// Where the monitor saw the pointer before the row's gesture started the drag, which it does on the same event.
     @ObservationIgnored private var pendingMonitorLocation: CGPoint?
-    @ObservationIgnored private var geometryMissToken: UUID?
+    @ObservationIgnored var geometryMissToken: UUID?
     @ObservationIgnored private var springLoad: (target: String, task: Task<Void, Never>)?
     /// The move or copy the last drop started, which tests wait on.
-    @ObservationIgnored private(set) var dropping: Task<Void, Never>?
+    @ObservationIgnored var dropping: Task<Void, Never>?
+    /// A drag AppKit runs over the list (from Finder, another window, or this list's own once it left), while it's over
+    /// it.
+    @ObservationIgnored var nativeDrag: SidebarNativeDrop?
 
     /// `initialDrag` starts a drag at a pointer for a snapshot, which can't move a mouse.
     init(model: WorkspaceWindowModel, system: SidebarDragSystem, initialDrag: (source: String, pointer: CGPoint)? = nil) {
@@ -57,6 +60,12 @@ final class SidebarDragController {
 
     var isIdle: Bool {
         state == .idle
+    }
+
+    /// The drag over the list now, its own or a native one, which a spring-loaded folder and a pause for geometry wait
+    /// on.
+    var dragID: UUID? {
+        state.session?.id ?? nativeDrag?.id
     }
 
     var animation: Animation? {
@@ -189,7 +198,7 @@ final class SidebarDragController {
     /// Drops the drag outright: the pointer came up unseen, the window lost focus, or the list went away, began a
     /// rename, or started searching.
     func teardown() {
-        guard !isIdle || candidate != nil || pendingMonitorLocation != nil else {
+        guard !isIdle || candidate != nil || pendingMonitorLocation != nil || nativeDrag != nil else {
             return
         }
         clear()
@@ -211,39 +220,59 @@ final class SidebarDragController {
         if geometry.visible != visibleFrame {
             visibleFrame = geometry.visible
         }
-        guard case .active = state else {
+        guard dragID != nil else {
             return
         }
         updateCandidate(reason: .geometry)
     }
 
     /// `location`, in the monitor's coordinates, which start at the list's top-left corner, in the window's.
-    private func global(_ location: CGPoint) -> CGPoint {
+    func global(_ location: CGPoint) -> CGPoint {
         CGPoint(x: location.x + listOrigin.x, y: location.y + listOrigin.y)
     }
 
-    private func updateCandidate(reason: UpdateReason) {
-        guard case .active(let session) = state, let location = session.location, let visible = visibleFrame else {
+    func updateCandidate(reason: UpdateReason) {
+        guard let over = overTheList(), let visible = visibleFrame else {
             geometryMissToken = nil
             setCandidate(nil)
             return
         }
         let layout = layout()
-        guard layout.row(session.source) != nil else {
+        if let session = state.session, layout.row(session.source) == nil {
             // The dragged item went: deleted or moved from outside.
             clear()
             return
         }
-        let next = sidebarDropCandidate(at: location, source: session.source, layout: layout, frames: frames, visible: visible)
+        let next = sidebarDropCandidate(
+            at: over.location, dragged: over.dragged, fromElsewhere: over.fromElsewhere, layout: layout, frames: frames, visible: visible
+        )
         if reason == .geometry, let current = candidate, next?.target != current.target {
-            scheduleGeometryMiss(for: session.id)
+            scheduleGeometryMiss(for: over.id)
             return
         }
         geometryMissToken = nil
         setCandidate(next)
     }
 
-    private func setCandidate(_ next: SidebarDropCandidate?) {
+    /// The drag over the list, where the pointer is, and what it holds. `nil` without one, or for a native drag of
+    /// nothing that can go here.
+    private func overTheList() -> DragOverList? {
+        if let session = state.session, let location = session.location {
+            return DragOverList(id: session.id, location: location, dragged: [session.source], fromElsewhere: false)
+        }
+        guard let native = nativeDrag, let location = native.location, let items = native.items else {
+            return nil
+        }
+        let dragged = items.compactMap { item -> String? in
+            if case .here(let path) = item {
+                return path
+            }
+            return nil
+        }
+        return DragOverList(id: native.id, location: location, dragged: dragged, fromElsewhere: dragged.count < items.count)
+    }
+
+    func setCandidate(_ next: SidebarDropCandidate?) {
         guard next != candidate else {
             return
         }
@@ -268,7 +297,7 @@ final class SidebarDragController {
         let sleep = system.sleep
         Task { @MainActor [weak self] in
             try? await sleep(Self.geometryGrace)
-            guard let self, self.geometryMissToken == token, self.state.session?.id == sessionID else {
+            guard let self, self.geometryMissToken == token, self.dragID == sessionID else {
                 return
             }
             self.geometryMissToken = nil
@@ -284,7 +313,7 @@ final class SidebarDragController {
             return
         }
         cancelSpringLoad()
-        guard let target, let sessionID = state.session?.id else {
+        guard let target, let sessionID = dragID else {
             return
         }
         let sleep = system.sleep
@@ -299,7 +328,7 @@ final class SidebarDragController {
 
     private func springOpen(_ folder: String, sessionID: UUID) {
         springLoad = nil
-        guard state.session?.id == sessionID, candidate?.target == folder else {
+        guard dragID == sessionID, candidate?.target == folder else {
             return
         }
         withAnimation(animation) {
@@ -334,6 +363,7 @@ final class SidebarDragController {
         cancelSpringLoad()
         geometryMissToken = nil
         pendingMonitorLocation = nil
+        nativeDrag = nil
         withAnimation(animation) {
             if state != .idle {
                 state = .idle
@@ -343,4 +373,13 @@ final class SidebarDragController {
             }
         }
     }
+}
+
+/// A drag over the list, as its drop is worked out: where the pointer is, in the window's coordinates, this workspace's
+/// items it holds, and whether any come from elsewhere.
+private struct DragOverList {
+    let id: UUID
+    let location: CGPoint
+    let dragged: [String]
+    let fromElsewhere: Bool
 }
