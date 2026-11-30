@@ -318,7 +318,8 @@ extension EditorWindowTests {
     }
 
     /// Another file in the same view shows that file, though its generation count matches the last one's, and each
-    /// file's place stays with its own controller.
+    /// file's place stays with its own controller. A file not shown before opens at its very top, above its first
+    /// block: a long one's opened with the padding there scrolled away.
     @Test
     func renderedViewShowsTheNextFileWithTheSameGeneration() throws {
         let model = SwappedFile()
@@ -341,6 +342,7 @@ extension EditorWindowTests {
         settle()
         let host = try #require(window.contentView)
         let list = try #require(Self.listView(in: host))
+        #expect(abs(list.contentView.bounds.minY - list.scrollLimits.lower) < 0.5)
         list.scroll(toLeaf: 40)
         let firstPlace = try #require(list.topPlace())
 
@@ -348,6 +350,7 @@ extension EditorWindowTests {
         settle()
         let shown = list.mounted.min { $0.key < $1.key }?.value.view.string ?? ""
         #expect(shown.hasPrefix("Second file"))
+        #expect(abs(list.contentView.bounds.minY - list.scrollLimits.lower) < 0.5)
         model.showsSecond = false
         settle()
         #expect(list.topPlace()?.leaf == firstPlace.leaf)

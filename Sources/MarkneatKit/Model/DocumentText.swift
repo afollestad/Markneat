@@ -191,7 +191,8 @@ public struct DocumentText: Sendable {
 /// milliseconds each time, and finding its lines tens more. Two, so a query across where one long leaf ends and the next
 /// starts, or reading back and forth there, reads each once. Its leaves are named by index, so whoever keeps one empties
 /// it as their document changes (`removeAll()`). A selection's word count keeps its own
-/// (`DocumentOutline.wordCount(of:from:to:cache:)`): its text isn't cut to the leaf's summary as `DocumentText`'s is.
+/// (`DocumentOutline.wordCount(of:from:to:cache:)`): its text isn't cut to the leaf's summary as `DocumentText`'s is,
+/// and has HTML shown as written blanked, which find and VoiceOver must read.
 public final class LeafTextCache: Sendable {
     /// Leaves at least this long, in UTF-16 units, are kept.
     public static let threshold = 32_768

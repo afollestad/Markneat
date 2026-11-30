@@ -25,6 +25,21 @@ public enum LeafContentReader {
         }
     }
 
+    /// The text `leaf`'s words are counted in, `PlainTextProjection.wordText(of: content(of:in:))`, reading an unedited
+    /// paragraph's or heading's text alone, as `displayText(of:in:)` does.
+    static func wordText(of leaf: Leaf, in document: MarkdownDocument) -> String {
+        if case .edited(let edited) = leaf.body {
+            return PlainTextProjection.wordText(of: edited.content)
+        }
+        let extracted = extracted(leaf, in: document)?.text ?? []
+        switch leaf.kind {
+        case .paragraph, .heading:
+            return InlineParser.wordText(extracted, references: document.references)
+        default:
+            return PlainTextProjection.wordText(of: content(of: leaf.kind, extracted: extracted, references: document.references))
+        }
+    }
+
     /// The extracted text of an unedited leaf, as written (container prefixes and leaf syntax removed).
     public static func extractedText(of leaf: Leaf, in document: MarkdownDocument) -> String? {
         extracted(leaf, in: document).map { String(utf8: $0.text) }

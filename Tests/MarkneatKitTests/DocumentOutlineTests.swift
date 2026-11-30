@@ -33,6 +33,16 @@ struct DocumentOutlineTests {
         #expect(headings.map(\.id) == headings.map { document.leaves[$0.leaf].id })
     }
 
+    /// A heading with an anchor before its text (`<a id>` around nothing, which shows as written) is titled whole, and
+    /// find reads it whole: its parse measured the pair as hidden, cutting the text it shows short by the tags.
+    @Test
+    func aHeadingWithAnAnchorIsTitledWhole() {
+        let document = MarkdownParser.parse(SourceBuffer("## <a id=\"faq\"></a>FAQ\n\nSee <b><a name=\"x\"></a></b> it.\n"))
+        #expect(DocumentOutline.headings(of: document).map(\.title) == ["<a id=\"faq\"></a>FAQ"])
+        let text = DocumentText(document)
+        #expect(text.text(ofLeaf: 1) == "See <a name=\"x\"></a> it.")
+    }
+
     /// Prose counts and code doesn't; a selection's count adds whole blocks from their totals and cuts the blocks at its
     /// ends, agreeing with the document's count over the whole of it.
     @Test
@@ -108,6 +118,36 @@ struct DocumentOutlineTests {
             )
         }
         #expect(selected == parsed)
+    }
+
+    /// An edited block counts no words in HTML it shows as written (a tag the editor doesn't render, an empty anchor, a
+    /// comment), as its parse doesn't, and nor does a selection of it: the edit's count read a tag's name and attributes
+    /// as words.
+    @Test
+    func anEditedBlockCountsNoWordsInHTMLShownAsWritten() {
+        var document = MarkdownParser.parse(SourceBuffer(
+            "Hi <a name=\"top\"></a> there\n\nPress <kbd>Cmd</kbd> now\n\nOpen <span class=\"x\"> tag\n\nSee <!-- a note --> it\n\n"
+                + "| Name | Note |\n| --- | --- |\n| Ann <sup>2</sup> | ok |\n"
+        ))
+        let leaves = [0, 1, 2, 3, 6]
+        let parsed = leaves.map { document.leaves[$0].summary.words }
+        #expect(parsed == [2, 3, 2, 2, 3])
+        let selected = { (index: Int) in
+            DocumentOutline.wordCount(
+                of: document,
+                from: DocumentPosition(index: index, offset: 0),
+                to: DocumentPosition(index: index, offset: PlainTextProjection.text(of: document.content(at: index)).utf16.count)
+            )
+        }
+        #expect(leaves.map(selected) == parsed)
+        let replaced = leaves.map { document.replaceText(in: 0..<2, ofLeaf: $0, with: "Yo") }
+        #expect(replaced == Array(repeating: true, count: leaves.count))
+        #expect(leaves.map { document.leaves[$0].summary.words } == parsed)
+        #expect(leaves.map(selected) == parsed)
+        // From inside `<kbd>` to inside `</kbd>`: only "Cmd".
+        #expect(DocumentOutline.wordCount(
+            of: document, from: DocumentPosition(index: 1, offset: 8), to: DocumentPosition(index: 1, offset: 16)
+        ) == 1)
     }
 
     /// The page holds the document's HTML (a hard break as `<br>`) under the style given, its local images (an HTML

@@ -456,13 +456,17 @@ extension MarkdownDocument {
         return body
     }
 
+    /// `content`'s summary as it shows, its words counted in `PlainTextProjection.wordText(of:)`: none in what shows as
+    /// written, as a parse counts none there.
     static func summary(of content: LeafContent) -> LeafSummary {
+        var summary = InlineMeasure.measureText(PlainTextProjection.text(of: content), countsWords: false)
         switch content {
         case .inline, .cells:
-            InlineMeasure.measureText(PlainTextProjection.text(of: content), countsWords: true)
+            summary.words = InlineMeasure.countWords(in: PlainTextProjection.wordText(of: content).utf8)
         case .text, .none:
-            InlineMeasure.measureText(PlainTextProjection.text(of: content), countsWords: false)
+            break
         }
+        return summary
     }
 
     static func convert(_ content: LeafContent, to kind: LeafKind) -> LeafContent {

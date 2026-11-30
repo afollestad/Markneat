@@ -20,6 +20,9 @@ struct InlineBuilder {
     /// text is missing that node's, and the whole content has to be built instead.
     private(set) var needsSource = false
     private(set) var text = ""
+    /// Where a text-only build's text shows source as written: the whole build's `.raw` spans, which a word count skips
+    /// (`InlineParser.wordText`).
+    private(set) var rawRanges: [Range<Int>] = []
     private var length = 0
     private var spans: [InlineSpan] = []
     private var origins: [InlineOrigin] = []
@@ -224,6 +227,8 @@ struct InlineBuilder {
         appendText(string)
         if !textOnly {
             spans.append(InlineSpan(start..<length, style))
+        } else if case .raw = style {
+            rawRanges.append(start..<length)
         }
     }
 }

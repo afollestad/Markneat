@@ -301,12 +301,13 @@ extension DocumentEditTests {
         #expect(readsBack(quote))
     }
 
-    /// A paragraph that shows only an anchor or a link with no text (`<a name="top"></a>`, `[](#top)`) isn't empty, though
-    /// it counts no text toward the document's totals: an insert goes after it rather than replacing it.
+    /// A paragraph that shows only an anchor or a link with no text (`<a name="top"></a>`, `[](#top)`), as written, isn't
+    /// empty, though it counts no words: an insert goes after it rather than replacing it.
     @Test(arguments: ["<a name=\"top\"></a>", "[](#top)"])
     func insertsKeepAParagraphShowingNoText(paragraph: String) {
         var document = MarkdownParser.parse(SourceBuffer("\(paragraph)\n\nText\n"))
-        #expect(document.leaves[0].summary.displayLength == 0)
+        #expect(document.leaves[0].summary.displayLength == paragraph.utf16.count)
+        #expect(document.leaves[0].summary.words == 0)
         #expect(document.insert(.divider, at: 0) != nil)
         #expect(written(document).hasPrefix("\(paragraph)\n"))
         #expect(document.leaves.count > 2)

@@ -27,7 +27,9 @@ extension BlockListView {
     /// clamped to the first.
     public func scroll(to place: BlockListPlace?, leaf: Int? = nil) {
         guard let place else {
-            scroll(toLeaf: 0)
+            // The top is above the first block, by the padding before it: at the block's own top, a file longer than the
+            // view would open with the padding scrolled away.
+            scroll(toLeaf: 0, offset: -Double(columnGeometry().top))
             return
         }
         guard index.count > 0 else {

@@ -239,25 +239,42 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 40, offset: 3))
     }
 
-    /// A short file shown afresh (source mode's caret, as the rendered view comes back) takes the caret where it was
-    /// asked for, though the view, put at its place before it had a size, settles at its top once sized.
+    /// A short file shown afresh at the place it was last shown (source mode's caret, as the rendered view comes back)
+    /// takes the caret where it was asked for, though the view, put at that place before it had a size, settles at its
+    /// top once sized: no scroll of the person's.
     @Test
     func focusAskedForInAShortFileGoesWhereAsked() {
-        let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
-        list.isEditable = true
-        list.setDocument(MarkdownParser.parse(SourceBuffer("One.\n\nTwo.\n\nThree, and more.\n")))
+        let document = MarkdownParser.parse(SourceBuffer("One.\n\nTwo.\n\nThree, and more.\n"))
         let controller = EditorController()
         controller.adopt(generation: 1)
+        func window(height: CGFloat, showing list: BlockListView) -> NSWindow {
+            let window = NSWindow(
+                contentRect: CGRect(x: -3000, y: -3000, width: 520, height: height), styleMask: [.titled], backing: .buffered, defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.contentView = list
+            window.layoutIfNeeded()
+            list.tile()
+            return window
+        }
+        // Last shown in a view short enough to scroll, at the second block.
+        let shown = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
+        shown.setDocument(document)
+        let small = window(height: 40, showing: shown)
+        defer { small.close() }
+        controller.attach(shown)
+        shown.scroll(toLeaf: 1)
+        #expect(shown.topPlace()?.leaf == 1)
+        controller.detach(shown)
+
+        let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
+        list.isEditable = true
+        list.setDocument(document)
         controller.attach(list)
         controller.restorePlace(in: list)
-        let window = NSWindow(
-            contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400), styleMask: [.titled], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.contentView = list
-        window.layoutIfNeeded()
-        list.tile()
+        let large = window(height: 400, showing: list)
+        defer { large.close() }
+        #expect(list.topPlace()?.leaf == 0)
         controller.focus(at: DocumentPosition(index: 2, offset: 3))
         #expect(list.caretPosition() == DocumentPosition(index: 2, offset: 3))
     }

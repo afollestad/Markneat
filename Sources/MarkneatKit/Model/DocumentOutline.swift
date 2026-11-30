@@ -135,8 +135,9 @@ public enum DocumentOutline {
 /// A selection's ends' text, a long leaf's through the cache, noting whether one was read (the cache is let go of
 /// otherwise).
 ///
-/// The text is the leaf's projection as it shows, not `DocumentText`'s, which is cut to the summary's length: where
-/// the parse-time estimate (`InlineMeasure`) measured it short, a count reading it would drop the leaf's last words.
+/// The text is the leaf's projection as it shows, its words as counted (`LeafContentReader.wordText(of:in:)`), not
+/// `DocumentText`'s, which is cut to the summary's length: where the parse-time estimate (`InlineMeasure`) measured it
+/// short, a count reading it would drop the leaf's last words.
 private struct LeafReader {
     let document: MarkdownDocument
     let cache: LeafTextCache?
@@ -148,7 +149,7 @@ private struct LeafReader {
     }
 
     mutating func units(ofLeaf index: Int) -> [UInt16] {
-        let read = { [document] in Array(document.displayText(at: index).utf16) }
+        let read = { [document] in Array(LeafContentReader.wordText(of: document.leaves[index], in: document).utf16) }
         guard let cache, document.leaves[index].summary.displayLength >= LeafTextCache.threshold else {
             return read()
         }

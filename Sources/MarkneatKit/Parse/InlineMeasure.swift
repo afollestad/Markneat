@@ -4,37 +4,61 @@ import Foundation
 /// Measures a block's display length and word count straight from cmark's inline nodes, without building
 /// `InlineContent`, so parsing a 100 MB file doesn't allocate inline structures for blocks nobody has looked at yet.
 ///
-/// The counts follow `InlineParser`'s display text closely; when a block is later parsed for display, its exact summary
-/// replaces this estimate.
+/// The counts follow `InlineParser`'s display text closely; once a block is edited, a definition it names changes, or a
+/// save writes it as blanks it reads back without, its summary is measured from its content instead
+/// (`MarkdownDocument.summary(of:)`).
 enum InlineMeasure {
     /// Reads each child once (`CMarkNode.firstChild`), setting aside its inline HTML, whose tags show only when unmatched
-    /// (as `InlineBuilder` pairs them), which isn't known until all are seen. `written` gives a node's source on one
-    /// line, as written, or `nil`: a link cmark resolved through a footnote's definition shows as written.
+    /// or matched around nothing (as `InlineBuilder` pairs them), which isn't known until all are seen. `written` gives a
+    /// node's source on one line, as written, or `nil`: a link cmark resolved through a footnote's definition shows as
+    /// written.
     static func measure(_ node: CMarkNode, written: (CMarkNode) -> ArraySlice<UInt8>? = { _ in nil }) -> LeafSummary {
         var summary = LeafSummary.zero
         var count = 0
-        var html: [CMarkNode] = []
+        var html: [(node: CMarkNode, at: Int)] = []
         var child = node.firstChild
         while let current = child {
             if current.type == CMARK_NODE_HTML_INLINE {
-                html.append(current)
+                html.append((current, summary.displayLength))
             } else {
                 summary += measureInline(current, written: written)
             }
             count += 1
             child = current.next
         }
-        // Pairing looks only at inline HTML, so the tags alone pair as they would among every child.
-        let pairs = InlineBuilder.htmlPairs(html)
-        let paired = Set(pairs.keys).union(pairs.values)
-        for (index, tag) in html.enumerated() where !paired.contains(index) {
-            summary += measureInline(tag, written: written)
-        }
+        summary += measureShown(html, written: written)
         if node.typeName == "table_row" || node.typeName == "table_header" {
             // `PlainTextProjection` separates cells.
             summary.displayLength += max(count - 1, 0) * PlainTextProjection.cellSeparator.utf16.count
         }
         return summary
+    }
+
+    /// The tags of `html` (a block's inline HTML, each with how much of the other children's text comes before it) that
+    /// show, as `InlineBuilder` shows them: unmatched ones, and both of a pair around nothing (an `<a name>` anchor), as
+    /// written. A pair holding no text, only such an anchor (`<b><a name="x"></a></b>`), holds the anchor's tags.
+    private static func measureShown(_ html: [(node: CMarkNode, at: Int)], written: (CMarkNode) -> ArraySlice<UInt8>?) -> LeafSummary {
+        guard !html.isEmpty else {
+            return .zero
+        }
+        // Pairing looks only at inline HTML, so the tags alone pair as they would among every child.
+        let pairs = InlineBuilder.htmlPairs(html.map(\.node))
+        // By close tag: where its open tag stands in the text shown, and the open tag.
+        var opened: [Int: (start: Int, node: CMarkNode)] = [:]
+        var shown = LeafSummary.zero
+        for (index, tag) in html.enumerated() {
+            let here = tag.at + shown.displayLength
+            if let close = pairs[index] {
+                opened[close] = (here, tag.node)
+            } else if let open = opened.removeValue(forKey: index) {
+                if open.start == here {
+                    shown += measureText(open.node.literal, countsWords: false) + measureText(tag.node.literal, countsWords: false)
+                }
+            } else {
+                shown += measureInline(tag.node, written: written)
+            }
+        }
+        return shown
     }
 
     static func measureText(_ text: String, countsWords: Bool) -> LeafSummary {
@@ -97,6 +121,10 @@ enum InlineMeasure {
                reference.label.first == UInt8(ascii: "^"), !isAddress(node) {
                 let opening = LeafSummary(displayLength: opener.count, words: 0)
                 return opening + measure(node, written: written) + measureText(String(utf8: bytes[reference.textEnd...]), countsWords: true)
+            }
+            // A link with no text (`[](#top)`) shows as written (`InlineBuilder.wrap`), as far as its place reads it.
+            if node.type == CMARK_NODE_LINK, node.firstChild == nil {
+                return written(node).flatMap { $0.first == UInt8(ascii: "[") ? measureText(String(utf8: $0), countsWords: false) : nil } ?? .zero
             }
             return node.type == CMARK_NODE_IMAGE ? LeafSummary(displayLength: 1, words: 0) : measure(node, written: written)
         case CMARK_NODE_HTML_INLINE:

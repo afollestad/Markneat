@@ -4,14 +4,16 @@ import Testing
 @testable import MarkneatKit
 
 /// A block's display text read alone (`InlineParser.displayText`, from a tree cmark parsed only as far as its text) is
-/// the text its whole parse shows, so a paragraph shown as segments of plain text shows what the model holds.
+/// the text its whole parse shows, so a paragraph shown as segments of plain text shows what the model holds; and its
+/// text as words are counted (`InlineParser.wordText`) blanks what the whole parse shows as written.
 extension InlineParserTests {
     @Test(arguments: Fixtures.all)
     func displayTextIsTheParsedText(_ fixture: Fixtures.Document) {
         let document = MarkdownParser.parse(fixture.source)
         for (index, leaf) in document.leaves.enumerated() {
-            let parsed = PlainTextProjection.text(of: LeafContentReader.content(of: leaf, in: document))
-            #expect(LeafContentReader.displayText(of: leaf, in: document) == parsed, "\(fixture.name) leaf \(index)")
+            let content = LeafContentReader.content(of: leaf, in: document)
+            #expect(LeafContentReader.displayText(of: leaf, in: document) == PlainTextProjection.text(of: content), "\(fixture.name) leaf \(index)")
+            #expect(LeafContentReader.wordText(of: leaf, in: document) == PlainTextProjection.wordText(of: content), "\(fixture.name) leaf \(index)")
         }
     }
 
@@ -34,7 +36,9 @@ extension InlineParserTests {
     ])
     func displayTextIsTheParsedTextOf(_ markdown: String) {
         let content = Array(markdown.utf8)
-        #expect(InlineParser.displayText(content, references: ReferenceTable()) == InlineParser.parse(content, references: ReferenceTable()).text)
+        let parsed = InlineParser.parse(content, references: ReferenceTable())
+        #expect(InlineParser.displayText(content, references: ReferenceTable()) == parsed.text)
+        #expect(InlineParser.wordText(content, references: ReferenceTable()) == PlainTextProjection.wordText(of: .inline(parsed)))
         // Only a node shown as its source (an empty link, an attribute) has the whole content parsed after all.
         let input = CMarkInput(content)
         let tree = InlineParser.inlineTree(input, references: ReferenceTable(), textOnly: true)

@@ -28,18 +28,30 @@ public enum InlineParser {
     /// places them, from a tree parsed only as far as its text: what a paragraph shown as segments of plain text needs, a
     /// 10 MB one's in under half the time.
     public static func displayText(_ content: [UInt8], references: ReferenceTable) -> String {
+        textOnly(content, references: references)?.text ?? parse(content, references: references).text
+    }
+
+    /// `content`'s text as its words are counted (`PlainTextProjection.wordText(of:)`), read as `displayText` reads it.
+    static func wordText(_ content: [UInt8], references: ReferenceTable) -> String {
+        guard let read = textOnly(content, references: references) else {
+            return PlainTextProjection.wordText(of: .inline(parse(content, references: references)))
+        }
+        return PlainTextProjection.blanking(read.raw, in: read.text)
+    }
+
+    /// `content`'s display text and where it shows source as written, from a text-only build; `nil` when a node shown as
+    /// its source (`[](url)`) needs the whole parse's tree and line layout to place it.
+    private static func textOnly(_ content: [UInt8], references: ReferenceTable) -> (text: String, raw: [Range<Int>])? {
         guard !content.isEmpty else {
-            return ""
+            return ("", [])
         }
         let input = CMarkInput(content)
         let tree = inlineTree(input, references: references, textOnly: true)
-        let text = withExtendedLifetime(tree) {
+        return withExtendedLifetime(tree) {
             var builder = InlineBuilder(textOf: input.bytes)
             builder.build(tree.root)
-            return builder.needsSource ? nil : builder.text
+            return builder.needsSource ? nil : (builder.text, builder.rawRanges)
         }
-        // A node shown as its source (`[](url)`) needs the whole parse's tree and line layout to place it.
-        return text ?? parse(content, references: references).text
     }
 
     /// `input` parsed by cmark's inline parser into a paragraph node; `textOnly`, only as far as its text
