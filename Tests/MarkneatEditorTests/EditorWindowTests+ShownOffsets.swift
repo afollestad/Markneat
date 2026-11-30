@@ -143,6 +143,18 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "abc def xt.")
     }
 
+    /// So does a selection in the block the keyboard last had, with the keyboard elsewhere: Find Next goes on from its text.
+    @Test
+    func aSelectionLeftThroughANewTextSizeKeepsItsText() throws {
+        let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 0, offset: 12))
+        editing.window.makeFirstResponder(nil)
+        editing.list.setTheme(EditorTheme(textSize: 16, accent: EditorWindowTests.accent))
+        let view = try #require(Self.view(editing, leaf: 0))
+        #expect(view.string == "abc def ghi" && view.selectedRange() == NSRange(location: 8, length: 3))
+    }
+
     /// So does the caret in such a block: typed after a word, the text lands after it.
     @Test
     func theCaretThroughANewTextSizeKeepsItsPlace() {

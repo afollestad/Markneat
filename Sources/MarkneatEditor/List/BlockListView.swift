@@ -107,11 +107,16 @@ public final class BlockListView: NSScrollView {
     /// The block that has, or last had, the keyboard, whose selection still shows while the keyboard is elsewhere.
     weak var keyboardBlock: TextBlockView? {
         didSet {
+            if keyboardBlock != nil {
+                keptPlace = nil
+            }
             if keyboardBlock !== oldValue {
                 shownSelectionDidChange()
             }
         }
     }
+    /// The selection the keyboard's last block had as its view went back to the pool (`BlockListView+KeptPlace.swift`).
+    var keptPlace: KeptPlace?
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = NSPasteboard.general
     /// Where a drag's events come from, in place of the window's queue: a test's own. (A test can't post events, since
@@ -275,6 +280,8 @@ public final class BlockListView: NSScrollView {
         // In the model's content: a block can show more (`BlockListView+ShownOffsets.swift`), which no block shown afresh
         // shows.
         let caret = keepingPlace ? caretPosition().map(contentPosition(ofShown:)) : nil
+        // Before the caches go: it asks whether its block shows rendered HTML, which would fill them from this document.
+        keepPlace(acrossReload: keepingPlace)
         let previous = self.document
         stickyX = nil
         selection = nil

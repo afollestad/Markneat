@@ -19,15 +19,12 @@ extension BlockListView {
     /// (`commitMarkedText(carrying:)`).
     @discardableResult
     func trackSelection(from event: NSEvent, extending: Bool) -> (Int) -> Int {
-        let pressed = canvas.convert(event.locationInWindow, from: nil)
+        var pressed = canvas.convert(event.locationInWindow, from: nil)
         guard let found = position(at: pressed) else {
             return { $0 }
         }
         if !isEditable, !extending {
-            // Rendered HTML whose source find showed shows rendered again, as a click elsewhere would by taking the keyboard
-            // in an editable file, with the clicked block held still under the pointer; a Shift-click extends from the
-            // source, which stays showing for it.
-            concealSource(unlessShowing: found.index, keepingStill: mounted.values.first { $0.leaf == found.index }?.view)
+            pressed = concealing(forClickAt: found, event)
         }
         // Found in the text the click saw, which a composition landing now can take characters out of.
         let (start, carry) = commitMarkedText(carrying: found)
@@ -80,6 +77,16 @@ extension BlockListView {
             clicked(at: selection.anchor, pressed: pressed)
         }
         return carry ?? { $0 }
+    }
+
+    /// A plain click at `found` in a read-only file shows rendered HTML whose source find showed rendered again, as a
+    /// click elsewhere would by taking the keyboard in an editable file, with the clicked block held still under the
+    /// pointer (a Shift-click extends from the source, which stays showing for it). Returns where `event` presses in the
+    /// canvas now: held still by scrolling, the clicked block is elsewhere in it, and the gap below a divider is measured
+    /// from there.
+    private func concealing(forClickAt found: DocumentPosition, _ event: NSEvent) -> NSPoint {
+        concealSource(unlessShowing: found.index, keepingStill: mounted.values.first { $0.leaf == found.index }?.view)
+        return canvas.convert(event.locationInWindow, from: nil)
     }
 
     /// A plain click that left the list's own caret at `place`, pressed at `pressed` in the canvas: in a block that shows

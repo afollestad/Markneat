@@ -140,10 +140,12 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             isSelectable = editable
         }
         pendingInsertion = nil
-        // The block with the caret keeps it where it was as it's shown again (a new text size).
-        let selection = window?.firstResponder === self ? selectedRange() : nil
+        // The block with the caret keeps it where it was as it's shown again (a new text size), and so does the block the
+        // keyboard last had, whose selection Find Next goes on from while the find bar has it, editable or not.
+        let hasKeyboard = window?.firstResponder === self
+        let selection = hasKeyboard || list?.keyboardBlock === self ? selectedRange() : nil
         textStorage?.setAttributedString(block.text)
-        if let selection, editable {
+        if let selection, editable || !hasKeyboard {
             let location = min(selection.location, block.text.length)
             setSelectedRange(NSRange(location: location, length: min(selection.length, block.text.length - location)))
         }
@@ -225,8 +227,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// its width times its height at the screen's scale, and a pool of them would outweigh the document.
     func clear() {
         // Pooled, it's no longer the block the keyboard left, whichever it shows next.
-        if list?.keyboardBlock === self {
-            list?.keyboardBlock = nil
+        if let list, list.keyboardBlock === self {
+            list.keepPlace(of: self)
+            list.keyboardBlock = nil
         }
         if hasMarkedText() || awaitsReadBack {
             // The block is going, and its composition with it: nothing it commits is the document's.

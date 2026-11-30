@@ -162,9 +162,9 @@ extension WorkspaceWindowModel {
     }
 
     /// Gives the keyboard back to what had it before Quick Open, if nothing has taken it since and Quick Open isn't
-    /// showing again: not to a view put away meanwhile (a block scrolled off, a reload), where typing would go nowhere,
-    /// nor to a block's view showing another block since (`EditorController.keyboardReturn(for:)`). Returns what took
-    /// it.
+    /// showing again. A block's view put away meanwhile (a block scrolled off, a reload), or showing another block since,
+    /// hands it to its block where that still is, or to the view (`EditorController.keyboardReturn(for:)`); any other
+    /// view put away gets nothing, as typing there would go nowhere. Returns what took it.
     @discardableResult
     func giveKeyboardBack() -> NSResponder? {
         // A Quick Open showing again keeps what had the keyboard before it.
@@ -173,12 +173,12 @@ extension WorkspaceWindowModel {
         }
         let responder = keyboardBeforeQuickOpen as? NSView
         keyboardBeforeQuickOpen = nil
-        guard let window = hostWindow, window.firstResponder == nil || window.firstResponder === window,
-              let responder, responder.window === window, !responder.isHiddenOrHasHiddenAncestor else {
+        guard let window = hostWindow, window.firstResponder == nil || window.firstResponder === window, let responder else {
             return nil
         }
+        // Asked first: a block's view the pool hid is no longer one to give it to, nor one it reused for another block.
         let returned = document?.renderedEditor.keyboardReturn(for: responder) ?? responder
-        guard window.makeFirstResponder(returned) else {
+        guard returned.window === window, !returned.isHiddenOrHasHiddenAncestor, window.makeFirstResponder(returned) else {
             return nil
         }
         if let selection = keyboardFieldSelection, let editor = (returned as? NSTextField)?.currentEditor() {

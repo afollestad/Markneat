@@ -318,10 +318,14 @@ public final class EditorController {
 
     /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
     /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
-    /// view takes it then, with no caret, as after a reload. Anything else is `responder` itself.
+    /// block it showed takes the keyboard again where that block still is (`BlockListView.restoreKeptPlace()`, which
+    /// gives it the keyboard), or else the view, with no caret, as after a reload. Anything else is `responder` itself.
     public func keyboardReturn(for responder: NSView) -> NSView {
         guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.keyboardBlock !== block else {
             return responder
+        }
+        if view.restoreKeptPlace(), let caret = view.window?.firstResponder as? NSView {
+            return caret
         }
         return view.canvas
     }

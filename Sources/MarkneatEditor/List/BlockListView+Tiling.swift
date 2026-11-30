@@ -255,6 +255,7 @@ extension BlockListView {
         if let held {
             placeHeld(held, inLeaf: leafIndex, in: view)
         }
+        takeKeptPlace(of: leaf, into: view)
         let current = index.height(ofItem: item) - index.gap(ofItem: item)
         let changed = abs(current - Double(measured.height)) > 0.25
         if changed || !index.isMeasured(item) {

@@ -59,6 +59,8 @@ extension EditorWindowTests {
         operation.printInfo.orientation = .landscape
         operation.printInfo.paperSize = NSSize(width: 792, height: 612)
         let turned = try Self.printedPDF(operation)
+        // Measured whole at the new width: idle measuring has no table rows to take back to estimates.
+        #expect(!upright.list.columnChanges.everyTable && upright.list.columnChanges.resized.isEmpty)
 
         let sideways = Self.printView(markdown, info: Self.paper(landscape: true))
         try await sideways.prepare()
@@ -155,5 +157,29 @@ extension EditorWindowTests {
         store.evict(first.key)
         printed.evict(first.key)
         #expect(printed.image(for: first.key) != nil)
+    }
+
+    /// A web image in a table cell prints at its size, not its placeholder's: once print has loaded it, the table's
+    /// columns are sized again from it, and every row of the table is measured again in them, as tall as rows measured
+    /// afresh in them are.
+    @Test
+    func aWebImageInATablePrintsAtItsSize() async throws {
+        let host = try TestImageHost(serving: Self.png(width: 300, height: 100))
+        defer { host.remove() }
+        // On one line beside the placeholder, on more beside the image.
+        let notes = "Notes that wrap once the column beside them widens, as it does here."
+        let markdown = "| Badge | Notes |\n| --- | --- |\n| ![b](\(host.url("b.png").absoluteString)) | x |\n| y | \(notes) |\n"
+        let view = Self.printView(markdown, info: Self.paper(), remoteImages: true)
+        try await view.prepare()
+        let list = view.list
+        // Not taken for a resize, which idle measuring would answer by taking its rows back to estimates.
+        #expect(list.columnChanges.resized.isEmpty)
+        let layout = try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width))
+        // Wider than its 36-point placeholder, though squeezed beside the notes.
+        #expect(try #require(layout.columns.first) > 50)
+        let heights = (0..<list.index.count).map { list.index.height(ofItem: $0) }
+        list.forgetTableWidths()
+        list.measureEverythingNow()
+        #expect((0..<list.index.count).map { list.index.height(ofItem: $0) } == heights)
     }
 }

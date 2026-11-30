@@ -56,7 +56,7 @@ extension BlockListView {
     }
 
     /// The places in leaf `leafIndex`'s mounted `view` that count in what it shows (the list's selection's ends there,
-    /// and the view's own selection while it has the keyboard), as offsets in the model's text, before the block is
+    /// and the view's own selection while it has the keyboard, or had it last), as offsets in the model's text, before the block is
     /// shown afresh (a new theme or text size, an image loaded): a render from the model shows none of the spaces a save
     /// dropped that the view showed, so they're placed again in what it shows then (`placeHeld(_:inLeaf:in:)`). `nil`
     /// where the view shows no more than the model holds, or holds none of them.
@@ -73,7 +73,7 @@ extension BlockListView {
             held.selection = DocumentSelection(anchor: inModel(selection.anchor), focus: inModel(selection.focus))
         }
         // A composition's text is no more the model's than the spaces: the block keeps it as it is.
-        if window?.firstResponder === view, !view.hasMarkedText() {
+        if window?.firstResponder === view || keyboardBlock === view, !view.hasMarkedText() {
             let range = view.selectedRange()
             let anchor = view.anchorLocation
             held.own = (anchor: model(anchor), focus: model(anchor == range.location ? NSMaxRange(range) : range.location))
@@ -100,7 +100,7 @@ extension BlockListView {
             }
             selection = DocumentSelection(anchor: placed(kept.anchor, isEnd: !forward), focus: placed(kept.focus, isEnd: forward))
         }
-        if let own = held.own, window?.firstResponder === view {
+        if let own = held.own, window?.firstResponder === view || keyboardBlock === view {
             let forward = own.anchor <= own.focus
             let anchor = Self.viewLocation(shown(own.anchor, isEnd: !forward && own.anchor != own.focus), in: view)
             let focus = Self.viewLocation(shown(own.focus, isEnd: forward && own.anchor != own.focus), in: view)
@@ -257,7 +257,7 @@ struct HeldPlaces {
     let shown: String
     /// The list's selection, its ends in the block in the model's text.
     var selection: DocumentSelection?
-    /// The view's own selection, while it has the keyboard: where it started, and where it was moved to.
+    /// The view's own selection, while it has the keyboard or had it last: where it started, and where it was moved to.
     var own: (anchor: Int, focus: Int)?
 }
 

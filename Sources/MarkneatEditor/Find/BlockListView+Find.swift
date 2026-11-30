@@ -30,6 +30,9 @@ extension BlockListView {
     }
 
     private func findBarDidHide() {
+        if !isEditable {
+            concealSourceAsFindBarCloses()
+        }
         guard let window else {
             return
         }
@@ -49,9 +52,11 @@ extension BlockListView {
 
     /// The selection, or the caret, in find's offsets: what VoiceOver reads as selected, and where Find Next looks from.
     /// With neither (the find bar has the keyboard), `orLastCaret` takes where the person last was
-    /// (`lastSelectedRange()`), which a search goes on from rather than the top.
+    /// (`lastSelectedRange()`, or `keptPlace` once that block's view is pooled), which a search goes on from rather than
+    /// the top.
     func findSelectedRange(orLastCaret: Bool = false) -> NSRange {
-        guard let document, let range = selectedRange() ?? (orLastCaret ? lastSelectedRange() : nil) else {
+        let last = { self.lastSelectedRange() ?? self.keptSelection().map { ($0.start, $0.end) } }
+        guard let document, let range = selectedRange() ?? (orLastCaret ? last() : nil) else {
             return NSRange(location: 0, length: 0)
         }
         let text = DocumentText(document)
@@ -63,22 +68,6 @@ extension BlockListView {
         }
         let start = found(range.start)
         return NSRange(location: start, length: found(range.end) - start)
-    }
-
-    /// The blocks selected whole, or the selection or caret in the block that last had the keyboard, while that still
-    /// shows text that takes one: rendered HTML shown again, in the view that showed its source, has the caret at its
-    /// rendered text's end, which counts in source. What shows selected with the keyboard elsewhere, which the status
-    /// bar counts. In what the blocks show, as `commandRange()` is.
-    func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
-        if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
-            let last = blockSelection.range.upperBound - 1
-            let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
-            return (start, DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
-        }
-        guard let block = keyboardBlock, let item = item(of: block), holdsCaret(index.leaf(ofItem: item)) else {
-            return nil
-        }
-        return selectedRange(in: block)
     }
 
     /// Selects a match: in its block while the document has the keyboard, or as the list's selection while the find
@@ -103,8 +92,9 @@ extension BlockListView {
         let end = range.length == 0 || last == first ? start : shownPosition(ofModel: last, endingRange: true)
         showFound(from: start, to: end)
         // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
-        // it: while the find bar keeps the keyboard, no block takes it to say so.
-        concealSource(unlessShowing: first.index)
+        // it: while the find bar keeps the keyboard, no block takes it to say so. The match's block stays where it shows,
+        // which AppKit scrolls to only when it's out of sight.
+        concealSource(unlessShowing: first.index, keepingStill: mounted[index.firstItem(ofLeaf: first.index)]?.view)
     }
 
     /// Selects from `start` to `end` (where they show): in the block while the document has the keyboard, or as the
@@ -377,6 +367,8 @@ extension BlockListView {
         }
         let blocks = blockSelection
         let held = blocks == nil ? heldSelection() : nil
+        // Carried by `held`, which `putBack` selects in its place: kept, its offsets would be the text's before this.
+        keptPlace = nil
         // Where the view was, with HTML find showed the source of as tall as it shows: the commit may show it rendered.
         let revealed = revealedBlock.map { (block: $0, place: captureAnchor(columnGeometry())) }
         let count = document.leaves.count
@@ -449,13 +441,15 @@ extension BlockListView {
     }
 
     /// The selection or caret a replacement carries, in the model's text: the list's, or the one in the block that last
-    /// had the keyboard, its anchor where the person started it.
+    /// had the keyboard, its anchor where the person started it, kept once that block's view was pooled (`keptPlace`):
+    /// what AppKit's Replace replaces with nothing found, which then leaves a caret after the replacement, as for a
+    /// selection that still shows, rather than the kept range over text that's no longer what it held.
     private func heldSelection() -> DocumentSelection? {
         if let selection {
             return DocumentSelection(anchor: modelPosition(ofShown: selection.anchor), focus: modelPosition(ofShown: selection.focus))
         }
         guard let (start, end) = selectedRange() ?? lastSelectedRange() else {
-            return nil
+            return keptSelection().map { DocumentSelection(anchor: modelPosition(ofShown: $0.anchor), focus: modelPosition(ofShown: $0.focus)) }
         }
         let backward = keyboardBlock.map { $0.selectedRange().length > 0 && $0.anchorLocation == NSMaxRange($0.selectedRange()) } ?? false
         let (anchor, focus) = backward ? (end, start) : (start, end)

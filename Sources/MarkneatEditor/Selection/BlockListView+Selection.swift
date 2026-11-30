@@ -270,11 +270,16 @@ extension BlockListView {
     }
 
     /// Lets go of any block's own selection, which its text view would keep drawing (dimmed) over the list's: the
-    /// selection a drag or Shift-move started with before it left the block.
+    /// selection a drag or Shift-move started with before it left the block. So too one kept for a block whose view was
+    /// pooled (`keptPlace`), which it would show again as it scrolls back.
     func collapseBlockSelections() {
         for block in mounted.values where block.view.selectedRange().length > 0 {
             let range = block.view.selectedRange()
             block.view.setSelectedRange(NSRange(location: range.location, length: 0))
+        }
+        if let kept = keptPlace {
+            let start = min(kept.anchor, kept.focus)
+            keptPlace = KeptPlace(block: kept.block, leaf: kept.leaf, anchor: start, focus: start)
         }
     }
 

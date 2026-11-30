@@ -13,8 +13,9 @@ extension BlockListView {
 
     /// Measures every item, a run at a time off the main actor (those the list mounted as it took the document too, for
     /// the images they show), then loads the images any of them show and measures those items again at their images'
-    /// sizes (a web image's comes only with it). The blocks mounted so far are shown afresh by the pages that draw them,
-    /// at those sizes. Reports the share done; throws `CancellationError` when its task is cancelled.
+    /// sizes (a web image's comes only with it), with every row of a table one is in (`withTheirTables(_:in:)`). The
+    /// blocks mounted so far are shown afresh by the pages that draw them, at those sizes. Reports the share done; throws
+    /// `CancellationError` when its task is cancelled.
     ///
     /// Returns the images, which the caller holds until the pages are drawn: the store's cache may let go of any of them
     /// as the rest load (`ImageStore.loadNow(_:)`), and a page would draw a placeholder for it.
@@ -46,7 +47,7 @@ extension BlockListView {
         imageStore = imageStore.snapshot(of: references)
         renderCache.removeAll()
         if !withImages.isEmpty {
-            apply(await measureForPrint(withImages, document, geometry))
+            apply(await measureForPrint(withTheirTables(withImages, in: document), document, geometry))
         }
         try Task.checkCancellation()
         generation += 1
@@ -70,6 +71,8 @@ extension BlockListView {
         apply(Self.measuredForPrint(requests, in: document, theme: theme, images: imageContext))
         generation += 1
         unmountAll()
+        // The new width marked every table resized (`matchIndexWidth`), but every row was just measured in it.
+        columnChanges = TableColumnChanges()
     }
 
     /// Loads `references`, `printImageLoads` at a time, reporting the share loaded. Returns those that loaded.

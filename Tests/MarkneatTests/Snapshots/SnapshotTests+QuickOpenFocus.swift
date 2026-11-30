@@ -39,6 +39,33 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// Escape gives the keyboard back to the selection its block had once that block scrolled away, its view hidden in
+    /// the pool, without scrolling back to it.
+    @Test
+    @MainActor
+    func escapeFromQuickOpenAfterAScrollGivesTheSelectionBack() async throws {
+        let code = (1...200).map { "line \($0)" }.joined(separator: "\n")
+        let hosted = try await HostedWorkspace(files: ["Note.md": "First words here.\n\n```\n\(code)\n```\n"], open: "Note.md")
+        defer { hosted.close() }
+        let list = try await hosted.list()
+        list.select(anchor: DocumentPosition(index: 0, offset: 11), focus: DocumentPosition(index: 0, offset: 6))
+        let block = try #require(hosted.host.firstResponder as? TextBlockView)
+        hosted.window.showQuickOpen()
+        #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
+        // The code block alone fills the view at the end, so no block takes the paragraph's view from the pool.
+        list.scroll(toTop: list.scrollLimits.upper)
+        list.tileBlocks()
+        try #require(block.isHiddenOrHasHiddenAncestor)
+        let top = list.visibleTop
+        hosted.window.closeQuickOpen()
+        #expect(await hosted.settle { !hosted.quickOpenHasKeyboard && hosted.host.firstResponder !== hosted.host })
+        let focused = try #require(hosted.host.firstResponder as? TextBlockView)
+        #expect(list.caretPosition(in: focused)?.index == 0 && focused.selectedRange() == NSRange(location: 6, length: 5))
+        #expect(focused.anchorLocation == 11)
+        #expect(list.visibleTop == top)
+        await hosted.window.deactivate()
+    }
+
     /// Escape gives the keyboard back to a text field that had it (the sidebar's search), its caret where it was, not
     /// to the field editor it shared with Quick Open's field.
     @Test

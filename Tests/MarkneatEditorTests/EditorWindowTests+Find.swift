@@ -194,6 +194,44 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: 1)?.string == "foo bar foo")
     }
 
+    /// In a read-only file, closing the find bar shows HTML whose source find showed rendered again, which no block takes
+    /// the keyboard to do, its match selected with the block whole, as a selection takes rendered HTML.
+    @Test
+    func closingTheFindBarShowsReadOnlyHTMLRenderedAgain() throws {
+        let editing = Editing("Before.\n\n<p align=\"center\">foo bar foo</p>\n\nAfter.\n")
+        defer { editing.close() }
+        editing.list.isEditable = false
+        try Self.focusFindBar(editing)
+        editing.list.selectFound(Self.match("foo", inLeaf: 1, editing, occurrence: 1))
+        #expect(Self.view(editing, leaf: 1)?.string.hasPrefix("<p align") == true)
+        editing.list.isFindBarVisible = false
+        #expect(Self.view(editing, leaf: 1)?.string == "foo bar foo")
+        let end = DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1))
+        #expect(editing.list.selection == DocumentSelection(anchor: DocumentPosition(index: 1, offset: 0), focus: end))
+    }
+
+    /// Closing the find bar over a read-only match deep in a tall HTML source, the view's top inside it, keeps the block
+    /// in view as it shows rendered again, shorter: the top it held is past it. Scrolled away from it, the view stays.
+    @Test(arguments: [false, true])
+    func closingTheFindBarKeepsReadOnlyHTMLInView(scrolledAway: Bool) throws {
+        let filler = (1...30).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
+        let link = "https://example.com/" + String(repeating: "long/path/", count: 40)
+        let editing = Editing(filler + "\n\n<p align=\"center\"><a href=\"\(link)\">foo</a></p>\n\n" + filler + "\n")
+        defer { editing.close() }
+        let html = 30
+        editing.list.isEditable = false
+        try Self.focusFindBar(editing)
+        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        let source = try #require(Self.view(editing, leaf: html))
+        // Not scrolled away, the view's top is further into the source than the block shows rendered, below the bar.
+        editing.list.scroll(toTop: scrolledAway ? source.frameInList.maxY + 600 : source.frameInList.maxY - 100)
+        editing.list.tileBlocks()
+        editing.list.isFindBarVisible = false
+        let shown = Self.view(editing, leaf: html)
+        #expect(shown.map { $0.string == "foo" } ?? scrolledAway)
+        #expect((shown?.frameInList.intersects(editing.list.contentView.bounds) ?? false) != scrolledAway)
+    }
+
     /// A match in rendered HTML found from the find bar in a read-only file is selected where its source shows, so once
     /// the file can be edited, a paste over it replaces the match the person sees, not source they don't.
     @Test
@@ -223,6 +261,27 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("<p align") == true)
         editing.list.selectFound(Self.match("foo", inLeaf: 1, editing))
         #expect(Self.view(editing, leaf: 0)?.string == "foo bar")
+    }
+
+    /// Find going on from HTML whose source it showed to a match in a block below it holds that block still as the HTML
+    /// shows rendered again, shorter, rather than the top of what shows: the match stays where the person saw it.
+    @Test
+    func findGoingOnFromHTMLHoldsTheMatchStill() throws {
+        let filler = (1...30).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
+        let link = "https://example.com/" + String(repeating: "long/path/", count: 40)
+        let editing = Editing(filler + "\n\n<p align=\"center\"><a href=\"\(link)\">foo</a></p>\n\nfoo after\n\n" + filler + "\n")
+        defer { editing.close() }
+        let html = 30
+        try Self.focusFindBar(editing)
+        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        editing.list.scroll(toLeaf: html)
+        editing.list.tileBlocks()
+        #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
+        let below = try #require(Self.view(editing, leaf: html + 1))
+        let shown = below.frameInList.minY - editing.list.visibleTop
+        editing.list.selectFound(Self.match("foo", inLeaf: html + 1, editing))
+        #expect(Self.view(editing, leaf: html)?.string == "foo")
+        #expect(abs(below.frameInList.minY - editing.list.visibleTop - shown) < 0.5)
     }
 
     /// Replace All that empties the paragraph between two numbered lists joins them (`settleLists`): the later list's
@@ -289,6 +348,29 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == false)
         #expect(abs(clicked.frameInList.minY - editing.list.visibleTop - shown) < 0.5)
         #expect(editing.list.selection.map { $0.anchor.index == $0.focus.index } ?? true)
+    }
+
+    /// In a read-only file, a click on a divider below rendered HTML find showed the source of selects the divider: the
+    /// press is measured where the divider is once the HTML shows rendered again, not taken for the gap below it.
+    @Test
+    func aReadOnlyClickOnADividerBelowRevealedHTMLSelectsIt() throws {
+        let filler = (1...30).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
+        let link = "https://example.com/" + String(repeating: "long/path/", count: 40)
+        let editing = Editing(filler + "\n\n<p align=\"center\"><a href=\"\(link)\">foo</a></p>\n\n---\n\nAfter.\n")
+        defer { editing.close() }
+        let html = 30
+        editing.list.scroll(toLeaf: html - 2)
+        editing.list.tileBlocks()
+        editing.list.isEditable = false
+        editing.window.makeFirstResponder(editing.list.canvas)
+        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
+        // The source at the top, where the click's conceal holds the divider still by scrolling.
+        editing.list.scroll(toLeaf: html)
+        editing.list.tileBlocks()
+        let divider = try #require(Self.view(editing, leaf: html + 1))
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: divider.frameInList.midX, y: divider.frameInList.midY), to: nil))
+        #expect(editing.list.blockSelection == BlockSelection(anchor: html + 1, focus: html + 1))
     }
 
     /// A scattered in-place commit (`commitStructural(changing:)`, as formatting across blocks makes) whose run above the

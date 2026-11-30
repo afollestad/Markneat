@@ -114,6 +114,38 @@ extension BlockListView {
         return true
     }
 
+    /// `items`, which show images print has just loaded, with every row of each table one of them is in: those tables'
+    /// columns and the image rows' own widths are forgotten, having been sized from the images' placeholders (a web
+    /// image's size comes only with it), so every row is measured again in the columns the images give
+    /// (`measureEverything(progress:)`; in print layout an image loading forgets nothing, `imageDidLoad`).
+    func withTheirTables(_ items: [Int], in document: MarkdownDocument) -> [Int] {
+        var all = Set(items)
+        var tables: Set<UInt64> = []
+        for item in items {
+            let leafIndex = index.leaf(ofItem: item)
+            guard leafIndex < document.leaves.count, let table = Self.tableID(of: document.leaves[leafIndex].kind) else {
+                continue
+            }
+            tableRowWidths[document.leaves[leafIndex].id] = nil
+            guard tables.insert(table).inserted else {
+                continue
+            }
+            // Not through `forgetColumns(of:)`: noted as forgotten, the next layout would mark the table resized, and idle
+            // measuring would take its rows back to estimates while print cuts pages from their heights.
+            tableColumnWidths[table] = nil
+            var first = leafIndex
+            while first > 0, Self.tableID(of: document.leaves[first - 1].kind) == table {
+                first -= 1
+            }
+            var row = first
+            while row < document.leaves.count, Self.tableID(of: document.leaves[row].kind) == table {
+                all.insert(index.firstItem(ofLeaf: row))
+                row += 1
+            }
+        }
+        return all.sorted()
+    }
+
     /// Forgets every table's columns and rows' widths, for another document or look. Not how they changed: a look that
     /// lays text out anew takes every row for an estimate (`BlockHeightIndex.relayOut()`), measured again in the new
     /// columns, and an accent, the one look left that doesn't, moves no column.

@@ -7,11 +7,15 @@ extension EditorController {
         listView?.caretPosition()
     }
 
-    /// Where the caret was in the block that last had the keyboard, while its view still shows that block: what a click
-    /// elsewhere (the sidebar's search results) leaves behind, which `caret()`, reading the keyboard's holder, misses.
+    /// Where the caret was in the block that last had the keyboard (the start of a selection): what a click elsewhere (the
+    /// sidebar's search results) leaves behind, which `caret()`, reading the keyboard's holder, misses. Kept by its block
+    /// once that block's view is pooled (`BlockListView.keptPlace`).
     public func lastCaret() -> DocumentPosition? {
-        guard let view = listView, let block = view.keyboardBlock else {
+        guard let view = listView else {
             return nil
+        }
+        guard let block = view.keyboardBlock else {
+            return view.keptSelection()?.start
         }
         return view.caretPosition(in: block)
     }

@@ -62,6 +62,25 @@ extension BlockListView {
         reshow([revealed], keeping: view)
     }
 
+    /// The find bar closed in a read-only file: HTML whose source find showed shows rendered again, which no block takes
+    /// the keyboard to do, with a match in it selected whole, as a selection takes rendered HTML, so ⌘C still copies it.
+    func concealSourceAsFindBarCloses() {
+        guard let revealed = revealedBlock, let document else {
+            return
+        }
+        let match = selection.flatMap { $0.isEmpty || $0.anchor.index != $0.focus.index ? nil : $0.anchor.index }
+        let shown = match.flatMap { mounted[index.firstItem(ofLeaf: $0)]?.view.frameInList.intersects(contentView.bounds) } ?? false
+        concealSource(unlessShowing: nil)
+        if let match, match < document.leaves.count, document.leaves[match].id == revealed {
+            let end = DocumentPosition(index: match, offset: length(ofLeaf: match))
+            selection = DocumentSelection(anchor: DocumentPosition(index: match, offset: 0), focus: end)
+            // Shorter, it can be above the top it held, inside its source, when it showed; scrolled away, it stays so.
+            if shown {
+                reveal(index.firstItem(ofLeaf: match))
+            }
+        }
+    }
+
     /// A click, with no drag, at `position` in a block that shows other than its text: a divider is selected whole, so
     /// Delete takes it away, and rendered HTML shows its source, the caret at the end of it nearer the click.
     func clickedWholeBlock(at position: DocumentPosition) {
