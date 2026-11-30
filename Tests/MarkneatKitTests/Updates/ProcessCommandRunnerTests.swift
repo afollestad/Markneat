@@ -65,16 +65,18 @@ struct ProcessCommandRunnerTests {
         // A wrapper that backgrounds its child instead of `exec`ing it. `terminate()` signals the whole process
         // group, so the child ignores SIGTERM to outlive the wrapper while holding the inherited pipes; it reports
         // its PID only once the trap is set.
-        try await expectTimeoutReturns(script: #"/bin/sh -c 'trap "" TERM; echo $$ > "$1"; exec /bin/sleep 60' sh "$1" & wait"#)
+        try await expectTimeoutReturns(script: #"/bin/sh -c 'trap "" TERM; exec 3<>"$1"; echo $$ >&3; exec /bin/sleep 60' sh "$1" & wait"#)
     }
 
     @Test
     func aProcessIgnoringSIGTERMIsKilledAfterTheGracePeriod() async throws {
-        try await expectTimeoutReturns(script: #"trap "" TERM; echo $$ > "$1"; exec /bin/sleep 60"#)
+        try await expectTimeoutReturns(script: #"trap "" TERM; exec 3<>"$1"; echo $$ >&3; exec /bin/sleep 60"#)
     }
 
     /// Runs `script` with a FIFO path as `$1`. The timeout fires only once the script has written a PID to it, so the
-    /// interruption meets the state under test; the grace period then expires at once.
+    /// interruption meets the state under test; the grace period then expires at once. The script opens the FIFO
+    /// read-write (`exec 3<>`), which never waits for a reader: one opened for writing alone would, and a run cut short
+    /// before the test read it left the shell, which ignores SIGTERM, blocked there for good.
     private func expectTimeoutReturns(script: String) async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -97,7 +99,8 @@ struct ProcessCommandRunnerTests {
     }
 }
 
-/// The first wait blocks until the script writes its PID to the FIFO; later waits return at once.
+/// The first wait blocks until the script writes its PID to the FIFO; later waits return at once. It reads what's
+/// there, not to the end: the script's sleep holds the FIFO open until it's killed.
 private final class FIFOGate: Sendable {
     private let fifo: URL
     private let state = Mutex<(opened: Bool, pid: Int32?)>((false, nil))
@@ -122,7 +125,7 @@ private final class FIFOGate: Sendable {
         // Opening a FIFO for reading blocks until the writer opens it, so read off the cooperative pool.
         let text = await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
-                let data = FileHandle(forReadingAtPath: fifo.path)?.readDataToEndOfFile() ?? Data()
+                let data = FileHandle(forReadingAtPath: fifo.path)?.availableData ?? Data()
                 continuation.resume(returning: String(bytes: data, encoding: .utf8) ?? "")
             }
         }

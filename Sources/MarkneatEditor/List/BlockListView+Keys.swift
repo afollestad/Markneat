@@ -186,7 +186,8 @@ extension BlockListView {
     /// sort, text into inline or the reverse, which a join would keep only the display text of (a link's address, an
     /// image's Markdown gone), unless it's empty, when it simply goes, and rendered HTML, whose source nobody sees. Where
     /// no join can be made, an empty block Backspace is pressed in goes too (as one made by a click below a trailing
-    /// table), the caret going back before it.
+    /// table), the caret going back before it, or on to the block after where it would cross a block too large to show
+    /// whole.
     private func mergeBackward(_ leafIndex: Int) {
         // A table row's cells join nothing: the row would lose them.
         guard let document, leafIndex > 0, !Self.isTableRow(document.leaves[leafIndex].kind) else {
@@ -207,11 +208,21 @@ extension BlockListView {
                 moveHorizontally(from: item, backward: true)
                 return
             }
-            // Found first, by leaf (before this one, so its index stays as this block goes), with the caret still here
-            // for undo to put back; shown only once the edit lands (`placeCaret` shows HTML's source).
-            let target = caretLeaf(from: leafIndex, step: -1)
-            if commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }), let target {
-                placeCaret(at: DocumentPosition(index: target, offset: Int.max))
+            // Found first, by leaf, with the caret still here for undo to put back; shown only once the edit lands
+            // (`placeCaret` shows HTML's source). Never across a block too large to show whole, which would take the view
+            // thousands of points away: past one before, the caret goes to the start of the block after (one index
+            // nearer once this block goes), and with neither, the block stays, as the only place the caret can be.
+            let target: DocumentPosition
+            if let before = caretLeaf(from: leafIndex, step: -1, crossingHuge: false) {
+                target = DocumentPosition(index: before, offset: Int.max)
+            } else if let after = caretLeaf(from: leafIndex, step: 1, crossingHuge: false) {
+                target = DocumentPosition(index: after - 1, offset: 0)
+            } else {
+                emptyBlockStays(leafIndex)
+                return
+            }
+            if commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }) {
+                placeCaret(at: target)
             }
             return
         }
@@ -224,6 +235,20 @@ extension BlockListView {
         }
         if landed, let joined {
             placeCaret(at: joined)
+        }
+    }
+
+    /// Backspace in the empty block at `leafIndex`, the only one the caret can be in this side of a block too large to show
+    /// whole: a heading or code block becomes a paragraph, as typing `## ` and Return there might have made one; a
+    /// paragraph stays.
+    private func emptyBlockStays(_ leafIndex: Int) {
+        switch document?.leaves[leafIndex].kind {
+        case .heading, .code:
+            if commitStructural(touching: leafIndex, { $0.changeKind(at: leafIndex, to: .paragraph) }) {
+                placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
+            }
+        default:
+            NSSound.beep()
         }
     }
 
@@ -297,7 +322,7 @@ extension BlockListView {
 
     /// ⌘↑ or ⌘↓: the caret goes to the start of the first block that takes typing, or the end of the last, and the view
     /// to the document's start or end, past any block that doesn't.
-    private func moveToDocumentEdge(end: Bool) {
+    func moveToDocumentEdge(end: Bool) {
         guard let document else {
             return
         }

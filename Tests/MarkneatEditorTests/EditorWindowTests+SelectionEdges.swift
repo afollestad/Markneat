@@ -1,0 +1,165 @@
+import AppKit
+import MarkneatKit
+import Testing
+
+@testable import MarkneatEditor
+
+/// A selection across blocks at its edges: where it starts against a block it shows nothing of, a drag from below a
+/// divider, ⌘↑ and ⌘↓, and a paste over selected blocks.
+extension EditorWindowTests {
+    /// ⌘↓ or ⌘↑ with a selection across blocks leaves it, the caret going to the document's edge, as from a caret in a
+    /// block, rather than only scrolling with the selection kept for the next key.
+    @Test(arguments: [false, true])
+    func commandArrowsLeaveASelectionAcrossBlocks(toEnd: Bool) {
+        let editing = Editing("First words.\n\nSecond words.\n\nThird words.\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 1, offset: 4))
+        #expect(editing.list.selection != nil)
+        let selector = toEnd ? #selector(NSResponder.moveToEndOfDocument(_:)) : #selector(NSResponder.moveToBeginningOfDocument(_:))
+        editing.list.canvas.doCommand(by: selector)
+        #expect(editing.list.selection == nil)
+        #expect(editing.caret == (toEnd ? DocumentPosition(index: 2, offset: 12) : DocumentPosition(index: 0, offset: 0)))
+
+        // Blocks selected (Esc) go too, rather than stay selected off screen for the next key to delete.
+        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
+        editing.list.canvas.doCommand(by: selector)
+        #expect(editing.list.blockSelection == nil)
+        #expect(editing.caret == (toEnd ? DocumentPosition(index: 2, offset: 12) : DocumentPosition(index: 0, offset: 0)))
+    }
+
+    /// A selection starting at a block's very end (⇧↓ from a line's end) shows nothing of that block selected, and Esc
+    /// selects only the blocks after it; only the break between two blocks selects the first.
+    @Test(arguments: [(3, 1..<2), (0, 0..<1)])
+    func escOnASelectionFromABlocksEndSelectsTheBlocksAfter(endOffset: Int, selected: Range<Int>) {
+        let editing = Editing("First.\n\nSecond.\n\nThird.\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: endOffset))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(editing.list.blockSelection?.range == selected)
+    }
+
+    /// A selection starting before the end of all a block shows, past its model's end, takes the block in for Esc, as
+    /// its last characters show selected.
+    @Test
+    func aSelectionFromPastTheModelsEndTakesInWhatItShows() {
+        let editing = Self.droppedSpace("Intro.\n\nabc\ndef ghi\n\nNext.\n", leaf: 1)
+        defer { editing.close() }
+        #expect(Self.view(editing, leaf: 1)?.string == "abc  def ghi")
+        editing.list.select(anchor: DocumentPosition(index: 1, offset: 11), focus: DocumentPosition(index: 2, offset: 3))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(editing.list.blockSelection?.range == 1..<3)
+    }
+
+    /// ⌥⌘↓ with a selection starting at a block's very end moves only the blocks it shows selected, and the selection
+    /// goes along from the moved block's start.
+    @Test
+    func movingASelectionFromABlocksEndLeavesThatBlock() {
+        let editing = Editing("First.\n\nSecond.\n\nThird.\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 3))
+        editing.list.moveBlock(down: true)
+        #expect(editing.markdown == "First.\n\nThird.\n\nSecond.\n")
+        #expect(editing.list.selection == nil)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 3))
+    }
+
+    /// A drag from the gap below a divider into the paragraph under it selects the paragraph's text alone, as a click
+    /// there puts the caret in the paragraph: the divider isn't taken in, for Backspace to delete. One up from there, or
+    /// from above ending there, takes the divider, so Delete leaves the paragraphs on either side apart.
+    @Test(arguments: [false, true])
+    func aDragFromBelowADividerSelectsOnlyTheTextUnderIt(upward: Bool) throws {
+        let editing = Editing("Intro.\n\n---\n\nAfter words.\n")
+        defer { editing.close() }
+        let below = try Self.belowTheDivider(in: editing)
+        try editing.drag(from: below, through: [try editing.point(2, 5)])
+        #expect(editing.list.selection == nil)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 5))
+
+        if upward {
+            try editing.drag(from: below, through: [try editing.point(0, 3)])
+        } else {
+            try editing.drag(from: try editing.point(0, 3), through: [below])
+        }
+        #expect(editing.list.selection?.end == DocumentPosition(index: 1, offset: 0))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == "Int\n\nAfter words.\n")
+    }
+
+    /// A shift-drag up from the gap below a divider with nothing to extend from (the divider selected as a block, the
+    /// canvas holding the keyboard) is a plain press's: it goes from the divider, so Delete keeps the paragraphs apart.
+    @Test
+    func aShiftDragUpFromBelowADividerWithNothingToExtendGoesFromIt() throws {
+        let editing = Editing("Intro.\n\n---\n\nAfter words.\n")
+        defer { editing.close() }
+        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
+        let below = try Self.belowTheDivider(in: editing)
+        let into = try editing.point(0, 3)
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: .shift, timestamp: 0, windowNumber: editing.window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ))
+        }
+        let events = [try mouse(.leftMouseDragged, at: into), try mouse(.leftMouseUp, at: into)]
+        editing.list.dragEvents = { follow in
+            for event in events {
+                guard follow(event) else {
+                    return
+                }
+            }
+        }
+        defer { editing.list.dragEvents = nil }
+        editing.list.trackSelection(from: try mouse(.leftMouseDown, at: below), extending: true)
+        #expect(editing.list.selection?.end == DocumentPosition(index: 1, offset: 0))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == "Int\n\nAfter words.\n")
+    }
+
+    /// In the window, a point in the gap between `editing`'s divider (leaf 1) and the paragraph after it.
+    private static func belowTheDivider(in editing: Editing) throws -> NSPoint {
+        let item = editing.list.index.firstItem(ofLeaf: 2)
+        try #require(editing.list.index.gap(ofItem: item) > 2)
+        let top = editing.list.columnGeometry().top + editing.list.index.y(ofItem: item) + 1
+        return editing.list.canvas.convert(NSPoint(x: editing.list.columnGeometry().leading + 4, y: top), to: nil)
+    }
+
+    /// A paste over a selection from a divider to the end of a table with no body rows, the document's last, lands in
+    /// a paragraph where the selection started.
+    @Test
+    func pastingOverASelectionToAHeaderOnlyTableAtTheEndLandsInAParagraph() {
+        let editing = Editing("Intro\n\n---\n\n| a |\n| - |\n")
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("x", forType: .string)
+        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 2, offset: editing.list.length(ofLeaf: 2)))
+        editing.list.paste(asPlainText: false)
+        #expect(editing.markdown == "Intro\n\nx\n")
+    }
+
+    /// Paste over selected blocks that take a list item's first block but not the rest of it: the rest follows the
+    /// pasted block, as after a join, rather than staying under a marker with nothing of its own (both items selected)
+    /// or going to the item before (one item after another); where no item takes it, it lifts out, as after a join.
+    @Test(arguments: [
+        ("- a\n- b\n  - c\n", 0...1, "- x\n  - c\n"),
+        ("- a\n- b\n  - c\n", 1...1, "- a\n- x\n  - c\n"),
+        ("- a\n- b\n- c\n  - d\n", 1...2, "- a\n- x\n  - d\n"),
+        // A loose list (its item holds a blank line): the new item is written loose.
+        ("- p\n- a\n\n  more\n", 1...1, "- p\n\n- x\n\n  more\n"),
+        ("Intro\n\n- a\n  - c\n", 0...1, "x\n\n- c\n"),
+        // A paragraph left in the second item joins the pasted one's, as after a join.
+        ("- a\n- b\n\n  more\n", 0...1, "- x\n\n  more\n")
+    ])
+    func pastingOverAnItemsFirstBlockKeepsItsRestAfterThePaste(_ markdown: String, blocks: ClosedRange<Int>, _ pasted: String) {
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("x", forType: .string)
+        editing.list.selectBlocks(BlockSelection(anchor: blocks.lowerBound, focus: blocks.upperBound))
+        editing.list.paste(asPlainText: false)
+        #expect(editing.markdown == pasted)
+    }
+}

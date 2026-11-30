@@ -121,8 +121,9 @@ extension MarkdownDocument {
         return index..<(index + blocks.count)
     }
 
-    /// Removes the leaves in `range`, leaving the rest of an item whose first block went in it: a paste puts blocks in
-    /// its place, and keys remove empty blocks and table rows. Selected blocks deleted go through `deleteBlocks(_:)`.
+    /// Removes the leaves in `range`, leaving the rest of an item whose first block went in it: a paste over them puts
+    /// blocks in its place (`paste(_:overBlocks:)`), and keys remove empty blocks and table rows. Selected blocks deleted
+    /// go through `deleteBlocks(_:)`.
     public mutating func delete(_ range: Range<Int>) {
         removeLeaves(range)
         joinAdjacentLists(at: range.lowerBound)
@@ -168,7 +169,10 @@ extension MarkdownDocument {
 
     /// Deletes the text from `start` to `end`. Leaves strictly between go, and the two ends join, the first's kind
     /// winning, where the first can take the other's text: not a divider, a table row, or an empty container, nor a
-    /// code or other text block a paragraph's links or images would join. Returns where the caret goes.
+    /// code or other text block a paragraph's links or images would join. Returns where the caret goes, never past the
+    /// document's end: blocks taken whole to it (a divider, a table, and the delimiter row a header's repair takes with
+    /// it) leave an empty paragraph in the first one's containers, where what's typed or pasted over them goes, rather
+    /// than at the end of the block before, which it would join.
     ///
     /// `whole` holds the leaves (by index) shown as something other than their text, such as rendered HTML, whose
     /// offsets count in text nobody sees: an end in one joins nothing, as a divider's doesn't, so its source never becomes
@@ -183,6 +187,24 @@ extension MarkdownDocument {
     /// the lists that meet, unless not `settling`: the end's containers go in `ended` instead, for a caller typing more
     /// lines at the joint (`replaceText`) to settle once they're in, so the rest follows the last, and join the lists.
     mutating func delete(
+        from start: DocumentPosition,
+        to end: DocumentPosition,
+        whole: Set<Int>,
+        settling: Bool,
+        ended: inout ContainerPath?
+    ) -> DocumentPosition {
+        let first = min(start, end).index
+        let containers = first < leaves.count ? leaves[first].containers : .root
+        let position = deleteText(from: start, to: end, whole: whole, settling: settling, ended: &ended)
+        // Checked once the tables are repaired: a header taken to the end leaves its delimiter row, which goes then.
+        guard position.index >= leaves.count else {
+            return position
+        }
+        insert([(kind: .paragraph, content: .inline(.empty))], at: leaves.count, containers: containers)
+        return DocumentPosition(index: leaves.count - 1, offset: 0)
+    }
+
+    private mutating func deleteText(
         from start: DocumentPosition,
         to end: DocumentPosition,
         whole: Set<Int>,
@@ -419,32 +441,6 @@ extension MarkdownDocument {
             leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
         }
         return true
-    }
-
-    /// A new item after `item` (in the leaf at `index`): it repeats the number when the list repeats one (`1.` on every
-    /// item), and counts on otherwise.
-    mutating func newItem(after item: ListItemFrame, near index: Int, task: Bool?) -> ListItemFrame {
-        var sibling = item.nextSibling(itemID: makeIdentifier(), task: task)
-        if case let .ordered(start, number, delimiter) = item.marker, repeatsNumbers(of: item, near: index) {
-            sibling.marker = .ordered(start: start, number: number, delimiter: delimiter)
-            sibling.contentIndent = item.contentIndent
-        }
-        return sibling
-    }
-
-    /// Whether the nearest other item of `item`'s list carries the same number.
-    func repeatsNumbers(of item: ListItemFrame, near index: Int) -> Bool {
-        func otherItem(in leaf: Leaf) -> ListItemFrame? {
-            leaf.containers.frames.lazy.compactMap { frame -> ListItemFrame? in
-                guard case .listItem(let other) = frame, other.listID == item.listID, other.itemID != item.itemID else {
-                    return nil
-                }
-                return other
-            }.first
-        }
-        let nearby = stride(from: index - 1, through: max(index - 64, 0), by: -1).lazy.compactMap { otherItem(in: leaves[$0]) }.first
-            ?? (index + 1..<min(index + 64, leaves.count)).lazy.compactMap { otherItem(in: leaves[$0]) }.first
-        return nearby?.marker == item.marker
     }
 
     // MARK: Content

@@ -154,6 +154,8 @@ extension TextBlockView {
             attributes[SemanticAttributes.spanKey(Self.typedSpans)] = SpanToken(format.style, isTurnedOn: true)
         } else {
             for key in keys {
+                // Turned off, it no longer outlives the text typed with it, deleted whole.
+                (attributes[key] as? SpanToken)?.isTurnedOn = false
                 attributes[key] = nil
             }
             // Its run no longer reads as written.

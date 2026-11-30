@@ -60,10 +60,13 @@ extension BlockListView {
         } else if let (anchor, focus) = selected {
             // An end at the start of the block after the unit, which the selection only reached (`selectedLeaves()`), stayed
             // put: the selection ends at the end of the unit, not at the start of the block now after it, which a divider
-            // there would count as selected.
+            // there would count as selected. One at the end of the block before, which it only started at, starts the unit.
             func moved(_ position: DocumentPosition) -> DocumentPosition {
                 if unit.range.contains(position.index) {
                     return DocumentPosition(index: position.index + shift, offset: position.offset)
+                }
+                if position.index < unit.range.lowerBound {
+                    return DocumentPosition(index: landed.lowerBound, offset: 0)
                 }
                 return DocumentPosition(index: landed.upperBound - 1, offset: length(ofLeaf: landed.upperBound - 1))
             }

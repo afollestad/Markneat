@@ -80,7 +80,9 @@ extension DocumentEditFuzzTests {
     }
 
     /// Duplicates a few blocks, or copies a stretch of the document and pastes it somewhere (`throughPasteboard`, as read
-    /// back from the pasteboard), into a table row's cell as the editor pastes there, and describes it.
+    /// back from the pasteboard), and describes it. Half the pastes that land in a table row go into its cell as the
+    /// editor pastes there; the rest, and every paste into code, HTML, raw or front matter, go in as Markdown at the
+    /// place (`paste(_:at:)`), not as the text the editor types into those blocks.
     static func randomCopy(of document: inout MarkdownDocument, throughPasteboard: Bool = false, using random: inout SeededGenerator) -> String? {
         let count = document.leaves.count
         guard count > 0 else {

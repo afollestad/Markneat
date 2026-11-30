@@ -323,6 +323,32 @@ extension MarkdownDocument {
         let lastLine = lines.split(separator: 10, omittingEmptySubsequences: false).last ?? []
         return LineClassifier.isMarkerOnly(lastLine)
     }
+
+    /// A new item after `item` (in the leaf at `index`): it repeats the number when the list repeats one (`1.` on every
+    /// item), and counts on otherwise.
+    mutating func newItem(after item: ListItemFrame, near index: Int, task: Bool?) -> ListItemFrame {
+        var sibling = item.nextSibling(itemID: makeIdentifier(), task: task)
+        if case let .ordered(start, number, delimiter) = item.marker, repeatsNumbers(of: item, near: index) {
+            sibling.marker = .ordered(start: start, number: number, delimiter: delimiter)
+            sibling.contentIndent = item.contentIndent
+        }
+        return sibling
+    }
+
+    /// Whether the nearest other item of `item`'s list carries the same number.
+    func repeatsNumbers(of item: ListItemFrame, near index: Int) -> Bool {
+        func otherItem(in leaf: Leaf) -> ListItemFrame? {
+            leaf.containers.frames.lazy.compactMap { frame -> ListItemFrame? in
+                guard case .listItem(let other) = frame, other.listID == item.listID, other.itemID != item.itemID else {
+                    return nil
+                }
+                return other
+            }.first
+        }
+        let nearby = stride(from: index - 1, through: max(index - 64, 0), by: -1).lazy.compactMap { otherItem(in: leaves[$0]) }.first
+            ?? (index + 1..<min(index + 64, leaves.count)).lazy.compactMap { otherItem(in: leaves[$0]) }.first
+        return nearby?.marker == item.marker
+    }
 }
 
 extension ContainerFrame {

@@ -173,7 +173,8 @@ extension BlockListView {
     }
 
     /// The leaves selected whole, or that the list's selection or the caret is in: not a block the selection reaches
-    /// only the start of, of which nothing shows selected (but a divider, whose start is its end, is in it).
+    /// only the start of, nor one it starts at the end of, of whose text nothing shows selected (but a divider, whose
+    /// start is its end, is in it, as is an empty block it starts in).
     func selectedLeaves() -> Range<Int>? {
         if let blockSelection {
             return blockSelection.range
@@ -181,9 +182,17 @@ extension BlockListView {
         guard let range = selectedRange() else {
             return nil
         }
-        let end = range.end
-        let reachesOnlyStart = end.index > range.start.index && end.offset == 0 && (holdsCaret(end.index) || length(ofLeaf: end.index) > 0)
-        return range.start.index..<(end.index + (reachesOnlyStart ? 0 : 1))
+        let (start, end) = (range.start, range.end)
+        let reachesOnlyStart = end.index > start.index && end.offset == 0 && (holdsCaret(end.index) || length(ofLeaf: end.index) > 0)
+        // As its view shows it, past spaces a save dropped, of which a start before the end selects some; read only for a
+        // start at the model's end, as menus ask this as they open (`validateEditItem`), and the view can show no less.
+        let startsAtEnd = end.index > start.index && start.offset >= length(ofLeaf: start.index) && {
+            let shown = shownLength(ofLeaf: start.index)
+            return shown > 0 && start.offset >= shown
+        }()
+        let leaves = (start.index + (startsAtEnd ? 1 : 0))..<(end.index + (reachesOnlyStart ? 0 : 1))
+        // Only the break between two blocks: the first, whose line end shows selected.
+        return leaves.isEmpty ? start.index..<(start.index + 1) : leaves
     }
 
     /// Whether Format ▸ Indent (or, `outward`, Outdent) can act now: Outdent takes any item a selected block is in

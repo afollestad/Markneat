@@ -31,8 +31,8 @@ nonisolated final class SpanToken: NSObject, @unchecked Sendable {
     let style: InlineStyle
     /// Whether it was turned on for typing at the caret (Format ▸ with nothing selected): a deletion of what was typed
     /// with it leaves it for typing on, as AppKit does (`TextBlockView.dropStylesDeletedWhole(at:)`), until the block is
-    /// shown afresh from the model.
-    let isTurnedOn: Bool
+    /// shown afresh from the model, or it's turned off again (`toggleTypingStyle`). Read and set on the main actor only.
+    var isTurnedOn: Bool
 
     init(_ style: InlineStyle, isTurnedOn: Bool = false) {
         self.style = style

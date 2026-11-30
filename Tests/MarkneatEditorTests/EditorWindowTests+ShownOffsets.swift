@@ -11,7 +11,7 @@ import Testing
 extension EditorWindowTests {
     /// `markdown` with a space typed before leaf `leaf`'s first line break, which a save then drops from the model while
     /// the block keeps showing it (the view's document set to the one read back, with no commit to take it back).
-    private static func droppedSpace(_ markdown: String, leaf: Int) -> Editing {
+    static func droppedSpace(_ markdown: String, leaf: Int) -> Editing {
         let editing = Editing(markdown)
         editing.place(leaf, 3)
         editing.type(" ")

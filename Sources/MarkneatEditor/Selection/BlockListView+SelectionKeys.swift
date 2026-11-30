@@ -301,6 +301,10 @@ extension BlockListView {
              #selector(NSResponder.moveWordRight(_:)), #selector(NSResponder.moveToEndOfLine(_:)),
              #selector(NSResponder.moveToEndOfParagraph(_:)):
             collapse(to: selection.end, backward: false)
+        case #selector(NSResponder.moveToBeginningOfDocument(_:)), #selector(NSResponder.moveToEndOfDocument(_:)):
+            // As from a caret in a block: the selection goes, rather than staying for the next key after a scroll.
+            self.selection = nil
+            moveToDocumentEdge(end: selector == #selector(NSResponder.moveToEndOfDocument(_:)))
         default:
             return false
         }
@@ -390,16 +394,8 @@ extension BlockListView {
         }
         self.selection = nil
         ensureABlock()
-        if let count = self.document?.leaves.count, count > 0, caret.index >= count {
-            // The blocks to the document's end went: the caret goes to the end of the block before them, where the
-            // selection started, or the nearest that takes it.
-            placeCaret(nearest: DocumentPosition(index: count - 1, offset: Int.max), backward: true)
-            if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
-                window?.makeFirstResponder(canvas)
-            }
-        } else {
-            placeCaretOrTakeKeyboard(at: caret)
-        }
+        // Blocks taken whole to the document's end leave an empty paragraph where they started (`delete(from:to:whole:)`).
+        placeCaretOrTakeKeyboard(at: caret)
         return caretPosition()
     }
 

@@ -130,6 +130,37 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 3, offset: 0))
     }
 
+    /// Backspace in an empty paragraph after a block too large to show whole never sends the caret across it: the
+    /// paragraph goes, the caret going to the start of the block after, and with none after, it stays, the view still.
+    @Test(arguments: [true, false])
+    func backspaceAfterAHugeBlockStaysOnItsSide(blockAfter: Bool) {
+        let editing = Editing("Intro.\n\n\(Self.hugeCode)\n" + (blockAfter ? "\nAfter.\n" : ""))
+        defer { editing.close() }
+        editing.list.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
+        editing.place(2, 0)
+        let shown = editing.list.contentView.bounds.minY
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.document.leaves.count == 3)
+        #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
+        #expect(editing.list.contentView.bounds.minY == shown)
+    }
+
+    /// An empty heading after a block too large to show whole, with no block after, becomes a paragraph on Backspace,
+    /// where the caret stays, rather than beep and keep writing `##`.
+    @Test
+    func backspaceInAnEmptyHeadingAfterAHugeBlockMakesItAParagraph() {
+        let editing = Editing("Intro.\n\n\(Self.hugeCode)\n")
+        defer { editing.close() }
+        editing.list.commitEdit(touching: 2) {
+            $0.insert([(kind: .heading(level: 2, style: .atx(closed: false)), content: .inline(.empty))], at: 2, containers: .root)
+        }
+        editing.place(2, 0)
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.document.leaves.count == 3)
+        #expect(editing.document.leaves[2].kind == .paragraph)
+        #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
+    }
+
     /// A click on a block too large to show whole leaves an empty selection there, which a paste can't go in: it changes
     /// nothing, rather than landing in a block beside it.
     @Test

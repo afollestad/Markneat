@@ -211,8 +211,9 @@ extension BlockListView {
 
     /// The place in the document nearest `point`, in the canvas: in a block's text where it holds a caret; at a block's
     /// start or end for one that doesn't, whichever half `point` is in; at the end of the block before, in the gap above
-    /// a block.
-    func position(at point: NSPoint) -> DocumentPosition? {
+    /// a block, or, `belowDivider`, at the start of that block where it holds a caret and the one before is a divider
+    /// (`position(at:movingFrom:)`).
+    func position(at point: NSPoint, belowDivider: Bool = false) -> DocumentPosition? {
         guard let document, index.count > 0 else {
             return nil
         }
@@ -230,6 +231,9 @@ extension BlockListView {
         let leafIndex = index.leaf(ofItem: item)
         let isFirstItem = index.firstItem(ofLeaf: leafIndex) == item
         if isFirstItem, leafIndex > 0, offsetY < index.y(ofItem: item) + index.gap(ofItem: item) {
+            if belowDivider, !holdsCaret(leafIndex - 1), length(ofLeaf: leafIndex - 1) == 0, holdsCaret(leafIndex) {
+                return DocumentPosition(index: leafIndex, offset: 0)
+            }
             return DocumentPosition(index: leafIndex - 1, offset: shownLength(ofLeaf: leafIndex - 1))
         }
         if holdsCaret(leafIndex), let view = mounted[item]?.view {
@@ -239,6 +243,26 @@ extension BlockListView {
         let top = blockTop(ofLeaf: leafIndex, geometry)
         let bottom = blockBottom(ofLeaf: leafIndex, geometry)
         return DocumentPosition(index: leafIndex, offset: point.y < (top + bottom) / 2 ? 0 : length(ofLeaf: leafIndex))
+    }
+
+    /// `position(at:)` for the press of a drag (`anchor` `nil`) or an end it moves from `anchor`: in the gap below a
+    /// divider, whose end is its start, the start of the block under it where it holds a caret, for the press and an end
+    /// at or before the anchor, so a drag from there into the block takes its text, not the divider, as a click there goes to
+    /// the block; and the divider for an end after the anchor, so Delete takes the divider rather than join the block
+    /// before it to the one after. (A drag up from such a press goes from the divider, `trackSelection`.)
+    func position(at point: NSPoint, movingFrom anchor: DocumentPosition?) -> DocumentPosition? {
+        guard let here = position(at: point) else {
+            return nil
+        }
+        // Only a divider's place can be the gap below one.
+        guard !holdsCaret(here.index), length(ofLeaf: here.index) == 0, let below = position(at: point, belowDivider: true),
+              below != here else {
+            return here
+        }
+        if let anchor, below > anchor {
+            return here
+        }
+        return below
     }
 
     // MARK: - Selecting

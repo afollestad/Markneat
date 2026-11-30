@@ -240,7 +240,8 @@ extension EditorWindowTests {
         #expect(emptied.markdown == "q\n")
     }
 
-    /// Bold turned on at the caret stays on through a typo deleted; typed over a selection, text takes its styles.
+    /// Bold turned on at the caret stays on through a typo deleted, but not once turned off again; typed over a
+    /// selection, text takes its styles.
     @Test
     func typingAfterADeletionKeepsAStyleTurnedOn() throws {
         let turnedOn = Editing("One two\n")
@@ -251,6 +252,17 @@ extension EditorWindowTests {
         turnedOn.press(#selector(NSResponder.deleteBackward(_:)))
         turnedOn.type("y")
         #expect(turnedOn.markdown == "One **y**two\n")
+
+        let turnedOff = Editing("One two\n")
+        defer { turnedOff.close() }
+        turnedOff.place(0, 4)
+        let view = try #require(turnedOff.focused)
+        view.toggleTypingStyle(.bold)
+        turnedOff.type("x")
+        view.toggleTypingStyle(.bold)
+        turnedOff.press(#selector(NSResponder.deleteBackward(_:)))
+        turnedOff.type("y")
+        #expect(turnedOff.markdown == "One ytwo\n")
 
         let typedOver = Editing("plain **bold** end\n")
         defer { typedOver.close() }

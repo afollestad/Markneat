@@ -28,10 +28,14 @@ extension SnapshotTests {
         let notes = try await FieldNotes()
         defer { notes.cleanUp() }
         let system = SidebarDragSystem(sleep: { _ in }, isEscapePressed: { false }, isPointerDown: { true }, isOptionPressed: { false })
-        let drag = SidebarDragController(model: notes.window, system: system, initialDrag: ("Reading List.md", CGPoint(x: 130, y: 30)))
-        drag.reducesMotion = true
+        // One drag per appearance: the sidebar tears its drag down as it goes, when the light capture's window closes.
+        func drag() -> SidebarDragController {
+            let drag = SidebarDragController(model: notes.window, system: system, initialDrag: ("Reading List.md", CGPoint(x: 130, y: 30)))
+            drag.reducesMotion = true
+            return drag
+        }
 
-        assertBothAppearances(SidebarView(model: notes.window, drag: drag), size: CGSize(width: 260, height: 300))
+        assertBothAppearances(SidebarView(model: notes.window, drag: drag()), size: CGSize(width: 260, height: 300))
         await notes.window.deactivate()
     }
 

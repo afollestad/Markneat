@@ -219,8 +219,8 @@ extension TextBlockView {
     /// The glyph under `point` (in the text container) in a table row, found on the line under it, where AppKit's own
     /// search found `found` off that line (`BlockLayoutManager`): TextKit 1 finds places as though a row's lines ran top to
     /// bottom in its text's order, which its cells' don't, so below the last cell's last line it finds the row's end.
-    /// `nil` where `found` is on that line, or outside a table row. It runs inside that search, so nothing it calls may
-    /// search by a point, which would come back here.
+    /// `nil` where `found` is on that line, or outside a table row. It runs inside that search, where a search by a point
+    /// it made would answer as AppKit's own, uncorrected (`BlockLayoutManager.isSearching`), so it makes none.
     func cellGlyph(at point: NSPoint, correcting found: Int) -> (glyph: Int, fraction: CGFloat)? {
         guard tableLook != nil, let layoutManager, found < layoutManager.numberOfGlyphs,
               // AppKit's glyph on a line holding the point is right, found without walking the cell's lines (thousands, pasted).

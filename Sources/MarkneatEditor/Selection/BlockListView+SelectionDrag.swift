@@ -20,9 +20,12 @@ extension BlockListView {
     @discardableResult
     func trackSelection(from event: NSEvent, extending: Bool) -> (Int) -> Int {
         var pressed = canvas.convert(event.locationInWindow, from: nil)
-        guard let found = position(at: pressed) else {
+        // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press.
+        let extendsFrom = extending ? shiftClickAnchor ?? selectionAnchorPosition() : nil
+        guard let found = position(at: pressed, movingFrom: extendsFrom) else {
             return { $0 }
         }
+        let pressedBelowDivider = extendsFrom == nil && isBelowADivider(found, pressedAt: pressed)
         if !isEditable, !extending {
             pressed = concealing(forClickAt: found, event)
         }
@@ -63,20 +66,42 @@ extension BlockListView {
             }
             holdsPress = holdsPress && max(abs(point.x - press.x), abs(point.y - press.y)) <= Self.pressSlop
             let pointer = canvas.convert(point, from: nil)
-            if !holdsPress, let focus = position(at: pointer) {
-                natively = natively && focus.index == anchor.index
-                select(anchor: anchor, focus: focus, natively: natively, affinity: affinity(at: pointer, for: focus))
+            if !holdsPress, let focus = position(at: pointer, movingFrom: anchor) {
+                let from = pressedBelowDivider && focus < anchor ? dividerAbove(anchor) ?? anchor : anchor
+                natively = natively && focus.index == from.index
+                select(anchor: from, focus: focus, natively: natively, affinity: affinity(at: pointer, for: focus))
             }
             return true
         }
         followDrag(follow)
+        endDrag(at: canvas.convert(point, from: nil), pressed: pressed, extending: extending)
+        return carry ?? { $0 }
+    }
+
+    /// Whether `found`, a press's place at `pressed` in the canvas, is the start of the block under a divider, pressed in
+    /// the gap between them (`position(at:movingFrom:)`): a drag up from there goes from the divider (`dividerAbove`),
+    /// so the selection never ends where Delete would join the blocks on either side of it.
+    private func isBelowADivider(_ found: DocumentPosition, pressedAt pressed: NSPoint) -> Bool {
+        found.offset == 0 && found.index > 0 && position(at: pressed) == DocumentPosition(index: found.index - 1, offset: 0)
+    }
+
+    /// The divider right above `place`'s block, while it is one (a reload can have changed it).
+    private func dividerAbove(_ place: DocumentPosition) -> DocumentPosition? {
+        guard place.index > 0, !holdsCaret(place.index - 1), length(ofLeaf: place.index - 1) == 0 else {
+            return nil
+        }
+        return DocumentPosition(index: place.index - 1, offset: 0)
+    }
+
+    /// The drag's button came up at `point` in the canvas: a selection in one block becomes its own, and a plain click
+    /// that selected nothing places the caret (`clicked(at:pressed:)`).
+    private func endDrag(at point: NSPoint, pressed: NSPoint, extending: Bool) {
         if let selection, selection.anchor.index == selection.focus.index {
-            select(anchor: selection.anchor, focus: selection.focus, affinity: affinity(at: canvas.convert(point, from: nil), for: selection.focus))
+            select(anchor: selection.anchor, focus: selection.focus, affinity: affinity(at: point, for: selection.focus))
         }
         if !extending, let selection, selection.isEmpty {
             clicked(at: selection.anchor, pressed: pressed)
         }
-        return carry ?? { $0 }
     }
 
     /// A plain click at `found` in a read-only file shows rendered HTML whose source find showed rendered again, as a

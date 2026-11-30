@@ -401,9 +401,10 @@ nonisolated public final class ImageStore: Sendable {
                 }
                 images.insert(decoded, for: key)
             } else {
-                // Kept, or drawing would ask again forever, until its file changes, or, retriable, a block showing it is
-                // shown afresh after `retryDelay` (`load(_:key:afresh:side:fit:)`); a size its header gave keeps the space
-                // it takes.
+                // Kept, or drawing would ask again forever, until its file changes, a print tries it again (a web image
+                // only if retriable, after `retryDelay`), or it's forgotten (`forget`), or, retriable, a block showing it
+                // is shown afresh after `retryDelay` (`load(_:key:afresh:side:fit:)`); a size its header gave keeps the
+                // space it takes.
                 entry.failed = true
                 entry.failedAt = elapsed()
                 entry.isRetriable = retriable

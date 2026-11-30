@@ -177,12 +177,8 @@ extension BlockListView {
         let whole = shownWhole(target)
         let committed = commitStructural(touching: target.start.index, named: name, selection: selection, refused: refused) { document in
             reconcile([target.start.index, target.end.index], in: &document)
-            var position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
-            if position.index >= document.leaves.count {
-                // The deletion took the document's last blocks (a table, a divider): the paste needs one to land in.
-                document.insert([(kind: .paragraph, content: .inline(.empty))], at: document.leaves.count, containers: .root)
-                position = DocumentPosition(index: document.leaves.count - 1, offset: 0)
-            }
+            // A deletion that took the document's last blocks whole (a table, a divider) leaves an empty paragraph there.
+            let position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
             end = document.paste(fragment, at: position)
         }
         if committed, let end {
@@ -293,7 +289,7 @@ extension BlockListView {
         view.insertText(text, replacementRange: view.selectedRange())
     }
 
-    /// Paste over selected blocks: they go, and the pasted blocks take their place, in their containers.
+    /// Paste over selected blocks: the pasted blocks take their place, in their containers (`paste(_:overBlocks:)`).
     private func pasteOverBlocks(_ fragment: DocumentFragment) {
         guard let blocks = blockSelection else {
             return
@@ -301,16 +297,7 @@ extension BlockListView {
         let range = blocks.range
         var end: DocumentPosition?
         let committed = commitStructural(touching: range.lowerBound, named: "Paste", blocks: blocks) { document in
-            let containers = document.leaves[range.lowerBound].containers
-            document.delete(range)
-            // An empty paragraph where they were, which the paste fills with blocks of their own kinds; after the table,
-            // when they were rows with more of it on both sides, which a paragraph between would cut in two.
-            var target = range.lowerBound
-            if target > 0, let rows = document.tableRows(around: target), rows.contains(target - 1) {
-                target = rows.upperBound
-            }
-            document.insert([(kind: .paragraph, content: .inline(.empty))], at: target, containers: containers)
-            end = document.paste(fragment, at: DocumentPosition(index: target, offset: 0))
+            end = document.paste(fragment, overBlocks: range)
         }
         if committed, let end {
             placeCaretOrTakeKeyboard(at: end)

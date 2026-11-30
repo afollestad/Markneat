@@ -58,8 +58,8 @@ nonisolated enum ImageDecoder {
                     stamp = FileStamp.of(url)
                 }
                 // There but not read (an iCloud download that failed, an I/O error), it may read later, unchanged. So is
-                // one never read (a folder named like an image, a file over `maxFileBytes`), tried again only at a stat's
-                // cost.
+                // one never read (a folder named like an image, a file over `maxFileBytes`): each try again after
+                // `retryDelay` costs a stat, a turn on the read queue, and a `didLoad` laying out the blocks showing it.
                 return Decode(image: image, isRetriable: data == nil && stamp != nil, stamp: stamp)
             }
         case .data(let url):

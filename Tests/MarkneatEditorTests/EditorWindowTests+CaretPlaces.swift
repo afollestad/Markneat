@@ -182,13 +182,16 @@ extension EditorWindowTests {
         #expect((editing.caret?.offset ?? .max) < 10)
     }
 
-    /// A selection deleted through the document's end, taking its last blocks whole, leaves the caret at the end of the
-    /// block before them, or of the nearest before that takes one, so typing goes on where the selection started.
+    /// A selection deleted through the document's end, taking its last blocks whole (a divider, a table), leaves an
+    /// empty paragraph where it started, with the caret, so what's typed next goes there, not on the end of the block
+    /// before.
     @Test(arguments: [
-        ("Intro\n\n---\n\n| a |\n| - |\n| b |\n", 1, "Introx\n"),
-        ("Intro\n\n---\n\n| a |\n| - |\n| b |\n", 2, "Introx\n\n---\n")
+        ("Intro\n\n---\n\n| a |\n| - |\n| b |\n", 1, "Intro\n\nx\n"),
+        ("Intro\n\n---\n\n| a |\n| - |\n| b |\n", 2, "Intro\n\n---\n\nx\n"),
+        // A table with no body rows: its delimiter row goes after the header, once the end is past.
+        ("Intro\n\n---\n\n| a |\n| - |\n", 1, "Intro\n\nx\n")
     ])
-    func deletingThroughTheEndLeavesTheCaretBeforeIt(_ markdown: String, from leaf: Int, _ typed: String) {
+    func deletingThroughTheEndLeavesAParagraphWhereItStarted(_ markdown: String, from leaf: Int, _ typed: String) {
         let editing = Editing(markdown)
         defer { editing.close() }
         let last = editing.document.leaves.count - 1
@@ -198,7 +201,7 @@ extension EditorWindowTests {
             natively: false
         )
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-        #expect(editing.caret == DocumentPosition(index: 0, offset: 5))
+        #expect(editing.caret == DocumentPosition(index: leaf, offset: 0))
         editing.type("x")
         #expect(editing.markdown == typed)
     }

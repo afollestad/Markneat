@@ -86,6 +86,10 @@ extension BlockListView {
             }
         case #selector(NSResponder.cancelOperation(_:)):
             blockSelection = nil
+        case #selector(NSResponder.moveToBeginningOfDocument(_:)), #selector(NSResponder.moveToEndOfDocument(_:)):
+            // As from a caret: the blocks go, rather than stay selected off screen for the next key to delete.
+            blockSelection = nil
+            moveToDocumentEdge(end: selector == #selector(NSResponder.moveToEndOfDocument(_:)))
         default:
             return false
         }
