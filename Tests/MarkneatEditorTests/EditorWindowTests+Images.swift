@@ -92,7 +92,8 @@ extension EditorWindowTests {
     }
 
     /// A resize writes the image as a tag; alone in its paragraph, as the HTML block a saved line of it reads back as.
-    /// Undo puts the Markdown back.
+    /// Undo puts the Markdown back. With no caret, an image in rendered HTML once it's resized selects its block, as redo
+    /// leaves it, and undo where it was HTML before too, rather than show its source with a caret at its start.
     @Test
     func resizingAnImageWritesATagAndUndoesInOneStep() throws {
         let folder = try TemporaryFolder()
@@ -104,7 +105,16 @@ extension EditorWindowTests {
             ImageResizeTarget(rect: .zero, leaf: leaf, block: editing.document.leaves[leaf].id, offset: offset, htmlImage: nil,
                               source: "a.png", maxWidth: 400)
         }
+        editing.window.makeFirstResponder(editing.list.canvas)
+        #expect(editing.caret == nil && editing.list.blockSelection == nil)
         editing.list.resizeImage(target(leaf: 0, offset: 0), width: 60, height: 40)
+        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+        let undoManager = editing.controller.undoManager
+        undoManager.undo()
+        undoManager.redo()
+        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.revealedBlock == nil)
+        editing.list.blockSelection = nil
         editing.list.resizeImage(target(leaf: 1, offset: 4), width: 30, height: 20)
         #expect(editing.document.leaves[0].kind == .htmlBlock)
         #expect(editing.markdown == """
@@ -115,17 +125,46 @@ extension EditorWindowTests {
             """)
         let html = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0,
                                      source: "a.png", maxWidth: 400)
+        #expect(editing.caret == nil && editing.list.blockSelection == nil)
         editing.list.resizeImage(html, width: 90, height: 60)
         #expect(editing.markdown.hasPrefix("<img src=\"a.png\" alt=\"a\" width=\"90\" height=\"60\">\n"))
-        for _ in 0..<3 {
-            editing.controller.undoManager.undo()
+        for step in [{ undoManager.undo() }, { undoManager.redo() }, { undoManager.undo() }] {
+            #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+            step()
+            #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+            #expect(editing.list.revealedBlock == nil)
+        }
+        for _ in 0..<2 {
+            undoManager.undo()
         }
         #expect(editing.markdown == "![a](a.png)\n\nSee ![a](a.png) here.\n")
     }
 
+    /// Resizing an image while the caret is in another block leaves the caret there with nothing selected, as undoing it
+    /// does.
+    @Test
+    func resizingAnImageElsewhereLeavesTheCaret() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("<img src=\"a.png\" width=\"40\" height=\"30\">\n\nWords here.\n")
+        defer { editing.close() }
+        try Self.loadImage(in: editing, folder: folder.url)
+        editing.place(1, 3)
+        let html = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0,
+                                     source: "a.png", maxWidth: 400)
+        editing.list.resizeImage(html, width: 60, height: 45)
+        #expect(editing.markdown.contains(#"width="60" height="45""#))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 3))
+        #expect(editing.list.blockSelection == nil)
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown.contains(#"width="40" height="30""#))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 3))
+        #expect(editing.list.blockSelection == nil)
+    }
+
     /// Resizing the image in the caret's block keeps the keyboard there without scrolling: the caret goes back where it
     /// was, above a tall image whose handle the pointer is on too, and an image alone, now an HTML block, is selected,
-    /// and stays so as it's sized again.
+    /// and stays so as it's sized again, and as that's undone, rendered still, not shown as its source.
     @Test
     func resizingAnImageKeepsTheKeyboardWhereItWas() throws {
         let folder = try TemporaryFolder()
@@ -161,6 +200,10 @@ extension EditorWindowTests {
         list.resizeImage(tag, width: 30, height: 20)
         #expect(editing.markdown.contains(#"<img src="a.png" alt="a" width="30" height="20">"#))
         #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown.contains(#"<img src="a.png" alt="a" width="60" height="40">"#))
+        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        #expect(list.revealedBlock == nil)
     }
 
     /// After a resize in the caret's block, ↓ goes on from where the caret now is, not the column the ↓ presses before

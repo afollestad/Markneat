@@ -80,7 +80,7 @@ extension DocumentEditFuzzTests {
     }
 
     /// Duplicates a few blocks, or copies a stretch of the document and pastes it somewhere (`throughPasteboard`, as read
-    /// back from the pasteboard), and describes it.
+    /// back from the pasteboard), into a table row's cell as the editor pastes there, and describes it.
     static func randomCopy(of document: inout MarkdownDocument, throughPasteboard: Bool = false, using random: inout SeededGenerator) -> String? {
         let count = document.leaves.count
         guard count > 0 else {
@@ -112,8 +112,20 @@ extension DocumentEditFuzzTests {
         let targetLength = document.leaves[target].kind == .thematicBreak ? 1 : document.content(at: target).length
         let offset = characterStart(Int.random(in: 0...targetLength, using: &random), inLeaf: target, of: document)
         let pasted = throughPasteboard ? copiedText.map { DocumentFragment(markdown: $0) } ?? Self.throughPasteboard(fragment) : fragment
+        let described = String(utf8: pasted.markdown).prefix(200).debugDescription
+        // Inside a table row, the editor pastes into the cell the caret or selection starts in, over what's selected of
+        // the row (`BlockListView.pasteIntoCell`).
+        if document.cells(at: target) != nil, Bool.random(using: &random) {
+            let other = characterStart(Int.random(in: 0...targetLength, using: &random), inLeaf: target, of: document)
+            // Nothing to put in the cell, the editor beeps and changes nothing.
+            guard document.cellPaste(pasted, inRowAt: target, from: min(offset, other), to: max(offset, other)).length > 0 else {
+                return nil
+            }
+            document.paste(pasted, inRowAt: target, from: min(offset, other), to: max(offset, other))
+            return "paste of \(described) into row \(target) over \(min(offset, other))..<\(max(offset, other))"
+        }
         document.paste(pasted, at: DocumentPosition(index: target, offset: offset))
-        return "paste of \(String(utf8: pasted.markdown).prefix(200).debugDescription) at \(target):\(offset)"
+        return "paste of \(described) at \(target):\(offset)"
     }
 
     /// `fragment` as the editor's paste reads it back from what its copy put on the pasteboard, as

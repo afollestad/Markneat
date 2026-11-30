@@ -34,11 +34,11 @@ nonisolated enum ImageDecoder {
     private static let readTurns = Turns(maxReadsAtOnce)
 
     /// The image `reference` names, decoded with no side longer than `side` pixels, or as `fit` comes to for the size its
-    /// header gives (or its own, when shorter), or `nil`
-    /// with whether trying again later could load it: only a web image whose server couldn't be reached (offline, say),
-    /// not one it answered with something that isn't an image. A file's comes with its stamp as the read found it (`nil`
-    /// with none there), taken on `reads` too: a stat waits on a slow volume as a read does. `read` reads a file, on
-    /// `reads`; a test's stand-in.
+    /// header gives (or its own, when shorter), or `nil` with whether trying again later could load it: a web image whose
+    /// server couldn't be reached (offline, say), or a file there that couldn't be read, not one that was read, or
+    /// answered, with something that isn't an image. A file's comes with its stamp as the read found it (`nil` with none
+    /// there), taken on `reads` too: a stat waits on a slow volume as a read does. `read` reads a file, on `reads`; a
+    /// test's stand-in.
     @concurrent
     static func decode(
         _ reference: ImageReference,
@@ -48,17 +48,20 @@ nonisolated enum ImageDecoder {
     ) async -> Decode {
         switch reference {
         case .file(let url):
-            let (image, stamp) = await onReads {
+            return await onReads {
                 // Stamped before it's read, so an edit made while it's read shows as a change at the next check.
                 var stamp = FileStamp.of(url)
-                let image = read(url).flatMap { decode($0, side: side, fit: fit) }
+                let data = read(url)
+                let image = data.flatMap { decode($0, side: side, fit: fit) }
                 if image != nil, stamp == nil {
                     // The file arrived as it was read: without a stamp, nothing would check it again.
                     stamp = FileStamp.of(url)
                 }
-                return (image, stamp)
+                // There but not read (an iCloud download that failed, an I/O error), it may read later, unchanged. So is
+                // one never read (a folder named like an image, a file over `maxFileBytes`), tried again only at a stat's
+                // cost.
+                return Decode(image: image, isRetriable: data == nil && stamp != nil, stamp: stamp)
             }
-            return Decode(image: image, stamp: stamp)
         case .data(let url):
             return Decode(image: await onReads { (try? Data(contentsOf: url)).flatMap { decode($0, side: side, fit: fit) } })
         case .remote(let url):
@@ -76,7 +79,8 @@ nonisolated enum ImageDecoder {
     /// What `decode(_:side:fit:read:)` came to.
     struct Decode: Sendable {
         var image: DecodedImage?
-        /// Whether a load that failed is worth trying again later: a web image's server couldn't be reached.
+        /// Whether a load that failed is worth trying again later: a web image's server couldn't be reached, or a file
+        /// there couldn't be read.
         var isRetriable = false
         /// A file's stamp as the read found it, `nil` with no file there (or no file).
         var stamp: FileStamp?

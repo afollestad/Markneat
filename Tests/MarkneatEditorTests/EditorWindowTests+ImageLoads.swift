@@ -8,8 +8,8 @@ import Testing
 @_spi(Benchmarks) @testable import MarkneatEditor
 
 /// Images following their sources: a file edited, added, or deleted since it loaded, a web image that couldn't be reached
-/// tried again, a print's pages cut around the images it loaded, and a web image too large dropped before it has all
-/// arrived.
+/// or a file that couldn't be read tried again, a print's pages cut around the images it loaded and checking their
+/// files, and a web image too large dropped before it has all arrived.
 extension EditorWindowTests {
     /// An image's file added after a load found nothing, edited, or deleted shows as it now is once its block is shown
     /// afresh, here by the app coming back to the front.
@@ -62,7 +62,7 @@ extension EditorWindowTests {
         try await waitUntil { loads.count == 1 }
         #expect(store.entry(for: reference.key)?.failed == true)
         host.isOffline = false
-        clock.advance(by: ImageStore.remoteRetryDelay - .seconds(1))
+        clock.advance(by: ImageStore.retryDelay - .seconds(1))
         store.load(reference, afresh: true)
         #expect(store.entry(for: reference.key)?.isLoading == false)
         clock.advance(by: .seconds(1))
@@ -82,7 +82,7 @@ extension EditorWindowTests {
         host.serving = Data("not an image".utf8)
         store.load(broken, afresh: true)
         try await waitUntil { loads.count == 4 }
-        clock.advance(by: ImageStore.remoteRetryDelay)
+        clock.advance(by: ImageStore.retryDelay)
         store.load(missing, afresh: true)
         store.load(broken, afresh: true)
         #expect(store.entry(for: missing.key)?.isLoading == false)
@@ -179,6 +179,60 @@ extension EditorWindowTests {
         let text = (0..<pdf.pageCount).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
         #expect(text.contains("Zebra closing words"))
         #expect(BlockListView.printItemsNow(of: early.list.index, in: document).last?.bottom == bottom)
+    }
+
+    /// A file there that couldn't be read (here for want of permission, as for an iCloud download not finished or an I/O
+    /// error) is tried again, unchanged, when its block is shown afresh once the store's retry delay has passed; one read
+    /// that isn't an image isn't.
+    @Test
+    func aFileThatCouldntBeReadIsTriedAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appendingPathComponent("a.png")
+        try Self.png(width: 40, height: 30).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let broken = folder.url.appendingPathComponent("b.png")
+        try Data("not an image".utf8).write(to: broken)
+        let (reference, other) = (ImageReference.file(file.standardizedFileURL), ImageReference.file(broken.standardizedFileURL))
+        let clock = ManualClock()
+        let store = ImageStore(clock: clock)
+        let loads = ImageLoads(store)
+        store.load(reference, afresh: true)
+        store.load(other, afresh: true)
+        try await waitUntil { loads.count == 2 }
+        #expect(store.entry(for: reference.key)?.failed == true)
+        #expect(store.entry(for: other.key)?.failed == true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        clock.advance(by: ImageStore.retryDelay - .seconds(1))
+        store.load(reference, afresh: true)
+        #expect(store.entry(for: reference.key)?.isLoading == false)
+        clock.advance(by: .seconds(1))
+        // Shown afresh while the check before may still be under way.
+        store.load(reference, afresh: true)
+        store.load(other, afresh: true)
+        #expect(store.entry(for: other.key)?.isLoading == false)
+        try await waitUntil { loads.count == 3 }
+        #expect(store.entry(for: reference.key)?.size == CGSize(width: 40, height: 30))
+    }
+
+    /// A print checks a file's image against the file though no block showing it was shown afresh (one off screen): an
+    /// image edited since it loaded prints as it now is, and one deleted, as missing.
+    @Test
+    func aPrintChecksTheFilesOfImagesLoadedBefore() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appendingPathComponent("a.png")
+        let reference = ImageReference.file(file.standardizedFileURL)
+        try Self.png(width: 120, height: 80).write(to: file)
+        let store = ImageStore()
+        let loads = ImageLoads(store)
+        store.load(reference)
+        try await waitUntil { loads.count == 1 }
+        #expect(await store.loadNow(reference)?.size == CGSize(width: 120, height: 80))
+        try Self.png(width: 60, height: 40).write(to: file)
+        #expect(await store.loadNow(reference)?.size == CGSize(width: 60, height: 40))
+        try FileManager.default.removeItem(at: file)
+        #expect(await store.loadNow(reference) == nil)
     }
 
     /// A web image larger than the limit is dropped as soon as its declared length, or what has arrived, passes it,

@@ -41,7 +41,7 @@ extension TextBlockView {
 
     /// An edit of `range` that takes in a cell's break, done so the breaks stay: returns whether `range` took one, and
     /// so whether it was handled here. Over a selection, text replacing it goes into the first cell it holds text of (as
-    /// typing over a triple-clicked cell keeps the cell), what's selected of the others going, and a replacement that
+    /// typing over a cell selected with its break keeps the cell), what's selected of the others going, and a replacement that
     /// keeps the breaks (Make Upper Case across cells) changes each cell's part in place. From a caret, a deletion takes
     /// what it reaches of the caret's cell (⌥⌫ over a cell's opening space or punctuation, which AppKit takes on into the
     /// cell before); anything else would take text from one cell into another (⌃T at a cell's start), and does nothing.
@@ -163,6 +163,17 @@ extension TextBlockView {
         return true
     }
 
+    /// A triple-click in a table row selects its cell's text, not the break after it, which is the row's structure: with
+    /// it, the selection would reach into the next cell, where ⌘K, or an address pasted over it, has no link to make.
+    override func selectionRange(forProposedRange proposed: NSRange, granularity: NSSelectionGranularity) -> NSRange {
+        let range = super.selectionRange(forProposedRange: proposed, granularity: granularity)
+        guard tableLook != nil, granularity == .selectByParagraph, range.length > 0, let storage = textStorage,
+              BlockRenderer.cellEnds(in: storage).contains(NSMaxRange(range) - 1) else {
+            return range
+        }
+        return NSRange(location: range.location, length: range.length - 1)
+    }
+
     /// Whether `range` takes in a cell's break: a selection across cells, which dragging can't move as one piece.
     func crossesCells(_ range: NSRange) -> Bool {
         guard tableLook != nil, let storage = textStorage, range.length > 0 else {
@@ -205,34 +216,24 @@ extension TextBlockView {
         tableLook?.layout.column(at: position - textContainerOrigin.x) ?? 0
     }
 
-    /// Where a press at `point` (in the view) puts the caret: AppKit's place, unless in a table row it's off the line
-    /// under the point, where it's found on that line (`cellInsertionIndex(at:on:)`).
-    override func characterIndexForInsertion(at point: NSPoint) -> Int {
-        let found = super.characterIndexForInsertion(at: point)
-        let inContainer = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
-        guard let line = cellLine(at: inContainer), !caretPlaces(of: line).contains(found) else {
-            return found
-        }
-        return cellInsertionIndex(at: inContainer, on: line) ?? found
-    }
-
-    /// AppKit's glyph under `point` (in the text container), unless in a table row it's off the line under the point,
-    /// where it's the one found on that line (`cellGlyph(at:on:)`).
-    func glyphIndex(at point: NSPoint) -> Int? {
-        guard let layoutManager, let textContainer, layoutManager.numberOfGlyphs > 0 else {
+    /// The glyph under `point` (in the text container) in a table row, found on the line under it, where AppKit's own
+    /// search found `found` off that line (`BlockLayoutManager`): TextKit 1 finds places as though a row's lines ran top to
+    /// bottom in its text's order, which its cells' don't, so below the last cell's last line it finds the row's end.
+    /// `nil` where `found` is on that line, or outside a table row. It runs inside that search, so nothing it calls may
+    /// search by a point, which would come back here.
+    func cellGlyph(at point: NSPoint, correcting found: Int) -> (glyph: Int, fraction: CGFloat)? {
+        guard tableLook != nil, let layoutManager, found < layoutManager.numberOfGlyphs,
+              // AppKit's glyph on a line holding the point is right, found without walking the cell's lines (thousands, pasted).
+              !layoutManager.lineFragmentRect(forGlyphAt: found, effectiveRange: nil).contains(point),
+              let line = cellLine(at: point), !NSLocationInRange(layoutManager.characterIndexForGlyph(at: found), line) else {
             return nil
         }
-        var fraction: CGFloat = 0
-        let glyph = layoutManager.glyphIndex(for: point, in: textContainer, fractionOfDistanceThroughGlyph: &fraction)
-        guard let line = cellLine(at: point), !NSLocationInRange(layoutManager.characterIndexForGlyph(at: glyph), line) else {
-            return glyph
-        }
-        return cellGlyph(at: point, on: line) ?? glyph
+        return cellGlyph(at: point, on: line)
     }
 
     /// The characters of the line under `point` (in the text container) in a table row: of the cell in the point's column
     /// (`column(atX:)`), the line the point is on, or else the nearest, its ending included; `nil` outside a table row.
-    func cellLine(at point: NSPoint) -> NSRange? {
+    private func cellLine(at point: NSPoint) -> NSRange? {
         guard tableLook != nil, let layoutManager else {
             return nil
         }
@@ -255,57 +256,48 @@ extension TextBlockView {
         return nearest.map { layoutManager.characterRange(forGlyphRange: $0.glyphs, actualGlyphRange: nil) }
     }
 
-    /// Where the caret can be on `line`: from its start to its end, short of the line's ending (a hard break, the cell's)
-    /// where it has one, past which is the next line's or cell's start.
-    func caretPlaces(of line: NSRange) -> ClosedRange<Int> {
-        let text = string as NSString
-        let last = NSMaxRange(line) - 1
-        let ends = line.length > 0 && last < text.length && Self.endsLine(text.character(at: last))
-        return line.location...(ends ? last : NSMaxRange(line))
-    }
-
-    /// Where a press at `point` (in the text container) on `line` (`cellLine(at:)`) puts the caret, found on that line: the
-    /// nearest of the line's caret stops as TextKit lays them out (in display order, so right-to-left text and characters
-    /// of several parts take theirs), for where AppKit's own search lands off the line. TextKit 1 finds places as though
-    /// a row's lines ran top to bottom in its text's order, which its cells' don't, so below the last cell's last line it
-    /// finds the row's end.
-    func cellInsertionIndex(at point: NSPoint, on line: NSRange) -> Int? {
-        guard let layoutManager, line.length > 0 else {
-            return nil
-        }
-        let count = layoutManager.getLineFragmentInsertionPoints(
-            forCharacterAt: line.location, alternatePositions: false, inDisplayOrder: true, positions: nil, characterIndexes: nil
-        )
-        guard count > 0 else {
-            return nil
-        }
-        var positions = [CGFloat](repeating: 0, count: count)
-        var characters = [Int](repeating: 0, count: count)
-        _ = layoutManager.getLineFragmentInsertionPoints(
-            forCharacterAt: line.location, alternatePositions: false, inDisplayOrder: true, positions: &positions, characterIndexes: &characters
-        )
-        let fragment = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: line.location), effectiveRange: nil)
-        let places = caretPlaces(of: line)
-        let stops = zip(positions, characters).filter { places.contains($0.1) }
-        return stops.min { abs(fragment.minX + $0.0 - point.x) < abs(fragment.minX + $1.0 - point.x) }?.1
-    }
-
-    /// The glyph under `point` (in the text container) on `line` (`cellLine(at:)`), or the nearest across it: each glyph
-    /// spans from where it's drawn to where the glyph drawn next to its right is. A line's ending (a hard break, the
-    /// cell's) is the glyph only on a line that holds nothing else.
-    func cellGlyph(at point: NSPoint, on line: NSRange) -> Int? {
+    /// The glyph under `point` (in the text container) on `line` (`cellLine(at:)`), or the nearest across it, and how far
+    /// through it the point is, as AppKit gives it: from its leading edge, the right one in right-to-left text. Each
+    /// character spans from where its leftmost glyph is drawn to where the next character's is, the last to the line's
+    /// used end, and gives its first glyph: one drawn in several (a Devanagari syllable's marks) measured by a later one
+    /// would put a place past its middle inside it. A line's ending (a hard break, the cell's) is the character only on a
+    /// line that holds nothing else.
+    private func cellGlyph(at point: NSPoint, on line: NSRange) -> (glyph: Int, fraction: CGFloat)? {
         guard let layoutManager else {
             return nil
         }
         let glyphs = layoutManager.glyphRange(forCharacterRange: line, actualCharacterRange: nil)
         let text = string as NSString
         let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-        let drawn = (glyphs.location..<NSMaxRange(glyphs)).compactMap { glyph -> (glyph: Int, left: CGFloat)? in
+        var levels = [UInt8](repeating: 0, count: glyphs.length)
+        _ = layoutManager.getGlyphs(in: glyphs, glyphs: nil, properties: nil, characterIndexes: nil, bidiLevels: &levels)
+        var drawn: [Int: DrawnCharacter] = [:]
+        for glyph in glyphs.location..<NSMaxRange(glyphs) {
             let character = layoutManager.characterIndexForGlyph(at: glyph)
-            let ends = character < text.length && Self.endsLine(text.character(at: character))
-            return ends && glyphs.length > 1 ? nil : (glyph, fragment.minX + layoutManager.location(forGlyphAt: glyph).x)
-        }.sorted { $0.left < $1.left }
-        return drawn.last { $0.left <= point.x }?.glyph ?? drawn.first?.glyph
+            guard character < text.length, !(Self.endsLine(text.character(at: character)) && glyphs.length > 1) else {
+                continue
+            }
+            let start = text.rangeOfComposedCharacterSequence(at: character).location
+            let left = fragment.minX + layoutManager.location(forGlyphAt: glyph).x
+            if drawn[start].map({ left < $0.left }) ?? true {
+                drawn[start] = DrawnCharacter(
+                    start: start,
+                    left: left,
+                    backward: levels[glyph - glyphs.location] % 2 == 1,
+                    empty: Unicode.Scalar(text.character(at: start))?.properties.generalCategory == .format
+                )
+            }
+        }
+        let characters = drawn.values.sorted { $0.isDrawnBefore($1) }
+        guard let under = characters.lastIndex(where: { $0.left <= point.x }) ?? (characters.isEmpty ? nil : 0) else {
+            return nil
+        }
+        let character = characters[under]
+        let right = under + 1 < characters.count
+            ? characters[under + 1].left
+            : layoutManager.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil).maxX
+        let across = right > character.left ? min(max((point.x - character.left) / (right - character.left), 0), 1) : 0
+        return (layoutManager.glyphIndexForCharacter(at: character.start), character.backward ? 1 - across : across)
     }
 
     /// Whether `unit` ends a line of a row's text: a hard break, a cell's break (`lineBreaks`).
@@ -363,5 +355,27 @@ extension TextBlockView {
         }
         item.submenu = submenu
         return item
+    }
+}
+
+/// A character on a table row's line as `TextBlockView.cellGlyph(at:on:)` finds it: a composed sequence, from where its
+/// leftmost glyph is drawn, with whether its text runs right to left and whether it's drawn with no width.
+private struct DrawnCharacter {
+    let start: Int
+    let left: CGFloat
+    let backward: Bool
+    /// A format character (a direction mark, a zero-width space), which takes no room.
+    let empty: Bool
+
+    /// Characters drawn at one place go so the last, which spans to the next place, is the one drawn there: one with no
+    /// width first, then in the order their text runs.
+    func isDrawnBefore(_ other: Self) -> Bool {
+        if left != other.left {
+            return left < other.left
+        }
+        if empty != other.empty {
+            return empty
+        }
+        return (backward ? -start : start) < (other.backward ? -other.start : other.start)
     }
 }

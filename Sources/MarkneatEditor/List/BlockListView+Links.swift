@@ -362,8 +362,8 @@ extension TextBlockView {
         var point = convert(event.locationInWindow, from: nil)
         point.x -= textContainerOrigin.x
         point.y -= textContainerOrigin.y
-        // In a table row, AppKit's own search can land off the line under the point (`glyphIndex(at:)`).
-        guard let glyph = glyphIndex(at: point), glyph < layoutManager.numberOfGlyphs,
+        let glyph = layoutManager.glyphIndex(for: point, in: textContainer, fractionOfDistanceThroughGlyph: nil)
+        guard glyph < layoutManager.numberOfGlyphs,
               layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point) else {
             return nil
         }

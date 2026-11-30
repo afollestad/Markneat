@@ -135,7 +135,9 @@ extension BlockListView {
     }
 
     /// Gives the image `target` points at its new size, in the model. The keyboard, when the caret was in that block,
-    /// stays on it (`keepKeyboard(at:)`), and blocks selected stay so: a resize moves no block.
+    /// stays on it (`keepKeyboard(at:)`), and blocks selected stay so: a resize moves no block. With no caret anywhere, an
+    /// image in a block that can't hold one once it's resized (rendered HTML) selects its block, as redo does, and undo
+    /// too where it couldn't before: the caret they otherwise leave at a block's start would show its source.
     func resizeImage(_ target: ImageResizeTarget, width: Int, height: Int) {
         guard let document, target.leaf < document.leaves.count, document.leaves[target.leaf].id == target.block else {
             NSSound.beep()
@@ -143,6 +145,9 @@ extension BlockListView {
         }
         let caret = caretPosition()
         let blocks = blockSelection
+        let alone = BlockSelection(anchor: target.leaf, focus: target.leaf)
+        // What undo selects: the blocks selected, or with no caret, the image's block if it can't hold one as it is now.
+        let noted = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil)
         let resized: Bool
         if let number = target.htmlImage {
             var trial = document
@@ -150,7 +155,7 @@ extension BlockListView {
                 NSSound.beep()
                 return
             }
-            resized = commitStructural(touching: target.leaf, named: "Resize Image", changing: [target.leaf]) { document in
+            resized = commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
                 document.resizeImage(number: number, source: target.source, inHTMLBlockAt: target.leaf, width: width, height: height)
             }
         } else {
@@ -158,7 +163,7 @@ extension BlockListView {
                 NSSound.beep()
                 return
             }
-            resized = commitStructural(touching: target.leaf, named: "Resize Image", changing: [target.leaf]) { document in
+            resized = commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
                 // The target's offset is in the view's offsets.
                 reconcile([target.leaf], in: &document)
                 document.resizeImage(at: target.offset, inLeaf: target.leaf, width: width, height: height)
@@ -169,8 +174,9 @@ extension BlockListView {
         }
         if let caret, caret.index == target.leaf {
             keepKeyboard(at: caret)
-        } else if let blocks, blockSelection == nil {
-            selectBlocks(blocks, revealing: false)
+        } else if blockSelection == nil, let selected = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil) {
+            // Read again: an image alone in its paragraph is an HTML block now.
+            selectBlocks(selected, revealing: false)
         }
     }
 

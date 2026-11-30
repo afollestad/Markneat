@@ -99,7 +99,7 @@ extension EditorWindowTests {
         #expect(editing.text(3) == "APPLES\t4a\u{2028}b")
     }
 
-    /// Make Upper Case over a cell selected with its break (as a triple-click selects it) changes the cell once, even
+    /// Make Upper Case over a cell selected with its break (dragged to the next cell's start) changes the cell once, even
     /// as the text grows past where the break was; across cells, each keeps its own styles and links.
     @Test
     func upperCasingACellThatGrowsKeepsItsBreak() throws {
