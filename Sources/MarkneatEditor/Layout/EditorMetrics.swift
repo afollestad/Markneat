@@ -40,8 +40,8 @@ nonisolated public enum EditorMetrics {
     /// Space above the first block and below the last, in em.
     public static let documentTopPadding: CGFloat = 1.6
     public static let documentBottomPadding: CGFloat = 4
-    /// Space below each line of a heading, and of code and raw text, in em, whatever the theme's line spacing (which body
-    /// text takes).
+    /// Space between the lines of a heading, and of code and raw text, in em of body text, whatever the theme's line
+    /// spacing (which body text takes); export's line heights read them too (`ExportStyle`).
     public static let headingLineSpacing: CGFloat = 0.15
     public static let codeLineSpacing: CGFloat = 0.2
     /// The default maximum width of the readable column, in points.

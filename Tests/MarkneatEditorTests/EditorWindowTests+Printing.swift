@@ -112,7 +112,10 @@ struct ExportStyleTests {
         #expect(css.contains("font-size: 17px;") && css.contains("line-height: 1.7;") && css.contains("max-width: 720px;"))
         #expect(css.contains("font-family: \"New York\", ui-serif"))
         #expect(css.contains("font-family: \"Fira \\\"Code\\\"\", ui-monospace"))
-        #expect(css.contains("h1 { font-size: 1.9em; font-weight: 700; }"))
+        // As the editor spaces them: 0.15 em of body text between a heading's lines, 0.2 between code's.
+        #expect(css.contains("h1 { font-size: 1.9em; font-weight: 700; line-height: 1.279; }"))
+        #expect(css.contains("h5 { font-size: 1em; font-weight: 600; line-height: 1.35; }"))
+        #expect(css.contains("line-height: 1.427;"))
         #expect(!ExportStyle.css(for: EditorTheme(columnWidth: nil)).contains("max-width: 720px"))
         if let dump = ProcessInfo.processInfo.environment["MARKNEAT_EXPORT_DUMP"] {
             let document = MarkdownParser.parse(SourceBuffer(EditorWindowTests.printedMarkdown))

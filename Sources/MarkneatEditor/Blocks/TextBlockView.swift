@@ -179,14 +179,26 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         if let tableLook {
             contentWidth = tableLook.layout.width
         } else {
-            contentWidth = rendered.wraps ? width : ceil(layoutManager.usedRect(for: textContainer).width) + 2 * rendered.sidePadding
+            contentWidth = rendered.wraps ? width : Self.widestLine(in: layoutManager) + 2 * rendered.sidePadding
         }
         return BlockMeasurer.height(
             of: layoutManager,
             in: textContainer,
             padding: rendered.topPadding + rendered.bottomPadding,
-            isTableRow: tableLook != nil
+            isTableRow: tableLook != nil,
+            wraps: rendered.wraps
         )
+    }
+
+    /// How far the widest laid-out line reaches, by each line's own used rect: after an edit, `usedRect(for:)` reports
+    /// the whole container's width, 10,000,000 points for code (`BlockMeasurer.unwrappedWidth`), so the block would
+    /// scroll sideways into blank panel until shown again.
+    private static func widestLine(in layoutManager: NSLayoutManager) -> CGFloat {
+        var widest: CGFloat = 0
+        layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { _, used, _, _, _ in
+            widest = max(widest, used.maxX)
+        }
+        return ceil(widest)
     }
 
     /// A divider's rule, across the middle of its line; a table row's grid (`drawTableGrid`).

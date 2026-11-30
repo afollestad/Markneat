@@ -4,14 +4,16 @@ import MarkneatKit
 /// Every display item's height, in a B-tree whose summaries make an item's position, the item at a position, and the
 /// document's height O(log n) at any size.
 ///
-/// Heights are stored in em, as `gap` em above the block, `fixed` em of its padding and first line, and `area` em² of
-/// text that wraps across the column, so an item is `pointsPerEm · (gap + line · fixed - spacing) + pointsPerEm² ·
-/// line · character · area / width` tall, where `line`, `character`, and `spacing` are its text's `scales`: a block is
-/// stored as if its last line had spacing below it too, as its others do, so it scales with the line pitch, and that
-/// spacing comes off once per item, each segment of a long block being laid out on its own (except a table row's,
-/// `endsSpaced`). A resize, text size change, or a change of fonts or line spacing only sets `width`, `pointsPerEm`,
-/// or `scales` (the last with `relayOut()`, as a measured height is then a guess): every item rescales at once instead
-/// of the whole index being rebuilt on each frame, and the items on screen are then measured exactly.
+/// Heights are stored in em, as `gap` em above the block, `fixed` em of its padding and the lines that don't wrap (its
+/// first; all of code's and front matter's), and `area` em² of text that wraps across the column, so an item is
+/// `pointsPerEm · (gap + line · fixed - spacing) + pointsPerEm² · line · character · area / width` tall, where `line`,
+/// `character`, and `spacing` are its text's `scales`: a block is stored as if its last line had spacing below it too,
+/// as its others do, so it scales with the line pitch, and that spacing comes off once per item, each segment of a long
+/// block being laid out on its own (except a table row's, `endsSpaced`). A resize, text size change, or a change of
+/// fonts or line spacing only sets `width`, `pointsPerEm`, or `scales`: every item rescales at once instead of the whole
+/// index being rebuilt on each frame, and the items on screen are then measured exactly. Each but a resize of the view
+/// (the window's, a panel shown or hidden) also calls `relayOut()` (a change of the column width setting does), as a
+/// measured height is then a guess.
 nonisolated struct BlockHeightIndex {
     private(set) var entries: PersistentBTree<HeightEntry>
     /// One em, in points: the body text size.
@@ -65,8 +67,9 @@ nonisolated struct BlockHeightIndex {
         entry.layout == layout
     }
 
-    /// Takes every item's height for an estimate, as text is laid out anew (another font or line spacing): `scales`
-    /// brings each near its new height, and only a measurement makes it exact again.
+    /// Takes every item's height for an estimate, as text is laid out anew (another font, text size, line spacing, or
+    /// column width setting): `scales` and `width` bring each near its new height, and only a measurement makes it
+    /// exact again.
     mutating func relayOut() {
         layout &+= 1
         if layout == HeightEntry.estimated {
@@ -149,10 +152,10 @@ nonisolated struct BlockHeightIndex {
 nonisolated struct HeightEntry: BTreeElement {
     /// The gap above the item, in em, which places the item's view below it.
     var gap: Double
-    /// Em of padding and the first line, which don't wrap, in lines of `role`'s text as estimates assume them, the spacing
-    /// below a block's last line included.
+    /// Em of padding and the lines that don't wrap (the first; all of code's and front matter's), in lines of `role`'s
+    /// text as estimates assume them, the spacing below a block's last line included.
     var fixed: Double
-    /// Em² of text past the first line, which wraps across the column, likewise.
+    /// Em² of text past the lines that don't wrap, which wraps across the column, likewise.
     var area: Double
     /// The `BlockHeightIndex.layout` the height was measured in, or `estimated`. Declared before the one-byte fields,
     /// so an entry packs into 32 bytes: a 100 MB document holds millions.

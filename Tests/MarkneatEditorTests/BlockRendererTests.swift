@@ -104,6 +104,28 @@ struct BlockRendererTests {
         #expect(style.alignment == alignment)
     }
 
+    /// A rendered list's text starts at its indent, from whichever side it runs: in a right-to-left list
+    /// (`<ul dir="rtl">`) as in a left-to-right one. A left-aligned tab stop after the marker took no width in a
+    /// right-to-left paragraph, leaving the marker against the text.
+    @Test(arguments: [false, true])
+    func aRenderedListsTextStartsAtItsIndent(rightToLeft: Bool) throws {
+        let text = render(rightToLeft ? "<ul dir=\"rtl\">\n<li>שלום עולם</li>\n</ul>\n" : "<ul>\n<li>Hello world</li>\n</ul>\n")
+        #expect(text.string.hasPrefix("•\t"))
+        let indent = try #require(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle).headIndent
+        #expect(indent > 10)
+        let storage = NSTextStorage(attributedString: text)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: 400, height: 10_000))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        layout.ensureLayout(for: container)
+        // The tab runs from the marker to where the text starts.
+        let tab = layout.boundingRect(forGlyphRange: NSRange(location: 1, length: 1), in: container)
+        let start = rightToLeft ? container.size.width - tab.minX : tab.maxX
+        #expect(abs(start - indent) < 0.5, "the tab at \(tab), the indent \(indent)")
+    }
+
     /// An empty block still has a line in the block's font, wherever it's laid out.
     @Test
     func emptyBlockHasOneLine() {
@@ -186,6 +208,24 @@ struct BlockRendererTests {
         #expect(slant(text, at: 0) == 0)
     }
 
+    /// Emphasis in a level 3–6 heading, whose semibold lands on a face not marked bold (Helvetica Neue's and Avenir's
+    /// Medium), takes that face's own italic, as heavy as the heading, not the regular italic, lighter than it.
+    @Test(arguments: ["Helvetica Neue", "Avenir"])
+    func emphasisInASemiboldHeadingKeepsItsWeight(_ family: String) throws {
+        let document = MarkdownParser.parse(SourceBuffer("### Big *word*\n"))
+        let theme = EditorTheme(headingFont: .family(family))
+        let text = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme).text
+        func weight(at index: Int) throws -> Double {
+            let font = try #require(text.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+            let traits = font.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
+            return try #require((traits?[.weight] as? NSNumber)?.doubleValue)
+        }
+        #expect(!traits(text, at: 0).contains(.bold))
+        #expect(traits(text, at: 5).contains(.italic))
+        #expect(slant(text, at: 5) == 0)
+        #expect(try weight(at: 5) == weight(at: 0))
+    }
+
     /// A family installed while the app runs resolves in a theme built afterwards, which differs from one built before
     /// though the settings are the same, and lays text out otherwise, so the view shows it and measures again.
     @Test(.enabled(if: Self.canInstall(terminalFont, family: "SF Mono Terminal"), "installed on this Mac, or not shipped"))
@@ -205,7 +245,8 @@ struct BlockRendererTests {
     }
 
     /// `BlockMeasurer`'s private TextKit stack and a view on screen measure a block the same, so heights measured off the
-    /// main actor never disagree with what's shown.
+    /// main actor never disagree with what's shown: code of several lines, which doesn't wrap, counts as one first line
+    /// both ways.
     @Test
     func measurerAgreesWithTheViewOnScreen() {
         let markdown = """
@@ -215,6 +256,7 @@ struct BlockRendererTests {
 
         ```
         code
+        more code
         ```
 
         - \n
@@ -229,6 +271,9 @@ struct BlockRendererTests {
                 #expect(onScreen.height == offMain.height)
                 #expect(onScreen.firstLine == offMain.firstLine)
                 #expect(onScreen.height > 0)
+                if !block.wraps {
+                    #expect(offMain.firstLine == offMain.height)
+                }
             }
         }
     }

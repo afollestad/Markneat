@@ -151,7 +151,7 @@ struct GeneralSettingsPage: View {
     }
 }
 
-/// Line spacing's choices, in em below each line.
+/// Line spacing's choices, in em between lines.
 enum LineSpacingPreset {
     static let presets: [Double] = [0.15, AppSettings.defaultLineSpacing, 0.5, 0.75]
 

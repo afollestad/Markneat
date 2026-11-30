@@ -3,8 +3,8 @@ import MarkneatKit
 
 /// Measures blocks off the main actor, each on a TextKit 1 stack of its own, for the items just past what's mounted in
 /// the direction of scrolling: their exact heights reach the index before they appear, so the scroller and anchor
-/// correction have less to make up. On-screen views measure with the same calculation (`height(of:in:padding:)`), so
-/// the two always agree.
+/// correction have less to make up. On-screen views measure with the same calculation (`height(of:in:padding:isTableRow:wraps:)`),
+/// so the two always agree.
 nonisolated enum BlockMeasurer {
     /// One item to measure: its rendered text, and the width its view would have.
     struct Request: Sendable {
@@ -44,7 +44,13 @@ nonisolated enum BlockMeasurer {
         container.lineFragmentPadding = 0
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
-        return height(of: layoutManager, in: container, padding: block.topPadding + block.bottomPadding, isTableRow: block.table != nil)
+        return height(
+            of: layoutManager,
+            in: container,
+            padding: block.topPadding + block.bottomPadding,
+            isTableRow: block.table != nil,
+            wraps: block.wraps
+        )
     }
 
     /// Where each of `block`'s lines ends, down from the block's top (its top padding included), laid out as `measure`
@@ -90,12 +96,15 @@ nonisolated enum BlockMeasurer {
     }
 
     /// A laid-out block's height and its first line's, padding included. A table row's ends with its cells: the line
-    /// after its last cell's break is no line of the row's.
+    /// after its last cell's break is no line of the row's. Lines that don't wrap (`wraps` false: code, front matter)
+    /// all count as first lines: the index rescales the rest with the column's width (`BlockHeightIndex.setMeasured`),
+    /// which would take a code block's lines for text wrapping across it, tall at a narrower window, short at a wider.
     static func height(
         of layoutManager: NSLayoutManager,
         in container: NSTextContainer,
         padding: CGFloat,
-        isTableRow: Bool = false
+        isTableRow: Bool,
+        wraps: Bool
     ) -> (height: CGFloat, firstLine: CGFloat) {
         layoutManager.ensureLayout(for: container)
         if isTableRow {
@@ -105,6 +114,9 @@ nonisolated enum BlockMeasurer {
         }
         let used = layoutManager.usedRect(for: container).height
         let text = ceil(max(used, layoutManager.extraLineFragmentRect.height))
+        guard wraps else {
+            return (text + padding, text + padding)
+        }
         let firstLine = layoutManager.numberOfGlyphs > 0 ? ceil(layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height) : text
         return (text + padding, min(text, firstLine) + padding)
     }

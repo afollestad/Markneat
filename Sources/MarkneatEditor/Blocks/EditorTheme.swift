@@ -16,7 +16,7 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
     public let bodyFontChoice: FontChoice
     public let headingFontChoice: FontChoice
     public let codeFontChoice: FontChoice
-    /// Space added below each line of body text, in em.
+    /// Space between the lines of body text, in em.
     public let lineSpacing: CGFloat
     /// The column's widest, in points, or `nil` for the window's whole width.
     public let columnWidth: CGFloat?

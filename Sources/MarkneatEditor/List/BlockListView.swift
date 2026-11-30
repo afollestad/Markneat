@@ -370,19 +370,17 @@ public final class BlockListView: NSScrollView {
         commitMarkedText()
         let geometry = columnGeometry()
         let anchor = captureAnchor(geometry)
-        // Every height is in em, so another text size only rescales; other faces or line spacing lay text out anew, and
-        // what was measured is a guess until measured again, around the view as it's left alone (`schedulePrefetch`).
+        // Every height is in em, and `scales` takes it to other faces and line spacing, so heights only rescale; but each
+        // of those, a text size and a column width lay text out anew (all but spacing move line breaks; spacing rounds
+        // per line), so what was measured is a guess until measured again, around the view as it's left alone
+        // (`schedulePrefetch`). Not for an accent, nor a resize of the view (the window's, a panel shown or hidden), which
+        // rescales wrapping text frame by frame (`BlockHeightIndex.width`).
         let laysOutAlike = theme.laysOutLike(self.theme)
-        if !laysOutAlike {
+        if !laysOutAlike || theme.textSize != self.theme.textSize || theme.columnWidth != self.theme.columnWidth {
             index.relayOut()
         }
         if !laysOutAlike || theme.textSize != self.theme.textSize {
-            // Measured from fonts: not for a change of accent or column width alone.
             index.scales = TextScales(theme)
-        }
-        if laysOutAlike, theme.textSize != self.theme.textSize {
-            // Rows measured off screen keep their heights, scaled; a table's columns at the new size may wrap them anew.
-            columnChanges.everyTable = true
         }
         self.theme = theme
         index.pointsPerEm = theme.pointsPerEm

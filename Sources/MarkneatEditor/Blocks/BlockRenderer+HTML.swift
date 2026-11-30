@@ -36,7 +36,8 @@ nonisolated extension BlockRenderer {
             style.baseWritingDirection = writingDirection(display.directions[index])
             style.headIndent = indent
             style.firstLineHeadIndent = opened == nil ? indent : max(indent - (theme.pointsPerEm * EditorMetrics.listIndent).rounded(), 0)
-            style.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
+            // Natural: a left-aligned stop takes no width in a right-to-left paragraph, leaving the marker against its text.
+            style.tabStops = [NSTextTab(textAlignment: .natural, location: indent)]
             style.defaultTabInterval = indent > 0 ? indent : style.defaultTabInterval
             if let previous {
                 let gap = BlockEstimator.gapEm(after: previous, before: leaf)

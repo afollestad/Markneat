@@ -30,7 +30,8 @@ public enum ExportStyle {
     /// The column, its text, and headings.
     private static func text(_ theme: EditorTheme) -> String {
         let headings = EditorTheme.headingScales.enumerated().map { level, scale in
-            "h\(level + 1) { font-size: \(number(scale))em; font-weight: \(level < 2 ? 700 : 600); }"
+            let line = number(lineHeight(scale: scale, spacing: EditorMetrics.headingLineSpacing))
+            return "h\(level + 1) { font-size: \(number(scale))em; font-weight: \(level < 2 ? 700 : 600); line-height: \(line); }"
         }
         let column = theme.columnWidth.map { "max-width: \(number($0))px;" } ?? ""
         return """
@@ -38,14 +39,14 @@ public enum ExportStyle {
             body {
               margin: 0; color: var(--text); -webkit-text-size-adjust: 100%;
               font-family: \(family(theme.bodyFontChoice, fallback: system)); font-size: \(number(theme.textSize))px;
-              line-height: \(number(1.2 + theme.lineSpacing));
+              line-height: \(number(lineHeight(scale: 1, spacing: theme.lineSpacing)));
             }
             main { \(column) margin: 0 auto; padding: \(number(EditorMetrics.documentTopPadding))em \(number(EditorMetrics.columnMargin))px \
             \(number(EditorMetrics.documentBottomPadding))em; }
             main > :first-child { margin-top: 0; }
             p, ul, ol, blockquote, pre, table, hr { margin: 0 0 \(number(EditorMetrics.paragraphGap))em; }
             h1, h2, h3, h4, h5, h6 {
-              font-family: \(family(theme.headingFontChoice, fallback: system)); line-height: 1.25;
+              font-family: \(family(theme.headingFontChoice, fallback: system));
               margin: \(number(EditorMetrics.headingPrecedingGap))em 0 \(number(EditorMetrics.headingFollowingGap))em;
             }
             \(headings.joined(separator: "\n"))
@@ -57,7 +58,10 @@ public enum ExportStyle {
         """
             a { color: var(--accent); }
             code, pre { font-family: \(family(theme.codeFontChoice, fallback: monospace)); font-size: \(number(EditorTheme.codeScale))em; }
-            pre { background: var(--panel); padding: 0.8em 1em; border-radius: 6px; overflow-x: auto; line-height: 1.4; }
+            pre {
+              background: var(--panel); padding: 0.8em 1em; border-radius: 6px; overflow-x: auto;
+              line-height: \(number(lineHeight(scale: EditorTheme.codeScale, spacing: EditorMetrics.codeLineSpacing)));
+            }
             pre code { font-size: 1em; }
             :not(pre) > code { background: var(--panel); padding: 0.1em 0.3em; border-radius: 4px; }
             blockquote {
@@ -95,6 +99,13 @@ public enum ExportStyle {
         case .family(let name):
             "\"" + name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\", " + fallback
         }
+    }
+
+    /// A CSS line height for text `scale` em tall whose lines the editor spaces `spacing` em of body text apart
+    /// (`EditorMetrics`): in the text's own em, as CSS reads one, a line being 1.2 of them, as estimates take it
+    /// (`BlockEstimator`).
+    private static func lineHeight(scale: CGFloat, spacing: CGFloat) -> CGFloat {
+        1.2 + spacing / scale
     }
 
     /// `value` as CSS writes a number: no trailing zeros.

@@ -86,8 +86,8 @@ extension BlockListView {
         }
     }
 
-    /// Takes the rows of tables whose columns changed (`TableColumnChanges.resized`, or every table after a change of
-    /// text size) for estimates, from idle measuring, and measures those near the view first, as after a tile. Returns
+    /// Takes the rows of tables whose columns changed (`TableColumnChanges.resized`, or every table after a resize) for
+    /// estimates, from idle measuring, and measures those near the view first, as after a tile. Returns
     /// whether a batch of them took the idle one's place.
     private func measuresResizedTables(_ document: MarkdownDocument) -> Bool {
         guard !columnChanges.resized.isEmpty || columnChanges.everyTable else {

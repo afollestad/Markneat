@@ -135,22 +135,42 @@ nonisolated extension BlockRenderer {
         theme.codeFont(ofSize: (base.pointSize * EditorTheme.codeScale).rounded())
     }
 
-    /// `base` made bold, italic, or both, keeping its bold (a heading's). A family without the face asked for
-    /// (Futura and Didot have no bold italic) gives the one without the italic, which is slanted instead
-    /// (`isSlanted`), as browsers slant a face a family lacks: shown upright, the emphasis wouldn't show at all. One
-    /// without a bold at all gives its italic for both.
+    /// `base` made bold, italic, or both, keeping its bold (a heading's) and, for an italic, its weight (`atOwnWeight`).
+    /// A family without the face asked for (Futura and Didot have no bold italic) gives the one without the italic,
+    /// which is slanted instead (`isSlanted`), as browsers slant a face a family lacks: shown upright, the emphasis
+    /// wouldn't show at all. One without a bold at all gives its italic for both.
     static func styledFont(base: NSFont, bold: Bool, italic: Bool) -> (font: NSFont, isSlanted: Bool) {
         let kept = base.fontDescriptor.symbolicTraits.intersection(.bold)
         let wanted: NSFontDescriptor.SymbolicTraits = [bold ? .bold : [], italic ? .italic : []]
         let attempts: [NSFontDescriptor.SymbolicTraits] = bold && italic ? [wanted, .bold, .italic] : [wanted]
         for traits in attempts where !traits.isEmpty {
-            let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(traits))
-            if let font = NSFont(descriptor: descriptor, size: base.pointSize),
-               font.fontDescriptor.symbolicTraits.isSuperset(of: traits.union(kept)) {
+            let symbolic = base.fontDescriptor.symbolicTraits.union(traits)
+            let needed = traits.union(kept)
+            let own = traits.contains(.bold) ? nil : atOwnWeight(base, symbolic).flatMap { NSFont(descriptor: $0, size: base.pointSize) }
+            // A family descriptor that doesn't resolve still makes a font, of another family (`EditorTheme.family`).
+            if let own, own.familyName == base.familyName, own.fontDescriptor.symbolicTraits.isSuperset(of: needed) {
+                return (own, italic && !own.fontDescriptor.symbolicTraits.contains(.italic))
+            }
+            if let font = NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(symbolic), size: base.pointSize),
+               font.fontDescriptor.symbolicTraits.isSuperset(of: needed) {
                 return (font, italic && !font.fontDescriptor.symbolicTraits.contains(.italic))
             }
         }
         return (base, italic && !base.fontDescriptor.symbolicTraits.contains(.italic))
+    }
+
+    /// `base`'s family at `base`'s weight and width with `symbolic`'s traits: `withSymbolicTraits` keeps no weight the
+    /// traits don't name, so a level 3–6 heading's semibold, landing on Helvetica Neue's or Avenir's Medium (not marked
+    /// bold), took the regular face's italic, lighter than the heading, though both families have a Medium Italic.
+    private static func atOwnWeight(_ base: NSFont, _ symbolic: NSFontDescriptor.SymbolicTraits) -> NSFontDescriptor? {
+        let own = base.fontDescriptor.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
+        guard let family = base.familyName, let weight = own?[.weight] else {
+            return nil
+        }
+        // Not the slant: the upright face's would hold the italic off.
+        var traits: [NSFontDescriptor.TraitKey: Any] = [.symbolic: symbolic.rawValue, .weight: weight]
+        traits[.width] = own?[.width]
+        return NSFontDescriptor(fontAttributes: [.family: family, .traits: traits])
     }
 
     /// The skew of an italic a family has no face for: about 11 degrees, near a typical italic's.

@@ -4,9 +4,9 @@ import Testing
 
 @testable import MarkneatEditor
 
-/// Heights through a change of line spacing, fonts, or text size: blocks off screen, measured or only estimated, follow
-/// the new look at once (`TextScales`), and after a change that lays text out anew (fonts, spacing) are measured again
-/// around the view.
+/// Heights through a change of line spacing, fonts, text size, or column width: blocks off screen, measured or only
+/// estimated, follow the new look at once (`TextScales`), and, as each lays text out anew, are measured again around the
+/// view.
 extension EditorWindowTests {
     /// Paragraphs of varied lengths, one-line list items, headings (a few running onto a second line), and code, whose
     /// lines a body line spacing change leaves alone.
@@ -113,20 +113,20 @@ extension EditorWindowTests {
             }
         }
         #expect(unwrapped.count > 20)
-        // Within the character-width scale the index gives a code block's lines past its first, kept as wrapping text
-        // (Courier New's characters run 3% narrower than SF Mono's), and its panel's padding scaled with its lines.
+        // Within a line's rounding, and a code panel's padding, which scales with its lines.
         let worst = unwrapped.max { abs($0.indexed / $0.laidOut - 1) < abs($1.indexed / $1.laidOut - 1) }
-        #expect(worst.map { abs($0.indexed / $0.laidOut - 1) < 0.04 } == true, "item \(worst?.item ?? -1)")
+        #expect(worst.map { abs($0.indexed / $0.laidOut - 1) < 0.025 } == true, "item \(worst?.item ?? -1)")
     }
 
-    /// Wrapping text through a change of body font or text size can only be estimated (the line breaks move), but the
-    /// document, measured in the old look, stands near its new height: with the new characters' width (a 5% bound
-    /// against Courier New's 8% without it) and at the new size, against the default look's at that size. The bounds
-    /// are tuned to this window's width: a few points either way, line breaks step the totals by several percent.
+    /// Wrapping text through a change of body font, text size, or column width can only be estimated (the line breaks
+    /// move), but the document, measured in the old look, stands near its new height: with the new characters' width (a
+    /// 5% bound against Courier New's 8% without it), at the new size against the default look's at that size, and at
+    /// the new width; through a line spacing change, which moves no line break, nearly exactly. The bounds are tuned to
+    /// this window's width: a few points either way, line breaks step the totals by several percent.
     @Test(arguments: [
-        BodyChange.font("Courier New"), .size(16), .size(20), .size(11)
+        BodyChange.font("Courier New"), .size(16), .size(20), .size(11), .spacing(0.5), .column(400)
     ])
-    func theDocumentFollowsABodyFontOrTextSizeChange(_ change: BodyChange) throws {
+    func theDocumentFollowsAChangeOfLook(_ change: BodyChange) throws {
         let (window, list) = Self.hostThemed(EditorTheme(textSize: 14, accent: Self.accent))
         defer { window.close() }
         Self.measureEverything(list)
@@ -154,23 +154,43 @@ extension EditorWindowTests {
     }
 
     /// What was measured in the old look is measured again around the view: an estimate meanwhile, never taken for
-    /// exact. A text size change only rescales, as every height is in em, and leaves blocks counted as measured, though
-    /// a block's line breaks move (one can come out a line off).
-    @Test
-    func aLineSpacingChangeMeasuresAgainAroundTheView() async throws {
+    /// exact. A text size or column width change too, though every height is in em: a block's line breaks move (one
+    /// came out a line off, 19 pt indexed against 41). An accent alone lays nothing out anew.
+    @Test(arguments: [BodyChange.size(16), .spacing(0.5), .column(400)])
+    func aChangeOfLookMeasuresAgainAroundTheView(_ change: BodyChange) async throws {
         let (window, list) = Self.hostThemed(EditorTheme(textSize: 14, accent: Self.accent))
         defer { window.close() }
         Self.measureEverything(list)
-        list.setTheme(EditorTheme(textSize: 16, accent: Self.accent))
+        list.setTheme(EditorTheme(textSize: 14, accent: .systemTeal))
         #expect((0..<list.index.count).allSatisfy(list.index.isMeasured))
 
-        list.setTheme(EditorTheme(textSize: 16, accent: Self.accent, lineSpacing: 0.5))
+        list.setTheme(change.theme(accent: Self.accent))
         let offScreen = (0..<list.index.count).filter { list.mounted[$0] == nil }
         #expect(offScreen.allSatisfy { !list.index.isMeasured($0) })
         #expect(list.mounted.keys.allSatisfy(list.index.isMeasured))
         let next = try #require(list.mounted.keys.max()) + 1
         await list.prefetch?.value
         #expect(list.index.isMeasured(next))
+    }
+
+    /// Code measured at one width and off screen through a resize keeps its height: its lines don't wrap, so nothing of
+    /// it rescales with the column (a code block was indexed up to two-thirds taller at 300 wide).
+    @Test(arguments: [300.0, 900.0])
+    func codeOffScreenKeepsItsHeightThroughAResize(_ width: Double) throws {
+        let (window, list) = Self.hostThemed(EditorTheme(textSize: 14, accent: Self.accent))
+        defer { window.close() }
+        Self.measureEverything(list)
+        let document = try #require(list.document)
+
+        window.setContentSize(NSSize(width: width, height: 400))
+        window.layoutIfNeeded()
+        list.tile()
+        let code = try Self.offScreenHeights(list).filter { height in
+            if case .code = document.leaves[list.index.leaf(ofItem: height.item)].kind { true } else { false }
+        }
+        #expect(code.count > 5)
+        let worst = code.max { abs($0.indexed - $0.laidOut) < abs($1.indexed - $1.laidOut) }
+        #expect(worst.map { abs($0.indexed - $0.laidOut) < 0.5 } == true, "item \(worst?.item ?? -1)")
     }
 }
 
@@ -186,23 +206,28 @@ enum SpacingChange: CaseIterable {
     }
 }
 
-/// A change of body font or text size, from the default look at 14 points.
+/// A change of body font, text size, line spacing, or column width, from the default look at 14 points.
 enum BodyChange: Sendable, CustomTestStringConvertible {
     case font(String)
     case size(CGFloat)
+    case spacing(CGFloat)
+    case column(CGFloat)
 
     func theme(accent: NSColor) -> EditorTheme {
         switch self {
         case .font(let family): EditorTheme(textSize: 14, accent: accent, bodyFont: .family(family))
         case .size(let size): EditorTheme(textSize: size, accent: accent)
+        case .spacing(let spacing): EditorTheme(textSize: 14, accent: accent, lineSpacing: spacing)
+        case .column(let width): EditorTheme(textSize: 14, accent: accent, columnWidth: width)
         }
     }
 
-    /// How far the document's estimate may stray: wrapping moves with either.
+    /// How far the document's estimate may stray: wrapping moves with a font, a size or a width, never with spacing.
     var bound: Double {
         switch self {
         case .font: 0.05
-        case .size: 0.06
+        case .size, .column: 0.06
+        case .spacing: 0.005
         }
     }
 
@@ -210,6 +235,8 @@ enum BodyChange: Sendable, CustomTestStringConvertible {
         switch self {
         case .font(let family): family
         case .size(let size): "\(Int(size)) pt"
+        case .spacing(let spacing): "spacing \(spacing)"
+        case .column(let width): "column \(Int(width)) pt"
         }
     }
 }

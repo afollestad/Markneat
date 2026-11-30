@@ -36,6 +36,14 @@ fi
 
 run_filtered test ${keep_awake[@]+"${keep_awake[@]}"} swift test ${filters[@]+"${filters[@]}"}
 
+# xcsift counts no skips, so a test whose `.enabled(if:)` fails on this Mac would pass quietly: list them, with reasons.
+# Byte for byte (`LC_ALL=C`): in a UTF-8 locale macOS awk stops at an invalid byte, which would end a passing run here.
+skipped=$(LC_ALL=C awk '/^➜ (Suite|Test) .* skipped/' "$logs_dir/test.log")
+if [ -n "$skipped" ]; then
+  echo "skipped:"
+  echo "$skipped" | LC_ALL=C sed 's/^➜ /  /'
+fi
+
 # Any warning fails the run, compiler warnings and runtime issues alike. The gate reads xcsift's `warnings` count, so it
 # needs xcsift; the test command's exit status stays the authority on test failures.
 if [ -f "$logs_dir/test.toon" ]; then

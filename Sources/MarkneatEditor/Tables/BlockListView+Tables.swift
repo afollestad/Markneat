@@ -115,7 +115,8 @@ extension BlockListView {
     }
 
     /// Forgets every table's columns and rows' widths, for another document or look. Not how they changed: a look that
-    /// lays text out alike leaves rows measured in a table's old columns as they were (`TableColumnChanges`).
+    /// lays text out anew takes every row for an estimate (`BlockHeightIndex.relayOut()`), measured again in the new
+    /// columns, and an accent, the one look left that doesn't, moves no column.
     func forgetTableWidths() {
         tableColumnWidths.removeAll()
         tableRowWidths.removeAll()
@@ -279,7 +280,7 @@ struct TableColumnChanges {
     /// measuring takes those near it for estimates and measures them again (`BlockListView.forgetMeasuredRows(of:)`).
     /// Not as they change, which typing in a column's widest cell does on every key.
     var resized: Set<UInt64> = []
-    /// Whether every table near the view is to be taken as resized, after a change of text size or of the column's width:
+    /// Whether every table near the view is to be taken as resized, after a change of the column's width (a resize):
     /// heights measured off screen are then rescaled, but a table's columns are fitted to the column's width in points,
     /// so its rows can wrap otherwise, a table laid out again or not.
     var everyTable = false

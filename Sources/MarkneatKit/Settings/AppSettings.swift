@@ -36,7 +36,7 @@ public enum SettingsField: String, CaseIterable, Sendable {
 public struct AppSettings: Hashable, Sendable, Codable {
     public static let textSizeRange: ClosedRange<Double> = 10...32
     public static let defaultTextSize: Double = 15
-    /// Space added below each line of body text, in em.
+    /// Space between the lines of body text, in em.
     public static let lineSpacingRange: ClosedRange<Double> = 0...1
     public static let defaultLineSpacing: Double = 0.3
 
