@@ -267,8 +267,10 @@ extension MarkdownDocument {
 
     // MARK: Text in rows
 
-    /// Deletes `range` of the row at `index`'s display text from each cell it covers, the cells themselves staying.
-    mutating func deleteInRow(_ range: Range<Int>, at index: Int) {
+    /// Deletes `range` of the row at `index`'s display text from each cell it covers, the cells themselves staying, each
+    /// cell's autolinks following what's deleted (`InlineContent.replacing`), but for one the deletion starts inside when
+    /// a paste goes on from it (`continuing`, `replaceInRow`), which follows the paste instead.
+    mutating func deleteInRow(_ range: Range<Int>, at index: Int, continuing: Bool = false) {
         guard var cells = cells(at: index) else {
             return
         }
@@ -277,11 +279,26 @@ extension MarkdownDocument {
             let end = start + cell.length
             let covered = range.clamped(to: start..<end)
             if !covered.isEmpty {
-                cells[column] = cell.replacing((covered.lowerBound - start)..<(covered.upperBound - start), with: "")
+                let deleted = (covered.lowerBound - start)..<(covered.upperBound - start)
+                cells[column] = continuing ? Self.deleting(deleted, goingOnFrom: cell) : cell.replacing(deleted, with: "")
             }
             start = end + 1
         }
         replaceContent(at: index, with: .cells(cells))
+    }
+
+    /// `cell` less `deleted`, its autolinks following the deletion as a key's would, but one it starts inside, which a
+    /// paste goes on from: that one stays as it was, cut short, for the paste to follow. Deleted as a paragraph's text is
+    /// (`delete(from:to:whole:)`) and followed after, so each span keeps its index; with no link to keep, it's
+    /// `InlineContent.replacing`'s deletion.
+    private static func deleting(_ deleted: Range<Int>, goingOnFrom cell: InlineContent) -> InlineContent {
+        let kept = cell.slice(0..<deleted.lowerBound).appending(cell.slice(deleted.upperBound..<cell.length))
+        var followed = kept.followingAutolinks(typed: deleted.lowerBound..<deleted.lowerBound, replacing: deleted.count)
+        for index in kept.spans.indices where kept.spans[index].range.lowerBound < deleted.lowerBound
+            && kept.spans[index].range.upperBound >= deleted.lowerBound {
+            followed.spans[index] = kept.spans[index]
+        }
+        return followed
     }
 
     /// Pastes `fragment` in place of the text from `start` to `end` of the row at `index`, as one cell's text
@@ -306,17 +323,24 @@ extension MarkdownDocument {
     }
 
     /// Puts `inserted` in place of the text from `start` to `end` of the row at `index`: what the range covers goes
-    /// from each cell, and `inserted` goes into the cell `start` is in. Returns where it ends.
+    /// from each cell, and `inserted` goes into the cell `start` is in, the cell's autolinks following it. Returns where it
+    /// ends.
     @discardableResult
     public mutating func replaceInRow(from start: Int, to end: Int, at index: Int, with inserted: InlineContent) -> DocumentPosition {
         let lower = min(start, end)
-        deleteInRow(lower..<max(start, end), at: index)
+        // A paste going on from a link the deletion starts inside, as keys typed over the selection would, follows it from
+        // where the deletion cut it (`followingPaste(_:)`): following the deletion first, `.php` pasted over `.html` would
+        // find `…/page.html` gone to `…/page`, linking alone. A styled paste doesn't (`joinsLinksAsTyped`), and any other
+        // link the deletion cuts follows it, as a key's deletion would (`jane.` pasted over `john.`).
+        deleteInRow(lower..<max(start, end), at: index, continuing: inserted.joinsLinksAsTyped)
         guard var cells = cells(at: index) else {
             return DocumentPosition(index: index, offset: lower)
         }
         let cell = CellPosition(lower, in: cells)
         let target = cells[cell.column]
+        // As text pasted into a paragraph does (`followingPaste(_:)`): `456` over `123` in `…/ABC-123` links `…/ABC-456`.
         cells[cell.column] = target.slice(0..<cell.offset).appending(inserted).appending(target.slice(cell.offset..<target.length))
+            .followingPaste(cell.offset..<(cell.offset + inserted.length))
         replaceContent(at: index, with: .cells(cells))
         return DocumentPosition(index: index, offset: lower + inserted.length)
     }

@@ -13,6 +13,8 @@ extension DocumentEditTests {
         // Written escaped, it stays text; plain text that reads as itself shows as it reads.
         ("Keep \\*stars\\* and 2 * 3\n", "Keep \\*stars\\* and 2 * 3", "Keep \\*stars\\* and 2 \\* 3\n"),
         ("a\\\n**b**\n", "a\n**b**", nil),
+        // A tag alone on a line after the first is the paragraph's inline HTML there, though alone it would start a block.
+        ("Logo:\\\n<img src=\"logo.png\" width=\"200\">\n", "Logo:\n<img src=\"logo.png\" width=\"200\">", nil),
         ("See [the docs][d].\n\n[d]: https://d.example\n", "See [the docs][d].", nil)
     ])
     func codeBlockAndBackGivesTheParagraphBack(markdown: String, code: String, saved: String?) {
@@ -64,6 +66,8 @@ extension DocumentEditTests {
         ("```\n<!-- c -->\n```\n", "<!-- c -->"),
         ("- ```\n  <div>\n  ```\n", "<div>"),
         ("```\nsee <b>this</b>\n```\n", "see this"),
+        // A tag alone on the first line starts an HTML block, though on a later line it would be inline HTML.
+        ("```\n<img src=\"a.png\">\nafter\n```\n", "<img src=\"a.png\">\u{2028}after"),
         // Tags on two lines pair when the paragraph is read whole.
         ("```\nSome <em>emphasis\nthat goes</em> on.\n```\n", "Some <em>emphasis\u{2028}that goes</em> on."),
         // A line written afresh wouldn't read back (a space moved out of `<u>`): its own bytes are kept.

@@ -71,7 +71,7 @@ extension InlineContent {
     /// the paragraph is read again whole, and those lines go as text unless it reads back.
     init(markdownLines text: String, references: ReferenceTable) {
         let lines = text.components(separatedBy: "\n")
-        let read = lines.map { Self.paragraphLine($0, references: references) }
+        let read = lines.indices.map { Self.paragraphLine(lines[$0], references: references, continuing: $0 > 0) }
         let asWritten = read.indices.filter { !read[$0].origins.isEmpty || read[$0].spans.contains { $0.style == .raw } }
         let content = Self.joiningLines(read)
         guard asWritten.count > 1, content.paragraphMarkdown(safe: false, references: references) == nil else {
@@ -112,23 +112,32 @@ extension InlineContent {
     /// always was (`init(plain:)`), since an origin per line would make each save of a long paragraph take the square of
     /// its lines. A styled line, or one holding HTML (`<div>` starting it reads as a block of its own), goes so only
     /// where it reads back so; else with its origins, which keep the line's bytes (a space the serializer would move out
-    /// of `<u>`); else as text. A plain line the serializer escapes as it needs (`[^1\]: note`).
-    private static func paragraphLine(_ line: String, references: ReferenceTable) -> InlineContent {
+    /// of `<u>`); else as text. A plain line the serializer escapes as it needs (`[^1\]: note`). A line after the first
+    /// (`continuing`) is checked as one: a tag alone on it (`<img src="logo.png" width="200">`) reads as the paragraph's
+    /// inline HTML there, though alone it would start an HTML block.
+    private static func paragraphLine(_ line: String, references: ReferenceTable, continuing: Bool) -> InlineContent {
         let read = InlineParser.parse(Array(line.utf8), references: references)
         var fresh = read
         fresh.origins = []
         guard !read.spans.isEmpty || line.utf8.contains(UInt8(ascii: "<")) else {
             return fresh
         }
-        return [fresh, read].first { $0.paragraphMarkdown(safe: false, references: references) != nil } ?? InlineContent(text: line)
+        return [fresh, read].first { $0.paragraphMarkdown(safe: false, references: references, continuing: continuing) != nil }
+            ?? InlineContent(text: line)
     }
 }
 
 private extension InlineContent {
     /// This content's Markdown as a paragraph's, written plainly or in the serializer's `safe` form, when it reads back
-    /// as this content (`references` resolving its reference links).
-    func paragraphMarkdown(safe: Bool, references: ReferenceTable) -> String? {
+    /// as this content (`references` resolving its reference links): as a paragraph's first line, or, `continuing`, as
+    /// a line after a hard break, where a code block's lines go as a paragraph's (`joiningLines`).
+    func paragraphMarkdown(safe: Bool, references: ReferenceTable, continuing: Bool = false) -> String? {
         let written = InlineSerializer(content: self, context: .paragraph, safe: safe).markdown()
-        return ReparseVerifier.readsBack([written], as: .paragraph, content: .inline(self), references: references) ? written : nil
+        guard continuing else {
+            return ReparseVerifier.readsBack([written], as: .paragraph, content: .inline(self), references: references) ? written : nil
+        }
+        let lead = InlineContent(text: "x")
+        let joined = InlineContent.joiningLines([lead, self])
+        return ReparseVerifier.readsBack(["x\\", written], as: .paragraph, content: .inline(joined), references: references) ? written : nil
     }
 }

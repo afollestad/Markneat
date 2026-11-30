@@ -236,7 +236,8 @@ extension DocumentEditTests {
             destinations: ["https://example.org"]
         ),
         // A link's end replaced: it keeps the address it had over what's left, rather than one cut short, and a save
-        // keeps it too, as text right after a link may be a paste inside it (`settlingStaleAutolinks()`).
+        // keeps it too, as text right after a link is part of what the person sees as its address
+        // (`settlingStaleAutolinks()`).
         LinkEditCase(
             source: "see https://example.com now\n", range: 20..<27, replacement: "org later",
             expected: "see [https://example.](https://example.com)org later\n", destinations: ["https://example.com"]
@@ -380,16 +381,6 @@ extension DocumentEditTests {
         let whole = InlineContent(text: "See WWW.EXAMPLE.COM now", spans: [InlineSpan(4..<19, link)])
         #expect(whole.followingTyping(typed: 4..<19, replacing: 15).spans == [InlineSpan(4..<19, link)])
         #expect(whole.followingTyping(typed: 4..<19, replacing: 15, composed: true).spans.isEmpty)
-    }
-
-    /// Plain text pasted inside a bare link (the paste path follows no link) leaves its start as it was: the person sees
-    /// one address, not a dead one cut where the paste went.
-    @Test
-    func aPasteInsideABareLinkLeavesItsStartAlone() {
-        var document = MarkdownParser.parse(SourceBuffer("Fixed in https://jira.example.com/browse/ABC-123 today\n"))
-        let caret = document.delete(from: DocumentPosition(index: 0, offset: 45), to: DocumentPosition(index: 0, offset: 48))
-        _ = document.paste(DocumentFragment(markdown: "456"), at: caret)
-        #expect(written(document) == "Fixed in [https://jira.example.com/browse/ABC-](https://jira.example.com/browse/ABC-123)456 today\n")
     }
 
     /// A copy keeps a bare link it cuts short at its address, which pasting the part back puts back; only a file writes

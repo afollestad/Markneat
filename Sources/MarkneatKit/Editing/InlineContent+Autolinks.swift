@@ -37,11 +37,9 @@ extension InlineContent {
             units = text
             // Reached: touched, or typed against past sentence punctuation after its end, while it's written bare (its run
             // writes its text as it is), as only then does GFM read what follows that punctuation into it.
-            let writtenBare = {
-                origins.contains { $0.displayRange == span.range && $0.source == String(decoding: text[span.range], as: UTF16.self) }
-            }
             guard typed.lowerBound <= span.range.upperBound
-                || text[span.range.upperBound..<typed.lowerBound].allSatisfy(Self.continuingPunctuation.contains) && writtenBare() else {
+                || text[span.range.upperBound..<typed.lowerBound].allSatisfy(Self.continuingPunctuation.contains)
+                && isWrittenBare(span, in: text) else {
                 continue
             }
             // Longest first: with what was typed against it (taking in some of that, less punctuation GFM leaves off its
@@ -88,6 +86,88 @@ extension InlineContent {
         return content.followingAutolinks(typed: typed, replacing: removed)
     }
 
+    /// This content, just pasted into where `pasted` lies, its autolinks following the paste as they follow typing
+    /// (`followingAutolinks(typed:replacing:)`). Between two halves of one autolink (one link ending where the paste
+    /// starts and starting where it ends: one it went inside of, or two a deletion just made one), the paste is that
+    /// link's text too where the whole then shows its own address (`v2/` pasted after `/browse/` in `…/browse/ABC-123`), as
+    /// typing inside one keeps it: followed apart, the first half would take the address ending with the paste
+    /// (`…/browse/v2/`) and the second keep the old one. Anything else between them (a blank or `<`, styles of the
+    /// paste's own) leaves both halves at the address they had.
+    ///
+    /// A link the paste starts against is left as it was too where styles of the paste's own come before its first blank
+    /// or `<`, as far as GFM could take the paste into it: a link's end cut and pasted back comes back as an inline link (its
+    /// text no address), which would otherwise send the link before it to the address cut short. So is one the paste's
+    /// keys, typed one at a time, wouldn't reach past the first of, and one the paste only ends against
+    /// (`followingAutolinks(pastedAt:)`).
+    func followingPaste(_ pasted: Range<Int>) -> InlineContent {
+        guard let before = spans.firstIndex(where: { $0.range.upperBound == pasted.lowerBound && $0.style.autolink != nil }) else {
+            return followingAutolinks(pastedAt: pasted)
+        }
+        let units = Array(text.utf16)
+        let joinable = pasted.lowerBound..<(units[pasted].firstIndex(where: Self.endsLink) ?? pasted.upperBound)
+        guard !spans.contains(where: { $0.range.overlaps(joinable) }) else {
+            return self
+        }
+        guard let after = spans.firstIndex(where: { $0.range.lowerBound == pasted.upperBound && $0.style == spans[before].style }) else {
+            return followingAutolinks(pastedAt: pasted)
+        }
+        // Styles past a blank or `<` need no look: with one in, the whole shows no address.
+        var joined = self
+        joined.spans[before] = InlineSpan(spans[before].range.lowerBound..<spans[after].range.upperBound, spans[before].style)
+        joined.spans.remove(at: after)
+        let followed = joined.followingAutolinks(typed: pasted, replacing: 0)
+        let link = followed.spans[before]
+        let shown = String(decoding: units[link.range], as: UTF16.self)
+        return link.style.autolink?.ownAddressScheme(showing: shown) == nil ? self : followed
+    }
+
+    /// Whether this content, pasted at a link's end, goes on from it as keys typed one at a time would: no style of its
+    /// own comes before its first blank or `<`, as far as GFM could take it into the link, where `followingPaste(_:)`
+    /// leaves the link as it was.
+    var joinsLinksAsTyped: Bool {
+        let joinable = 0..<text.utf16.prefix(while: { !Self.endsLink($0) }).count
+        return !spans.contains { $0.range.overlaps(joinable) }
+    }
+
+    /// `followingAutolinks(typed:replacing:)` over `pasted`, but for a link the paste only ends against, and one its
+    /// keys wouldn't reach past the first of (`keysReach(_:pastedAt:in:)`). Text put in before a link is no more of it,
+    /// as typing's isn't, and a link's start cut and pasted back (as an inline link) would otherwise send the rest of it
+    /// to the address its own text shows (`doe@example.com` after `john.`). Following changes spans in place, so each
+    /// keeps its index.
+    private func followingAutolinks(pastedAt pasted: Range<Int>) -> InlineContent {
+        var followed = followingAutolinks(typed: pasted, replacing: 0)
+        let units = Array(text.utf16)
+        for index in spans.indices where followed.spans[index] != spans[index]
+            && (spans[index].range.lowerBound >= pasted.upperBound || !keysReach(spans[index], pastedAt: pasted, in: units)) {
+            followed.spans[index] = spans[index]
+        }
+        return followed
+    }
+
+    /// Whether keys typed one at a time where `pasted` lies would reach past the first one into `span`, an autolink
+    /// still showing its own address that ends before them: not past sentence punctuation after one not written bare
+    /// (`,foo` after `<https://example.com>`), nor past a first key that alone joins nothing (a quote, an emphasis
+    /// delimiter, a `)` GFM leaves off, a closing character). Text typing kept apart from a link (a possessive `'s`
+    /// after `https://github.com`), cut and pasted back, would otherwise join it, as GFM reads the whole. A link cut
+    /// short does take the paste in: put in for its end, the paste goes on as its end, as keys typed over the selection
+    /// would.
+    private func keysReach(_ span: InlineSpan, pastedAt pasted: Range<Int>, in units: [UInt16]) -> Bool {
+        guard let link = span.style.autolink, span.range.upperBound <= pasted.lowerBound,
+              link.ownAddressScheme(showing: String(decoding: units[span.range], as: UTF16.self)) != nil,
+              let first = units[pasted].firstIndex(where: { !Self.continuingPunctuation.contains($0) }) else {
+            return true
+        }
+        if first > span.range.upperBound, !isWrittenBare(span, in: units) {
+            return false
+        }
+        return addressed(units, Candidate(range: span.range.lowerBound..<(first + 1), least: first + 1, joins: true), kindOf: link) != nil
+    }
+
+    /// Whether `span`'s run writes its text as it is: bare, not in `<…>`.
+    private func isWrittenBare(_ span: InlineSpan, in units: [UInt16]) -> Bool {
+        origins.contains { $0.displayRange == span.range && $0.source == String(decoding: units[span.range], as: UTF16.self) }
+    }
+
     /// This content as a save writes it: each autolink cut short, its text the start of the address it showed but no
     /// longer showing it (backspaced mid-edit to `https://example.`, or its end deleted), goes to the address GFM reads
     /// at the start of its own text, written bare where GFM ends it there; one whose text GFM links nothing in
@@ -96,8 +176,8 @@ extension InlineContent {
     /// the link as it was, which typing on follows (`followingAutolinks(typed:replacing:)`) and the next save settles
     /// again.
     ///
-    /// Only its own text, and only where a blank, `<`, or the block's end follows it: text right after it (a paste inside
-    /// it) is part of the address the person sees. Left as it is (written as an inline link to its old address): text
+    /// Only its own text, and only where a blank, `<`, or the block's end follows it: text right after it (a Replace of
+    /// its end) is part of the address the person sees. Left as it is (written as an inline link to its old address): text
     /// holding a blank (a Replace's words, which keep the link by design, or a space typed inside it), showing no
     /// address (words), or more past the address than punctuation GFM leaves off (a character typed inside it); text
     /// another style starts or ends in or the parse reads as more than text; one beside another link; an address the
@@ -144,7 +224,8 @@ extension InlineContent {
         let others = spans.indices.filter { $0 != number }.map { spans[$0] }
         let inside = { (edge: Int) in edge > span.range.lowerBound && edge < span.range.upperBound }
         // Cut short at its end: its text the start of the address it showed (an edit inside it, a `)` typed, is the
-        // person's), and text right after it (a paste inside it, `456` over `123`) part of what they see as the address.
+        // person's), and text right after it (a Replace of its end, `org later` for `com now`) part of what they see as the
+        // address.
         let forms = [link.destination, String(link.destination.trimmingPrefix("mailto:")), String(link.destination.trimmingPrefix("http://"))]
         guard forms.contains(where: { $0.hasPrefix(shown) }),
               span.range.upperBound == units.count || Self.endsLink(units[span.range.upperBound]),

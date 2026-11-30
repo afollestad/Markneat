@@ -118,8 +118,9 @@ extension DocumentEditFuzzTests {
 
     /// `fragment` as the editor's paste reads it back from what its copy put on the pasteboard, as
     /// `Sources/MarkneatEditor/Clipboard/PasteboardWriter.swift` writes and reads it: the Markdown without its last line
-    /// endings, the line break the copy ended right after (as written), and its links' definitions. (Text copied from
-    /// inside a code, HTML, raw or front-matter block goes on the pasteboard as that text: `randomCopy`.)
+    /// endings, the line break the copy ended right after (as written), its links' definitions, and what else it lost at
+    /// its ends (`CopyEdges`, as JSON). (Text copied from inside a code, HTML, raw or front-matter block goes on the
+    /// pasteboard as that text: `randomCopy`.)
     static func throughPasteboard(_ fragment: DocumentFragment) -> DocumentFragment {
         var markdown = String(utf8: fragment.markdown)
         while markdown.last?.isNewline == true {
@@ -127,6 +128,7 @@ extension DocumentEditFuzzTests {
         }
         let definitions = fragment.linkDefinitions(in: fragment.markdown)
         let trailingBreak = fragment.trailingBreak.flatMap { HardBreakStyle(written: $0.written) }
-        return DocumentFragment(markdown: markdown, trailingBreak: trailingBreak, definitions: definitions)
+        let edges = (try? JSONEncoder().encode(fragment.edges)).flatMap { try? JSONDecoder().decode(CopyEdges.self, from: $0) }
+        return DocumentFragment(markdown: markdown, trailingBreak: trailingBreak, definitions: definitions, edges: edges ?? CopyEdges())
     }
 }

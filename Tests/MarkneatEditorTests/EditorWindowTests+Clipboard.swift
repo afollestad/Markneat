@@ -338,6 +338,28 @@ extension EditorWindowTests {
         #expect(Self.markdown(editing) == "| a | b |\n|---|---|\n| c<br>e | dc |\n")
     }
 
+    /// A cut starting with a space, and with a paragraph's break, pasted back gives them back, as Markneat's own
+    /// pasteboard type carries them beside the Markdown, which leaves them out: the space keeps the text off the link
+    /// before it. Paste and Match Style gives back the space too.
+    @Test
+    func aCutPastedBackKeepsItsBlanksAndBreak() {
+        let source = "See https://example.com today\n\nNext\n"
+        let editing = Editing(source)
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 23), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.canvas.cut(nil)
+        #expect(board.pasteboard.string(forType: .string) == "today\n\nNe")
+        #expect(Self.markdown(editing) == "See <https://example.com>xt\n")
+        editing.focused?.paste(nil)
+        #expect(Self.markdown(editing) == source)
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 23), focus: DocumentPosition(index: 0, offset: 29))
+        editing.focused?.cut(nil)
+        editing.focused?.pasteAsPlainText(nil)
+        #expect(Self.markdown(editing) == source)
+    }
+
     /// A selection of only the break between code and a paragraph showing links, which a delete keeps apart, deletes
     /// nothing and records no undo step.
     @Test

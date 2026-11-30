@@ -49,11 +49,7 @@ extension MarkdownDocument {
         // The second half stays where the target is, unless the paste left the target's item after writing in it: then
         // it goes with the last pasted block. (Pasted before all of the item, the item just starts after them.)
         let leavesItem = mapper.hasLeftItem && (head.length > 0 || mapper.wroteIntoItem || itemOpens(before: position.index, mapper.item))
-        let tailContainers = leavesItem ? pieces[pieces.count - 1].containers : target.containers
-        if head.length > 0 {
-            Self.join(head: head, to: &pieces, as: target)
-        }
-        var end = Self.join(tail: tail, to: &pieces, as: target.kind, in: tailContainers, fillingEmpty: leavesItem)
+        var end = Self.join(head: head, tail: tail, to: &pieces, as: target, leavingItem: leavesItem)
         // After the joins: an item whose text joins the target's leaves no box behind. A box put before the pasted text's
         // end moves the end along.
         let endLength = pieces[end.index].content.length
@@ -89,6 +85,34 @@ extension MarkdownDocument {
     /// Whether a pasted piece may be one `dropBlankStarts(in:)` takes out.
     private static func mayShowNothing(_ piece: PastePiece) -> Bool {
         piece.kind == .empty || piece.kind == .paragraph && piece.content.asInline.showsNothing
+    }
+
+    /// `pieces` with `head` and `tail`, the target's text before and after the paste, joined onto them
+    /// (`join(head:to:as:)`, `join(tail:to:as:in:fillingEmpty:)`): the tail in the last pasted block's containers where
+    /// the paste is `leavingItem`, else the target's. Returns where the pasted content ends, by piece.
+    ///
+    /// Pasted into one block's text, it goes in as typed there would: an autolink it lands in or at the end of follows it, as
+    /// GFM reads the text (`456` pasted over `123` in `…/ABC-123` links `…/ABC-456`), rather than keeping its old address
+    /// over the text before the paste and leaving the paste plain after it (`InlineContent.followingPaste(_:)`). So does
+    /// one before the first of several blocks pasted, whose text it then ends against, where a save wouldn't settle it.
+    private static func join(
+        head: LeafContent,
+        tail: LeafContent,
+        to pieces: inout [PastePiece],
+        as target: Leaf,
+        leavingItem: Bool
+    ) -> DocumentPosition {
+        let containers = leavingItem ? pieces[pieces.count - 1].containers : target.containers
+        let headJoins = head.length > 0 && pieces[0].kind.holdsText
+        if head.length > 0 {
+            join(head: head, to: &pieces, as: target)
+        }
+        let end = join(tail: tail, to: &pieces, as: target.kind, in: containers, fillingEmpty: leavingItem)
+        // The first piece holds the paste's start, after the text before it, and its end too when it's the only one.
+        if pieces.count == 1 || headJoins, case .inline(let joined) = pieces[0].content {
+            pieces[0].content = .inline(joined.followingPaste(head.length..<(pieces.count == 1 ? end.offset : joined.length)))
+        }
+        return end
     }
 
     /// `pieces` with the first joined onto `head`, the target's text before the paste, as the target's kind in its
@@ -155,24 +179,6 @@ extension MarkdownDocument {
                 return .listItem(item.relisted(item.listID, start: start))
             }
         }
-    }
-
-    /// Whether `item` (at its depth) holds a block from the leaf at `index` on, past ones that write nothing.
-    private func itemGoesOn(from index: Int, _ item: (frame: ListItemFrame, depth: Int)) -> Bool {
-        guard index < leaves.count, let next = visibleLeaf(from: index, step: 1) else {
-            return false
-        }
-        let frames = leaves[next].containers.frames
-        return frames.count > item.depth && frames[item.depth].id == item.frame.itemID
-    }
-
-    /// Whether `item` (the target's, at its depth) holds a block before the leaf at `index`, past ones that write nothing.
-    private func itemOpens(before index: Int, _ item: (frame: ListItemFrame, depth: Int)?) -> Bool {
-        guard let item, index > 0, let previous = visibleLeaf(from: index - 1, step: -1) else {
-            return false
-        }
-        let frames = leaves[previous].containers.frames
-        return frames.count > item.depth && frames[item.depth].id == item.frame.itemID
     }
 
     /// Puts `pieces` in place of the leaf at `index`, which becomes the first.
@@ -272,66 +278,6 @@ extension MarkdownDocument {
         return (result, indices)
     }
 
-    /// Where a paste goes when it can't go into the target's text: before or after a whole table or divider (which
-    /// have no text to split, `destination(at:before:in:itemsFirst:)`), or before a task item whose first line it lands
-    /// at the start of, when it begins with a block that isn't text (cmark-gfm reads nothing but a paragraph after a
-    /// task box).
-    private func pasteDestinationOutside(
-        _ target: Leaf,
-        at position: DocumentPosition,
-        firstJoinsText: Bool,
-        firstIsItem: Bool
-    ) -> PasteDestination? {
-        switch target.kind {
-        case .tableRow(let row):
-            var first = position.index
-            var last = position.index
-            while first > 0, case .tableRow(let previous) = leaves[first - 1].kind, previous.table === row.table {
-                first -= 1
-            }
-            while last + 1 < leaves.count, case .tableRow(let next) = leaves[last + 1].kind, next.table === row.table {
-                last += 1
-            }
-            let before = position.offset == 0 && position.index == first
-            return destination(at: before ? first : last + 1, before: before, in: target.containers, itemsFirst: firstIsItem)
-        case .thematicBreak:
-            let before = position.offset == 0
-            return destination(at: position.index + (before ? 0 : 1), before: before, in: target.containers, itemsFirst: firstIsItem)
-        default:
-            break
-        }
-        guard position.offset == 0, !firstJoinsText, case .listItem(let item) = target.containers.frames.last, item.task != nil,
-              !itemOpens(before: position.index, (item, target.containers.depth - 1)) else {
-            return nil
-        }
-        // Pasted items meeting the task item join its list (`settleLists(aroundPasted:)`) where Markdown reads them so.
-        return PasteDestination(index: position.index, containers: ContainerPath(Array(target.containers.frames.dropLast())))
-    }
-
-    /// Where pasted blocks go at `index`, before or after a table or divider in `containers`: pasted items (`itemsFirst`)
-    /// go beside the innermost item it starts or ends, as items of its list (`PasteDestination.sibling`), as pasting
-    /// items into an item's text puts them beside it; other blocks, or items next to more of the item, go into it.
-    private func destination(at index: Int, before: Bool, in containers: ContainerPath, itemsFirst: Bool) -> PasteDestination {
-        let depth = containers.depth - 1
-        guard itemsFirst, case .listItem(let sibling) = containers.frames.last,
-              before ? !itemOpens(before: index, (sibling, depth)) : !itemGoesOn(from: index, (sibling, depth)) else {
-            return PasteDestination(index: index, containers: containers)
-        }
-        let beside = ContainerPath(Array(containers.frames.dropLast()))
-        guard !before else {
-            return PasteDestination(index: index, containers: beside, sibling: sibling, near: index)
-        }
-        // The item's own blocks after it that write nothing (the empty paragraph Return leaves) stay in it, before the
-        // pasted ones.
-        let near = index - 1
-        var index = index
-        while index < leaves.count, writesNothing(at: index), leaves[index].containers.depth > depth,
-              leaves[index].containers.frames[depth].id == sibling.itemID {
-            index += 1
-        }
-        return PasteDestination(index: index, containers: beside, sibling: sibling, near: near)
-    }
-
     /// Inserts a fragment's blocks whole at `destination`. Pasted lists are lists of their own, joined to the lists
     /// they meet as Markdown reads them (`settleLists(aroundPasted:)`), except beside an item (`PasteDestination.sibling`),
     /// whose list the outermost pasted items join as its items, the fragment's other outermost blocks going into the
@@ -352,16 +298,6 @@ extension MarkdownDocument {
             ? DocumentPosition(index: index, offset: 0)
             : DocumentPosition(index: pasted.upperBound - 1, offset: content(at: pasted.upperBound - 1).length)
     }
-}
-
-/// Where a paste goes when it can't join the target's text: before `index`, inside `containers`.
-struct PasteDestination {
-    var index: Int
-    var containers: ContainerPath
-    /// The item in `containers`' list the pasted items go beside, as items of its list with its marker and spacing (an
-    /// item indented past a narrower one's text would read as nested in it), read near leaf `near`.
-    var sibling: ListItemFrame?
-    var near = 0
 }
 
 private struct PastePiece {

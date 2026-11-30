@@ -12,6 +12,9 @@ enum PasteboardWriter {
     /// The definitions of the labels a copy's links name (`DocumentFragment.linkDefinitions(in:)`), which its Markdown
     /// holds only if they were copied too: only Markneat's own paste reads its links through them.
     static let linkDefinitionsType = NSPasteboard.PasteboardType("com.afollestad.markneat.link-definitions")
+    /// What else a copy's Markdown loses at its ends (`DocumentFragment.edges`), as JSON: only Markneat's own paste puts
+    /// it back, and its plain text paste the blanks.
+    static let edgesType = NSPasteboard.PasteboardType("com.afollestad.markneat.edges")
     static let markdownType = NSPasteboard.PasteboardType("net.daringfireball.markdown")
     /// Past this much Markdown, a copy offers no HTML or rich text: an app asking for them would wait on the main thread
     /// while they're made.
@@ -34,6 +37,9 @@ enum PasteboardWriter {
         let definitions = fragment.linkDefinitions(in: bytes)
         if !definitions.isEmpty {
             item.setString(definitions, forType: linkDefinitionsType)
+        }
+        if fragment.edges != CopyEdges(), let edges = try? JSONEncoder().encode(fragment.edges) {
+            item.setData(edges, forType: edgesType)
         }
         if bytes.count <= richTextLimit {
             item.setDataProvider(RichTextProvider(document: fragment.document, theme: theme), forTypes: [.html, .rtf])
@@ -62,7 +68,7 @@ enum PasteboardReader {
         if let markdown = pasteboard.string(forType: PasteboardWriter.fragmentType) {
             let trailingBreak = pasteboard.string(forType: PasteboardWriter.trailingBreakType).flatMap(HardBreakStyle.init(written:))
             let definitions = pasteboard.string(forType: PasteboardWriter.linkDefinitionsType) ?? ""
-            return DocumentFragment(markdown: markdown, trailingBreak: trailingBreak, definitions: definitions)
+            return DocumentFragment(markdown: markdown, trailingBreak: trailingBreak, definitions: definitions, edges: edges(from: pasteboard))
         }
         if let html = pasteboard.string(forType: .html), let fragment = HTMLImporter.fragment(from: html) {
             return fragment
@@ -73,8 +79,14 @@ enum PasteboardReader {
         return DocumentFragment(markdown: text)
     }
 
+    /// The pasteboard's text, with the blanks a copy of Markneat's own started and ended with, which its Markdown dropped.
     static func plainText(from pasteboard: NSPasteboard) -> String? {
-        pasteboard.string(forType: .string)
+        let edges = edges(from: pasteboard)
+        return pasteboard.string(forType: .string).map(edges.surrounding)
+    }
+
+    private static func edges(from pasteboard: NSPasteboard) -> CopyEdges {
+        pasteboard.data(forType: PasteboardWriter.edgesType).flatMap { try? JSONDecoder().decode(CopyEdges.self, from: $0) } ?? CopyEdges()
     }
 }
 

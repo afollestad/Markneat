@@ -157,6 +157,83 @@ extension DocumentEditTests {
         #expect(written(document) == "| x\\|y | ef |\n| - | - |\n")
     }
 
+    /// Text pasted into a cell follows the bare link it lands in or at the end of, as in a paragraph
+    /// (`aPasteInsideABareLinkFollowsIt`).
+    @Test(arguments: [
+        (38, 41, "456", 0..<39, "https://jira.example.com/browse/ABC-456"),
+        (41, 41, "/edit", 0..<44, "https://jira.example.com/browse/ABC-123/edit"),
+        (34, 34, "v2/", 0..<42, "https://jira.example.com/browse/v2/ABC-123"),
+        // Over its end: the deletion first leaves the link cut short, as a paragraph's does, so the paste goes on as it.
+        (37, 41, ".php", 0..<39, "https://jira.example.com/browse/ABC.php")
+    ])
+    func aPasteInACellFollowsItsBareLink(start: Int, end: Int, pasted: String, link: Range<Int>, destination: String) {
+        // In the second cell: the row's offsets two past the cell's.
+        var document = MarkdownParser.parse(SourceBuffer("| Key | Link |\n| --- | --- |\n| a | https://jira.example.com/browse/ABC-123 |\n"))
+        let pastedEnd = document.paste(DocumentFragment(markdown: pasted), inRowAt: 2, from: start, to: end)
+        #expect(pastedEnd == DocumentPosition(index: 2, offset: start + pasted.utf16.count))
+        guard case .cells(let cells) = document.content(at: 2) else {
+            Issue.record("Expected a row's cells")
+            return
+        }
+        #expect(cells[0].spans.isEmpty)
+        #expect(cells[1].spans == [InlineSpan(link, .link(LinkSpec(destination: destination, form: .autolink)))])
+        #expect(readsBack(document))
+    }
+
+    /// A cut from a cell's bare link follows it, the paste's own deletion aside (`aPasteInACellFollowsItsBareLink`): the
+    /// save writes the address the cell shows, where a link left at its old address would be written as an inline link to
+    /// it.
+    @Test(arguments: [
+        ("| a | https://a.com/x/y |\n", 15..<17, "| a | <https://a.com/y> |\n"),
+        ("| a | https://a.com/x, https://b.com |\n", 15..<17, "| a | <https://a.com>, https://b.com |\n")
+    ])
+    func aCutInACellFollowsItsBareLink(row: String, cut: Range<Int>, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("| Key | Link |\n| --- | --- |\n" + row))
+        document.delete(from: DocumentPosition(index: 2, offset: cut.lowerBound), to: DocumentPosition(index: 2, offset: cut.upperBound))
+        #expect(written(document) == "| Key | Link |\n| --- | --- |\n" + expected)
+        #expect(readsBack(document))
+    }
+
+    /// A link a paste's deletion cuts follows that deletion, as a key's would, where the paste doesn't go on from it as
+    /// keys typed over the selection would (`.php` over `.html`, `aPasteInACellFollowsItsBareLink`): one it only ends
+    /// against (`jane.` over `john.`), one a styled paste or nothing goes after, and one in a cell after the paste's or
+    /// later in its own.
+    @Test(arguments: [
+        ("| Owner | john.doe@example.com |\n", 6..<11, InlineContent(plain: "jane."), "| Owner | jane.<doe@example.com> |\n"),
+        ("| a | https://example.com/page.html |\n", 26..<31, InlineContent(text: "v2", spans: [InlineSpan(0..<2, .strong(.asterisk))]),
+         "| a | <https://example.com/page>**v2** |\n"),
+        ("| a | https://example.com/page.html, x |\n", 26..<31, InlineContent(plain: ""), "| a | <https://example.com/page>, x |\n"),
+        ("| ab | john@example.com |\n", 1..<5, InlineContent(plain: "X"), "| aX | <hn@example.com> |\n"),
+        ("| https://a.com/x | john@example.com |\n", 14..<18, InlineContent(plain: "y"), "| <https://a.com/y> | <hn@example.com> |\n"),
+        ("| a | https://example.com/old john.doe@example.com |\n", 22..<31, InlineContent(plain: "new jane."),
+         "| a | <https://example.com/new> jane.<doe@example.com> |\n")
+    ])
+    func aPasteFollowsTheLinksItsDeletionCuts(row: String, replaced: Range<Int>, inserted: InlineContent, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("| K | L |\n| --- | --- |\n" + row))
+        document.replaceInRow(from: replaced.lowerBound, to: replaced.upperBound, at: 2, with: inserted)
+        #expect(written(document) == "| K | L |\n| --- | --- |\n" + expected)
+        #expect(readsBack(document))
+    }
+
+    /// A paste starting with a blank over a cell link's end leaves the link at the address it shows, not its old one
+    /// until a save settles it.
+    @Test
+    func aPasteStartingWithABlankLeavesNoLinkAtItsOldAddress() {
+        var document = MarkdownParser.parse(SourceBuffer("| K | L |\n| --- | --- |\n| a | https://example.com/page.html |\n"))
+        document.replaceInRow(from: 26, to: 31, at: 2, with: InlineContent(plain: " today"))
+        guard case .cells(let cells) = document.content(at: 2) else {
+            Issue.record("Expected a row's cells")
+            return
+        }
+        let destinations = cells[1].spans.compactMap { span -> String? in
+            guard case .link(let link) = span.style else {
+                return nil
+            }
+            return link.destination
+        }
+        #expect(destinations == ["https://example.com/page"])
+    }
+
     /// Deleting from the text before a table into its rows takes its header: the first row left takes its place.
     @Test
     func aTableLosingItsHeaderToADeletionGetsOneBack() {

@@ -11,23 +11,28 @@ public struct DocumentFragment: Sendable {
     /// The line break the copy ended right after, which its Markdown leaves out (`fragment(from:to:)`): a paste before
     /// text puts it back on the last block, so a cut pasted back where it was gives back what the cut took.
     public let trailingBreak: HardBreakStyle?
+    /// What else the copy's Markdown loses at its ends, which a paste back puts back (`CopyEdges`).
+    public let edges: CopyEdges
 
-    init(document: MarkdownDocument, trailingBreak: HardBreakStyle? = nil) {
+    init(document: MarkdownDocument, trailingBreak: HardBreakStyle? = nil, edges: CopyEdges = CopyEdges()) {
         self.document = document
         self.trailingBreak = trailingBreak
+        self.edges = edges
     }
 
-    /// `markdown`'s blocks, as Markneat's own copies paste back (with the break one ended after, and the definitions of
-    /// the labels its links name, which Markneat's own pasteboard types carry beside them, `linkDefinitions(in:)`) and
-    /// plain text pastes. Its links read through `definitions` first, as they did in the document they were copied
-    /// from, then through definitions it holds itself.
-    public init(markdown: String, trailingBreak: HardBreakStyle? = nil, definitions: String = "") {
+    /// `markdown`'s blocks, as Markneat's own copies paste back (with the break one ended after, the definitions of the
+    /// labels its links name, `linkDefinitions(in:)`, and what it lost at its ends, which Markneat's own pasteboard types
+    /// carry beside them) and plain text pastes. Its links read through `definitions` first, as they did in the document
+    /// they were copied from, then through definitions it holds itself.
+    public init(markdown: String, trailingBreak: HardBreakStyle? = nil, definitions: String = "", edges: CopyEdges = CopyEdges()) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
         if !definitions.isEmpty {
             document.references = MarkdownParser.parse(SourceBuffer(definitions)).references.filling(from: document.references)
         }
+        edges.restore(in: &document)
         self.document = document
         self.trailingBreak = trailingBreak
+        self.edges = edges
     }
 
     /// The definitions, as written, of the labels this fragment's links name in `markdown`, its Markdown: a copy's
@@ -119,7 +124,8 @@ extension MarkdownDocument {
             relative[key] = copy.containers
             return copy
         }
-        return DocumentFragment(document: fragment(of: fragmentLeaves).document, trailingBreak: trailingBreak)
+        let document = fragment(of: fragmentLeaves).document
+        return DocumentFragment(document: document, trailingBreak: trailingBreak, edges: CopyEdges(of: document, apart: start.index != end.index))
     }
 
     /// The hard break that ends at `offset`, short of its paragraph's or cell's end (where the file holds it).
