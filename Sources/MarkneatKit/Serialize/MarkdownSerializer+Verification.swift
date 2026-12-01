@@ -73,7 +73,7 @@ extension Writer {
 
     /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file.
     private func expectedBlocks(in window: ClosedRange<Int>) -> [BlockSignature.Block] {
-        window.map { index in
+        window.flatMap { index -> [BlockSignature.Block] in
             var content: LeafContent?
             if comparesContent[index] {
                 // As it was written (`regenerated`).
@@ -82,18 +82,21 @@ extension Writer {
                 // An empty paragraph kept from an earlier save: its blank line (or bare marker) reads as nothing.
                 content = .inline(.empty)
             }
-            // The paragraph the file reads a definition an edit left unfinished as.
-            if case .raw = leaves[index].kind, let paragraph = MarkdownDocument.paragraphText(
-                ofUnreadDefinition: leaves[index].kind,
-                content: LeafContentReader.content(of: document.leaves[index], in: document)
-            ) {
-                return BlockSignature.Block(
-                    kind: .paragraph,
-                    containers: leaves[index].containers,
-                    content: comparesContent[index] ? .inline(paragraph) : nil
-                )
+            // The paragraph the file reads a definition an edit left unfinished as, after the definitions it still
+            // starts with, which read as a block of their own.
+            let containers = leaves[index].containers
+            if case .raw = leaves[index].kind {
+                let definition = LeafContentReader.content(of: document.leaves[index], in: document)
+                if let paragraph = MarkdownDocument.paragraphText(ofUnreadDefinition: leaves[index].kind, content: definition) {
+                    let shown: LeafContent? = comparesContent[index] ? .inline(paragraph) : nil
+                    let read = BlockSignature.Block(kind: .paragraph, containers: containers, content: shown)
+                    guard MarkdownDocument.startsWithDefinitions(definition) else {
+                        return [read]
+                    }
+                    return [BlockSignature.Block(kind: leaves[index].kind, containers: containers, content: nil), read]
+                }
             }
-            return BlockSignature.Block(kind: leaves[index].kind, containers: leaves[index].containers, content: content)
+            return [BlockSignature.Block(kind: leaves[index].kind, containers: containers, content: content)]
         }
     }
 

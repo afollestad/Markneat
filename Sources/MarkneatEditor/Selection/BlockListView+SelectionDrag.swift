@@ -20,7 +20,8 @@ extension BlockListView {
     @discardableResult
     func trackSelection(from event: NSEvent, extending: Bool) -> (Int) -> Int {
         var pressed = canvas.convert(event.locationInWindow, from: nil)
-        // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press.
+        // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press,
+        // one below a divider too (`pressedBelowDivider`).
         let extendsFrom = extending ? shiftClickAnchor ?? selectionAnchorPosition() : nil
         guard let found = position(at: pressed, movingFrom: extendsFrom) else {
             return { $0 }

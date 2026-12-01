@@ -65,14 +65,16 @@ extension MarkdownDocument {
     }
 
     /// The definitions the leaves hold, and the definition leaves that may be left unfinished
-    /// (`paragraphText(ofUnreadDefinition:content:)`): a link's that defines nothing, and every footnote's.
+    /// (`paragraphText(ofUnreadDefinition:content:)`): a link's that defines nothing, or whose definitions a half-typed
+    /// one ends (`unfinishedRest(of:past:)`), and every footnote's.
     private func definitionLeaves() -> DefinitionLeaves {
         var read = DefinitionLeaves()
         leaves.forEach(holding: \.definitions) { index, leaf in
             if leaf.kind == .raw(.referenceDefinition) {
-                let found = CMarkReferences.leadingDefinitions(in: definitionText(of: leaf)[...])
+                let text = definitionText(of: leaf)
+                let found = CMarkReferences.leadingDefinitions(in: text[...])
                 read.table.add(found)
-                if found.isEmpty {
+                if found.isEmpty || Self.unfinishedRest(of: text, past: found) != nil {
                     read.unfinished.append(index)
                 }
             } else if leaf.kind == .raw(.footnoteDefinition) {
@@ -91,36 +93,135 @@ extension MarkdownDocument {
         }
         for index in candidates {
             let leaf = leaves[index]
-            let text = definitionText(of: leaf)
+            var text = definitionText(of: leaf)
             // A footnote is a candidate however it reads; most do read as one, which this tells cheaply. A link's reads
-            // as none (a blank one names no label).
+            // as none, or as definitions before a half-typed one: only the rest the file reads as a paragraph is read (a
+            // blank one names no label).
+            if leaf.kind == .raw(.referenceDefinition) {
+                text = Self.unfinishedRest(of: text, past: CMarkReferences.leadingDefinitions(in: text[...])).map(Array.init) ?? []
+            }
             guard leaf.kind != .raw(.footnoteDefinition) || !BlockWalker.startsFootnoteDefinition(text),
                   InlineParser.namesLabel(in: text, where: labels.contains) else {
                 continue
             }
-            // It defines nothing before or after, so the definitions stay as just read.
+            // Its text, and so what it defines, stays as it is, so the definitions stay as just read.
             replaceContent(at: index, with: LeafContentReader.content(of: leaf, in: self), keepingPrefixes: true, rereadingDefinitions: false)
         }
     }
 
     /// What a definition leaf of `kind` holding `content` shows in the file once an edit left it not reading as
-    /// definitions (a title half typed, `[a]: /u "ti`): a paragraph of its text, taken literally; `nil` for any other
-    /// leaf. The model keeps it a definition, shown as its source and written as it is, so the edit finished makes it
-    /// one again, where a paragraph's text would be escaped (`[a\]: /u "title"`). Saving checks that the file reads it
-    /// as this paragraph (one whose text reads otherwise, `&amp;` or a `\*`, reads the file again), and exports show it.
+    /// definitions (a title half typed, `[a]: /u "ti`): a paragraph of its text, taken literally, past any definitions
+    /// it still starts with (a run of them with one half typed, `[1]: /a\n[2]: /b "ti\n[3]: /c`, which read as a block
+    /// of their own before it: `startsWithDefinitions(_:)`); `nil` for any other leaf. The model keeps it a definition,
+    /// shown as its source and written as it is, so the edit finished makes it one again, where a paragraph's text
+    /// would be escaped (`[a\]: /u "title"`). Saving checks that the file reads it as this paragraph (one whose text
+    /// reads otherwise, `&amp;` or a `\*`, reads the file again), and exports show it. An address in angle brackets
+    /// shows without them there (`showsTextAsWritten(_:)`), as a link.
     public static func paragraphText(ofUnreadDefinition kind: LeafKind, content: LeafContent) -> InlineContent? {
-        // One emptied reads as nothing at all, which the file then holds no block for: saving reads it again.
-        guard case .raw(let reason) = kind, reason == .referenceDefinition || reason == .footnoteDefinition,
-              content.asText.contains(where: { !$0.isWhitespace }), definitionReason(of: content) == nil else {
+        guard let text = unreadText(ofDefinition: kind, content: content) else {
             return nil
         }
-        return InlineContent(text: content.asText)
+        // Read with no definitions: a label one defines links, which the save check then finds the file doing.
+        let parsed = InlineParser.parse(Array(text), references: ReferenceTable())
+        return showsTextAsWritten(parsed) ? parsed : InlineContent(text: String(utf8: text))
     }
 
-    /// What the file shows for a definition left unfinished (`paragraphText(ofUnreadDefinition:content:)`): its text as
-    /// a paragraph, which the save check found reads as that text, but for addresses GFM links in it.
+    /// Whether `parsed`, a paragraph's content, shows its text as written but for an autolink's angle brackets
+    /// (`<http://a>` shows `http://a`) and line breaks, which show as spaces: no style, and no entity or escape whose
+    /// run shows other characters.
+    private static func showsTextAsWritten(_ parsed: InlineContent) -> Bool {
+        func isAutolink(_ style: InlineStyle) -> Bool {
+            if case .link(let link) = style {
+                return link.form == .autolink
+            }
+            return false
+        }
+        guard parsed.spans.allSatisfy({ $0.style == .softBreak || isAutolink($0.style) }) else {
+            return false
+        }
+        // Some text gets no origins (`InlineBuilder`: more line endings than breaks), so what it shows can't be told
+        // from what's written: it's taken literally, as the file is then compared with.
+        guard !parsed.origins.isEmpty else {
+            return false
+        }
+        let units = Array(parsed.text.utf16)
+        return parsed.origins.allSatisfy { origin in
+            guard origin.displayRange.upperBound <= units.count else {
+                return false
+            }
+            let shown = String(decoding: units[origin.displayRange], as: UTF16.self)
+            guard origin.source != shown else {
+                return true
+            }
+            return parsed.spans.contains { span in
+                span.range == origin.displayRange
+                    && (span.style == .softBreak || isAutolink(span.style) && origin.source == "<" + shown + ">")
+            }
+        }
+    }
+
+    /// What the file shows for a definition left unfinished (`paragraphText(ofUnreadDefinition:content:)`): its text past
+    /// any definitions it starts with as a paragraph, which the save check found reads as that text, but for addresses
+    /// GFM links in it.
     public static func paragraph(ofUnreadDefinition content: LeafContent, references: ReferenceTable) -> InlineContent {
-        InlineParser.parse(definitionText(of: content.asText), references: references)
+        let text = definitionText(of: content.asText)
+        let rest = unfinishedRest(of: text, past: CMarkReferences.leadingDefinitions(in: text[...])) ?? text[...]
+        return InlineParser.parse(Array(rest), references: references)
+    }
+
+    /// Whether a definition left unfinished (`paragraphText(ofUnreadDefinition:content:)`) holding `content` still starts
+    /// with definitions, which the file reads as a block before the paragraph of the rest.
+    static func startsWithDefinitions(_ content: LeafContent) -> Bool {
+        !CMarkReferences.leadingDefinitions(in: definitionText(of: content.asText)[...]).isEmpty
+    }
+
+    /// `paragraphText(ofUnreadDefinition:content:)`'s text, as bytes.
+    private static func unreadText(ofDefinition kind: LeafKind, content: LeafContent) -> ArraySlice<UInt8>? {
+        guard case .raw(let reason) = kind, reason == .referenceDefinition || reason == .footnoteDefinition else {
+            return nil
+        }
+        let text = definitionText(of: content.asText)
+        if BlockWalker.startsFootnoteDefinition(text) {
+            return nil
+        }
+        return unfinishedRest(of: text, past: CMarkReferences.leadingDefinitions(in: text[...]))
+    }
+
+    /// What of `text`, a definition leaf's as a paragraph's content, the file reads as a paragraph past the definitions
+    /// `found` at its start, where an edit left one unfinished: all of it when it starts with none, or the rest from a
+    /// line starting as a definition half typed does (`startsAsDefinition(_:)`), as one in a run leaves it (cmark reads
+    /// definitions up to the first line that isn't one). `nil` when nothing is left, which reads as no block (one
+    /// emptied: saving reads it again), or when the rest is other text typed on lines after them (Return in the block,
+    /// `[Note] x`), which a save makes a paragraph.
+    private static func unfinishedRest(of text: [UInt8], past found: [ParsedDefinition]) -> ArraySlice<UInt8>? {
+        // Each definition runs through its line ending, the last through the one reading it adds.
+        let rest = text[min(found.reduce(0) { $0 + $1.source.count }, text.count)...]
+        guard rest.contains(where: isNotWhitespace), found.isEmpty || startsAsDefinition(rest) else {
+            return nil
+        }
+        return rest
+    }
+
+    /// Whether `rest` starts as a definition half typed: a label still open at its first line's end (a label can run on
+    /// past it), or closed by `]` with `:` right after it or nothing more on the line. (A footnote's, finished, reads as
+    /// a block of its own, which the save check finds, reading the file again.)
+    private static func startsAsDefinition(_ rest: ArraySlice<UInt8>) -> Bool {
+        guard rest.first == UInt8(ascii: "[") else {
+            return false
+        }
+        // An escaped `]` (`\]`) reads as `]` in the paragraph, which no longer shows its text as written, so the file is
+        // read again whatever this says: the first `]` will do.
+        let isLineEnd = { (byte: UInt8) in byte == 10 || byte == 13 }
+        let line = rest.prefix { !isLineEnd($0) }
+        guard let close = line.firstIndex(of: UInt8(ascii: "]")) else {
+            return true
+        }
+        let after = line[(close + 1)...]
+        return after.first == UInt8(ascii: ":") || after.allSatisfy { $0 == 32 || $0 == 9 }
+    }
+
+    private static func isNotWhitespace(_ byte: UInt8) -> Bool {
+        byte != 32 && byte != 9 && byte != 10 && byte != 13
     }
 
     /// The sort of definition an edited footnote or reference definition leaf holding `content` is now, as parsing

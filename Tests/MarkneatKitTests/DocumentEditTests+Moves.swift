@@ -344,4 +344,38 @@ extension DocumentEditTests {
         #expect(String(utf8: serialized.bytes) == "para\n\n- | \(header) |\n  --- | ---\n\n  first\n- second\n")
         #expect(!serialized.isReparsed)
     }
+
+    /// A unit whose last blocks are the first items of another list takes them as a list of their own, numbered as they
+    /// show; the items it leaves stay that list, which counts on from its start, as when its first items are deleted.
+    /// Under one identity in two places, the file would read them otherwise.
+    @Test(arguments: [
+        ("p\n\n1. a\n2. b\n\nq\n\n3. c\n4. d\n", 1..<5, 0, "1. a\n2. b\n\nq\n\n3. c\n\np\n\n3. d\n"),
+        ("p\n\n1. a\n2. b\n\nq\n\n3. c\n4. d\n\nz\n", 1..<5, 7, "p\n\n3. d\n\nz\n\n1. a\n2. b\n\nq\n\n3. c\n"),
+        ("p\n\nq\n\n- c\n- d\n", 1..<3, 0, "q\n\n- c\n\np\n\n- d\n"),
+        ("- a\n\n  q\n\n  1. c\n  2. d\n- e\n", 1..<3, 0, "q\n\n1. c\n\n- a\n\n  1. d\n- e\n")
+    ])
+    func aUnitTakingAnotherListsFirstItemsTakesThemApart(_ markdown: String, _ range: Range<Int>, _ slot: Int, _ expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        document.move(document.moveUnit(covering: range), to: slot, in: [])
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// A unit starting at the empty paragraph Return twice leaves mid-list, which the list runs on past, moves the list's
+    /// items after it as that list's: down past the list's end, they leave it for a list of their own rather than stay
+    /// its items in two places; up, they step past the item before, in the list. (The empty paragraph writes blank lines.)
+    @Test(arguments: [false, true])
+    func aUnitStartingAtABlankMidListMovesItsItemsAsItsOwn(down: Bool) throws {
+        var document = MarkdownParser.parse(SourceBuffer(down ? "1. a\n2. b\n\nz\n" : "z\n\n1. a\n2. b\n"))
+        let first = down ? 0 : 1
+        _ = document.split(at: DocumentPosition(index: first, offset: 1))
+        _ = document.exitContainer(at: first + 1)
+        let unit = document.moveUnit(covering: (first + 1)..<(first + 3))
+        let step = try #require(document.step(unit, down: down))
+        document.move(unit, to: step.slot, in: step.parent)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == (down ? "1. a\n\nz\n\n\n\n1. b\n" : "z\n\n\n\n1. b\n2. a\n"))
+        #expect(!serialized.isReparsed)
+    }
 }

@@ -103,6 +103,9 @@ extension MarkdownDocument {
             changeKind(at: index, to: .heading(level: level, style: .atx(closed: false)))
         case .quote:
             setContainers(at: index, leaves[index].containers.appending(.quote(id: makeIdentifier())))
+            // A quote right after it, written tight (`b\n> q`), would read as more of this one: as Format ▸ Quote does
+            // (`rewriteContainers`), the block after gets the separator `TriviaPolicy` picks, a blank line between quotes.
+            predecessorChanged(at: index + 1)
         case .bullet(let bullet):
             makeItem(at: index, marker: .bullet(bullet), task: nil)
         case let .ordered(number, delimiter):

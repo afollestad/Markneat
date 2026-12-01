@@ -82,6 +82,58 @@ extension MarkdownSerializerTests {
         #expect(HTMLRenderer.html(of: saved.document).contains("<p>[foo]: <a href=\"https://example.com\">https://example.com</a> \"ti</p>"))
     }
 
+    /// So does one in a run of definitions with no blank lines between, which parse as one block: the file reads the
+    /// definitions before it, then a paragraph of the rest, and the title finished makes them all definitions again
+    /// rather than escaping them. An address in angle brackets shows without them there, as a link.
+    @Test(arguments: [
+        ("[1]: http://a\n[2]: http://b", "[1]: http://a\n[2]: http://b \"Ti", ["1"], "<p>[2]: <a href=\"http://b\">http://b</a> \"Ti</p>"),
+        ("[1]: <http://a>\n[2]: <http://b>", "[1]: <http://a>\n[2]: <http://b> \"Ti", ["1"], "<p>[2]: <a href=\"http://b\">http://b</a> \"Ti</p>"),
+        ("[1]: <http://a>\n[2]: <http://b>", "[1]: <http://a> \"Ti\n[2]: <http://b>", [], "<p>[1]: <a href=\"http://a\">http://a</a> \"Ti\n[2]:")
+    ])
+    func aDefinitionLeftUnfinishedInARunStaysOne(_ run: String, _ unfinished: String, _ defined: [String], _ html: String) {
+        var document = MarkdownParser.parse(SourceBuffer("See [1] and [2].\n\n\(run)\n"))
+        document.replaceContent(at: 1, with: .text(unfinished))
+        var saved = MarkdownSerializer.serialize(document)
+        #expect(!saved.isReparsed)
+        #expect(saved.document.leaves[1].kind == .raw(.referenceDefinition))
+        #expect(saved.document.references.definitions.keys.sorted() == defined)
+        #expect(HTMLRenderer.html(of: saved.document).contains(html))
+
+        document = saved.document
+        let finished = unfinished.replacingOccurrences(of: "\"Ti", with: "\"Title\"")
+        document.replaceContent(at: 1, with: .text(finished))
+        saved = MarkdownSerializer.serialize(document)
+        #expect(!saved.isReparsed)
+        #expect(String(utf8: saved.bytes) == "See [1] and [2].\n\n\(finished)\n")
+        #expect(saved.document.references.definitions.keys.sorted() == ["1", "2"])
+    }
+
+    /// A label half typed on a line after a definition stays a definition, as one whose title is half typed does.
+    @Test(arguments: ["[2", "[2]", "[2]:", "[2]:  ", "[2]  "])
+    func aLabelHalfTypedAfterADefinitionStaysOne(_ typed: String) {
+        var document = MarkdownParser.parse(SourceBuffer("See [foo].\n\n[foo]: /url\n"))
+        document.replaceContent(at: 1, with: .text("[foo]: /url\n" + typed))
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(!saved.isReparsed)
+        #expect(saved.document.leaves[1].kind == .raw(.referenceDefinition))
+    }
+
+    /// One left unfinished after definitions that still read is compared again once a label in its rest comes to be
+    /// defined elsewhere: the file reads a link there now.
+    @Test
+    func anUnfinishedDefinitionInARunIsReadAgainOnceALabelInItIsDefined() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[foo]: /url\n[bar]: /b\n\nA.\n\n[baz]: /z\n"))
+        document.replaceContent(at: 1, with: .text("[foo]: /url\n[bar]: /b \"ti"))
+        var saved = MarkdownSerializer.serialize(document)
+        #expect(!saved.isReparsed)
+        document = saved.document
+        document.replaceContent(at: 3, with: .text("[bar]: /z"))
+        #expect(document.leaves[1].isDirty)
+        saved = MarkdownSerializer.serialize(document)
+        #expect(saved.isReparsed)
+        #expect(saved.document.leaves[2].kind == .paragraph)
+    }
+
     /// One saved as the paragraph of its text that a label in it then comes to be defined for elsewhere (its own, or
     /// one in its title or a footnote's text) is compared again: the file reads a link there now, and is read again. A
     /// label it doesn't name leaves it be.
@@ -123,9 +175,14 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: saved.bytes) == "Intro.\n\n[^1: A note.\n")
     }
 
-    /// One whose text reads otherwise as a paragraph (emphasis, an entity) is read again, as is one emptied, which
-    /// reads as no block at all.
-    @Test(arguments: ["[foo]: /url *a*", "[foo]: /url &amp; b", "", "   "])
+    /// One whose text reads otherwise as a paragraph (emphasis, an entity, also past definitions before it) is read
+    /// again, as is one emptied, which reads as no block at all, and text typed on a line after a definition (Return in
+    /// the block) that no definition starts as, or a footnote's, which the file reads as a block of its own.
+    @Test(arguments: [
+        "[foo]: /url *a*", "[foo]: /url &amp; b", "", "   ", "[foo]: /url\n[bar]: /b \"T &amp; J\n[baz]: /c\n",
+        "[foo]: /url\nNext paragraph.", "[foo]: /url\n\nNext paragraph.", "[foo]: /url\n[Note] check this",
+        "[foo]: /url\n[ ] todo", "[foo]: /url\n[^2]: A note."
+    ])
     func aDefinitionLeftReadingAsOtherTextIsReadAgain(_ text: String) {
         var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[foo]: /url\n\nSee it.\n"))
         document.replaceContent(at: 1, with: .text(text))

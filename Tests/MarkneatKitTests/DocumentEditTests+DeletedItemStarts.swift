@@ -154,4 +154,46 @@ extension DocumentEditTests {
         #expect(String(utf8: serialized.bytes) == "Para oneitem\n\n- more\n")
         #expect(!serialized.isReparsed)
     }
+
+    /// An item spaced wide from its marker and emptied keeps its text column: its marker alone moves right, where kept
+    /// as written it would set the column a column past it, and a later line indented to the old one would read as
+    /// more of the item. A new item after one nested four spaces in, or a tab, is such an item once saved.
+    @Test(arguments: [
+        ("- a\n    - x\n    - y\n- b\n", "- a\n    - x\n    -\n    - y\n- b\n"),
+        ("- a\n\t- x\n\t- y\n- b\n", "- a\n\t- x\n    -\n\t- y\n- b\n")
+    ])
+    func anEmptiedWideItemKeepsItsTextColumn(_ markdown: String, _ expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        _ = document.split(at: DocumentPosition(index: 1, offset: 1))
+        _ = document.replaceText(in: 0..<0, ofLeaf: 2, with: "z")
+        document = MarkdownSerializer.serialize(document).document
+        _ = document.replaceText(in: 0..<1, ofLeaf: 2, with: "")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// So does one with indented code in it after a blank line, as pandoc writes items (`-   a`), or a tab after its marker.
+    @Test(arguments: [
+        ("-   a\n\n        code\n", "  -\n        code\n"), ("1.  a\n\n        code\n", " 1.\n        code\n"),
+        ("*\ta\n\n        code\n", "  *\n        code\n"), ("1.\ta\n\n        code\n", " 1.\n        code\n")
+    ])
+    func anEmptiedWideItemKeepsItsCode(_ markdown: String, _ expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        _ = document.replaceText(in: 0..<1, ofLeaf: 0, with: "")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// One whose marker shares its line with another item's keeps its written spacing: moved right, its marker's spaces
+    /// would be the other item's, past its text column, and read as indented code there.
+    @Test(arguments: [("-   -   a\n    -   b\n", "-   -\n    -   b\n"), ("1.  1.  a\n    2.  b\n", "1.  1.\n    2.  b\n")])
+    func anEmptiedItemOpeningOnAnotherItemsLineKeepsItsSpacing(_ markdown: String, _ expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        _ = document.replaceText(in: 0..<1, ofLeaf: 0, with: "")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
 }

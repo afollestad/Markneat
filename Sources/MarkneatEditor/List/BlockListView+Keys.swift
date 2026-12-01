@@ -187,7 +187,7 @@ extension BlockListView {
     /// image's Markdown gone), unless it's empty, when it simply goes, and rendered HTML, whose source nobody sees. Where
     /// no join can be made, an empty block Backspace is pressed in goes too (as one made by a click below a trailing
     /// table), the caret going back before it, or on to the block after where it would cross a block too large to show
-    /// whole.
+    /// whole; with neither, it stays (`emptyBlockStays`).
     private func mergeBackward(_ leafIndex: Int) {
         // A table row's cells join nothing: the row would lose them.
         guard let document, leafIndex > 0, !Self.isTableRow(document.leaves[leafIndex].kind) else {
@@ -239,12 +239,13 @@ extension BlockListView {
     }
 
     /// Backspace in the empty block at `leafIndex`, the only one the caret can be in this side of a block too large to show
-    /// whole: a heading or code block becomes a paragraph, as typing `## ` and Return there might have made one; a
-    /// paragraph stays.
+    /// whole: a heading or code block becomes a paragraph, as typing `## ` and Return there might have made one, and
+    /// as Format ▸ Paragraph makes one (an empty one between two items of a list writes nothing, so they're one list
+    /// again); a paragraph stays.
     private func emptyBlockStays(_ leafIndex: Int) {
         switch document?.leaves[leafIndex].kind {
         case .heading, .code:
-            if commitStructural(touching: leafIndex, { $0.changeKind(at: leafIndex, to: .paragraph) }) {
+            if commitStructural(touching: leafIndex, { $0.apply(.paragraph, to: leafIndex..<(leafIndex + 1)) }) {
                 placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
             }
         default:

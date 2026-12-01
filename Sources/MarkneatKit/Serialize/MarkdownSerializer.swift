@@ -223,7 +223,7 @@ struct Writer: Sendable {
     /// written (its content indent): an item opened by its marker alone takes its text column from the marker, one
     /// space past it (a task's from the spaces before its box), whatever spaces followed the marker before it was
     /// emptied (`-   a`).
-    private static func placesContent(of item: ListItemFrame, at line: ArraySlice<UInt8>, in containers: ContainerPath) -> Bool {
+    static func placesContent(of item: ListItemFrame, at line: ArraySlice<UInt8>, in containers: ContainerPath) -> Bool {
         var meter = LinePrefixMeter(line)
         guard meter.strip(containers.frames.dropLast()) else {
             return false

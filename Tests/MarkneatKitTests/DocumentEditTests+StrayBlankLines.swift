@@ -75,6 +75,28 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
+    /// `> ` typed at the start of a paragraph right above a quote makes a quote of its own, as Format ▸ Quote does: a
+    /// blank line keeps the quote after it from reading as more of it. So does `> ` typed again where Backspace took a
+    /// quote's first block out of it and a save wrote the two tight.
+    @Test(arguments: [
+        ("b\n> q\n", false, "> b\n\n> q\n"),
+        ("- a\n- b\n  > q\n- c\n", false, "- a\n- > b\n\n  > q\n- c\n"),
+        ("- > q\n  >\n  > r\n- b\n", true, "- > q\n\n  > r\n- b\n")
+    ])
+    func aQuoteTypedAboveAnotherStaysApart(_ markdown: String, unwrappedFirst: Bool, _ expected: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        if unwrappedFirst {
+            _ = document.unwrapStart(at: 0)
+            document = MarkdownSerializer.serialize(document).document
+        }
+        let leaf = try #require((0..<document.leaves.count).first { document.content(at: $0).asText.hasPrefix(unwrappedFirst ? "q" : "b") })
+        _ = document.replaceText(in: 0..<0, ofLeaf: leaf, with: "> ")
+        document.apply(.quote, length: 2, at: leaf)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
     /// A paragraph above a list, made an item, joins the list as its first item: the blank line that parted them goes,
     /// though the list's own items are written as they were.
     @Test(arguments: [

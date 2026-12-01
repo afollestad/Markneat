@@ -33,6 +33,20 @@ extension Writer {
         return ContainerPrefixes.columns(prefix) - ContainerPrefixes.width(of: item.marker) < closing.column
     }
 
+    /// Whether `kept`, the prefix an empty item's line kept as it was written, puts the item's text elsewhere than its
+    /// content indent where `fresh` doesn't: a marker alone sets the column a column past it, so one kept where the
+    /// item's text followed it spaced wide (`-   a`) would move the column left, and a later line could nest in the item.
+    /// Not after another item's marker on the line (`-   -   a`): the spaces moving the marker right would be that
+    /// item's, past its text column, and five of them read as indented code.
+    func movesTextColumn(_ kept: [UInt8], from fresh: [UInt8], containers: ContainerPath, opening: Int) -> Bool {
+        guard opening < containers.depth, case .listItem(let item)? = containers.frames.last, item.task == nil,
+              !containers.frames[opening..<(containers.depth - 1)].contains(where: Self.isItem) else {
+            return false
+        }
+        return !Self.placesContent(of: item, at: Self.trimmingSpaces(kept)[...], in: containers)
+            && Self.placesContent(of: item, at: Self.trimmingSpaces(fresh)[...], in: containers)
+    }
+
     /// Whether `line`, a leaf's first in `containers`, is indented past the containers it shares with the item closing
     /// above as far as that item's text, where it would read as more of it.
     func reachesClosingItem(_ line: ArraySlice<UInt8>, containers: ContainerPath) -> Bool {

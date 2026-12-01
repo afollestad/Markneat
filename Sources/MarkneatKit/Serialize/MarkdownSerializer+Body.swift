@@ -112,7 +112,10 @@ extension Writer {
                 if line.text.isEmpty, !blankMarkerFits(fresh, containers: containers) {
                     fresh = ContainerPrefixes.firstLine(containers, opening: opening)
                 }
-                let prefixed = Self.kept(line.prefix, over: fresh) + line.text
+                var prefixed = Self.kept(line.prefix, over: fresh) + line.text
+                if line.text.isEmpty, movesTextColumn(prefixed, from: fresh, containers: containers, opening: opening) {
+                    prefixed = fresh
+                }
                 output += line.text.isEmpty ? Self.trimmingSpaces(prefixed) : prefixed
             } else if line.isLazy {
                 output += (line.prefix ?? []) + line.text
