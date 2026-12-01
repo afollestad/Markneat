@@ -17,23 +17,16 @@
 
 ## Features
 
-- **Write in a rendered view.** Headings, lists, quotes, links, images, tables, and code look finished while you type, and typing Markdown (`# `, `> `, `**bold**`, `[link](url)`) turns into formatting as you go.
-- **Format without the Markdown.** The toolbar, the Format and Insert menus, and a slash menu (`/`) style text and add blocks, and ⌘K edits links, which ⌘-click opens.
-- **Add pictures.** Paste or drag in an image, or choose Insert ▸ Image…: one already in the file's folder is linked where it is, and anything else is copied into an `assets` folder beside the file. Drag an image's corner to resize it. Images from the web load only once you allow them for that file.
-- **Edit tables in place.** Type in the cells of a table as it shows: Tab moves between cells, Return goes down a row, and Insert ▸ Table (or `| a | b |` and Return) starts one. Cells hold styled text, links, and images too. Format ▸ Table adds and removes rows and columns and aligns them, and a table wider than the page scrolls sideways.
-- **Write code and HTML too.** Code blocks are highlighted for the common languages and scroll sideways, and HTML blocks show what they render to until you click into them.
-- **Shape lists and move blocks.** Tab and ⇧Tab nest list items, a click checks off a task, and every block has a handle to drag it anywhere, into lists and quotes too.
-- **Rewrite and listen across the whole document.** Writing Tools proofread and rewrite a selection that runs across paragraphs, leaving code and tables alone, and undo in one step; VoiceOver reads the document as one text, with a Headings rotor and actions to check tasks and edit tables.
-- **Select, copy, and find across the whole document.** Selections run across paragraphs, lists, and tables; copies paste as Markdown into plain text and as formatted text everywhere else; and Find and Replace cover every block.
-- **Get around quickly.** Quick Open (⇧⌘O) opens a file from a few letters of its name, the sidebar searches every file in the workspace (⇧⌘F), and the outline (⌥⌘I) jumps to any heading. The bar under the file counts its words, and those you've selected.
-- **Print and share.** Print, or export a PDF, with each page titled and numbered and no block split across pages; or export a web page that looks as the file does here, light or dark, with its images in a folder beside it.
-- **Make it look your way.** Settings pick a light or dark theme, the fonts for text, headings, and code, the line spacing, and how wide the column runs, and ⌘+ and ⌘− change the text size.
-- **Keep your files as they are.** Markneat edits plain `.md` files in place and leaves every part you didn't touch exactly as it was.
-- **Work in folders.** Open any folder and browse its Markdown files in a sidebar, or keep notes in iCloud workspaces that follow you across your Macs.
-- **Sync through iCloud.** Your iCloud workspaces, and your settings, sync end-to-end encrypted to every Mac signed in to your iCloud account. Notes edited on two Macs at once merge, or keep both versions when they can't; a workspace deleted on one Mac goes to the Trash on another only once you confirm, and one you keep can sync again from Settings ▸ iCloud.
-- **Reorganize without breaking links.** Drag files and folders in the sidebar to move them (hold Option to copy), or send them to another workspace with Move To and Copy To. A moved note takes the images beside it along, moving the ones no other note uses, and its links and images still point where they did; links to it from your other notes follow it, through renames too, footnotes and Obsidian `[[wiki links]]` included. With the sidebar active, ⌘Z takes back a rename, move, copy, or move to the Trash. Drag files and folders between windows, or in from and out to Finder, too: as in Finder, a drag onto another disk copies. Import a folder into a new iCloud workspace, or export one to a folder, from the File menu.
-- **Handle big documents.** Large files open quickly and scroll smoothly; a very large one shows its start right away while the rest loads.
-- **Stay up to date.** Markneat checks for a new version when it opens and every few hours, and the gear in the toolbar shows a dot when one is out. Settings ▸ Updates downloads and verifies it, then installs it when you choose, saving your changes and reopening where you were.
+- **Write in a rendered view.** Headings, lists, tables, images, and highlighted code look finished as you type, and Markdown you type, like `# ` or `**bold**`, turns into formatting. ⌘/ switches to the Markdown source and back.
+- **Edit without the Markdown.** The toolbar, the Format and Insert menus, and a slash menu (`/`) style text and add blocks. Tables, images, and lists are edited in place, and any block drags anywhere.
+- **Keep your files as they are.** Markneat edits plain Markdown files in place and saves every part you didn't touch exactly as it was. Images you add are copied into an `assets` folder beside the file, unless they're already in its folder or one inside it.
+- **Work in folders or iCloud.** Open any folder of Markdown files as a workspace, or keep notes in iCloud workspaces that sync, end-to-end encrypted, to your other Macs. Move or rename a note in Markneat, and its images keep showing and links to it from the same workspace follow it.
+- **Find anything.** Quick Open (⇧⌘O), search across a workspace (⇧⌘F), Find (⌘F) and Replace (⌥⌘F), and an outline of the headings (⌥⌘I).
+- **Print and share.** Print, or export a PDF or a web page that looks as the file does.
+- **Make it yours.** Light and dark themes, fonts, line spacing, column width, and text size. Spelling is checked as you type, and grammar too if you like.
+- **At home on the Mac.** Writing Tools work across paragraphs and VoiceOver across the whole document, large files open quickly and scroll smoothly, and Markneat installs its own updates when you choose.
+
+On first launch, Markneat adds a Welcome note to its Notes workspace, with more shortcuts and tips.
 
 ## Requirements
 
@@ -41,12 +34,15 @@ A Mac with Apple silicon, running macOS 26 or later.
 
 ## Build from source
 
+Building needs Homebrew and Xcode 26 or later, prepared as [DEVELOPMENT.md](DEVELOPMENT.md#requirements) describes. Then set up once, and build and run:
+
 ```sh
 ./scripts/setup.sh
+./scripts/build.sh
 ./scripts/run.sh
 ```
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for everything else about building and working on Markneat.
+`./scripts/run.sh -b` builds and runs in one step. The build is "Markneat Dev", which keeps its settings and iCloud workspaces apart from a released Markneat. See [DEVELOPMENT.md](DEVELOPMENT.md) for tests and everything else about working on Markneat.
 
 ## License
 

@@ -5,8 +5,8 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 ## Requirements
 
 - A Mac with Apple silicon, running macOS 26 or later
-- Xcode 26 or later
 - [Homebrew](https://brew.sh/), which `./scripts/setup.sh` uses to install `swiftlint` and `xcsift`
+- Xcode 26 or later, opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/build.sh` runs
 
 ## Commands
 
