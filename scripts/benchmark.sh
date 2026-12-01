@@ -16,7 +16,8 @@ Mode, or with the display asleep, which slow frames whatever the code does.
 scroll opens the document from a file, then drives the rendered view through steady scrolling, a fling, Page Down,
 jumps, ⌘↓ and ⌘↑ and outline entries, scrolling back up, a live resize, panel toggles, text size changes, appearance
 changes, and typing, timing each frame through drawing and checking its layout against the frame before. --fixture code scrolls one long code block instead of a mix of blocks, --fixture paragraph one long paragraph, and --fixture table one table of 10,000 rows (whatever its size); --scenario runs
-one scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF.
+one scenario; --frames also saves every third frame as a PNG, and each scenario as a GIF, and skips the memory target,
+which the saved frames' bitmaps would count against.
 
 source switches the document to source mode, jumps to its end, scrolls, and types.
 

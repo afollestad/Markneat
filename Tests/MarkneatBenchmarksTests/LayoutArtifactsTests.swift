@@ -135,6 +135,22 @@ struct GatesTests {
         #expect(Gates.exitStatus([passed, GateResult("keystrokeP99", 9, below: 8)]) == 1)
     }
 
+    /// A 100 MB run keeps under three times the file's size in memory, unless it saved its frames, whose bitmaps the
+    /// system holds on to.
+    @Test
+    func aRunSavingItsFramesIsntHeldToTheMemoryTarget() {
+        var report = BenchmarkReport(
+            fixture: "rich", megabytes: 100, fileMegabytes: 100, leaves: 1, items: 1,
+            readMilliseconds: 0, parseMilliseconds: 0, firstPaintMilliseconds: 0, openMilliseconds: 0,
+            memoryBeforeLoadMB: 0, memoryAfterLoadMB: 0, memorySettledMB: 0, memoryPeakMB: 0,
+            liveHeapBeforeLoadMB: 3, liveHeapAfterLoadMB: 250, liveHeapSettledMB: 590,
+            scenarios: [], artifacts: ArtifactCounts(), conditions: RunConditions()
+        )
+        #expect(Gates.scroll(report).first { $0.name == "memory" }?.passed == false)
+        report.savedFrames = true
+        #expect(!Gates.scroll(report).contains { $0.name == "memory" })
+    }
+
     /// Each target the edit benchmark measured is held to its limit, and none it didn't measure.
     @Test
     func theEditBenchmarksTargets() {

@@ -76,9 +76,55 @@ extension EditorWindowTests {
             #expect(text.contains("Trip.md"))
             #expect(text.contains("Page \(number + 1) of \(pdf.pageCount)"))
         }
+        expectEachBlockOnItsPageAlone(pdf)
         // "Packing" starts its page's text or sits above more of its section on the same page.
         let packing = try #require((0..<pdf.pageCount).first { pdf.page(at: $0)?.string?.contains("Packing") == true })
         #expect(pdf.page(at: packing)?.string?.contains("Passport") == true)
+    }
+
+    /// A table row taller than a page breaks between its lines, each cell's line on one page's text alone: a row's
+    /// glyphs run cell after cell, so lines of one cell past the page's edge lie between those of another on it.
+    @Test
+    func aTableRowTallerThanAPageIsInEachPagesTextOnce() async throws {
+        let info = NSPrintInfo()
+        info.paperSize = NSSize(width: 612, height: 792)
+        (info.topMargin, info.bottomMargin, info.leftMargin, info.rightMargin) = (72, 72, 72, 72)
+        let cell = { (letter: String) in (1...700).map { "\(letter)\($0)x" }.joined(separator: " ") }
+        let markdown = "| One | Two |\n| --- | --- |\n| \(cell("a")) | \(cell("b")) |\n"
+        let view = DocumentPrintView(
+            document: MarkdownParser.parse(SourceBuffer(markdown)),
+            title: "Row.md",
+            theme: EditorTheme(accent: Self.accent),
+            imageDirectory: nil,
+            allowsRemoteImages: false,
+            printInfo: info
+        )
+        try await view.prepare()
+        #expect(view.pages.count >= 2)
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appendingPathComponent("Row.pdf")
+        let operation = view.operation(savingPDFTo: url)
+        operation.showsProgressPanel = false
+        #expect(operation.run())
+        let pdf = try #require(PDFDocument(url: url))
+        let texts = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+        let twice = ["a", "b"].flatMap { letter in (1...700).map { "\(letter)\($0)x" } }.filter { word in
+            texts.filter { $0.contains(word) }.count != 1
+        }
+        #expect(twice.isEmpty, "\(twice.prefix(10))")
+    }
+
+    /// A block of `printedMarkdown` is in its page's text alone, and so is each line of its code block, which the pages
+    /// cut between its lines: drawn out of sight past another page's edge, it would be found there too.
+    private func expectEachBlockOnItsPageAlone(_ pdf: PDFDocument) {
+        let texts = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+        for number in 1...14 {
+            #expect(texts.filter { $0.contains("Paragraph \(number) has") }.count == 1)
+        }
+        for line in 1...90 {
+            #expect(texts.filter { $0.contains("let line\(line) =") }.count == 1, "let line\(line)")
+        }
     }
 }
 

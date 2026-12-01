@@ -90,8 +90,10 @@ public final class BlockListView: NSScrollView {
     /// How far each table is scrolled sideways, by table: its rows scroll as one (`BlockListView+Tables.swift`).
     var tableScrollOffsets: [UInt64: CGFloat] = [:]
     /// How wide each table's columns' text runs, by table, and each row's cells', by block, which the columns are sized
-    /// from (`TableLayout`), until an edit to the table or a new theme; and how they change (`TableColumnChanges`).
+    /// from (`TableLayout`), until an edit to the table or a new theme; which of each table's rows they're sized from
+    /// (`TableSampling`); and how they change (`TableColumnChanges`).
     var tableColumnWidths: [UInt64: [CGFloat]] = [:]
+    var tableSampling: [UInt64: TableSampling] = [:]
     var tableRowWidths: [BlockID: [CGFloat]] = [:]
     var columnChanges = TableColumnChanges()
     /// Set while the list scrolls code blocks itself (placing a reused host, one segment following another): those

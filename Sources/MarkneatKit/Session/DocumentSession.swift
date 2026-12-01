@@ -94,8 +94,9 @@ public final class DocumentSession {
     /// Counts reloads from disk. Each replaces the document wholesale, so the editor drops its undo history then.
     public internal(set) var reloadCount = 0
 
+    /// Not reading `document`, which a ready session always has, so views that ask aren't redrawn at each edit.
     public var isEditable: Bool {
-        phase == .ready && document != nil && readOnlyReason == nil
+        phase == .ready && readOnlyReason == nil
     }
 
     @ObservationIgnored let state: SessionState

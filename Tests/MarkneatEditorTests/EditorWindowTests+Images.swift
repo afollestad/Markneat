@@ -54,6 +54,22 @@ extension EditorWindowTests {
         #expect(row.height > 80)
     }
 
+    /// So too in a row far down a long table, past the rows its columns are sized from first, whose text's length
+    /// wouldn't have it among the rows with the most.
+    @Test
+    func anImageFarDownALongTableSizesItsColumn() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let rows = (0..<300).map { "| \($0 == 120 ? "![a](a.png)" : "r\($0)") | words in a cell |\n" }.joined()
+        let editing = Editing("| Picture | Name |\n| --- | --- |\n" + rows)
+        defer { editing.close() }
+        editing.list.scroll(toLeaf: 122)
+        #expect(editing.list.mounted.values.contains { $0.leaf == 122 })
+        try Self.loadImage(in: editing, folder: folder.url)
+        let layout = try #require(editing.list.tableLayout(ofLeaf: 0, width: editing.list.columnGeometry().width))
+        #expect(layout.columns[0] >= 120)
+    }
+
     /// Shown before it can be read, an image is a placeholder a line high; loaded, its block lays out again at its
     /// size, with no new render, and the pointer over it shows the handle.
     @Test

@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The formatting toolbar: the block style, the inline styles, a link, and Insert, each sent to the rendered view as its
 /// menu item is (`MenuCommand.sendToEditor`). Clicking a toolbar item leaves the keyboard where it was, so the styles go
-/// to the selection being formatted. On only while the rendered view has the keyboard, as the menu bar's items are; its
-/// menus, as they open, offer only what the view would act on.
+/// to the selection being formatted. On only while the rendered view has the keyboard over a file it can change
+/// (`WorkspaceWindowModel.takesFormatting`); its menus, as they open, offer only what the view would act on.
 struct FormattingToolbar: ToolbarContent {
     let model: WorkspaceWindowModel
 
@@ -14,7 +14,7 @@ struct FormattingToolbar: ToolbarContent {
     ]
 
     var body: some ToolbarContent {
-        let takesCommands = model.takesEditorCommands
+        let takesCommands = model.takesFormatting
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 CommandMenuButtons(model: model, commands: EditorContextMenu.blockStyleCommands)

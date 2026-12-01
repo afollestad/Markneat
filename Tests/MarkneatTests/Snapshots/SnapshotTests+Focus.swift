@@ -87,6 +87,28 @@ extension SnapshotTests {
         await window.deactivate()
     }
 
+    /// The toolbar's formatting goes off as the open file stops being writable, though the rendered view keeps the
+    /// keyboard: its buttons never open to ask the view, as the menus' items do.
+    @Test
+    @MainActor
+    func toolbarFormattingIsOffOverAReadOnlyFile() async throws {
+        let hosted = try await HostedWorkspace(files: ["Note.md": "One.\n"], open: "Note.md")
+        defer { hosted.close() }
+        let list = try await hosted.list()
+        let session = try #require(hosted.window.document?.session)
+        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        try await waitUntil { hosted.window.keyboard == .rendered }
+        #expect(hosted.window.takesFormatting)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: session.url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: session.url.path) }
+        await session.checkDisk()
+        try await waitUntil { session.readOnlyReason == .notWritable }
+        #expect(hosted.window.takesEditorCommands)
+        #expect(!hosted.window.takesFormatting)
+        await hosted.window.deactivate()
+    }
+
     /// As a menu opens, Format's items ask the rendered view whether they'd act there: Indent and Move Block Up only
     /// where there's an item to indent or a block to pass, a table's commands only in a table, and none while the
     /// keyboard is elsewhere.

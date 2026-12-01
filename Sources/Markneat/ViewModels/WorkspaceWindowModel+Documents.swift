@@ -4,6 +4,13 @@ import MarkneatKit
 
 /// Opening, switching, and closing the window's file, and what can be done about its state on disk.
 extension WorkspaceWindowModel {
+    /// Whether the toolbar's formatting reaches the open file: the rendered view has the keyboard
+    /// (`takesEditorCommands`), over a file it can change. The menus ask the view which of their items would act as they
+    /// open (`MenuTracking`); the toolbar's buttons never open, so over a read-only file they're off here.
+    var takesFormatting: Bool {
+        takesEditorCommands && document?.session?.isEditable == true
+    }
+
     // MARK: - Selection
 
     /// The sidebar selected `path`: a Markdown file opens, anything else only selects.

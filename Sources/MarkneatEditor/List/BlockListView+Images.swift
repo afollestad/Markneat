@@ -33,6 +33,7 @@ extension BlockListView {
         renderCache.removeAll()
         // Columns are sized from their images too.
         tableColumnWidths.removeAll()
+        tableSampling.removeAll()
         tableRowWidths.removeAll()
         prefetch?.cancel()
         prefetch = nil

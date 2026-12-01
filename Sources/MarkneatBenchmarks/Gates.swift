@@ -51,7 +51,7 @@ enum Gates {
         if let serialize = report.serializeAfterEditMilliseconds {
             gates.append(GateResult("serializeAfterEdit", serialize, below: max(30, 3 * report.fileMegabytes)))
         }
-        if report.fileMegabytes >= memoryGateMinimumMB {
+        if report.fileMegabytes >= memoryGateMinimumMB, !report.savedFrames {
             let kept = report.liveHeapSettledMB - report.liveHeapBeforeLoadMB
             gates.append(GateResult("memory", kept, below: 3 * mebibytes(megabytes: report.fileMegabytes), inclusive: true))
         }

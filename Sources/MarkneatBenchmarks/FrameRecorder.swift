@@ -24,27 +24,36 @@ final class FrameRecorder {
         frame = 0
     }
 
+    /// In a pool of its own: the benchmark runs the run loop itself, which drains none, so each bitmap would stay until
+    /// the run ends and count against its memory target.
     func capture(_ view: NSView) {
         defer { frame += 1 }
-        guard frame.isMultiple(of: Self.stride), let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+        guard frame.isMultiple(of: Self.stride) else {
             return
         }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        guard let image = bitmap.cgImage else {
-            return
+        autoreleasepool {
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                return
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            guard let image = bitmap.cgImage else {
+                return
+            }
+            images.append(image)
+            let folder = directory.appendingPathComponent(scenario, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            write([image], to: folder.appendingPathComponent(String(format: "%04d.png", frame)), type: .png)
         }
-        images.append(image)
-        let folder = directory.appendingPathComponent(scenario, isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        write([image], to: folder.appendingPathComponent(String(format: "%04d.png", frame)), type: .png)
     }
 
     func end() {
         guard !images.isEmpty else {
             return
         }
-        write(images, to: directory.appendingPathComponent("\(scenario).gif"), type: .gif)
-        images = []
+        autoreleasepool {
+            write(images, to: directory.appendingPathComponent("\(scenario).gif"), type: .gif)
+            images = []
+        }
     }
 
     private func write(_ images: [CGImage], to url: URL, type: UTType) {

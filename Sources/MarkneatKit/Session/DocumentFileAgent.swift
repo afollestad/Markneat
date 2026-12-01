@@ -176,7 +176,10 @@ actor DocumentFileAgent {
                 return .failed(error.localizedDescription, generation: snapshot.generation)
             }
             knownDigest = Self.digest(serialized.bytes)
-            state.update { $0.savedGeneration = max($0.savedGeneration, snapshot.generation) }
+            state.update { values in
+                values.savedGeneration = max(values.savedGeneration, snapshot.generation)
+                values.presentsReplacedFile = values.presentsReplacedFile || mode == .recreating
+            }
             return .saved(serialized, generation: snapshot.generation, mode: mode)
         }
         return .failed("The file keeps changing on disk.", generation: snapshot.generation)
@@ -196,6 +199,11 @@ actor DocumentFileAgent {
             return .unreadable
         }
         let digest = Self.digest(file.source.bytes)
+        // Markneat's own replacing saves are coordinated, and the system follows them; another file number is a file
+        // that came back, or another writer's replacement.
+        if let number = file.stamp?.fileNumber, let known = knownStamp?.fileNumber, number != known {
+            state.update { $0.presentsReplacedFile = true }
+        }
         knownStamp = file.stamp
         guard digest != knownDigest else {
             return .unchanged(file.readOnlyReason)

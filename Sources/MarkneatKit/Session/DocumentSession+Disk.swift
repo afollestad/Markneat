@@ -86,6 +86,7 @@ extension DocumentSession {
             case .saved(let outcome):
                 await apply(outcome)
             }
+            presentAgainIfReplaced()
             finishedApplying(finding.sequence)
         }
     }
@@ -108,6 +109,20 @@ extension DocumentSession {
         let check = Task { [agent, presenter] in await agent.checkDisk(presenter: presenter) }
         queuedCheck = check
         return check
+    }
+
+    /// Registers the presenter again for a file that replaced the one it was registered for
+    /// (`SessionState.Values.presentsReplacedFile`), so renames and deletions of this one reach it.
+    private func presentAgainIfReplaced() {
+        let replaced = state.update { values in
+            defer { values.presentsReplacedFile = false }
+            return values.presentsReplacedFile
+        }
+        guard replaced, phase == .ready else {
+            return
+        }
+        NSFileCoordinator.removeFilePresenter(presenter)
+        NSFileCoordinator.addFilePresenter(presenter)
     }
 
     private func apply(_ outcome: SaveOutcome) async {

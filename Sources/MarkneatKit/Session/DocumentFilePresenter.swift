@@ -24,6 +24,11 @@ final class SessionState: Sendable {
         var hasConflict = false
         /// The digest of a change on disk the agent found that the session hasn't reloaded or held as a conflict yet.
         var unreviewedDigest: Data?
+        /// The file at the URL isn't the one the presenter was registered for: written back after a deletion, or
+        /// another writer's replacement, which the system doesn't follow when it skipped coordination. The system follows
+        /// a presented file by its identity, so until the session registers the presenter again, a rename of this one
+        /// reads as a deletion.
+        var presentsReplacedFile = false
         var isClosed = false
 
         /// Whether a save for `mode` may write now. Recreating a deleted file is the one save a deletion allows; the

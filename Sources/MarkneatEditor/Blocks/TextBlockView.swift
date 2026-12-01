@@ -205,7 +205,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
 
     /// A divider's rule, across the middle of its line; a table row's grid (`drawTableGrid`).
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+        drawingOnlyThePrintedPage { super.draw(dirtyRect) }
         if rendered?.appearance == .divider {
             NSColor.separatorColor.setFill()
             NSRect(x: 0, y: bounds.midY.rounded(.down), width: bounds.width, height: 1).fill()

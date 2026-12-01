@@ -33,6 +33,9 @@ struct BenchmarkReport: Codable {
     var liveHeapBeforeLoadMB: Double
     var liveHeapAfterLoadMB: Double
     var liveHeapSettledMB: Double
+    /// Whether the run saved its frames (`--frames`), whose bitmaps AppKit and ImageIO hold on to past the run: it isn't
+    /// held to the memory target.
+    var savedFrames = false
     var scenarios: [ScenarioReport]
     var artifacts: ArtifactCounts
     var conditions: RunConditions

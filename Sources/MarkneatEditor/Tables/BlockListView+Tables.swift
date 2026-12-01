@@ -4,9 +4,11 @@ import MarkneatKit
 /// Tables' columns: one `TableLayout` per table, which every row of it is laid out in, so the rows (each a block of its
 /// own) line up as one grid, and scroll sideways as one when it's wider than the column.
 extension BlockListView {
-    /// How many of a table's rows its columns are sized from, header included: a 10,000-row table's columns cost what
-    /// a screenful's do, and a long cell further down wraps.
+    /// How many of a table's first rows its columns are sized from, header included (`BlockListView+TableSampling.swift`).
     static let sampledTableRows = 100
+    /// How many of the rest with the most text its columns are sized from too: fewer, as they're the longest to measure,
+    /// and a change of theme measures them all again.
+    static let wideTableRows = 25
 
     /// The columns of the table leaf `leafIndex` is a header or body row of, in a block `width` points wide.
     func tableLayout(ofLeaf leafIndex: Int, width: CGFloat) -> TableLayout? {
@@ -25,53 +27,45 @@ extension BlockListView {
         return layout
     }
 
-    /// How wide each of `table`'s columns' text runs, over its first `sampledTableRows` rows.
-    private func naturalColumnWidths(of table: TableShape, near leafIndex: Int, in document: MarkdownDocument) -> [CGFloat] {
-        if let cached = tableColumnWidths[table.id], cached.count == table.alignments.count {
-            return cached
-        }
-        var first = leafIndex
-        while first > 0, Self.tableID(of: document.leaves[first - 1].kind) == table.id {
-            first -= 1
-        }
-        var natural = Array(repeating: CGFloat(0), count: table.alignments.count)
-        var leafIndex = first
-        var sampled = 0
-        while leafIndex < document.leaves.count, sampled < Self.sampledTableRows,
-              case .tableRow(let row) = document.leaves[leafIndex].kind, row.table.id == table.id {
-            if row.role != .delimiter {
-                for (column, width) in rowWidths(ofLeaf: leafIndex, in: document).enumerated() where column < natural.count {
-                    natural[column] = max(natural[column], width)
-                }
-                sampled += 1
-            }
-            leafIndex += 1
-        }
-        tableColumnWidths[table.id] = natural
-        return natural
-    }
-
-    private func rowWidths(ofLeaf leafIndex: Int, in document: MarkdownDocument) -> [CGFloat] {
+    func rowWidths(ofLeaf leafIndex: Int, in document: MarkdownDocument) -> [CGFloat] {
         let leaf = document.leaves[leafIndex]
         if let cached = tableRowWidths[leaf.id] {
             return cached
         }
-        guard case .cells(let cells) = document.content(at: leafIndex) else {
-            return []
-        }
-        let widths = TableLayout.naturalWidths(of: cells, kind: leaf.kind, theme: theme, images: imageContext)
+        let widths = cellWidths(ofLeaf: leafIndex, in: document)
         tableRowWidths[leaf.id] = widths
         return widths
     }
 
+    /// How wide each of row `leafIndex`'s cells runs, measured and not kept, for a table's wide rows
+    /// (`BlockListView+TableSampling.swift`): an edit's commit forgets an edited row's kept widths again once it's
+    /// measured, so `rowWidths(ofLeaf:in:)` would keep them in vain.
+    func cellWidths(ofLeaf leafIndex: Int, in document: MarkdownDocument) -> [CGFloat] {
+        guard case .cells(let cells) = document.content(at: leafIndex) else {
+            return []
+        }
+        return TableLayout.naturalWidths(of: cells, kind: document.leaves[leafIndex].kind, theme: theme, images: imageContext)
+    }
+
     /// After an edit that replaced `replaced` with the leaves at `changed` in `document`, the tables whose columns may now
-    /// size differently: those of rows it took away, and of rows it changed among the first `sampledTableRows` of their
-    /// table (one further down doesn't size them).
+    /// size differently: those of rows it took away, of rows it changed or added among the first `sampledTableRows` of
+    /// their table (an added one pushes another past them), and of rows further down it changed or added that are among
+    /// its wide rows now (`takeRowPastSample(_:of:in:)`).
     func forgetTableColumns(_ replaced: [Leaf], changed: Range<Int>, in document: MarkdownDocument) {
         let kept = Set(document.leaves.elements(in: changed).map(\.id))
+        let replacedIDs = Set(replaced.map(\.id))
         for leaf in replaced where !kept.contains(leaf.id) {
             if let table = Self.tableID(of: leaf.kind) {
+                tableSampling[table]?.wide?.remove(leaf.id)
                 forgetColumns(of: table)
+            }
+        }
+        var added = TableRowsAdded()
+        defer {
+            // Rows added on both sides of a sample's edge (an undo): those pushed past it land below those added there,
+            // where it doesn't look for them.
+            for table in added.inside where added.past[table] != nil {
+                tableSampling[table]?.wide = nil
             }
         }
         // The last changed row looked at, and the rows of its table above it, as far as counted: the next one, in the
@@ -80,7 +74,8 @@ extension BlockListView {
         var previous: (leaf: Int, table: UInt64)?
         var previousRowsAbove = 0
         for leafIndex in changed where leafIndex < document.leaves.count {
-            guard let table = Self.tableID(of: document.leaves[leafIndex].kind) else {
+            let leaf = document.leaves[leafIndex]
+            guard let table = Self.tableID(of: leaf.kind) else {
                 previous = nil
                 continue
             }
@@ -96,20 +91,60 @@ extension BlockListView {
             }
             previous = (leafIndex, table)
             previousRowsAbove = min(rowsAbove, Self.sampledTableRows + 1)
-            if rowsAbove <= Self.sampledTableRows, tableColumnWidths[table] != nil {
-                forgetColumns(of: table)
+            let isNew = !replacedIDs.contains(leaf.id)
+            if rowsAbove <= Self.sampledTableRows {
+                takeChangedRowInSample(leaf.id, of: table, isNew: isNew, added: &added)
+            } else {
+                takeChangedRowPastSample(leafIndex, of: table, isNew: isNew, added: &added, in: document)
             }
         }
     }
 
-    /// Forgets how wide mounted row `block`'s cells run, and its table's columns, as an image in it loads: they were
-    /// sized from its placeholder. Returns whether it's a table row.
+    /// After an edit changed or added row `block` of `table`, inside its sample: the sample measures it now, and one of
+    /// the wide rows once (moved back up, or taken in for an image) no longer keeps the widths it had then.
+    private func takeChangedRowInSample(_ block: BlockID, of table: UInt64, isNew: Bool, added: inout TableRowsAdded) {
+        if isNew {
+            tableSampling[table]?.pushed += 1
+            added.inside.insert(table)
+        }
+        tableSampling[table]?.wide?.remove(block)
+        forgetColumns(of: table)
+    }
+
+    /// After an edit changed or added row `leafIndex` of `table`, past its sample (`takeRowPastSample(_:of:in:)`). Many
+    /// added at once (a paste) have its wide rows picked afresh, once.
+    private func takeChangedRowPastSample(
+        _ leafIndex: Int,
+        of table: UInt64,
+        isNew: Bool,
+        added: inout TableRowsAdded,
+        in document: MarkdownDocument
+    ) {
+        if isNew {
+            added.past[table, default: 0] += 1
+            if added.past[table] == Self.wideTableRows + 1 {
+                tableSampling[table]?.wide = nil
+            }
+        }
+        takeRowPastSample(leafIndex, of: table, in: document)
+    }
+
+    /// Forgets how wide mounted row `block`'s cells run, and its table's columns, as an image in it loads (they were
+    /// sized from its placeholder) or a link in it comes to name another reference. It joins its table's wide rows,
+    /// which its text's length wouldn't have it among (`TableWideRows.take(_:widths:)`). Returns whether it's a table
+    /// row.
     func forgetTableColumns(ofRow block: MountedBlock) -> Bool {
         guard block.view.tableLook != nil, let document, block.leaf < document.leaves.count,
               let table = Self.tableID(of: document.leaves[block.leaf].kind) else {
             return false
         }
-        tableRowWidths[document.leaves[block.leaf].id] = nil
+        let row = document.leaves[block.leaf]
+        tableRowWidths[row.id] = nil
+        // One in the sample is measured with it.
+        if tableSampling[table]?.wide != nil, let first = document.tableRows(around: block.leaf)?.lowerBound,
+           block.leaf - first > Self.sampledTableRows {
+            tableSampling[table]?.wide?.take(row, widths: cellWidths(ofLeaf: block.leaf, in: document))
+        }
         forgetColumns(of: table)
         return true
     }
@@ -133,6 +168,7 @@ extension BlockListView {
             // Not through `forgetColumns(of:)`: noted as forgotten, the next layout would mark the table resized, and idle
             // measuring would take its rows back to estimates while print cuts pages from their heights.
             tableColumnWidths[table] = nil
+            tableSampling[table] = nil
             var first = leafIndex
             while first > 0, Self.tableID(of: document.leaves[first - 1].kind) == table {
                 first -= 1
@@ -151,12 +187,16 @@ extension BlockListView {
     /// columns, and an accent, the one look left that doesn't, moves no column.
     func forgetTableWidths() {
         tableColumnWidths.removeAll()
+        tableSampling.removeAll()
         tableRowWidths.removeAll()
     }
 
     /// Forgets `table`'s columns, keeping the widths they were sized from until they're sized again, in case those
-    /// change (`TableColumnChanges.forgotten`).
-    private func forgetColumns(of table: UInt64) {
+    /// change (`TableColumnChanges.forgotten`); and its sample's widths, unless only its wide rows changed.
+    func forgetColumns(of table: UInt64, keepingSample: Bool = false) {
+        if !keepingSample {
+            tableSampling[table]?.sample = nil
+        }
         if let widths = tableColumnWidths.removeValue(forKey: table), columnChanges.forgotten[table] == nil {
             columnChanges.forgotten[table] = widths
         }
@@ -316,4 +356,11 @@ struct TableColumnChanges {
     /// heights measured off screen are then rescaled, but a table's columns are fitted to the column's width in points,
     /// so its rows can wrap otherwise, a table laid out again or not.
     var everyTable = false
+}
+
+/// The rows of each table an edit added past its sample, and the tables it added rows inside the sample of
+/// (`BlockListView.forgetTableColumns(_:changed:in:)`).
+private struct TableRowsAdded {
+    var past: [UInt64: Int] = [:]
+    var inside: Set<UInt64> = []
 }

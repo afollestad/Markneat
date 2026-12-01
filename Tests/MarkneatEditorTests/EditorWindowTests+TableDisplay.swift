@@ -196,4 +196,133 @@ extension EditorWindowTests {
         let below = NSPoint(x: 100, y: editing.list.canvas.frame.height - 1)
         #expect(editing.list.position(at: below) == DocumentPosition(index: 1, offset: 3))
     }
+
+    /// A cell far down a long table sizes its column like one near the top, rather than wrapping where the table has
+    /// room: past the rows sampled first, those with the most text are measured too. Typed wider, a row that wasn't one
+    /// of them widens the column, and once one of them, narrows it again as its text goes.
+    @Test
+    func cellsFarDownALongTableSizeTheirColumns() throws {
+        // Past the sample, rows `r…` of odd number are longest, then those of even number not divisible by four.
+        let cell = { (row: Int) in row == 120 ? "a cell further down" : row % 2 == 1 ? "vvv" : row % 4 == 2 ? "vv" : "v" }
+        let rows = (0..<250).map { "| r\($0) | \(cell($0)) |\n" }.joined()
+        let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
+        defer { editing.close() }
+        let list = editing.list
+        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let natural = { (leaf: Int) in list.rowWidths(ofLeaf: leaf, in: editing.document)[1] }
+        let wide = try column()
+        #expect(wide >= natural(122) && natural(122) > natural(100) + 40)
+
+        editing.place(242, 6)
+        let typed = "and a cell typed wider still"
+        editing.type(typed)
+        #expect(try column() >= natural(242) && natural(242) > wide + 40)
+        editing.focused?.setSelectedRange(NSRange(location: 6, length: typed.utf16.count))
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.text(242) == "r240\tv")
+        #expect(try column() == wide)
+    }
+
+    /// A row added or taken away changes which rows are past a long table's sample: a wide cell pushed past it still
+    /// sizes its column, and one taken away no longer does; a row added far down sizes it once typed wide.
+    @Test
+    func rowsAddedOrTakenAwayResampleALongTable() throws {
+        // The sample's last body row: the header is one of its rows.
+        let last = BlockListView.sampledTableRows - 2
+        let rows = (0..<250).map { "| r\($0) | \($0 == last ? "the widest cell of all" : "v") |\n" }.joined()
+        let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
+        defer { editing.close() }
+        let list = editing.list
+        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let wide = try column()
+        editing.place(7, 0)
+        list.applyTableCommand(.addRowAbove)
+        #expect(editing.text(last + 3) == "r\(last)\tthe widest cell of all")
+        #expect(try column() == wide)
+
+        editing.place(last + 3, 0)
+        list.applyTableCommand(.deleteRow)
+        #expect(editing.text(last + 3) == "r\(last + 1)\tv")
+        let narrow = try column()
+        #expect(narrow < wide)
+
+        // A row added far down, typed wider than the rest.
+        editing.place(200, 0)
+        list.applyTableCommand(.addRowBelow)
+        #expect(editing.text(201) == "\t")
+        editing.place(201, 1)
+        editing.type("typed far down the table")
+        #expect(try column() >= list.rowWidths(ofLeaf: 201, in: editing.document)[1])
+        #expect(try column() > narrow + 40)
+    }
+
+    /// A table whose rows its sample holds all of, given one more below them, sizes its columns from that row too.
+    @Test
+    func aRowAddedPastAFullSampleSizesItsColumn() throws {
+        let count = BlockListView.sampledTableRows - 1
+        let rows = (0..<count).map { "| r\($0) | v |\n" }.joined()
+        let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
+        defer { editing.close() }
+        let list = editing.list
+        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let narrow = try column()
+        editing.place(count + 1, 0)
+        list.applyTableCommand(.addRowBelow)
+        editing.place(count + 2, 1)
+        editing.type("typed past the sample")
+        #expect(try column() >= list.rowWidths(ofLeaf: count + 2, in: editing.document)[1])
+        #expect(try column() > narrow + 40)
+    }
+
+    /// A row that was one of a long table's wide rows, back among the rows sampled first, narrows its column as its
+    /// text goes: the sample measures it, and its old widths go with it.
+    @Test
+    func aWideRowBackInTheSampleNarrowsItsColumnAsItShortens() throws {
+        let last = BlockListView.sampledTableRows - 2
+        let rows = (0..<250).map { "| r\($0) | \($0 == last ? "the widest cell of all" : "v") |\n" }.joined()
+        let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
+        defer { editing.close() }
+        let list = editing.list
+        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let wide = try column()
+        editing.place(7, 0)
+        list.applyTableCommand(.addRowAbove)
+        #expect(try column() == wide)
+        list.undo()
+        #expect(editing.text(last + 2) == "r\(last)\tthe widest cell of all")
+
+        let cell = "r\(last)\t".utf16.count
+        editing.place(last + 2, cell)
+        editing.focused?.setSelectedRange(NSRange(location: cell, length: "the widest cell of all".utf16.count))
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.text(last + 2) == "r\(last)\t")
+        #expect(try column() < wide)
+    }
+
+    /// Rows put back on both sides of a long table's sample at once (an undo) have its wide rows picked afresh: the
+    /// rows they push past the sample land below those put back there, and one of them may run longest.
+    @Test
+    func rowsPutBackOnBothSidesOfTheSampleResampleALongTable() throws {
+        let sampled = BlockListView.sampledTableRows
+        let widest = sampled + 10
+        let rows = (0..<250).map { "| r\($0) | \($0 == widest ? "the widest cell of all" : "v") |\n" }.joined()
+        let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
+        defer { editing.close() }
+        let list = editing.list
+        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let wide = try column()
+        // Rows from below the sample's edge to past it go, taking the widest row into the sample.
+        let firstGone = sampled - 3
+        let lastGone = sampled + 10 - 2
+        let end = (editing.text(lastGone) as NSString).length
+        list.select(anchor: DocumentPosition(index: firstGone, offset: 0), focus: DocumentPosition(index: lastGone, offset: end))
+        list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.text(sampled) == "r\(widest)\tthe widest cell of all")
+        editing.place(sampled, 1)
+        editing.type("!")
+        list.undo()
+        list.undo()
+        #expect(editing.text(widest + 2) == "r\(widest)\tthe widest cell of all")
+        #expect(try column() == wide)
+    }
 }

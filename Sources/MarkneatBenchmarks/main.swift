@@ -123,6 +123,7 @@ func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
         liveHeapBeforeLoadMB: liveBeforeLoad,
         liveHeapAfterLoadMB: liveAfterLoad,
         liveHeapSettledMB: ScrollBenchmark.liveHeap(),
+        savedFrames: options.frames,
         scenarios: scenarios,
         artifacts: scenarios.map(\.artifacts).reduce(ArtifactCounts(), +),
         conditions: conditions.merged(with: .now())

@@ -12,6 +12,11 @@ nonisolated final class BlockLayoutManager: NSLayoutManager {
     /// so whichever of them calls which, none comes back round, and the outermost corrects its glyph and fraction
     /// together, once. Read and written on the main thread only.
     private var isSearching = false
+    /// While a block view draws a page being printed, the page in its text container's coordinates
+    /// (`TextBlockView.drawingOnlyThePrintedPage(_:)`). TextKit draws every line touching the rect it's asked to draw,
+    /// whose edge is the page's, and a line drawn out of sight past the page's edge would be in that page's PDF text as
+    /// well as its own page's.
+    var printedPage: NSRect?
 
     /// AppKit's glyph under `point`, unless in a table row it's off the line under the point, where it's the one found on
     /// that line (`TextBlockView.cellGlyph(at:correcting:)`). Every search by a point comes through here or the two below:
@@ -69,6 +74,29 @@ nonisolated final class BlockLayoutManager: NSLayoutManager {
         let view = container.textView
         return MainActor.assumeIsolated {
             (view as? TextBlockView)?.cellGlyph(at: point, correcting: found)
+        }
+    }
+
+    /// Draws only the lines reaching more than half a point onto `printedPage`, while it's set: less shows nothing there.
+    /// Each run of them in glyph order is drawn on its own, since a table row's glyphs run cell after cell, so lines of
+    /// one cell on the page can have lines of another between them in glyph order that aren't.
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        guard let page = printedPage else {
+            return super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        }
+        var runs: [NSRange] = []
+        enumerateLineFragments(forGlyphRange: glyphsToShow) { rect, _, _, glyphs, _ in
+            guard min(rect.maxY, page.maxY) - max(rect.minY, page.minY) > 0.5 else {
+                return
+            }
+            if let last = runs.last, NSMaxRange(last) == glyphs.location {
+                runs[runs.count - 1] = NSUnionRange(last, glyphs)
+            } else {
+                runs.append(glyphs)
+            }
+        }
+        for run in runs {
+            super.drawGlyphs(forGlyphRange: NSIntersectionRange(run, glyphsToShow), at: origin)
         }
     }
 
