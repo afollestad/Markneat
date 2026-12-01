@@ -182,7 +182,12 @@ extension TextBlockView {
             inputContext?.discardMarkedText()
         }
         readBackEmptiedComposition()
-        return super.resignFirstResponder()
+        guard super.resignFirstResponder() else {
+            return false
+        }
+        // The word at the caret, which AppKit left unmarked as being typed.
+        list?.checkSpelling(of: self, leaving: true)
+        return true
     }
 
     /// AppKit unmarks by clearing the marked text, then inserting it as typed. In between, nothing is composing and

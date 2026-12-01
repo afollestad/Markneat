@@ -72,6 +72,8 @@ enum MenuCommand: CaseIterable {
     case findPrevious
     case useSelectionForFind
     case findInWorkspace
+    case checkSpellingWhileTyping
+    case checkGrammarWithSpelling
     case bold
     case italic
     case underline
@@ -152,6 +154,8 @@ enum MenuCommand: CaseIterable {
         case .findPrevious: "Find Previous"
         case .useSelectionForFind: "Use Selection for Find"
         case .findInWorkspace: "Find in Workspace…"
+        case .checkSpellingWhileTyping: "Check Spelling While Typing"
+        case .checkGrammarWithSpelling: "Check Grammar With Spelling"
         case .bold: "Bold"
         case .italic: "Italic"
         case .underline: "Underline"
@@ -247,7 +251,7 @@ enum MenuCommand: CaseIterable {
         switch self {
         case .about, .checkForUpdates, .settings, .makeDefaultMarkdownApp: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind,
-             .findInWorkspace:
+             .findInWorkspace, .checkSpellingWhileTyping, .checkGrammarWithSpelling:
             .edit
         case .bold, .italic, .underline, .strikethrough, .inlineCode, .paragraph, .heading1, .heading2, .heading3, .heading4, .heading5,
              .heading6, .codeBlock, .bulletedList, .numberedList, .taskList, .quote, .indent, .outdent, .moveBlockUp, .moveBlockDown,

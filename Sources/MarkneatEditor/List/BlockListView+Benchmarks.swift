@@ -41,10 +41,12 @@ public struct BlockListStatistics {
 
 @_spi(Benchmarks)
 extension BlockListView {
-    /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for typing and commands.
+    /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for typing and commands, checking spelling
+    /// as the app does by default.
     public func beginEditing(with controller: EditorController) {
         isEditable = true
         controller.attach(self)
+        checkText(spelling: true, grammar: false)
     }
 
     /// Puts the caret at the end of the first paragraph on screen (with none, of the first table row's last cell),

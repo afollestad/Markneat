@@ -209,6 +209,8 @@ extension WorkspaceWindowModel {
         document.renderedEditor.contextMenuItems = { EditorContextMenu.items() }
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }
         document.editor.onGrammarChange = { value in settings.update { $0.checksGrammar = value } }
+        document.renderedEditor.onSpellingChange = document.editor.onSpellingChange
+        document.renderedEditor.onGrammarChange = document.editor.onGrammarChange
         self.document = document
         document.needsText = showsSource
         document.start()

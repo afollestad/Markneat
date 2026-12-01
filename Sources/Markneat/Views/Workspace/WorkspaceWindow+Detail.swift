@@ -72,6 +72,8 @@ private struct SessionPane: View {
                         session: session,
                         theme: model.editorTheme(accent: accent),
                         allowsRemoteImages: model.allowsRemoteImages,
+                        checksSpelling: settings.checksSpelling,
+                        checksGrammar: settings.checksGrammar,
                         controller: document.renderedEditor
                     )
                     // A view per file: each session counts its own generations, so two files' counts can match.
@@ -104,6 +106,8 @@ private struct RenderedPane: View {
     let session: DocumentSession
     let theme: EditorTheme
     let allowsRemoteImages: Bool
+    let checksSpelling: Bool
+    let checksGrammar: Bool
     let controller: EditorController
 
     var body: some View {
@@ -116,6 +120,8 @@ private struct RenderedPane: View {
             isEditable: session.isEditable,
             imageDirectory: session.url.deletingLastPathComponent(),
             allowsRemoteImages: allowsRemoteImages,
+            checksSpelling: checksSpelling,
+            checksGrammar: checksGrammar,
             rereadGeneration: session.rereadGeneration,
             controller: controller
         )

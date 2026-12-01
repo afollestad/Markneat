@@ -174,13 +174,21 @@ public final class BlockListView: NSScrollView {
     var lastTiled = ContinuousClock.now
     var idleMeasured: IdleMeasured?
     /// The controller showing its file here, which may be waiting to give it the keyboard (`EditorController.focus()`).
-    weak var controller: EditorController?
+    weak var controller: EditorController? {
+        didSet {
+            if controller !== oldValue {
+                spellingFileDidChange()
+            }
+        }
+    }
     /// Where the view was scrolled when the last tile finished, to tell growth below the view from a scroll.
     var lastTiledTop: CGFloat?
     /// The clip view's top inset when the last tile finished, to tell the find bar opening from a scroll.
     var lastInsetTop: CGFloat?
     /// Mounts and layouts so far, for the scroll benchmark (`BlockListView+Benchmarks.swift`).
     var counters = BlockListStatistics()
+    /// Spelling and grammar as the person types (`BlockListView+Spelling.swift`).
+    var spelling = BlockListSpelling()
     /// The open file's folder, which images' relative sources resolve in (`setImageSource`).
     public internal(set) var imageDirectory: URL?
     /// Where images are kept: every window's, or a test's own.

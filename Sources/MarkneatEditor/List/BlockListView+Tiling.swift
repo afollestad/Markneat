@@ -294,7 +294,9 @@ extension BlockListView {
         // A table row's cells hold inline text, though the row itself isn't a paragraph.
         shown.isInline = Self.isInline(leaf.kind) || block.table != nil
         let editable = isEditable && Self.isEditable(leaf.kind) && text == nil && !showsRenderedHTML(leaf)
+        shown.followTextChecking(editable: editable)
         let measured = shown.show(block, width: width, editable: editable)
+        checkSpelling(of: shown)
         if Self.mayHoldImages(leaf.kind) {
             noteImages(in: block.text, width: Self.imageWidth(in: block.table, width: width))
         }

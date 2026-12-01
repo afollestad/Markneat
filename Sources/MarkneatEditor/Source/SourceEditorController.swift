@@ -12,7 +12,7 @@ public final class SourceEditorController {
     /// committed; while it's open, `currentText()` holds text the person hasn't chosen, and lacks what the composition
     /// began over (a selection).
     public var onComposingChange: ((Bool) -> Void)?
-    /// Called when Edit ▸ Spelling and Grammar turns spell or grammar checking on or off in this editor.
+    /// Called when the context menu (Spelling and Grammar) turns spell or grammar checking on or off in this editor.
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
 

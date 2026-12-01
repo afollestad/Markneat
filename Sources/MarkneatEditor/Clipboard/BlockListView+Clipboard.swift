@@ -340,7 +340,7 @@ extension BlockListView {
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
             return validateFindAction(item)
         default:
-            return nil
+            return validateTextChecking(item)
         }
     }
 }

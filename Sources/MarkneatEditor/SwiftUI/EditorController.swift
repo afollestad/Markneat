@@ -39,6 +39,11 @@ public final class EditorController {
     /// The Format and Insert items a block's or the canvas's context menu shows, made afresh for each menu: the app's,
     /// so their titles and key equivalents are the menu bar's.
     public var contextMenuItems: (() -> [NSMenuItem])?
+    /// Called when a block's context menu (Spelling and Grammar) turns spell or grammar checking on or off.
+    public var onSpellingChange: ((Bool) -> Void)?
+    public var onGrammarChange: ((Bool) -> Void)?
+    /// The words Ignore Spelling ignored in the file, in every block of it (`BlockListView+Spelling.swift`).
+    var ignoredWords: [String] = []
     /// The app's generation of the document the view shows: as `MarkdownEditorView` hands one over, and as `commit`
     /// returns the view's own edits. `commit` checks it, since an edit made against an older document's blocks would
     /// land on other ones.

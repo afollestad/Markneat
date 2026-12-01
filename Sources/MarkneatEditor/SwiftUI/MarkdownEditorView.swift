@@ -16,6 +16,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
     let imageDirectory: URL?
     /// Whether the person let this document load images from the web.
     let allowsRemoteImages: Bool
+    /// Whether blocks of prose check spelling, and grammar, as the person types.
+    let checksSpelling: Bool
+    let checksGrammar: Bool
     /// The last generation that only re-read the one before it (`DocumentSession.rereadGeneration`), which keeps undo.
     let rereadGeneration: Int?
     let controller: EditorController
@@ -28,6 +31,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         isEditable: Bool = false,
         imageDirectory: URL? = nil,
         allowsRemoteImages: Bool = false,
+        checksSpelling: Bool = false,
+        checksGrammar: Bool = false,
         rereadGeneration: Int? = nil,
         controller: EditorController
     ) {
@@ -39,6 +44,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.isEditable = isEditable
         self.imageDirectory = imageDirectory
         self.allowsRemoteImages = allowsRemoteImages
+        self.checksSpelling = checksSpelling
+        self.checksGrammar = checksGrammar
         self.controller = controller
     }
 
@@ -51,11 +58,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
         controller.adopt(generation: generation)
         controller.attach(view)
         controller.restorePlace(in: view)
+        // Once its file's controller is attached, whose ignored words the blocks shown take: before, each would be
+        // checked again as it's attached.
+        view.checkText(spelling: checksSpelling, grammar: checksGrammar)
         return view
     }
 
     public func updateNSView(_ view: BlockListView, context: Context) {
         view.setTheme(theme)
+        view.checkText(spelling: checksSpelling, grammar: checksGrammar)
         let coordinator = context.coordinator
         // Another controller is another file, whose generations count from the start again: a match means nothing.
         if coordinator.controller !== controller {

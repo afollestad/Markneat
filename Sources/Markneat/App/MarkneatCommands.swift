@@ -44,6 +44,7 @@ struct MarkneatCommands: Commands {
         }
         CommandGroup(after: .pasteboard) {
             EditCommands(window: window, menus: services.menuTracking)
+            SpellingCommands(settings: services.settings)
         }
         // The Format menu macOS places after Edit, with only Markneat's items in it: no Font or Text submenus, whose
         // styling the model can't hold.
@@ -171,6 +172,27 @@ private struct FileCommands: View {
 
     private func save() async {
         await window?.saveOpenFile()
+    }
+}
+
+/// Edit ▸ Spelling and Grammar: the settings both modes check text by, as the Settings window's Editing page has them.
+private struct SpellingCommands: View {
+    let settings: SettingsStore
+
+    var body: some View {
+        // Read here, so the items follow the settings however they change (Settings, a context menu, another Mac).
+        let checksSpelling = settings.settings.checksSpelling
+        let checksGrammar = settings.settings.checksGrammar
+        Menu("Spelling and Grammar") {
+            Toggle(MenuCommand.checkSpellingWhileTyping.title, isOn: Binding(
+                get: { checksSpelling },
+                set: { value in settings.update { $0.checksSpelling = value } }
+            ))
+            Toggle(MenuCommand.checkGrammarWithSpelling.title, isOn: Binding(
+                get: { checksGrammar },
+                set: { value in settings.update { $0.checksGrammar = value } }
+            ))
+        }
     }
 }
 
