@@ -104,7 +104,7 @@ struct EditingSettingsPage: View {
         SettingsFormSection("Proofing") {
             SettingsToggleRow(
                 "Check spelling while typing",
-                helpText: "Misspelled words are underlined in red. Code and links are never checked.",
+                helpText: "Misspelled words are underlined in red, outside code and links.",
                 isOn: Binding(get: { model.settings.checksSpelling }, set: { value in model.update { $0.checksSpelling = value } })
             )
             SettingsToggleRow(

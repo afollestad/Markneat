@@ -15,6 +15,13 @@ public final class SourceEditorController {
     /// Called when the context menu (Spelling and Grammar) turns spell or grammar checking on or off in this editor.
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
+    /// The words Ignore Spelling ignored in the file, which the view checks by and adds to (`SourceTextView`): the
+    /// rendered view's too, when the app hands both controllers the same.
+    public var ignoredWords = IgnoredWords() {
+        didSet {
+            textView?.takeIgnoredWords()
+        }
+    }
 
     /// The view on screen. A new one takes over the old one's text: SwiftUI can make a replacement before it dismantles
     /// the view it replaces (`detach(_:)` covers the other order). A view that goes while composing (its window closing)

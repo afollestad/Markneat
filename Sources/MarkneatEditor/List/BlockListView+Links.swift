@@ -353,8 +353,9 @@ extension BlockListView {
     }
 }
 
-extension TextBlockView {
-    /// The character under `event`'s point, when the point is on one (not past a line's end).
+extension NSTextView {
+    /// The character under `event`'s point, when the point is on one (not past a line's end): a block's, or source
+    /// mode's.
     func characterIndex(under event: NSEvent) -> Int? {
         guard let layoutManager, let textContainer, let storage = textStorage, storage.length > 0 else {
             return nil
@@ -363,13 +364,16 @@ extension TextBlockView {
         point.x -= textContainerOrigin.x
         point.y -= textContainerOrigin.y
         let glyph = layoutManager.glyphIndex(for: point, in: textContainer, fractionOfDistanceThroughGlyph: nil)
-        guard glyph < layoutManager.numberOfGlyphs,
+        // Not `numberOfGlyphs`, which would generate a whole long source file's glyphs.
+        guard layoutManager.isValidGlyphIndex(glyph),
               layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point) else {
             return nil
         }
         return layoutManager.characterIndexForGlyph(at: glyph)
     }
+}
 
+extension TextBlockView {
     /// The link the character at `offset` is in.
     func link(at offset: Int) -> LinkSpec? {
         guard let storage = textStorage, offset >= 0, offset < storage.length else {

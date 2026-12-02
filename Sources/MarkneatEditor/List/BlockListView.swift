@@ -411,6 +411,7 @@ public final class BlockListView: NSScrollView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        followSpellingNotices()
         controller?.applyPendingFocus()
         controller?.applyPendingCaret()
     }

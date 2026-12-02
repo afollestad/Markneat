@@ -131,7 +131,7 @@ extension EditorWindowTests {
         try Self.ignore(0, 6, editing)
         // Checked again, without the word.
         try await waitUntil { marks.words.filter { $0 == "parrgraph" }.count == 2 }
-        try #require(editing.controller.ignoredWords == ["brwn"])
+        try #require(editing.controller.ignoredWords.words == ["Markneat", "brwn"])
         let other = EditorController()
         other.attach(editing.list)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer(text)), keepingPlace: false)
@@ -178,7 +178,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         try await waitUntil { marks.words.contains("brwn") && marks.words.contains("wrdd") }
         let file = EditorController()
-        file.ignoredWords = ["brwn"]
+        file.ignoredWords.words = ["brwn"]
         file.attach(editing.list)
         try await waitUntil { marks.words.filter { $0 == "wrdd" }.count == 2 }
         #expect(Self.misspelled(in: try Self.view(0, editing)) == ["wrdd"])
@@ -252,6 +252,95 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "Some \(guess) text.")
     }
 
+    /// A misspelled word's context menu leads with its guesses (or No Guesses Found), Ignore, and Learn, as other Mac
+    /// apps' do; the Format and Insert items follow them, and lead the menu over a word spelled right, or one in code,
+    /// which the block doesn't mark though AppKit offers guesses for it.
+    @Test
+    func proofingItemsLeadTheContextMenu() async throws {
+        let (editing, marks) = Self.checking("Some brwn text, xqzvkpjw, `codde`.\n")
+        defer { editing.close() }
+        editing.controller.contextMenuItems = { [NSMenuItem(title: "Format", action: nil, keyEquivalent: "")] }
+        try await waitUntil { marks.words.contains("brwn") && marks.words.contains("xqzvkpjw") }
+        let view = try Self.view(0, editing)
+        let guess = try #require(NSSpellChecker.shared.guesses(
+            forWordRange: NSRange(location: 5, length: 4), in: view.string, language: nil,
+            inSpellDocumentWithTag: view.spellCheckerDocumentTag
+        )?.first)
+        let items = try #require(view.menu(for: try Self.rightClick(0, 6, editing))).items
+        let learn = try #require(items.firstIndex { $0.title == "Learn Spelling" })
+        #expect(items.first?.title == guess)
+        try #require(items.count > learn + 3)
+        #expect(items[learn + 1].isSeparatorItem && items[learn + 2].title == "Format" && items[learn + 3].isSeparatorItem)
+        let spelledRight = try #require(view.menu(for: try Self.rightClick(0, 1, editing))).items
+        #expect(spelledRight.first?.title == "Format")
+        let noGuesses = try #require(view.menu(for: try Self.rightClick(0, 18, editing))).items
+        let learnIt = try #require(noGuesses.firstIndex { $0.title == "Learn Spelling" })
+        #expect(noGuesses.first?.title != "Format")
+        try #require(noGuesses.count > learnIt + 2)
+        #expect(noGuesses[learnIt + 2].title == "Format")
+        let code = try #require(view.menu(for: try Self.rightClick(0, 28, editing))).items
+        #expect(code.first?.title == "Format")
+    }
+
+    /// The app's own name isn't marked, in any file: no dictionary knows it, and the Welcome note uses it.
+    @Test
+    func theAppsNameIsntMarked() async throws {
+        let (editing, marks) = Self.checking("Welcome to Markneat, brwn.\n")
+        defer { editing.close() }
+        try await waitUntil { marks.words.contains("brwn") }
+        #expect(Self.misspelled(in: try Self.view(0, editing)) == ["brwn"])
+    }
+
+    /// A word learned or unlearned in another app comes with no notice: the blocks shown are checked again, none from
+    /// checks kept, as the window becomes key, which going there took from it. The word at the caret stays marked: AppKit
+    /// leaves a word unmarked only as it's typed.
+    @Test
+    func blocksAreCheckedAgainAsTheWindowBecomesKey() async throws {
+        let (editing, marks) = Self.checking("Some brwn text.\n")
+        defer { editing.close() }
+        try await waitUntil { marks.words.contains("brwn") }
+        editing.place(0, 7)
+        let generation = editing.list.spelling.generation
+        let count = marks.words.filter { $0 == "brwn" }.count
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: editing.window)
+        #expect(editing.list.spelling.generation > generation)
+        try await waitUntil { marks.words.filter { $0 == "brwn" }.count > count }
+        #expect(Self.misspelled(in: try Self.view(0, editing)) == ["brwn"])
+    }
+
+    /// A word learned or unlearned in another window's blocks: every other list checks its blocks again.
+    @Test
+    func aWordLearnedInOneListIsCheckedAgainInTheOthers() async throws {
+        let (editing, marks) = Self.checking("Some brwn text.\n")
+        let (other, otherMarks) = Self.checking("More brwn here.\n")
+        defer {
+            editing.close()
+            other.close()
+        }
+        try await waitUntil { marks.words.contains("brwn") && otherMarks.words.contains("brwn") }
+        let generation = other.list.spelling.generation
+        // As a context menu's Learn Spelling leaves it, without learning anything: the word noted as unlearned reads as
+        // learned now.
+        editing.list.spellingDidChange(in: try Self.view(0, editing), word: ("brwn", !NSSpellChecker.shared.hasLearnedWord("brwn")))
+        #expect(other.list.spelling.generation > generation)
+        try await waitUntil { otherMarks.words.filter { $0 == "brwn" }.count == 2 }
+    }
+
+    /// The spelling panel changes the spell checker's language: a block shown next finds it changed, and every block
+    /// shown is checked again, none from checks kept.
+    @Test
+    func blocksAreCheckedAgainAsTheLanguageChanges() async throws {
+        let (editing, marks) = Self.checking("Some brwn text.\n\nMore wrdd here.\n")
+        defer { editing.close() }
+        try await waitUntil { marks.words.contains("brwn") && marks.words.contains("wrdd") }
+        editing.list.spelling.language = { "xx" }
+        let generation = editing.list.spelling.generation
+        editing.list.checkSpelling(of: try Self.view(0, editing))
+        #expect(editing.list.spelling.generation > generation)
+        // Both blocks: from a check kept, only the one shown again would be.
+        try await waitUntil { marks.words.filter { $0 == "brwn" }.count == 2 && marks.words.filter { $0 == "wrdd" }.count == 2 }
+    }
+
     /// Ignore Spelling in one block's context menu unmarks the word in the others too.
     @Test
     func anIgnoredWordIsUnmarkedInEveryBlock() async throws {
@@ -263,7 +352,7 @@ extension EditorWindowTests {
         try await waitUntil { marks.words.filter { $0 == "parrgraph" || $0 == "wrdd" }.count == 4 }
         #expect(Self.misspelled(in: try Self.view(0, editing)) == ["wrdd"])
         #expect(Self.misspelled(in: try Self.view(1, editing)) == ["parrgraph"])
-        #expect(editing.controller.ignoredWords == ["brwn"])
+        #expect(editing.controller.ignoredWords.words == ["Markneat", "brwn"])
     }
 }
 

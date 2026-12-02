@@ -31,6 +31,11 @@ final class SourceHighlighter {
     private var colored: NSRange?
     /// The states known from before the last edits, past them.
     private var tail: Tail?
+    /// The last line `proseRuns(in:of:)` read, and its runs that aren't prose, until the next edit or load.
+    var lexedLine: (range: NSRange, others: [NSRange])?
+    /// Counts the edits to the text, and its loads, so a check of it made before one isn't shown after it
+    /// (`SourceTextView.recheckShownSpelling()`).
+    private(set) var edits = 0
 
     init(textView: NSTextView, theme: SourceTheme) {
         self.textView = textView
@@ -51,6 +56,8 @@ final class SourceHighlighter {
         changes.removeSubrange((changeIndex(containing: lineStart) + 1)...)
         scannedTo = min(scannedTo, lineStart)
         colored = nil
+        lexedLine = nil
+        edits += 1
     }
 
     func invalidateAll() {
@@ -58,6 +65,8 @@ final class SourceHighlighter {
         scannedTo = 0
         tail = nil
         colored = nil
+        lexedLine = nil
+        edits += 1
     }
 
     /// What's known past `edited` once it's made, in the text as edited: the states scanned down past it, going on into
@@ -119,6 +128,8 @@ final class SourceHighlighter {
         scannedTo = textView?.textStorage?.length ?? 0
         tail = nil
         colored = nil
+        lexedLine = nil
+        edits += 1
     }
 
     /// Colors the visible lines not colored yet; called as the text view is about to draw.
@@ -149,7 +160,8 @@ final class SourceHighlighter {
         }
     }
 
-    /// Colors every line in `range`, which starts and ends on line boundaries.
+    /// Colors every line in `range`, which starts and ends on line boundaries, and takes spelling marks off what isn't
+    /// prose (`SourceHighlighter+Spelling.swift`).
     func highlight(_ range: NSRange, in text: NSString, layoutManager: NSLayoutManager) {
         var state = state(at: range.location, in: text)
         var location = range.location
@@ -163,6 +175,11 @@ final class SourceHighlighter {
             for token in result.tokens {
                 let tokenRange = NSRange(location: content.location + token.range.lowerBound, length: token.range.count)
                 layoutManager.addTemporaryAttributes(theme.attributes(for: token.kind), forCharacterRange: tokenRange)
+                // AppKit keeps the marks it finds already there, on what an edit made code or a link; and marks a check
+                // made with checking off (Check Document Now) go too.
+                if !Self.isProse(token.kind) {
+                    layoutManager.removeTemporaryAttribute(.spellingState, forCharacterRange: tokenRange)
+                }
             }
             state = result.next
             location = NSMaxRange(lineRange)
@@ -332,7 +349,7 @@ final class SourceHighlighter {
     }
 
     /// `lineRange` without its line ending.
-    private static func contentRange(of lineRange: NSRange, in text: NSString) -> NSRange {
+    static func contentRange(of lineRange: NSRange, in text: NSString) -> NSRange {
         var end = NSMaxRange(lineRange)
         while end > lineRange.location {
             let unit = text.character(at: end - 1)

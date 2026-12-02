@@ -103,6 +103,8 @@ final class OpenDocument {
         self.clock = clock
         self.onTextChange = onTextChange
         self.onMove = onMove
+        // A word ignored in one mode isn't marked in the other.
+        editor.ignoredWords = renderedEditor.ignoredWords
         editor.onTextChange = { [weak self] in
             self?.textDidChange()
         }

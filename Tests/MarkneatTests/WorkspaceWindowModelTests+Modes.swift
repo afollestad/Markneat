@@ -52,6 +52,22 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A word ignored in source mode isn't marked in the rendered view either: both of a file's editors check by one list.
+    @Test
+    func aWordIgnoredInSourceModeIsTheRenderedViewsToo() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let document = try #require(window.document)
+        let view = SourceTextView(usingTextLayoutManager: false)
+        document.editor.textView = view
+        // The spelling panel's Ignore, which names the word in its field.
+        view.ignoreSpelling(NSTextField(string: "brwn"))
+        #expect(document.renderedEditor.ignoredWords.words.contains("brwn"))
+        await window.deactivate()
+    }
+
     /// ⌘N opens the new file in the window's mode, and in the rendered view it takes its name from its first line as
     /// that's typed, as in source mode.
     @Test

@@ -2,7 +2,13 @@ import AppKit
 
 /// Source mode's text view: plain text, no substitutions, and its own undo history, which a load clears.
 final class SourceTextView: NSTextView {
-    weak var controller: SourceEditorController?
+    weak var controller: SourceEditorController? {
+        didSet {
+            if controller !== oldValue {
+                takeIgnoredWords()
+            }
+        }
+    }
     var highlighter: SourceHighlighter?
     private let history = UndoManager()
     /// Whether an input method's composition was open as last told (`SourceEditorController.onComposingChange`).
@@ -10,6 +16,11 @@ final class SourceTextView: NSTextView {
     /// Whether the composition began over text (a selection, text an input method reconverts), which leaves the view as
     /// it begins: emptied, it takes that text with it.
     private var compositionReplacesText = false
+    /// The word under the context menu as it opened, and whether it was learned then (`SourceTextView+Spelling.swift`).
+    var wordInMenu: (word: String, learned: Bool)?
+    /// Counts what overtakes a check of what's shown: another such check, a word ignored, or checking turned on or off
+    /// (`recheckShownSpelling()`).
+    var spellingGeneration = 0
 
     override func viewWillDraw() {
         highlighter?.highlightIfNeeded()
@@ -22,6 +33,7 @@ final class SourceTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        followSpellingNotices()
         if window != nil {
             controller?.textViewMovedToWindow()
         }
@@ -94,11 +106,13 @@ final class SourceTextView: NSTextView {
     override func complete(_ sender: Any?) {}
 
     override func toggleContinuousSpellChecking(_ sender: Any?) {
+        spellingGeneration += 1
         super.toggleContinuousSpellChecking(sender)
         controller?.onSpellingChange?(isContinuousSpellCheckingEnabled)
     }
 
     override func toggleGrammarChecking(_ sender: Any?) {
+        spellingGeneration += 1
         super.toggleGrammarChecking(sender)
         controller?.onGrammarChange?(isGrammarCheckingEnabled)
     }

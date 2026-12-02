@@ -42,8 +42,9 @@ public final class EditorController {
     /// Called when a block's context menu (Spelling and Grammar) turns spell or grammar checking on or off.
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
-    /// The words Ignore Spelling ignored in the file, in every block of it (`BlockListView+Spelling.swift`).
-    var ignoredWords: [String] = []
+    /// The words Ignore Spelling ignored in the file, in every block of it (`BlockListView+Spelling.swift`), and in source
+    /// mode when the app hands its controller the same.
+    public let ignoredWords = IgnoredWords()
     /// The app's generation of the document the view shows: as `MarkdownEditorView` hands one over, and as `commit`
     /// returns the view's own edits. `commit` checks it, since an edit made against an older document's blocks would
     /// land on other ones.

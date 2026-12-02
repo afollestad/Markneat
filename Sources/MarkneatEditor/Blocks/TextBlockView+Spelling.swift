@@ -36,7 +36,11 @@ extension TextBlockView {
 
     /// Gives the view's spell checker document its file's ignored words, and no others.
     func takeIgnoredWords() {
-        NSSpellChecker.shared.setIgnoredWords(list?.controller?.ignoredWords ?? [], inSpellDocumentWithTag: spellCheckerDocumentTag)
+        guard let words = list?.controller?.ignoredWords else {
+            NSSpellChecker.shared.setIgnoredWords([], inSpellDocumentWithTag: spellCheckerDocumentTag)
+            return
+        }
+        words.give(toSpellDocumentWithTag: spellCheckerDocumentTag)
     }
 
     /// AppKit marks each misspelled word, and the phrases grammar flags, in the block with the keyboard: none of them in
@@ -81,8 +85,8 @@ extension TextBlockView {
         }
     }
 
-    /// The runs of `range` to mark `state`: all of it in prose; only its prose, as grammar's, when it reaches into code,
-    /// a link, or source shown as written.
+    /// The runs of `range` to mark `state` (`SpellingMark.runs`), its prose those outside code, a link, or source shown as
+    /// written.
     private static func prose(of state: Int, _ range: NSRange, in text: NSAttributedString) -> [(NSRange, Int)] {
         var runs: [NSRange] = []
         text.enumerateAttributes(in: range) { attributes, run, _ in
@@ -95,11 +99,7 @@ extension TextBlockView {
                 runs.append(run)
             }
         }
-        if runs == [range] {
-            return [(range, state)]
-        }
-        let grammar = state & ~NSAttributedString.SpellingState.spelling.rawValue
-        return grammar == 0 ? [] : runs.map { ($0, grammar) }
+        return SpellingMark.runs(of: state, range, prose: runs)
     }
 
     private static func isProse(_ attributes: [NSAttributedString.Key: Any]) -> Bool {
@@ -164,4 +164,15 @@ extension TextBlockView {
 nonisolated struct SpellingMark: Sendable {
     let range: NSRange
     let state: Int
+
+    /// The runs of `range` to mark `state`, given its `prose` runs, in order: all of it when it's all prose; only its
+    /// prose, as grammar's, when it reaches into anything else. A misspelled word whose letters run on into code
+    /// (``word`code` ``) is one the checker read as one word with it.
+    static func runs(of state: Int, _ range: NSRange, prose: [NSRange]) -> [(NSRange, Int)] {
+        if prose == [range] {
+            return [(range, state)]
+        }
+        let grammar = state & ~NSAttributedString.SpellingState.spelling.rawValue
+        return grammar == 0 ? [] : prose.map { ($0, grammar) }
+    }
 }
