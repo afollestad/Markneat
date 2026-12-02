@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatTestSupport
 import SwiftUI
 import Testing
 
@@ -8,6 +9,11 @@ import Testing
 /// its serialization covers them: snapshots host real windows, which must never render concurrently.
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct SnapshotTests {
+    /// AppKit can post an event of its own under a hosted window, which would end the test process (`MainRunLoop`).
+    init() async {
+        await MainRunLoop.keepRunning(for: Test.current?.name)
+    }
+
     /// Records a `light` and a `dark` baseline of `view`.
     func assertBothAppearances<V: View>(
         _ view: @autoclosure () -> V,

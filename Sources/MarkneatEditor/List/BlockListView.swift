@@ -121,8 +121,8 @@ public final class BlockListView: NSScrollView {
     var keptPlace: KeptPlace?
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = NSPasteboard.general
-    /// Where a drag's events come from, in place of the window's queue: a test's own. (A test can't post events, since
-    /// posting one stops the main run loop, which ends a test process's async main.)
+    /// Where a drag's events come from, in place of the window's queue: a test's own, as a test mustn't post events
+    /// (`Tests/AGENTS.md`).
     var dragEvents: ((_ follow: (NSEvent) -> Bool) -> Void)?
     /// Whether blocks take the caret and typing: off while the file can't be saved.
     public var isEditable = false {

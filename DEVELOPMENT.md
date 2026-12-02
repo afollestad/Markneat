@@ -15,7 +15,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/setup.sh` | Installs tools, resolves packages, and installs the pre-commit lint hook |
 | `./scripts/build.sh [--release]` | Builds and assembles `.build/app/<debug\|release>/Markneat.app` (releases are Apple silicon only) |
 | `./scripts/run.sh [-b] [--demo [scene] \| --device n]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead, and `--device` another copy as a second Mac (iCloud) |
-| `./scripts/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run; lists skipped tests with their reasons |
+| `./scripts/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run; lists skipped tests with their reasons, and each stop of the main run loop a test process went on through |
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
 | `./scripts/benchmark.sh <scroll\|source\|edit> [--size MB]` | Times the rendered view or source mode over a generated document, or edits and commands that grow with a block or the document, checks the rendered view's layout, and checks each against Markneat's performance targets |

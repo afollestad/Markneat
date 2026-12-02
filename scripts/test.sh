@@ -55,6 +55,15 @@ if [ -n "$skipped" ]; then
   echo "$skipped" | LC_ALL=C sed 's/^➜ /  /'
 fi
 
+# A test process whose main run loop is stopped under a window test goes on (`Tests/MarkneatTestSupport/MainRunLoop.swift`),
+# where it once ended there and then, quietly: list the stops, which a passing run shows nowhere else, by the prefix it
+# logs them with (`MainRunLoop.logPrefix`).
+stops=$(LC_ALL=C awk 'match($0, /MainRunLoop: /) { print "  " substr($0, RSTART + RLENGTH) }' "$logs_dir/test.log")
+if [ -n "$stops" ]; then
+  echo "main run loop stops:"
+  echo "$stops"
+fi
+
 # Any warning fails the run, compiler warnings and runtime issues alike. The gate reads xcsift's `warnings` count, so it
 # needs xcsift; the test command's exit status stays the authority on test failures.
 if [ -f "$logs_dir/test.toon" ]; then

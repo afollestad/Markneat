@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatTestSupport
 import SwiftUI
 import Testing
 
@@ -10,6 +11,11 @@ import Testing
 @MainActor
 struct EditorWindowTests {
     static let accent = NSColor(srgbRed: 0.8, green: 0.13, blue: 0.21, alpha: 1)
+
+    /// AppKit can post an event of its own under a hosted view, which would end the test process (`MainRunLoop`).
+    init() async {
+        await MainRunLoop.keepRunning(for: Test.current?.name)
+    }
 
     @Test
     func sourceEditorColorsTheLinesOnScreen() throws {
