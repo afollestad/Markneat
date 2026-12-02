@@ -105,8 +105,8 @@ fi
 profile_tool=(python3 -I "$repo_root/scripts/lib/provisioning_profile.py")
 entitlement_flags=()
 
-# The SHA-1 of the identity `codesign --sign "$1"` signs with, or nothing unless exactly one valid identity matches: an
-# expired certificate left beside its renewal shares the name but has no say in which one signs.
+# The SHA-1 of the one valid identity whose name starts with $1 ($1 itself when it's a hash), or nothing unless exactly
+# one matches. Callers sign by this hash: codesign refuses a name several certificates share, an expired one included.
 certificate_hash() {
   if [[ $1 =~ ^[0-9A-Fa-f]{40}$ ]]; then
     echo "$1"
@@ -129,13 +129,14 @@ use_profile() {
 
 identity=${CODESIGN_IDENTITY:--}
 if [ "$identity" != - ]; then
+  # When empty, a release stops below and other builds sign by name.
+  certificate=$(certificate_hash "$identity")
   if [ "$configuration" = release ]; then
     # A release without sync would ship silently, so a missing or unusable profile stops it.
     if [ -z "${PROVISIONING_PROFILE:-}" ]; then
       echo "error: set PROVISIONING_PROFILE to the Developer ID provisioning profile (DEVELOPMENT.md, iCloud)" >&2
       exit 1
     fi
-    certificate=$(certificate_hash "$identity")
     if [ -z "$certificate" ]; then
       echo "error: no single valid signing identity matches \"$identity\"" >&2
       exit 1
@@ -145,7 +146,7 @@ if [ "$identity" != - ]; then
     use_profile "$PROVISIONING_PROFILE" "$repo_root/Config/Entitlements/Markneat.entitlements"
   fi
   # Notarization requires the hardened runtime and a secure timestamp.
-  codesign --force --options runtime --timestamp --sign "$identity" ${entitlement_flags[@]+"${entitlement_flags[@]}"} "$app"
+  codesign --force --options runtime --timestamp --sign "${certificate:-$identity}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} "$app"
 elif [ "$configuration" = debug ]; then
   # Privacy grants (Desktop, Documents, removable volumes) are tied to the designated requirement, and an ad hoc
   # signature's changes with every rebuild. The identifier-only requirement keeps the grants matching any signer, ad hoc

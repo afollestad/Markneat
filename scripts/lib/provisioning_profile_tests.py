@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TOOL_PATH = Path(__file__).parent / "provisioning_profile.py"
 _spec = importlib.util.spec_from_file_location("provisioning_profile", TOOL_PATH)
@@ -211,6 +212,112 @@ class FindExplainsTests(unittest.TestCase):
             self.assertEqual(found.returncode, 1)
             self.assertIn("expired.provisionprofile: it expired", found.stderr)
             self.assertNotIn("other.provisionprofile", found.stderr)
+
+
+class VerifyAppTests(unittest.TestCase):
+    """`verify-release-app.sh` holds a release to exactly the template's entitlements plus its profile's identifiers."""
+
+    TEMPLATE = plistlib.loads((Path(__file__).parents[2] / "Config" / "Entitlements" / "Markneat.entitlements").read_bytes())
+
+    def make_app(self, directory: Path, *, extra: dict | None = None, without: str | None = None,
+                 helper_entitlements: dict | None = None, profile_changes: dict | None = None) -> Path:
+        """A bundle signed ad hoc as the release build signs it, around a stand-in executable."""
+        app = directory / "Markneat.app"
+        macos = app / "Contents" / "MacOS"
+        macos.mkdir(parents=True)
+        (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleExecutable": "Markneat",
+            "CFBundleIdentifier": "com.afollestad.markneat",
+            "CFBundlePackageType": "APPL",
+        }))
+        embedded = profile(distribution=True, **(profile_changes or {}))
+        signed(embedded, directory).rename(app / "Contents" / "embedded.provisionprofile")
+        (macos / "Markneat").write_bytes(Path("/bin/ls").read_bytes())
+        (macos / "Markneat").chmod(0o755)
+        if helper_entitlements is not None:
+            (macos / "MarkneatHelper").write_bytes(Path("/bin/cat").read_bytes())
+            (macos / "MarkneatHelper").chmod(0o755)
+            self.codesign(macos / "MarkneatHelper", helper_entitlements, directory)
+        entitlements = {**tool.signed_entitlements(embedded, self.TEMPLATE), **(extra or {})}
+        entitlements.pop(without or "", None)
+        self.codesign(app, entitlements, directory)
+        return app
+
+    def codesign(self, path: Path, entitlements: dict, directory: Path) -> None:
+        plist = directory / f"{path.name}.entitlements"
+        plist.write_bytes(plistlib.dumps(entitlements))
+        subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", plist, path], check=True, capture_output=True)
+
+    def verify(self, app: Path, team: str = "TEAM123456", certificate: str = CERTIFICATE_SHA1) -> list[str]:
+        # An ad hoc signature has no certificate to read, so the one the profile names stands in for it.
+        with mock.patch.object(tool, "leaf_certificate", return_value=certificate), \
+                mock.patch.object(tool, "utc_now", return_value=NOW):
+            return tool.verify_app(app, expected_team=team, template=self.TEMPLATE, min_days=30)
+
+    def test_a_release_signed_with_the_template_and_its_profile_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(self.verify(self.make_app(Path(directory))), [])
+
+    def test_an_entitlement_beyond_the_template_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            found = self.verify(self.make_app(Path(directory), extra={"com.apple.security.get-task-allow": True}))
+
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("get-task-allow", found[0])
+
+    def test_a_changed_template_entitlement_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            found = self.verify(self.make_app(Path(directory), extra={"com.apple.developer.aps-environment": "development"}))
+
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("'com.apple.developer.aps-environment': 'development'", found[0])
+
+    def test_a_missing_template_entitlement_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            found = self.verify(self.make_app(Path(directory), without="com.apple.developer.aps-environment"))
+
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("expected exactly", found[0])
+
+    def test_a_profile_expiring_within_30_days_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = self.make_app(Path(directory), profile_changes={"ExpirationDate": NOW + datetime.timedelta(days=10)})
+
+            found = self.verify(app)
+
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("within 30 days", found[0])
+
+    def test_a_helper_with_entitlements_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = self.make_app(Path(directory), helper_entitlements={"com.apple.security.get-task-allow": True})
+
+            self.assertEqual(self.verify(app), ["MarkneatHelper has entitlements; helpers get none"])
+
+    def test_a_release_signed_by_a_certificate_its_profile_lacks_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            found = self.verify(self.make_app(Path(directory)), certificate=OTHER_SHA1)
+
+            self.assertEqual(len(found), 1, found)
+            self.assertIn("doesn't include the signing certificate", found[0])
+
+    def test_another_teams_profile_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            found = self.verify(self.make_app(Path(directory)), team="OTHER12345")
+
+            self.assertEqual(found, ["its profile is for team TEAM123456, not OTHER12345"])
+
+    def test_the_command_refuses_an_app_without_a_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            app = self.make_app(Path(directory))
+            (app / "Contents" / "embedded.provisionprofile").unlink()
+            template = Path(__file__).parents[2] / "Config" / "Entitlements" / "Markneat.entitlements"
+
+            result = subprocess.run([sys.executable, "-I", str(TOOL_PATH), "verify-app", app, "--team", "TEAM123456",
+                                     "--template", template], capture_output=True, text=True, check=False)
+
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, "error: the app embeds no provisioning profile\n")
 
 
 if __name__ == "__main__":

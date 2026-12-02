@@ -29,12 +29,21 @@ if command -v caffeinate >/dev/null 2>&1; then
   keep_awake=(caffeinate -d -i)
 fi
 
-# The scripts' own Python tests run with a full test run, not a filtered one.
+# The scripts' own Python tests, the release scripts' included, run with a full test run, not a filtered one.
 if [ ${#filters[@]} -eq 0 ]; then
   python3 -I scripts/lib/provisioning_profile_tests.py
+  python3 -I -m unittest discover -s scripts/ci -p '*_tests.py'
 fi
 
-run_filtered test ${keep_awake[@]+"${keep_awake[@]}"} swift test ${filters[@]+"${filters[@]}"}
+# In CI, an event stream per test product lets `scripts/ci/show-unfinished-tests.py` say where a stalled run stopped; it
+# looks for `test-events.jsonl` in the logs folder. Not version 0, which drops warning issues from the console too.
+event_stream=()
+if [ "${CI:-false}" = true ]; then
+  event_stream=(--event-stream-output-path "$logs_dir/test-events.jsonl" --event-stream-version 6.3)
+fi
+
+run_filtered test ${keep_awake[@]+"${keep_awake[@]}"} swift test ${filters[@]+"${filters[@]}"} \
+  ${event_stream[@]+"${event_stream[@]}"}
 
 # xcsift counts no skips, so a test whose `.enabled(if:)` fails on this Mac would pass quietly: list them, with reasons.
 # Byte for byte (`LC_ALL=C`): in a UTF-8 locale macOS awk stops at an invalid byte, which would end a passing run here.

@@ -1,6 +1,6 @@
 ## Keep Guidance Current
 
-- **`README.md` is for people using Markneat; `DEVELOPMENT.md` is for people building it.** Keep agent rules in `AGENTS.md`, and keep work tracking, validation histories, and commit hashes out of all three.
+- **`README.md` is for people using Markneat, `DEVELOPMENT.md` for people building it, and `RELEASING.md` for whoever publishes it.** Keep agent rules in `AGENTS.md`, and keep work tracking, validation histories, and commit hashes out of all four.
 - Keep `AGENTS.md` accurate when changes create useful future-agent context; put new rules in the narrowest `AGENTS.md` that covers the affected files.
 - **Default to not writing the bullet.** A rule belongs here only when the code that would violate it is not the code that documents it; mechanism whose only reader is its own file belongs in that file's doc comment instead.
     - Keep what the code cannot show: cross-file couplings, deliberate absences, and prohibitions against reintroducing removed behavior.
@@ -12,7 +12,7 @@
 - **Give a cohesive subsystem its own folder and `AGENTS.md` once trimming and sectioning stop being enough.**
     - Create the sibling symlink with `ln -s AGENTS.md CLAUDE.md`; that symlink is what loads the file into context.
     - Inside a SwiftPM target, add the folder to that target's `guidanceFiles(in:)` list in `Package.swift`; SwiftPM warns about both files otherwise.
-- Update `DEVELOPMENT.md` plus scoped guidance when dependencies, project structure, scripts, or lint rules change; touch `README.md` only for changes a person using the app would notice.
+- Update `DEVELOPMENT.md` plus scoped guidance when dependencies, project structure, scripts, or lint rules change, and `RELEASING.md` when the release workflow, its gate, or its secrets do; touch `README.md` only for changes a person using the app would notice.
 
 ## Scoped Guidance
 
@@ -39,6 +39,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
 - Run `./scripts/benchmark.sh edit` after changing typing, commands, find, list numbering, or saving, in `MarkneatKit` or `MarkneatEditor`, and check its gates; `Sources/MarkneatEditor/AGENTS.md` owns the scroll benchmark's rule.
 - Add temporary logs early when useful; observe them yourself with `/usr/bin/log`, then remove them after confirming the fix.
 - Never commit signing certificates, API keys, passwords, or base64 secret values.
+- Read `RELEASING.md` and `scripts/ci/AGENTS.md` before changing `.github/workflows/`, versions, signing, or release packaging.
 
 ### `xcsift` Output
 

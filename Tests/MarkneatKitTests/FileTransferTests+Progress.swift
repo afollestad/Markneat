@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MarkneatKit
@@ -70,7 +71,7 @@ extension FileTransferTests {
     /// folder's copy, waiting on a file a cloud provider downloads, whose copy goes.
     @MainActor
     @Test
-    func aCancelledTransferLeavesEverythingAsItWas() async throws {
+    func aCancelledTransferLeavesEverythingAsItWas() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         let note = try workspace.write("![p](p.png)\n", to: "Trips/A.md")
@@ -88,57 +89,52 @@ extension FileTransferTests {
         }
         #expect(AssetAwareMover.tree(of: workspace.url) == before)
 
-        let hold = HeldReads(of: trips.appendingPathComponent("p.png"))
-        defer { hold.stop() }
+        // Each transfer is cancelled while it waits on `p.png`.
         let progress = CopyProgress()
-        let request = AssetAwareMover.Request(item: trips, folder: archive, mode: .copy, crossesWorkspaces: false, progress: progress)
-        let copying = Task.detached { try AssetAwareMover.transfer(request) }
-        try await waitUntil { hold.state.holding == 1 }
-        progress.cancel()
-        hold.letGo()
-        await #expect(throws: CancellationError.self) { try await copying.value }
+        let image = CopyProgress()
+        let hold = HeldReads(of: trips.appendingPathComponent("p.png")) { held in
+            (held == 1 ? progress : image).cancel()
+        }
+        defer { hold.stop() }
+        #expect(throws: CancellationError.self) {
+            try AssetAwareMover.transfer(.init(item: trips, folder: archive, mode: .copy, crossesWorkspaces: false, progress: progress))
+        }
+        #expect(hold.held == 1)
         #expect(AssetAwareMover.tree(of: workspace.url) == before)
 
         // So too for a file copied by itself.
-        let image = CopyProgress()
         let file = AssetAwareMover.Request(
             item: trips.appendingPathComponent("p.png"), folder: archive, mode: .copy, crossesWorkspaces: false, progress: image
         )
-        let copyingFile = Task.detached { try AssetAwareMover.transfer(file) }
-        try await waitUntil { hold.state.holding == 2 }
-        image.cancel()
-        hold.letGo()
-        await #expect(throws: CancellationError.self) { try await copyingFile.value }
+        #expect(throws: CancellationError.self) { try AssetAwareMover.transfer(file) }
+        #expect(hold.held == 2)
         #expect(AssetAwareMover.tree(of: workspace.url) == before)
     }
 
     /// Cancelled while it reads its notes, a transfer reads no more of them.
     @MainActor
     @Test
-    func aTransferCancelledWhileReadingItsNotesReadsNoMore() async throws {
+    func aTransferCancelledWhileReadingItsNotesReadsNoMore() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         let notes = try ["A", "B", "C"].map { try workspace.write("x\n", to: "Trips/\($0).md") }
-        let holds = notes.map { HeldReads(of: $0) }
-        defer { holds.forEach { $0.stop() } }
         let progress = CopyProgress()
+        let holds = notes.map { HeldReads(of: $0) { _ in progress.cancel() } }
+        defer { holds.forEach { $0.stop() } }
         let request = AssetAwareMover.Request(
             item: workspace.url.appendingPathComponent("Trips"), folder: try workspace.folder("Archive"), mode: .move, crossesWorkspaces: false,
             progress: progress
         )
 
-        let moving = Task.detached { try AssetAwareMover.transfer(request) }
-        try await waitUntil { holds.map(\.state.holding).reduce(0, +) == 1 }
-        progress.cancel()
-        holds.forEach { $0.letGo() }
-        await #expect(throws: CancellationError.self) { try await moving.value }
+        #expect(throws: CancellationError.self) { try AssetAwareMover.transfer(request) }
+        #expect(holds.map(\.held).reduce(0, +) == 1)
         #expect(progress.takeReport().copied == 2)
     }
 
     /// A note's images moved ahead of it go back, and its copies go, once it's cancelled before it moves itself.
     @MainActor
     @Test
-    func aMoveCancelledAfterItsImagesPutsThemBack() async throws {
+    func aMoveCancelledAfterItsImagesPutsThemBack() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         let note = try workspace.write("![p](p.png) ![q](q.png)\n", to: "Trips/A.md")
@@ -147,19 +143,25 @@ extension FileTransferTests {
         try workspace.write("![q](Trips/q.png)\n", to: "Other.md")
         let archive = try workspace.folder("Archive")
         let before = AssetAwareMover.tree(of: workspace.url)
-        // `p.png` moves with the note, and `q.png`, which another note shows, is copied, before the note goes.
-        let hold = HeldReads(of: workspace.url.appendingPathComponent("Trips/p.png"), writes: true)
-        defer { hold.stop() }
+        // `p.png` moves with the note, and `q.png`, which another note shows, is copied, before the note goes. Cancelled as
+        // `p.png` moves, it's put back, a second write held, from where it moved.
         let progress = CopyProgress()
+        let moved = Mutex(false)
+        let hold = HeldReads(of: workspace.url.appendingPathComponent("Trips/p.png"), writes: true) { held in
+            if held == 1 {
+                progress.cancel()
+            } else {
+                moved.withLock { $0 = FileManager.default.fileExists(atPath: archive.appendingPathComponent("p.png").path) }
+            }
+        }
+        defer { hold.stop() }
         let request = AssetAwareMover.Request(
             item: note, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url, progress: progress
         )
 
-        let moving = Task.detached { try AssetAwareMover.transfer(request) }
-        try await waitUntil { hold.state.holding == 1 }
-        progress.cancel()
-        hold.letGo()
-        await #expect(throws: CancellationError.self) { try await moving.value }
+        #expect(throws: CancellationError.self) { try AssetAwareMover.transfer(request) }
+        #expect(hold.held == 2)
+        #expect(moved.withLock { $0 })
         #expect(AssetAwareMover.tree(of: workspace.url) == before)
     }
 
@@ -167,7 +169,7 @@ extension FileTransferTests {
     /// an app holds a file inside, it leaves the original and no copy.
     @MainActor
     @Test
-    func aMoveAcrossVolumesCopiesThenRemovesTheOriginal() async throws {
+    func aMoveAcrossVolumesCopiesThenRemovesTheOriginal() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         try workspace.write("# A\n", to: "Trips/A.md")
@@ -177,13 +179,11 @@ extension FileTransferTests {
         let landing = try workspace.folder("Other").appendingPathComponent("Trips")
         let before = AssetAwareMover.tree(of: trips)
 
-        let hold = HeldReads(of: trips.appendingPathComponent("A.md"), writes: true)
         let cancelled = CopyProgress()
-        let moving = Task.detached { try CoordinatedFiles.move(trips, to: landing, progress: cancelled, acrossVolumes: true) }
-        try await waitUntil { hold.state.holding == 1 }
-        cancelled.cancel()
-        hold.letGo()
-        await #expect(throws: CancellationError.self) { try await moving.value }
+        let hold = HeldReads(of: trips.appendingPathComponent("A.md"), writes: true) { _ in cancelled.cancel() }
+        defer { hold.stop() }
+        #expect(throws: CancellationError.self) { try CoordinatedFiles.move(trips, to: landing, progress: cancelled, acrossVolumes: true) }
+        #expect(hold.held == 1)
         hold.stop()
         #expect(AssetAwareMover.tree(of: trips) == before)
         #expect(!FileManager.default.fileExists(atPath: landing.path))

@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      # Keep the runner label and Xcode selection aligned with release.yml, so releases build on the validated toolchain.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # Test subprocesses can fall back to the system selection instead of DEVELOPER_DIR.
+      - name: Select Xcode
+        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+          xcrun swift --version
+          ls -d /Applications/Xcode_*.app
+
+      - name: Cache Swift packages
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.swiftpm/cache
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-ci-swiftpm-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-swiftpm-
+
+      - name: Setup
+        run: ./scripts/setup.sh
+
+      - name: Lint
+        run: ./scripts/lint.sh
+
+      - name: Build
+        run: ./scripts/build.sh
+
+      # A full run, so it also runs the release scripts' Python tests. Its own timeout ends a stall as this step's failure,
+      # well inside the job's.
+      - name: Test
+        timeout-minutes: 40
+        run: ./scripts/test.sh
+
+      - name: Show unfinished tests
+        if: failure() || cancelled()
+        timeout-minutes: 5
+        run: scripts/ci/show-unfinished-tests.py --logs .build/logs --sample
+
+      # The release workflow's notes step refuses a dirty checkout, so a file the toolchain rewrites (Package.resolved,
+      # say) would otherwise fail only the first publish.
+      - name: Check checkout is clean
+        run: |
+          git status --porcelain --untracked-files=all
+          git diff --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Upload test logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: |
+            .build/logs
+            .build/snapshot-failures
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7

@@ -162,17 +162,24 @@ extension EditorWindowTests {
         }
     }
 
-    /// A table scrolled sideways stays where it was through a reload that renumbers it (a list added above), and through
-    /// an edit deleting it and its undo.
+    /// A table scrolled sideways stays where it was, its rows in line: through its text narrowed outside a tile, as AppKit
+    /// can, which scrolls it back; a reload that renumbers it (a list added above); a single tile taking its hosts from
+    /// the pool, which hides the header's scroller (as a scroll bringing it in does); and an edit deleting it, and its undo.
     @Test
     func aTablesSidewaysScrollOutlastsAReload() throws {
         let wide = "| " + (1...8).map { "Column \($0)" }.joined(separator: " | ") + " |\n|" + String(repeating: " --- |", count: 8)
             + "\n| " + (1...8).map { "value \($0)" }.joined(separator: " | ") + " |\n"
         let editing = Editing("Intro.\n\n" + wide)
         defer { editing.close() }
-        try #require(editing.list.mounted[1]?.view.host).scroll(toX: 80)
+        let host = try #require(editing.list.mounted[1]?.view.host)
+        host.scroll(toX: 80)
+        host.textView.setFrameSize(NSSize(width: host.frame.width, height: host.textView.frame.height))
         let reloaded = MarkdownParser.parse(SourceBuffer("- item\n\nIntro.\n\n" + wide)).adoptingIdentities(from: editing.document)
         editing.list.setDocument(reloaded)
+        #expect(editing.list.mounted[2]?.view.host?.contentView.bounds.minX == 80)
+        #expect(editing.list.mounted[4]?.view.host?.contentView.bounds.minX == 80)
+        editing.list.unmountAll()
+        editing.list.tileBlocks()
         #expect(editing.list.mounted[2]?.view.host?.contentView.bounds.minX == 80)
         #expect(editing.list.mounted[4]?.view.host?.contentView.bounds.minX == 80)
 

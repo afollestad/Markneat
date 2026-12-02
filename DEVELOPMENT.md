@@ -21,6 +21,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/benchmark.sh <scroll\|source\|edit> [--size MB]` | Times the rendered view or source mode over a generated document, or edits and commands that grow with a block or the document, checks the rendered view's layout, and checks each against Markneat's performance targets |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
+| `./scripts/set-certificate-secrets.sh [--dry-run] [identities.p12]`, `./scripts/set-provisioning-profile-secret.sh [--dry-run] <profile>` | Checks the release's signing certificate and provisioning profile, then stores them as the repository secrets the release workflow signs with ([RELEASING.md](RELEASING.md#secrets)) |
 
 Always launch through `./scripts/run.sh` rather than `swift run`: only the assembled bundle has the Info.plist, icon, accent color, and signing.
 
@@ -35,6 +36,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
 | `Config` | The debug build's signing requirement, and the iCloud entitlements `./scripts/build.sh` signs with |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
+| `.github/workflows`, `scripts/ci` | The CI and release workflows, and the scripts they run |
 
 ## Markdown round trips
 
@@ -121,11 +123,11 @@ iCloud workspaces and settings sync through CloudKit, in the private database of
 2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications.
 3. Under Devices, add this Mac (its Provisioning UDID is in System Information ▸ Hardware).
 4. Make a macOS App Development profile for `com.afollestad.markneat.debug` with your Apple Development certificate and this Mac, and download it into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or point `DEBUG_PROVISIONING_PROFILE` at it).
-5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring.
+5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring, and the release workflow takes it from a secret ([RELEASING.md](RELEASING.md#provisioning-profile)).
 
 `./scripts/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an entitlement its profile doesn't grant. A debug build syncs with CloudKit's Development environment, a release with Production.
 
-The schema forms in Development as Markneat Dev saves records. Before releasing a version that adds a record type or field, deploy the schema to Production in the [CloudKit Console](https://icloud.developer.apple.com/) (Schema ▸ Deploy Schema Changes): Production never drops a field, so names stay fixed once deployed.
+The schema forms in Development as Markneat Dev saves records. Canaries and releases sync with Production, which needs the schema deployed first ([RELEASING.md](RELEASING.md#cloudkit-schema)); Production never drops a field, so names stay fixed once deployed.
 
 ### Trying sync on one Mac
 
@@ -160,9 +162,13 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 
 Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten.
 
+## CI
+
+`.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` on a GitHub-hosted macOS runner for every pull request and push to `main`, then fails if they changed the checkout. A failed or cancelled run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
+
 ## Releases
 
-Markneat updates itself from the public GitHub Releases of `afollestad/markneat`, checking when it opens and every 6 hours (Settings ▸ Updates). A release it can install:
+[RELEASING.md](RELEASING.md) covers versions, the release workflow and its publish gate, and the secrets it signs and notarizes with. Markneat updates itself from the public GitHub Releases of `afollestad/markneat`, checking when it opens and every 6 hours (Settings ▸ Updates). A release it can install:
 
 - is tagged `v` plus `CFBundleShortVersionString` from `Resources/Info.plist` (`v1.2.0`), and is neither a draft nor a prerelease;
 - carries a `Markneat.app.zip` asset with `Markneat.app` at the top of the archive (`ditto -c -k --keepParent`), which GitHub gives the SHA-256 digest the download is checked against;

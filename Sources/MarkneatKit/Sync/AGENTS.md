@@ -3,6 +3,7 @@
 These instructions cover `Sources/MarkneatKit/Sync/`: the records, what sync keeps on this Mac, the coordinator (`WorkspaceSync`) behind its transport, and the CloudKit transport in `CloudKit/`.
 
 - **Put every record field in `encryptedValues`, under a fixed name** (`CloudKit/CloudKitRecords.swift`), except a large file's asset, which CloudKit encrypts itself. Field names, record types, and zone names are plaintext schema that Production can never lose, so never derive one from a variable or ID.
+- **Tell the person to deploy the schema before anyone opens a canary or release built from a commit that adds a record type or field** (`RELEASING.md`): both sync with Production, and Development has it only once Markneat Dev saves one.
 - **Bump `SyncPayloads.schemaVersion` whenever a payload gains or renames a key, or a synced setting gains a value** (a new `AppTheme` case), so an older Mac holds it back instead of writing it back without the field or with its default.
 - **Keep every change sync still owes in `SyncBaseStore`, and queue it again as sync connects (`WorkspaceSync.resume`)**: the transport drops its queue at each connection (`CloudKit/CloudKitSyncTransport.swift`'s `replaceEngine`).
 - **Hold a syncing workspace's never-synced items and its zone's save (`rejoining`) until a whole fetch applies its zone, whenever this Mac forgot the zone (`WorkspaceSync.forgetToMerge`) or fetches skip it (`takesChanges`)**; sent first, they duplicate the zone's own on other Macs.

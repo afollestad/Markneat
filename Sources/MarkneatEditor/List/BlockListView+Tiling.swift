@@ -367,12 +367,13 @@ extension BlockListView {
             let top = slotTop + CGFloat(index.gap(ofItem: item))
             let leading = geometry.leading + geometry.width - block.width
             let frame = NSRect(x: leading, y: top, width: block.width, height: block.height)
+            // Before `place`, so the scroller's change can't undo place's frame and scroll (`markLastTableRow`).
+            markLastTableRow(block)
             if let host = block.view.host {
                 place(host, at: frame, contentWidth: widest[block.leaf] ?? block.view.contentWidth, leaf: block.leaf)
             } else if block.view.frame != frame {
                 block.view.frame = frame
             }
-            markLastTableRow(block)
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
         }
         canvas.chrome = Self.joiningQuoteBars(chrome)
@@ -457,6 +458,7 @@ extension BlockListView {
             host.frame = frame
         }
         let inner = NSRect(x: 0, y: 0, width: max(frame.width, contentWidth), height: frame.height)
+        host.placedWidth = inner.width
         if host.textView.frame != inner {
             host.textView.frame = inner
         }

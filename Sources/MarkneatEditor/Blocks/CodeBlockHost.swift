@@ -6,6 +6,11 @@ import AppKit
 /// another (`adopt(_:)`).
 final class CodeBlockHost: NSScrollView {
     private(set) var textView: TextBlockView
+    /// How wide the list last placed its text view (`BlockListView+Tiling.swift`'s `place`). Tiling the host again, as
+    /// hiding a table row's scroller does (`markLastTableRow`), narrowed its text to the block's width on macOS 27.0 with
+    /// scroll bars always shown, and AppKit tiles it outside the list's tiles too, as the system's scroller style changes
+    /// (`tile()`): the clip view then scrolls back within the narrowed text, which is no scroll of the block's to keep.
+    var placedWidth: CGFloat?
     /// Which way the gesture under way goes, decided by its first event that moves: sideways, here, or not.
     private var isScrollingSideways = false
 
@@ -79,9 +84,13 @@ final class CodeBlockHost: NSScrollView {
         return sideways
     }
 
-    /// The list keeps a block's place as its segments come and go (`BlockListView.codeBlockDidScroll`).
+    /// The list keeps a block's place as its segments come and go (`BlockListView.codeBlockDidScroll`), but not where text
+    /// narrowed from its placed width (`placedWidth`) scrolled back to.
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
+        if let placedWidth, abs(textView.frame.width - placedWidth) > 0.5 {
+            return
+        }
         textView.list?.codeBlockDidScroll(self)
     }
 

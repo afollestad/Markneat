@@ -299,8 +299,13 @@ extension BlockListView {
         pool.enqueue(host.adopt(view))
     }
 
-    /// Notes whether a mounted row is its table's last, which draws the table's bottom edge and its scroller.
+    /// Notes whether a mounted row is its table's last, which draws the table's bottom edge and its scroller. Called
+    /// before `place` frames the row (`placeMounted`): hiding a scroller tiles the host again, which on macOS 27.0, with
+    /// scroll bars always shown, narrowed its text and scrolled it back; place's frame and scroll then undo that.
     func markLastTableRow(_ block: MountedBlock) {
+        // A scroll back as the scroller comes or goes is no scroll of the table.
+        isPlacingCode = true
+        defer { isPlacingCode = false }
         guard block.view.tableLook != nil, let document, block.leaf < document.leaves.count else {
             // A host a table row left for code shows its scroller again.
             if let host = block.view.host, !host.hasHorizontalScroller {
