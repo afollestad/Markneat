@@ -264,11 +264,15 @@ public final class BlockListView: NSScrollView {
     }
 
     /// The finder holds its client and bar container unretained, and an incremental search on a background queue can
-    /// outlive the view: it must find no client rather than a freed one.
+    /// outlive the view: it must find no client rather than a freed one. The spell checker keeps a document's ignored
+    /// words until it's closed.
     isolated deinit {
         textFinder.noteClientStringWillChange()
         textFinder.client = nil
         textFinder.findBarContainer = nil
+        if let tag = spelling.madeSearchTag {
+            NSSpellChecker.shared.closeSpellDocument(withTag: tag)
+        }
     }
 
     /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as

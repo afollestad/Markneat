@@ -99,8 +99,8 @@ extension EditorWindowTests {
         #expect(Self.sourceMarks(in: textView, .spelling).isEmpty)
     }
 
-    /// Marks a check made with checking off (Check Document Now) come off what an edit makes code too; and Correct
-    /// Spelling Automatically stays off, as it would correct code.
+    /// A mark on what an edit makes code comes off as the text is colored, with checking off too; and Correct Spelling
+    /// Automatically stays off, as it would correct code.
     @Test
     func sourceModeKeepsCodeUnmarkedWithCheckingOff() throws {
         let controller = SourceEditorController()

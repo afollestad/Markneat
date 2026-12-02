@@ -175,8 +175,7 @@ final class SourceHighlighter {
             for token in result.tokens {
                 let tokenRange = NSRange(location: content.location + token.range.lowerBound, length: token.range.count)
                 layoutManager.addTemporaryAttributes(theme.attributes(for: token.kind), forCharacterRange: tokenRange)
-                // AppKit keeps the marks it finds already there, on what an edit made code or a link; and marks a check
-                // made with checking off (Check Document Now) go too.
+                // AppKit keeps the marks it finds already there, on what an edit made code or a link.
                 if !Self.isProse(token.kind) {
                     layoutManager.removeTemporaryAttribute(.spellingState, forCharacterRange: tokenRange)
                 }

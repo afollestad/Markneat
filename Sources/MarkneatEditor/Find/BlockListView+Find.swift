@@ -71,8 +71,10 @@ extension BlockListView {
     }
 
     /// Selects a match: in its block while the document has the keyboard, or as the list's selection while the find
-    /// bar does, which keeps typing in its field.
+    /// bar does, which keeps typing in its field. What's typed or changed there next (the spelling panel's Change) is a
+    /// step of its own to undo, as after a click, not part of typing before.
     func selectFound(_ range: NSRange) {
+        history.breakTypingRun()
         guard let document, let first = DocumentText(document).position(at: range.location),
               var last = DocumentText(document).position(at: NSMaxRange(range)) else {
             return

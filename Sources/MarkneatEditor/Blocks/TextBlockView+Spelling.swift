@@ -126,10 +126,23 @@ extension TextBlockView {
         list?.toggleTextChecking(grammar: true)
     }
 
-    /// The spelling panel's Ignore, which ignores the word in this view's document: the file takes it up.
+    /// The spelling panel's Ignore, which ignores the word in this view's document: the file takes it up. A view that
+    /// checks nothing may hold another file's words, so it takes its own file's first (Check Document Now checks with
+    /// checking off too).
     override func ignoreSpelling(_ sender: Any?) {
+        takeIgnoredWords()
         super.ignoreSpelling(sender)
-        list?.spellingDidChange(in: self, word: nil)
+        list?.spellingDidChange(in: self, word: nil, holdsFilesWords: true)
+    }
+
+    /// Check Document Now, and the spelling panel's Find Next: over the whole document, not this block alone.
+    override func checkSpelling(_ sender: Any?) {
+        list?.checkSpellingInDocument()
+    }
+
+    /// Show Spelling and Grammar: the panel, and the misspelling selected or the next in the whole document.
+    override func showGuessPanel(_ sender: Any?) {
+        list?.showSpellingPanel()
     }
 
     /// Notes the word under the pointer, and whether it's learned, for `didCloseMenu(_:with:)`.

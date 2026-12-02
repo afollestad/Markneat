@@ -72,6 +72,8 @@ enum MenuCommand: CaseIterable {
     case findPrevious
     case useSelectionForFind
     case findInWorkspace
+    case showSpellingAndGrammar
+    case checkDocumentNow
     case checkSpellingWhileTyping
     case checkGrammarWithSpelling
     case bold
@@ -154,6 +156,8 @@ enum MenuCommand: CaseIterable {
         case .findPrevious: "Find Previous"
         case .useSelectionForFind: "Use Selection for Find"
         case .findInWorkspace: "Find in Workspace…"
+        case .showSpellingAndGrammar: "Show Spelling and Grammar"
+        case .checkDocumentNow: "Check Document Now"
         case .checkSpellingWhileTyping: "Check Spelling While Typing"
         case .checkGrammarWithSpelling: "Check Grammar With Spelling"
         case .bold: "Bold"
@@ -208,6 +212,8 @@ enum MenuCommand: CaseIterable {
         case .findAndReplace: MenuShortcut("f", [.command, .option])
         case .findNext: MenuShortcut("g")
         case .findPrevious: MenuShortcut("g", [.command, .shift])
+        case .showSpellingAndGrammar: MenuShortcut(":")
+        case .checkDocumentNow: MenuShortcut(";")
         case .indent: MenuShortcut("]")
         case .outdent: MenuShortcut("[")
         case .moveBlockUp: MenuShortcut(KeyEquivalent.upArrow.character, [.command, .option])
@@ -251,7 +257,7 @@ enum MenuCommand: CaseIterable {
         switch self {
         case .about, .checkForUpdates, .settings, .makeDefaultMarkdownApp: .app
         case .pasteAndMatchStyle, .selectBlock, .duplicate, .find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind,
-             .findInWorkspace, .checkSpellingWhileTyping, .checkGrammarWithSpelling:
+             .findInWorkspace, .showSpellingAndGrammar, .checkDocumentNow, .checkSpellingWhileTyping, .checkGrammarWithSpelling:
             .edit
         case .bold, .italic, .underline, .strikethrough, .inlineCode, .paragraph, .heading1, .heading2, .heading3, .heading4, .heading5,
              .heading6, .codeBlock, .bulletedList, .numberedList, .taskList, .quote, .indent, .outdent, .moveBlockUp, .moveBlockDown,
@@ -306,7 +312,7 @@ enum MenuCommand: CaseIterable {
         // ⌘, is Settings…, Markneat's own item in place of SwiftUI's.
         MenuShortcut("z"), MenuShortcut("z", [.command, .shift]), MenuShortcut("x"), MenuShortcut("c"),
         // ⌘E (Use Selection for Find in other apps) is Inline Code's here: Find's items carry no ⌘E.
-        MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("j"), MenuShortcut(";"), MenuShortcut(":"),
+        MenuShortcut("v"), MenuShortcut("a"), MenuShortcut("j"),
         MenuShortcut("s", [.command, .control]),
         MenuShortcut("f", [.command, .control]), MenuShortcut("t", [.command, .option]), MenuShortcut("w", [.command, .option]),
         MenuShortcut("\t", [.control]), MenuShortcut("\t", [.control, .shift])

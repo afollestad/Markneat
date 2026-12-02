@@ -44,7 +44,7 @@ struct MarkneatCommands: Commands {
         }
         CommandGroup(after: .pasteboard) {
             EditCommands(window: window, menus: services.menuTracking)
-            SpellingCommands(settings: services.settings)
+            SpellingCommands(window: window, settings: services.settings)
         }
         // The Format menu macOS places after Edit, with only Markneat's items in it: no Font or Text submenus, whose
         // styling the model can't hold.
@@ -175,15 +175,30 @@ private struct FileCommands: View {
     }
 }
 
-/// Edit ▸ Spelling and Grammar: the settings both modes check text by, as the Settings window's Editing page has them.
+/// Edit ▸ Spelling and Grammar: the spelling panel and the next misspelling in the open file, which go down the
+/// responder chain as AppKit's own items do, on while either mode of a file that can change has the keyboard; and the
+/// settings both modes check text by, as the Settings window's Editing page has them.
 private struct SpellingCommands: View {
+    let window: WorkspaceWindowModel?
     let settings: SettingsStore
 
     var body: some View {
         // Read here, so the items follow the settings however they change (Settings, a context menu, another Mac).
         let checksSpelling = settings.settings.checksSpelling
         let checksGrammar = settings.settings.checksGrammar
+        let checksFile = (window?.keyboard == .rendered || window?.keyboard == .source) && window?.document?.session?.isEditable == true
         Menu("Spelling and Grammar") {
+            Button(MenuCommand.showSpellingAndGrammar.title) {
+                NSApp.sendAction(#selector(NSText.showGuessPanel(_:)), to: nil, from: nil)
+            }
+            .menuShortcut(.showSpellingAndGrammar)
+            .disabled(!checksFile)
+            Button(MenuCommand.checkDocumentNow.title) {
+                NSApp.sendAction(#selector(NSText.checkSpelling(_:)), to: nil, from: nil)
+            }
+            .menuShortcut(.checkDocumentNow)
+            .disabled(!checksFile)
+            Divider()
             Toggle(MenuCommand.checkSpellingWhileTyping.title, isOn: Binding(
                 get: { checksSpelling },
                 set: { value in settings.update { $0.checksSpelling = value } }

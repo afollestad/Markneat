@@ -21,6 +21,8 @@ final class SourceTextView: NSTextView {
     /// Counts what overtakes a check of what's shown: another such check, a word ignored, or checking turned on or off
     /// (`recheckShownSpelling()`).
     var spellingGeneration = 0
+    /// Check Document Now's search, and the spelling panel (`SourceTextView+CheckDocument.swift`).
+    let documentCheck = DocumentSpellingCheck()
 
     override func viewWillDraw() {
         highlighter?.highlightIfNeeded()
@@ -36,6 +38,9 @@ final class SourceTextView: NSTextView {
         followSpellingNotices()
         if window != nil {
             controller?.textViewMovedToWindow()
+        } else {
+            // It would go on reading a text no one sees, which its highlighter and storage outlive the view to give it.
+            documentCheck.cancel()
         }
     }
 

@@ -49,7 +49,7 @@ enum WelcomeTemplate {
     - Writing Tools, in the menu when you Control-click a selection, proofread or rewrite it across paragraphs, and ⌘Z \
     undoes it all at once
     - Misspelled words are underlined as you type, outside code and links; Control-click one for suggestions, \
-    and Edit ▸ Spelling and Grammar turns checking off, or grammar on
+    ⌘; goes to the next, and Edit ▸ Spelling and Grammar turns checking off, or grammar on
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash; there, ⌘Z undoes a rename, a move, \
     a copy, or a trip to the Trash
     - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \

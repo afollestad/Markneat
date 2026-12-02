@@ -45,6 +45,9 @@ extension BlockListView {
             // It would turn on in the one view with the keyboard, which shows other blocks next.
             (item as? NSMenuItem)?.state = .off
             return false
+        case #selector(NSText.checkSpelling(_:)), #selector(NSText.showGuessPanel(_:)):
+            // Over the whole document (`BlockListView+CheckDocument.swift`), which a read-only file's blocks don't check.
+            return isEditable && document != nil
         default:
             return nil
         }
@@ -108,14 +111,15 @@ extension BlockListView {
     /// panel) as the file's, and checks every block shown again when that, or whether `word` (noted as a context menu
     /// opened) is learned, changed: AppKit marks or unmarks it in that block alone. Each block's whole text is checked,
     /// whose language a word alone may not tell (`tabel` is Danish).
-    func spellingDidChange(in view: TextBlockView, word: (word: String, learned: Bool)?) {
+    func spellingDidChange(in view: TextBlockView, word: (word: String, learned: Bool)?, holdsFilesWords: Bool = false) {
         let learned = word.map { NSSpellChecker.shared.hasLearnedWord($0.word) != $0.learned } ?? false
         if learned {
             NotificationCenter.default.post(name: .learnedWordsDidChange, object: self)
         }
         var changed = learned
-        // A view that checks nothing may hold another file's words: only views that check take their file's.
-        if let controller, view.isContinuousSpellCheckingEnabled {
+        // A view that checks nothing may hold another file's words: only views that check take their file's, unless
+        // it was just given them.
+        if let controller, holdsFilesWords || view.isContinuousSpellCheckingEnabled {
             changed = controller.ignoredWords.takeUp(fromSpellDocumentWithTag: view.spellCheckerDocumentTag) || changed
         }
         if changed {
@@ -125,7 +129,7 @@ extension BlockListView {
 
     /// Watches for a word learned or unlearned elsewhere, which comes with no notice from AppKit: in another of
     /// Markneat's views (`Notification.Name.learnedWordsDidChange`), or in another app, which takes the keyboard from
-    /// this window, so it becomes key again after.
+    /// this window, so it becomes key again after. Out of a window, Check Document Now's search stops.
     func followSpellingNotices() {
         for name in [NSWindow.didBecomeKeyNotification, .learnedWordsDidChange] {
             NotificationCenter.default.removeObserver(self, name: name, object: nil)
@@ -137,6 +141,8 @@ extension BlockListView {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(learnedWordsMayHaveChanged), name: .learnedWordsDidChange, object: nil
             )
+        } else {
+            spelling.documentCheck.cancel()
         }
     }
 
@@ -177,6 +183,10 @@ struct BlockListSpelling {
     var checksGrammar = false
     /// The word under a block's context menu as it opened, and whether it was learned then (`TextBlockView+Spelling.swift`).
     var wordInMenu: (word: String, learned: Bool)?
+    /// Check Document Now's search, and the spelling panel (`BlockListView+CheckDocument.swift`).
+    let documentCheck = DocumentSpellingCheck()
+    /// The spell checker document Check Document Now checks in, given the file's ignored words as it starts, once one has.
+    private(set) var madeSearchTag: Int?
     /// What checking blocks' texts found, by text, and how many characters those come to.
     private(set) var checks: [String: [SpellingMark]] = [:]
     private var checked = 0
@@ -202,6 +212,16 @@ struct BlockListSpelling {
             return false
         }
         return checkedLanguage != language
+    }
+
+    /// `madeSearchTag`, made the first time it's asked for; the list closes it as it goes.
+    mutating func searchTag() -> Int {
+        if let madeSearchTag {
+            return madeSearchTag
+        }
+        let tag = NSSpellChecker.uniqueSpellDocumentTag()
+        madeSearchTag = tag
+        return tag
     }
 
     mutating func forgetChecks() {
