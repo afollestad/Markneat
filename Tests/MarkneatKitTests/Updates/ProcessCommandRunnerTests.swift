@@ -5,7 +5,10 @@ import Testing
 import MarkneatKit
 import MarkneatTestSupport
 
-/// The real runner against `/bin/sh`, `/bin/echo`, and `/bin/sleep`, which every macOS install has.
+/// The real runner against `/bin/sh`, `/bin/echo`, and `/bin/sleep`, which every macOS install has. The sleeps run far
+/// longer than any test should, so a runner whose timeout broke can't pass once one ends; the time limit records an
+/// issue for a test still waiting.
+@Suite(.timeLimit(.minutes(5)))
 struct ProcessCommandRunnerTests {
     @Test
     func capturesBothStreamsAndTheExitCode() async throws {
@@ -35,11 +38,13 @@ struct ProcessCommandRunnerTests {
 
     @Test
     func anExpiredTimeoutThrows() async {
-        // The injected sleep returns at once, so the timeout fires without waiting on the clock.
+        // The injected sleep returns at once, so the timeout fires without waiting on the clock. The timer still waits for
+        // a free cooperative thread, which a busy test run can hold for a long while; `/bin/sleep 3600` outlasts that
+        // wait, so only the timeout ends it.
         let runner = ProcessCommandRunner(sleep: { _ in })
 
         await #expect(throws: CommandError.timedOut(executable: "sleep", after: .seconds(5))) {
-            _ = try await runner.run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["30"], currentDirectory: nil, timeout: .seconds(5))
+            _ = try await runner.run(URL(fileURLWithPath: "/bin/sleep"), arguments: ["3600"], currentDirectory: nil, timeout: .seconds(5))
         }
     }
 
@@ -65,16 +70,17 @@ struct ProcessCommandRunnerTests {
         // A wrapper that backgrounds its child instead of `exec`ing it. `terminate()` signals the whole process
         // group, so the child ignores SIGTERM to outlive the wrapper while holding the inherited pipes; it reports
         // its PID only once the trap is set.
-        try await expectTimeoutReturns(script: #"/bin/sh -c 'trap "" TERM; exec 3<>"$1"; echo $$ >&3; exec /bin/sleep 60' sh "$1" & wait"#)
+        try await expectTimeoutReturns(script: #"/bin/sh -c 'trap "" TERM; exec 3<>"$1"; echo $$ >&3; exec /bin/sleep 3600' sh "$1" & wait"#)
     }
 
     @Test
     func aProcessIgnoringSIGTERMIsKilledAfterTheGracePeriod() async throws {
-        try await expectTimeoutReturns(script: #"trap "" TERM; exec 3<>"$1"; echo $$ >&3; exec /bin/sleep 60"#)
+        try await expectTimeoutReturns(script: #"trap "" TERM; exec 3<>"$1"; echo $$ >&3; exec /bin/sleep 3600"#)
     }
 
     /// Runs `script` with a FIFO path as `$1`. The timeout fires only once the script has written a PID to it, so the
-    /// interruption meets the state under test; the grace period then expires at once. The script opens the FIFO
+    /// interruption meets the state under test; the grace period then expires at once. The script's `/bin/sleep 3600`
+    /// outlasts a long wait for a thread to run the timer on, as `anExpiredTimeoutThrows`'s does. The script opens the FIFO
     /// read-write (`exec 3<>`), which never waits for a reader: one opened for writing alone would, and a run cut short
     /// before the test read it left the shell, which ignores SIGTERM, blocked there for good.
     private func expectTimeoutReturns(script: String) async throws {
