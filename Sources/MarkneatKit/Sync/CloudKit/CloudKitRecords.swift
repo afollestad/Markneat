@@ -16,8 +16,10 @@ enum CloudKitRecords {
 
     /// The largest record the server takes, assets aside.
     static let recordByteLimit = 1_000_000
-    /// What a batch may carry: under the server's limits of 250 records and 2 MB a request, since an estimate is all a
-    /// batch can go by before the fields are encrypted. Assets upload apart from the request.
+    /// What a batch may carry, and how many records the server check fetches in one operation: under the server's
+    /// limits of 250 records a batch the engine sends (`CKSyncEngine`'s documentation), 400 items an operation
+    /// (`CKError.limitExceeded`'s), and 2 MB a request, since an estimate is all a batch can go by before the fields are
+    /// encrypted. Assets upload apart from the request.
     static let batchItemLimit = 200
     static let batchByteLimit = 1_500_000
     /// What a deletion counts for in a batch: its record's ID alone.

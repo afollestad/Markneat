@@ -167,6 +167,10 @@ extension CloudKitSyncTransport {
     /// delivered, nor brings back what a send here deleted: a read the engine's overtakes, a zone it reads (which it
     /// announces first) or zone changes it sends, is dropped and made again. Overtaken every time, it fails the fetch,
     /// so a deletion waits for the next.
+    ///
+    /// This rests on the engine's order of events, which it keeps on macOS 27: it reads nothing until its delegate has
+    /// handled `.willFetchChanges` and the zone's `.willFetchRecordZoneChanges`, sends nothing until `.willSendChanges`
+    /// is handled, and hands over what it fetched or sent before the fetches and sends it announced have all ended.
     func checkServer(from generation: Int) async {
         for _ in 0..<Self.checkAttempts {
             guard await waitForQuiet(from: generation) else {

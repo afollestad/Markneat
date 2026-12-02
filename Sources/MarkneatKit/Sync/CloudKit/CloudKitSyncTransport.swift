@@ -298,6 +298,8 @@ final class CloudKitSyncTransport: SyncTransport {
             return
         }
         SyncLog.logger.info("Handed \(released.count, privacy: .public) zone saves or deletions to the engine")
+        // However many these are, the engine sends each in an operation of its own (as on macOS 27), so they never meet
+        // CloudKit's limit on the items one operation names.
         engine.state.add(pendingDatabaseChanges: released)
         handedOverZones += released
     }

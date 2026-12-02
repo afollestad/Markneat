@@ -26,7 +26,9 @@ enum CloudKitServerCheck {
         var database: Data?
         /// The first error that kept a zone from being read; its zone is left out.
         var error: (any Error)?
-        /// Zones deleted and made again since the check last looked, left unread (`Listing`).
+        /// Zones left unread for the whole fetch that delivers them (`Listing.zones(holding:)`): those the listing named
+        /// as deleted and as changed, and those held from an earlier look that it names again. A remake CloudKit lists as
+        /// changed alone isn't among them (`versions`).
         var remade: Set<SyncZone> = []
 
         /// Whether the account's data was deleted or its encryption reset, which stops sync before anything applies.
@@ -92,7 +94,8 @@ enum CloudKitServerCheck {
     }
 
     /// What changed since `state`'s tokens, by version. An expired token fails with `CKError.changeTokenExpired`, which
-    /// only a whole fetch recovers from.
+    /// only a whole fetch recovers from. So does the token of a zone deleted and made again between two looks, which
+    /// CloudKit lists as changed alone: `Listing.remade` names only a zone listed both ways.
     @concurrent
     static func versions(in database: CKDatabase, since state: CloudKitTransportState) async throws -> Read {
         let listed = try await databaseChanges(in: database, since: CloudKitTransportState.token(state.database))
@@ -118,16 +121,44 @@ enum CloudKitServerCheck {
     @concurrent
     static func records(_ ids: [SyncRecordID], in database: CKDatabase, staging: URL) async throws -> [SyncRecordID: Result<SyncRecord, any Error>] {
         var fetched: [SyncRecordID: Result<SyncRecord, any Error>] = [:]
-        for start in stride(from: 0, to: ids.count, by: CloudKitRecords.batchItemLimit) {
-            let batch = Array(ids[start..<min(start + CloudKitRecords.batchItemLimit, ids.count)])
-            do {
+        do {
+            _ = try await batched(ids) { batch in
                 fetched.merge(try await recordBatch(batch, in: database, staging: staging)) { $1 }
-            } catch {
-                discard(fetched.values.compactMap { try? $0.get() })
-                throw error
             }
+        } catch {
+            discard(fetched.values.compactMap { try? $0.get() })
+            throw error
         }
         return fetched
+    }
+
+    /// Reads `items` a batch of at most `limit` at a time, in order, and returns each batch's result. CloudKit takes only
+    /// so many items in one operation (400 records by its own account, which says the limit can change, and 400 zones
+    /// when tried) and refuses a larger one whole (`CKError.limitExceeded`): read in one operation, the starting point of
+    /// a library of that many workspaces would be refused every time, as would a check once that many had changed. A
+    /// batch refused so is halved and read again, as CloudKit asks, the rest at that size; one item refused alone fails
+    /// the read.
+    static func batched<Item, Output>(
+        _ items: [Item],
+        limit: Int = CloudKitRecords.batchItemLimit,
+        _ read: ([Item]) async throws -> Output
+    ) async throws -> [Output] {
+        var outputs: [Output] = []
+        var size = max(limit, 1)
+        var start = 0
+        while start < items.count {
+            let batch = Array(items[start..<min(start + size, items.count)])
+            do {
+                outputs.append(try await read(batch))
+                start += batch.count
+            } catch {
+                guard (error as? CKError)?.code == .limitExceeded, batch.count > 1 else {
+                    throw error
+                }
+                size = (batch.count + 1) / 2
+            }
+        }
+        return outputs
     }
 
     /// `read` with the deletions a workspace zone read from the start couldn't list: what this Mac synced of it (`synced`)
@@ -288,12 +319,19 @@ enum CloudKitServerCheck {
         var error: (any Error)?
     }
 
+    /// How many zones the check reads in one operation: about as many as the engine reads in one of its own (on macOS
+    /// 27). CloudKit answers for all of an operation's zones at once and gives a request 60 seconds, and only a refusal
+    /// for size is halved (`batched`), so an operation naming more zones than it answers in time would fail every sync.
+    static let zoneBatchLimit = 10
+
     /// Each of `zones`' records changed since its token, by version: their fields are left on the server. Every zone comes
-    /// back, its error with it when it couldn't be read.
+    /// back, in the order given, its error with it when it couldn't be read.
     private static func zoneVersions(in database: CKDatabase, zones: [(SyncZone, Data?)]) async throws -> [ZoneResult] {
-        guard !zones.isEmpty else {
-            return []
-        }
+        try await batched(zones, limit: zoneBatchLimit) { try await zoneVersionBatch(in: database, zones: $0) }.flatMap(\.self)
+    }
+
+    /// `zoneVersions` for the zones one operation takes.
+    private static func zoneVersionBatch(in database: CKDatabase, zones: [(SyncZone, Data?)]) async throws -> [ZoneResult] {
         try Task.checkCancellation()
         let collector = CloudKitZoneCollector(zones: zones.map(\.0))
         var configurations: [CKRecordZone.ID: CKFetchRecordZoneChangesOperation.ZoneConfiguration] = [:]
@@ -331,8 +369,8 @@ enum CloudKitServerCheck {
         } onCancel: {
             operation.cancel()
         }
-        // A zone that failed fails the operation as a whole, its error kept with its zone; any other failure is the
-        // operation's own, and leaves every zone unread.
+        // A zone that failed can fail the operation too, as a partial failure or with the error of a zone that's gone,
+        // its error kept with its zone; any other failure is the operation's own, and leaves every zone unread.
         if case .failure(let error) = ended, ![.partialFailure, .zoneNotFound, .userDeletedZone].contains((error as? CKError)?.code) {
             throw error
         }
@@ -367,134 +405,5 @@ enum CloudKitServerCheck {
             throw error
         }
         return collector.results(ending: ended)
-    }
-}
-
-/// What a zone-changes operation reports, from whichever queue it calls on, by zone. A zone whose fetch never reported
-/// completing counts as failed.
-final class CloudKitZoneCollector: @unchecked Sendable {
-    private let lock = NSLock()
-    private let order: [SyncZone]
-    private var words: [SyncZone: CloudKitLatestWords<CloudKitServerCheck.Version>] = [:]
-    private var tokens: [SyncZone: Data?] = [:]
-    private var errors: [SyncZone: any Error] = [:]
-
-    init(zones: [SyncZone]) {
-        order = zones
-        for zone in zones {
-            words[zone] = CloudKitLatestWords()
-        }
-    }
-
-    /// The latest word on each record wins.
-    func changed(_ id: CKRecord.ID, _ changeTag: Result<String?, any Error>) {
-        guard let syncID = CloudKitRecords.syncID(id) else {
-            return
-        }
-        lock.withLock {
-            switch changeTag {
-            case .success(let tag):
-                words[syncID.zone]?.change(syncID, to: CloudKitServerCheck.Version(id: syncID, changeTag: tag))
-            case .failure(let error):
-                // A record that couldn't be read fails its zone, whose token then stays where it was.
-                errors[syncID.zone] = errors[syncID.zone] ?? error
-            }
-        }
-    }
-
-    func deleted(_ id: CKRecord.ID) {
-        guard let syncID = CloudKitRecords.syncID(id) else {
-            return
-        }
-        lock.withLock {
-            _ = words[syncID.zone]?.delete(syncID)
-        }
-    }
-
-    func finished(_ zoneID: CKRecordZone.ID, _ result: Result<Data?, any Error>) {
-        guard let zone = SyncZone(name: zoneID.zoneName) else {
-            return
-        }
-        lock.withLock {
-            switch result {
-            case .success(let token):
-                tokens[zone] = token
-            case .failure(let error):
-                errors[zone] = errors[zone] ?? error
-            }
-        }
-    }
-
-    /// Each zone's versions, or why it couldn't be read. The operation's own error goes to a zone that never reported
-    /// completing when no other zone could be the one it names, as CloudKit can end on a zone gone without reporting the
-    /// zone itself: that zone is the only one unreported, and no other reported an error of its own.
-    func results(ending ended: Result<Void, any Error> = .success(())) -> [CloudKitServerCheck.ZoneResult] {
-        lock.withLock {
-            let unfinished = order.filter { tokens[$0] == nil && errors[$0] == nil }
-            var operationError: (any Error)?
-            if case .failure(let error) = ended, unfinished.count == 1, errors.isEmpty {
-                operationError = error
-            }
-            return order.compactMap { zone in
-                words[zone].map { words in
-                    let error = errors[zone] ?? (tokens[zone] == nil ? operationError ?? CKError(.partialFailure) : nil)
-                    let versions = CloudKitServerCheck.ZoneVersions(
-                        zone: zone,
-                        changed: words.changed,
-                        deleted: words.deleted,
-                        token: tokens[zone] ?? nil
-                    )
-                    return CloudKitServerCheck.ZoneResult(versions: versions, error: error)
-                }
-            }
-        }
-    }
-}
-
-/// What a records operation reports, from whichever queue it calls on: every record asked for has a result.
-final class CloudKitRecordCollector: @unchecked Sendable {
-    private let lock = NSLock()
-    private let ids: [SyncRecordID]
-    private var fetched: [SyncRecordID: Result<SyncRecord, any Error>] = [:]
-
-    init(ids: [SyncRecordID]) {
-        self.ids = ids
-    }
-
-    /// `nil` for a record in a zone Markneat never writes, which it never asks for.
-    func fetched(_ id: CKRecord.ID, _ result: Result<SyncRecord?, any Error>) {
-        guard let syncID = CloudKitRecords.syncID(id) else {
-            return
-        }
-        lock.withLock {
-            if case .success(let earlier)? = fetched[syncID] {
-                CloudKitServerCheck.discard([earlier])
-            }
-            fetched[syncID] = result.flatMap { $0.map(Result.success) ?? .failure(CKError(.unknownItem)) }
-        }
-    }
-
-    /// Each record's result. One never reported fails, as gone when the operation itself ended on its zone gone and no
-    /// other zone could be the one that error names: every record unreported, and every one that failed other than as
-    /// unknown (which shows its zone is there), is in one zone. Taken for gone, a record is left out and its zone's
-    /// token moves past it.
-    func results(ending ended: Result<Void, any Error> = .success(())) -> [SyncRecordID: Result<SyncRecord, any Error>] {
-        lock.withLock {
-            var results = fetched
-            let unreported = ids.filter { results[$0] == nil }
-            var missing: any Error = CKError(.partialFailure)
-            if case .failure(let error) = ended, [.zoneNotFound, .userDeletedZone].contains((error as? CKError)?.code) {
-                let failed = results.compactMap { id, result -> SyncZone? in
-                    if case .failure(let error) = result, (error as? CKError)?.code != .unknownItem { id.zone } else { nil }
-                }
-                if Set(unreported.map(\.zone) + failed).count == 1 {
-                    missing = error
-                }
-            }
-            for id in unreported {
-                results[id] = .failure(missing)
-            }
-            return results
-        }
     }
 }
