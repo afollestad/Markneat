@@ -60,10 +60,9 @@ extension WorkspaceWindowModelTests {
         let window = await app.window(.internal(.notes))
         await window.open("Welcome.md")
         let document = try #require(window.document)
-        let view = SourceTextView(usingTextLayoutManager: false)
-        document.editor.textView = view
-        // The spelling panel's Ignore, which names the word in its field.
-        view.ignoreSpelling(NSTextField(string: "brwn"))
+        // As source mode's view takes up a word ignored there (`EditorWindowTests.sourceModeSharesTheFilesIgnoredWords`):
+        // not through the spell checker, which a fresh CI runner can be too slow to answer.
+        document.editor.ignoredWords.words.append("brwn")
         #expect(document.renderedEditor.ignoredWords.words.contains("brwn"))
         await window.deactivate()
     }
