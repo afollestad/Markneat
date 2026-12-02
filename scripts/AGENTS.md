@@ -6,7 +6,7 @@ These instructions cover developer scripts under `scripts/`; `scripts/ci/AGENTS.
 - Keep `.app` bundle layout knowledge in `scripts/build.sh`; other scripts locate the bundle and release dSYMs through `app_path` and `dsyms_path`.
 - Route every compiling `swift build` and `swift test` through `run_filtered`, so raw logs land in `.build/logs/` and xcsift's summary in the matching `.toon` file that `test.sh`'s warnings gate reads.
 - Expand possibly empty arrays as `${array[@]+"${array[@]}"}`; macOS's bash 3.2 treats a bare empty expansion as unbound under `set -u`.
-- Keep honoring `CI=true` (setup skips the hooks, and `test.sh` writes test event streams); the workflows in `.github/workflows/` run `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` unchanged.
+- Keep honoring `CI=true` (setup skips the hooks, and `test.sh` writes and checks test event streams); the workflows in `.github/workflows/` run `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` unchanged.
 - Launch demo scenes only through `scripts/lib/demo.sh`, whose copy of the debug app keeps a demo's window frames and preferences out of the dev build's.
 - Keep `demo_scenes`, `demo_bundle_id`, and `demo_window_size` in `scripts/lib/demo.sh` matching `DemoScene`, `DemoMode.bundleIdentifier`, and `DemoMode.windowSize`; `DemoModeTests` checks.
 - Keep `run.sh`'s `-SyncDevice` argument and its device-number check matching `SyncDevice` (`Sources/Markneat/App/SyncDevice.swift`); `SyncDeviceTests` checks.

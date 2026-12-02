@@ -35,10 +35,12 @@ if [ ${#filters[@]} -eq 0 ]; then
   python3 -I -m unittest discover -s scripts/ci -p '*_tests.py'
 fi
 
-# In CI, an event stream per test product lets `scripts/ci/show-unfinished-tests.py` say where a stalled run stopped; it
-# looks for `test-events.jsonl` in the logs folder. Not version 0, which drops warning issues from the console too.
+# In CI, an event stream per test product lets `scripts/ci/show-unfinished-tests.py` say where a stalled run stopped,
+# and check below that none ended early; it looks for `test-events.jsonl` in the logs folder, which an earlier run's
+# must not stand in for. Not version 0, which drops warning issues from the console too.
 event_stream=()
 if [ "${CI:-false}" = true ]; then
+  rm -f "$logs_dir/test-events.jsonl"
   event_stream=(--event-stream-output-path "$logs_dir/test-events.jsonl" --event-stream-version 6.3)
 fi
 
@@ -67,4 +69,11 @@ if [ -f "$logs_dir/test.toon" ]; then
     echo "Tests started without finishing; the test process ended early (see $logs_dir/test.log)." >&2
     exit 1
   fi
+fi
+
+# A test process can end partway with `swift test` still exiting 0 and the process's console output lost, which xcsift
+# then misses; the event stream records every test and every test product's run that started.
+if [ "${CI:-false}" = true ] && ! python3 -I scripts/ci/show-unfinished-tests.py --logs "$logs_dir" --check; then
+  echo "The test event stream shows a test process ended early, or couldn't be read (see above)." >&2
+  exit 1
 fi

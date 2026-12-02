@@ -164,7 +164,7 @@ Settings live in the bundle ID's preferences domain. A file that won't decode is
 
 ## CI
 
-`.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` on a GitHub-hosted macOS runner for every pull request and push to `main`, then fails if they changed the checkout. A failed or cancelled run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
+`.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` on a GitHub-hosted macOS runner for every pull request and push to `main`, then fails if they changed the checkout. `test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
 
 ## Releases
 

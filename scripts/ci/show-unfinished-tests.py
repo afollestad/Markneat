@@ -7,12 +7,16 @@ product write its own under the temporary folder as it runs, merging them into t
 done. So this reads the per-product streams a killed run leaves, or the merged one a finished run wrote, and copies the
 per-product ones into the logs folder for upload.
 
-    show-unfinished-tests.py --logs DIRECTORY [--temp DIRECTORY ...] [--sample]
+    show-unfinished-tests.py --logs DIRECTORY [--temp DIRECTORY ...] [--sample] [--check]
 
 It lists the tests that started and never ended, and the issues recorded. Swift Testing reports a test started before
 it waits for its turn, so behind a test that blocks the main thread, every main-actor test still waiting stays open:
 the first listed are the likeliest culprits, and `--sample`, which samples each test process still running into the
 logs folder and prints its main thread, shows what the stuck one waits on.
+
+`--check`, for a finished run, reads only its merged stream and exits 1 when a test started and never ended, a test
+product's run never did, or the stream has no runs or isn't there: a test process can end partway with `swift test`
+still exiting 0 and the process's console output lost, so xcsift counts nothing missing.
 """
 from __future__ import annotations
 
@@ -80,26 +84,34 @@ def text(payload: dict) -> str:
     return " ".join(message.get("text", "") for message in payload.get("messages") or [])
 
 
-def report(paths: list[Path]) -> str:
+def report(paths: list[Path]) -> tuple[str, int, int]:
+    """What `paths` say; how many tests, and test products' runs, started and never ended (a product's process that
+    ended between two tests leaves no test open, but its run); and how many runs started."""
     started: dict[str, None] = {}
     ended: set[str] = set()
     issues: list[str] = []
+    runs = [0, 0]
     for path in paths:
         for payload in events(path):
             kind, test = payload.get("kind"), payload.get("testID") or ""
-            if kind == "issueRecorded" and not (payload.get("issue") or {}).get("isKnown"):
+            if kind == "runStarted":
+                runs[0] += 1
+            elif kind == "runEnded":
+                runs[1] += 1
+            elif kind == "issueRecorded" and not (payload.get("issue") or {}).get("isKnown"):
                 issues.append(f"{test or 'outside any test'}: {text(payload)}")
             elif kind == "testStarted" and FUNCTION_ID.search(test):
                 started[test] = None
             elif kind == "testEnded" and FUNCTION_ID.search(test):
                 ended.add(test)
     unfinished = [test for test in started if test not in ended]
-    lines = [f"Read {', '.join(path.name for path in paths)}: {len(started)} tests started, {len(ended)} ended."]
+    lines = [f"Read {', '.join(path.name for path in paths)}: {len(started)} tests started, {len(ended)} ended; "
+             f"{runs[0]} test product runs started, {runs[1]} ended."]
     lines.append(f"Started and never ended ({len(unfinished)}), in the order they started:")
     lines += [f"  {test}" for test in unfinished[:LISTED]] or ["  none"]
     lines.append(f"Issues recorded ({len(issues)}):")
     lines += [f"  {issue}" for issue in issues[:LISTED]] or ["  none"]
-    return "\n".join(lines)
+    return "\n".join(lines), len(unfinished) + max(runs[0] - runs[1], 0), runs[0]
 
 
 def sample_running(logs: Path) -> list[tuple[str, Path | None, str]]:
@@ -136,14 +148,26 @@ def main(arguments: list[str]) -> int:
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--temp", type=Path, action="append", default=[])
     parser.add_argument("--sample", action="store_true")
+    parser.add_argument("--check", action="store_true")
     options = parser.parse_args(arguments)
     # A step timeout kills only the runner's shell, leaving this to flush a block-buffered pipe after the log has closed.
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[attr-defined]
 
+    if options.check:
+        # The run is over, so its merged stream is its own; another's left in the temporary folder isn't.
+        merged = options.logs / MERGED
+        if not merged.is_file():
+            print(f"No {MERGED} in {options.logs}: the Swift tests never wrote their event stream.")
+            return 1
+        summary, unfinished, runs = report([merged])
+        print(summary)
+        # Every test product starts and ends a run, though a filter leaves it no tests.
+        return 1 if unfinished or not runs else 0
+
     temps = temp_folders(options.temp)
     paths = streams(temps, options.logs)
     if paths:
-        print(report(paths))
+        print(report(paths)[0])
     else:
         searched = ", ".join(str(folder) for folder in temps)
         print(f"No test event streams in {options.logs} or under {searched}: the Swift tests never started, or ran without CI=true.")

@@ -44,7 +44,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
 ### `xcsift` Output
 
 - `build.sh`, `test.sh`, and `snapshots.sh` pipe through `xcsift -f toon -w` when it is installed (`--no-xcsift` for raw output); treat TOON `status` and the `summary` counts as the result. Raw logs stay in `.build/logs/`.
-- **`test.sh` fails when the `warnings` or `unreported_tests` count is non-zero.** Fix the cause; never loosen the gate.
+- **`test.sh` fails when the `warnings` or `unreported_tests` count is non-zero, and in CI when a test process ended early** (`scripts/ci/show-unfinished-tests.py --check`). Fix the cause; never loosen the gate.
 - **`test.sh` holds the display awake with `caffeinate`.** AppKit animation and scrolling stall while the display sleeps, so a bare `swift test` on an idle machine can fail UI tests spuriously.
 
 ## Lint

@@ -42,9 +42,33 @@ class ShowUnfinishedTestsTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
 
-    def run_script(self) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(SCRIPT_PATH), "--logs", str(self.logs), "--temp", str(self.temp)],
+    def run_script(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([str(SCRIPT_PATH), "--logs", str(self.logs), "--temp", str(self.temp), *extra],
                               check=False, capture_output=True, text=True)
+
+    def test_check_fails_when_a_test_process_ended_early(self) -> None:
+        finished = f"{EDITOR}/typesText()/EditorWindowTests.swift:10:6"
+        merged = self.logs / "test-events.jsonl"
+        self.assertEqual(self.run_script("--check").returncode, 1)
+        self.write(merged, "")
+        self.assertEqual(self.run_script("--check").returncode, 1)
+        # Another run's stream left in the temporary folder isn't this one's.
+        self.write(self.stream, event("runStarted"), event("testStarted", f"{EDITOR}/old()/EditorWindowTests.swift:1:6"))
+        self.write(merged, event("runStarted"), event("testStarted", finished), event("testEnded", finished), event("runEnded"))
+        self.assertEqual(self.run_script("--check").returncode, 0)
+
+        # A process that ended partway, its exit status 0, leaves the test it was in open, or between two tests its run.
+        self.write(merged, event("runStarted"), event("testStarted", finished),
+                   event("testStarted", f"{EDITOR}/rows()/EditorWindowTests.swift:20:6"), event("testEnded", finished),
+                   event("runEnded"))
+        result = self.run_script("--check")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Started and never ended (1)", result.stdout)
+        self.write(merged, event("runStarted"), event("testStarted", finished), event("testEnded", finished))
+        result = self.run_script("--check")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("1 test product runs started, 0 ended", result.stdout)
+        self.assertEqual(self.run_script().returncode, 0)
 
     def test_names_the_tests_a_killed_run_left_unfinished_and_keeps_its_streams(self) -> None:
         self.write(
@@ -94,7 +118,7 @@ class ShowUnfinishedTestsTests(unittest.TestCase):
         result = self.run_script()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Read test-events.jsonl: 1 tests started, 1 ended.", result.stdout)
+        self.assertIn("Read test-events.jsonl: 1 tests started, 1 ended;", result.stdout)
         self.assertIn("Started and never ended (0), in the order they started:\n  none", result.stdout)
 
     def test_a_sample_prints_its_main_thread_alone(self) -> None:
