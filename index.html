@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Markneat</title>
+    <meta name="description"
+        content="Markneat is a fast, native Markdown editor for the Mac: write in a rendered view that reads like the finished page, in plain files saved exactly as you left them.">
+
+    <meta name="theme-color" content="#fdf8f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#150d0e" media="(prefers-color-scheme: dark)">
+
+    <meta property="og:title" content="Markneat">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://markneat.af.codes">
+    <meta property="og:description"
+        content="A fast, native Markdown editor for the Mac: write in a rendered view that reads like the finished page, in plain files saved exactly as you left them.">
+    <!-- Rendered from og-image/ on the dark theme; re-render it whenever the
+         name, tagline, dark colors, comparison, icon or the dark showcase and
+         source screenshots change (AGENTS.md). -->
+    <meta property="og:image" content="https://markneat.af.codes/images/og-image.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt"
+        content="The Markneat app icon, a crimson lowercase m whose last stroke ends in a down arrow, beside its name and tagline, with the app's window split between a note's Markdown source and its rendered view, over a crimson glow.">
+    <!-- Twitter never reads og:image:alt, so the image is repeated here to give
+         its alt an anchor. -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://markneat.af.codes/images/og-image.png">
+    <meta name="twitter:image:alt"
+        content="The Markneat app icon, a crimson lowercase m whose last stroke ends in a down arrow, beside its name and tagline, with the app's window split between a note's Markdown source and its rendered view, over a crimson glow.">
+
+    <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+    <link rel="stylesheet" href="styles/index-common.css">
+
+    <link rel="stylesheet" href="styles/index-dark.css" id="theme-dark" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="styles/index-light.css" id="theme-light"
+        media="(prefers-color-scheme: no-preference), (prefers-color-scheme: light)">
+
+    <script src="scripts/dark-mode.js"></script>
+    <script src="scripts/platform-gate.js"></script>
+    <script src="scripts/compare.js"></script>
+</head>
+
+<body>
+    <section class="section-hero" id="overview">
+        <!-- A glow from the top, and Markdown marks up the hero's sides: what
+             you type on the left, and on the right, at the same height, what
+             each becomes. The SVG slices to its own height, so on narrow
+             screens the marks crop away rather than running under the text.
+             On wide ones it scales up, pushing its lowest rows down beside
+             the window, so those rows keep to the outer edges: the table
+             pair stays outside x 190 to 1010. -->
+        <div class="hero-sky" aria-hidden="true">
+            <svg class="marks" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMin slice" focusable="false">
+                <g class="raw">
+                    <text x="170" y="141">#</text>
+                    <text x="95" y="206">**</text>
+                    <text x="150" y="273">- [x]</text>
+                    <text x="75" y="344">&gt;</text>
+                    <text x="120" y="409">`code`</text>
+                    <text x="24" y="478">| a | b |</text>
+                </g>
+                <g class="rendered">
+                    <!-- A heading. -->
+                    <rect x="965" y="121" width="170" height="20" rx="6"/>
+                    <!-- Bold, after plain text. -->
+                    <rect x="1010" y="194" width="50" height="8" rx="4"/>
+                    <rect x="1068" y="190" width="80" height="16" rx="6"/>
+                    <!-- A ticked task. -->
+                    <rect class="outline" x="975" y="250" width="26" height="26" rx="6"/>
+                    <path class="outline" d="M982 263l5 5 8-10"/>
+                    <rect x="1013" y="258" width="90" height="10" rx="5"/>
+                    <!-- A quote. -->
+                    <rect x="1040" y="312" width="6" height="44" rx="3"/>
+                    <rect x="1058" y="319" width="95" height="8" rx="4"/>
+                    <rect x="1058" y="341" width="60" height="8" rx="4"/>
+                    <!-- Inline code. -->
+                    <rect class="outline" x="985" y="382" width="118" height="34" rx="9"/>
+                    <rect x="999" y="395" width="28" height="8" rx="4"/>
+                    <rect x="1035" y="395" width="54" height="8" rx="4"/>
+                    <!-- A table. -->
+                    <rect class="outline" x="1016" y="440" width="162" height="56" rx="7"/>
+                    <path class="outline" d="M1016 468h162M1070 440v56M1124 440v56"/>
+                </g>
+            </svg>
+        </div>
+
+        <div class="top-brand">
+            <a class="brand-logo" href="https://af.codes" aria-label="af.codes, Aidan Follestad">
+                <img src="https://af.codes/images/af.png" alt="" width="1024" height="1024" decoding="async">
+            </a>
+        </div>
+
+        <div class="top-actions">
+            <button class="top-btn theme-toggle" id="theme-toggle" type="button" aria-label="Dark mode">
+                <svg class="icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+                </svg>
+                <svg class="icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="container hero-copy">
+            <picture class="app-icon">
+                <source srcset="images/app-icon-dark.png" data-theme="dark" media="(prefers-color-scheme: dark)">
+                <img src="images/app-icon-light.png" alt="" width="256" height="256" decoding="async"
+                    fetchpriority="high">
+            </picture>
+
+            <h1>Markneat</h1>
+            <p class="tagline">
+                A fast, native Markdown editor for the Mac. Write in a rendered view that reads like the finished
+                page, with the Markdown one keystroke away.
+            </p>
+
+            <div class="cta-row">
+                <!-- Both labels ship; scripts/platform-gate.js picks between them so
+                     non-Mac visitors never see an enabled button flash first. Keep the
+                     id non-generic, like the scroll-to-top button's. -->
+                <a class="btn-primary" id="release-link"
+                    href="https://github.com/afollestad/Markneat/releases/latest/download/Markneat.app.zip">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    <span class="btn-stack">
+                        <span>Download</span>
+                        <span class="btn-subtext download-label">macOS 26+, Silicon</span>
+                        <span class="btn-subtext download-label-unavailable">Only for Macs</span>
+                    </span>
+                </a>
+                <a class="btn-ghost" href="https://github.com/afollestad/Markneat">
+                    <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                        <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/>
+                    </svg>
+                    <span class="btn-stack">
+                        <span>View on GitHub</span>
+                        <span class="btn-subtext">Stars appreciated!</span>
+                    </span>
+                </a>
+            </div>
+        </div>
+
+        <!-- Window captures from main's scripts/screenshots.sh, cut to the
+             window with transparent rounded corners, so .screenshot draws no
+             frame of its own. Each ships in both appearances: the dark one is
+             the <source>, so the light one stays the <img> fallback and only
+             the matching appearance downloads.
+
+             These two are the same file in the app's two views, and the same
+             size, so scripts/compare.js lays the source over the rendered
+             view and cuts it off at the divider. Without JavaScript they
+             stack, each over its caption, and the slider below stays hidden.
+             The slider stops short of the window's rounded corners, so the
+             divider never stands on their transparent pixels. -->
+        <div class="container hero-media">
+            <div class="compare" id="compare">
+                <figure class="compare-pane compare-rendered">
+                    <picture>
+                        <source srcset="images/showcase-dark.webp" type="image/webp" data-theme="dark"
+                            media="(prefers-color-scheme: dark)">
+                        <img class="screenshot" src="images/showcase-light.webp"
+                            alt="The Markneat window with a Notes workspace in the sidebar and Kyoto.md open in the rendered view: its front matter, the heading “Kyoto in November”, a paragraph with bold and italic words and a crimson link, and an illustration of maple trees around a pond."
+                            width="1920" height="1200" decoding="async" fetchpriority="high">
+                    </picture>
+                    <figcaption>Rendered</figcaption>
+                </figure>
+                <figure class="compare-pane compare-source">
+                    <picture>
+                        <source srcset="images/source-dark.webp" type="image/webp" data-theme="dark"
+                            media="(prefers-color-scheme: dark)">
+                        <img class="screenshot" src="images/source-light.webp"
+                            alt="The same window with Kyoto.md as Markdown source: its front matter, “# Kyoto in November”, the paragraph with its asterisks and its link's address, the image's path, a numbered plan, a task list with two items ticked, a quote, a budget table drawn with pipes, and a Swift code block."
+                            width="1920" height="1200" decoding="async" fetchpriority="high">
+                    </picture>
+                    <figcaption>Markdown source</figcaption>
+                </figure>
+                <input class="compare-range" id="compare-range" type="range" min="2" max="98" value="50" step="1"
+                    aria-label="Markdown source shown">
+                <div class="compare-divider" aria-hidden="true">
+                    <span class="compare-handle">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="9 7 4 12 9 17"/><polyline points="15 7 20 12 15 17"/>
+                        </svg>
+                    </span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section-feature section-centered" id="editing">
+        <div class="container">
+            <p class="chip">Editing</p>
+            <h2>Type Markdown, or don't</h2>
+            <p class="feature-copy">
+                Markdown you type turns into formatting as you close it. Or skip the syntax: use the toolbar, type
+                <kbd>/</kbd> for a menu of blocks, and drag a photo's corner to resize it.
+            </p>
+            <picture>
+                <source srcset="images/editing-dark.webp" type="image/webp" data-theme="dark"
+                    media="(prefers-color-scheme: dark)">
+                <img class="screenshot" src="images/editing-light.webp"
+                    alt="Kyoto.md in the rendered view with its illustration selected: a crimson outline around it and a square handle at its lower right corner for resizing, under a toolbar of text style, bold, italic, underline, strikethrough, code, link, and insert buttons."
+                    width="1920" height="1200" loading="lazy" decoding="async">
+            </picture>
+        </div>
+    </section>
+
+    <section class="section-feature section-centered" id="export">
+        <div class="container">
+            <p class="chip">Export</p>
+            <h2>The same page, as a PDF or on the web</h2>
+            <p class="feature-copy">
+                Print a note, or export it as a PDF or a web page. Both look the way it does in Markneat, and the
+                web page follows its reader's light or dark appearance.
+            </p>
+            <!-- The hero's note, exported from the demo: the PDF's first page, which is white in both themes, so
+                 it ships once, and the web page as a browser shows it in each. AGENTS.md has the recipe. -->
+            <div class="export-pair">
+                <figure class="export-page">
+                    <img src="images/export-pdf.webp"
+                        alt="The first page of the exported PDF, titled Kyoto: the note's front matter, its heading “Kyoto in November”, the paragraph with its bold and italic words and crimson link, the illustration, the numbered plan, and the packing list's ticked boxes, above “Page 1 of 2”."
+                        width="680" height="880" loading="lazy" decoding="async">
+                    <figcaption>Kyoto.pdf</figcaption>
+                </figure>
+                <figure class="export-page">
+                    <picture>
+                        <source srcset="images/export-html-dark.webp" type="image/webp" data-theme="dark"
+                            media="(prefers-color-scheme: dark)">
+                        <img src="images/export-html-light.webp"
+                            alt="The exported web page in a browser: the same heading, paragraph, illustration, numbered plan, and packing list in the same fonts and colors, then the note's quote and the start of its budget."
+                            width="680" height="880" loading="lazy" decoding="async">
+                    </picture>
+                    <figcaption>Kyoto.html</figcaption>
+                </figure>
+            </div>
+        </div>
+    </section>
+
+    <section class="section-feature" id="workspaces">
+        <div class="container feature-split">
+            <div class="feature-text">
+                <p class="chip">Workspaces</p>
+                <h2>Any folder, on your Mac or in iCloud</h2>
+                <p class="feature-copy">
+                    Open any folder of Markdown files as a workspace, or keep notes in iCloud workspaces that sync,
+                    end-to-end encrypted, to your other Macs. Move or rename a note, and links to it follow.
+                </p>
+            </div>
+            <!-- The top left 900x860 of the showcase captures; .excerpt fades
+                 its cut edges. -->
+            <picture class="excerpt">
+                <source srcset="images/sidebar-dark.webp" type="image/webp" data-theme="dark"
+                    media="(prefers-color-scheme: dark)">
+                <img src="images/sidebar-light.webp"
+                    alt="The top left of the Markneat window: the sidebar's Search Workspace field above the Journal, Recipes, and Travel folders, with Travel open to its assets folder, Itinerary.md, the selected Kyoto.md, and Lisbon.md, then Reading List.md and Welcome.md."
+                    width="900" height="860" loading="lazy" decoding="async">
+            </picture>
+        </div>
+    </section>
+
+    <section class="section-feature" id="details">
+        <div class="container details">
+            <div class="detail">
+                <h2>Plain files</h2>
+                <p>Every part of a file you didn't touch is saved exactly as it was.</p>
+            </div>
+            <div class="detail">
+                <h2>Highlighted code</h2>
+                <p>Code blocks are highlighted in over twenty languages.</p>
+            </div>
+            <div class="detail">
+                <h2>Copy and paste</h2>
+                <p>Paste what you copy as Markdown, or as formatted text.</p>
+            </div>
+            <div class="detail">
+                <h2>Writing Tools</h2>
+                <p>Proofread or rewrite across paragraphs, in one undo.</p>
+            </div>
+            <div class="detail">
+                <h2>VoiceOver</h2>
+                <p>Reads the whole document, with a rotor for headings.</p>
+            </div>
+            <div class="detail">
+                <h2>Large files</h2>
+                <p>Large files open quickly, and scroll smoothly from end to end.</p>
+            </div>
+        </div>
+    </section>
+
+    <footer class="site-footer">
+        <p>
+            Built by <a href="https://af.codes">Aidan Follestad</a> &#8226;
+            <a href="https://github.com/afollestad/Markneat">Open source</a>
+            (<a href="https://github.com/afollestad/Markneat/blob/main/LICENSE.md">GPL-3.0</a>)
+        </p>
+    </footer>
+
+    <!-- Do NOT rename this to a generic "back to top" name (jump-to-top, back-to-top,
+         scroll-to-top): ad-block cosmetic filters hide those id/class names, which
+         makes the button vanish in browsers with a content blocker. -->
+    <button class="overview-return" id="overview-return" type="button" aria-label="Scroll to top">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="19" x2="12" y2="5"/>
+            <polyline points="5 12 12 5 19 12"/>
+        </svg>
+    </button>
+
+    <script src="scripts/overview-return.js"></script>
+</body>
+
+</html>
