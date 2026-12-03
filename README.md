@@ -17,6 +17,8 @@
 
 ## Features
 
+Screenshots are at [markneat.af.codes](https://markneat.af.codes).
+
 - **Write in a rendered view.** Headings, lists, tables, images, and highlighted code look finished as you type, and Markdown you type, like `# ` or `**bold**`, turns into formatting. ⌘/ switches to the Markdown source and back.
 - **Edit without the Markdown.** The toolbar, the Format and Insert menus, and a slash menu (`/`) style text and add blocks. Tables, images, and lists are edited in place, and any block drags anywhere.
 - **Keep your files as they are.** Markneat edits plain Markdown files in place and saves every part you didn't touch exactly as it was. Images you add are copied into an `assets` folder beside the file, unless they're already in its folder or one inside it.

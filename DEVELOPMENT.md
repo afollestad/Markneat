@@ -68,6 +68,8 @@ Debug builds have a demo mode for the website's screenshots: a lived-in Notes wo
 
 To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
+The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); that branch's `AGENTS.md` says how these captures become its images. Pushing the branch publishes the site.
+
 ## Benchmarks
 
 `./scripts/benchmark.sh scroll` opens a generated document (10 MB of mixed blocks, or `--size 1`, `--size 100`, with images it draws into a temporary folder, so they load as they scroll in) from a file, as the app does: a document of 8 MiB or more (`MarkdownParser.previewThresholdBytes`) shows its start first and swaps in the whole once the rest has parsed. It shows it in the rendered view, off screen, and runs it through steady scrolling, a fling, Page Down, jumps, ⌘↓, ⌘↑, and outline entries, scrolling back up, a live resize, the sidebar and an inspector opening and closing, text size changes, appearance and accent changes, and typing halfway down (a keystroke a frame, with a Return every 20, each committed to the model, with an undo step per run of typing and per Return, checking spelling as the app does by default), at 120 frames a second.
