@@ -11,20 +11,14 @@ struct DocumentStatusBar: View {
     var body: some View {
         let total = session.document.map(DocumentOutline.wordCount(of:)) ?? 0
         let selected = showsSource ? nil : document.selectedWords
-        VStack(spacing: 0) {
-            Divider()
-            HStack {
-                Spacer(minLength: 0)
-                // A large file's start shows while the rest parses: there's no count of the whole yet.
-                Text(session.phase == .ready ? Self.words(total, selected: selected) : "Opening…")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+        BottomBar {
+            Spacer(minLength: 0)
+            // A large file's start shows while the rest parses: there's no count of the whole yet.
+            Text(session.phase == .ready ? Self.words(total, selected: selected) : "Opening…")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
         }
-        .background(.bar)
         .accessibilityElement(children: .combine)
     }
 

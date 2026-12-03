@@ -7,19 +7,12 @@ struct SidebarFooter: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        // The divider sits in a stack of its own, which keeps it horizontal whatever stack holds the footer.
-        VStack(spacing: 0) {
-            Divider()
-            HStack(spacing: 8) {
-                SidebarWorkspacesMenu(model: model)
-                Spacer(minLength: 8)
-                SidebarSyncStatus(model: model)
-                SidebarOpenMenu(model: model)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+        BottomBar {
+            SidebarWorkspacesMenu(model: model)
+            Spacer(minLength: 8)
+            SidebarSyncStatus(model: model)
+            SidebarOpenMenu(model: model)
         }
-        .background(.bar)
     }
 }
 

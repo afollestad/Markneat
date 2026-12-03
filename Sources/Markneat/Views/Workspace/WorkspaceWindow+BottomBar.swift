@@ -1,0 +1,24 @@
+import SwiftUI
+
+/// The strip along a pane's bottom edge: the sidebar's footer and the word count under the open file. It gives both
+/// one height, so their dividers meet in a single line across the window; a height each bar drew from its own padding
+/// left a step between them, as their fonts and controls differ.
+struct BottomBar<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        // The divider sits in a stack of its own, which keeps it horizontal whatever stack holds the bar.
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                content
+            }
+            .padding(.horizontal, 12)
+            .frame(height: bottomBarHeight)
+        }
+        .background(.bar)
+    }
+}
+
+/// Outside `BottomBar`, which as a generic type can't hold a stored constant.
+private let bottomBarHeight: CGFloat = 28
