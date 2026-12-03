@@ -98,7 +98,8 @@ extension BlockWalker {
     private mutating func appendGapLeaf(lines: ClosedRange<Int>, path: ContainerPath) {
         let content = ContentExtractor(source: source).extract(kind: .paragraph, containers: path, range: source.range(ofLines: lines)).text
         var reason = RawReason.unclaimed
-        // Footnotes stay unresolved, even when cmark (footnotes off) reads `[^label]: x` as a reference definition.
+        // A footnote defines no link, even where cmark (footnotes off) reads `[^label]: x` as a link's definition; its
+        // label is read once the leaves are (`MarkdownDocument.readFootnoteLabels()`).
         if content.starts(with: Array("[^".utf8)) {
             reason = .footnoteDefinition
         } else {

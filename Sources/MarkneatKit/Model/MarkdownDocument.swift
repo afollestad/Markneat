@@ -21,10 +21,12 @@ public struct MarkdownDocument: Sendable {
     /// read as the gap beside it, or an item opening on its line): an edit makes it indented again, for the next save to
     /// write as it can (`DocumentEdit+FencedCode.swift`).
     var indentedCodeWrittenFenced: Set<BlockID> = []
-    /// Inside `readingDefinitionsOnce(_:)`, which reads the definitions again once its edits are made, and whether one
-    /// of them changed a definition.
+    /// Inside `readingDefinitionsOnce(_:)`, which reads the definitions again once its edits are made.
     var readingDefinitionsOnce = false
-    var definitionsStale = false
+    /// Whether one of those edits may have changed a link's definition, so the read after reads every link's again.
+    var linksStale = false
+    /// Whether one of those edits may have changed a footnote's label, so the read after reads every note's again.
+    var footnotesStale = false
     private var nextIdentifier: UInt64
 
     public init(
@@ -72,7 +74,7 @@ public struct MarkdownDocument: Sendable {
     }
 }
 
-/// Link reference definitions by normalized label.
+/// Link reference definitions by normalized label, and the footnote labels defined.
 public struct ReferenceTable: Sendable, Equatable {
     public struct Definition: Sendable, Equatable {
         public var destination: String
@@ -88,6 +90,10 @@ public struct ReferenceTable: Sendable, Equatable {
     /// The source line of each definition, keyed like `definitions`, so inline parsing can append just the definitions a
     /// block refers to.
     public private(set) var sources: [String: String] = [:]
+    /// The footnote labels defined (`[^label]: …`, as `FootnoteReader` reads them), each normalized with its `^` in front
+    /// (`footnoteKey(for:)`), as `InlineParser.namesLabel` reads `[^label]`. Labels alone: what a footnote says is read
+    /// from its leaf, so typing in one changes nothing here.
+    public private(set) var footnotes: Set<String> = []
 
     public init() {}
 
@@ -101,7 +107,9 @@ public struct ReferenceTable: Sendable, Equatable {
         sources[key] = source
     }
 
-    /// Records parsed definitions, skipping footnote labels (`[^label]`), which stay unresolved.
+    /// Records parsed definitions, skipping footnotes' (`[^label]`), which cmark (footnotes off) reads as link definitions
+    /// where the text after one reads as an address: they define no link (`footnotes` holds footnotes' labels,
+    /// `MarkdownDocument.footnoteLabels(of:in:)`).
     mutating func add(_ parsed: [ParsedDefinition]) {
         for definition in parsed {
             if let resolved = definition.definition, !definition.label.hasPrefix("^") {
@@ -110,8 +118,25 @@ public struct ReferenceTable: Sendable, Equatable {
         }
     }
 
+    /// Records footnotes' labels as written, between `[^` and `]`.
+    mutating func addFootnotes(_ labels: [ArraySlice<UInt8>]) {
+        for label in labels {
+            footnotes.insert(Self.footnoteKey(for: String(utf8: label)))
+        }
+    }
+
+    /// Takes `other`'s footnote labels as its own, keeping its links' definitions.
+    mutating func takeFootnotes(from other: ReferenceTable) {
+        footnotes = other.footnotes
+    }
+
     public func definition(for label: String) -> Definition? {
         definitions[Self.normalize(label)]
+    }
+
+    /// Whether a footnote's label as written, between `[^` and `]`, is defined.
+    public func definesFootnote(_ label: String) -> Bool {
+        footnotes.contains(Self.footnoteKey(for: label))
     }
 
     /// Whether `label` resolves to `link`'s destination and title here, as a link naming it reads its definition: from
@@ -130,14 +155,20 @@ public struct ReferenceTable: Sendable, Equatable {
         return read.destination == link.destination && read.title == link.title
     }
 
-    /// This table with `other`'s definitions of the labels it doesn't define.
+    /// This table with `other`'s definitions of the labels it doesn't define, and every footnote label either defines.
     func filling(from other: ReferenceTable) -> ReferenceTable {
         var table = self
         for (key, definition) in other.definitions where table.definitions[key] == nil {
             table.definitions[key] = definition
             table.sources[key] = other.sources[key]
         }
+        table.footnotes.formUnion(other.footnotes)
         return table
+    }
+
+    /// The key `footnotes` holds a footnote's label as written under: normalized, with its `^` in front.
+    private static func footnoteKey(for label: String) -> String {
+        normalize("^" + label)
     }
 
     /// CommonMark's label matching: case-folded, with runs of whitespace treated as one space, and a NUL as the U+FFFD

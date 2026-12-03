@@ -1,6 +1,11 @@
 import Foundation
 
 extension LeafKind {
+    /// A link's or a footnote's definition, whose text an edit may make the other sort (`MarkdownDocument.definitionReason`).
+    var isDefinition: Bool {
+        self == .raw(.referenceDefinition) || self == .raw(.footnoteDefinition)
+    }
+
     /// Whether the kind holds text an edit can join onto, as opposed to a divider, a table row, or an empty container.
     public var holdsText: Bool {
         switch self {

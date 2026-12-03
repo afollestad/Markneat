@@ -5,7 +5,9 @@ import Foundation
 /// A parsed cmark-gfm tree, freed when the last reference goes away.
 ///
 /// Parsing is configured once here so the block parse and the per-block inline parse agree: GFM tables, task lists,
-/// strikethrough, and autolinks on; smart punctuation and footnotes off (`Sources/MarkneatKit/AGENTS.md`).
+/// strikethrough, and autolinks on; smart punctuation off (`Sources/MarkneatKit/AGENTS.md`), and footnotes, whose
+/// definitions cmark would make containers: they stay raw leaves, their labels read apart
+/// (`MarkdownDocument.footnoteLabels(of:in:)`).
 final class CMarkTree {
     let root: CMarkNode
     private let node: UnsafeMutablePointer<cmark_node>

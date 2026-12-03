@@ -6,8 +6,8 @@ public struct LeafTreeSummary: BTreeSummary {
     public var content: LeafSummary
     var lists: ListRuns
     /// The run's link and footnote definition leaves, and its edited ones: an edit to a definition reads them again,
-    /// visiting only the subtrees that hold one (`MarkdownDocument.definitionsChanged()`), where walking every leaf of a
-    /// 10 MB file took 1.6–10 ms a keystroke.
+    /// visiting only the subtrees that hold one (`MarkdownDocument.definitionsChanged(readingLinks:readingFootnotes:)`),
+    /// where walking every leaf of a 10 MB file took 1.6–10 ms a keystroke.
     var definitions: Int32 = 0
     var edited: Int32 = 0
 

@@ -1,20 +1,33 @@
 import Foundation
 
-/// Link reference definitions as edits change them. `references` is read at parse; an edit to a definition leaf (its
-/// label, destination or title, or the leaf added, removed, or read as another sort of definition) reads it again here,
-/// so links elsewhere resolve as the file will, and saving doesn't find the definitions changed and parse the whole
-/// file again (`Writer.finish`).
+/// Link reference definitions and footnote labels as edits change them. `references` is read at parse; an edit to a
+/// definition leaf (its label, destination or title, a footnote's label, or the leaf added, removed, or read as another
+/// sort of definition) reads it again here, so links elsewhere resolve as the file will, and saving doesn't find the
+/// definitions changed and parse the whole file again (`Writer.finish`).
 extension MarkdownDocument {
     /// Reads `references` again from the definition leaves, as saving reads them back from what it wrote
     /// (`Writer.references(in:)`), and updates the leaves whose links change with it: an untouched leaf's measures (its
-    /// content follows `references` by itself), an edited one's reference links.
-    mutating func definitionsChanged() {
+    /// content follows `references` by itself), an edited one's reference links. Links' definitions are kept as they
+    /// are unless `readingLinks`, footnote labels unless `readingFootnotes`: an edit that changes only one sort (typing
+    /// in a note's label, or in a link's definition) reads no labels of the other, which with thousands of them took most
+    /// of each keystroke.
+    mutating func definitionsChanged(readingLinks: Bool = true, readingFootnotes: Bool = true) {
         guard !readingDefinitionsOnce else {
-            definitionsStale = true
+            linksStale = linksStale || readingLinks
+            footnotesStale = footnotesStale || readingFootnotes
             return
         }
-        let read = definitionLeaves()
+        // A footnote's label changes nothing a leaf shows: only the labels held change.
+        guard readingLinks else {
+            if readingFootnotes {
+                readFootnoteLabels()
+            }
+            return
+        }
+        let read = definitionLeaves(readingFootnotes: readingFootnotes)
         let table = read.table
+        // Before the return below, which links' changes alone pass (`labels(changedFrom:)`): a note's would be dropped.
+        references.takeFootnotes(from: table)
         let changed = table.labels(changedFrom: references)
         guard !changed.isEmpty else {
             return
@@ -56,19 +69,24 @@ extension MarkdownDocument {
         readingDefinitionsOnce = true
         defer {
             readingDefinitionsOnce = false
-            if definitionsStale {
-                definitionsStale = false
-                definitionsChanged()
+            if linksStale || footnotesStale {
+                let (readingLinks, readingFootnotes) = (linksStale, footnotesStale)
+                (linksStale, footnotesStale) = (false, false)
+                definitionsChanged(readingLinks: readingLinks, readingFootnotes: readingFootnotes)
             }
         }
         return try body(&self)
     }
 
-    /// The definitions the leaves hold, and the definition leaves that may be left unfinished
-    /// (`paragraphText(ofUnreadDefinition:content:)`): a link's that defines nothing, or whose definitions a half-typed
-    /// one ends (`unfinishedRest(of:past:)`), and every footnote's.
-    private func definitionLeaves() -> DefinitionLeaves {
+    /// The definitions the leaves hold (the footnote labels `references` holds unless `readingFootnotes`), and the
+    /// definition leaves the file may read as a paragraph, whose text a link's label coming to be defined can change: a
+    /// link's that defines nothing, or whose definitions a half-typed one ends (`unfinishedRest(of:past:)`), and a
+    /// footnote's whose first line doesn't open one (`opensAsFootnote(_:in:)`).
+    private func definitionLeaves(readingFootnotes: Bool) -> DefinitionLeaves {
         var read = DefinitionLeaves()
+        if !readingFootnotes {
+            read.table.takeFootnotes(from: references)
+        }
         leaves.forEach(holding: \.definitions) { index, leaf in
             if leaf.kind == .raw(.referenceDefinition) {
                 let text = definitionText(of: leaf)
@@ -77,8 +95,11 @@ extension MarkdownDocument {
                 if found.isEmpty || Self.unfinishedRest(of: text, past: found) != nil {
                     read.unfinished.append(index)
                 }
-            } else if leaf.kind == .raw(.footnoteDefinition) {
+            } else if leaf.kind == .raw(.footnoteDefinition), !Self.opensAsFootnote(leaf, in: source) {
                 read.unfinished.append(index)
+            }
+            if readingFootnotes {
+                read.table.addFootnotes(footnoteLabels(of: leaf))
             }
         }
         return read
@@ -94,14 +115,12 @@ extension MarkdownDocument {
         for index in candidates {
             let leaf = leaves[index]
             var text = definitionText(of: leaf)
-            // A footnote is a candidate however it reads; most do read as one, which this tells cheaply. A link's reads
-            // as none, or as definitions before a half-typed one: only the rest the file reads as a paragraph is read (a
-            // blank one names no label).
+            // A link's reads as none, or as definitions before a half-typed one: only the rest the file reads as a
+            // paragraph is read (a blank one names no label).
             if leaf.kind == .raw(.referenceDefinition) {
                 text = Self.unfinishedRest(of: text, past: CMarkReferences.leadingDefinitions(in: text[...])).map(Array.init) ?? []
             }
-            guard leaf.kind != .raw(.footnoteDefinition) || !BlockWalker.startsFootnoteDefinition(text),
-                  InlineParser.namesLabel(in: text, where: labels.contains) else {
+            guard InlineParser.namesLabel(in: text, where: labels.contains) else {
                 continue
             }
             // Its text, and so what it defines, stays as it is, so the definitions stay as just read.
@@ -220,7 +239,7 @@ extension MarkdownDocument {
         return after.first == UInt8(ascii: ":") || after.allSatisfy { $0 == 32 || $0 == 9 }
     }
 
-    private static func isNotWhitespace(_ byte: UInt8) -> Bool {
+    static func isNotWhitespace(_ byte: UInt8) -> Bool {
         byte != 32 && byte != 9 && byte != 10 && byte != 13
     }
 
@@ -246,8 +265,9 @@ extension MarkdownDocument {
         }
     }
 
-    /// Edited raw text as saving writes it and reads it back as a paragraph's content, without each line's indentation.
-    private static func definitionText(of text: String) -> [UInt8] {
+    /// A definition leaf's raw text (edited, or read past its containers' prefixes) as cmark reads it as a paragraph's
+    /// content: without each line's indentation.
+    static func definitionText(of text: String) -> [UInt8] {
         let lines = Array(text.utf8).split(separator: 10, omittingEmptySubsequences: false)
         return Array(lines.map { $0.drop { $0 == 32 || $0 == 9 } }.joined(separator: [10]))
     }
@@ -311,7 +331,9 @@ extension MarkdownDocument {
 }
 
 extension ReferenceTable {
-    /// The (normalized) labels this table defines otherwise than `old`, or that only one of them defines.
+    /// The (normalized) labels this table defines otherwise than `old`, or that only one of them defines. Links' alone:
+    /// a footnote's label changes nothing a leaf shows, and a link's label can normalize to a footnote's key
+    /// (`[ ^x]: /u`), whose note's change would relink and re-show what links through it.
     public func labels(changedFrom old: ReferenceTable) -> Set<String> {
         guard sources != old.sources else {
             return []
@@ -408,7 +430,7 @@ private extension InlineContent {
     }
 }
 
-/// What `MarkdownDocument.definitionsChanged()` reads off the leaves.
+/// What `MarkdownDocument.definitionsChanged(readingLinks:readingFootnotes:)` reads off the leaves.
 private struct DefinitionLeaves {
     var table = ReferenceTable()
     var unfinished: [Int] = []

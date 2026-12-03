@@ -26,9 +26,9 @@ public struct Leaf: Sendable, BTreeElement {
         summary.edited += leaf.isEdited ? 1 : 0
     }
 
-    /// A link or footnote definition, which `MarkdownDocument.definitionsChanged()` reads.
+    /// A link or footnote definition, which `MarkdownDocument.definitionsChanged(readingLinks:readingFootnotes:)` reads.
     var isDefinition: Bool {
-        kind == .raw(.referenceDefinition) || kind == .raw(.footnoteDefinition)
+        kind.isDefinition
     }
 
     var isEdited: Bool {

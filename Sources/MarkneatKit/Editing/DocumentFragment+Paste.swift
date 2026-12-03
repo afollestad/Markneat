@@ -198,7 +198,18 @@ extension MarkdownDocument {
             leaves[index].trivia = .automatic
         }
         replaceContent(at: index, with: pieces[0].content, keepingPrefixes: target.kind.keepsLinePrefixes && pieces[0].kind.keepsLinePrefixes)
-        insertLeaves(pieces.dropFirst().map { newLeaf($0.kind, containers: $0.containers, content: $0.content) }, at: index + 1)
+        insertLeaves(pieces.dropFirst().map { newLeaf(Self.placedKind(of: $0), containers: $0.containers, content: $0.content) }, at: index + 1)
+    }
+
+    /// A pasted piece's kind, or, for a definition, the sort its text now reads as, as typing reads it
+    /// (`replaceContent`): the rest of a definition the paste split goes in as a piece of its kind, joined to the last
+    /// pasted one or after it (`join(tail:to:as:in:fillingEmpty:)`), though what's pasted before it may open the other
+    /// sort.
+    private static func placedKind(of piece: PastePiece) -> LeafKind {
+        guard piece.kind.isDefinition, let reason = definitionReason(of: piece.content) else {
+            return piece.kind
+        }
+        return .raw(reason)
     }
 
     /// The rest of item `item` (at `depth`) after the pasted leaves, which end at `last` in another item of its list,

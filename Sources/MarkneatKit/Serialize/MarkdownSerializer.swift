@@ -53,7 +53,7 @@ struct Writer: Sendable {
     /// What leaves whose bare links were settled were written as, which the check compares the file with.
     var settledContent: [BlockID: LeafContent] = [:]
     let settlesBareLinks: Bool
-    /// Indices in `leaves` of reference definitions, read once everything is written.
+    /// Indices in `leaves` of link and footnote definitions, read once everything is written.
     var definitionLeaves: [Int] = []
     var numbering: ListNumbering
     /// The last leaf written, with the kind and containers it was written with.
@@ -173,7 +173,7 @@ struct Writer: Sendable {
             summary: leaf.summary
         )
         measureEdited(leaf, writtenAs: &written)
-        if case .raw(.referenceDefinition) = leaf.kind {
+        if leaf.isDefinition {
             definitionLeaves.append(leaves.count)
         }
         if case .code(.fenced) = kind, document.indentedCodeWrittenFenced.contains(leaf.id) {
@@ -269,13 +269,13 @@ struct Writer: Sendable {
             epilogue: .source(epilogueStart..<output.count)
         )
         var isReparsed = false
-        // The file reads differently than the model said, or its link definitions do (edits keep the model's in step,
-        // `MarkdownDocument.definitionsChanged`), which changes links in blocks nobody touched: from here on, the model
-        // follows the file.
-        // Their sources, which links resolve from, not their parsed titles: cmark keeps a title it scanned past a
-        // definition's line and then rejected, which reading the definition alone doesn't, and every save would reparse.
+        // The file reads differently than the model said, or its link definitions do, which changes links in blocks
+        // nobody touched, or its footnote labels do: from here on, the model follows the file. (Edits keep the model's
+        // definitions in step, `MarkdownDocument.definitionsChanged`.)
+        // The definitions' sources, which links resolve from, not their parsed titles: cmark keeps a title it scanned past
+        // a definition's line and then rejected, which reading the definition alone doesn't, and every save would reparse.
         if verifiesContext, reopensContainer() || !verifyRewrittenLeaves(references: rebased.references)
-            || rebased.references.sources != document.references.sources {
+            || rebased.references.sources != document.references.sources || rebased.references.footnotes != document.references.footnotes {
             rebased = rebased.reparsedKeepingIdentities(writtenLeaves: leaves)
             // The file's blocks, then the unwritten ones that open no container, which the file's may now name otherwise.
             rebased.leaves.append(contentsOf: unwritten.filter { $0.containers.depth == 0 })
@@ -452,16 +452,20 @@ struct Writer: Sendable {
         return lines
     }
 
-    /// The reference definitions as written, which edits to definition leaves may have changed.
+    /// The reference definitions and footnote labels as written, which edits to definition leaves may have changed.
     private func references(in source: SourceBuffer) -> ReferenceTable {
         var references = ReferenceTable()
         let extractor = ContentExtractor(source: source)
         for index in definitionLeaves {
-            guard case .source(let range) = leaves[index].body else {
+            let leaf = leaves[index]
+            guard case .source(let range) = leaf.body else {
                 continue
             }
-            let content = extractor.extract(kind: .paragraph, containers: leaves[index].containers, range: range).text
-            references.add(CMarkReferences.leadingDefinitions(in: content[...]))
+            if leaf.kind != .raw(.footnoteDefinition) {
+                let content = extractor.extract(kind: .paragraph, containers: leaf.containers, range: range).text
+                references.add(CMarkReferences.leadingDefinitions(in: content[...]))
+            }
+            references.addFootnotes(MarkdownDocument.footnoteLabels(of: leaf, in: source))
         }
         return references
     }

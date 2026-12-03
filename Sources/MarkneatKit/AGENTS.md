@@ -14,7 +14,7 @@ These instructions cover `Sources/MarkneatKit/`: the document model, parsing and
 - **Hand cmark's inline and reference parsers bytes only through `Parse/CMark.swift`'s `CMarkInput`**, which reads a NUL as U+FFFD: they assert on one, in release builds too.
 - **Relate an `InlineOrigin` or an inline block's display offset to the source as written only through `Parse/InlineSourceMap.swift`:** origins hold a NUL's U+FFFD, three bytes for its one, so any other mapping drifts past one.
 - **Read content the way cmark did.** `ContentExtractor` mirrors cmark's container matching, and `BlockWalker` and `InlineBuilder` correct cmark-gfm's known position errors; after bumping swift-cmark, rerun the corpus tests, whose cmark-oracle checks catch drift.
-- **Keep footnotes unresolved.** `[^label]` definitions never enter `ReferenceTable`, so `[^label]` never links, even where cmark (footnotes off) reads one as a reference definition.
+- **Derive every label `ReferenceTable.footnotes` gets from a definition leaf through `footnoteLabels(of:in:)` (`Model/MarkdownDocument+Footnotes.swift`)**; parse, edits and save then agree, or every save reparses.
 
 ## Editing and Saving
 

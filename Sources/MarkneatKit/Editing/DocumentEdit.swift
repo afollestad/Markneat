@@ -47,11 +47,14 @@ extension MarkdownDocument {
         // Blank lines as written (or an item's marker alone), which a save leaves an emptied block, not empty from an
         // edit since, nor text that shows nothing (an anchor's `<a name="x"></a>`).
         let wroteBlankLines = if case .edited = leaf.body { false } else { leaf.kind == .paragraph && writesBlankLines(leaf) }
+        // Of what a note says, the definitions hold only its labels: an edit that leaves them as they were (typing in its
+        // body) reads no definition again.
+        let labelsBefore = rereadingDefinitions && leaf.kind.isDefinition ? footnoteLabels(of: leaf) : nil
         let prefixes = keepingPrefixes ? linePrefixes(of: leaf) : nil
         leaf.body = .edited(EditedBody(content: content, prefixes: prefixes, hiddenCells: hiddenCells(of: leaf), writtenIn: writtenIn(leaf)))
         leaf.summary = Self.summary(of: content)
         let wasReference = leaf.kind == .raw(.referenceDefinition)
-        if wasReference || leaf.kind == .raw(.footnoteDefinition), let reason = Self.definitionReason(of: content) {
+        if leaf.kind.isDefinition, let reason = Self.definitionReason(of: content) {
             // `[^1]: note` typed into `[1]: note` is a link's definition now, and the other way round.
             leaf.kind = .raw(reason)
         }
@@ -60,9 +63,10 @@ extension MarkdownDocument {
         if wroteBlankLines {
             separateFromEmptiedItem(after: index)
         }
-        // A footnote, before and after, defines no link.
-        if rereadingDefinitions, wasReference || leaf.kind == .raw(.referenceDefinition) {
-            definitionsChanged()
+        let footnotesChanged = labelsBefore.map { $0 != footnoteLabels(of: leaf) } == true
+        let linkChanged = wasReference || leaf.kind == .raw(.referenceDefinition)
+        if rereadingDefinitions, linkChanged || footnotesChanged {
+            definitionsChanged(readingLinks: linkChanged, readingFootnotes: footnotesChanged)
         }
     }
 
@@ -145,8 +149,9 @@ extension MarkdownDocument {
         }
         removeLeaves(range, rereadingDefinitions: false)
         insertLeaves(moved, at: destination > range.upperBound ? destination - range.count : destination, rereadingDefinitions: false)
+        // A footnote's label is defined wherever its leaf is; a link's definition, only the first of a label's.
         if moved.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
-            definitionsChanged()
+            definitionsChanged(readingFootnotes: false)
         }
     }
 
@@ -325,8 +330,8 @@ extension MarkdownDocument {
         leaves.insert(contentsOf: new, at: index)
         markRestructuredLists(changing: new.map(\.containers), besides: neighbors)
         predecessorChanged(at: index + new.count)
-        if rereadingDefinitions, new.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
-            definitionsChanged()
+        if rereadingDefinitions, new.contains(where: \.isDefinition) {
+            definitionsChanged(readingLinks: new.contains { $0.kind == .raw(.referenceDefinition) })
         }
     }
 
@@ -349,8 +354,8 @@ extension MarkdownDocument {
             leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
             leaves[last] = leaf
         }
-        if rereadingDefinitions, removed.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
-            definitionsChanged()
+        if rereadingDefinitions, removed.contains(where: \.isDefinition) {
+            definitionsChanged(readingLinks: removed.contains { $0.kind == .raw(.referenceDefinition) })
         }
     }
 
@@ -385,13 +390,14 @@ extension MarkdownDocument {
             return
         }
         var leaf = leaves[index]
-        let definition = leaf.kind == .raw(.referenceDefinition) || kind == .raw(.referenceDefinition)
+        let definition = leaf.isDefinition || kind.isDefinition
+        let link = leaf.kind == .raw(.referenceDefinition) || kind == .raw(.referenceDefinition)
         leaf.kind = kind
         leaves[index] = leaf
         // A kind given since is what it is, not code a save fenced.
         indentedCodeWrittenFenced.remove(leaf.id)
         if definition {
-            definitionsChanged()
+            definitionsChanged(readingLinks: link)
         }
     }
 

@@ -264,8 +264,9 @@ extension MarkdownDocument {
             landed[index].body = Self.reprefixed(landed[index].body, from: moved[index].containers)
         }
         insertLeaves(landed, at: destination, rereadingDefinitions: false)
+        // A footnote's label is defined wherever its leaf is; a link's definition, only the first of a label's.
         if moved.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
-            definitionsChanged()
+            definitionsChanged(readingFootnotes: false)
         }
         let end = destination + landed.count
         if let cut, (destination..<end).contains(where: { !writesNothing(at: $0) }) {

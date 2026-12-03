@@ -94,13 +94,14 @@ public enum MarkdownParser {
         let assembled = assembler.finish(before: lines.upperBound)
         var references = ReferenceTable()
         references.add(walker.definitions)
-        let document = MarkdownDocument(
+        var document = MarkdownDocument(
             source: source,
             leaves: assembled.leaves,
             references: references,
             epilogue: assembled.epilogue,
             nextIdentifier: 2 << 40
         )
+        document.readFootnoteLabels()
         return ParsePreview(document: document, frontMatter: frontMatter, bodyLines: bodyLines, lines: lines, walker: walker)
     }
 
@@ -159,7 +160,7 @@ public enum MarkdownParser {
         guard stop?.isSet != true else {
             return nil
         }
-        return MarkdownDocument(
+        var document = MarkdownDocument(
             source: source,
             leaves: assembled.leaves,
             references: references,
@@ -167,6 +168,8 @@ public enum MarkdownParser {
             // Chunk containers draw identifiers from `(chunk + 1) << 40`; anything new starts above every chunk's range.
             nextIdentifier: UInt64(chunks.count + 1) << 40
         )
+        document.readFootnoteLabels()
+        return document
     }
 
     /// The front matter's leaf, if the document opens with one, and the lines after it.
