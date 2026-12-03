@@ -11,23 +11,25 @@ struct DocumentPane: View {
         if let document = model.document {
             switch document.content {
             case .elsewhere:
-                CompactEmptyState(
-                    systemImage: "macwindow.on.rectangle",
-                    title: "Open in Another Window",
-                    message: "Another window is showing this file."
-                ) {
-                    Button("Show") { model.showOwningWindow() }
+                PlaceholderPane {
+                    CompactEmptyState(
+                        systemImage: "macwindow.on.rectangle",
+                        title: "Open in Another Window",
+                        message: "Another window is showing this file."
+                    ) {
+                        Button("Show") { model.showOwningWindow() }
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .session(let session):
                 SessionPane(session: session, document: document, model: model)
             }
         } else {
-            CompactEmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file in the sidebar, or make a new one.") {
-                Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
-                    .disabled(model.root == nil)
+            PlaceholderPane {
+                CompactEmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file in the sidebar, or make a new one.") {
+                    Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
+                        .disabled(model.root == nil)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -40,10 +42,11 @@ private struct SessionPane: View {
 
     var body: some View {
         if case .failed(let failure) = session.phase {
-            CompactEmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure)) {
-                EmptyView()
+            PlaceholderPane {
+                CompactEmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure)) {
+                    EmptyView()
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if session.phase == .ready || (session.phase == .loading && session.preview != nil) {
             // One branch for a large file's start while the rest parses and for the whole file, so the rendered view
             // stays the same view, keeping its place, as one becomes the other.
@@ -82,9 +85,10 @@ private struct SessionPane: View {
                 DocumentStatusBar(document: document, session: session, showsSource: model.showsSource)
             }
         } else {
-            ProgressView()
-                .controlSize(.small)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            PlaceholderPane {
+                ProgressView()
+                    .controlSize(.small)
+            }
         }
     }
 
@@ -213,5 +217,19 @@ struct DocumentBanner<Actions: View>: View {
         }
         .background(.bar)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// What stands in for a file's contents, over an empty bottom bar: the sidebar footer's divider carries on across the
+/// window whether or not a file shows, where a pane with no bar stopped it at the sidebar's edge.
+private struct PlaceholderPane<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            BottomBar {}
+        }
     }
 }

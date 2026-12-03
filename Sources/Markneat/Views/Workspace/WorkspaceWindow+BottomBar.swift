@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The strip along a pane's bottom edge: the sidebar's footer and the word count under the open file. It gives both
-/// one height, so their dividers meet in a single line across the window; a height each bar drew from its own padding
-/// left a step between them, as their fonts and controls differ.
+/// The strip along a pane's bottom edge: the sidebar's footer, the word count under the open file, and an empty one
+/// under what stands in for a file. It gives them one height, so their dividers meet in a single line across the window;
+/// a height each bar drew from its own padding left a step between them, as their fonts and controls differ.
 struct BottomBar<Content: View>: View {
     @ViewBuilder let content: Content
 
