@@ -2,7 +2,11 @@ import Foundation
 
 /// A note as Quick Look shows it: `HTMLRenderer`'s HTML in an exported page's shell and style, with the images it shows
 /// from disk handed over as attachments the page names by `cid:` address. Unlike an export, it loads nothing from the
-/// web, and a large note shows only its beginning.
+/// web and runs nothing, and a large note shows only its beginning.
+///
+/// Quick Look's web view gives no way to hold a page to that: it runs scripts and loads from the web, and ignores a
+/// content security policy the page states. So the page is made of nothing that could (`HTMLRenderer.Markup.inert`),
+/// and its images name only attachments and inline data. Never write a note's own markup into it.
 public struct PreviewPage: Sendable, Equatable {
     public let html: String
     /// The image files the page shows, each once, however often it shows.
@@ -23,13 +27,6 @@ public struct PreviewPage: Sendable, Equatable {
     /// memory and sent to Quick Look whole. An image past either shows as its alternative text.
     static let maxImageBytes = 16 * 1_024 * 1_024
     static let maxTotalImageBytes = 64 * 1_024 * 1_024
-
-    /// What the page may load: images from its attachments and inline data, and its own style sheet. Nothing from the
-    /// web, as the editor loads no web image a person hasn't allowed (opening a note mustn't tell a site it was
-    /// opened), and no scripts, frames, fonts, or style sheets, which an HTML block's source, written to the page as
-    /// it stands, could otherwise bring in. Dropping web images' addresses (`page(of:…)`) is for looks; this is the
-    /// guard, so never loosen it.
-    static let contentSecurityPolicy = "default-src 'none'; img-src cid: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 
     /// The preview of the note at `url` in `look`, reading no more of the file than `sourceLimit`. Throws when the
     /// file can't be read or isn't text (`MarkdownFileError.binary`).
@@ -55,7 +52,8 @@ public struct PreviewPage: Sendable, Equatable {
 
     /// `document` as a preview page titled `title`: its images from files (resolved in `directory`, the note's folder)
     /// attached, images from the web and ones that resolve to nothing left without an address, so their alternative
-    /// text shows, as does that of a file past the limits or one a cloud provider evicted, which reading would
+    /// text shows (as the editor loads no web image a person hasn't allowed: opening a note mustn't tell a site it
+    /// was opened), as does that of a file past the limits or one a cloud provider evicted, which reading would
     /// download while the preview waits; and, when `isTruncated`, a last line saying the note goes on. Tests lower
     /// the image limits.
     static func page(
@@ -70,7 +68,7 @@ public struct PreviewPage: Sendable, Equatable {
         var attachments: [Attachment] = []
         var identifiers: [URL: String] = [:]
         var remainingBytes = maxTotalImageBytes
-        var body = HTMLRenderer.html(of: document) { source in
+        var body = HTMLRenderer.html(of: document, markup: .inert) { source in
             switch ImageReference(source: source, relativeTo: directory) {
             case .data:
                 return source
@@ -93,8 +91,7 @@ public struct PreviewPage: Sendable, Equatable {
         if isTruncated {
             body += "<p class=\"preview-truncated\">This preview shows the beginning of the note.</p>\n"
         }
-        let policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(contentSecurityPolicy)\">\n"
-        let html = HTMLExporter.shell(title: title, css: ExportStyle.css(for: look) + truncationStyle, body: body, head: policy)
+        let html = HTMLExporter.shell(title: title, css: ExportStyle.css(for: look) + truncationStyle, body: body)
         return PreviewPage(html: html, attachments: attachments, isTruncated: isTruncated)
     }
 

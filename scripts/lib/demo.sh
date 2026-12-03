@@ -37,7 +37,8 @@ stop_demo_app() {
 }
 
 # Copies the debug app to `demo_app` as "Markneat Demo" under `demo_bundle_id`, stopping a demo already running from
-# there. The copy claims no document types, so Finder never offers it to open a real file, which a demo would edit.
+# there. The copy claims no document types, so Finder never offers it to open a real file, which a demo would edit, and
+# carries no extensions, which would register beside the dev build's under its identifiers.
 # Re-identifying breaks the signature, so the copy is signed again ad hoc; a demo needs no privacy permissions.
 prepare_demo_app() {
   stop_demo_app
@@ -50,6 +51,7 @@ prepare_demo_app() {
     -c "Set :CFBundleName Markneat Demo" \
     -c "Delete :CFBundleDocumentTypes" \
     "$demo_app/Contents/Info.plist"
+  rm -rf "$demo_app/Contents/PlugIns"
   if ! codesign --force --sign - "$demo_app" 2>"$logs_dir/demo-codesign.log"; then
     cat "$logs_dir/demo-codesign.log" >&2
     return 1

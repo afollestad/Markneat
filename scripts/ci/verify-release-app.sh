@@ -22,15 +22,34 @@ fi
 
 codesign --verify --deep --strict --verbose=2 "$app_path"
 
-# The app and any helper added beside it run as their own processes, so each needs its own Developer ID
-# signature and hardened runtime for notarization, and must be executable. Checking every file rather than
-# naming them keeps a new helper from shipping unchecked.
+# Each extension is the app's own: its identifier sits under the app's, as an embedded extension's must, and
+# `scripts/build.sh` gives it the app's versions.
 shopt -s nullglob
+for extension in "$app_path/Contents/PlugIns"/*.appex; do
+  name=$(basename "$extension")
+  extension_plist="$extension/Contents/Info.plist"
+  extension_identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$extension_plist")
+  if [[ "$extension_identifier" != "$bundle_identifier".?* ]]; then
+    echo "error: ${name} has bundle identifier ${extension_identifier}, expected one under ${bundle_identifier}" >&2
+    exit 1
+  fi
+  extension_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$extension_plist")
+  extension_build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$extension_plist")
+  if [ "$extension_version" != "$VERSION" ] || [ "$extension_build" != "$BUILD" ]; then
+    echo "error: ${name} has version ${extension_version} (${extension_build}), expected ${VERSION} (${BUILD})" >&2
+    exit 1
+  fi
+done
+
+# The app, any helper added beside it, and each extension run as their own processes, so each needs its own
+# Developer ID signature and hardened runtime for notarization, and must be executable. Checking every file
+# rather than naming them keeps a new one from shipping unchecked.
 executables=("$app_path/Contents/MacOS"/*)
 if [ ${#executables[@]} -eq 0 ]; then
   echo "error: no executables in $app_path/Contents/MacOS" >&2
   exit 1
 fi
+executables+=("$app_path/Contents/PlugIns"/*.appex/Contents/MacOS/*)
 for executable in "${executables[@]}"; do
   name=$(basename "$executable")
   if [ ! -x "$executable" ]; then
@@ -61,8 +80,10 @@ done
 
 # Exactly the iCloud and push entitlements sync needs, Production's, granted by a Developer ID profile made for this
 # certificate and lasting at least 30 days more, since an app whose profile expires stops opening, updater included;
-# nothing else, such as get-task-allow or a hardened runtime exception, and nothing on the helpers.
+# nothing else, such as get-task-allow or a hardened runtime exception, and nothing on the helpers. Each extension in
+# `Config/Extensions` is there with exactly its own entitlements, and no other is.
+config="$(dirname "$0")/../../Config"
 python3 -I "$(dirname "$0")/../lib/provisioning_profile.py" verify-app "$app_path" --team "$APPLE_TEAM_ID" \
-  --template "$(dirname "$0")/../../Config/Entitlements/Markneat.entitlements" --min-days 30
+  --template "$config/Entitlements/Markneat.entitlements" --extensions "$config/Extensions" --min-days 30
 
 echo "Verified ${APP_NAME} ${VERSION} (${BUILD}): ${#executables[@]} executables, Developer ID signed, hardened runtime, arm64, iCloud entitlements"

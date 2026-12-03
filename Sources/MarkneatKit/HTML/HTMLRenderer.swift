@@ -6,10 +6,23 @@ import Foundation
 /// which no Markdown renderer shows, are left out. Inline HTML the editor shows as source stays text here too, so a
 /// paste looks as the copy did.
 public enum HTMLRenderer {
+    /// How much of a note's own markup its HTML carries.
+    public enum Markup: Sendable {
+        /// All of it, for a browser the person opens the page in themselves or an app they paste into: HTML blocks as
+        /// written, links wherever they lead.
+        case asWritten
+        /// None a web view would act on, for one showing a note nobody chose to trust. Quick Look's runs a page's
+        /// scripts and loads whatever it names from the web, whatever content security policy the page states, so its
+        /// page must hold nothing of the note's but text: HTML blocks as the editor shows them (`HTMLDisplay`, else
+        /// their source), and links only where a click goes without asking (`LinkTarget`), the rest left as their text.
+        /// Images still go where `imageSource` sends them, so give one that names nothing on the web.
+        case inert
+    }
+
     /// The blocks of `document` as an HTML fragment, each image's source passed through `imageSource` when there is one
     /// (export points them at copies beside the page), in images and in HTML blocks' `<img>` tags alike.
-    public static func html(of document: MarkdownDocument, imageSource: ((String) -> String)? = nil) -> String {
-        var writer = HTMLBlockWriter(imageSource: imageSource, references: document.references)
+    public static func html(of document: MarkdownDocument, markup: Markup = .asWritten, imageSource: ((String) -> String)? = nil) -> String {
+        var writer = HTMLBlockWriter(markup: markup, imageSource: imageSource, references: document.references)
         for (index, leaf) in document.leaves.enumerated() {
             writer.write(leaf, content: document.content(at: index))
         }
@@ -23,8 +36,8 @@ public enum HTMLRenderer {
     }
 
     /// One block's inline content as HTML.
-    static func inline(_ content: InlineContent, imageSource: ((String) -> String)? = nil) -> String {
-        InlineHTMLWriter(content: content, imageSource: imageSource).html()
+    static func inline(_ content: InlineContent, markup: Markup = .asWritten, imageSource: ((String) -> String)? = nil) -> String {
+        InlineHTMLWriter(content: content, markup: markup, imageSource: imageSource).html()
     }
 
     /// An HTML block's source with each `<img>` tag's `src` passed through `imageSource`, the rest as written.
@@ -58,9 +71,13 @@ private struct HTMLBlockWriter {
         case item(UInt64)
     }
 
+    let markup: HTMLRenderer.Markup
     let imageSource: ((String) -> String)?
     /// The document's link definitions, for a definition an edit left unfinished, shown as the paragraph the file reads.
     let references: ReferenceTable
+    /// How the next paragraph or heading is laid out, where something outside the document says: an HTML block's
+    /// elements, for the blocks they stand for (`writeShown`).
+    var layout: (alignment: HTMLDisplay.Alignment, direction: HTMLDisplay.Direction) = (.natural, .natural)
     var output = ""
     private var open: [Open] = []
     private var table: UInt64?
@@ -68,7 +85,8 @@ private struct HTMLBlockWriter {
     /// A task item just opened, whose box goes before its first block's text.
     private var pendingTask: Bool?
 
-    init(imageSource: ((String) -> String)?, references: ReferenceTable) {
+    init(markup: HTMLRenderer.Markup, imageSource: ((String) -> String)?, references: ReferenceTable) {
+        self.markup = markup
         self.imageSource = imageSource
         self.references = references
     }
@@ -179,16 +197,17 @@ private struct HTMLBlockWriter {
         switch leaf.kind {
         case .paragraph:
             writePendingTask()
-            let html = HTMLRenderer.inline(content.asInline, imageSource: imageSource)
+            let html = HTMLRenderer.inline(content.asInline, markup: markup, imageSource: imageSource)
             // A tight list's paragraphs aren't paragraphs of their own, as CommonMark renders them.
             if leaf.containers.listItem?.isTight == true, case .item = open.last {
-                output += html + "\n"
+                output += layoutAttributes.isEmpty ? html + "\n" : "<div\(layoutAttributes)>" + html + "</div>\n"
             } else {
-                output += "<p>" + html + "</p>\n"
+                output += "<p\(layoutAttributes)>" + html + "</p>\n"
             }
         case .heading(let level, _):
             writePendingTask()
-            output += "<h\(level)>" + HTMLRenderer.inline(content.asInline, imageSource: imageSource) + "</h\(level)>\n"
+            let html = HTMLRenderer.inline(content.asInline, markup: markup, imageSource: imageSource)
+            output += "<h\(level)\(layoutAttributes)>" + html + "</h\(level)>\n"
         case .code(let style):
             writePendingTask()
             let language = style.language.map { " class=\"language-\(HTMLEntities.escapeAttribute($0))\"" } ?? ""
@@ -202,7 +221,13 @@ private struct HTMLBlockWriter {
         case .tableRow(let row):
             writeRow(row, content: content)
         case .htmlBlock:
-            output += (imageSource.map { HTMLRenderer.rewritingImages(in: content.asText, $0) } ?? content.asText) + "\n"
+            switch markup {
+            case .asWritten:
+                output += (imageSource.map { HTMLRenderer.rewritingImages(in: content.asText, $0) } ?? content.asText) + "\n"
+            case .inert:
+                writePendingTask()
+                writeShown(htmlBlock: content.asText)
+            }
         case .raw(let reason):
             if reason != .referenceDefinition {
                 output += "<pre>" + HTMLEntities.escapeText(content.asText) + "</pre>\n"
@@ -210,6 +235,38 @@ private struct HTMLBlockWriter {
         case .frontMatter, .empty:
             break
         }
+    }
+
+    /// An HTML block as the editor shows it: the blocks its elements stand for, laid out as they say, or the source
+    /// of one the editor shows as source. Either way none of its own markup is written.
+    private mutating func writeShown(htmlBlock source: String) {
+        guard let display = HTMLDisplay(html: source) else {
+            output += "<pre>" + HTMLEntities.escapeText(source) + "</pre>\n"
+            return
+        }
+        var writer = HTMLBlockWriter(markup: markup, imageSource: imageSource, references: display.document.references)
+        for (index, leaf) in display.document.leaves.enumerated() {
+            writer.layout = (display.alignments[index], display.directions[index])
+            writer.write(leaf, content: display.document.content(at: index))
+        }
+        writer.finish()
+        output += writer.output
+    }
+
+    /// `layout` as a block element's attributes; nothing where it says nothing.
+    private var layoutAttributes: String {
+        let direction = switch layout.direction {
+        case .natural: ""
+        case .leftToRight: " dir=\"ltr\""
+        case .rightToLeft: " dir=\"rtl\""
+        }
+        let alignment = switch layout.alignment {
+        case .natural: ""
+        case .left: " style=\"text-align: left\""
+        case .center: " style=\"text-align: center\""
+        case .right: " style=\"text-align: right\""
+        }
+        return direction + alignment
     }
 
     private mutating func writeRow(_ row: TableRowInfo, content: LeafContent) {
@@ -235,7 +292,7 @@ private struct HTMLBlockWriter {
             case .center: " align=\"center\""
             case .right: " align=\"right\""
             }
-            html += "<\(element)\(align)>" + HTMLRenderer.inline(cell, imageSource: imageSource) + "</\(element)>"
+            html += "<\(element)\(align)>" + HTMLRenderer.inline(cell, markup: markup, imageSource: imageSource) + "</\(element)>"
         }
         output += html + (isHeader ? "</tr>\n</thead>\n" : "</tr>\n")
     }
@@ -244,12 +301,13 @@ private struct HTMLBlockWriter {
 /// Writes inline content as properly nested HTML: styles that overlap are closed and reopened where they cross.
 private struct InlineHTMLWriter {
     let content: InlineContent
+    let markup: HTMLRenderer.Markup
     let imageSource: ((String) -> String)?
 
     func html() -> String {
         let units = Array(content.text.utf16)
         let atoms = content.spans.filter(\.style.isAtom).sorted { $0.range.lowerBound < $1.range.lowerBound }
-        let wrappers = content.spans.filter { !$0.style.isAtom && !$0.range.isEmpty }
+        let wrappers = content.spans.filter { !$0.style.isAtom && !$0.range.isEmpty && markup.writes($0.style) }
         var boundaries = Set([0, units.count])
         for span in content.spans {
             boundaries.insert(span.range.lowerBound)
@@ -287,6 +345,21 @@ private struct InlineHTMLWriter {
             output += span.style.closingTag
         }
         return output
+    }
+}
+
+private extension HTMLRenderer.Markup {
+    /// Whether a run styled `style` gets its element. An inert page's links lead only to the web and mail, which open
+    /// in their apps: any other address is a script (`javascript:`), another app's to act on, or a path the page's
+    /// view can't follow, so its text stands alone.
+    func writes(_ style: InlineStyle) -> Bool {
+        guard self == .inert, case .link(let link) = style else {
+            return true
+        }
+        if case .web = LinkTarget(destination: link.destination, document: nil) {
+            return true
+        }
+        return false
     }
 }
 

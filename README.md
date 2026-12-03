@@ -25,6 +25,7 @@ Screenshots are at [markneat.af.codes](https://markneat.af.codes).
 - **Work in folders or iCloud.** Open any folder of Markdown files as a workspace, or keep notes in iCloud workspaces that sync, end-to-end encrypted, to your other Macs. Move or rename a note in Markneat, and its images keep showing and links to it from the same workspace follow it.
 - **Find anything.** Quick Open (⇧⌘O), search across a workspace (⇧⌘F), Find (⌘F) and Replace (⌥⌘F), and an outline of the headings (⌥⌘I).
 - **Print and share.** Print, or export a PDF or a web page that looks as the file does.
+- **Preview in Finder.** Press Space on a Markdown file, and Quick Look shows it formatted, with the images beside it. A preview runs nothing in the file and loads nothing from the web; to show images in a folder such as Documents, macOS may first ask to let Markneat read it.
 - **Make it yours.** Light and dark themes, fonts, line spacing, column width, and text size. Spelling is checked as you type, and grammar too if you like.
 - **At home on the Mac.** Writing Tools work across paragraphs and VoiceOver across the whole document, large files open quickly and scroll smoothly, and Markneat installs its own updates when you choose.
 

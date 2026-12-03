@@ -16,7 +16,10 @@ SCRIPT_PATH = Path(__file__).with_name("create-dsym-zip.sh")
 SHIPPED_BINARIES = {
     "Markneat": Path("/bin/ls"),
     "MarkneatHelper": Path("/bin/cat"),
+    "MarkneatExtension": Path("/bin/echo"),
 }
+# The one that ships as an app extension, in `Contents/PlugIns`, the others being in `Contents/MacOS`.
+EXTENSION = "MarkneatExtension"
 OTHER_BUILD_BINARY = Path("/bin/pwd")
 
 
@@ -31,10 +34,9 @@ class CreateDsymZipTests(unittest.TestCase):
         self.release_path = root / "release"
         self.github_output = root / "github_output"
         self.github_output.touch()
-        macos = self.export_path / "Markneat.app" / "Contents" / "MacOS"
-        macos.mkdir(parents=True)
         for name, binary in SHIPPED_BINARIES.items():
-            shutil.copy(binary, macos / name)
+            self.binary(name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(binary, self.binary(name))
             dwarf = self.dsym(name) / "Contents" / "Resources" / "DWARF"
             dwarf.mkdir(parents=True)
             shutil.copy(binary, dwarf / name)
@@ -43,11 +45,14 @@ class CreateDsymZipTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def dsym(self, name: str) -> Path:
-        bundle = "Markneat.app.dSYM" if name == "Markneat" else f"{name}.dSYM"
+        bundle = {"Markneat": "Markneat.app.dSYM", EXTENSION: f"{EXTENSION}.appex.dSYM"}.get(name, f"{name}.dSYM")
         return self.export_path / "dSYMs" / bundle
 
     def binary(self, name: str) -> Path:
-        return self.export_path / "Markneat.app" / "Contents" / "MacOS" / name
+        contents = self.export_path / "Markneat.app" / "Contents"
+        if name == EXTENSION:
+            return contents / "PlugIns" / f"{name}.appex" / "Contents" / "MacOS" / name
+        return contents / "MacOS" / name
 
     def run_script(self) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()
@@ -76,6 +81,7 @@ class CreateDsymZipTests(unittest.TestCase):
         # Each bundle keeps its name at the top, so an extracted asset is a dSYM `atos -o` accepts.
         self.assertIn("Markneat.app.dSYM/Contents/Resources/DWARF/Markneat", names)
         self.assertIn("MarkneatHelper.dSYM/Contents/Resources/DWARF/MarkneatHelper", names)
+        self.assertIn("MarkneatExtension.appex.dSYM/Contents/Resources/DWARF/MarkneatExtension", names)
         self.assertFalse([name for name in names if name.startswith("dSYMs/")])
 
     def test_rejects_a_dsym_from_a_different_build(self) -> None:
@@ -91,7 +97,7 @@ class CreateDsymZipTests(unittest.TestCase):
                 shutil.copy(SHIPPED_BINARIES[name], self.binary(name))
 
     def test_rejects_an_executable_without_a_dsym(self) -> None:
-        # A helper added to the bundle without its dSYM must fail too, not just the app.
+        # A helper or extension added to the bundle without its dSYM must fail too, not just the app.
         for name in SHIPPED_BINARIES:
             with self.subTest(executable=name):
                 moved = self.dsym(name).with_name("moved")
@@ -114,8 +120,10 @@ class CreateDsymZipTests(unittest.TestCase):
         self.assertFalse(self.release_path.exists())
 
     def test_rejects_a_bundle_without_executables(self) -> None:
+        # An extension's executable doesn't stand in for the app's.
         for name in SHIPPED_BINARIES:
-            self.binary(name).unlink()
+            if name != EXTENSION:
+                self.binary(name).unlink()
 
         result = self.run_script()
 

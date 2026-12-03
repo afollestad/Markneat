@@ -25,6 +25,7 @@ Read the nearest `AGENTS.md` before editing; every scoped folder pairs it with a
     - `MarkneatKit` holds everything that is not UI and imports neither AppKit nor SwiftUI.
     - `MarkneatEditor` is the virtualized block-list editing engine (one TextKit 1 view per visible block) and source mode, plus their SwiftUI wrappers, and `LocalEventMonitors`, which every local event monitor goes through; it holds no app state.
     - The `Markneat` executable holds the app lifecycle, view models, and views.
+    - The `MarkneatQuickLookPreview` executable is the Quick Look preview extension, linking `MarkneatKit` alone. `scripts/build.sh` makes it an `.appex` inside the app from `Resources/MarkneatQuickLookPreview-Info.plist` and `Config/Extensions/MarkneatQuickLookPreview.entitlements`, both named for the product.
     - The `MarkneatBenchmarks` executable is `scripts/benchmark.sh`'s scroll, source-mode, and edit benchmarks; nothing ships it.
 - `MarkneatEditor` and `Markneat` default to main-actor isolation; mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated` (`Sources/MarkneatEditor/AGENTS.md`).
 - Pin dependencies exactly (`exact:` or `revision:`) and commit `Package.resolved`. After changing a pin, run `swift package resolve`; never edit dependency sources under `.build/`.

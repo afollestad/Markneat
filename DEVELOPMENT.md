@@ -32,9 +32,10 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces and their search, moving files with their links, HTML export, settings, open documents, iCloud sync, and the updater |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
+| `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/benchmark.sh` runs |
-| `Resources` | `Info.plist`, the Icon Composer app icon, and the accent color |
-| `Config` | The debug build's signing requirement, and the iCloud entitlements `./scripts/build.sh` signs with |
+| `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
+| `Config` | The debug build's signing requirement, and the entitlements `./scripts/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
 | `.github/workflows`, `scripts/ci` | The CI and release workflows, and the scripts they run |
 
@@ -116,6 +117,15 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 ## Debug builds
 
 Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+
+## Quick Look
+
+Pressing Space on a Markdown file in Finder shows it through `MarkneatQuickLookPreview`, an app extension inside the app (`Contents/PlugIns`). SwiftPM builds it as an executable, and `./scripts/build.sh` makes that a bundle with `Resources/MarkneatQuickLookPreview-Info.plist`, gives it the app's versions, and signs it with `Config/Extensions/MarkneatQuickLookPreview.entitlements`. Its page is `PreviewPage` in `MarkneatKit`: Export as HTML's page and style, in Markneat's default look.
+
+- **Trying it:** macOS registers the extension when the app opens, so `./scripts/run.sh -b`, then press Space on a file in Finder or run `qlmanage -p note.md`. A rebuild replaces the bundle, which drops the registration until the app opens again.
+- **Dev beside a release:** Markneat Dev's extension has its own identifier (`com.afollestad.markneat.debug.quicklook-preview`), so with a released Markneat installed too, macOS picks between them. `pluginkit -m -p com.apple.quicklook.preview` lists them, `pluginkit -e ignore -i com.afollestad.markneat.quicklook-preview` leaves the dev build's, and `-e default` undoes that.
+- **What it may read:** the extension is sandboxed with read-only access to the disk, so it can show the images beside a note, and no network access. Quick Look's web view runs a page's scripts and loads whatever it names, so the page holds none of a note's own HTML: an HTML block shows as the editor shows it.
+- **Privacy prompts:** reading an image in a folder macOS guards, such as Documents or iCloud Drive, makes it ask once, as Markneat, unless Markneat already has that folder; the note itself never asks.
 
 ## iCloud
 

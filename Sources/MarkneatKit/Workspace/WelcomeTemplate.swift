@@ -46,6 +46,7 @@ enum WelcomeTemplate {
     - ⌥⌘I shows the outline, whose headings take you to their sections; the bar under the file counts its words, and \
     those you've selected
     - ⌘P prints, and File ▸ Export as PDF… and Export as HTML… save copies to share
+    - In Finder, Space on a Markdown file shows it formatted, images and all
     - Writing Tools, in the menu when you Control-click a selection, proofread or rewrite it across paragraphs, and ⌘Z \
     undoes it all at once
     - Misspelled words are underlined as you type, outside code and links; Control-click one for suggestions, \

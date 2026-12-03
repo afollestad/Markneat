@@ -22,6 +22,7 @@ These instructions cover `Sources/MarkneatKit/`: the document model, parsing and
 - **After an edit that changes leaves' containers, keep lists as Markdown reads them:** cut one a block now separates (`splitList`), and join lists that end up adjacent with the same bullet or delimiter (`joinAdjacentLists`); otherwise saving reparses and reloads the view.
 - **Never put a task item inside a quote** (a move, a typed shortcut, a paste): cmark-gfm finds a task box only on a line that starts with its item's marker, so the box reads back as text.
 - **When adding a `LeafKind` or `InlineStyle`, or changing what one means, update every renderer of the model:** `HTML/HTMLRenderer.swift` (and the style sheet exports and Quick Look previews give its HTML, `Export/ExportStyle.swift`), `HTML/HTMLImporter.swift` where pasted HTML can express it, and `Sources/MarkneatEditor/Clipboard/RichTextRenderer.swift`; their fallbacks copy it as plain text or nothing. Print and PDF draw the rendered view's own blocks.
+- **Write nothing of a note's own into `HTMLRenderer`'s `.inert` markup but escaped text, image sources passed through `imageSource`, and links `LinkTarget` calls web.** Quick Look shows it (`Export/PreviewPage.swift`) in a web view that runs scripts and loads from the web whatever policy the page states.
 
 ## Files and Sessions
 

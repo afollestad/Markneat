@@ -70,15 +70,15 @@ public enum HTMLExporter {
         return Page(html: shell(title: title, css: css, body: body), assets: assets)
     }
 
-    /// A whole page titled `title`, carrying `css`, with `body` as its content. `head` is any further `<head>`
-    /// elements, each ending its line, put first after the charset: a policy there governs everything after it.
-    static func shell(title: String, css: String, body: String, head: String = "") -> String {
+    /// A whole page titled `title`, carrying `css`, with `body` as its content: an export's, and a Quick Look preview's
+    /// (`PreviewPage`).
+    static func shell(title: String, css: String, body: String) -> String {
         """
             <!DOCTYPE html>
             <html>
             <head>
             <meta charset="utf-8">
-            \(head)<meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="color-scheme" content="light dark">
             <title>\(HTMLEntities.escapeText(title))</title>
             <style>

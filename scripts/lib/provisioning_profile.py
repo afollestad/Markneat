@@ -9,7 +9,7 @@ ships, rather than leaving it to a launch.
     check PROFILE --bundle-id ID --certificate SHA1... [--device UDID] [--distribution] [--min-days N]
     find DIRECTORY --bundle-id ID --certificate SHA1... --device UDID
     entitlements PROFILE TEMPLATE OUTPUT
-    verify-app APP --team TEAM --template TEMPLATE [--min-days N]
+    verify-app APP --team TEAM --template TEMPLATE --extensions DIRECTORY [--min-days N]
 
 `--certificate` repeats, naming each identity that could sign: `check` prints the one that fits, and `find` the one
 that fits with the profile's path after a tab, so a build signs with the identity its profile was made for.
@@ -146,8 +146,12 @@ def leaf_certificate(path: Path) -> str:
         return hashlib.sha1((Path(directory) / "certificate0").read_bytes()).hexdigest().upper()
 
 
-def verify_app(app: Path, *, expected_team: str, template: dict, min_days: int) -> list[str]:
-    """Why a release bundle's entitlements or profile aren't exactly what it should ship with; empty when they are."""
+def verify_app(app: Path, *, expected_team: str, template: dict, extensions: dict[str, dict], min_days: int) -> list[str]:
+    """Why a release bundle's entitlements or profile aren't exactly what it should ship with; empty when they are.
+
+    `extensions` is each app extension's own entitlements by its name: the bundle must carry exactly those extensions,
+    each signed with exactly those, which need no profile.
+    """
     profile_path = app / "Contents" / "embedded.provisionprofile"
     if not profile_path.is_file():
         return ["the app embeds no provisioning profile"]
@@ -171,7 +175,21 @@ def verify_app(app: Path, *, expected_team: str, template: dict, min_days: int) 
     for helper in sorted((app / "Contents" / "MacOS").iterdir()):
         if helper != executable and code_entitlements(helper):
             found.append(f"{helper.name} has entitlements; helpers get none")
+    plugins = app / "Contents" / "PlugIns"
+    shipped = {path.stem: path for path in plugins.glob("*.appex")} if plugins.is_dir() else {}
+    for name in sorted(set(extensions) | set(shipped)):
+        if name not in shipped:
+            found.append(f"the app carries no {name}.appex")
+        elif name not in extensions:
+            found.append(f"{name}.appex has no entitlements file to be checked against")
+        elif (actual := code_entitlements(shipped[name])) != extensions[name]:
+            found.append(f"{name}.appex's entitlements are {actual}, expected exactly {extensions[name]}")
     return found
+
+
+def extension_entitlements(directory: Path) -> dict[str, dict]:
+    """Each app extension's entitlements by its name, from the `<name>.entitlements` files in `directory`."""
+    return {path.stem: plistlib.loads(path.read_bytes()) for path in sorted(directory.glob("*.entitlements"))}
 
 
 def main(arguments: list[str]) -> int:
@@ -195,6 +213,7 @@ def main(arguments: list[str]) -> int:
     verify.add_argument("app", type=Path)
     verify.add_argument("--team", required=True)
     verify.add_argument("--template", type=Path, required=True)
+    verify.add_argument("--extensions", type=Path, required=True)
     verify.add_argument("--min-days", type=int, default=30)
     options = parser.parse_args(arguments)
 
@@ -248,6 +267,7 @@ def main(arguments: list[str]) -> int:
             options.app,
             expected_team=options.team,
             template=plistlib.loads(options.template.read_bytes()),
+            extensions=extension_entitlements(options.extensions),
             min_days=options.min_days,
         )
         for problem in found:

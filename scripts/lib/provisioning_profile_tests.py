@@ -218,9 +218,11 @@ class VerifyAppTests(unittest.TestCase):
     """`verify-release-app.sh` holds a release to exactly the template's entitlements plus its profile's identifiers."""
 
     TEMPLATE = plistlib.loads((Path(__file__).parents[2] / "Config" / "Entitlements" / "Markneat.entitlements").read_bytes())
+    EXTENSIONS = tool.extension_entitlements(Path(__file__).parents[2] / "Config" / "Extensions")
 
     def make_app(self, directory: Path, *, extra: dict | None = None, without: str | None = None,
-                 helper_entitlements: dict | None = None, profile_changes: dict | None = None) -> Path:
+                 helper_entitlements: dict | None = None, profile_changes: dict | None = None,
+                 extensions: dict[str, dict] | None = None) -> Path:
         """A bundle signed ad hoc as the release build signs it, around a stand-in executable."""
         app = directory / "Markneat.app"
         macos = app / "Contents" / "MacOS"
@@ -238,6 +240,18 @@ class VerifyAppTests(unittest.TestCase):
             (macos / "MarkneatHelper").write_bytes(Path("/bin/cat").read_bytes())
             (macos / "MarkneatHelper").chmod(0o755)
             self.codesign(macos / "MarkneatHelper", helper_entitlements, directory)
+        # Inside out, as the build signs: the app's signature seals its extensions'.
+        for name, extension in (self.EXTENSIONS if extensions is None else extensions).items():
+            appex = app / "Contents" / "PlugIns" / f"{name}.appex"
+            (appex / "Contents" / "MacOS").mkdir(parents=True)
+            (appex / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleExecutable": name,
+                "CFBundleIdentifier": f"com.afollestad.markneat.{name.lower()}",
+                "CFBundlePackageType": "XPC!",
+            }))
+            (appex / "Contents" / "MacOS" / name).write_bytes(Path("/bin/cat").read_bytes())
+            (appex / "Contents" / "MacOS" / name).chmod(0o755)
+            self.codesign(appex, extension, directory)
         entitlements = {**tool.signed_entitlements(embedded, self.TEMPLATE), **(extra or {})}
         entitlements.pop(without or "", None)
         self.codesign(app, entitlements, directory)
@@ -252,7 +266,7 @@ class VerifyAppTests(unittest.TestCase):
         # An ad hoc signature has no certificate to read, so the one the profile names stands in for it.
         with mock.patch.object(tool, "leaf_certificate", return_value=certificate), \
                 mock.patch.object(tool, "utc_now", return_value=NOW):
-            return tool.verify_app(app, expected_team=team, template=self.TEMPLATE, min_days=30)
+            return tool.verify_app(app, expected_team=team, template=self.TEMPLATE, extensions=self.EXTENSIONS, min_days=30)
 
     def test_a_release_signed_with_the_template_and_its_profile_passes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -294,6 +308,32 @@ class VerifyAppTests(unittest.TestCase):
 
             self.assertEqual(self.verify(app), ["MarkneatHelper has entitlements; helpers get none"])
 
+    def test_the_extensions_are_sandboxed_and_reach_no_network(self) -> None:
+        self.assertTrue(self.EXTENSIONS)
+        for name, entitlements in self.EXTENSIONS.items():
+            with self.subTest(extension=name):
+                # An app extension must be sandboxed, and a preview must never load anything from the web.
+                self.assertIs(entitlements.get("com.apple.security.app-sandbox"), True)
+                self.assertFalse([key for key in entitlements if ".network." in key])
+
+    def test_an_extension_signed_with_other_entitlements_fails(self) -> None:
+        name = next(iter(self.EXTENSIONS))
+        for changed in ({**self.EXTENSIONS[name], "com.apple.security.network.client": True}, {}):
+            with self.subTest(entitlements=changed), tempfile.TemporaryDirectory() as directory:
+                found = self.verify(self.make_app(Path(directory), extensions={**self.EXTENSIONS, name: changed}))
+
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(f"{name}.appex's entitlements are", found[0])
+
+    def test_a_missing_or_unknown_extension_fails(self) -> None:
+        name = next(iter(self.EXTENSIONS))
+        with tempfile.TemporaryDirectory() as directory:
+            without = {key: value for key, value in self.EXTENSIONS.items() if key != name}
+            self.assertEqual(self.verify(self.make_app(Path(directory), extensions=without)), [f"the app carries no {name}.appex"])
+        with tempfile.TemporaryDirectory() as directory:
+            found = self.verify(self.make_app(Path(directory), extensions={**self.EXTENSIONS, "Other": {}}))
+            self.assertEqual(found, ["Other.appex has no entitlements file to be checked against"])
+
     def test_a_release_signed_by_a_certificate_its_profile_lacks_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             found = self.verify(self.make_app(Path(directory)), certificate=OTHER_SHA1)
@@ -311,10 +351,11 @@ class VerifyAppTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             app = self.make_app(Path(directory))
             (app / "Contents" / "embedded.provisionprofile").unlink()
-            template = Path(__file__).parents[2] / "Config" / "Entitlements" / "Markneat.entitlements"
+            config = Path(__file__).parents[2] / "Config"
 
             result = subprocess.run([sys.executable, "-I", str(TOOL_PATH), "verify-app", app, "--team", "TEAM123456",
-                                     "--template", template], capture_output=True, text=True, check=False)
+                                     "--template", config / "Entitlements" / "Markneat.entitlements",
+                                     "--extensions", config / "Extensions"], capture_output=True, text=True, check=False)
 
             self.assertEqual(result.returncode, 1)
             self.assertEqual(result.stderr, "error: the app embeds no provisioning profile\n")

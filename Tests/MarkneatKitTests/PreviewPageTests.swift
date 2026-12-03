@@ -13,28 +13,89 @@ struct PreviewPageTests {
         PreviewPage.page(of: MarkdownParser.parse(SourceBuffer(markdown)), title: "Trip", look: look, imagesIn: directory, isTruncated: isTruncated)
     }
 
-    /// The policy comes before anything that could load, web images lose their addresses (in HTML blocks too), and an
-    /// HTML block's script or frame, written as it stands, is left to the policy.
+    /// Web images lose their addresses, in HTML blocks too, and the page states no policy: Quick Look ignores one, so
+    /// nothing may rest on it.
     @Test
-    func previewsLoadNothingFromTheWeb() throws {
+    func previewsLoadNothingFromTheWeb() {
         let page = Self.page(of: """
         ![web](https://example.com/x.png) ![odd](ftp://example.com/y.png)
 
         <p><img src="http://example.com/z.png" width="20"></p>
 
-        <script src="https://example.com/s.js"></script>
+        """)
+        #expect(page.html.contains(#"<img src="" alt="web">"#) && page.html.contains(#"<img src="" alt="odd">"#))
+        #expect(page.html.contains(#"<p><img src="" alt="" width="20"></p>"#))
+        #expect(!page.html.contains("x.png") && !page.html.contains("y.png") && !page.html.contains("z.png"))
+        #expect(!page.html.contains("Content-Security-Policy"))
+        #expect(page.attachments.isEmpty)
+    }
+
+    /// None of a note's own markup reaches the page: an HTML block shows as the editor shows it, rendered where its
+    /// tags are ones the editor renders and as its source otherwise, so no element of it can run or load anything.
+    @Test(arguments: [
+        #"<script src="https://example.com/s.js"></script>"#,
+        "<script>fetch('https://example.com/')</script>",
+        #"<iframe src="https://example.com/"></iframe>"#,
+        #"<link rel="stylesheet" href="https://example.com/s.css">"#,
+        #"<style>@import url("https://example.com/s.css");</style>"#,
+        #"<meta http-equiv="refresh" content="0; url=https://example.com/">"#,
+        #"<base href="https://example.com/">"#,
+        #"<img src="x" onerror="fetch('https://example.com/')">"#,
+        #"<p onclick="fetch('https://example.com/')" style="background: url(https://example.com/x.png)">Text</p>"#,
+        #"<img src="a.png" srcset="https://example.com/b.png 2x">"#,
+        #"<div><video src="https://example.com/v.mp4" autoplay></video></div>"#,
+        #"<table><tr><td background="https://example.com/x.png">Cell</td></tr></table>"#,
+        "<!-- a comment -->\n<p>Text</p>"
+    ])
+    func previewsWriteNoneOfANotesMarkup(html: String) throws {
+        let page = Self.page(of: "Before\n\n\(html)\n\nAfter\n")
+        let body = try #require(page.html.components(separatedBy: "<main>\n").last)
+        // Source shown as text has its every `<` escaped, so each one left opens an element the renderer wrote: only
+        // these, none with an address but an attachment's or a handler.
+        let written = /<\/?(p|pre|main|body|html)>|<p( dir="(ltr|rtl)")?( style="text-align: (left|center|right)")?>/
+        let image = /<img src="(cid:image[0-9]+)?" alt="[^"<>]*"( width="[0-9]+")?( height="[0-9]+")?>/
+        for tag in body.matches(of: /<[^>]*>?/).map(\.output) {
+            #expect(tag.wholeMatch(of: written) != nil || tag.wholeMatch(of: image) != nil, "\(tag)")
+        }
+        #expect(body.contains("<p>Before</p>") && body.contains("<p>After</p>"))
+    }
+
+    /// HTML the editor renders shows rendered, laid out as its tags say; HTML it shows as source shows as source.
+    @Test
+    func previewsShowHTMLBlocksAsTheEditorDoes() {
+        let page = Self.page(of: """
+        <h2 align="center">Title</h2>
+
+        <p dir="rtl">Text with <b>bold</b> and a <a href="https://example.com/">link</a></p>
+
+        <details><summary>More</summary></details>
 
         """)
-        let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src cid: data:; "#
-            + #"style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">"#
-        let policyStart = try #require(page.html.range(of: policy)).lowerBound
-        #expect(policyStart < (try #require(page.html.range(of: "<style>")).lowerBound))
-        #expect(policyStart < (try #require(page.html.range(of: "<body>")).lowerBound))
-        #expect(page.html.contains(#"<img src="" alt="web">"#) && page.html.contains(#"<img src="" alt="odd">"#))
-        #expect(page.html.contains(#"<img src="" width="20">"#))
-        #expect(!page.html.contains("x.png") && !page.html.contains("y.png") && !page.html.contains("z.png"))
-        #expect(page.html.contains(#"<script src="https://example.com/s.js"></script>"#))
-        #expect(page.attachments.isEmpty)
+        #expect(page.html.contains(#"<h2 style="text-align: center">Title</h2>"#))
+        #expect(page.html.contains(#"<a href="https://example.com/">link</a>"#) && page.html.contains("<strong>bold</strong>"))
+        #expect(page.html.contains(#"<p dir="rtl" style="text-align: right">"#))
+        #expect(page.html.contains("<pre>&lt;details&gt;&lt;summary&gt;More&lt;/summary&gt;&lt;/details&gt;</pre>"))
+        let list = Self.page(of: "<ul><li align=\"center\">One</li><li>Two</li></ul>\n")
+        #expect(list.html.contains("<li><div style=\"text-align: center\">One</div>\n</li>\n<li>Two\n</li>"))
+    }
+
+    /// A link leads only to the web or mail; any other address, a script's among them, leaves its text standing alone.
+    @Test
+    func previewsLinkOnlyToTheWebAndMail() {
+        let page = Self.page(of: """
+        [web](https://example.com/a) [mail](mailto:a@example.com) [script](javascript:alert(1)) [Script](JavaScript:alert(1))
+        [file](file:///etc/hosts) [note](other.md) [anchor](#end) [app](x-app://open) [data](data:text/html,x) <vbscript:x>
+
+        <p><a href="javascript:alert(1)">in HTML</a></p>
+
+        """)
+        #expect(page.html.contains(#"<a href="https://example.com/a">web</a>"#))
+        #expect(page.html.contains(#"<a href="mailto:a@example.com">mail</a>"#))
+        #expect(page.html.components(separatedBy: "<a ").count == 3)
+        for text in ["script", "Script", "file", "note", "anchor", "app", "data", "vbscript:x", "in HTML"] {
+            #expect(page.html.contains(text))
+        }
+        #expect(!page.html.contains("href=\"j") && !page.html.contains("href=\"J"))
     }
 
     /// Each image file is attached once and named by `cid:` wherever it shows, an HTML block's too; inline data stays,
@@ -55,7 +116,7 @@ struct PreviewPageTests {
 
         """, imagesIn: folder.url.appendingPathComponent("Notes"))
         #expect(page.html.contains(#"<img src="cid:image1" alt="a">"#) && page.html.contains(#"<img src="cid:image1" alt="again">"#))
-        #expect(page.html.contains(#"<img src="cid:image2" alt="b">"#) && page.html.contains(#"<img src="cid:image2" width="20">"#))
+        #expect(page.html.contains(#"<img src="cid:image2" alt="b">"#) && page.html.contains(#"<img src="cid:image2" alt="" width="20">"#))
         #expect(page.html.contains(#"<img src="" alt="gone">"#) && page.html.contains(#"<img src="" alt="key">"#))
         #expect(page.html.contains(#"<img src="data:image/png;base64,AAAA" alt="inline">"#))
         #expect(page.attachments.map(\.identifier) == ["image1", "image2"])
@@ -87,7 +148,7 @@ struct PreviewPageTests {
     @Test
     func previewsAreExportedPagesInTheirLook() {
         let page = Self.page(of: "---\ntitle: Kyoto\n---\n\n# Kyoto & Nara\n")
-        #expect(page.html.hasPrefix("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv="))
+        #expect(page.html.hasPrefix("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\""))
         #expect(page.html.contains("<title>Trip</title>") && page.html.contains("<h1>Kyoto &amp; Nara</h1>"))
         #expect(page.html.contains("--accent: #c22232;") && page.html.contains("font-size: 15px;"))
         #expect(!page.html.contains("title: Kyoto"))
@@ -95,15 +156,6 @@ struct PreviewPageTests {
         let cut = Self.page(of: "# Kyoto\n", isTruncated: true)
         #expect(cut.isTruncated)
         #expect(cut.html.contains("<h1>Kyoto</h1>\n<p class=\"preview-truncated\">This preview shows the beginning of the note.</p>\n</main>"))
-    }
-
-    /// An export's own page carries no policy: it may show the web images its document names.
-    @Test
-    func exportedPagesCarryNoPolicy() {
-        let document = MarkdownParser.parse(SourceBuffer("Text\n"))
-        let page = HTMLExporter.page(of: document, title: "Trip", css: "", imagesIn: nil, assetsFolder: "Trip_files")
-        #expect(page.html.hasPrefix("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\""))
-        #expect(!page.html.contains("Content-Security-Policy"))
     }
 
     /// A file within the limit is shown whole; a longer one is cut back to its last whole line.

@@ -6,10 +6,12 @@ set -euo pipefail
 # Release builds ship a stripped executable, so a crash report symbolicates only against these dSYMs, and
 # nothing else keeps them once the runner is discarded. Package them for every mode that hands out a binary.
 #
-# Every executable in `Contents/MacOS` must have one, so a new helper cannot ship without symbols. The main
-# executable's is `<app>.app.dSYM`, as Xcode names it; a helper's is `<helper>.dSYM`.
+# Every executable in `Contents/MacOS`, and every extension's in `Contents/PlugIns`, must have one, so a new
+# helper or extension cannot ship without symbols. The main executable's is `<app>.app.dSYM` and an extension's
+# `<extension>.appex.dSYM`, as Xcode names them; a helper's is `<helper>.dSYM`.
 dsyms_dir="$EXPORT_PATH/dSYMs"
 macos_dir="$EXPORT_PATH/${APP_NAME}.app/Contents/MacOS"
+plugins_dir="$EXPORT_PATH/${APP_NAME}.app/Contents/PlugIns"
 
 shopt -s nullglob
 binaries=("$macos_dir"/*)
@@ -17,10 +19,13 @@ if [ ${#binaries[@]} -eq 0 ]; then
   echo "error: no executables in $macos_dir" >&2
   exit 1
 fi
+binaries+=("$plugins_dir"/*.appex/Contents/MacOS/*)
 
 for binary in "${binaries[@]}"; do
   name=$(basename "$binary")
-  if [ "$name" = "$APP_NAME" ]; then
+  if [[ "$binary" == "$plugins_dir"/* ]]; then
+    dsym="$dsyms_dir/${name}.appex.dSYM"
+  elif [ "$name" = "$APP_NAME" ]; then
     dsym="$dsyms_dir/${APP_NAME}.app.dSYM"
   else
     dsym="$dsyms_dir/${name}.dSYM"

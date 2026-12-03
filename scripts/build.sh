@@ -34,6 +34,14 @@ swift_build=(swift build -c "$configuration" --product "$app_name" ${build_flags
 run_filtered build "${swift_build[@]}"
 bin_path=$("${swift_build[@]}" --show-bin-path)
 
+# The app extensions the bundle carries in `Contents/PlugIns`. SwiftPM builds no bundles, so each is an executable
+# product, made into `<product>.appex` below from `Resources/<product>-Info.plist` and signed with
+# `Config/Extensions/<product>.entitlements`.
+extensions=(MarkneatQuickLookPreview)
+for extension in "${extensions[@]}"; do
+  run_filtered "build-$extension" swift build -c "$configuration" --product "$extension" ${build_flags[@]+"${build_flags[@]}"}
+done
+
 app=$(app_path "$configuration")
 dsyms=$(dsyms_path "$configuration")
 rm -rf "$app" "$dsyms"
@@ -99,6 +107,31 @@ else
   strip -rSTx "$app/Contents/MacOS/$app_name"
 fi
 
+# Each extension takes the app's versions and minimum macOS version, so its plist restates none of them, and an
+# identifier under the app's own, as an embedded extension's must be: the dev build's then differs from the release's,
+# so both can be installed.
+plist_value() {
+  /usr/libexec/PlistBuddy -c "Print :$1" "$2"
+}
+app_identifier=$(plist_value CFBundleIdentifier "$app/Contents/Info.plist")
+for extension in "${extensions[@]}"; do
+  appex="$app/Contents/PlugIns/$extension.appex"
+  mkdir -p "$appex/Contents/MacOS"
+  cp "$bin_path/$extension" "$appex/Contents/MacOS/"
+  cp "Resources/$extension-Info.plist" "$appex/Contents/Info.plist"
+  identifier=$(plist_value CFBundleIdentifier "$appex/Contents/Info.plist")
+  /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier $app_identifier${identifier#com.afollestad.markneat}" \
+    -c "Add :CFBundleShortVersionString string $(plist_value CFBundleShortVersionString "$app/Contents/Info.plist")" \
+    -c "Add :CFBundleVersion string $(plist_value CFBundleVersion "$app/Contents/Info.plist")" \
+    -c "Add :LSMinimumSystemVersion string $(plist_value LSMinimumSystemVersion "$app/Contents/Info.plist")" \
+    "$appex/Contents/Info.plist"
+  if [ "$configuration" = release ]; then
+    ditto "$bin_path/$extension.dSYM" "$dsyms/$extension.appex.dSYM"
+    strip -rSTx "$appex/Contents/MacOS/$extension"
+  fi
+done
+
 # iCloud sync: macOS honors the iCloud and push entitlements only when the embedded provisioning profile allows them,
 # and won't launch an app that claims one its profile doesn't. So a profile is checked first
 # (`scripts/lib/provisioning_profile.py`), then embedded with its entitlements, or neither goes on.
@@ -127,6 +160,18 @@ use_profile() {
   entitlement_flags=(--entitlements "$entitlements_file")
 }
 
+# Signs each extension with its own entitlements and the identity and options given, which are the app's. Call it before
+# signing the app, whose signature seals the extensions' as it finds them.
+sign_extensions() {
+  local extension
+  for extension in "${extensions[@]}"; do
+    # `|| return`: where a caller tests this function's result, bash doesn't stop it at a failure, and the next
+    # extension's success would hide one.
+    codesign --force "$@" --entitlements "$repo_root/Config/Extensions/$extension.entitlements" \
+      "$app/Contents/PlugIns/$extension.appex" || return
+  done
+}
+
 identity=${CODESIGN_IDENTITY:--}
 if [ "$identity" != - ]; then
   # When empty, a release stops below and other builds sign by name.
@@ -146,6 +191,7 @@ if [ "$identity" != - ]; then
     use_profile "$PROVISIONING_PROFILE" "$repo_root/Config/Entitlements/Markneat.entitlements"
   fi
   # Notarization requires the hardened runtime and a secure timestamp.
+  sign_extensions --options runtime --timestamp --sign "${certificate:-$identity}"
   codesign --force --options runtime --timestamp --sign "${certificate:-$identity}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} "$app"
 elif [ "$configuration" = debug ]; then
   # Privacy grants (Desktop, Documents, removable volumes) are tied to the designated requirement, and an ad hoc
@@ -193,8 +239,9 @@ elif [ "$configuration" = debug ]; then
       echo "note: no usable Markneat Dev provisioning profile, so this build can't sync with iCloud (DEVELOPMENT.md, iCloud)" >&2
     fi
   fi
-  if ! codesign --force --timestamp=none --sign "${debug_identity:--}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} \
-    --requirements "$repo_root/Config/CodeSigning/MarkneatDebugTCC.requirements" "$app"; then
+  if ! sign_extensions --timestamp=none --sign "${debug_identity:--}" ||
+    ! codesign --force --timestamp=none --sign "${debug_identity:--}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} \
+      --requirements "$repo_root/Config/CodeSigning/MarkneatDebugTCC.requirements" "$app"; then
     # Over SSH the login keychain is usually locked, so codesign can't reach the identity's private key.
     if [ "${debug_identity:--}" != - ]; then
       echo "error: signing with $debug_identity failed; set DEBUG_CODESIGN_IDENTITY=- to sign ad hoc" >&2
@@ -202,6 +249,7 @@ elif [ "$configuration" = debug ]; then
     exit 1
   fi
 else
+  sign_extensions --sign -
   codesign --force --sign - "$app"
 fi
 echo "Built $app"
