@@ -1,9 +1,10 @@
 import AppKit
 import MarkneatKit
 
-/// A document laid out on paper, for File ▸ Print… and Export as PDF…: the rendered view's blocks at the page's width,
-/// in the light appearance whatever the Mac's, broken into pages between blocks (`PrintPagination`), each page headed with
-/// the document's title and footed with its number of the total.
+/// A document laid out on paper, for File ▸ Print… and Export as PDF…: the rendered view's blocks less its front matter
+/// (`MarkdownDocument.removingFrontMatter()`), at the page's width, in the light appearance whatever the Mac's, broken
+/// into pages between blocks (`PrintPagination`), each page headed with the document's title and footed with its number
+/// of the total.
 ///
 /// Its one subview is a `BlockListView` in print layout. For each page, AppKit asks `rectForPage(_:)` before drawing it,
 /// and the list is framed over that page's stretch of the layout and scrolled to it, so it mounts that page's blocks
@@ -57,7 +58,7 @@ public final class DocumentPrintView: NSView {
         list.drawsBackground = false
         list.frame = NSRect(origin: .zero, size: page)
         list.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-        list.setDocument(document, keepingPlace: false)
+        list.setDocument(document.removingFrontMatter(), keepingPlace: false)
         addSubview(list)
     }
 
@@ -155,7 +156,9 @@ public final class DocumentPrintView: NSView {
     /// Mounts page `page`'s blocks, then hands AppKit its stretch of the layout to draw.
     public override func rectForPage(_ page: Int) -> NSRect {
         guard page >= 1, page <= pages.count else {
-            return NSRect(x: 0, y: 0, width: bounds.width, height: 0)
+            // A document with nothing to print (no blocks, or front matter alone) still prints its one page headed and
+            // footed, which a page of no height would draw without.
+            return page == 1 && pages.isEmpty ? NSRect(origin: .zero, size: laidOutPage) : NSRect(x: 0, y: 0, width: bounds.width, height: 0)
         }
         let stretch = pages[page - 1]
         let rect = NSRect(x: 0, y: stretch.lowerBound, width: bounds.width, height: stretch.upperBound - stretch.lowerBound)

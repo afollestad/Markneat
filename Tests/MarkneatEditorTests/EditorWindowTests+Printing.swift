@@ -115,6 +115,52 @@ extension EditorWindowTests {
         #expect(twice.isEmpty, "\(twice.prefix(10))")
     }
 
+    /// Print and PDF leave out front matter: the pages start at the block after it, where the same file without front
+    /// matter starts them.
+    @Test
+    func printingLeavesOutFrontMatter() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let body = "# Trip Plans\n\nWe leave on **Friday** and come back a week later.\n"
+        let withFrontMatter = Self.printView("---\ntitle: Trip\ntags: [travel]\n---\n\n" + body, info: Self.paper())
+        try await withFrontMatter.prepare()
+        let without = Self.printView(body, info: Self.paper())
+        try await without.prepare()
+        #expect(withFrontMatter.pages == without.pages)
+        let printed = try Self.printedPDF(withFrontMatter.operation(savingPDFTo: folder.url.appendingPathComponent("Front.pdf")))
+        let expected = try Self.printedPDF(without.operation(savingPDFTo: folder.url.appendingPathComponent("Plain.pdf")))
+        #expect(printed.pageCount == 1 && expected.pageCount == 1)
+        let text = try #require(printed.page(at: 0)?.string)
+        #expect(!text.contains("title:") && !text.contains("travel"))
+        #expect(text == expected.page(at: 0)?.string)
+        let heading = try #require(printed.findString("Trip Plans", withOptions: []).first)
+        let expectedHeading = try #require(expected.findString("Trip Plans", withOptions: []).first)
+        let shown = heading.bounds(for: try #require(heading.pages.first))
+        let expectedShown = expectedHeading.bounds(for: try #require(expectedHeading.pages.first))
+        #expect(abs(shown.minY - expectedShown.minY) < 0.01 && abs(shown.minX - expectedShown.minX) < 0.01, "\(shown) \(expectedShown)")
+    }
+
+    /// A file with nothing to print, empty or front matter alone, prints one page holding only its header and footer, on
+    /// the paper it was laid out for or on paper the print panel turned.
+    @Test(arguments: ["", "---\ntitle: Trip\n---\n"])
+    func aFileWithNothingToPrintPrintsAPageHeadedAndFooted(_ markdown: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let view = Self.printView(markdown, info: Self.paper())
+        try await view.prepare()
+        #expect(view.pages.isEmpty)
+        let upright = view.operation(savingPDFTo: folder.url.appendingPathComponent("Upright.pdf"))
+        let turned = view.operation(savingPDFTo: folder.url.appendingPathComponent("Turned.pdf"))
+        turned.printInfo.orientation = .landscape
+        turned.printInfo.paperSize = NSSize(width: 792, height: 612)
+        for pdf in [try Self.printedPDF(upright), try Self.printedPDF(turned)] {
+            #expect(pdf.pageCount == 1)
+            let text = try #require(pdf.page(at: 0)?.string)
+            #expect(!text.contains("title:"))
+            #expect(text.contains("Doc.md") && text.contains("Page 1 of 1"))
+        }
+    }
+
     /// A block of `printedMarkdown` is in its page's text alone, and so is each line of its code block, which the pages
     /// cut between its lines: drawn out of sight past another page's edge, it would be found there too.
     private func expectEachBlockOnItsPageAlone(_ pdf: PDFDocument) {
