@@ -35,7 +35,7 @@ Built per the global `static-site-rules` skill, as a sibling of the Alveary, Chr
 
 `images/export-pdf.webp` and `images/export-html-{light,dark}.webp` are 680x880 renders of `Travel/Kyoto.md` as the app exports it. To regenerate:
 
-1. On `main`, open the demo in its light theme (`launch_demo_app showcase -DemoTheme light` from `scripts/lib/demo.sh`), and save File ▸ Export as PDF… and File ▸ Export as HTML… by hand: the save panel belongs to a system process that automation can't press.
+1. On `main`, open the demo in its light theme (`launch_demo_app showcase -DemoTheme light` from `scripts/lib/demo.sh`), and save File ▸ Export as PDF… and File ▸ Export as HTML…. The save panel's controls belong to a system process that automation can't read, so press Return in the app's own Save sheet (`cua-driver press_key`, in the foreground, at that sheet's window), or click Export by hand.
 2. Draw the PDF's first page on white at 680 pixels wide with a renderer that scales the page itself, such as Core Graphics' `CGPDFPage`; `sips` only enlarges its 72 dpi render. Then `cwebp -lossless -z 9`. The page is white in both themes, so it ships once.
 3. Capture `Kyoto.html`, beside its `Kyoto_files` folder, with headless Chrome at `--window-size=680,880 --force-device-scale-factor=1 --hide-scrollbars`, once with `--blink-settings=preferredColorScheme=1` and once with `--force-dark-mode`, then `cwebp -lossless -z 9` each.
 4. The three share one size, repeated in `.export-page img`'s `aspect-ratio` and each `<img>`'s `width`/`height`. Update the alt text if the demo data changed.
