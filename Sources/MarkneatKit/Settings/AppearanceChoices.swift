@@ -11,6 +11,11 @@ public enum AppTheme: String, CaseIterable, Codable, Sendable {
 public enum ColumnWidth: String, CaseIterable, Codable, Sendable {
     case readable
     case full
+
+    /// The column's widest, in points, or `nil` for the whole width.
+    public var points: CGFloat? {
+        self == .readable ? EditorMetrics.readableColumnWidth : nil
+    }
 }
 
 /// The font a role uses (body text, headings, code): the system's (San Francisco, or SF Mono for code), New York (the

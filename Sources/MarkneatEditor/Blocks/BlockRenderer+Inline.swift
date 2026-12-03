@@ -132,7 +132,7 @@ nonisolated extension BlockRenderer {
     }
 
     private static func monospaced(like base: NSFont, theme: EditorTheme) -> NSFont {
-        theme.codeFont(ofSize: (base.pointSize * EditorTheme.codeScale).rounded())
+        theme.codeFont(ofSize: (base.pointSize * EditorMetrics.codeScale).rounded())
     }
 
     /// `base` made bold, italic, or both, keeping its bold (a heading's) and, for an italic, its weight (`atOwnWeight`).

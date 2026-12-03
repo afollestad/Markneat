@@ -14,7 +14,7 @@ extension EditorTheme {
             headingFont: settings.headingFont,
             codeFont: settings.codeFont,
             lineSpacing: settings.lineSpacing,
-            columnWidth: settings.columnWidth == .readable ? EditorMetrics.readableColumnWidth : nil
+            columnWidth: settings.columnWidth.points
         )
     }
 }

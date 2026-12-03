@@ -1,6 +1,6 @@
 import Testing
 
-@testable import MarkneatEditor
+@testable import MarkneatKit
 
 struct EditorMetricsTests {
     @Test

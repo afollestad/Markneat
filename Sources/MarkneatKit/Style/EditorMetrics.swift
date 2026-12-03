@@ -1,8 +1,9 @@
 import CoreGraphics
 
-/// Spacing and column measurements for the WYSIWYG editor. Gaps and indents are in em, multiples of the body text size,
-/// so they scale with the configured text size and line spacing. All of it is display-only and never written to the file.
-nonisolated public enum EditorMetrics {
+/// Spacing, column, and text-scale measurements for the WYSIWYG editor, which exports' style sheet (`ExportStyle`) reads
+/// too, so a page is spaced as the document is here. Gaps and indents are in em, multiples of the body text size, so
+/// they scale with the configured text size and line spacing. All of it is display-only and never written to the file.
+public enum EditorMetrics {
     /// Between two paragraphs, and the default between any two blocks.
     public static let paragraphGap: CGFloat = 0.75
     /// Below a heading: tighter than `paragraphGap`, so a heading reads as part of the section it opens.
@@ -48,6 +49,10 @@ nonisolated public enum EditorMetrics {
     public static let readableColumnWidth: CGFloat = 720
     /// Source mode's margin around its text, in points: horizontal, then vertical.
     public static let sourceTextInset = CGSize(width: 24, height: 20)
+    /// Heading sizes, in em, for levels 1 through 6.
+    public static let headingScales: [CGFloat] = [1.9, 1.5, 1.25, 1.1, 1.0, 0.9]
+    /// Code and raw blocks' text size, in em.
+    public static let codeScale: CGFloat = 0.88
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {
@@ -65,7 +70,7 @@ nonisolated public enum EditorMetrics {
 }
 
 /// How a block participates in inter-block spacing.
-nonisolated public enum BlockSpacingKind: Sendable {
+public enum BlockSpacingKind: Sendable {
     case paragraph
     case heading
     case listItem

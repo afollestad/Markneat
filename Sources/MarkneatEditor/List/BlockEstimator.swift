@@ -17,7 +17,7 @@ nonisolated enum BlockEstimator {
     static let bodyLineHeight = 1.2 + Double(EditorTheme.defaultLineSpacing)
     /// Monospaced code text's line height, and how many characters an average line of a raw or HTML block holds before
     /// it wraps. Code doesn't wrap: it has a line per line break, however long.
-    static let codeLineHeight = Double(EditorTheme.codeScale) * 1.2 + Double(EditorMetrics.codeLineSpacing)
+    static let codeLineHeight = Double(EditorMetrics.codeScale) * 1.2 + Double(EditorMetrics.codeLineSpacing)
     static let codeCharactersPerLine = 40.0
     /// The width of a first line, in em, past which body text is taken to wrap.
     static let firstLineWidth = 40.0
@@ -97,7 +97,7 @@ nonisolated enum BlockEstimator {
         case .paragraph, .heading:
             var scale = 1.0
             if case .heading(let level, _) = leaf.kind {
-                scale = Double(EditorTheme.headingScales[min(max(level, 1), EditorTheme.headingScales.count) - 1])
+                scale = Double(EditorMetrics.headingScales[min(max(level, 1), EditorMetrics.headingScales.count) - 1])
             }
             let lineHeight = bodyLineHeight * scale
             let textWidth = characters * bodyCharacterWidth * scale

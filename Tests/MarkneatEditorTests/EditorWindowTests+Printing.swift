@@ -190,25 +190,27 @@ extension EditorWindowTests {
     }
 }
 
-/// An exported page's style sheet follows the theme: its fonts, size, and column, and its accent in light and dark.
-struct ExportStyleTests {
+/// An exported page's style sheet follows the theme (`ExportStyleTests` in `MarkneatKitTests` covers the sheet itself):
+/// its fonts, size, spacing, and column, and its accent as it resolves in light and in dark.
+struct ExportThemeTests {
     @Test
     func styleSheetsFollowTheTheme() throws {
         let accent = try #require(NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
                 ? NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1) : NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
         })
-        let theme = EditorTheme(textSize: 17, accent: accent, bodyFont: .newYork, codeFont: .family("Fira \"Code\""), lineSpacing: 0.5)
-        let css = ExportStyle.css(for: theme)
-        #expect(css.contains("--accent: #0000ff;") && css.contains("--accent: #ff0000;"))
-        #expect(css.contains("font-size: 17px;") && css.contains("line-height: 1.7;") && css.contains("max-width: 720px;"))
-        #expect(css.contains("font-family: \"New York\", ui-serif"))
-        #expect(css.contains("font-family: \"Fira \\\"Code\\\"\", ui-monospace"))
-        // As the editor spaces them: 0.15 em of body text between a heading's lines, 0.2 between code's.
-        #expect(css.contains("h1 { font-size: 1.9em; font-weight: 700; line-height: 1.279; }"))
-        #expect(css.contains("h5 { font-size: 1em; font-weight: 600; line-height: 1.35; }"))
-        #expect(css.contains("line-height: 1.427;"))
-        #expect(!ExportStyle.css(for: EditorTheme(columnWidth: nil)).contains("max-width: 720px"))
+        let theme = EditorTheme(textSize: 17, accent: accent, bodyFont: .newYork, codeFont: .family("Fira Code"), lineSpacing: 0.5)
+        #expect(ExportStyle.Look(theme) == ExportStyle.Look(
+            textSize: 17,
+            lineSpacing: 0.5,
+            columnWidth: 720,
+            bodyFont: .newYork,
+            headingFont: .system,
+            codeFont: .family("Fira Code"),
+            accent: ExportStyle.Accent(light: "#0000ff", dark: "#ff0000")
+        ))
+        #expect(ExportStyle.css(for: theme) == ExportStyle.css(for: ExportStyle.Look(theme)))
+        #expect(ExportStyle.Look(EditorTheme(columnWidth: nil)).columnWidth == nil)
         if let dump = ProcessInfo.processInfo.environment["MARKNEAT_EXPORT_DUMP"] {
             let document = MarkdownParser.parse(SourceBuffer(EditorWindowTests.printedMarkdown))
             let css = ExportStyle.css(for: EditorTheme(accent: accent))

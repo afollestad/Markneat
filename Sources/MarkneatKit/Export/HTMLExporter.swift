@@ -67,12 +67,18 @@ public enum HTMLExporter {
             }()
             return pathComponent(assetsFolder) + "/" + pathComponent(name)
         }
-        let html = """
+        return Page(html: shell(title: title, css: css, body: body), assets: assets)
+    }
+
+    /// A whole page titled `title`, carrying `css`, with `body` as its content. `head` is any further `<head>`
+    /// elements, each ending its line, put first after the charset: a policy there governs everything after it.
+    static func shell(title: String, css: String, body: String, head: String = "") -> String {
+        """
             <!DOCTYPE html>
             <html>
             <head>
             <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
+            \(head)<meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="color-scheme" content="light dark">
             <title>\(HTMLEntities.escapeText(title))</title>
             <style>
@@ -85,7 +91,6 @@ public enum HTMLExporter {
             </html>
 
             """
-        return Page(html: html, assets: assets)
     }
 
     /// Writes the page to `destination` and copies its images into the folder beside it, replacing files of the same

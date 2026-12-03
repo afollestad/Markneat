@@ -43,8 +43,8 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
         fonts = ResolvedFonts(
             body: body,
             boldBody: BlockRenderer.styledFont(base: body, bold: true, italic: false).font,
-            code: Self.codeFont(codeFont, size: (textSize * Self.codeScale).rounded()),
-            headings: Self.headingScales.enumerated().map { level, scale in
+            code: Self.codeFont(codeFont, size: (textSize * EditorMetrics.codeScale).rounded()),
+            headings: EditorMetrics.headingScales.enumerated().map { level, scale in
                 Self.font(headingFont, size: (textSize * scale).rounded(), weight: level < 2 ? .bold : .semibold)
             }
         )
@@ -65,10 +65,6 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
 
     /// Line spacing, in em, unless a theme says otherwise; estimates (`BlockEstimator`) assume it.
     public static let defaultLineSpacing = CGFloat(AppSettings.defaultLineSpacing)
-    /// Heading sizes, in em, for levels 1 through 6.
-    static let headingScales: [CGFloat] = [1.9, 1.5, 1.25, 1.1, 1.0, 0.9]
-    /// Code and raw blocks' text size, in em.
-    static let codeScale: CGFloat = 0.88
 
     var pointsPerEm: CGFloat { textSize }
 
