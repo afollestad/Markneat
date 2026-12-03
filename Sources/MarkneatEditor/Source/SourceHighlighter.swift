@@ -36,6 +36,8 @@ final class SourceHighlighter {
     /// Counts the edits to the text, and its loads, so a check of it made before one isn't shown after it
     /// (`SourceTextView.recheckShownSpelling()`).
     private(set) var edits = 0
+    /// The fenced blocks tokenized for the lines last colored (`SourceHighlighter+Code.swift`).
+    var codeBlocks: [CodeBlockColors] = []
 
     init(textView: NSTextView, theme: SourceTheme) {
         self.textView = textView
@@ -58,6 +60,7 @@ final class SourceHighlighter {
         colored = nil
         lexedLine = nil
         edits += 1
+        moveCodeBlocks(past: edited, changeInLength: delta, from: lineStart, in: text)
     }
 
     func invalidateAll() {
@@ -66,6 +69,7 @@ final class SourceHighlighter {
         tail = nil
         colored = nil
         lexedLine = nil
+        codeBlocks = []
         edits += 1
     }
 
@@ -129,6 +133,7 @@ final class SourceHighlighter {
         tail = nil
         colored = nil
         lexedLine = nil
+        codeBlocks = []
         edits += 1
     }
 
@@ -161,7 +166,8 @@ final class SourceHighlighter {
     }
 
     /// Colors every line in `range`, which starts and ends on line boundaries, and takes spelling marks off what isn't
-    /// prose (`SourceHighlighter+Spelling.swift`).
+    /// prose (`SourceHighlighter+Spelling.swift`). Code in a fence naming a language takes its block's token colors
+    /// (`SourceHighlighter+Code.swift`), which are kept only for the blocks `range` reaches.
     func highlight(_ range: NSRange, in text: NSString, layoutManager: NSLayoutManager) {
         var state = state(at: range.location, in: text)
         var location = range.location
@@ -175,6 +181,9 @@ final class SourceHighlighter {
             for token in result.tokens {
                 let tokenRange = NSRange(location: content.location + token.range.lowerBound, length: token.range.count)
                 layoutManager.addTemporaryAttributes(theme.attributes(for: token.kind), forCharacterRange: tokenRange)
+                if token.kind == .codeBlock, case .fencedCode(let open) = state, open.language != nil {
+                    colorCode(tokenRange, onLineAt: lineRange.location, openedBy: open, in: text, layoutManager: layoutManager)
+                }
                 // AppKit keeps the marks it finds already there, on what an edit made code or a link.
                 if !Self.isProse(token.kind) {
                     layoutManager.removeTemporaryAttribute(.spellingState, forCharacterRange: tokenRange)
@@ -184,6 +193,7 @@ final class SourceHighlighter {
             location = NSMaxRange(lineRange)
             record(lineStart: location, state: state, length: text.length)
         }
+        codeBlocks.removeAll { NSMaxRange($0.range) <= range.location || $0.range.location >= NSMaxRange(range) }
     }
 
     /// The state the line starting at `location` begins in, scanning down from as far as is known.
@@ -192,6 +202,28 @@ final class SourceHighlighter {
             scan(to: min(location, text.length), in: text)
         }
         return changes[changeIndex(containing: location)].state
+    }
+
+    /// Where the lines starting in the state the line at `location` starts in begin: for a line inside a fence, the line
+    /// after its opener. States must be known as far down as `location` (`state(at:in:)`).
+    func stateStart(containing location: Int) -> Int {
+        changes[changeIndex(containing: location)].start
+    }
+
+    /// Where the lines starting in the state that begins at `start` (`stateStart(containing:)`) end: where the next line in
+    /// another state starts, or the text's end, scanning down only as far as `length` past `start` to know. Nil when it's
+    /// further than that.
+    func stateEnd(from start: Int, within length: Int, in text: NSString) -> Int? {
+        let index = changeIndex(containing: start)
+        let limit = min(start + length, text.length)
+        if index + 1 == changes.count, scannedTo < limit {
+            scan(to: limit, in: text)
+        }
+        guard index + 1 < changes.count else {
+            return scannedTo >= text.length && text.length - start <= length ? text.length : nil
+        }
+        let end = changes[index + 1].start
+        return end - start <= length ? end : nil
     }
 
     /// Reads the lines from `scannedTo` down to the line starting at `end`, past every line that can't change the state.
@@ -358,118 +390,5 @@ final class SourceHighlighter {
             end -= 1
         }
         return NSRange(location: lineRange.location, length: end - lineRange.location)
-    }
-}
-
-extension SourceHighlighter {
-    /// Changes `base[range]`, each `offset` along: part of a `Tail`, never empty, and in order across its segments.
-    struct TailSegment {
-        let base: [MarkdownLineLexer.StateChange]
-        var range: Range<Int>
-        var offset: Int
-
-        init(_ base: [MarkdownLineLexer.StateChange], from start: Int = 0, offset: Int = 0) {
-            self.base = base
-            range = start..<base.count
-            self.offset = offset
-        }
-
-        var first: MarkdownLineLexer.StateChange { base[range.lowerBound].moved(by: offset) }
-        var last: MarkdownLineLexer.StateChange { base[range.upperBound - 1].moved(by: offset) }
-
-        /// The first index in `range` whose change starts after `location`.
-        func index(after location: Int) -> Int {
-            var low = range.lowerBound
-            var high = range.upperBound
-            while low < high {
-                let middle = (low + high) / 2
-                if base[middle].start + offset <= location {
-                    low = middle + 1
-                } else {
-                    high = middle
-                }
-            }
-            return low
-        }
-    }
-
-    /// The line states known from before an edit, past it, in the text as edited (`SourceHighlighter.invalidate`), down to
-    /// `knownTo`: a line starting at or after `from`, past the edit's last character, in the state they give it reads as it
-    /// did, and so does every line after it. They're held as segments of earlier arrays, each read in place at an offset,
-    /// so an edit copies only a few states however many there are.
-    struct Tail {
-        /// Segments of fewer changes than this are joined into one, so a run of edits, each adding a few, keeps few.
-        static let smallSegment = 128
-
-        private(set) var segments: [TailSegment]
-        var from: Int
-        var knownTo: Int
-
-        /// `segments`, opening with the state carried into the edit's end, with small neighbors joined.
-        init(_ segments: [TailSegment], from: Int, knownTo: Int) {
-            var joined: [TailSegment] = []
-            for segment in segments where !segment.range.isEmpty {
-                if let previous = joined.last, previous.range.count < Self.smallSegment, segment.range.count < Self.smallSegment {
-                    let changes = previous.base[previous.range].map { $0.moved(by: previous.offset) }
-                        + segment.base[segment.range].map { $0.moved(by: segment.offset) }
-                    joined[joined.count - 1] = TailSegment(changes)
-                } else {
-                    joined.append(segment)
-                }
-            }
-            self.segments = joined
-            self.from = from
-            self.knownTo = knownTo
-        }
-
-        func state(at location: Int) -> MarkdownLineLexer.State {
-            // The last segment starting at or above `location`, then its last change at or above it.
-            var low = 0
-            var high = segments.count - 1
-            while low < high {
-                let middle = (low + high + 1) / 2
-                if segments[middle].first.start <= location {
-                    low = middle
-                } else {
-                    high = middle - 1
-                }
-            }
-            let segment = segments[low]
-            return segment.base[max(segment.index(after: location) - 1, segment.range.lowerBound)].state
-        }
-
-        /// The segments holding the changes after `location`, each `delta` further along.
-        func segments(after location: Int, movedBy delta: Int) -> [TailSegment] {
-            segments.compactMap { segment in
-                var segment = segment
-                segment.range = segment.index(after: location)..<segment.range.upperBound
-                segment.offset += delta
-                return segment.range.isEmpty ? nil : segment
-            }
-        }
-
-        /// Hands `body` the changes after `location`, and at or above `limit`, in order.
-        func forEachChange(after location: Int, through limit: Int = .max, _ body: (MarkdownLineLexer.StateChange) -> Void) {
-            for segment in segments(after: location, movedBy: 0) {
-                for change in segment.base[segment.range] {
-                    let moved = change.moved(by: segment.offset)
-                    guard moved.start <= limit else {
-                        return
-                    }
-                    body(moved)
-                }
-            }
-        }
-
-        /// This tail after an edit above `from` that changed the text's length by `delta`.
-        func moved(by delta: Int) -> Tail {
-            Tail(segments(after: .min, movedBy: delta), from: from + delta, knownTo: knownTo + delta)
-        }
-    }
-}
-
-private extension MarkdownLineLexer.StateChange {
-    func moved(by delta: Int) -> Self {
-        Self(start: start + delta, state: state)
     }
 }

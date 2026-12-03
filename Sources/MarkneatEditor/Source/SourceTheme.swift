@@ -2,7 +2,8 @@ import AppKit
 import MarkneatKit
 
 /// Source mode's colors, one per token kind. Temporary attributes carry color only, so a heading is told apart by
-/// color, not weight. Every color is dynamic, so light and dark both hold.
+/// color, not weight. Every color is dynamic, so light and dark both hold. A fence's code keeps the text's color under
+/// its language's token colors (`SourceHighlighter+Code.swift`).
 public struct SourceTheme {
     public var accent: NSColor
 
@@ -21,7 +22,7 @@ public struct SourceTheme {
         case .fence:
             [.foregroundColor: NSColor.tertiaryLabelColor, .backgroundColor: NSColor.quaternarySystemFill]
         case .codeBlock:
-            [.foregroundColor: NSColor.systemPurple, .backgroundColor: NSColor.quaternarySystemFill]
+            [.backgroundColor: NSColor.quaternarySystemFill]
         case .link:
             [.foregroundColor: NSColor.linkColor]
         case .url, .thematicBreak, .frontMatter:

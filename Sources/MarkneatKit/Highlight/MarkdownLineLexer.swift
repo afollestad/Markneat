@@ -57,12 +57,16 @@ public enum MarkdownLineLexer {
         public let quoteDepth: Int
         /// The list indentation after those markers, which lines inside the block repeat before their own text.
         public let indent: Int
+        /// The language the opener's info string names (`CodeTokenizer.language(named:)`), which the lines inside are
+        /// colored as. Part of the state, so an edit to the info string recolors the block.
+        public let language: CodeLanguage?
 
-        public init(character: UInt16, length: Int, quoteDepth: Int = 0, indent: Int = 0) {
+        public init(character: UInt16, length: Int, quoteDepth: Int = 0, indent: Int = 0, language: CodeLanguage? = nil) {
             self.character = character
             self.length = length
             self.quoteDepth = quoteDepth
             self.indent = indent
+            self.language = language
         }
     }
 
@@ -219,11 +223,13 @@ private struct Lexer {
         }
         let quotes = tokens.filter { $0.kind == .quoteMarker }
         let quoteEnd = quotes.last?.range.upperBound ?? 0
+        let info = String(utf16CodeUnits: Array(units[fence.end...]), count: units.count - fence.end)
         return MarkdownLineLexer.OpenFence(
             character: fence.character,
             length: fence.length,
             quoteDepth: quotes.count,
-            indent: max(0, contentStart - quoteEnd)
+            indent: max(0, contentStart - quoteEnd),
+            language: CodeTokenizer.language(named: info)
         )
     }
 

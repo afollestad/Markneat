@@ -42,7 +42,8 @@ struct MarkdownLineLexerTests {
     @Test
     func fencesCarryStateAcrossLines() {
         let open = MarkdownLineLexer.lex("```swift", startingIn: .normal)
-        #expect(open.next == .fencedCode(MarkdownLineLexer.OpenFence(character: MarkdownLineLexer.backtick, length: 3)))
+        let swift = CodeTokenizer.language(named: "swift")
+        #expect(open.next == .fencedCode(MarkdownLineLexer.OpenFence(character: MarkdownLineLexer.backtick, length: 3, language: swift)))
         let inside = MarkdownLineLexer.lex("# not a heading", startingIn: open.next)
         #expect(inside.tokens == [MarkdownLineToken(0..<15, .codeBlock)])
         #expect(inside.next == open.next)
@@ -50,6 +51,32 @@ struct MarkdownLineLexerTests {
         #expect(MarkdownLineLexer.lex("````", startingIn: open.next).next == .normal)
         #expect(MarkdownLineLexer.lex("~~~", startingIn: open.next).next == open.next)
         #expect(MarkdownLineLexer.lex("``` not ` a fence", startingIn: .normal).next == .normal)
+    }
+
+    /// A fence knows the language its info string's first word names, as the rendered view reads it, so its lines are
+    /// colored as that language; a fence naming none, or one the tokenizer doesn't know, has none.
+    @Test
+    func fencesKnowTheirLanguage() {
+        func language(opening line: String) -> CodeLanguage? {
+            guard case .fencedCode(let open) = MarkdownLineLexer.lex(line, startingIn: .normal).next else {
+                Issue.record("\(line) opened no fence")
+                return nil
+            }
+            #expect(MarkdownLineLexer.state(after: line, startingIn: .normal) == .fencedCode(open))
+            return open.language
+        }
+        #expect(language(opening: "```Swift title=\"Trains\"") == CodeTokenizer.language(named: "swift"))
+        #expect(language(opening: "> ~~~ py") == CodeTokenizer.language(named: "python"))
+        #expect(language(opening: "- ```\tjson") == CodeTokenizer.language(named: "json"))
+        #expect(language(opening: "```") == nil)
+        #expect(language(opening: "```mermaid") == nil)
+
+        let changes = MarkdownLineLexer.stateChanges(in: "```rust\nfn main() {}\n```\n")
+        guard case .fencedCode(let open) = changes[1].state else {
+            Issue.record("No fence in \(changes)")
+            return
+        }
+        #expect(open.language == CodeTokenizer.language(named: "rust"))
     }
 
     /// A fence in a quote or a list item closes behind the same quote markers and indent, and ends with its quote.

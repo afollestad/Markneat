@@ -36,7 +36,8 @@ struct EditorWindowTests {
         #expect(color(at: 9) == .tertiaryLabelColor)
         #expect(color(at: 22) == .systemPurple)
         // A `#` inside a fence is code, not a heading: the fence's state carried down from the line opening it.
-        #expect(color(at: 35) == .systemPurple)
+        #expect(color(at: 35) == nil)
+        #expect(layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: 35, effectiveRange: nil) as? NSColor == .quaternarySystemFill)
     }
 
     /// ⌘⌫ is no menu's key equivalent, so a focused text view gets it and deletes to the start of the line.

@@ -17,10 +17,10 @@ extension EditorWindowTests {
         defer { host.close() }
         let textView = try #require(controller.textView)
         let layoutManager = try #require(textView.layoutManager)
-        func colorOfLastLine() -> NSColor? {
+        func colorOfLastLine(_ attribute: NSAttributedString.Key = .foregroundColor) -> NSColor? {
             let text = textView.string as NSString
             let index = text.range(of: "inside the fence", options: .backwards).location
-            return layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+            return layoutManager.temporaryAttribute(attribute, atCharacterIndex: index, effectiveRange: nil) as? NSColor
         }
         func drawAtTheEnd() {
             textView.scrollToEndOfDocument(nil)
@@ -28,7 +28,7 @@ extension EditorWindowTests {
         }
 
         drawAtTheEnd()
-        #expect(colorOfLastLine() == .systemPurple)
+        #expect(colorOfLastLine(.backgroundColor) == .quaternarySystemFill)
 
         // Opened at the top, a fence makes the one far down its closer: the last line is a heading's again.
         textView.insertText("```\n", replacementRange: NSRange(location: 0, length: 0))
@@ -37,7 +37,8 @@ extension EditorWindowTests {
 
         textView.insertText("", replacementRange: NSRange(location: 0, length: 4))
         drawAtTheEnd()
-        #expect(colorOfLastLine() == .systemPurple)
+        #expect(colorOfLastLine() == nil)
+        #expect(colorOfLastLine(.backgroundColor) == .quaternarySystemFill)
     }
 
     /// A file ending in a fence's closer and a line feed: what's typed after it, from the line at the very end, isn't
@@ -75,8 +76,8 @@ extension EditorWindowTests {
         textView.scrollToEndOfDocument(nil)
         textView.viewWillDraw()
         let index = (textView.string as NSString).range(of: "still code").location
-        let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
-        #expect(color == .systemPurple)
+        let color = layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        #expect(color == .quaternarySystemFill)
     }
 
     /// After edits anywhere (fences opened and closed, front matter, CRLFs, deletions), several at a time and often near
