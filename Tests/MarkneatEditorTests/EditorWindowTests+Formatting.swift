@@ -399,6 +399,72 @@ extension EditorWindowTests {
         editing.focused?.paste(nil)
         #expect(editing.markdown == "A [link](https://a.example) [here](https://b.example).\n")
     }
+
+    /// An address pasted over a selected address replaces it (linked or not, in a heading too, and with the blanks
+    /// selected beside it), as a paste replaces any text it doesn't link: linked to the pasted one, the text would show
+    /// one address and go to another. Words holding an address, a link's own words, and a file's name linking to that
+    /// file are linked to the pasted address still.
+    @Test(arguments: [
+        ("See https://old.example now\n", 4, 19, "See https://new.example now\n"),
+        ("See www.old.example now\n", 4, 15, "See https://new.example now\n"),
+        ("See <https://old.example> now\n", 4, 19, "See https://new.example now\n"),
+        ("Mail me@old.example now\n", 5, 14, "Mail https://new.example now\n"),
+        ("See [https://old.example](https://old.example) now\n", 4, 19, "See https://new.example now\n"),
+        ("See `https://old.example` now\n", 4, 19, "See https://new.example now\n"),
+        ("Call <tel:+1555> now\n", 5, 9, "Call https://new.example now\n"),
+        ("# https://old.example docs\n", 0, 19, "# https://new.example docs\n"),
+        ("See https://old.example now\n", 3, 21, "See<https://new.example>now\n"),
+        ("See https://old.example now\n", 0, 23, "[See https://old.example](https://new.example) now\n"),
+        ("See [the site](https://old.example) now\n", 4, 8, "See [the site](https://new.example) now\n"),
+        ("See [README.md](README.md) now\n", 4, 9, "See [README.md](https://new.example) now\n")
+    ])
+    func anAddressPastedOverAnAddressReplacesIt(source: String, offset: Int, length: Int, expected: String) {
+        let editing = Editing(source)
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("https://new.example", forType: .string)
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: offset), focus: DocumentPosition(index: 0, offset: offset + length))
+        editing.focused?.paste(nil)
+        #expect(editing.markdown == expected)
+    }
+
+    /// An address just typed, which nothing links until a save writes it, is an address all the same: one pasted over
+    /// it replaces it.
+    @Test
+    func anAddressPastedOverATypedAddressReplacesIt() {
+        let editing = Editing("See  now\n")
+        defer { editing.close() }
+        editing.place(0, 4)
+        Self.typeEach("https://old.example", in: editing)
+        #expect(editing.document.content(at: 0).inlineStyles.isEmpty)
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("https://new.example", forType: .string)
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        editing.focused?.paste(nil)
+        #expect(editing.markdown == "See https://new.example now\n")
+    }
+
+    /// A bare link's text put in whole as words keeps the link (`aTransformationOverABareLinkKeepsTheLink`), and is a
+    /// link's own words from then on: an address pasted over them is where they go.
+    @Test
+    func anAddressPastedOverABareLinksWordsLinksThem() {
+        let editing = Editing("See https://old.example now\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        editing.type("docs")
+        #expect(editing.markdown == "See [docs](https://old.example) now\n")
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("https://new.example", forType: .string)
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 8))
+        editing.focused?.paste(nil)
+        #expect(editing.markdown == "See [docs](https://new.example) now\n")
+    }
 }
 
 private extension LeafContent {

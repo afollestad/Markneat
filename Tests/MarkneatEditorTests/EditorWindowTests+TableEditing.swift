@@ -85,6 +85,20 @@ extension EditorWindowTests {
         #expect(editing.markdown == "| [apples](https://apples.example) | [shop](https://shop.example) |\n| - | - |\n")
     }
 
+    /// An address pasted over a cell's address replaces it, as in a paragraph, rather than linking one to the other.
+    @Test
+    func anAddressPastedOverACellsAddressReplacesIt() {
+        let editing = Editing("| apples | https://old.example |\n| - | - |\n")
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("https://new.example", forType: .string)
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 26))
+        editing.list.paste(asPlainText: false)
+        #expect(editing.markdown == "| apples | https://new.example |\n| - | - |\n")
+    }
+
     /// `/` as an empty cell's text offers what a cell takes, a link, whose card opens once the `/` goes; the menu goes
     /// once the caret leaves the cell.
     @Test

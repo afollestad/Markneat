@@ -212,7 +212,8 @@ extension BlockListView {
     // MARK: - Pasted links
 
     /// A web or mail address pasted over text selected in one paragraph or heading, or one table cell, links the text to
-    /// it rather than replacing it. Returns whether it did.
+    /// it rather than replacing it; but not an address selected alone, which the paste replaces as it would any text:
+    /// linked, it would show one address and go to another. Returns whether it took the paste.
     func pasteLinkOverSelection() -> Bool {
         guard let string = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !string.contains(where: \.isWhitespace), case .web = LinkTarget(destination: string, document: nil),
@@ -221,15 +222,16 @@ extension BlockListView {
             return false
         }
         let kind = document.leaves[range.start.index].kind
-        let inCell = { self.shownInlineText(of: range.start.index, covering: range.start.offset..<range.end.offset) != nil }
-        guard Self.isInline(kind) || (Self.holdsCells(kind) && inCell()) else {
+        let offsets = range.start.offset..<range.end.offset
+        guard Self.isInline(kind) || Self.holdsCells(kind), let text = shownInlineText(of: range.start.index, covering: offsets),
+              !text.content.isAddress(text.local(offsets)) else {
             return false
         }
         let selection = selection
         let committed = commitStructural(touching: range.start.index, named: "Link", selection: selection, changing: [range.start.index]) {
             // The selection's offsets are the view's.
             reconcile([range.start.index], in: &$0)
-            $0.setLink(string, in: range.start.offset..<range.end.offset, at: range.start.index)
+            $0.setLink(string, in: offsets, at: range.start.index)
         }
         if committed {
             select(anchor: range.start, focus: range.end)

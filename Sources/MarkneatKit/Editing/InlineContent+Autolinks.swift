@@ -335,7 +335,33 @@ extension InlineContent {
 
     /// Whether GFM ends a bare link before `unit`: a blank, a line break, or `<`.
     private static func endsLink(_ unit: UInt16) -> Bool {
-        unit == 0x3C || (Unicode.Scalar(unit)?.properties.isWhitespace ?? false)
+        unit == 0x3C || isBlank(unit)
+    }
+
+    /// Whether the text in `range`, less the blanks at its ends, is one address and nothing more: text GFM links by
+    /// itself (`ownAddress(_:)`), linked or not (one just typed has no link until a save writes it), or an autolink's
+    /// text showing where it goes where `ownAddress` refuses it (`<tel:…>`, which GFM links only in `<…>`). Not another
+    /// link's text that is its destination too (`[README.md](README.md)`), which is a name.
+    public func isAddress(_ range: Range<Int>) -> Bool {
+        let units = Array(text.utf16)
+        var range = range.clamped(to: 0..<units.count)
+        while let first = range.first, Self.isBlank(units[first]) {
+            range = (first + 1)..<range.upperBound
+        }
+        while let last = range.last, Self.isBlank(units[last]) {
+            range = range.lowerBound..<last
+        }
+        let shown = String(decoding: units[range], as: UTF16.self)
+        return Self.ownAddress(shown) != nil || spans.contains { span in
+            guard span.range == range, case .link(let link) = span.style else {
+                return false
+            }
+            return link.form == .autolink && link.ownAddressScheme(showing: shown) != nil
+        }
+    }
+
+    private static func isBlank(_ unit: UInt16) -> Bool {
+        Unicode.Scalar(unit)?.properties.isWhitespace ?? false
     }
 
     /// The destination GFM gives `text` alone, as typed, when it reads as one link over all of it showing its own
