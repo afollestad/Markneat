@@ -88,7 +88,7 @@ extension BlockListCanvas {
         return text.string(in: Range(list.accessibilitySelectedRange()) ?? 0..<0)
     }
 
-    /// Text an assistive app inserts (VoiceOver's, dictation's) goes in as typed over the selection.
+    /// Text an assistive app inserts (VoiceOver's) goes in as typed over the selection.
     override func setAccessibilitySelectedText(_ string: String?) {
         _ = list?.insertOverSelection(string ?? "")
     }

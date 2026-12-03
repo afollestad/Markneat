@@ -76,6 +76,19 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(pasting.document).bytes) == "See <https://other.example> now\n")
     }
 
+    /// Make Upper Case over a bare link selected whole puts its text in whole, which is the link's text still, where a
+    /// key typed over it drops the link.
+    @Test
+    func aTransformationOverABareLinkKeepsTheLink() throws {
+        let editing = Editing("See www.example.com now\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        let view = try #require(editing.focused)
+        view.setSelectedRange(NSRange(location: 4, length: 15))
+        view.uppercaseWord(nil)
+        #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See [WWW.EXAMPLE.COM](http://www.example.com) now\n")
+    }
+
     /// Typed on into a link that has followed its address, a character joins the spans the block now shows: a typo fixed
     /// in a URL or an address stays one link, and text typed against a link in bold stays one bold run.
     @Test(arguments: [

@@ -77,8 +77,8 @@ extension InlineContent {
     /// (`replacing(_:with:)`).
     public func followingTyping(typed: Range<Int>, replacing removed: Int, composed: Bool = false) -> InlineContent {
         var content = self
-        // One character, a key, or a composition, typed a key at a time: text put in whole otherwise (a transformation,
-        // dictation) is the link's text, kept as a Replace keeps it.
+        // One character, a key, or a composition, typed a key at a time: text put in whole otherwise (a transformation)
+        // is the link's text, kept as a Replace keeps it.
         if removed > 0, !typed.isEmpty, typed.upperBound <= length, spans.contains(where: { $0.range == typed && $0.style.autolink != nil }),
            composed || String(decoding: Array(text.utf16)[typed], as: UTF16.self).count == 1 {
             content.spans.removeAll { $0.range == typed && $0.style.autolink != nil }

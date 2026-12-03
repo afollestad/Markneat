@@ -372,7 +372,7 @@ extension DocumentEditTests {
     }
 
     /// Typed over whole, a bare link goes only for a key, or a composition however long: text put in whole otherwise
-    /// (Make Upper Case, dictation) takes the link, as a Replace's does.
+    /// (Make Upper Case) takes the link, as a Replace's does.
     @Test
     func onlyAKeyTypedOverABareLinkDropsIt() {
         let link = InlineStyle.link(LinkSpec(destination: "http://www.example.com", form: .autolink))

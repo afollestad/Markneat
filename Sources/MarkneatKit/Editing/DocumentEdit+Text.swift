@@ -202,7 +202,7 @@ extension InlineStyle {
 }
 
 /// Replacing text that can run across leaves, as text typed over a selection would: what Writing Tools and assistive
-/// apps (VoiceOver's text insertion, dictation) hand the editor as plain strings with line breaks in them.
+/// apps (VoiceOver's text insertion) hand the editor as plain strings with line breaks in them.
 extension MarkdownDocument {
     /// Replaces the text from `start` to `end` with `string`, keeping the display offsets exactly as `string` lays them
     /// out (a break for each line feed), so a caller tracking offsets across the leaves (`DocumentText`) can go on
