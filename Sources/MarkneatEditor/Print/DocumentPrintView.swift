@@ -15,7 +15,8 @@ public final class DocumentPrintView: NSView {
 
     public let title: String
     let list: BlockListView
-    private let printInfo: NSPrintInfo
+    /// What prints; `nil` in a view that's only drawn.
+    private let printInfo: NSPrintInfo?
     /// The page the layout and its pages are cut for: Page Setup's, until the print panel changes the paper.
     private var laidOutPage: NSSize
     private var isPrepared = false
@@ -26,7 +27,7 @@ public final class DocumentPrintView: NSView {
 
     /// Lays `document` out for the paper and margins of `printInfo` (a copy of it, with a header and footer, is what
     /// prints), in `theme`'s fonts and spacing at paper's text size. Call `prepare(progress:)` before printing.
-    public init(
+    public convenience init(
         document: MarkdownDocument,
         title: String,
         theme: EditorTheme,
@@ -34,12 +35,36 @@ public final class DocumentPrintView: NSView {
         allowsRemoteImages: Bool,
         printInfo: NSPrintInfo
     ) {
-        self.title = title
         let info = printInfo.copy() as? NSPrintInfo ?? NSPrintInfo()
         info.dictionary()[NSPrintInfo.AttributeKey.headerAndFooter] = true
         info.isHorizontallyCentered = false
         info.isVerticallyCentered = false
-        self.printInfo = info
+        self.init(
+            document: document,
+            title: title,
+            theme: theme,
+            imageDirectory: imageDirectory,
+            allowsRemoteImages: allowsRemoteImages,
+            page: Self.pageSize(of: info),
+            printInfo: info
+        )
+    }
+
+    /// Lays `document` out for pages of `page`'s size, its images from `images` where that isn't the store every
+    /// window shares. With no `printInfo` the view is only ever drawn, never printed (`DocumentThumbnail`): making an
+    /// `NSPrintInfo` asks the print system for the Mac's printers and paper, which a sandboxed extension is refused.
+    init(
+        document: MarkdownDocument,
+        title: String,
+        theme: EditorTheme,
+        imageDirectory: URL?,
+        allowsRemoteImages: Bool,
+        images: ImageStore? = nil,
+        page: NSSize,
+        printInfo: NSPrintInfo?
+    ) {
+        self.title = title
+        self.printInfo = printInfo
         list = BlockListView(theme: EditorTheme(
             textSize: (theme.textSize * Self.paperScale).rounded(),
             accent: theme.accent,
@@ -49,7 +74,6 @@ public final class DocumentPrintView: NSView {
             lineSpacing: theme.lineSpacing,
             columnWidth: nil
         ))
-        let page = Self.pageSize(of: info)
         laidOutPage = page
         super.init(frame: NSRect(origin: .zero, size: page))
         appearance = NSAppearance(named: .aqua)
@@ -57,6 +81,10 @@ public final class DocumentPrintView: NSView {
         list.hasVerticalScroller = false
         list.drawsBackground = false
         list.frame = NSRect(origin: .zero, size: page)
+        // Before the list takes the document, whose first blocks it shows, and loads the images of, at once.
+        if let images {
+            list.imageStore = images
+        }
         list.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
         list.setDocument(document.removingFrontMatter(), keepingPlace: false)
         addSubview(list)
@@ -134,7 +162,7 @@ public final class DocumentPrintView: NSView {
 
     /// An operation printing this view, with the print panel; or, given `pdf`, saving it there as a PDF without one.
     public func operation(savingPDFTo pdf: URL? = nil) -> NSPrintOperation {
-        let info = printInfo.copy() as? NSPrintInfo ?? printInfo
+        let info = printInfo?.copy() as? NSPrintInfo ?? printInfo ?? NSPrintInfo()
         if let pdf {
             info.jobDisposition = .save
             info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = pdf

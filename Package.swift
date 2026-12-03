@@ -51,11 +51,17 @@ let package = Package(
             exclude: guidanceFiles(in: "App", "ViewModels", "Views", "Views/Settings", "Views/Sidebar/Drag"),
             swiftSettings: mainActorByDefault
         ),
-        // The Quick Look preview extension `scripts/build.sh` embeds in the app: an app extension's executable starts at
-        // `NSExtensionMain`, which loads the principal class its Info.plist names, so the target has no `main`.
+        // The Quick Look extensions `scripts/build.sh` embeds in the app: an app extension's executable starts at
+        // `NSExtensionMain`, which loads the principal class its Info.plist names, so these targets have no `main`.
         .executableTarget(
             name: "MarkneatQuickLookPreview",
             dependencies: ["MarkneatKit"],
+            swiftSettings: upcomingFeatures + [.unsafeFlags(["-application-extension"])],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
+        ),
+        .executableTarget(
+            name: "MarkneatQuickLookThumbnail",
+            dependencies: ["MarkneatKit", "MarkneatEditor"],
             swiftSettings: upcomingFeatures + [.unsafeFlags(["-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
         ),

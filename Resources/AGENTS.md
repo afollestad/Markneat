@@ -2,7 +2,7 @@
 
 These instructions cover the app bundle inputs under `Resources/`.
 
-- These are not SwiftPM resources; `scripts/build.sh` copies `Info.plist`, makes each extension's bundle around its `<product>-Info.plist`, and compiles `Assets.xcassets` and `AppIcon.icon` with `actool`.
+- These are not SwiftPM resources; `scripts/build.sh` copies `Info.plist`, makes each extension's bundle around its `<product>-Info.plist`, and compiles `Assets.xcassets` and `AppIcon.icon` with `actool`, the catalog once more for the extensions.
 - `Info.plist` is the version source (`CFBundleShortVersionString`, `CFBundleVersion`). Read the running version from the bundle at runtime; never restate it.
 - Keep `CFBundleExecutable` equal to the SwiftPM executable product name in `Package.swift`, in an extension's plist too, where `NSExtensionPrincipalClass` also starts with it.
 - **Give an extension's plist no version or minimum macOS keys, and an identifier under `com.afollestad.markneat.`;** `scripts/build.sh` adds the app's versions and moves the identifier under the debug build's.

@@ -4,7 +4,8 @@ These instructions cover developer scripts under `scripts/`; `scripts/ci/AGENTS.
 
 - Start every shell entry point with `#!/bin/bash` and `set -euo pipefail`, keep it executable, and source `scripts/lib/common.sh`, which sets `PATH`, moves to the repo root, and provides `app_path`, `dsyms_path`, and `run_filtered`.
 - Keep `.app` bundle layout knowledge in `scripts/build.sh`; other scripts locate the bundle and release dSYMs through `app_path` and `dsyms_path`.
-- **Give an app extension no network entitlement, and sign it before the app** (`sign_extensions` in `scripts/build.sh`): a preview must never reach the web, and the app's signature seals its extensions' as it finds them.
+- **Give an app extension no network entitlement, and sign it before the app** (`sign_extensions` in `scripts/build.sh`): a preview or thumbnail must never reach the web, and the app's signature seals its extensions' as it finds them.
+- **Give the thumbnail extension no file access beyond the sandbox's own** (`Config/Extensions/MarkneatQuickLookThumbnail.entitlements`): Finder makes thumbnails for files nobody chose, so reading an image beside one would make macOS ask for its folder, as Markneat, unprompted.
 - Route every compiling `swift build` and `swift test` through `run_filtered`, so raw logs land in `.build/logs/` and xcsift's summary in the matching `.toon` file that `test.sh`'s warnings gate reads.
 - Expand possibly empty arrays as `${array[@]+"${array[@]}"}`; macOS's bash 3.2 treats a bare empty expansion as unbound under `set -u`.
 - Keep honoring `CI=true` (setup skips the hooks, and `test.sh` writes and checks test event streams); the workflows in `.github/workflows/` run `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` unchanged.

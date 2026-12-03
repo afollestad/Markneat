@@ -33,6 +33,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |
+| `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, likewise |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
 | `Config` | The debug build's signing requirement, and the entitlements `./scripts/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
@@ -120,12 +121,16 @@ Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.mark
 
 ## Quick Look
 
-Pressing Space on a Markdown file in Finder shows it through `MarkneatQuickLookPreview`, an app extension inside the app (`Contents/PlugIns`). SwiftPM builds it as an executable, and `./scripts/build.sh` makes that a bundle with `Resources/MarkneatQuickLookPreview-Info.plist`, gives it the app's versions, and signs it with `Config/Extensions/MarkneatQuickLookPreview.entitlements`. Its page is `PreviewPage` in `MarkneatKit`: Export as HTML's page and style, in Markneat's default look.
+Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Finder: `MarkneatQuickLookPreview` when you press Space, and `MarkneatQuickLookThumbnail` as a file's icon. SwiftPM builds each as an executable, and `./scripts/build.sh` makes it a bundle with `Resources/<product>-Info.plist`, gives it the app's versions, and signs it with `Config/Extensions/<product>.entitlements`.
 
-- **Trying it:** macOS registers the extension when the app opens, so `./scripts/run.sh -b`, then press Space on a file in Finder or run `qlmanage -p note.md`. A rebuild replaces the bundle, which drops the registration until the app opens again.
-- **Dev beside a release:** Markneat Dev's extension has its own identifier (`com.afollestad.markneat.debug.quicklook-preview`), so with a released Markneat installed too, macOS picks between them. `pluginkit -m -p com.apple.quicklook.preview` lists them, `pluginkit -e ignore -i com.afollestad.markneat.quicklook-preview` leaves the dev build's, and `-e default` undoes that.
-- **What it may read:** the extension is sandboxed with read-only access to the disk, so it can show the images beside a note, and no network access. Quick Look's web view runs a page's scripts and loads whatever it names, so the page holds none of a note's own HTML: an HTML block shows as the editor shows it.
-- **Privacy prompts:** reading an image in a folder macOS guards, such as Documents or iCloud Drive, makes it ask once, as Markneat, unless Markneat already has that folder; the note itself never asks.
+- **The preview** is `PreviewPage` in `MarkneatKit`: Export as HTML's page and style, in Markneat's default look.
+- **The thumbnail** is `DocumentThumbnail` in `MarkneatEditor`: the first page of the print layout on a small sheet, with placeholders for its images.
+
+- **Trying the preview:** macOS registers the extensions when the app opens, so `./scripts/run.sh -b`, then press Space on a file in Finder or run `qlmanage -p note.md`. A rebuild replaces the bundle, which drops the registration until the app opens again.
+- **Trying the thumbnail:** macOS picks what makes a file type's thumbnails the first time it needs one after you log in, and keeps to it until you log out; for Markdown that's its own plain-text thumbnail unless Markneat's extension is registered by then. So open the app, log out and back in without rebuilding, then look at Markdown files in Finder's icon view. `qlmanage -t` never asks an extension.
+- **Dev beside a release:** Markneat Dev's extensions have their own identifiers (`com.afollestad.markneat.debug.quicklook-preview` and `…quicklook-thumbnail`), so with a released Markneat installed too, macOS picks between them. `pluginkit -m -p com.apple.quicklook.preview` lists the previews, `pluginkit -e ignore -i com.afollestad.markneat.quicklook-preview` leaves the dev build's, and `-e default` undoes that.
+- **What they may read:** both are sandboxed with no network access. The preview may read the whole disk, so it can show the images beside a note; the thumbnail reads only the file it's handed. Quick Look's web view runs a page's scripts and loads whatever it names, so the preview's page holds none of a note's own HTML: an HTML block shows as the editor shows it.
+- **Privacy prompts:** the preview reading an image in a folder macOS guards, such as Documents or iCloud Drive, makes it ask once, as Markneat, unless Markneat already has that folder; the note itself never asks. Finder makes thumbnails for files nobody chose, so the thumbnail reads no images and never asks.
 
 ## iCloud
 

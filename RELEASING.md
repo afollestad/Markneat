@@ -98,7 +98,7 @@ Apart from the provisioning profile, none of these values are app-specific, so o
 
 ### Provisioning profile
 
-Releases embed a Developer ID provisioning profile, without which macOS won't let them use iCloud sync. `scripts/build.sh` refuses a signed release without a usable one, and `scripts/ci/verify-release-app.sh` checks the result. The Quick Look extension inside the app needs no profile: the build signs it with the same certificate and its own sandbox entitlements (`Config/Extensions/`), and the same script holds it to exactly those.
+Releases embed a Developer ID provisioning profile, without which macOS won't let them use iCloud sync. `scripts/build.sh` refuses a signed release without a usable one, and `scripts/ci/verify-release-app.sh` checks the result. The Quick Look extensions inside the app need no profile: the build signs each with the same certificate and its own sandbox entitlements (`Config/Extensions/`), and the same script holds it to exactly those.
 
 1. In Certificates, Identifiers & Profiles, the App ID `com.afollestad.markneat` needs **iCloud** (Include CloudKit support) with the container `iCloud.com.afollestad.markneat`, and **Push Notifications**, which needs no certificate. Save the App ID after changing either.
 2. Profiles → **+** → Distribution → **Developer ID**, for that App ID and the Developer ID Application certificate. Download it.

@@ -37,7 +37,7 @@ bin_path=$("${swift_build[@]}" --show-bin-path)
 # The app extensions the bundle carries in `Contents/PlugIns`. SwiftPM builds no bundles, so each is an executable
 # product, made into `<product>.appex` below from `Resources/<product>-Info.plist` and signed with
 # `Config/Extensions/<product>.entitlements`.
-extensions=(MarkneatQuickLookPreview)
+extensions=(MarkneatQuickLookPreview MarkneatQuickLookThumbnail)
 for extension in "${extensions[@]}"; do
   run_filtered "build-$extension" swift build -c "$configuration" --product "$extension" ${build_flags[@]+"${build_flags[@]}"}
 done
@@ -70,7 +70,8 @@ done
 # SwiftPM can't compile asset catalogs or Icon Composer documents, so actool builds Assets.car and AppIcon.icns.
 # Pass absolute paths: actool runs in a shared daemon that resolves relative ones against its own working directory.
 partial_plist=$(mktemp -t markneat-actool)
-trap 'rm -f "$partial_plist" "${entitlements_file:-}"' EXIT
+extension_assets=$(mktemp -d -t markneat-extension-assets)
+trap 'rm -rf "$partial_plist" "$extension_assets" "${entitlements_file:-}"' EXIT
 if ! actool_output=$(xcrun actool "$repo_root/Resources/Assets.xcassets" "$repo_root/Resources/AppIcon.icon" \
   --compile "$app/Contents/Resources" \
   --platform macosx \
@@ -107,6 +108,18 @@ else
   strip -rSTx "$app/Contents/MacOS/$app_name"
 fi
 
+# Each extension carries the accent color in a catalog of its own, without the app's icon: its sandbox may keep it out of
+# the app's bundle, where the app's catalog is.
+if ! actool_output=$(xcrun actool "$repo_root/Resources/Assets.xcassets" \
+  --compile "$extension_assets" \
+  --platform macosx \
+  --minimum-deployment-target 26.0 \
+  --output-format human-readable-text \
+  --errors --warnings 2>&1); then
+  echo "$actool_output" >&2
+  exit 1
+fi
+
 # Each extension takes the app's versions and minimum macOS version, so its plist restates none of them, and an
 # identifier under the app's own, as an embedded extension's must be: the dev build's then differs from the release's,
 # so both can be installed.
@@ -116,8 +129,9 @@ plist_value() {
 app_identifier=$(plist_value CFBundleIdentifier "$app/Contents/Info.plist")
 for extension in "${extensions[@]}"; do
   appex="$app/Contents/PlugIns/$extension.appex"
-  mkdir -p "$appex/Contents/MacOS"
+  mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
   cp "$bin_path/$extension" "$appex/Contents/MacOS/"
+  cp "$extension_assets/Assets.car" "$appex/Contents/Resources/"
   cp "Resources/$extension-Info.plist" "$appex/Contents/Info.plist"
   identifier=$(plist_value CFBundleIdentifier "$appex/Contents/Info.plist")
   /usr/libexec/PlistBuddy \

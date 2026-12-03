@@ -83,6 +83,12 @@ nonisolated public final class ImageStore: Sendable {
         self.init(clock: clock, pinning: nil)
     }
 
+    /// A store that holds no image and never loads one, so each shows as its placeholder: a file's thumbnail reads
+    /// nothing but the file (`DocumentThumbnail`).
+    static func loadingNothing() -> ImageStore {
+        ImageStore(clock: ContinuousClock(), pinning: [])
+    }
+
     /// `pinning` makes a frozen store, holding those images.
     private init(clock: some Clock<Duration> & Sendable, pinning pinned: [DecodedImage]?) {
         elapsed = Self.elapsed(on: clock)

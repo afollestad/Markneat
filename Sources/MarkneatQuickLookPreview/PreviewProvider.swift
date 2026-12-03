@@ -22,11 +22,10 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     /// margins, at a page's proportions.
     private static let contentSize = CGSize(width: 860, height: 1_100)
 
-    /// The app's accent as it resolves in the light and dark appearances, read from the app this extension sits in
-    /// (`Markneat.app/Contents/PlugIns/`), whose asset catalog holds it; the style sheet's own red if that fails.
+    /// The app's accent as it resolves in the light and dark appearances, from the catalog `scripts/build.sh` gives
+    /// each extension; the style sheet's own red if that fails.
     private static let accent: ExportStyle.Accent = {
-        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard let bundle = Bundle(url: app), let color = NSColor(named: "AccentColor", bundle: bundle) else {
+        guard let color = NSColor(named: "AccentColor") else {
             return .fallback
         }
         return ExportStyle.Accent(light: hex(color, in: .aqua), dark: hex(color, in: .darkAqua))

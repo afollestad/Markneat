@@ -31,18 +31,9 @@ public struct PreviewPage: Sendable, Equatable {
     /// The preview of the note at `url` in `look`, reading no more of the file than `sourceLimit`. Throws when the
     /// file can't be read or isn't text (`MarkdownFileError.binary`).
     public static func load(_ url: URL, look: ExportStyle.Look) throws -> PreviewPage {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        // One byte more than shown tells a note that ends at the limit from one that goes on. A read may return less
-        // than asked for before the file's end, which would pass for a whole note cut mid-character.
-        var data = Data()
-        while data.count <= sourceLimit, let more = try handle.read(upToCount: sourceLimit + 1 - data.count), !more.isEmpty {
-            data.append(more)
-        }
-        let start = self.start(of: data, limit: sourceLimit)
-        let decoded = try TextDecoder.decode(start.data)
+        let start = try MarkdownFileStart(of: url, limit: sourceLimit)
         return page(
-            of: MarkdownParser.parse(SourceBuffer(bytes: decoded.utf8)),
+            of: start.document,
             title: url.deletingPathExtension().lastPathComponent,
             look: look,
             imagesIn: url.deletingLastPathComponent(),
@@ -102,52 +93,6 @@ public struct PreviewPage: Sendable, Equatable {
         }
 
         """
-
-    /// The start of a file's `data` to show, no longer than `limit`, and whether the file goes on past it. A longer
-    /// file is cut back to the end of its last whole line, so no character is split (which would read as another
-    /// encoding, or none) and no line shows half; one with no line end that soon, back to a whole character.
-    static func start(of data: Data, limit: Int) -> (data: Data, isCut: Bool) {
-        guard data.count > limit else {
-            return (data, false)
-        }
-        let bytes = [UInt8](data.prefix(limit))
-        if bytes.starts(with: TextEncoding.utf16BigEndianBOM) || bytes.starts(with: TextEncoding.utf16LittleEndianBOM) {
-            return (Data(utf16Start(of: bytes, bigEndian: bytes.starts(with: TextEncoding.utf16BigEndianBOM))), true)
-        }
-        if let lineEnd = bytes.lastIndex(of: 0x0A) {
-            return (Data(bytes[...lineEnd]), true)
-        }
-        // No line end: back past a UTF-8 character's continuation bytes and the byte that starts it.
-        var end = bytes.count
-        while end > 0, bytes[end - 1] & 0xC0 == 0x80 {
-            end -= 1
-        }
-        if end > 0, bytes[end - 1] >= 0xC0 {
-            end -= 1
-        }
-        return (Data(bytes[..<end]), true)
-    }
-
-    /// UTF-16 `bytes`, a byte order mark first, cut back to the end of the last whole line; with no line end, to a
-    /// whole character, a lone leading surrogate at the end dropped.
-    private static func utf16Start(of bytes: [UInt8], bigEndian: Bool) -> ArraySlice<UInt8> {
-        var end = bytes.count - bytes.count % 2
-        let unit = { (index: Int) in
-            let (high, low) = bigEndian ? (bytes[index], bytes[index + 1]) : (bytes[index + 1], bytes[index])
-            return UInt16(high) << 8 | UInt16(low)
-        }
-        var index = end - 2
-        while index >= 2 {
-            if unit(index) == 0x000A {
-                return bytes[..<(index + 2)]
-            }
-            index -= 2
-        }
-        if end >= 4, (0xD800...0xDBFF).contains(unit(end - 2)) {
-            end -= 2
-        }
-        return bytes[..<end]
-    }
 
     /// The size of the file at `url`, past any symlinks; `nil` when there's none, or its bytes aren't held on this Mac
     /// (iCloud Drive evicted them), as search skips such a file (`WorkspaceSearcher`).
