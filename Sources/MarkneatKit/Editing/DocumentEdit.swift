@@ -178,10 +178,10 @@ extension MarkdownDocument {
 
     /// Deletes the text from `start` to `end`. Leaves strictly between go, and the two ends join, the first's kind
     /// winning, where the first can take the other's text: not a divider, a table row, or an empty container, nor a
-    /// code or other text block a paragraph's links or images would join. Returns where the caret goes, never past the
-    /// document's end: blocks taken whole to it (a divider, a table, and the delimiter row a header's repair takes with
-    /// it) leave an empty paragraph in the first one's containers, where what's typed or pasted over them goes, rather
-    /// than at the end of the block before, which it would join.
+    /// code or other text block a paragraph's links, images or footnote markers would join. Returns where the caret
+    /// goes, never past the document's end: blocks taken whole to it (a divider, a table, and the delimiter row a
+    /// header's repair takes with it) leave an empty paragraph in the first one's containers, where what's typed or
+    /// pasted over them goes, rather than at the end of the block before, which it would join.
     ///
     /// `whole` holds the leaves (by index) shown as something other than their text, such as rendered HTML, whose
     /// offsets count in text nobody sees: an end in one joins nothing, as a divider's doesn't, so its source never becomes

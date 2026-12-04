@@ -51,8 +51,8 @@ extension InlineSerializer {
         private let linkReach: [Int]
         /// Line breaks and soft breaks, in order of their starts.
         private let breaks: [InlineSpan]
-        /// The stretches code, images, raw source, and links cover (`standsForItself`), joined and in order, and the
-        /// furthest any of them ends.
+        /// The stretches code, images, footnote markers, raw source, and links cover (`standsForItself`), joined and in
+        /// order, and the furthest any of them ends.
         private let standing: [Range<Int>]
         let standingEnd: Int?
         /// The offsets line endings (soft breaks, backslash and spaces breaks) cover, and where they end.
@@ -154,7 +154,7 @@ extension InlineSerializer {
             return breaks[first..<max(first, end)]
         }
 
-        /// Whether code, an image, raw source, or a link covers `offset`.
+        /// Whether code, an image, a footnote marker, raw source, or a link covers `offset`.
         func standsForItself(at offset: Int) -> Bool {
             let before = Self.count(of: standing) { $0.lowerBound <= offset }
             return before > 0 && standing[before - 1].contains(offset)

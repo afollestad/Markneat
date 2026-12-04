@@ -70,7 +70,7 @@ public enum AutoNamer {
 
     /// `title` made into a file name: no `/` or `:`, whitespace collapsed, no leading `.`, and capped in length.
     static func sanitizedStem(_ title: String) -> String {
-        // U+FFFC stands in for an inline image.
+        // U+FFFC stands in for an inline image or a footnote's marker.
         let cleaned = String(title.unicodeScalars.filter { $0 != "/" && $0 != ":" && $0 != "\u{FFFC}" }.map { scalar -> Character in
             // Only `Cc`: `CharacterSet.controlCharacters` also holds format characters, such as the joiner inside 🧑‍🚀.
             scalar.properties.generalCategory == .control || scalar.properties.isWhitespace ? " " : Character(scalar)

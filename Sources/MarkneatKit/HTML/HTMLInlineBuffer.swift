@@ -46,10 +46,10 @@ struct InlineBuffer {
     }
 
     /// The text read so far, trimmed, as content (`nil` when there's none), and an empty buffer for what comes next. A
-    /// cell is one line, so its breaks become spaces. Code ends before an image or line break in it and starts again
-    /// after, as a browser shows them; left inside, its stand-in character would be saved as code text. It also breaks
-    /// where a link starts or ends inside it, so the link goes around the code after it rather than inside, where
-    /// Markdown can't write it. Other styles inside code go: Markdown can't write them there.
+    /// cell is one line, so its breaks become spaces. Code ends before an image, footnote marker or line break in it and
+    /// starts again after, as a browser shows them; left inside, its stand-in character would be saved as code text. It
+    /// also breaks where a link starts or ends inside it, so the link goes around the code after it rather than inside,
+    /// where Markdown can't write it. Other styles inside code go: Markdown can't write them there.
     mutating func finish(asCell: Bool) -> InlineContent? {
         defer { self = InlineBuffer() }
         if asCell {
@@ -69,7 +69,7 @@ struct InlineBuffer {
         })
         let standIns = clamped.compactMap { span -> Int? in
             switch span.style {
-            case .image, .hardBreak:
+            case .image, .footnoteReference, .hardBreak:
                 span.range.lowerBound
             default:
                 nil

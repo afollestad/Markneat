@@ -1,8 +1,9 @@
 import AppKit
 
-/// A link or image in the canvas's text as VoiceOver reads it (`BlockListView.accessibilityAttributedText(in:)`): an
-/// element of its own, which the list keeps until its text changes (`BlockListView.AccessibilityReads`). VoiceOver asks about
-/// it after the attributed string comes back, and one made for that string alone is gone by then: neither is announced.
+/// A link, image or footnote marker in the canvas's text as VoiceOver reads it
+/// (`BlockListView.accessibilityAttributedText(in:)`): an element of its own, which the list keeps until its text changes
+/// (`BlockListView.AccessibilityReads`). VoiceOver asks about it after the attributed string comes back, and one made for
+/// that string alone is gone by then: none is announced.
 /// Accessibility asks on the main thread; anywhere else this answers as an element with no place and no action.
 nonisolated final class InlineAccessibilityElement: NSAccessibilityElement {
     struct Key: Hashable {

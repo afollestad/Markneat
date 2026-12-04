@@ -386,6 +386,8 @@ struct InlineSignature: Equatable, CustomStringConvertible {
             "link \(link.destination) \(link.title ?? "")"
         case .image(let image):
             "image \(image.source) \(image.alt) \(image.width ?? 0) \(image.height ?? 0)"
+        case .footnoteReference(let label):
+            "footnote \(label)"
         case .raw:
             "raw"
         case .softBreak, .hardBreak:

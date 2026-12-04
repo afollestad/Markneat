@@ -367,7 +367,7 @@ private extension InlineStyle {
     /// A run written as a whole, in place of its text.
     var isAtom: Bool {
         switch self {
-        case .image, .softBreak, .hardBreak, .raw:
+        case .image, .footnoteReference, .softBreak, .hardBreak, .raw:
             true
         case .strong, .emphasis, .strikethrough, .code, .underline, .link:
             false
@@ -400,7 +400,7 @@ private extension InlineStyle {
         }
     }
 
-    /// An atom's HTML: raw source stays text, as the editor shows it.
+    /// An atom's HTML: raw source stays text, as the editor shows it, and a footnote's marker its source.
     func atomHTML(text: String, imageSource: ((String) -> String)?) -> String {
         switch self {
         case .image(let image):
@@ -420,6 +420,8 @@ private extension InlineStyle {
             return "\n"
         case .hardBreak:
             return "<br>\n"
+        case .footnoteReference(let label):
+            return HTMLEntities.escapeText(InlineSerializer.footnoteReference(label))
         default:
             return HTMLEntities.escapeText(text)
         }

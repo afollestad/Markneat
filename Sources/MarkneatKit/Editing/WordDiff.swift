@@ -45,9 +45,10 @@ enum WordDiff {
     }
 
     /// Runs of word characters (letters, marks, digits, and every character outside the Basic Multilingual Plane), with
-    /// an apostrophe, hyphen, period, or underscore between two (`don't`, `e-mail`, `U.S`), and each other unit alone: a
-    /// blank, a mark of punctuation, a break, an image's character. A word a fix puts an apostrophe in (`dont` for
-    /// `don't`) stays one token, its replacement one change, which a style over the word covers.
+    /// an apostrophe, hyphen, period, or underscore between two (`don't`, `e-mail`, `U.S`), and each other unit alone:
+    /// a blank, a mark of punctuation, a break, an image's or footnote marker's character. A word a fix puts an
+    /// apostrophe in (`dont` for `don't`) stays one token, its replacement one change, which a style over the word
+    /// covers.
     static func tokens(of units: [UInt16]) -> [Range<Int>] {
         var tokens: [Range<Int>] = []
         var index = 0

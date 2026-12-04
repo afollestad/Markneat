@@ -83,7 +83,8 @@ extension BlockListView {
 
     /// What Writing Tools must leave alone in `context`, a run of whole blocks' text, as runs of the document's text: a
     /// block without inline text, the line breaks between blocks (Writing Tools drops a break it may change, joining the
-    /// text around it), and a paragraph's images, code spans, and source shown as written. Runs that touch are one.
+    /// text around it), and a paragraph's images, footnote markers, code spans, and source shown as written. Runs that
+    /// touch are one.
     func writingToolsKeptRuns(in context: Range<Int>) -> [Range<Int>] {
         guard let document, !context.isEmpty, let (first, _) = DocumentText(document).leaf(containing: context.lowerBound) else {
             return []
@@ -114,7 +115,7 @@ extension BlockListView {
             add((start - 1)..<start)
             for span in inline.spans.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }) {
                 switch span.style {
-                case .image, .code, .raw:
+                case .image, .footnoteReference, .code, .raw:
                     add((start + span.range.lowerBound)..<(start + span.range.upperBound))
                 default:
                     break

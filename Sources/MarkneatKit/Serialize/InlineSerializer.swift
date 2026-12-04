@@ -100,7 +100,8 @@ struct InlineSerializer {
 
     // MARK: Units
 
-    /// A run written as one piece: an origin's source, a code span, an image, a break, an autolink, or raw source.
+    /// A run written as one piece: an origin's source, a code span, an image, a footnote marker, a break, an autolink, or
+    /// raw source.
     struct Atom {
         var range: Range<Int>
         var markdown: String
@@ -109,8 +110,8 @@ struct InlineSerializer {
         /// link it is.
         var unlinkedFallback: String?
         var bareLink: BareLink?
-        /// Whether a `[` or `]` in its Markdown can be one Markdown reads (`OpenBrackets`): not a
-        /// code span's, a break's, an image's, a `www.` link's, or raw source's.
+        /// Whether a `[` or `]` in its Markdown can be one Markdown reads (`OpenBrackets`): not a code span's, a break's,
+        /// an image's, a footnote marker's (balanced), a `www.` link's, or raw source's.
         var holdsBrackets = false
     }
 
@@ -247,6 +248,8 @@ struct InlineSerializer {
             return Atom(range: span.range, markdown: hardBreak(style))
         case .image(let image):
             return Atom(range: span.range, markdown: Self.image(image, safe: safe))
+        case .footnoteReference(let label):
+            return Atom(range: span.range, markdown: Self.footnoteReference(label))
         case .code(let backticks):
             // In a link's text, a bracket would end it; a link over part of it is written around all of it.
             let inLinkText = spans.overlapsLink(span.range)

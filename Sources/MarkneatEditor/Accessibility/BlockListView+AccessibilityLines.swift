@@ -7,9 +7,9 @@ import MarkneatKit
 /// number and then its range, keeping neither.
 extension BlockListView {
     /// What VoiceOver has read of the text, which the list keeps until the text changes (`accessibilityValueDidChange()`):
-    /// the links and images it asked about, which must outlive the text it fetched them with (`InlineAccessibilityElement`),
-    /// and where mounted blocks' lines start, which each line query would otherwise find again from every line of every
-    /// mounted block (a long paragraph has thousands).
+    /// the links, images and footnote markers it asked about, which must outlive the text it fetched them with
+    /// (`InlineAccessibilityElement`), and where mounted blocks' lines start, which each line query would otherwise find
+    /// again from every line of every mounted block (a long paragraph has thousands).
     struct AccessibilityReads {
         var elements: [InlineAccessibilityElement.Key: InlineAccessibilityElement] = [:]
         var lineStarts: [BlockID: KnownLineStarts] = [:]

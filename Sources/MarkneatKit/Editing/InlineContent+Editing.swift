@@ -107,12 +107,12 @@ extension InlineContent {
 }
 
 private extension InlineStyle {
-    /// Styles that read as one run when two pieces meet; breaks, images, and raw source stay separate.
+    /// Styles that read as one run when two pieces meet; breaks, images, footnote markers and raw source stay separate.
     var joins: Bool {
         switch self {
         case .strong, .emphasis, .strikethrough, .code, .underline, .link:
             true
-        case .image, .softBreak, .hardBreak, .raw:
+        case .image, .footnoteReference, .softBreak, .hardBreak, .raw:
             false
         }
     }
@@ -155,7 +155,7 @@ extension LeafContent {
     }
 
     /// The content as a code block or other text block takes it in: styled inline text as its Markdown, a line per line
-    /// break, so its images and links' addresses stay in the text; plain text as it reads.
+    /// break, so its images, footnote markers and links' addresses stay in the text; plain text as it reads.
     public var asSourceText: String {
         guard case .inline(let inline) = self, inline.spans.contains(where: { !$0.style.isBreak }) else {
             return asText

@@ -28,6 +28,18 @@ public enum MarkdownSerializer {
         InlineSerializer.image(image, safe: false)
     }
 
+    /// The Markdown of a style that stands on one character, an image or a footnote's marker, or `nil` for any other.
+    public static func markdown(ofStandIn style: InlineStyle) -> String? {
+        switch style {
+        case .image(let image):
+            markdown(of: image)
+        case .footnoteReference(let label):
+            InlineSerializer.footnoteReference(label)
+        default:
+            nil
+        }
+    }
+
     /// Writes `document`. `verifyingContext` re-parses around every changed leaf to catch Markdown that reads back
     /// differently; a clipboard's text skips it, and keeps bare links cut short at the address pasting puts back.
     public static func serialize(_ document: MarkdownDocument, verifyingContext: Bool = true, settlingBareLinks: Bool = true) -> SerializedDocument {

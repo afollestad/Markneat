@@ -7,7 +7,8 @@ import Foundation
 /// user hasn't touched). Special characters stand in for non-text content:
 /// - `" "` covered by a `.softBreak` span: a line break in the source that renders as a space;
 /// - `"\u{2028}"` covered by a `.hardBreak` span: a line break inside the paragraph;
-/// - `"\u{FFFC}"` covered by an `.image` span: an inline image.
+/// - `"\u{FFFC}"` covered by an `.image` span: an inline image;
+/// - `"\u{FFFC}"` covered by a `.footnoteReference` span: a footnote's marker.
 public struct InlineContent: Sendable, Hashable {
     public var text: String
     /// Sorted by `range.lowerBound`; ranges may nest or overlap.
@@ -50,7 +51,11 @@ public enum InlineStyle: Sendable, Hashable {
     case image(ImageSpec)
     case softBreak
     case hardBreak(HardBreakStyle)
-    /// Source shown literally, such as an HTML tag the editor doesn't render or a footnote reference.
+    /// A reference to a footnote the document defines, `[^label]`, covering one U+FFFC as an image does: one unit that
+    /// never stretches, joins a neighboring span or holds another. `label` is as written, without the caret. One naming
+    /// a label nothing defines is text.
+    case footnoteReference(label: String)
+    /// Source shown literally, such as an HTML tag the editor doesn't render.
     case raw
 }
 

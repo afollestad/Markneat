@@ -2,8 +2,8 @@ import AppKit
 import MarkneatKit
 
 /// A copy as rich text, for apps that paste it (TextEdit, Mail, Pages): each block as the view renders it
-/// (`BlockRenderer`), indented as deep as its containers, with list markers before items, links as links, and images as
-/// their alternative text.
+/// (`BlockRenderer`), indented as deep as its containers, with list markers before items, links as links, images as
+/// their alternative text, and footnote markers as their source.
 ///
 /// Colors are left out: the view's are system colors that resolve to the appearance at hand, so dark mode's would paste
 /// as white text.
@@ -41,8 +41,8 @@ nonisolated enum RichTextRenderer {
         return text.rtf(from: NSRange(location: 0, length: text.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
     }
 
-    /// `block` without colors, the empty block's placeholder, or image characters (their alternative text instead), and
-    /// with each link span a link.
+    /// `block` without colors, the empty block's placeholder, image characters (their alternative text instead), or
+    /// footnote markers' (their source), and with each link span a link.
     private static func plain(_ block: NSMutableAttributedString) {
         let whole = NSRange(location: 0, length: block.length)
         block.removeAttribute(.foregroundColor, range: whole)
@@ -61,6 +61,8 @@ nonisolated enum RichTextRenderer {
                     block.addAttribute(.link, value: url, range: range)
                 } else if case .image(let image) = token.style {
                     replacements.append((range, image.alt))
+                } else if case .footnoteReference = token.style, let source = MarkdownSerializer.markdown(ofStandIn: token.style) {
+                    replacements.append((range, source))
                 }
             }
         }

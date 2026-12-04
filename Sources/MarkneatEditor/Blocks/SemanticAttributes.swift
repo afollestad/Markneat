@@ -74,9 +74,9 @@ nonisolated enum InlineExtractor {
         var inlineSpans: [InlineSpan] = []
         var hardBreaks = Set<Int>()
         var placed = Set<ObjectIdentifier>()
-        // A line break or an image is one character, whatever else its key has come to cover; saving writes it as its
-        // own syntax, which would swallow more. Only a character carrying one is one: the text can hold a literal
-        // U+2028 or U+FFFC that isn't.
+        // A line break, an image or a footnote marker is one character, whatever else its key has come to cover; saving
+        // writes it as its own syntax, which would swallow more. Only a character carrying one is one: the text can hold
+        // a literal U+2028 or U+FFFC that isn't.
         for (token, range) in spans.list {
             guard let character = Self.character(of: token.style), !placed.contains(ObjectIdentifier(token)),
                   let offset = range.first(where: { units[$0] == character }) else {
@@ -343,7 +343,7 @@ nonisolated enum InlineExtractor {
             0x20
         case .hardBreak:
             0x2028
-        case .image:
+        case .image, .footnoteReference:
             0xFFFC
         default:
             nil

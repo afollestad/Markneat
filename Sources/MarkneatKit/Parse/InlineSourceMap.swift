@@ -14,7 +14,7 @@ struct InlineSourceMap {
     /// the content). Without origins, the whole text is one run.
     let runs: [Run]
     /// For each display scalar, the content scalars it was matched to (one, or a whole character reference, a `<br>`, an
-    /// `<img>`), or `nil` where none was.
+    /// `<img>`, a footnote's `[^label]`), or `nil` where none was.
     let matches: [Range<Int>?]
     let spans: [InlineSpan]
 
@@ -38,7 +38,11 @@ struct InlineSourceMap {
         runs = Self.runs(of: inline, display: display, content: content)
         spans = inline.spans
         var matches = [Range<Int>?](repeating: nil, count: display.count)
-        let markup = Markup(tagEnds: InlineTagScanner.tagEnds(in: content.map(\.value)), linkEnds: Self.linkEnds(of: inline.spans, in: display))
+        let markup = Markup(
+            tagEnds: InlineTagScanner.tagEnds(in: content.map(\.value)),
+            linkEnds: Self.linkEnds(of: inline.spans, in: display),
+            markers: Self.markers(of: inline.spans, in: display)
+        )
         for run in runs {
             Self.align(run, display: display, content: content, markup: markup, into: &matches)
         }
@@ -84,7 +88,7 @@ struct InlineSourceMap {
 
     /// Whether content byte `written` (as written) is inside what the display character ending at display offset
     /// `offset` was matched to, past its start (a reference's name, a `<br>`'s letters): that character's markup, not a
-    /// link's ending there. Not an image's, which is the image's own.
+    /// link's ending there. Not an image's or a footnote marker's, which is its own.
     func isInsideCharacter(before offset: Int, at written: Int) -> Bool {
         guard let index = display.lastIndex(where: { $0.offset < offset }), display[index].value != 0xFFFC, let match = matches[index] else {
             return false
@@ -121,6 +125,9 @@ struct InlineSourceMap {
         /// The display scalars links or images written in Markdown end right before, and how many (an image ending a
         /// link's text): each one's `](…)`, `][…]` or `]` comes before the content showing them.
         let linkEnds: [Int: Int]
+        /// The display scalars that are footnote markers, each matched to its `[^label]` whole rather than through
+        /// `linkEnds`: skipping a link's markup after one would take a marker right after it (`[^1][^2]`) as its label.
+        let markers: Set<Int>
     }
 
     /// Each origin's display range and the content bytes its source covers, as scalar ranges, found in one pass: both
@@ -157,7 +164,8 @@ struct InlineSourceMap {
     /// link before it (`*See [docs](https://example.com).*`'s `.`). A tag is matched only by an image or a line break it
     /// shows, or by a `<` showing it as text (code, a tag Markneat leaves as text) (`showsTag(at:from:in:display:content:)`);
     /// a character reference, by the character it stands for, whole (`10&nbsp;bytes`'s `b` isn't `nbsp`'s), unless the
-    /// text shows it as it's written (code). A character with no match stays unmatched without moving the search.
+    /// text shows it as it's written (code); a footnote's `[^label]`, by its marker alone, whole. A character with no
+    /// match stays unmatched without moving the search.
     private static func align(_ run: Run, display: [Scalar], content: [Scalar], markup: Markup, into matches: inout [Range<Int>?]) {
         var cursor = run.content.lowerBound
         for index in run.display {
@@ -166,23 +174,27 @@ struct InlineSourceMap {
                 cursor = pastLinkMarkup(from: cursor, before: min(run.content.upperBound, cursor + 4_096), in: content)
             }
             let shown = display[index].value
+            let isMarker = markup.markers.contains(index)
             let limit = min(run.content.upperBound, cursor + 4_096)
             var candidate = cursor
             var next: Int?
             while candidate < limit {
-                if case let tagEnd = markup.tagEnds[candidate], tagEnd > 0 {
-                    if shown == 0xFFFC && isTag(at: candidate, named: "img", in: content)
+                if isMarker, let end = markerEnd(at: candidate, before: limit, in: content) {
+                    next = end
+                    break
+                } else if case let tagEnd = markup.tagEnds[candidate], tagEnd > 0 {
+                    if shown == 0xFFFC && !isMarker && isTag(at: candidate, named: "img", in: content)
                         || shown == 0x2028 && isTag(at: candidate, named: "br", in: content)
                         || shown == 0x3C && showsTag(at: candidate, from: index, in: run, display: display, content: content) {
                         next = shown == 0x3C ? candidate + 1 : tagEnd
                         break
                     }
                     candidate = tagEnd
-                } else if content[candidate].value == 0x26, let end = referenceEnd(at: candidate, before: limit, in: content),
+                } else if !isMarker, content[candidate].value == 0x26, let end = referenceEnd(at: candidate, before: limit, in: content),
                           !showsAsWritten(candidate..<end, from: index, in: run, display: display, content: content) {
                     next = end
                     break
-                } else if shows(shown, content[candidate].value) {
+                } else if !isMarker, shows(shown, content[candidate].value) {
                     next = candidate + 1
                     break
                 } else {
@@ -227,6 +239,34 @@ struct InlineSourceMap {
             ends[low, default: 0] += 1
         }
         return ends
+    }
+
+    /// The display scalars footnote markers show as.
+    private static func markers(of spans: [InlineSpan], in display: [Scalar]) -> Set<Int> {
+        var markers: Set<Int> = []
+        for span in spans {
+            guard case .footnoteReference = span.style else {
+                continue
+            }
+            // The display scalar at the span's start, by binary search over offsets in order.
+            var (low, high) = (0, display.count)
+            while low < high {
+                let middle = (low + high) / 2
+                (low, high) = display[middle].offset < span.range.lowerBound ? (middle + 1, high) : (low, middle)
+            }
+            markers.insert(low)
+        }
+        return markers
+    }
+
+    /// Just past the `]` closing the `[^label]` whose `[` is content scalar `start`, before `limit`, or `nil`. A label
+    /// cmark-gfm defines holds no `]`, escaped or not.
+    private static func markerEnd(at start: Int, before limit: Int, in content: [Scalar]) -> Int? {
+        guard start + 2 < limit, content[start].value == 0x5B, content[start + 1].value == 0x5E else {
+            return nil
+        }
+        let end = content[(start + 2)..<limit].firstIndex { $0.value == 0x5D }
+        return end.map { $0 + 1 }
     }
 
     /// Past the Markdown a link's or image's text ends with, from `start`: its first `]` not escaped, then a destination

@@ -299,7 +299,7 @@ extension BlockListView {
     // MARK: - Attributes
 
     /// `range` of the text with what VoiceOver says about it: a list item's marker (a task's box, as checked or not),
-    /// and the links and images in it, as elements of their own.
+    /// and the links, images and footnote markers in it, as elements of their own.
     func accessibilityAttributedText(in range: NSRange) -> NSAttributedString? {
         guard let document, let text = accessibleText, let bounds = Range(range) else {
             return nil
@@ -352,6 +352,10 @@ extension BlockListView {
                 case .image(let image):
                     let element = inlineElement(.image, label: image.alt.isEmpty ? "Image" : image.alt, range: place, destination: nil)
                     string.addAttribute(.accessibilityAttachment, value: element, range: range)
+                case .footnoteReference(let label):
+                    // Read as a footnote by its label rather than as an unnamed attachment.
+                    let element = inlineElement(.staticText, label: "Footnote \(label)", range: place, destination: nil)
+                    string.addAttribute(.accessibilityAttachment, value: element, range: range)
                 default:
                     break
                 }
@@ -376,7 +380,8 @@ extension BlockListView {
         }
     }
 
-    /// The element VoiceOver reads a link or image at `range` of the text as, the one made before until the text changes.
+    /// The element VoiceOver reads a link, image or footnote marker at `range` of the text as, the one made before until
+    /// the text changes.
     private func inlineElement(_ role: NSAccessibility.Role, label: String, range: NSRange, destination: String?) -> InlineAccessibilityElement {
         let key = InlineAccessibilityElement.Key(range: range, role: role)
         if let element = accessibilityReads.elements[key] {

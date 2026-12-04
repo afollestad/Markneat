@@ -99,11 +99,12 @@ extension MarkdownDocument {
 
 extension InlineContent {
     /// This content with `range` of its text replaced by `string`. A style covering the whole range covers the
-    /// replacement too, as text typed over a selection inside it would; one-character runs (images, line breaks) in the
-    /// range go with it; origins the range touches are dropped, since their source no longer reads as the text. An
-    /// autolink the replacement reaches follows it as GFM reads it (`followingAutolinks(typed:replacing:)`), taking only
-    /// what the replacement changed for its edit, as it would for typing: what it retyped as it was at either end stays
-    /// the link's (a no-op Replace across its end changes nothing). Any other link keeps its destination.
+    /// replacement too, as text typed over a selection inside it would; one-character runs (images, footnote markers,
+    /// line breaks) in the range go with it; origins the range touches are dropped, since their source no longer reads
+    /// as the text. An autolink the replacement reaches follows it as GFM reads it
+    /// (`followingAutolinks(typed:replacing:)`), taking only what the replacement changed for its edit, as it would for
+    /// typing: what it retyped as it was at either end stays the link's (a no-op Replace across its end changes nothing).
+    /// Any other link keeps its destination.
     public func replacing(_ range: Range<Int>, with string: String) -> InlineContent {
         let replacement = Array(string.utf16)
         let delta = replacement.count - range.count
@@ -190,12 +191,13 @@ extension InlineContent {
 }
 
 extension InlineStyle {
-    /// Styles that stretch over text replacing some of theirs; breaks and images are one character each and go with it.
+    /// Styles that stretch over text replacing some of theirs; breaks, images and footnote markers are one character each
+    /// and go with it.
     var stretches: Bool {
         switch self {
         case .strong, .emphasis, .strikethrough, .code, .underline, .link, .raw:
             true
-        case .image, .softBreak, .hardBreak:
+        case .image, .footnoteReference, .softBreak, .hardBreak:
             false
         }
     }

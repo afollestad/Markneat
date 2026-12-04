@@ -64,7 +64,8 @@ extension InlineContent {
             }
             range = fitted
         } else {
-            // Taken off part of code, an image, or raw text, it comes off the whole run, which Markdown writes as one.
+            // Taken off part of code, an image, a footnote marker or raw text, it comes off the whole run, which Markdown
+            // writes as one.
             range = widened(range) { $0.isAtomic }
         }
         guard !range.isEmpty else {
@@ -112,7 +113,7 @@ extension InlineContent {
     }
 
     /// This content with `link` over `range` (written inline), any link overlapping it taken off first; `nil` only takes
-    /// links off. Code, images, and raw text it meets it takes whole, as Markdown would write it.
+    /// links off. Code, images, footnote markers and raw text it meets it takes whole, as Markdown would write it.
     public func settingLink(_ link: LinkSpec?, in range: Range<Int>) -> InlineContent {
         let range = widened(range.clamped(to: 0..<length)) { $0.isAtomic }
         var result = self
@@ -185,8 +186,9 @@ extension InlineContent {
     }
 
     /// The range `format` goes over when asked to cover `range`, as Markdown can write it, or `nil` when it can't go there.
-    /// Code takes no image, break, raw text, or link (a link around it all is fine), and no style crossing its edges; it
-    /// takes in the styles inside it. Any other style takes whole every code span, image, raw run, and link it meets.
+    /// Code takes no image, footnote marker, break, raw text, or link (a link around it all is fine), and no style crossing
+    /// its edges; it takes in the styles inside it. Any other style takes whole every code span, image, footnote marker,
+    /// raw run, and link it meets.
     func fittedRange(for format: InlineFormat, _ range: Range<Int>) -> Range<Int>? {
         guard format == .code else {
             return widened(range) { $0.isAtomic || $0.isLink }
@@ -195,7 +197,7 @@ extension InlineContent {
             let inside = range.lowerBound <= span.range.lowerBound && span.range.upperBound <= range.upperBound
             let around = span.range.lowerBound <= range.lowerBound && range.upperBound <= span.range.upperBound
             switch span.style {
-            case .image, .softBreak, .hardBreak, .raw:
+            case .image, .footnoteReference, .softBreak, .hardBreak, .raw:
                 return nil
             case .link where !around:
                 return nil
@@ -245,10 +247,11 @@ extension InlineContent {
 }
 
 extension InlineStyle {
-    /// Code, an image, or raw text: a run Markdown writes as one piece, which no other style can start or end inside.
+    /// Code, an image, a footnote marker, or raw text: a run Markdown writes as one piece, which no other style can start
+    /// or end inside.
     var isAtomic: Bool {
         switch self {
-        case .code, .image, .raw:
+        case .code, .image, .footnoteReference, .raw:
             true
         default:
             false

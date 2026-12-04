@@ -1,10 +1,12 @@
 import Foundation
 
 /// Replacing text around parts that must stay as they are: what Writing Tools does to a context holding code, a table,
-/// or an inline image, which it was told to leave alone (`NSWritingToolsCoordinator.Context`'s excluded text).
+/// or an inline image or footnote marker, which it was told to leave alone (`NSWritingToolsCoordinator.Context`'s
+/// excluded text).
 extension MarkdownDocument {
     /// Replaces `range` of the document's text (`DocumentText`'s offsets) with `string`, leaving each of `kept` (runs of
-    /// that text: a leaf without inline text and the breaks around it, or an image inside a paragraph) as it is.
+    /// that text: a leaf without inline text and the breaks around it, or an image or footnote marker inside a
+    /// paragraph) as it is.
     ///
     /// Each kept run inside `range` must appear in `string`, in order; the text between two of them replaces the text
     /// between them, each piece as `replaceText(from:to:with:)` puts it in, so the text comes out exactly as `string`
@@ -348,9 +350,9 @@ extension MarkdownDocument {
         return outer.lowerBound < inner.lowerBound && inner.lowerBound < outer.upperBound
     }
 
-    /// Whether a kept run plain text can hold (any but a break or an image's character: a code span's, even of marks,
-    /// `.` or `--`) is found again in `replacement` past where it's matched, before the next run's match (past that, it
-    /// couldn't be the one, the runs going in order).
+    /// Whether a kept run plain text can hold (any but a break or an image's or footnote marker's character: a code
+    /// span's, even of marks, `.` or `--`) is found again in `replacement` past where it's matched, before the next
+    /// run's match (past that, it couldn't be the one, the runs going in order).
     private static func ambiguous(_ matches: [(kept: ArraySlice<UInt16>, found: Range<Int>)], in replacement: [UInt16]) -> Bool {
         matches.indices.contains { index in
             let (kept, found) = matches[index]

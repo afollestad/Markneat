@@ -57,8 +57,8 @@ extension BlockListCanvas: NSServicesMenuRequestor {
 
 extension BlockListView {
     /// The selected text as a service reads it, as a drag carries a block's (`TextBlockView.writeSelection(to:type:)`):
-    /// an image as its Markdown and a hard break as a line feed, never the characters standing in for them, in a table's
-    /// cells too.
+    /// an image or a footnote marker as its Markdown and a hard break as a line feed, never the characters standing in for
+    /// them, in a table's cells too.
     func servicesText() -> String? {
         guard let document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
               var (leafIndex, start) = text.leaf(containing: range.lowerBound) else {
@@ -111,19 +111,19 @@ extension BlockListView {
         guard let last = parts.last, last.start + last.content.length == units.count else {
             return String(decoding: units[local], as: UTF16.self)
         }
-        let images = Dictionary(parts.flatMap { start, inline in
-            inline.spans.compactMap { span -> (Int, ImageSpec)? in
-                guard case .image(let spec) = span.style, span.range.count == 1 else {
+        let standIns = Dictionary(parts.flatMap { start, inline in
+            inline.spans.compactMap { span -> (Int, String)? in
+                guard span.range.count == 1, let markdown = MarkdownSerializer.markdown(ofStandIn: span.style) else {
                     return nil
                 }
-                return (start + span.range.lowerBound, spec)
+                return (start + span.range.lowerBound, markdown)
             }
         }, uniquingKeysWith: { first, _ in first })
         var result = ""
         var run: [UInt16] = []
         for offset in local {
-            if let image = images[offset] {
-                result += String(decoding: run, as: UTF16.self) + MarkdownSerializer.markdown(of: image)
+            if let standIn = standIns[offset] {
+                result += String(decoding: run, as: UTF16.self) + standIn
                 run = []
             } else {
                 run.append(units[offset] == 0x2028 ? 0x0A : units[offset])

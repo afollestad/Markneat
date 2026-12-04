@@ -92,6 +92,20 @@ struct InlineExtractorTests {
         #expect(extracted.spans == [InlineSpan(3..<4, .hardBreak(.backslash))])
     }
 
+    /// A footnote marker reads back as its one character, label and all, and stays one when typing beside it carries
+    /// its key onto more text.
+    @Test
+    func aFootnoteMarkerStaysOneCharacter() throws {
+        let marker = InlineSpan(3..<4, .footnoteReference(label: "a-1"))
+        let content = InlineContent(text: "See\u{FFFC} here", spans: [marker])
+        let rendered = NSMutableAttributedString(attributedString: BlockRenderer.inlineText(content, kind: .paragraph, theme: theme))
+        #expect(InlineExtractor.inline(from: rendered) == content)
+        rendered.insert(NSAttributedString(string: "x", attributes: rendered.attributes(at: 3, effectiveRange: nil)), at: 4)
+        let extracted = InlineExtractor.inline(from: rendered)
+        #expect(extracted.text == "See\u{FFFC}x here")
+        #expect(extracted.spans == [marker])
+    }
+
     private static func describe(_ span: InlineSpan) -> String {
         "\(span.range) \(span.style)"
     }

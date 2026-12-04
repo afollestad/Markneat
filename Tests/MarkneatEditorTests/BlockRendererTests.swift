@@ -8,7 +8,7 @@ import Testing
 /// What each block renders as: its text and the presentation its Markdown asked for.
 @MainActor
 struct BlockRendererTests {
-    private let theme = EditorTheme(textSize: 15, accent: .systemRed)
+    let theme = EditorTheme(textSize: 15, accent: .systemRed)
 
     private func render(_ markdown: String, leaf position: Int = 0) -> NSAttributedString {
         let document = MarkdownParser.parse(SourceBuffer(markdown))

@@ -446,9 +446,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         list?.performFindAction(sender)
     }
 
-    /// The selection as plain text, with an image as its Markdown and a hard break as a line ending, for a drag: an
-    /// image's character alone would paste as nothing, and a hard break's as a stray U+2028. (A service reads the
-    /// document's, `BlockListView.servicesText()`, alike.)
+    /// The selection as plain text, with an image or a footnote marker as its Markdown and a hard break as a line ending,
+    /// for a drag: an image's character alone would paste as nothing, and a hard break's as a stray U+2028. (A service
+    /// reads the document's, `BlockListView.servicesText()`, alike.)
     override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard type == .string, let storage = textStorage else {
             return super.writeSelection(to: pboard, type: type)
@@ -456,14 +456,14 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         let string = storage.string as NSString
         var text = ""
         storage.enumerateAttributes(in: selectedRange()) { attributes, range, _ in
-            let image = attributes.lazy.compactMap { key, value -> ImageSpec? in
-                guard SemanticAttributes.isSpanKey(key), let token = value as? SpanToken, case .image(let spec) = token.style else {
+            let standIn = attributes.lazy.compactMap { key, value -> String? in
+                guard SemanticAttributes.isSpanKey(key), let token = value as? SpanToken else {
                     return nil
                 }
-                return spec
+                return MarkdownSerializer.markdown(ofStandIn: token.style)
             }.first
-            if let image {
-                text += MarkdownSerializer.markdown(of: image)
+            if let standIn {
+                text += standIn
             } else if attributes[SemanticAttributes.placeholder] == nil {
                 text += string.substring(with: range).replacingOccurrences(of: "\u{2028}", with: "\n")
             }

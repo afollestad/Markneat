@@ -108,7 +108,7 @@ extension TextBlockView {
                 return key != .link && key != .attachment
             }
             switch token.style {
-            case .code, .link, .image, .raw:
+            case .code, .link, .image, .footnoteReference, .raw:
                 return false
             default:
                 return true

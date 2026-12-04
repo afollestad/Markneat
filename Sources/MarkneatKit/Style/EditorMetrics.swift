@@ -53,6 +53,11 @@ public enum EditorMetrics {
     public static let headingScales: [CGFloat] = [1.9, 1.5, 1.25, 1.1, 1.0, 0.9]
     /// Code and raw blocks' text size, in em.
     public static let codeScale: CGFloat = 0.88
+    /// A footnote marker's label size, in em of the text around it.
+    public static let footnoteScale: CGFloat = 0.7
+    /// How far a footnote marker's baseline sits above its text's, in em of that text, at most: it rises only as far as
+    /// the faces the text beside it may be in leave room (`FootnoteCell`).
+    public static let footnoteRise: CGFloat = 0.33
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {

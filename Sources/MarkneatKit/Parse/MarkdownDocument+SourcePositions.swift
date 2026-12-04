@@ -33,11 +33,11 @@ extension MarkdownDocument {
     }
 
     /// Where the source bytes `range` show, as `position(atSourceOffset:)` places each end. Content that shows nothing
-    /// (a link's destination or title, an `<a href>` tag, an image's source) shows at one place: there, the link or
-    /// image in the same run whose text ends at that place, or else starts there, is what shows it, so a search match in
-    /// it selects the link rather than a place beside it. Other markup showing nothing stays a caret (an entity's name or
-    /// a `<br>`'s letters even ending a link's text), unless it's in a run with a link at that place (a delimiter around
-    /// it, `**[Docs](…)**`), which takes it for the link's.
+    /// (a link's destination or title, an `<a href>` tag, an image's source) shows at one place: there, the link, image
+    /// or footnote marker in the same run whose text ends at that place, or else starts there, is what shows it, so a
+    /// search match in it selects the link rather than a place beside it. Other markup showing nothing stays a caret
+    /// (an entity's name or a `<br>`'s letters even ending a link's text), unless it's in a run with a link at that
+    /// place (a delimiter around it, `**[Docs](…)**`), which takes it for the link's.
     public func shownRange(ofSource range: Range<Int>) -> (start: DocumentPosition, end: DocumentPosition)? {
         guard let start = position(atSourceOffset: range.lowerBound), let end = position(atSourceOffset: range.upperBound) else {
             return nil
@@ -155,8 +155,9 @@ private struct LeafSourceMap {
         }
     }
 
-    /// The display range of the link or image showing the source bytes `range`, which show nothing but at `offset`
-    /// (`MarkdownDocument.shownRange(ofSource:)`), when they're past one content byte (not a block's syntax).
+    /// The display range of the link, image or footnote marker showing the source bytes `range`, which show nothing but
+    /// at `offset` (`MarkdownDocument.shownRange(ofSource:)`), when they're past one content byte (not a block's
+    /// syntax).
     func link(showingSource range: Range<Int>, at offset: Int) -> Range<Int>? {
         let byte = content(ofSource: range.lowerBound)
         guard byte < content(ofSource: range.upperBound) else {
@@ -184,8 +185,8 @@ private struct LeafSourceMap {
         }
     }
 
-    /// The innermost link or image in `spans`, showing within `run` (a link beside the run, the next one's or one before,
-    /// isn't what shows its markup), whose text ends at `offset`, or else starts there.
+    /// The innermost link, image or footnote marker in `spans`, showing within `run` (a link beside the run, the next
+    /// one's or one before, isn't what shows its markup), whose text ends at `offset`, or else starts there.
     private static func link(in spans: [InlineSpan], at offset: Int, within run: Range<Int>?) -> Range<Int>? {
         guard let run else {
             return nil
@@ -195,7 +196,7 @@ private struct LeafSourceMap {
                 return false
             }
             switch span.style {
-            case .link, .image:
+            case .link, .image, .footnoteReference:
                 return true
             default:
                 return false

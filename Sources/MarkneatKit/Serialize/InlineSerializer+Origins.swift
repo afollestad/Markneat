@@ -301,13 +301,16 @@ extension InlineSerializer {
         return !name.isEmpty && semicolon - name.count - 1 >= linked.lowerBound && text[semicolon - name.count - 1] == 0x26
     }
 
-    /// How `span` starts written: its delimiter, or for a run written whole (code, an image, raw source), its own start.
+    /// How `span` starts written: its delimiter, or for a run written whole (code, an image, a footnote's marker, raw
+    /// source), its own start.
     private func writtenStart(of span: InlineSpan, in text: [UInt16]) -> String {
         switch span.style {
         case .raw:
             Self.string(text, span.range)
         case .image(let image):
             Self.image(image, safe: safe)
+        case .footnoteReference(let label):
+            Self.footnoteReference(label)
         case .code:
             "`"
         default:
@@ -366,23 +369,23 @@ extension InlineSerializer {
         }
     }
 
-    /// Whether a span written as syntax of its own covers `offset`: code, an image, raw source, or a link, whose text
-    /// isn't blank in the file even when it's only spaces.
+    /// Whether a span written as syntax of its own covers `offset`: code, an image, a footnote's marker, raw source, or a
+    /// link, whose text isn't blank in the file even when it's only spaces.
     private func standsForItself(at offset: Int) -> Bool {
         spans.standsForItself(at: offset)
     }
 
     static func standsForItself(_ style: InlineStyle) -> Bool {
         switch style {
-        case .code, .image, .raw, .link:
+        case .code, .image, .footnoteReference, .raw, .link:
             true
         default:
             false
         }
     }
 
-    /// Whether nothing but spaces and breaks follows `offset`: no other character, and no code, image, raw, or link
-    /// span running past it, which stand for themselves whatever their text.
+    /// Whether nothing but spaces and breaks follows `offset`: no other character, and no code, image, footnote marker,
+    /// raw, or link span running past it, which stand for themselves whatever their text.
     func onlyBlanks(after offset: Int, in text: [UInt16]) -> Bool {
         guard !text[min(offset, text.count)...].contains(where: { !Self.isBlank($0) }) else {
             return false
@@ -427,15 +430,15 @@ private extension InlineStyle {
     }
 
     /// Whether a run of this style is written with syntax of its own at its end (`atEnd`) or start that keeps an `_`
-    /// beside it from touching the run's text: a `*` delimiter, a tag, a link's brackets. An `_` delimiter runs together
-    /// with it, and cmark-gfm lets no `_` open or close against a `~`. A bare autolink starts with its text wherever GFM
-    /// links one (an `_` before it doesn't stop it), and ends in brackets wherever its text would run on
-    /// (`endsBareLink`), as it would into an `_`; raw source is its text.
+    /// beside it from touching the run's text: a `*` delimiter, a tag, a link's or footnote marker's brackets. An `_`
+    /// delimiter runs together with it, and cmark-gfm lets no `_` open or close against a `~`. A bare autolink starts
+    /// with its text wherever GFM links one (an `_` before it doesn't stop it), and ends in brackets wherever its text
+    /// would run on (`endsBareLink`), as it would into an `_`; raw source is its text.
     func writesSyntax(atEnd: Bool) -> Bool {
         switch self {
         case .strong(let delimiter), .emphasis(let delimiter), .strikethrough(let delimiter):
             delimiter == .asterisk || delimiter.isHTML
-        case .underline, .code, .image:
+        case .underline, .code, .image, .footnoteReference:
             true
         case .link(let link):
             atEnd || link.form != .autolink

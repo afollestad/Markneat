@@ -35,7 +35,7 @@ extension InlineSerializer {
             case .inline, .reference:
                 return "["
             }
-        case .code, .image, .softBreak, .hardBreak, .raw:
+        case .code, .image, .footnoteReference, .softBreak, .hardBreak, .raw:
             return ""
         }
     }
@@ -61,9 +61,14 @@ extension InlineSerializer {
             case .inline:
                 return "](" + Self.destination(link.destination) + Self.title(link.title) + ")"
             }
-        case .code, .image, .softBreak, .hardBreak, .raw:
+        case .code, .image, .footnoteReference, .softBreak, .hardBreak, .raw:
             return ""
         }
+    }
+
+    /// A footnote's marker, `[^label]`, its label as written.
+    static func footnoteReference(_ label: String) -> String {
+        "[^" + label + "]"
     }
 
     static func image(_ image: ImageSpec, safe: Bool) -> String {

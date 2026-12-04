@@ -1,12 +1,12 @@
 import AppKit
 import MarkneatKit
 
-/// A new accessibility value an assistive app or an automation sets (`BlockListCanvas.setAccessibilityValue(_:)`), as the
-/// one change it makes to the value now (`accessibilityText()`, the document's start): text changed inside one block,
-/// typed over (`insertOverSelection`) where the value puts it, or whole blocks taken out. Plain text can't say what
-/// more would change: lines put in between blocks take some block's kind, an item's box or number, or a quote; a change
-/// in two places retypes everything between; an image can't come back as text. So the rest is refused with a beep, the
-/// document as it was.
+/// A new accessibility value an assistive app or an automation sets (`BlockListCanvas.setAccessibilityValue(_:)`), as
+/// the one change it makes to the value now (`accessibilityText()`, the document's start): text changed inside one
+/// block, typed over (`insertOverSelection`) where the value puts it, or whole blocks taken out. Plain text can't say
+/// what more would change: lines put in between blocks take some block's kind, an item's box or number, or a quote; a
+/// change in two places retypes everything between; an image or footnote marker can't come back as text. So the rest is
+/// refused with a beep, the document as it was.
 extension BlockListView {
     /// How far back a deletion is looked for in a form that takes whole blocks (`changeValue`), in UTF-16 units.
     private static let valueChangeReach = 4_096
@@ -66,7 +66,7 @@ extension BlockListView {
 
     /// Types `replacement` over `range` of the text, widened to whole characters, inside one block that shows its text
     /// whole: splitting none (a line feed only in code's, raw HTML's, or front matter's text), in one cell of a table's
-    /// row, overlapping no image, and, unless it only deletes, retyping no part of a style.
+    /// row, overlapping no image or footnote marker, and, unless it only deletes, retyping no part of a style.
     private func replaceInBlock(_ range: Range<Int>, with replacement: [UInt16], old: [UInt16], text: DocumentText) -> Bool {
         guard let document, let (leafIndex, start) = text.leaf(containing: range.lowerBound) else {
             return false
@@ -105,15 +105,16 @@ extension BlockListView {
     }
 
     /// Whether `local` of a leaf's text, in `part` (a paragraph's or cell's text, starting at `part.start`), can be
-    /// typed over: it overlaps no image, and with `keepingStyles`, no style or line break starts or ends strictly inside
-    /// it (retyped, a soft break would become a space). A deletion takes the parts of styles it covers as Delete does.
+    /// typed over: it overlaps no image or footnote marker, and with `keepingStyles`, no style or line break starts or
+    /// ends strictly inside it (retyped, a soft break would become a space). A deletion takes the parts of styles it
+    /// covers as Delete does.
     private static func retypes(_ local: Range<Int>, of part: (start: Int, content: InlineContent), keepingStyles: Bool) -> Bool {
         let inside = (local.lowerBound + 1)..<max(local.upperBound, local.lowerBound + 1)
         for span in part.content.spans {
             let lower = part.start + span.range.lowerBound
             let upper = part.start + span.range.upperBound
             switch span.style {
-            case .image:
+            case .image, .footnoteReference:
                 if lower < local.upperBound, upper > local.lowerBound {
                     return false
                 }

@@ -335,7 +335,7 @@ private struct RuleScanner {
             return true
         case .link(let link):
             return link.form != .autolink
-        case .code, .image, .softBreak, .hardBreak, .raw:
+        case .code, .image, .footnoteReference, .softBreak, .hardBreak, .raw:
             return false
         }
     }
@@ -363,7 +363,8 @@ private extension InlineStyle {
     func isKind(of other: InlineStyle) -> Bool {
         switch (self, other) {
         case (.strong, .strong), (.emphasis, .emphasis), (.strikethrough, .strikethrough), (.code, .code), (.underline, .underline),
-             (.link, .link), (.image, .image), (.softBreak, .softBreak), (.hardBreak, .hardBreak), (.raw, .raw):
+             (.link, .link), (.image, .image), (.footnoteReference, .footnoteReference), (.softBreak, .softBreak), (.hardBreak, .hardBreak),
+             (.raw, .raw):
             true
         default:
             false

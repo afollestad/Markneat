@@ -6,10 +6,10 @@ import MarkneatKit
 ///
 /// Writing Tools reads one context, the text of whole blocks around what it works on, joined by line breaks as
 /// `DocumentText` joins them, so a context offset is an offset from where its first block's text starts. Code, tables,
-/// and other blocks without inline text, a paragraph's images and code spans, and the breaks between blocks are in it,
-/// excluded (`BlockListView.writingToolsKeptRuns`). Each change goes into the model exactly as sent, or not at all
-/// (`MarkdownDocument.replaceText(in:with:keeping:)`): Writing Tools' later offsets assume its own text, whatever the
-/// view returns from the change.
+/// and other blocks without inline text, a paragraph's images, footnote markers and code spans, and the breaks between
+/// blocks are in it, excluded (`BlockListView.writingToolsKeptRuns`). Each change goes into the model exactly as sent,
+/// or not at all (`MarkdownDocument.replaceText(in:with:keeping:)`): Writing Tools' later offsets assume its own text,
+/// whatever the view returns from the change.
 ///
 /// Everything a session changes undoes as one step, recorded as it ends: when Writing Tools goes inactive, or before an
 /// edit of the person's own (typing, undo, a command), which also stops it, since its offsets would no longer fit.

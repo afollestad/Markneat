@@ -3,7 +3,8 @@ import MarkneatKit
 
 /// Paragraph and heading text: `InlineContent`'s display text with its spans and origins as semantic attributes
 /// (`SemanticAttributes`), and the presentation derived from them. The text matches the content's character for
-/// character (an image is its `U+FFFC` with an attachment), so a caret offset in the view is an offset in the model.
+/// character (an image or a footnote's marker is its `U+FFFC` with an attachment), so a caret offset in the view is an
+/// offset in the model.
 nonisolated extension BlockRenderer {
     /// A table cell (`showsPlaceholder` false) shows nothing when empty: its line is its cell's break's.
     static func inlineText(
@@ -42,7 +43,7 @@ nonisolated extension BlockRenderer {
 
     /// Fonts, colors, and decorations for every run of `text`, from its semantic attributes. Called whole when a block
     /// renders; an edit that changes styles calls it again rather than setting presentation itself. Images draw as
-    /// `ImageCell`s, found through `images`, or as their placeholders without it.
+    /// `ImageCell`s, found through `images`, or as their placeholders without it; footnote markers as `FootnoteCell`s.
     static func applyPresentation(to text: NSMutableAttributedString, kind: LeafKind, theme: EditorTheme, images: ImageContext? = nil) {
         let whole = NSRange(location: 0, length: text.length)
         let base = baseFont(for: kind, theme: theme)
@@ -96,6 +97,9 @@ nonisolated extension BlockRenderer {
                 text.addAttribute(.toolTip, value: link.destination, range: range)
             case .image(let spec):
                 text.addAttribute(.attachment, value: ImageCell.attachment(for: spec, context: fonts.images, font: base), range: range)
+            case .footnoteReference(let label):
+                let attachment = FootnoteCell.attachment(label: label, font: base, within: textFaces(&fonts), color: theme.accent)
+                text.addAttribute(.attachment, value: attachment, range: range)
             case .raw:
                 text.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
             case .softBreak, .hardBreak:
@@ -129,6 +133,27 @@ nonisolated extension BlockRenderer {
         let lower = min(max(range.lowerBound, 0), length)
         let upper = min(max(range.upperBound, lower), length)
         return upper > lower ? NSRange(location: lower, length: upper - lower) : nil
+    }
+
+    /// The faces a block's text may be in beside a footnote marker: its font, bold, italic, and both, any of which may
+    /// make up a line the marker shares. Layout takes a line's height from its text's faces, leaving the marker's own
+    /// character out, so the marker fits the lowest of them: measured from the block's font alone, one after italic text
+    /// (`*Heading*[^1]`, Baskerville's italic rising less than its roman) made its line taller. Faces rather than the
+    /// text beside it, which typing changes without rendering the block again, and whose font a view's storage reads back
+    /// as the face an emoji or CJK character falls back to, so the view and the measurer would differ. Code, smaller, is
+    /// left out: a marker beside it would barely rise.
+    private static func textFaces(_ fonts: inout RunPresentation) -> [NSFont] {
+        if let faces = fonts.textFaces {
+            return faces
+        }
+        let faces = [fonts.base] + [(true, false), (false, true), (true, true)].map { bold, italic in
+            let combination = (bold ? 1 : 0) | (italic ? 2 : 0)
+            let styled = fonts.variants[combination] ?? styledFont(base: fonts.base, bold: bold, italic: italic)
+            fonts.variants[combination] = styled
+            return styled.font
+        }
+        fonts.textFaces = faces
+        return faces
     }
 
     private static func monospaced(like base: NSFont, theme: EditorTheme) -> NSFont {
@@ -179,11 +204,13 @@ nonisolated extension BlockRenderer {
 }
 
 /// What presenting one block's runs shares: its base font and the variants built from it, one per combination of bold,
-/// italic, and code, and where its images come from. Each span and origin is its own attribute key, so runs are finer
-/// than the styles they share, and building a font from a descriptor for every run would cost more than the rest of the
-/// block's rendering.
+/// italic, and code, where its images come from, and the faces footnote markers fit. Each span and origin is its own
+/// attribute key, so runs are finer than the styles they share, and building a font from a descriptor for every run
+/// would cost more than the rest of the block's rendering.
 private nonisolated struct RunPresentation {
     let base: NSFont
     let images: ImageContext?
     var variants: [Int: (font: NSFont, isSlanted: Bool)] = [:]
+    /// The base font and its bold, italic, and bold italic variants, once a footnote marker asks for them.
+    var textFaces: [NSFont]?
 }

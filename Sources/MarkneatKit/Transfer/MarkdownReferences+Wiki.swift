@@ -54,13 +54,14 @@ extension MarkdownReferences {
     }
 
     /// The wiki links `content` reads, each target's place in its text (UTF-16 offsets) and the target: those whose
-    /// opening and target are outside a code span, an image, or a tag shown as written, which a rewrite mustn't touch.
+    /// opening and target are outside a code span, an image, a footnote marker, or a tag shown as written, which a
+    /// rewrite mustn't touch.
     /// One in its alias or heading (`[[String#split|`split()`]]`) leaves the link one.
     static func wikiTargets(in content: InlineContent) -> [(range: Range<Int>, target: String)] {
         let text = content.text
         let kept = content.spans.compactMap { span -> Range<Int>? in
             switch span.style {
-            case .code, .image, .raw: span.range
+            case .code, .image, .footnoteReference, .raw: span.range
             default: nil
             }
         }

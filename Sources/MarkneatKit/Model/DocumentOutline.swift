@@ -25,7 +25,9 @@ public enum DocumentOutline {
             guard case .heading(let level, _) = leaf.kind else {
                 continue
             }
+            // U+FFFC stands in for an image or a footnote's marker, neither of which a title can show.
             let title = text.text(ofLeaf: index)
+                .replacingOccurrences(of: "\u{FFFC}", with: "")
                 .replacingOccurrences(of: "\u{2028}", with: " ")
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespaces)

@@ -275,8 +275,8 @@ extension TextBlockView {
     /// What text typed over `range` carries: the spans it lies inside, and never the placeholder marker. Bold and the
     /// like extend from the character before, or right after a deletion from the text deleted (what AppKit leaves as the
     /// typing attributes, less a style deleted whole, `dropStylesDeletedWhole(at:)`), as in any editor; a link, code, or
-    /// raw run takes only text typed inside it; and a line break or an image, each a single character, takes nothing,
-    /// since saving writes it as its own syntax whatever text it covers.
+    /// raw run takes only text typed inside it; and a line break, an image or a footnote marker, each a single
+    /// character, takes nothing, since saving writes it as its own syntax whatever text it covers.
     ///
     /// The origin before it stays on while every span does: its run then no longer reads as it did, so saving writes
     /// that run afresh. Text that leaves a span behind leaves the origin too, or retyping what was deleted (the `y` of
@@ -303,8 +303,8 @@ extension TextBlockView {
     /// What `text` carries, typed at `location`, when it's a mark that joins the character before into one (a combining
     /// accent, a Thai vowel or tone mark, an emoji's skin tone): that character's spans, a link's or code's too, as a
     /// span edge between the two would cut what shows as one character in two (half of it code). A line break, image,
-    /// or raw HTML tag doesn't pass on its own span: each is saved as its own syntax, which the mark would join. `nil`
-    /// when any of `text` is a character of its own (a paste of `´xyz`), which goes where typing would.
+    /// footnote marker, or raw HTML tag doesn't pass on its own span: each is saved as its own syntax, which the mark
+    /// would join. `nil` when any of `text` is a character of its own (a paste of `´xyz`), which goes where typing would.
     private func attributes(joining text: String, at location: Int) -> [NSAttributedString.Key: Any]? {
         // Past the longest sequence that joins into one character (an emoji's), not read through a long paste.
         guard isInline, location > 0, let storage = textStorage, location <= storage.length, !text.isEmpty,
@@ -322,7 +322,7 @@ extension TextBlockView {
         attributes[.attachment] = nil
         for (key, value) in attributes where SemanticAttributes.isSpanKey(key) {
             switch (value as? SpanToken)?.style {
-            case .softBreak, .hardBreak, .image, .raw:
+            case .softBreak, .hardBreak, .image, .footnoteReference, .raw:
                 attributes[key] = nil
                 attributes[SemanticAttributes.origin] = nil
             default:
@@ -335,7 +335,7 @@ extension TextBlockView {
 
     private static func extends(_ token: SpanToken, under key: NSAttributedString.Key, over range: NSRange, in storage: NSTextStorage) -> Bool {
         switch token.style {
-        case .softBreak, .hardBreak, .image:
+        case .softBreak, .hardBreak, .image, .footnoteReference:
             return false
         case .strong, .emphasis, .strikethrough, .underline:
             return true
@@ -434,8 +434,8 @@ extension TextBlockView {
         setSelectedRange(NSRange(location: min(selection.location, storage.length), length: 0))
     }
 
-    /// Object replacement characters just inserted that aren't an image (a copied image's character pasted back):
-    /// alone, they'd save as an invisible character.
+    /// Object replacement characters just inserted that aren't an image or a footnote marker (a copied image's
+    /// character pasted back): alone, they'd save as an invisible character.
     private func removeBareObjects() {
         guard isInline, let storage = textStorage, let inserted = pendingInsertion, inserted.length > 0,
               NSMaxRange(inserted) <= storage.length else {
@@ -445,13 +445,18 @@ extension TextBlockView {
         var selection = selectedRange()
         var removed = 0
         for offset in (inserted.location..<NSMaxRange(inserted)).reversed() where string.character(at: offset) == 0xFFFC {
-            let isImage = storage.attributes(at: offset, effectiveRange: nil).contains { key, value in
-                guard SemanticAttributes.isSpanKey(key), let token = value as? SpanToken, case .image = token.style else {
+            let isStandIn = storage.attributes(at: offset, effectiveRange: nil).contains { key, value in
+                guard SemanticAttributes.isSpanKey(key), let token = value as? SpanToken else {
                     return false
                 }
-                return true
+                switch token.style {
+                case .image, .footnoteReference:
+                    return true
+                default:
+                    return false
+                }
             }
-            guard !isImage else {
+            guard !isStandIn else {
                 continue
             }
             storage.deleteCharacters(in: NSRange(location: offset, length: 1))

@@ -19,8 +19,8 @@ extension MarkdownDocument {
     }
 
     /// Whether a delete of no more than the break after leaf `index` leaves it and the next as they are: a code or other
-    /// text block keeps a paragraph after it that shows links or images apart. The editor refuses such a delete rather
-    /// than record an undo step that changes nothing.
+    /// text block keeps a paragraph after it that shows links, images or footnote markers apart. The editor refuses such
+    /// a delete rather than record an undo step that changes nothing.
     public func keepsNextApart(after index: Int) -> Bool {
         guard index >= 0, index + 1 < leaves.count else {
             return false
@@ -30,10 +30,10 @@ extension MarkdownDocument {
     }
 
     /// Whether a block of `kind` keeps the rest of one of `endKind` (`tail`) apart rather than join it: a code or other
-    /// text block takes it in as its display text, which a link's address or an image isn't part of, so those keep the
-    /// two apart, as Backspace keeps them.
+    /// text block takes it in as its display text, which a link's address, an image or a footnote marker isn't part of,
+    /// so those keep the two apart, as Backspace keeps them.
     static func keepsApart(_ kind: LeafKind, from endKind: LeafKind, tail: LeafContent) -> Bool {
-        !kind.holdsInlineText && endKind.holdsInlineText && tail.showsLinksOrImages
+        !kind.holdsInlineText && endKind.holdsInlineText && tail.showsMoreThanItsText
     }
 
     /// A delete from inside an HTML block's source, at `start`, to `end` in a later text block: what's left of the HTML,
@@ -87,14 +87,15 @@ extension MarkdownDocument {
 }
 
 private extension LeafContent {
-    /// Whether the content shows a link or an image, which the plain text a code block takes in can't hold.
-    var showsLinksOrImages: Bool {
+    /// Whether the content shows a link, an image or a footnote marker, which the plain text a code block takes in
+    /// can't hold.
+    var showsMoreThanItsText: Bool {
         guard case .inline(let inline) = self else {
             return false
         }
         return inline.spans.contains { span in
             switch span.style {
-            case .link, .image:
+            case .link, .image, .footnoteReference:
                 true
             default:
                 false

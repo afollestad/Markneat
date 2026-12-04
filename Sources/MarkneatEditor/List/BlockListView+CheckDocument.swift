@@ -184,7 +184,8 @@ struct DocumentSpellingText: SpellingSearchText {
         return units.map { $0 == 0x09 ? 0x0A : $0 }
     }
 
-    /// Where a prose leaf's text is code, a link, an image, or source shown as written, which aren't checked.
+    /// Where a prose leaf's text is code, a link, an image, a footnote marker, or source shown as written, which aren't
+    /// checked.
     private static func otherRuns(of content: LeafContent) -> [Range<Int>] {
         switch content {
         case .inline(let inline):
@@ -205,7 +206,7 @@ struct DocumentSpellingText: SpellingSearchText {
     private static func otherRuns(of inline: InlineContent) -> [Range<Int>] {
         inline.spans.compactMap { span in
             switch span.style {
-            case .code, .link, .image, .raw:
+            case .code, .link, .image, .footnoteReference, .raw:
                 span.range
             default:
                 nil

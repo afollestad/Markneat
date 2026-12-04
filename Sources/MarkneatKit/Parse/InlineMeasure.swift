@@ -187,8 +187,8 @@ enum InlineMeasure {
     }
 
     /// Counts runs of letters and digits; any byte at or above 0x80 counts as a letter, so non-Latin words count too, but
-    /// for a hard break's U+2028 and an image's U+FFFC in a leaf's text (`InlineContent`), which part words as a parse's
-    /// count does: otherwise an edit made "one⏎two" one word, and a break after "end." another.
+    /// for a hard break's U+2028 and an image's or footnote marker's U+FFFC in a leaf's text (`InlineContent`), which
+    /// part words as a parse's count does: otherwise an edit made "one⏎two" one word, and a break after "end." another.
     /// Bytes in contiguous memory (a native string's) are read straight from it, much faster than through an iterator.
     static func countWords<S: Sequence>(in utf8: S) -> Int where S.Element == UInt8 {
         utf8.withContiguousStorageIfAvailable { countWords(inBytes: $0) }
