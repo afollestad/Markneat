@@ -1,7 +1,8 @@
 import Foundation
 
 /// Code that, written as it was, would run into a block beside it: blank lines don't part indented code from indented
-/// code, and an open fence takes in what follows in its container (blank lines too, in a list item).
+/// code, a footnote takes in indented code under it, and an open fence takes in what follows in its container (blank
+/// lines too, in a list item).
 extension Writer {
     /// `lines`, with `closingFence` on a line of its own after them.
     func closing(_ lines: [Line], with closingFence: [UInt8]?) -> [Line] {
@@ -16,14 +17,19 @@ extension Writer {
     }
 
     /// Whether `leaf`, the document's leaf at `index`, is written fenced: indented code right after indented code in its
-    /// containers (a copy, or an emptied paragraph between them), which blank lines don't part from it, or right before
-    /// it (`precedesIndentedCode`). Otherwise the closing fence it's copied with (`closingFence(for:in:before:)`), none
+    /// containers (a copy, or an emptied paragraph between them), which blank lines don't part from it, right after a
+    /// definition leaf that would take it in (`followsFootnote`), or right before indented code
+    /// (`precedesIndentedCode`). Otherwise the closing fence it's copied with (`closingFence(for:in:before:)`), none
     /// when what followed it in the file still does, in its place. The common cases are settled here: calling a check
     /// below copies the writer (a non-mutating method on a large struct), which every code block of a large file would.
     mutating func codeRunOn(_ leaf: Leaf, containers: ContainerPath, at index: Int) -> (writesFenced: Bool, closingFence: [UInt8]?) {
         switch leaf.kind {
         case .code(.indented):
             if case .code(.indented)? = previousText?.kind, let before = previousText?.containers, Self.isSameContainer(before, containers) {
+                return (true, nil)
+            }
+            if case .raw(let reason)? = previousText?.kind, reason == .footnoteDefinition || reason == .referenceDefinition,
+               followsFootnote(leaf, in: containers, at: index) {
                 return (true, nil)
             }
             return (!Self.keepsItsBytes(leaf, in: containers) && precedesIndentedCode(containers, at: index, before: upcoming.peek()), nil)
@@ -54,6 +60,43 @@ extension Writer {
         default:
             return (false, nil)
         }
+    }
+
+    /// Whether `code`, indented, the document's leaf at `index`, written next in `containers`, could read as more of the
+    /// definition leaf written last (`previousText`): a footnote's, which takes in indented code after it
+    /// (`BlockWalker+Footnotes.swift`), in the same containers, with nothing written since but lines that carry a note
+    /// on; or one an edit left reading as blocks ending in indented code (`blockKinds(ofDefinition:content:references:)`), which
+    /// runs on into it. Not when both are as the file had them, one right after the other: the parse read them apart,
+    /// which a note's text can make it do whatever the lines between say (one opening with a lazy line, which it never
+    /// takes, though once edited the code after it is written fenced).
+    private func followsFootnote(_ code: Leaf, in containers: ContainerPath, at index: Int) -> Bool {
+        guard let note = previousText, Self.isSameContainer(note.containers, containers), case .source(let body) = note.body else {
+            return false
+        }
+        if index > 0, case .source(let codeTrivia) = code.trivia, Self.keepsItsBytes(code, in: containers),
+           case let read = document.leaves[index - 1], read.id == note.id, case .source(let noteLines) = read.body,
+           noteLines.upperBound == codeTrivia.lowerBound {
+            return false
+        }
+        guard let noteIndex = (0..<index).reversed().first(where: { document.leaves[$0].id == note.id }) else {
+            return false
+        }
+        let content = LeafContentReader.content(of: document.leaves[noteIndex], in: document)
+        if MarkdownDocument.blockKinds(ofDefinition: note.kind, content: content, references: document.references)?.last == .code(.indented) {
+            return true
+        }
+        // A link's definition leaf takes nothing in, though it holds a note (`BlockWalker+Footnotes.swift`); one opening no
+        // definition by cmark's labels (`[^a b]:`) takes nothing in; the leaf's last does (`[^2]` after `[^a b]: A.`).
+        guard note.kind == .raw(.footnoteDefinition), FootnoteReader.lastLabel(in: Array(content.asText.utf8)[...]) != nil else {
+            return false
+        }
+        var start = body.upperBound
+        // The line ending put after a last line written without one (`write(_:at:)`) ends the note's line.
+        if start > body.lowerBound, output[start - 1] != 10, output[start - 1] != 13, start < output.count {
+            start += output[start] == 13 && start + 1 < output.count && output[start + 1] == 10 ? 2 : 1
+        }
+        let written = SourceBuffer(bytes: Array(output[start...]))
+        return (0..<written.lineCount).allSatisfy { BlockWalker.continuesFootnote(written.lineRange($0), in: written, containers: containers) }
     }
 
     /// Whether indented code an edit changed, the document's leaf at `index`, written in `containers`, which `next`

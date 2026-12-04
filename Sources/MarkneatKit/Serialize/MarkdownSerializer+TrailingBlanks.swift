@@ -20,7 +20,8 @@ extension Writer {
     /// The leaves from `unwrittenStart` on, as the re-based document keeps them: with no bytes to point into, each holds
     /// its content (empty) as edited, with its separator still to pick, for when it's typed in. Each sits in containers
     /// the last leaf written is in (`writesNothing(at:)`), which it takes as that leaf was written (an item renumbered,
-    /// its text column moved), or typed in after the save, it would be written at the item's old column.
+    /// its text column moved), or typed in after the save, it would be written at the item's old column. An edited one
+    /// keeps no lines of the file it was read from (`EditedBody.writtenIn`, `writtenAt`): the new file has none of it.
     func unwrittenLeaves() -> [Leaf] {
         let written = leaves.last?.containers
         return document.leaves.elements(in: unwrittenStart..<document.leaves.count).map { leaf in
@@ -30,7 +31,8 @@ extension Writer {
                 leaf.containers = depth == written.depth ? written : ContainerPath(Array(written.frames.prefix(depth)))
             }
             leaf.trivia = .automatic
-            if case .edited = leaf.body {
+            if case .edited(let body) = leaf.body {
+                leaf.body = .edited(EditedBody(content: body.content, prefixes: body.prefixes, hiddenCells: body.hiddenCells))
                 return leaf
             }
             leaf.body = .edited(EditedBody(content: .inline(.empty)))

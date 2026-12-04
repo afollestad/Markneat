@@ -26,6 +26,16 @@ public enum MarkdownParser {
         parse(source, minimumChunkBytes: SafeSplitScanner.defaultMinimumChunkBytes, parallelThreshold: SafeSplitScanner.parallelThresholdBytes)
     }
 
+    /// Parses a block's own Markdown, such as a footnote's (`FootnoteDefinition.blocks(references:)`), in one piece and
+    /// without front matter: only a file opens with that, and a `---` there is a divider.
+    static func parseBlocks(_ source: SourceBuffer) -> MarkdownDocument {
+        let document = parse(source, minimumChunkBytes: .max, parallelThreshold: .max, continuing: nil, stop: nil, readsFrontMatter: false)
+        guard let document else {
+            preconditionFailure("A parse nothing can stop always finishes")
+        }
+        return document
+    }
+
     @concurrent
     public static func previewInBackground(of source: SourceBuffer) async -> ParsePreview? {
         preview(of: source)
@@ -127,10 +137,12 @@ public enum MarkdownParser {
         minimumChunkBytes: Int,
         parallelThreshold: Int,
         continuing preview: ParsePreview?,
-        stop: ParseStop?
+        stop: ParseStop?,
+        readsFrontMatter: Bool = true
     ) -> MarkdownDocument? {
         // A preview found the front matter already: an unclosed `---` is a scan of every line.
-        let (frontMatter, bodyLines) = preview.map { ($0.frontMatter, $0.bodyLines) } ?? frontMatter(of: source)
+        let (frontMatter, bodyLines) = preview.map { ($0.frontMatter, $0.bodyLines) }
+            ?? (readsFrontMatter ? frontMatter(of: source) : (nil, 0..<source.lineCount))
         let restLines = preview.map { $0.lines.upperBound..<bodyLines.upperBound } ?? bodyLines
         let isLarge = source.bytes.count >= parallelThreshold
         var chunks = isLarge

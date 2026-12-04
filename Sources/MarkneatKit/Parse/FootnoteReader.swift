@@ -16,8 +16,9 @@ struct FootnoteDefinition: Sendable, Equatable {
 /// `]`, spaces, tabs and line endings, then `]:`. One opens a definition wherever it starts a line, the one before it
 /// ending there. Lines end as `SourceBuffer`'s do: LF, CR LF, or a lone CR.
 ///
-/// Unlike cmark, a line indented four or more columns opens none: cmark takes a note's indent off its body's lines, and
-/// opens a definition there, nested in the note, which Markneat's one leaf per note doesn't.
+/// Unlike cmark, a line indented four or more columns opens none: such a line carries on the note before it
+/// (`BlockWalker+Footnotes.swift`), and cmark, taking the note's indent off, opens a definition there nested in the note,
+/// which Markneat's one leaf per note doesn't.
 ///
 /// `BlockWalker.startsFootnoteDefinition` reads leaves' kinds more loosely (a label may hold a space there), so a leaf of
 /// footnote kind can define nothing here; it then shows and saves as written.
@@ -44,6 +45,16 @@ enum FootnoteReader {
     /// carry no container prefixes: slices of `bytes`, so comparing a leaf's before and after an edit makes no strings.
     static func labels(in bytes: ArraySlice<UInt8>) -> [ArraySlice<UInt8>] {
         openings(in: bytes).map { bytes[$0.label] }
+    }
+
+    /// Whether `line`, one line's bytes, opens a definition.
+    static func opensDefinition(_ line: ArraySlice<UInt8>) -> Bool {
+        opening(in: line, line: line.startIndex..<line.endIndex) != nil
+    }
+
+    /// The label of the last definition `bytes` opens, as written.
+    static func lastLabel(in bytes: ArraySlice<UInt8>) -> ArraySlice<UInt8>? {
+        openings(in: bytes).last.map { bytes[$0.label] }
     }
 
     /// Where the first `count` lines of `bytes` end, past their line endings.

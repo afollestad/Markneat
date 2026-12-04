@@ -175,9 +175,11 @@ extension Writer {
     /// The item frame, at or after `opening`, whose marker needs a line of its own before a leaf of `kind` whose body's
     /// first line holds `firstLine`. Before an HTML or raw block starting indented, every item's: a marker would take
     /// that indent, the block's own text, for the spaces after it. Otherwise the first task item's, with its box, unless
-    /// a paragraph (or an empty item) right inside it follows; and before that, the first item opening on the same
-    /// line, whose marker would start the line the box is on. Items open in order, so the next call settles the one
-    /// after.
+    /// a paragraph (or an empty item) right inside it follows; and before that, the first item opening on the same line,
+    /// whose marker would start the line the box is on. Items open in order, so the next call settles the one after. A
+    /// link's definition opening as a footnote's (`[^1]: /u`), which is one only after the box, stays on its line: on a
+    /// line of its own it would open a note. But not one holding `[x]`, which checks the box for cmark-gfm wherever it
+    /// is on the marker's line (`BlockWalker.taskBox`).
     private static func ownLineMarker(kind: LeafKind, firstLine: [UInt8], containers: ContainerPath, opening: Int) -> Int? {
         if firstLine.first == 32 || firstLine.first == 9, kind == .htmlBlock || kind.isRaw {
             return containers.frames.indices.dropFirst(opening).first { containers.frames[$0].listItem != nil }
@@ -194,7 +196,17 @@ extension Writer {
             // A task item is never in a quote, so what opens before it is an item.
             return opening
         }
-        return (kind == .paragraph || kind == .empty) && task == containers.depth - 1 ? nil : task
+        let followsBox = kind == .paragraph || kind == .empty || kind == .raw(.referenceDefinition) && staysOnBoxLine(firstLine)
+        return followsBox && task == containers.depth - 1 ? nil : task
+    }
+
+    /// Whether a link's definition whose first line is `line` stays on its task's box's line: it opens as a footnote's
+    /// would, and holds no `[x]` or `[X]`.
+    private static func staysOnBoxLine(_ line: [UInt8]) -> Bool {
+        let checks: [[UInt8]] = [Array("[x]".utf8), Array("[X]".utf8)]
+        return BlockWalker.startsFootnoteDefinition(line) && !line.indices.contains { index in
+            checks.contains { line[index...].starts(with: $0) }
+        }
     }
 
     /// `containers` with the items in `range` marked as opening on a line of their own, or not, noting each changed for

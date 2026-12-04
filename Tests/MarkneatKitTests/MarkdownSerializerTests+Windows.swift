@@ -42,6 +42,20 @@ extension MarkdownSerializerTests {
         }
     }
 
+    /// A note's reference beside an edit, with lines of spaces between the items, keeps the narrowed window: only a
+    /// definition leaf there could be a note the stripped spaces would carry on.
+    @Test
+    func aReferenceBesideAnEditKeepsTheWindowNarrowed() {
+        let points = (1...200).map { $0 == 100 ? "  - See [^1] at \($0)" : "  - Point \($0)" }
+        let markdown = "- The one bullet\n" + points.joined(separator: "\n  \n") + "\n\n[^1]: A.\n"
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let edited = document.replaceText(in: 0..<0, ofLeaf: 100, with: "x")
+        #expect(edited)
+        let windows = Self.written(document).windows()
+        #expect(windows.map { $0.inside?.depth } == [1])
+        #expect(!MarkdownSerializer.serialize(document).isReparsed)
+    }
+
     /// Edits far apart in a block longer than windows merge to are read once each, around each: their windows, the
     /// whole block, hold one another, so they're one.
     @Test

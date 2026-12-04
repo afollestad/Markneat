@@ -5,7 +5,8 @@ import Foundation
 ///
 /// A split goes only before a line that starts at column 0 right after a blank line, outside fenced code and raw HTML
 /// blocks, and that isn't a list marker or `>`. After a blank line such a line closes every open list, quote, and
-/// paragraph, so nothing on either side depends on the other. (A list marker there would continue the list above.)
+/// paragraph, so nothing on either side depends on the other. (A list marker there would continue the list above.) It
+/// ends a footnote too, which only an indented or empty line carries on (`BlockWalker+Footnotes.swift`).
 /// Link reference definitions don't affect block structure, and inlines are parsed later against the whole document's
 /// definitions.
 enum SafeSplitScanner {

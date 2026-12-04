@@ -94,12 +94,20 @@ public final class EditedBody: Sendable {
     /// The containers the file wrote the leaf's lines in, of any kind: while the leaf's are still that path, edits
     /// changed its text alone (`Writer.changedBeyondTyping(_:)`). `nil` for a leaf an edit put in place.
     let writtenIn: ContainerPath?
+    /// The range of the file's bytes the leaf was read from, in `writtenIn`: what the block after a note read under before any edit
+    /// (`separateFromDefinition`). `nil` for a leaf an edit put in place.
+    let writtenAt: Range<Int>?
 
-    public init(content: LeafContent, prefixes: LinePrefixes? = nil, hiddenCells: [String] = [], writtenIn: ContainerPath? = nil) {
+    public convenience init(content: LeafContent, prefixes: LinePrefixes? = nil, hiddenCells: [String] = []) {
+        self.init(content: content, prefixes: prefixes, hiddenCells: hiddenCells, writtenIn: nil, writtenAt: nil)
+    }
+
+    init(content: LeafContent, prefixes: LinePrefixes?, hiddenCells: [String], writtenIn: ContainerPath?, writtenAt: Range<Int>?) {
         self.content = content
         self.prefixes = prefixes
         self.hiddenCells = hiddenCells
         self.writtenIn = writtenIn
+        self.writtenAt = writtenAt
     }
 }
 

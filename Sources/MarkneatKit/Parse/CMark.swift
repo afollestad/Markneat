@@ -6,17 +6,18 @@ import Foundation
 ///
 /// Parsing is configured once here so the block parse and the per-block inline parse agree: GFM tables, task lists,
 /// strikethrough, and autolinks on; smart punctuation off (`Sources/MarkneatKit/AGENTS.md`), and footnotes, whose
-/// definitions cmark would make containers: they stay raw leaves, their labels read apart
-/// (`MarkdownDocument.footnoteLabels(of:in:)`).
+/// definitions cmark would make containers: they stay raw leaves, their later blocks folded in
+/// (`BlockWalker+Footnotes.swift`), their labels read apart (`MarkdownDocument.footnoteLabels(of:in:)`).
 final class CMarkTree {
     let root: CMarkNode
     private let node: UnsafeMutablePointer<cmark_node>
 
     private static let extensionNames = ["table", "strikethrough", "tasklist", "autolink"]
 
-    /// Parses `bytes` as a document.
-    init(parsing bytes: ArraySlice<UInt8>) {
-        let parser = Self.makeParser()
+    /// Parses `bytes` as a document; with `footnotes`, reading footnote definitions as cmark-gfm's footnote option does,
+    /// which only `CMarkFootnotes` asks for: the document parse leaves it off.
+    init(parsing bytes: ArraySlice<UInt8>, footnotes: Bool = false) {
+        let parser = Self.makeParser(options: footnotes ? CMARK_OPT_FOOTNOTES : CMARK_OPT_DEFAULT)
         defer { cmark_parser_free(parser) }
         bytes.withUnsafeBufferPointer { buffer in
             buffer.baseAddress?.withMemoryRebound(to: CChar.self, capacity: buffer.count) { pointer in
@@ -81,9 +82,9 @@ final class CMarkTree {
         cmark_node_free(node)
     }
 
-    private static func makeParser() -> UnsafeMutablePointer<cmark_parser> {
+    private static func makeParser(options: Int32 = CMARK_OPT_DEFAULT) -> UnsafeMutablePointer<cmark_parser> {
         cmark_gfm_core_extensions_ensure_registered()
-        guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT) else {
+        guard let parser = cmark_parser_new(options) else {
             preconditionFailure("cmark couldn't allocate a parser")
         }
         for name in extensionNames {
@@ -112,6 +113,8 @@ struct CMarkNode {
     /// The extension-aware type name, such as `table`, `table_row`, `strikethrough`, or `tasklist`.
     var typeName: String { String(cString: cmark_node_get_type_string(pointer)) }
     var isCodeBlock: Bool { type == CMARK_NODE_CODE_BLOCK }
+    /// A footnote's definition, which only a parse with footnotes on reads (`typeName` names none).
+    var isFootnoteDefinition: Bool { type == CMARK_NODE_FOOTNOTE_DEFINITION }
     var isBlock: Bool { (Int(type.rawValue) & Int(CMARK_NODE_TYPE_MASK)) == Int(CMARK_NODE_TYPE_BLOCK) }
 
     var children: [CMarkNode] {

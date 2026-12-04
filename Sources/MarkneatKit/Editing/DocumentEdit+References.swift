@@ -134,8 +134,9 @@ extension MarkdownDocument {
     /// of their own before it: `startsWithDefinitions(_:)`); `nil` for any other leaf. The model keeps it a definition,
     /// shown as its source and written as it is, so the edit finished makes it one again, where a paragraph's text
     /// would be escaped (`[a\]: /u "title"`). Saving checks that the file reads it as this paragraph (one whose text
-    /// reads otherwise, `&amp;` or a `\*`, reads the file again), and exports show it. An address in angle brackets
-    /// shows without them there (`showsTextAsWritten(_:)`), as a link.
+    /// reads otherwise, `&amp;` or a `\*`, reads the file again), or, for a note whose blocks then read apart, as those
+    /// blocks (`blockKinds(ofDefinition:content:references:)`); exports show it, such a note's blocks too, as one
+    /// paragraph. An address in angle brackets shows without them there (`showsTextAsWritten(_:)`), as a link.
     public static func paragraphText(ofUnreadDefinition kind: LeafKind, content: LeafContent) -> InlineContent? {
         guard let text = unreadText(ofDefinition: kind, content: content) else {
             return nil
@@ -148,7 +149,7 @@ extension MarkdownDocument {
     /// Whether `parsed`, a paragraph's content, shows its text as written but for an autolink's angle brackets
     /// (`<http://a>` shows `http://a`) and line breaks, which show as spaces: no style, and no entity or escape whose
     /// run shows other characters.
-    private static func showsTextAsWritten(_ parsed: InlineContent) -> Bool {
+    static func showsTextAsWritten(_ parsed: InlineContent) -> Bool {
         func isAutolink(_ style: InlineStyle) -> Bool {
             if case .link(let link) = style {
                 return link.form == .autolink
@@ -164,6 +165,8 @@ extension MarkdownDocument {
             return false
         }
         let units = Array(parsed.text.utf16)
+        // By range: a long paragraph has thousands of each, and an origin checked against every span takes minutes.
+        let spans = Dictionary(grouping: parsed.spans, by: \.range)
         return parsed.origins.allSatisfy { origin in
             guard origin.displayRange.upperBound <= units.count else {
                 return false
@@ -172,9 +175,8 @@ extension MarkdownDocument {
             guard origin.source != shown else {
                 return true
             }
-            return parsed.spans.contains { span in
-                span.range == origin.displayRange
-                    && (span.style == .softBreak || isAutolink(span.style) && origin.source == "<" + shown + ">")
+            return spans[origin.displayRange, default: []].contains { span in
+                span.style == .softBreak || isAutolink(span.style) && origin.source == "<" + shown + ">"
             }
         }
     }
@@ -324,7 +326,13 @@ extension MarkdownDocument {
             guard content != edited.content else {
                 return nil
             }
-            leaf.body = .edited(EditedBody(content: content, prefixes: edited.prefixes, hiddenCells: edited.hiddenCells, writtenIn: edited.writtenIn))
+            leaf.body = .edited(EditedBody(
+                content: content,
+                prefixes: edited.prefixes,
+                hiddenCells: edited.hiddenCells,
+                writtenIn: edited.writtenIn,
+                writtenAt: edited.writtenAt
+            ))
         }
         return leaf
     }

@@ -396,7 +396,7 @@ extension MarkdownDocument {
     /// is copied as it was: written afresh, its first line would be spelled anew (`>` as `> `, a tab as spaces, `01.`
     /// as `1.`). A `---` divider would underline the text, but gets there only typed right under the empty paragraph,
     /// which the save check catches.
-    private func readsOtherwiseUnderText(_ next: Int, after index: Int) -> Bool {
+    func readsOtherwiseUnderText(_ next: Int, after index: Int) -> Bool {
         let paragraph = leaves[index].containers
         let frames = leaves[next].containers.frames
         guard ContainerPrefixes.sharedDepth(paragraph, leaves[next].containers) == paragraph.depth, paragraph.depth < frames.count,
@@ -411,7 +411,7 @@ extension MarkdownDocument {
 
     /// Whether the separator before the leaf at `index` holds a line break of its own: written so, not left for a save
     /// to pick (`.automatic`).
-    private func separatorHoldsALine(at index: Int) -> Bool {
+    func separatorHoldsALine(at index: Int) -> Bool {
         switch leaves[index].trivia {
         case .source(let range):
             source.bytes[range].contains { $0 == 10 || $0 == 13 }

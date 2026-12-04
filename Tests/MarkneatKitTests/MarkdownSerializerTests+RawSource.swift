@@ -235,4 +235,19 @@ extension MarkdownSerializerTests {
         #expect(!saved.isReparsed)
         #expect(String(utf8: saved.bytes) == "See [<code>a\\]b</code>](u) now.\n")
     }
+
+    /// An item holding only definitions (cmark gives it no block), its marker alone on its line, keeps that one marker line
+    /// as a definition is edited: the separator holds it, and writing it again would add an empty item.
+    @Test(arguments: [
+        ("- [ ] \n  [^1]: A.\n", "[^1]: A.z", "- [ ] \n  [^1]: A.z\n"),
+        ("- [ ] \n  [a]: /u\n\n- b\n", "[a]: /v", "- [ ] \n  [a]: /v\n\n- b\n"),
+        ("-\n  [a]: /u\n", "[a]: /v", "-\n  [a]: /v\n")
+    ])
+    func anItemOfDefinitionsUnderItsMarkerKeepsOneMarkerLine(_ markdown: String, _ text: String, _ expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        document.replaceContent(at: 0, with: .text(text))
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes) == expected)
+        #expect(!saved.isReparsed)
+    }
 }

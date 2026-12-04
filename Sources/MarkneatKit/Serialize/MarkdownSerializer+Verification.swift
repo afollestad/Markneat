@@ -42,7 +42,7 @@ extension Writer {
         // A leading blank line keeps a window starting with `---` from reading as front matter.
         let prefix: [UInt8] = window.lowerBound > 0 ? lineEnding : []
         let parsed = MarkdownParser.parse(SourceBuffer(bytes: prefix + text))
-        var blocks = expectedBlocks(in: window)
+        var blocks = expectedBlocks(in: window, references: references)
         if let depth = checked.inside?.depth {
             // Read without the containers it's inside, as its text was.
             blocks = blocks.map { block in
@@ -71,30 +71,45 @@ extension Writer {
         return true
     }
 
-    /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file.
-    private func expectedBlocks(in window: ClosedRange<Int>) -> [BlockSignature.Block] {
-        window.flatMap { index -> [BlockSignature.Block] in
+    /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file,
+    /// whose definitions are `references`.
+    private func expectedBlocks(in window: ClosedRange<Int>, references: ReferenceTable) -> [BlockSignature.Block] {
+        // Whether a definition an edit left reading as blocks ending in indented code came last but for blank blocks,
+        // which don't end the code: the leaf after it, untouched, can run on into it (a lazy line kept indented), so its
+        // content is compared too.
+        var followsBrokenCode = false
+        return window.flatMap { index -> [BlockSignature.Block] in
             var content: LeafContent?
-            if comparesContent[index] {
+            let isEmptyParagraph = leaves[index].kind == .paragraph && isBlank(leaves[index])
+            if comparesContent[index] || followsBrokenCode {
                 // As it was written (`regenerated`).
                 content = settledContent[leaves[index].id] ?? LeafContentReader.content(of: document.leaves[index], in: document)
-            } else if leaves[index].kind == .paragraph, isBlank(leaves[index]) {
+            } else if isEmptyParagraph {
                 // An empty paragraph kept from an earlier save: its blank line (or bare marker) reads as nothing.
                 content = .inline(.empty)
+            }
+            if !isEmptyParagraph {
+                followsBrokenCode = false
             }
             // The paragraph the file reads a definition an edit left unfinished as, after the definitions it still
             // starts with, which read as a block of their own.
             let containers = leaves[index].containers
             if case .raw = leaves[index].kind {
                 let definition = LeafContentReader.content(of: document.leaves[index], in: document)
+                // A note an edit left opening none, whose blocks then read apart, reads as those.
+                if let blocks = MarkdownDocument.blockKinds(ofDefinition: leaves[index].kind, content: definition, references: references) {
+                    followsBrokenCode = blocks.last == .code(.indented)
+                    return blocks.map { BlockSignature.Block(kind: $0, containers: containers, content: nil) }
+                }
+                var read = [BlockSignature.Block(kind: leaves[index].kind, containers: containers, content: content)]
                 if let paragraph = MarkdownDocument.paragraphText(ofUnreadDefinition: leaves[index].kind, content: definition) {
                     let shown: LeafContent? = comparesContent[index] ? .inline(paragraph) : nil
-                    let read = BlockSignature.Block(kind: .paragraph, containers: containers, content: shown)
-                    guard MarkdownDocument.startsWithDefinitions(definition) else {
-                        return [read]
+                    read = [BlockSignature.Block(kind: .paragraph, containers: containers, content: shown)]
+                    if MarkdownDocument.startsWithDefinitions(definition) {
+                        read.insert(BlockSignature.Block(kind: leaves[index].kind, containers: containers, content: nil), at: 0)
                     }
-                    return [BlockSignature.Block(kind: leaves[index].kind, containers: containers, content: nil), read]
                 }
+                return read
             }
             return [BlockSignature.Block(kind: leaves[index].kind, containers: containers, content: content)]
         }

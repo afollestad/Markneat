@@ -118,4 +118,20 @@ extension MarkdownSerializerTests {
         #expect(saved.isReparsed)
         #expect(saved.document.leaves.contains { $0.id == id } == kept)
     }
+
+    /// A paragraph emptied at the end, which a save doesn't write, keeps none of the old file's lines: the new file is
+    /// shorter, and a later edit making it a note would read its old range against it.
+    @Test func anEmptiedLastParagraphKeepsNoLinesOfTheOldFile() throws {
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\nA paragraph long enough to reach past the saved file.\n"))
+        let replaced = document.replaceText(in: 0..<53, ofLeaf: 1, with: "")
+        #expect(replaced)
+        let saved = MarkdownSerializer.serialize(document)
+        let last = try #require(saved.document.leaves.map { $0 }.last)
+        guard case .edited(let body) = last.body else {
+            Issue.record("the emptied paragraph isn't edited")
+            return
+        }
+        #expect(body.writtenAt == nil)
+        #expect(body.writtenIn == nil)
+    }
 }

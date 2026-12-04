@@ -15,6 +15,7 @@ These instructions cover `Sources/MarkneatKit/`: the document model, parsing and
 - **Relate an `InlineOrigin` or an inline block's display offset to the source as written only through `Parse/InlineSourceMap.swift`:** origins hold a NUL's U+FFFD, three bytes for its one, so any other mapping drifts past one.
 - **Read content the way cmark did.** `ContentExtractor` mirrors cmark's container matching, and `BlockWalker` and `InlineBuilder` correct cmark-gfm's known position errors; after bumping swift-cmark, rerun the corpus tests, whose cmark-oracle checks catch drift.
 - **Derive every label `ReferenceTable.footnotes` gets from a definition leaf through `footnoteLabels(of:in:)` (`Model/MarkdownDocument+Footnotes.swift`)**; parse, edits and save then agree, or every save reparses.
+- **Change which lines carry a footnote on in `Parse/BlockWalker+Footnotes.swift` and `FootnoteDefinition.text` (`Parse/FootnoteDefinition+Body.swift`) together, and keep `Tests/MarkneatKitTests/FootnoteRegionTests.swift` passing:** it holds both to cmark-gfm's footnote reading, which GitHub shows. Widening which leaves take code in also changes `followsFootnote` (`Serialize/MarkdownSerializer+CodeRunOn.swift`) and `blockKinds(ofDefinition:content:references:)` (`Editing/DocumentEdit+BrokenNotes.swift`), or saves reread.
 
 ## Editing and Saving
 

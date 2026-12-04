@@ -76,7 +76,7 @@ extension MarkdownDocument {
 
     /// The footnote labels a definition leaf's text defines, as the file then reads it. A footnote leaf an edit left
     /// unfinished reads as a paragraph there, defining nothing, whatever its later lines open.
-    private static func footnoteLabels(ofText text: ArraySlice<UInt8>, isFootnote: Bool) -> [ArraySlice<UInt8>] {
+    static func footnoteLabels(ofText text: ArraySlice<UInt8>, isFootnote: Bool) -> [ArraySlice<UInt8>] {
         guard isFootnote else {
             return labelsAmongLinkDefinitions(in: text)
         }
@@ -92,18 +92,20 @@ extension MarkdownDocument {
     /// The footnote labels in a link definition leaf's text, read as parsing reads its blocks
     /// (`BlockWalker.splitLeadingDefinitions()`): on the lines of the definitions it starts with, and on those after
     /// them where they open a footnote, a block of its own, not where they read as a paragraph; none where it starts
-    /// with no definition.
+    /// with no definition. Not on its first line: one opening as a footnote's is a link's after a task's box
+    /// (`BlockWalker.isFootnoteDefinition(_:path:)`), the only place a link's definition leaf opens so.
     private static func labelsAmongLinkDefinitions(in text: ArraySlice<UInt8>) -> [ArraySlice<UInt8>] {
         let paragraph = definitionText(of: String(utf8: text))
         let parsed = CMarkReferences.leadingDefinitions(in: paragraph[...])
         guard !parsed.isEmpty else {
             return []
         }
+        let start = BlockWalker.startsFootnoteDefinition(paragraph) ? FootnoteReader.end(ofLines: 1, in: text) : text.startIndex
         let rest = paragraph[min(parsed.reduce(0) { $0 + $1.source.count }, paragraph.count)...]
         guard rest.contains(where: isNotWhitespace), !BlockWalker.startsFootnoteDefinition(rest) else {
-            return FootnoteReader.labels(in: text)
+            return FootnoteReader.labels(in: text[start...])
         }
         let definitionLines = parsed.reduce(0) { $0 + $1.source.count { $0 == 10 } }
-        return FootnoteReader.labels(in: text[..<FootnoteReader.end(ofLines: definitionLines, in: text)])
+        return FootnoteReader.labels(in: text[start..<max(start, FootnoteReader.end(ofLines: definitionLines, in: text))])
     }
 }

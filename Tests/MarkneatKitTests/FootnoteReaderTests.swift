@@ -42,4 +42,44 @@ struct FootnoteReaderTests {
     func onlyBytesHoldingTheOpeningMayHoldOne(_ text: String, may: Bool) {
         #expect(FootnoteReader.mayHoldDefinition(Array(text.utf8)[...]) == may)
     }
+
+    /// A note's text takes the four columns that carry it on off each later line, a tab's included, and leaves a lazy
+    /// line, and anything past the four, as it is.
+    @Test
+    func aNotesTextTakesItsColumnsOff() {
+        let text = "[^1]: A.\n\n    B.\n\n        code\n\t\tTabbed\n  \tX\nlazy\n"
+        let found = FootnoteReader.definitions(in: text)
+        #expect(found.map(\.text) == ["A.\n\nB.\n\n    code\n\tTabbed\nX\nlazy"])
+        #expect(FootnoteReader.definitions(in: "[^1]: A.\r\n\r\n    B.\r\n[^2]: C.").map(\.text) == ["A.\r\n\r\nB.", "C."])
+    }
+
+    /// A note's blocks, read against the host's references, and one paragraph's content alone.
+    @Test
+    func aNotesBlocksReadAgainstTheHostsReferences() throws {
+        let references = MarkdownParser.parse(SourceBuffer("[x]: /u\n")).references
+        let note = try #require(FootnoteReader.definitions(in: "[^1]: See [x].\n\n    More.\n\n        code").first)
+        let blocks = try #require(note.blocks(references: references))
+        #expect(blocks.leaves.map(\.kind) == [.paragraph, .paragraph, .code(.indented)])
+        #expect(note.content(references: references) == nil)
+        let single = try #require(FootnoteReader.definitions(in: "[^1]: See [x].").first)
+        let content = try #require(single.content(references: references))
+        #expect(content.text == "See x.")
+        #expect(content.spans.map(\.style) == [.link(LinkSpec(destination: "/u", form: .reference(label: "x")))])
+    }
+
+    /// A note's first `---` is a divider, as in cmark, not front matter, which only a file opens with.
+    @Test
+    func aNotesBlocksHoldNoFrontMatter() throws {
+        let note = try #require(FootnoteReader.definitions(in: "[^1]: ---\n    a: b\n    ---").first)
+        let blocks = try #require(note.blocks(references: ReferenceTable()))
+        #expect(blocks.leaves.map(\.kind.name) == ["thematicBreak", "heading"])
+    }
+
+    /// Where cmark reads a note otherwise than its blocks read alone, there are none: a lazy line after an opening with
+    /// nothing after it is no note's, and only cmark reads a definition nested in one.
+    @Test(arguments: ["[^1]:\nlazy", "[^1]: A.\n\n    [^2]: B."])
+    func aNoteCmarkReadsOtherwiseHasNoBlocks(_ text: String) throws {
+        let note = try #require(FootnoteReader.definitions(in: text).first)
+        #expect(note.blocks(references: ReferenceTable()) == nil)
+    }
 }

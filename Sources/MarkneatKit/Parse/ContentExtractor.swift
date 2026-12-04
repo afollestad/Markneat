@@ -35,6 +35,12 @@ struct ContentExtractor {
         }
     }
 
+    /// The lines at `range` as more of a leaf of raw text (a footnote's) whose first line comes before them: each line's
+    /// text past its containers' prefixes, as `extract` reads a raw leaf's lines after its first.
+    func extractContinuation(containers: ContainerPath, range: Range<Int>) -> ExtractedContent {
+        collect(linesIn(range), containers: containers, firstLineIsLeafStart: false) { _, _ in }
+    }
+
     /// A cursor past the prefixes `containers` put on `line`. On a leaf's first line, an item's columns may hold its
     /// marker; otherwise they must be indentation, and a line without them is a lazy continuation that keeps the rest
     /// of its text. A leaf's first line can be lazy too: the text after the reference definitions it continued
@@ -46,6 +52,7 @@ struct ContentExtractor {
             case .quote:
                 guard cursor.indent <= 3, cursor.byte(atIndentOffset: true) == UInt8(ascii: ">") else {
                     cursor.isLazy = !cursor.isBlankRest
+                    cursor.matchesContainers = false
                     return cursor
                 }
                 cursor.skipWhitespace()
@@ -71,6 +78,7 @@ struct ContentExtractor {
                     cursor.skipWhitespace()
                 } else {
                     cursor.isLazy = true
+                    cursor.matchesContainers = false
                     return cursor
                 }
             }
@@ -213,6 +221,9 @@ struct LineCursor {
     /// Whether `ContentExtractor.stripContainers` stopped at a container whose prefix the line lacks: a lazy
     /// continuation line, which continues a paragraph without its containers' markers.
     var isLazy = false
+    /// Whether `ContentExtractor.stripContainers` found every container's prefix on the line: not on a lazy one, nor on a
+    /// blank one without a quote's `>`, which ends the quote.
+    var matchesContainers = true
 
     init(bytes: [UInt8], line: Range<Int>) {
         self.bytes = bytes

@@ -58,6 +58,9 @@ struct Writer: Sendable {
     var numbering: ListNumbering
     /// The last leaf written, with the kind and containers it was written with.
     var previous: Leaf?
+    /// `previous` as the document holds it, whose content reads as the model says: the written copy's body is in
+    /// `output`, read against the document's source.
+    var previousInDocument: Leaf?
     /// The last leaf written that wrote more than blank lines: the items open on its last line stay open for what comes
     /// next, through any blank lines (empty paragraphs) after it.
     var previousText: Leaf?
@@ -136,7 +139,7 @@ struct Writer: Sendable {
         if case .lines(let writtenKind, let lines, _) = body {
             kind = writtenKind
             let first = Self.firstWrittenLine(kind: kind, containers: containers, opening: opening, body: lines.first?.text ?? [])
-            if needsBlankLineBefore(blank: first.blank, containers: first.containers, opening: opening) {
+            if needsBlankLineBefore(blank: first.blank, containers: first.containers, opening: opening, kind: kind, lines: lines) {
                 output += ContainerPrefixes.blankLine(containers, depth: shared) + lineEnding
             }
             (containers, opening) = writeOwnLineMarkers(kind: kind, firstLine: lines.first?.text ?? [], containers: containers, opening: opening)
@@ -201,6 +204,7 @@ struct Writer: Sendable {
         ).isEmpty
         leaves.append(written)
         previous = written
+        previousInDocument = leaf
         let bodyBytes = output[trivia.upperBound...]
         blankItemOpened = nil
         // What was written, as cmark-gfm reads it: a divider (`- * * *`) or a task's text (`- [ ] -`) can write markers
@@ -372,28 +376,6 @@ struct Writer: Sendable {
         output += TriviaPolicy.separator(after: before, before: leaf, containers: containers, lineEnding: lineEnding)
     }
 
-    /// A line opening an empty item (no text after its marker, `blank`, nor a box), or an ordered one not starting at
-    /// 1, needs a blank line before it under a paragraph that's still open (one whose containers all continue) and
-    /// right above, with no line of the separator between: it would underline that paragraph into a heading, or
-    /// continue it, as neither can interrupt a paragraph. `containers` are those whose frames from `opening` on open on
-    /// the line.
-    func needsBlankLineBefore(blank: Bool, containers: ContainerPath, opening: Int) -> Bool {
-        guard let previous, previous.kind.isParagraphText, blankItemOpened == nil,
-              ContainerPrefixes.sharedDepth(previous.containers, containers) == previous.containers.depth,
-              !followsBlankLine, !output[separatorStart...].contains(where: { $0 == 10 || $0 == 13 }) else {
-            return false
-        }
-        // Only the first container opening on the line meets the paragraph: a quote's `>` interrupts it, and an item
-        // does unless it's empty (nothing after it on the line, not even a task's box) or ordered from past 1.
-        guard opening < containers.depth, case .listItem(let item) = containers.frames[opening] else {
-            return false
-        }
-        if case .ordered(_, let number, _) = item.marker, number != 1 {
-            return true
-        }
-        return blank && opening == containers.depth - 1 && item.task == nil
-    }
-
     // MARK: Helpers
 
     /// Whether the previous leaf, written as an HTML block, runs on until a blank line rather than an end marker.
@@ -480,16 +462,4 @@ struct Line {
     /// The prefix the line was written with before, for its containers as they still are: kept where it writes the
     /// markers the prefix written afresh would (`Writer.emit`).
     var prefix: [UInt8]?
-}
-
-private extension LeafKind {
-    /// A paragraph, or a setext heading (a paragraph with an underline): text a following line can continue.
-    var isParagraphText: Bool {
-        switch self {
-        case .paragraph, .heading(_, .setext):
-            true
-        default:
-            false
-        }
-    }
 }

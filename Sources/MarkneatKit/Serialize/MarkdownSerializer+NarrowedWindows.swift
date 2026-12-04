@@ -122,7 +122,9 @@ extension Writer {
             let start = windowStart(at: leaves[inner.leaves.lowerBound])
             let end = leaves[inner.leaves.upperBound].bodyRange.upperBound
             let frames = leaves[inner.leaves.lowerBound].containers.frames.prefix(inner.depth)
-            guard let text = Self.stripping(frames, from: output[start..<end]) else {
+            // Only a definition leaf can be a note, or read as one an edit broke.
+            let mayHoldNote = leaves[inner.leaves].contains { $0.kind.isDefinition }
+            guard let text = Self.stripping(frames, from: output[start..<end], mayHoldNote: mayHoldNote) else {
                 return nil
             }
             windows.append(VerificationWindow(leaves: inner.leaves, inside: (inner.depth, text)))
@@ -166,11 +168,18 @@ extension Writer {
 
     /// `bytes`, whole lines inside the list items `frames` open (none of them opening there), without those items'
     /// indents: what the lines say inside them, read as a parse reads it. `nil` for a line lacking them, which would be
-    /// read otherwise there (a lazy continuation), any tab, or a quote among `frames`.
-    static func stripping(_ frames: ArraySlice<ContainerFrame>, from bytes: ArraySlice<UInt8>) -> [UInt8]? {
+    /// read otherwise there (a lazy continuation), any tab, a quote among `frames`, or, where `mayHoldNote` and a
+    /// footnote may open (`[^`), a line of spaces the indents leave empty: an empty line carries a note on where one
+    /// with spaces ends it. A long block whose notes sit above such lines is then read whole on each save.
+    static func stripping(
+        _ frames: ArraySlice<ContainerFrame>,
+        from bytes: ArraySlice<UInt8>,
+        mayHoldNote: Bool = false
+    ) -> [UInt8]? {
         guard !bytes.contains(9) else {
             return nil
         }
+        let mayHoldNote = mayHoldNote && zip(bytes, bytes.dropFirst()).contains { $0 == UInt8(ascii: "[") && $1 == UInt8(ascii: "^") }
         var stripped: [UInt8] = []
         stripped.reserveCapacity(bytes.count)
         for line in lines(of: bytes) {
@@ -189,6 +198,9 @@ extension Writer {
                         return nil
                     }
                 }
+            }
+            if mayHoldNote, !line.text.isEmpty, cursor.position == line.text.endIndex {
+                return nil
             }
             stripped += line.text[cursor.position...]
             stripped += line.ending

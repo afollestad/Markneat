@@ -448,12 +448,13 @@ extension DocumentEditTests {
 
     /// Each block with text the file writes, by the lists it's in: for every item around it, which list (numbered in the order lists
     /// first appear), which item of it, and the number an ordered one shows. `BlockSignature` leaves out which list an
-    /// item continues and the numbers.
+    /// item continues and the numbers. A note an edit left opening no definition, which the model keeps one leaf, writes
+    /// a block for each its text reads as (`MarkdownDocument.blockKinds(ofDefinition:content:references:)`).
     static func lists(of document: MarkdownDocument) -> [[String]] {
         var lists: [UInt64: Int] = [:]
         var items: [UInt64: Int] = [:]
         var counts: [UInt64: Int] = [:]
-        return document.leaves.indices.compactMap { index in
+        return document.leaves.indices.flatMap { index -> [[String]] in
             let frames = document.leaves[index].containers.frames
             for case .listItem(let item) in frames where items[item.itemID] == nil {
                 lists[item.listID] = lists[item.listID] ?? lists.count
@@ -461,15 +462,22 @@ extension DocumentEditTests {
                 items[item.itemID] = counts[item.listID]
             }
             // A paragraph showing only spaces writes blank lines, as an empty one does: the file has no block there.
-            guard document.content(at: index).length > 0, !document.writesBlankLines(document.leaves[index]) else {
-                return nil
+            let content = document.content(at: index)
+            guard content.length > 0, !document.writesBlankLines(document.leaves[index]) else {
+                return []
             }
-            return frames.enumerated().compactMap { depth, frame in
+            let entry = frames.enumerated().compactMap { depth, frame in
                 frame.listItem.map { item in
                     let number = item.marker.isOrdered ? document.shownNumber(ofItemAt: depth, around: index).map { "#\($0)" } : nil
                     return "\(lists[item.listID] ?? -1).\(items[item.itemID] ?? -1)\(number ?? "")"
                 }
             }
+            let blocks = MarkdownDocument.blockKinds(
+                ofDefinition: document.leaves[index].kind,
+                content: content,
+                references: document.references
+            )?.count ?? 1
+            return Array(repeating: entry, count: blocks)
         }
     }
 }

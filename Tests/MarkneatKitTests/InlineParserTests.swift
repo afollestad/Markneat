@@ -100,11 +100,21 @@ struct InlineParserTests {
         return 0
     }
 
+    /// The code blocks cmark (footnotes off) reads, but for those a footnote's leaf takes in (`BlockWalker+Footnotes.swift`).
     private func cmarkCodeLiterals(_ source: SourceBuffer) -> [String] {
-        let tree = CMarkTree(parsing: source.bytes[bodyStart(of: MarkdownParser.parse(source))...])
+        let document = MarkdownParser.parse(source)
+        let start = bodyStart(of: document)
+        let firstLine = start == 0 ? 0 : source.line(containing: start)
+        let notes = document.leaves.compactMap { leaf -> ClosedRange<Int>? in
+            guard leaf.kind == .raw(.footnoteDefinition), case .source(let range) = leaf.body else {
+                return nil
+            }
+            return source.line(containing: range.lowerBound)...source.line(containing: range.upperBound - 1)
+        }
+        let tree = CMarkTree(parsing: source.bytes[start...])
         var literals: [String] = []
         func visit(_ node: CMarkNode) {
-            if node.isCodeBlock {
+            if node.isCodeBlock, !notes.contains(where: { $0.contains(firstLine + node.startLine - 1) }) {
                 literals.append(node.literal)
             }
             node.children.forEach(visit)

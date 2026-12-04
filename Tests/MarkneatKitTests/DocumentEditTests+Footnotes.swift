@@ -345,7 +345,7 @@ extension DocumentEditTests {
     }
 
     /// The saved file, read again, defines the labels the model does, so the save keeps the model.
-    private func expectSavedWithoutReparsing(_ document: MarkdownDocument, sourceLocation: SourceLocation = #_sourceLocation) {
+    func expectSavedWithoutReparsing(_ document: MarkdownDocument, sourceLocation: SourceLocation = #_sourceLocation) {
         let serialized = MarkdownSerializer.serialize(document)
         #expect(!serialized.isReparsed, sourceLocation: sourceLocation)
         #expect(serialized.document.references.footnotes == document.references.footnotes, sourceLocation: sourceLocation)

@@ -36,6 +36,13 @@ struct BlockWalker {
     var leaves: [ParsedLeaf] = []
     /// Every reference definition found, in document order.
     var definitions: [ParsedDefinition] = []
+    /// The first line of the footnote leaf the walk last read the end of, and the last line cmark-gfm gives the note it
+    /// ends with, or the leaf's own last line where it opens none (`footnoteEnd(of:)`), read once for all the blocks it
+    /// takes in.
+    var footnoteEnd: (start: Int, end: Int)?
+    /// The task item walked last and its marker's line, where a block after its box can't be a footnote definition
+    /// (`isFootnoteDefinition(_:path:)`). An item nested in it replaces it, but by then its own first block is walked.
+    var taskBoxLine: (itemID: UInt64, line: Int)?
 
     init(source: SourceBuffer, firstLine: Int, identifiers: IdentifierAllocator) {
         self.source = source
@@ -61,12 +68,14 @@ struct BlockWalker {
         case CMARK_NODE_LIST:
             walkList(node, path: path, span: span)
         case CMARK_NODE_PARAGRAPH:
-            if isFootnoteDefinition(node) {
+            if isFootnoteDefinition(node, path: path) {
                 appendLeaf(.raw(.footnoteDefinition), node: node, path: path, span: span, summary: .zero)
                 measureTextLeaf()
             } else {
                 appendLeaf(.paragraph, node: node, path: path, span: span, summary: measure(node))
-                splitLeadingDefinitions()
+                if !foldParagraphIntoFootnote() {
+                    splitLeadingDefinitions()
+                }
             }
         case CMARK_NODE_HEADING:
             let style: HeadingStyle = node.isSetextHeading ? .setext : .atx(closed: headingIsClosed(node))
@@ -82,7 +91,9 @@ struct BlockWalker {
                 // cmark ends indented code on the blank lines after it, which are trivia before the next leaf.
                 trimTrailingBlankLines()
             }
-            measureTextLeaf()
+            if style != .indented || !foldCodeIntoFootnote() {
+                measureTextLeaf()
+            }
         case CMARK_NODE_THEMATIC_BREAK:
             appendLeaf(.thematicBreak, node: node, path: path, span: span, summary: .zero)
             // cmark can end a divider on the blank line after it, which is trivia before the next leaf.
@@ -165,7 +176,7 @@ struct BlockWalker {
         let listID = identifiers.make()
         let items = list.children
         for (index, item) in items.enumerated() {
-            let frame = ListItemFrame(
+            var frame = ListItemFrame(
                 itemID: identifiers.make(),
                 listID: listID,
                 marker: marker(of: item, in: list),
@@ -175,9 +186,31 @@ struct BlockWalker {
                 opensOnOwnLine: item.firstChild.map { $0.startLine > item.startLine } ?? false
             )
             let start = index == 0 ? span.start : absoluteLine(item.startLine)
+            if frame.task != nil {
+                taskBoxLine = (frame.itemID, absoluteLine(item.startLine))
+            }
             let limit = index + 1 < items.count ? min(span.last, absoluteLine(items[index + 1].startLine) - 1) : span.last
+            if item.firstChild == nil {
+                frame.opensOnOwnLine = holdsTextPastMarkerLine(frame, in: path, markerLine: absoluteLine(item.startLine), through: limit)
+            }
             walkContainer(item, frame: .listItem(frame), path: path, span: (start, max(limit, start)))
         }
+    }
+
+    /// Whether an item cmark gives no block (all it holds is link definitions, which cmark drops from its tree) holds
+    /// them from the line after its marker's, which then sits alone on its line: the separator before its first leaf
+    /// holds the marker (`Writer.openedInSeparator`), and an edit writing it again would add an empty item. An item
+    /// opening with a blank line ends at a second one, and cmark ends nothing it drops, so a line outside it (lazy, or
+    /// less indented) can follow: neither is the item's.
+    private func holdsTextPastMarkerLine(_ frame: ListItemFrame, in path: ContainerPath, markerLine: Int, through last: Int) -> Bool {
+        let nested = path.appending(.listItem(frame))
+        let extractor = ContentExtractor(source: source)
+        guard markerLine < last,
+              extractor.stripContainers(source.lineRange(markerLine), containers: nested, isFirstLine: true).isBlankRest else {
+            return false
+        }
+        let next = extractor.stripContainers(source.lineRange(markerLine + 1), containers: nested, isFirstLine: false)
+        return next.matchesContainers && !next.isLazy && !next.isBlankRest
     }
 
     /// Drops trailing lines from the last leaf that hold nothing once its containers' prefixes are stripped (blank lines,

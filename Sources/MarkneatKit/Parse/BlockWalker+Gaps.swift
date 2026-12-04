@@ -38,7 +38,9 @@ extension BlockWalker {
             return
         }
         let content = extractor.extract(kind: last.kind, containers: last.containers, range: source.range(ofLines: last.lines))
-        guard content.text.first == UInt8(ascii: "["), !content.text.starts(with: Array("[^".utf8)) else {
+        // A footnote's `[^label]:` opens a definition of its own, but for one after a task's box, a link's there.
+        guard content.text.first == UInt8(ascii: "["),
+              !content.text.starts(with: Array("[^".utf8)) || followsTaskBox(startingOn: last.lines.lowerBound, in: last.containers) else {
             return
         }
         let parsed = CMarkReferences.leadingDefinitions(in: content.text[...])
@@ -77,10 +79,22 @@ extension BlockWalker {
         }
     }
 
-    /// Whether a paragraph is a footnote definition (`[^label]: text`). Footnotes aren't parsed (cmark's footnote
-    /// option stays off), so without this the definition would render as an ordinary paragraph.
-    func isFootnoteDefinition(_ node: CMarkNode) -> Bool {
-        Self.startsFootnoteDefinition(bytesFromStart(of: node))
+    /// Whether a paragraph, in `path`, is a footnote definition (`[^label]: text`). Footnotes aren't parsed (cmark's
+    /// footnote option stays off), so without this the definition would render as an ordinary paragraph. Not text right
+    /// after a task item's box, on its line: cmark-gfm reads a definition only where a block starts, and the box is there
+    /// (`- [ ] [^1]: A.` defines no note, but a link's definition for `^1`, and a note there would take in the code under
+    /// it). A box alone on its line leaves the next line a block's start. An edit taking the text off the box's line (the
+    /// box removed, the item outdented or restyled) keeps its kind, so its save reads the file, now a note there, again.
+    func isFootnoteDefinition(_ node: CMarkNode, path: ContainerPath) -> Bool {
+        !followsTaskBox(startingOn: absoluteLine(node.startLine), in: path) && Self.startsFootnoteDefinition(bytesFromStart(of: node))
+    }
+
+    /// Whether a block starting on `line` in `path` follows its task item's box, on the box's line.
+    private func followsTaskBox(startingOn line: Int, in path: ContainerPath) -> Bool {
+        guard case .listItem(let item)? = path.frames.last, item.task != nil, let box = taskBoxLine else {
+            return false
+        }
+        return box.itemID == item.itemID && box.line == line
     }
 
     /// Whether `text` starts with a footnote definition's `[^label]:`, the label running to the first unescaped `]`.
@@ -99,8 +113,9 @@ extension BlockWalker {
         let content = ContentExtractor(source: source).extract(kind: .paragraph, containers: path, range: source.range(ofLines: lines)).text
         var reason = RawReason.unclaimed
         // A footnote defines no link, even where cmark (footnotes off) reads `[^label]: x` as a link's definition; its
-        // label is read once the leaves are (`MarkdownDocument.readFootnoteLabels()`).
-        if content.starts(with: Array("[^".utf8)) {
+        // label is read once the leaves are (`MarkdownDocument.readFootnoteLabels()`). On a task's box's line, it's a
+        // link's, as anywhere else no block starts (`isFootnoteDefinition(_:path:)`).
+        if content.starts(with: Array("[^".utf8)), !followsTaskBox(startingOn: lines.lowerBound, in: path) {
             reason = .footnoteDefinition
         } else {
             let parsed = CMarkReferences.leadingDefinitions(in: content[...])

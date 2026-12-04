@@ -51,7 +51,9 @@ extension MarkdownDocument {
         // body) reads no definition again.
         let labelsBefore = rereadingDefinitions && leaf.kind.isDefinition ? footnoteLabels(of: leaf) : nil
         let prefixes = keepingPrefixes ? linePrefixes(of: leaf) : nil
-        leaf.body = .edited(EditedBody(content: content, prefixes: prefixes, hiddenCells: hiddenCells(of: leaf), writtenIn: writtenIn(leaf)))
+        let written = written(leaf)
+        let body = EditedBody(content: content, prefixes: prefixes, hiddenCells: hiddenCells(of: leaf), writtenIn: written.in, writtenAt: written.at)
+        leaf.body = .edited(body)
         leaf.summary = Self.summary(of: content)
         let wasReference = leaf.kind == .raw(.referenceDefinition)
         if leaf.kind.isDefinition, let reason = Self.definitionReason(of: content) {
@@ -62,6 +64,8 @@ extension MarkdownDocument {
         leaves[index] = leaf
         if wroteBlankLines {
             separateFromEmptiedItem(after: index)
+        } else if leaf.kind.isDefinition {
+            separateFromDefinition(after: index)
         }
         let footnotesChanged = labelsBefore.map { $0 != footnoteLabels(of: leaf) } == true
         let linkChanged = wasReference || leaf.kind == .raw(.referenceDefinition)
@@ -86,15 +90,15 @@ extension MarkdownDocument {
         return GFMTableSplitter.cells(in: bytes).dropFirst(row.table.alignments.count).map { String(utf8: bytes[$0]) }
     }
 
-    /// The containers the file wrote `leaf`'s lines in (`EditedBody.writtenIn`).
-    private func writtenIn(_ leaf: Leaf) -> ContainerPath? {
+    /// The containers the file wrote `leaf`'s lines in, and those lines (`EditedBody.writtenIn`, `writtenAt`).
+    private func written(_ leaf: Leaf) -> (in: ContainerPath?, at: Range<Int>?) {
         switch leaf.body {
-        case .source:
-            leaf.containers
-        case .moved(_, let prefixedFor):
-            prefixedFor
+        case .source(let range):
+            (leaf.containers, range)
+        case let .moved(range, prefixedFor):
+            (prefixedFor, range)
         case .edited(let body):
-            body.writtenIn
+            (body.writtenIn, body.writtenAt)
         }
     }
 
