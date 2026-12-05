@@ -216,7 +216,7 @@ extension DocumentFragment {
             return self
         }
         document.followFootnotes(from: before)
-        return DocumentFragment(document: document, trailingBreak: trailingBreak, edges: edges)
+        return DocumentFragment(document: document, trailingBreak: trailingBreak, edges: edges, origin: origin)
     }
 }
 

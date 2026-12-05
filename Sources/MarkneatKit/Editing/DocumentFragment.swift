@@ -13,11 +13,15 @@ public struct DocumentFragment: Sendable {
     public let trailingBreak: HardBreakStyle?
     /// What else the copy's Markdown loses at its ends, which a paste back puts back (`CopyEdges`).
     public let edges: CopyEdges
+    /// The document the copy was made from, as it was then, which `footnoteSources()` reads; `nil` for a fragment read
+    /// from Markdown or HTML.
+    let origin: MarkdownDocument?
 
-    init(document: MarkdownDocument, trailingBreak: HardBreakStyle? = nil, edges: CopyEdges = CopyEdges()) {
+    init(document: MarkdownDocument, trailingBreak: HardBreakStyle? = nil, edges: CopyEdges = CopyEdges(), origin: MarkdownDocument? = nil) {
         self.document = document
         self.trailingBreak = trailingBreak
         self.edges = edges
+        self.origin = origin
     }
 
     /// `markdown`'s blocks, as Markneat's own copies paste back (with the break one ended after, the definitions of the
@@ -33,6 +37,7 @@ public struct DocumentFragment: Sendable {
         self.document = document
         self.trailingBreak = trailingBreak
         self.edges = edges
+        origin = nil
     }
 
     /// The definitions, as written, of the labels this fragment's links name in `markdown`, its Markdown: a copy's
@@ -57,7 +62,7 @@ public struct DocumentFragment: Sendable {
         }
         let lineBreak = InlineContent(text: "\u{2028}", spans: [InlineSpan(0..<1, .hardBreak(trailingBreak))])
         document.replaceContent(at: last, with: .inline(inline.appending(lineBreak)))
-        return DocumentFragment(document: document)
+        return DocumentFragment(document: document, origin: origin)
     }
 
     /// The fragment as Markdown. Each regenerated block is still checked to read back, but not the context around it:
@@ -124,8 +129,9 @@ extension MarkdownDocument {
             relative[key] = copy.containers
             return copy
         }
-        let document = fragment(of: fragmentLeaves).document
-        return DocumentFragment(document: document, trailingBreak: trailingBreak, edges: CopyEdges(of: document, apart: start.index != end.index))
+        let copy = fragment(of: fragmentLeaves)
+        let edges = CopyEdges(of: copy.document, apart: start.index != end.index)
+        return DocumentFragment(document: copy.document, trailingBreak: trailingBreak, edges: edges, origin: self)
     }
 
     /// The hard break that ends at `offset`, short of its paragraph's or cell's end (where the file holds it).
@@ -240,7 +246,7 @@ extension MarkdownDocument {
     /// A fragment of `leaves`, sharing this document's source and references.
     private func fragment(of leaves: [Leaf]) -> DocumentFragment {
         let document = rebased(source: source, leaves: PersistentBTree(Self.completingTables(leaves)), references: references, epilogue: .automatic)
-        return DocumentFragment(document: document)
+        return DocumentFragment(document: document, origin: self)
     }
 }
 

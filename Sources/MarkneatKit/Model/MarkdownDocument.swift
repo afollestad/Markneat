@@ -172,7 +172,7 @@ public struct ReferenceTable: Sendable, Equatable {
     }
 
     /// The key `footnotes` holds a footnote's label as written under: normalized, with its `^` in front.
-    static func footnoteKey(for label: String) -> String {
+    public static func footnoteKey(for label: String) -> String {
         normalize("^" + label)
     }
 

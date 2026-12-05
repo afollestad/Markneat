@@ -79,10 +79,11 @@ extension DocumentEditFuzzTests {
         }
     }
 
-    /// Duplicates a few blocks, or copies a stretch of the document and pastes it somewhere (`throughPasteboard`, as read
-    /// back from the pasteboard), and describes it. Half the pastes that land in a table row go into its cell as the
-    /// editor pastes there; the rest, and every paste into code, HTML, raw or front matter, go in as Markdown at the
-    /// place (`paste(_:at:)`), not as the text the editor types into those blocks.
+    /// Duplicates a few blocks, or copies a stretch of the document, checking it would bring the notes it needs
+    /// (`missingNotes`), and pastes it somewhere (`throughPasteboard`, as read back from the pasteboard), and describes
+    /// it. Half the pastes that land in a table row go into its cell as the editor pastes there; the rest, and every
+    /// paste into code, HTML, raw or front matter, go in as Markdown at the place (`paste(_:at:)`), not as the text the
+    /// editor types into those blocks.
     static func randomCopy(of document: inout MarkdownDocument, throughPasteboard: Bool = false, using random: inout SeededGenerator) -> String? {
         let count = document.leaves.count
         guard count > 0 else {
@@ -103,6 +104,8 @@ extension DocumentEditFuzzTests {
         let fragment = selected
             ? document.fragment(from: start, to: DocumentPosition(index: last, offset: endOffset))
             : document.fragment(blocks: first..<(last + 1))
+        let missing = DocumentEditTests.missingNotes(of: fragment, from: document)
+        #expect(missing.isEmpty, "copy of leaves \(first)...\(last) lacks notes \(missing)")
         // Text selected inside one code, HTML, raw or front-matter block, the editor copies as that text alone, and pastes
         // as Markdown (`BlockListView.copiedContent()`).
         let kind = document.leaves[first].kind

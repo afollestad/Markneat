@@ -45,9 +45,9 @@ extension MarkdownDocument {
             }
             if was < old.count, now < new.count, old[was] == new[now] {
                 (was, now) = (was + 1, now + 1)
-            } else if was < old.count, old[was] == 0xFFFC, let length = InlineContent.footnoteTextEnd(in: new, at: now).map { $0 - now } {
+            } else if was < old.count, old[was] == 0xFFFC, let length = InlineContent.footnoteTextEnd(in: new, at: now).map({ $0 - now }) {
                 (was, now) = (was + 1, now + length)
-            } else if now < new.count, new[now] == 0xFFFC, let length = InlineContent.footnoteTextEnd(in: old, at: was).map { $0 - was } {
+            } else if now < new.count, new[now] == 0xFFFC, let length = InlineContent.footnoteTextEnd(in: old, at: was).map({ $0 - was }) {
                 // A place inside the text goes after the marker it became.
                 guard offset >= was + length else {
                     return now + 1
