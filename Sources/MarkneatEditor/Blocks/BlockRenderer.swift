@@ -182,15 +182,19 @@ nonisolated enum BlockRenderer {
 
     /// The text a raw block shows: its content without fences or container prefixes (character for character, so a
     /// caret in it is a caret in the content; a last line ending is a blank last line), or, for kinds whose content
-    /// isn't text, its source line.
+    /// isn't text, its source line: its content written as Markdown for an edited leaf, which has none (a table row cut
+    /// by a copy, or one whose footnote markers a rich-text copy numbered, would otherwise show nothing).
     static func rawText(of leaf: Leaf, in document: MarkdownDocument) -> String {
-        if case .text(let text) = LeafContentReader.content(of: leaf, in: document) {
+        let content = LeafContentReader.content(of: leaf, in: document)
+        if case .text(let text) = content {
             return text
         }
         guard leaf.kind != .empty else {
             return ""
         }
-        let text = LeafContentReader.extractedText(of: leaf, in: document) ?? ""
+        guard let text = LeafContentReader.extractedText(of: leaf, in: document) else {
+            return MarkdownSerializer.markdown(of: content, as: leaf.kind, references: document.references)
+        }
         return text.trimmingCharacters(in: .newlines)
     }
 

@@ -92,6 +92,19 @@ struct GatheredFootnotesTests {
             == ["0 paragraph: Text{1}.", "0 thematicBreak: ", "0 paragraph: More.", "0 thematicBreak: ", "1 #1 paragraph: A note."])
     }
 
+    /// A copy's notes are gathered too (rich text): one nothing names is kept, after the named ones, and one the copy
+    /// names but doesn't hold comes from `sources`.
+    @Test
+    func aCopyKeepsUnnamedNotesAndBringsNamedOnes() {
+        let document = MarkdownParser.parse(SourceBuffer("Text[^a].\n\n[^a]: Named.\n\n[^b]: Unnamed.\n"))
+        #expect(outline(document.gatheringFootnotes().document) == ["0 paragraph: Text{1}.", "0 thematicBreak: ", "1 #1 paragraph: Named."])
+        #expect(outline(document.gatheringFootnotes(keepingUnreferenced: true).document)
+            == ["0 paragraph: Text{1}.", "0 thematicBreak: ", "1 #1 paragraph: Named.", "1 #2 paragraph: Unnamed."])
+        let copy = document.fragment(blocks: 0..<1)
+        #expect(outline(copy.document.gatheringFootnotes(keepingUnreferenced: true, sources: copy.footnoteSources()).document)
+            == ["0 paragraph: Text{1}.", "0 thematicBreak: ", "1 #1 paragraph: Named."])
+    }
+
     /// A document with no footnotes is shown as it is, and one whose notes nothing names without them or a rule.
     @Test
     func aDocumentNamingNoNoteGetsNoList() {

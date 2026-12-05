@@ -106,7 +106,7 @@ private nonisolated final class RichTextProvider: NSObject, NSPasteboardItemData
         case .html:
             item.setString(HTMLRenderer.page(of: fragment.document, footnotes: fragment.footnoteSources()), forType: .html)
         case .rtf:
-            if let data = RichTextRenderer.rtf(of: fragment.document, theme: theme) {
+            if let data = RichTextRenderer.rtf(of: fragment.document, footnotes: fragment.footnoteSources(), theme: theme) {
                 item.setData(data, forType: .rtf)
             }
         default:

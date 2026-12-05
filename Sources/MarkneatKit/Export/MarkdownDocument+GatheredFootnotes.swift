@@ -1,18 +1,23 @@
 import Foundation
 
 extension MarkdownDocument {
-    /// The document as paper shows its footnotes (print, PDF, a file's thumbnail): each marker as its note's number, and
-    /// the notes taken from where they're written and listed after the text under a rule, in that order, as an exported
-    /// page shows them (`footnoteNotes(keepingUnreferenced:sources:)`, which numbers both). A note nothing names is left
-    /// out. `rule` is that rule's block, which pages keep with the first note; `nil` with no note to show.
+    /// The document as paper shows its footnotes (print, PDF, a file's thumbnail) and as a rich-text copy pastes them:
+    /// each marker as its note's number, and the notes taken from where they're written and listed after the text under
+    /// a rule, numbered and ordered as an exported page's are (`footnoteNotes(keepingUnreferenced:sources:)`, which takes
+    /// both arguments). Paper leaves out a note nothing names; a copy keeps it, and gives as `sources` the notes it names
+    /// but doesn't hold (`DocumentFragment.footnoteSources()`). `rule` is that rule's block, which pages keep with the
+    /// first note; `nil` with no note to show.
     ///
     /// For showing only, never to edit or save: its markers are labelled with numbers that nothing defines, where an
     /// edit would turn each back to text, and `references` still holds the labels of the notes taken out.
-    public func gatheringFootnotes() -> (document: MarkdownDocument, rule: BlockID?) {
+    public func gatheringFootnotes(
+        keepingUnreferenced: Bool = false,
+        sources: [String: String] = [:]
+    ) -> (document: MarkdownDocument, rule: BlockID?) {
         guard !references.footnotes.isEmpty else {
             return (self, nil)
         }
-        let gathered = footnoteNotes(keepingUnreferenced: false)
+        let gathered = footnoteNotes(keepingUnreferenced: keepingUnreferenced, sources: sources)
         var document = self
         var notes: [Int] = []
         for (index, leaf) in leaves.enumerated() {
@@ -79,11 +84,15 @@ private extension LeafContent {
 private extension InlineContent {
     func numberingFootnotes(_ notes: FootnoteNotes) -> InlineContent {
         var content = self
+        var numbered: [Range<Int>] = []
         for (index, span) in spans.enumerated() {
-            if case .footnoteReference(let label) = span.style, let number = notes.number(of: label) {
+            if case .footnoteReference(let label) = span.style, let number = notes.number(of: label), String(number) != label {
                 content.spans[index].style = .footnoteReference(label: String(number))
+                numbered.append(span.range)
             }
         }
+        // A run's source still writes the label, where the copy is written as Markdown (a table row in rich text).
+        content.origins.removeAll { origin in numbered.contains { $0.overlaps(origin.displayRange) } }
         return content
     }
 }

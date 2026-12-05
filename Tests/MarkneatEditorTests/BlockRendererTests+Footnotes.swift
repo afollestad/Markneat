@@ -6,7 +6,7 @@ import Testing
 @testable import MarkneatEditor
 
 /// A footnote's marker as the view shows it: its label smaller and raised in the accent, never making its line taller,
-/// measured alike wherever it renders, and copied as its source.
+/// measured alike wherever it renders.
 extension BlockRendererTests {
     /// `markdown`'s first block with a footnote marker labeled `label` put after its text, as an edit would; its own
     /// spans kept with `keepingSpans`.
@@ -227,15 +227,6 @@ extension BlockRendererTests {
         #expect(frame.width == 120 - 2 * container.lineFragmentPadding)
     }
 
-    /// A rich-text copy writes a marker as its source, never the character standing in for it.
-    @Test
-    func aRichTextCopyWritesAMarkerAsItsSource() throws {
-        let (document, _) = marking("See this.\n", label: "note")
-        let rtf = try #require(RichTextRenderer.rtf(of: document, theme: theme))
-        let copied = try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
-        #expect(copied.string == "See this.[^note]")
-    }
-
     /// A note shown rendered hangs past its marker: the marker at the margin, its text at a stop that fits a three-digit
     /// label, so numbered notes line up past 99, and a list it opens with at its own stop past that.
     @Test
@@ -255,15 +246,5 @@ extension BlockRendererTests {
         #expect(first.tabStops.map(\.location) == [hang, hang + listIndent])
         let source = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme, revealsSource: true)
         #expect(source.text.string == "[^1]: - item\n[^100]: Text.")
-    }
-
-    /// A note copied as rich text copies its source, label and all, until copies gather notes as exports do.
-    @Test
-    func aNoteCopiesAsItsSource() throws {
-        let theme = EditorTheme(textSize: 14, accent: .systemRed)
-        let document = MarkdownParser.parse(SourceBuffer("[^1]: A *note*.\n"))
-        let rtf = try #require(RichTextRenderer.rtf(of: document, theme: theme))
-        let copied = try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
-        #expect(copied.string == "[^1]: A *note*.")
     }
 }

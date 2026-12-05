@@ -28,6 +28,14 @@ public enum MarkdownSerializer {
         InlineSerializer.image(image, safe: false)
     }
 
+    /// `content`, a leaf's of `kind`, written as Markdown, without its containers' prefixes: each run as its source
+    /// where it has one, as a save first tries. What a view with no source to show for an edited leaf shows instead (a
+    /// table row it has no columns for). For reading, not saving: nothing checks that it reads back, where a save falls
+    /// back to a form that escapes all it can.
+    public static func markdown(of content: LeafContent, as kind: LeafKind, references: ReferenceTable) -> String {
+        LeafRenderer.lines(kind: kind, content: content, safe: false, references: references).joined(separator: "\n")
+    }
+
     /// The Markdown of a style that stands on one character, an image or a footnote's marker, or `nil` for any other.
     public static func markdown(ofStandIn style: InlineStyle) -> String? {
         switch style {
