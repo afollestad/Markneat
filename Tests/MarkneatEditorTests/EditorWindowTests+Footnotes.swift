@@ -20,6 +20,24 @@ extension EditorWindowTests {
         return attachment.attachmentCell is FootnoteCell
     }
 
+    /// A marker stays on the line of the text it follows, however the paragraph wraps: no line starts with one.
+    @Test
+    func aMarkerNeverStartsALine() throws {
+        // A marker after every word: wherever a line ends, one is next to it.
+        let words = (1...80).map { "w\(String(repeating: "o", count: $0 % 7))d.[^1]" }.joined(separator: " ")
+        let editing = Editing(words + "\n\n[^1]: A note.\n")
+        defer { editing.close() }
+        let view = try #require(Self.view(editing, leaf: 0))
+        let layout = try #require(view.layoutManager)
+        let text = view.string as NSString
+        var starts: [Int] = []
+        layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) { _, _, _, glyphs, _ in
+            starts.append(layout.characterIndexForGlyph(at: glyphs.location))
+        }
+        try #require(starts.count > 3)
+        #expect(starts.allSatisfy { text.character(at: $0) != 0xFFFC })
+    }
+
     /// `[^1]` typed, for a note the document defines, becomes its marker as an undo step of its own, which puts the
     /// text back; for a note it doesn't, it stays the text typed.
     @Test

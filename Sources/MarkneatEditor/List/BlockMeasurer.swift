@@ -39,6 +39,7 @@ nonisolated enum BlockMeasurer {
         }
         let storage = NSTextStorage(attributedString: block.text)
         let layoutManager = NSLayoutManager()
+        layoutManager.delegate = FootnoteLineBreaks.shared
         let textWidth = textWidth(of: block, in: width)
         let container = NSTextContainer(size: NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
@@ -62,6 +63,7 @@ nonisolated enum BlockMeasurer {
         }
         let storage = NSTextStorage(attributedString: block.text)
         let layoutManager = NSLayoutManager()
+        layoutManager.delegate = FootnoteLineBreaks.shared
         let container = NSTextContainer(size: NSSize(width: textWidth(of: block, in: width), height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layoutManager.addTextContainer(container)

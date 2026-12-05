@@ -132,6 +132,30 @@ extension BlockRendererTests {
         }
     }
 
+    /// Where a line has room for a word but not the marker after it, the word comes down with its marker, in the view
+    /// and for the measurer alike (`FootnoteLineBreaks`): a marker left alone on a line makes a shorter one.
+    @Test
+    func aMarkerWrapsWithItsWord() throws {
+        let (document, offset) = marking("x aaaa.\n", label: "1")
+        let block = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme)
+        let cell = try #require(FootnoteCell.at(offset, in: block.text))
+        let text = block.text.attributedSubstring(from: NSRange(location: 0, length: offset))
+        // Room for the text and half the marker.
+        let width = ceil(text.size().width) + cell.cellSize().width / 2
+        let view = TextBlockView()
+        let shown = view.show(block, width: width, editable: true)
+        let layout = try #require(view.layoutManager)
+        var starts: [Int] = []
+        var bottoms: [CGFloat] = []
+        layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) { rect, _, _, glyphs, _ in
+            starts.append(layout.characterIndexForGlyph(at: glyphs.location))
+            bottoms.append(block.topPadding + rect.maxY)
+        }
+        #expect(starts == [0, 2])
+        #expect(BlockMeasurer.measure(block, width: width).height == shown.height)
+        #expect(BlockMeasurer.lineBottoms(of: block, width: width) == bottoms)
+    }
+
     /// The label is drawn where its cell was laid out: its baseline `rise` above the text's, in the accent.
     @Test(arguments: [FontChoice.system, .family("Helvetica"), .family("Georgia")])
     func aFootnoteMarkerIsDrawnRaised(_ family: FontChoice) throws {

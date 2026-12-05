@@ -18,6 +18,16 @@ nonisolated final class BlockLayoutManager: NSLayoutManager {
     /// well as its own page's.
     var printedPage: NSRect?
 
+    override init() {
+        super.init()
+        delegate = FootnoteLineBreaks.shared
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     /// AppKit's glyph under `point`, unless in a table row it's off the line under the point, where it's the one found on
     /// that line (`TextBlockView.cellGlyph(at:correcting:)`). Every search by a point comes through here or the two below:
     /// a click's, a right-click's or a double-click's, a drag's or drop's, ↑ or ↓'s with or without Shift (which look for
