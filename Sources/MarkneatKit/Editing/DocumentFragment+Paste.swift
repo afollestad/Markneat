@@ -71,7 +71,7 @@ extension MarkdownDocument {
         let head = content.slice(0..<position.offset)
         let tail = content.slice(position.offset..<content.length)
         var mapper = FrameMapper(target: target.containers, at: position.index, joinsFirst: head.length > 0 && firstJoinsText, in: fragment)
-        var pieces = pieces(of: fragment, mapping: &mapper)
+        var pieces = pieces(of: fragment.document, mapping: &mapper)
         // The second half stays where the target is, unless the paste left the target's item after writing in it: then
         // it goes with the last pasted block. (Pasted before all of the item, the item just starts after them.)
         let leavesItem = mapper.hasLeftItem && (head.length > 0 || mapper.wroteIntoItem || itemOpens(before: position.index, mapper.item))
@@ -250,15 +250,24 @@ extension MarkdownDocument {
         return end
     }
 
-    /// The fragment's blocks placed by `mapper`, each with fresh identities.
-    private mutating func pieces(of fragment: DocumentFragment, mapping mapper: inout FrameMapper) -> [PastePiece] {
+    /// `blocks`' leaves placed by `mapper`, each with fresh identities.
+    private mutating func pieces(of blocks: MarkdownDocument, mapping mapper: inout FrameMapper) -> [PastePiece] {
         var pieces: [PastePiece] = []
-        for (index, leaf) in fragment.document.leaves.enumerated() {
+        for (index, leaf) in blocks.leaves.enumerated() {
             let mapped = mapper.containers(for: leaf.containers, in: &self)
             let kind = mapper.kind(for: leaf.kind, in: &self)
-            pieces.append(PastePiece(kind: kind, containers: mapped, content: fragment.document.content(at: index)))
+            pieces.append(PastePiece(kind: kind, containers: mapped, content: blocks.content(at: index)))
         }
         return pieces
+    }
+
+    /// `blocks`' leaves as new leaves of this document inside `containers`, each one's content passed through `content`,
+    /// mapped as a paste maps a fragment's blocks; the caller inserts them. Unlike a paste, nothing splits or joins the
+    /// lists they land beside (`splitList`, `joinAdjacentLists`), so only for a copy that is shown and never saved
+    /// (`gatheringFootnotes()`).
+    mutating func newLeaves(of blocks: MarkdownDocument, inside containers: ContainerPath, content: (LeafContent) -> LeafContent) -> [Leaf] {
+        var mapper = FrameMapper(target: containers)
+        return pieces(of: blocks, mapping: &mapper).map { newLeaf($0.kind, containers: $0.containers, content: content($0.content)) }
     }
 
     /// `pieces` with each task item placed inside a quote made a plain item whose text starts with its box, as Markdown
@@ -323,7 +332,7 @@ extension MarkdownDocument {
         let index = destination.index
         var mapper = destination.sibling.map { FrameMapper(beside: $0, in: destination.containers, near: destination.near) }
             ?? FrameMapper(target: destination.containers)
-        let pieces = Self.boxesAsTextInQuotes(pieces(of: fragment, mapping: &mapper)).pieces
+        let pieces = Self.boxesAsTextInQuotes(pieces(of: fragment.document, mapping: &mapper)).pieces
         let new = pieces.map { newLeaf($0.kind, containers: $0.containers, content: $0.content) }
         insertLeaves(new, at: index)
         let dropped = pieces.contains(where: Self.mayShowNothing) ? dropBlankStarts(in: index..<(index + new.count)) : []

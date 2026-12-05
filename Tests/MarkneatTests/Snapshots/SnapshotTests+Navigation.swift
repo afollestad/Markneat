@@ -61,7 +61,20 @@ extension SnapshotTests {
         await window.deactivate()
     }
 
-    /// The first page of a printed document: its header, light whatever the Mac's appearance, and its footer.
+    private static let printedNotes = """
+
+        [^late]: A note written before its marker, with `code` and a second block:
+
+            - gathered with the rest
+
+        Counted *twice*[^2] in the garden,[^late] and once more.[^2]
+
+        [^2]: Named twice.
+
+        """
+
+    /// The first page of a printed document: its header, light whatever the Mac's appearance, its footnotes numbered
+    /// and gathered after the text, and its footer.
     @Test
     @MainActor
     func printedPage() async throws {
@@ -74,7 +87,7 @@ extension SnapshotTests {
         info.leftMargin = 54
         info.rightMargin = 54
         let view = DocumentPrintView(
-            document: MarkdownParser.parse(SourceBuffer(FieldNotes.styles)),
+            document: MarkdownParser.parse(SourceBuffer(FieldNotes.styles + Self.printedNotes)),
             title: "Styles",
             theme: EditorTheme(accent: SnapshotAccent.color),
             imageDirectory: nil,

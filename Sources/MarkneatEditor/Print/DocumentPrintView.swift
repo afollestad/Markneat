@@ -2,7 +2,8 @@ import AppKit
 import MarkneatKit
 
 /// A document laid out on paper, for File ▸ Print… and Export as PDF…: the rendered view's blocks less its front matter
-/// (`MarkdownDocument.removingFrontMatter()`), at the page's width, in the light appearance whatever the Mac's, broken
+/// (`MarkdownDocument.removingFrontMatter()`), its footnotes numbered and gathered after them
+/// (`MarkdownDocument.gatheringFootnotes()`), at the page's width, in the light appearance whatever the Mac's, broken
 /// into pages between blocks (`PrintPagination`), each page headed with the document's title and footed with its number
 /// of the total.
 ///
@@ -22,6 +23,8 @@ public final class DocumentPrintView: NSView {
     private var isPrepared = false
     /// The images the pages draw, held so the store's cache can't let go of them before they do.
     private var images: [DecodedImage] = []
+    /// The rule above the footnotes, which a page keeps with the first of them.
+    let notesRule: BlockID?
     /// Each page's stretch of the layout, top to bottom.
     private(set) var pages: [Range<CGFloat>] = []
 
@@ -75,6 +78,8 @@ public final class DocumentPrintView: NSView {
             columnWidth: nil
         ))
         laidOutPage = page
+        let gathered = document.removingFrontMatter().gatheringFootnotes()
+        notesRule = gathered.rule
         super.init(frame: NSRect(origin: .zero, size: page))
         appearance = NSAppearance(named: .aqua)
         list.isPrintLayout = true
@@ -86,7 +91,8 @@ public final class DocumentPrintView: NSView {
             list.imageStore = images
         }
         list.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-        list.setDocument(document.removingFrontMatter(), keepingPlace: false)
+        list.printLeading = BlockListView.markerOverhang(in: gathered.document, theme: list.theme)
+        list.setDocument(gathered.document, keepingPlace: false)
         addSubview(list)
     }
 
@@ -117,7 +123,7 @@ public final class DocumentPrintView: NSView {
             return
         }
         let height = laidOutPage.height
-        let items = await BlockListView.printItems(of: list.index, in: document)
+        let items = await BlockListView.printItems(of: list.index, in: document, keepingWithNext: notesRule)
         try Task.checkCancellation()
         let tall = items.indices.filter { items[$0].bottom - items[$0].top > height }
         let lines = try await list.lineBottoms(ofItems: tall)
@@ -153,7 +159,7 @@ public final class DocumentPrintView: NSView {
             pages = []
             return
         }
-        let items = BlockListView.printItemsNow(of: list.index, in: document)
+        let items = BlockListView.printItemsNow(of: list.index, in: document, keepingWithNext: notesRule)
         let tall = items.indices.filter { items[$0].bottom - items[$0].top > page.height }
         let lines = list.lineBottomsNow(ofItems: tall)
         pages = PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: page.height, lineBottoms: { lines[$0] ?? [] })

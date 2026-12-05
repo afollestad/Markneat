@@ -8,8 +8,10 @@ import Foundation
 /// It counts markers as they're written, to tell one naming a note from the next: make one for each page, and write
 /// the text before the notes.
 final class FootnoteLinks {
-    /// Opens the notes' list, after a rule that parts it from the text where no style sheet does.
-    static let sectionOpening = "<hr class=\"footnotes-sep\">\n<section class=\"footnotes\" data-footnotes>\n<ol>\n"
+    /// The rule that parts the notes from the text, where no style sheet does: left out after a rule the text ends in,
+    /// which a writer put above their notes for the same (`HTMLRenderer.endsInRule`).
+    static let separator = "<hr class=\"footnotes-sep\">\n"
+    static let sectionOpening = "<section class=\"footnotes\" data-footnotes>\n<ol>\n"
     static let sectionClosing = "</ol>\n</section>\n"
 
     private let gathered: FootnoteNotes

@@ -145,6 +145,25 @@ extension HTMLConversionTests {
         #expect(HTMLRenderer.page(of: fragment.document).contains("<p>A claim[^n].</p>\n</body>"))
     }
 
+    /// A rule a writer put above their notes parts them from the text in a page too, which adds none of its own: past
+    /// the notes, link definitions and the empty paragraph a divider made in the editor leaves under it. One inside a
+    /// quote, or above more text, isn't theirs.
+    @Test(arguments: [
+        ("Text[^1].\n\n---\n\n[^1]: A note.\n", false),
+        ("Text[^1] and [a link][site].\n\n***\n\n[^1]: A note.\n\n[site]: https://example.com\n", false),
+        ("Text[^1].\n\n> ---\n\n[^1]: A note.\n", true),
+        ("Text[^1].\n\n---\n\nMore.\n\n[^1]: A note.\n", true)
+    ])
+    func aRuleTheTextEndsInPartsTheNotes(_ markdown: String, addsARule: Bool) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(HTMLRenderer.html(of: document).contains("footnotes-sep") == addsARule)
+        // As a divider made above the note leaves the document.
+        if let rule = document.leaves.indices.first(where: { document.leaves[$0].kind == .thematicBreak }) {
+            document.insertParagraph(after: rule)
+            #expect(HTMLRenderer.html(of: document).contains("footnotes-sep") == addsARule)
+        }
+    }
+
     /// In every page, each address is one element's alone, and every footnote link leads to one the page holds.
     @Test(arguments: Fixtures.all)
     func aPagesFootnoteLinksAllLead(_ fixture: Fixtures.Document) {

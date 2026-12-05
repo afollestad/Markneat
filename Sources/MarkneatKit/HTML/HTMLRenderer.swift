@@ -59,7 +59,7 @@ public enum HTMLRenderer {
         guard !footnotes.notes.isEmpty else {
             return output
         }
-        output += FootnoteLinks.sectionOpening
+        output += (endsInRule(document) ? "" : FootnoteLinks.separator) + FootnoteLinks.sectionOpening
         for note in footnotes.notes {
             var writer = HTMLBlockWriter(markup: markup, imageSource: imageSource, references: note.blocks.references, footnotes: footnotes)
             for (index, leaf) in note.blocks.leaves.enumerated() {
@@ -70,6 +70,21 @@ public enum HTMLRenderer {
             output += footnotes.item(for: note, blocks: writer.output, endsInParagraph: endsInParagraph)
         }
         return output + FootnoteLinks.sectionClosing
+    }
+
+    /// Whether the text ends in a rule of the writer's own, which then parts the notes from it (`FootnoteLinks.separator`)
+    /// as it does on paper (`gatheringFootnotes()`): the last block that shows something, past the definitions it was
+    /// put above and the empty paragraph a divider made in the editor leaves under it.
+    private static func endsInRule(_ document: MarkdownDocument) -> Bool {
+        var index = document.leaves.count - 1
+        while index >= 0 {
+            let leaf = document.leaves[index]
+            guard leaf.kind.isDefinition || document.writesNothing(at: index) else {
+                return leaf.kind == .thematicBreak && leaf.containers.depth == 0
+            }
+            index -= 1
+        }
+        return false
     }
 
     /// An HTML block's source with each `<img>` tag's `src` passed through `imageSource`, the rest as written.

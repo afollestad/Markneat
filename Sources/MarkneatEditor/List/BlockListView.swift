@@ -205,9 +205,12 @@ public final class BlockListView: NSScrollView {
     var imageOverlay: ImageResizeOverlay?
     /// Whether this document may load images from the web, which the person allows document by document.
     public internal(set) var allowsRemoteImages = false
-    /// Set for a list laid out on paper (`DocumentPrintView`): the column runs the view's whole width, with no space
+    /// Set for a list laid out on paper (`DocumentPrintView`): the column runs the view's width past `printLeading`, with no space
     /// above the first block or below the last, since the page's margins hold the document.
     var isPrintLayout = false
+    /// Paper's column starts this far in, for the numbers of a top-level list that reach past the column's leading edge
+    /// (`markerOverhang(in:theme:)`): on screen the window's margin holds them, where a page's edge would cut them.
+    var printLeading: CGFloat = 0
     /// Whether `document` is the whole file, or only a large file's start while the rest parses (a preview,
     /// `MarkdownParser.preview(of:)`). A caret or selection waiting for the view waits for the whole file too
     /// (`EditorController.applyPendingCaret(lookingAgain:)`).
@@ -436,7 +439,7 @@ public final class BlockListView: NSScrollView {
     func columnGeometry() -> ColumnGeometry {
         let available = contentView.bounds.width
         if isPrintLayout {
-            return ColumnGeometry(leading: 0, width: max(available, 120), top: 0)
+            return ColumnGeometry(leading: printLeading, width: max(available - printLeading, 120), top: 0)
         }
         let width = max(min(theme.columnWidth ?? .greatestFiniteMagnitude, available - 2 * EditorMetrics.columnMargin), 120)
         return ColumnGeometry(

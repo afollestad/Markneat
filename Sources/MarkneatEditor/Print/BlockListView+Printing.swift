@@ -104,32 +104,74 @@ extension BlockListView {
         return loaded
     }
 
-    /// Every item as pages see it, in one pass over the index and the leaves off the main actor (looking each item up
-    /// would cost a 100 MB document seconds): where its block starts below its gap and ends, and whether it's a heading,
-    /// which keeps with what follows.
-    @concurrent
-    static func printItems(of index: BlockHeightIndex, in document: MarkdownDocument) async -> [PrintPagination.Item] {
-        printItemsNow(of: index, in: document)
+    /// How far the widest number of `document`'s top-level ordered lists reaches past the column's leading edge, with
+    /// `theme`'s fonts: nothing while an item's indent holds it, as it does one digit in most fonts, and a digit's width
+    /// or so from 10 on, as a long list's last items and a document's tenth footnote are numbered
+    /// (`MarkdownDocument.gatheringFootnotes()`), by the room `chrome(for:slotTop:frame:geometry:)` places a marker in.
+    /// A list inside a quote or an item has that one's indent for it.
+    static func markerOverhang(in document: MarkdownDocument, theme: EditorTheme) -> CGFloat {
+        var largest = 0
+        var delimiter = UInt8(ascii: ".")
+        var counts: [UInt64: Int] = [:]
+        var last: UInt64?
+        for leaf in document.leaves {
+            guard case .listItem(let item) = leaf.containers.frames.first, case let .ordered(start, _, mark) = item.marker else {
+                last = nil
+                continue
+            }
+            if item.itemID != last {
+                let count = counts[item.listID, default: 0] + 1
+                counts[item.listID] = count
+                if start + count - 1 >= largest {
+                    (largest, delimiter) = (start + count - 1, mark)
+                }
+            }
+            last = item.itemID
+        }
+        guard !counts.isEmpty else {
+            return 0
+        }
+        // Zeros stand in for the widest number with that many digits: 0 is a font's widest digit, or near it.
+        let widest = String(repeating: "0", count: String(largest).count) + String(UnicodeScalar(delimiter))
+        let width = (widest as NSString).size(withAttributes: [.font: theme.bodyFont]).width
+        let room = (theme.pointsPerEm * EditorMetrics.listIndent).rounded() - (theme.pointsPerEm * EditorMetrics.markerGap).rounded()
+        return max((width - room).rounded(.up), 0)
     }
 
-    nonisolated static func printItemsNow(of index: BlockHeightIndex, in document: MarkdownDocument) -> [PrintPagination.Item] {
+    /// Every item as pages see it, in one pass over the index and the leaves off the main actor (looking each item up
+    /// would cost a 100 MB document seconds): where its block starts below its gap and ends, and whether it keeps with
+    /// what follows, as a heading does and block `rule`, the one above the footnotes.
+    @concurrent
+    static func printItems(
+        of index: BlockHeightIndex,
+        in document: MarkdownDocument,
+        keepingWithNext rule: BlockID?
+    ) async -> [PrintPagination.Item] {
+        printItemsNow(of: index, in: document, keepingWithNext: rule)
+    }
+
+    nonisolated static func printItemsNow(
+        of index: BlockHeightIndex,
+        in document: MarkdownDocument,
+        keepingWithNext rule: BlockID?
+    ) -> [PrintPagination.Item] {
         var items: [PrintPagination.Item] = []
         items.reserveCapacity(index.count)
         var leaves = document.leaves.makeIterator()
-        var isHeading = false
+        var keepsWithNext = false
         var top = 0.0
         for entry in index.entries {
             if items.count.isMultiple(of: 4_096), Task.isCancelled {
                 return []
             }
             if entry.startsLeaf, let leaf = leaves.next() {
-                isHeading = if case .heading = leaf.kind { true } else { false }
+                keepsWithNext = if case .heading = leaf.kind { true } else { leaf.id == rule }
             }
             let height = index.height(of: entry.treeSummary)
             items.append(PrintPagination.Item(
                 top: CGFloat(top + entry.gap * index.pointsPerEm),
                 bottom: CGFloat(top + height),
-                keepsWithNext: isHeading
+                keepsWithNext: keepsWithNext
             ))
             top += height
         }

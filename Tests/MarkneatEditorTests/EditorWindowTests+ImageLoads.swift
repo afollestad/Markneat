@@ -150,7 +150,7 @@ extension EditorWindowTests {
         try await early.prepare()
         #expect(store.entry(for: key)?.failed == true)
         let document = try #require(early.list.document)
-        let bottom = try #require(BlockListView.printItemsNow(of: early.list.index, in: document).last?.bottom)
+        let bottom = try #require(BlockListView.printItemsNow(of: early.list.index, in: document, keepingWithNext: nil).last?.bottom)
         try Self.png(width: 400, height: 300).write(to: file)
         // The panel's preview draws the pages; the print's own blocks load nothing afresh.
         for page in 1...early.pages.count {
@@ -178,7 +178,7 @@ extension EditorWindowTests {
         let pdf = try Self.printedPDF(early.operation(savingPDFTo: folder.url.appendingPathComponent("Early.pdf")))
         let text = (0..<pdf.pageCount).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
         #expect(text.contains("Zebra closing words"))
-        #expect(BlockListView.printItemsNow(of: early.list.index, in: document).last?.bottom == bottom)
+        #expect(BlockListView.printItemsNow(of: early.list.index, in: document, keepingWithNext: nil).last?.bottom == bottom)
     }
 
     /// A file there that couldn't be read (here for want of permission, as for an iCloud download not finished or an I/O

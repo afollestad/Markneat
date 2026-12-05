@@ -140,6 +140,72 @@ extension EditorWindowTests {
         #expect(abs(shown.minY - expectedShown.minY) < 0.01 && abs(shown.minX - expectedShown.minX) < 0.01, "\(shown) \(expectedShown)")
     }
 
+    /// Print and PDF number a document's footnotes and gather them after the text, under a rule that stays with the
+    /// first of them: a marker shows its note's number, the notes follow in the order they're first named, each said
+    /// once, and one nothing names is left out.
+    @Test
+    func printingGathersFootnotesAfterTheText() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let markdown = """
+            [^unused]: Nobody names this.
+
+            # Trip Plans
+
+            We leave on Friday[^late] and come back[^b] a week later.
+
+            [^b]: Bring boots.
+
+                And a second pair.
+
+            [^late]: Later than planned.
+
+            Last words.
+
+            """
+        let view = Self.printView(markdown, info: Self.paper())
+        try await view.prepare()
+        let document = try #require(view.list.document)
+        let rule = try #require(document.leaves.enumerated().first { $0.element.id == view.notesRule }?.offset)
+        #expect(document.leaves[rule].kind == .thematicBreak)
+        #expect(BlockListView.printItemsNow(of: view.list.index, in: document, keepingWithNext: view.notesRule).map(\.keepsWithNext)
+            == document.leaves.indices.map { $0 == 0 || $0 == rule })
+        let printed = try Self.printedPDF(view.operation(savingPDFTo: folder.url.appendingPathComponent("Notes.pdf")))
+        #expect(printed.pageCount == 1)
+        let text = try #require(printed.page(at: 0)?.string).replacingOccurrences(of: "\n", with: " ")
+        let places = ["Friday1", "back2", "Last words.", "Later than planned.", "Bring boots.", "And a second pair."].map { part in
+            text.range(of: part)?.lowerBound
+        }
+        #expect(!places.contains(nil), "\(text)")
+        #expect(places.compactMap(\.self) == places.compactMap(\.self).sorted(), "\(text)")
+        #expect(!text.contains("[^") && !text.contains("Nobody"))
+    }
+
+    nonisolated static let twelveItems = (1...12).map { "\($0). Item \($0)" }.joined(separator: "\n") + "\n"
+    nonisolated static let twelveNotes: String = {
+        let named = (1...12).map { "Named[^n\($0)]." }.joined(separator: "\n\n")
+        let notes = (1...12).map { "[^n\($0)]: Note \($0)." }.joined(separator: "\n")
+        return named + "\n\n" + notes + "\n"
+    }()
+
+    /// A top-level list's numbers from 10 on, wider than the room an item's indent leaves, print whole: the column
+    /// moves in for them, where they would reach past the page's edge and be cut. So do the footnotes' numbers, from the tenth on.
+    @Test(arguments: [twelveItems, twelveNotes])
+    func printingKeepsALongListsNumbersOnThePage(_ markdown: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let view = Self.printView(markdown, info: Self.paper())
+        try await view.prepare()
+        let printed = try Self.printedPDF(view.operation(savingPDFTo: folder.url.appendingPathComponent("List.pdf")))
+        let page = try #require(printed.page(at: 0))
+        for number in ["9.", "10.", "12."] {
+            let found = printed.findString(number, withOptions: []).map { $0.bounds(for: page).minX }
+            #expect(!found.isEmpty && found.allSatisfy { $0 >= 72 }, "\(number) \(found)")
+        }
+        // A list no longer than 9 leaves the column where it was.
+        #expect(Self.printView("1. One\n2. Two\n", info: Self.paper()).list.columnGeometry().leading == 0)
+    }
+
     /// A file with nothing to print, empty or front matter alone, prints one page holding only its header and footer, on
     /// the paper it was laid out for or on paper the print panel turned.
     @Test(arguments: ["", "---\ntitle: Trip\n---\n"])
