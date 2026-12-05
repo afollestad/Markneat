@@ -6,7 +6,7 @@ import Testing
 /// Footnote markers follow the notes as edits define them or leave them undefined, as typing and pasting make them, so
 /// the model reads as the file will, and a save doesn't read the file again.
 extension DocumentEditTests {
-    private func markerLabels(_ content: LeafContent) -> [String] {
+    func markerLabels(_ content: LeafContent) -> [String] {
         content.asInline.spans.compactMap { span in
             if case .footnoteReference(let label) = span.style {
                 return label
@@ -16,7 +16,7 @@ extension DocumentEditTests {
     }
 
     /// Each leaf's summary is what parsing the saved file measures, and each leaf reads as the file does.
-    private func expectReadsAsSaved(_ document: MarkdownDocument, sourceLocation: SourceLocation = #_sourceLocation) {
+    func expectReadsAsSaved(_ document: MarkdownDocument, sourceLocation: SourceLocation = #_sourceLocation) {
         let saved = MarkdownSerializer.serialize(document)
         #expect(!saved.isReparsed, sourceLocation: sourceLocation)
         let reread = MarkdownParser.parse(SourceBuffer(bytes: saved.bytes))
@@ -438,19 +438,22 @@ extension DocumentEditTests {
         expectReadsAsSaved(plain)
     }
 
-    /// A note a fragment brings counts only where the paste keeps its definition: one whose text joins the target's,
-    /// or that a cell takes in, leaves its markers text, and the paste ends after the same text.
-    @Test(arguments: ["See [^5]\n\n[^5]: Five.\n", "[^5]: Five.\n\nSee [^5]\n"])
-    func aNotePastedIntoTextLeavesItsMarkersText(_ copied: String) {
+    /// A note a fragment brings counts only where the paste keeps its definition: one whose text joins the target's
+    /// before it, or that a cell takes in, leaves its markers text, and the paste ends after the same text. (One at the
+    /// paste's end stays a note: `aNotePastedIntoAParagraphKeepsApartFromItsTail`.)
+    @Test
+    func aNotePastedOntoTextLeavesItsMarkersText() {
         var document = MarkdownParser.parse(SourceBuffer("ABCD\n"))
-        let end = document.paste(DocumentFragment(markdown: copied), at: DocumentPosition(index: 0, offset: 2))
+        let end = document.paste(DocumentFragment(markdown: "[^5]: Five.\n\nSee [^5]\n"), at: DocumentPosition(index: 0, offset: 2))
         #expect(document.references.footnotes.isEmpty)
         let texts = (0..<document.leaves.count).map { document.content(at: $0).asInline.text }
         #expect(!texts.joined().contains("\u{FFFC}"))
         #expect(texts[end.index].dropFirst(end.offset).hasPrefix("CD"))
         expectReadsAsSaved(document)
         let table = MarkdownParser.parse(SourceBuffer("| A | B |\n| --- | --- |\n| x | y |\n"))
-        let cell = table.cellPaste(DocumentFragment(markdown: copied), inRowAt: 2, from: 0, to: 1)
-        #expect(!cell.text.contains("\u{FFFC}"))
+        for copied in ["See [^5]\n\n[^5]: Five.\n", "[^5]: Five.\n\nSee [^5]\n"] {
+            let cell = table.cellPaste(DocumentFragment(markdown: copied), inRowAt: 2, from: 0, to: 1)
+            #expect(!cell.text.contains("\u{FFFC}"), "\(copied)")
+        }
     }
 }

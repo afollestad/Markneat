@@ -17,16 +17,22 @@ extension MarkdownDocument {
     /// become items of the target's list (`FrameMapper`); once one follows the target item after the paste wrote in
     /// it, the second half and the rest of the target item go with the last pasted block, since Markdown can't go back
     /// into an item after another of its list (pasted before all of the item, the item just starts after them). Table
-    /// rows, dividers, and empty containers never join text, so a table pasted mid-paragraph lands between its halves.
+    /// rows, dividers, and empty containers never join text, so a table pasted mid-paragraph lands between its halves;
+    /// nor does a footnote the fragment ends with join the second half, which would become part of the note.
     /// Returns the position after the pasted content.
     ///
     /// The fragment's markers read through the notes the destination defines and those it brings
-    /// (`settlingFootnotes(into:bringingOwn:)`); a note of its own that the paste didn't keep a definition, its first
-    /// block's text joining the target's, leaves its markers text again (`unsettlingFootnotes(_:ending:)`).
+    /// (`settlingFootnotes(into:bringingOwn:)`), one labelled as a note of the destination's taking a label of its own
+    /// first (`renamingFootnotes(definedIn:exceptFirst:)`); a note of its own that the paste didn't keep a definition,
+    /// its first block's text joining the target's before it, leaves its markers text again
+    /// (`unsettlingFootnotes(_:ending:)`).
     @discardableResult
     public mutating func paste(_ fragment: DocumentFragment, at position: DocumentPosition) -> DocumentPosition {
         let destination = references.footnotes
-        let settled = fragment.settlingFootnotes(into: references)
+        // A note the fragment starts with joins text before the paste (`join(head:to:as:)`), and is no note there.
+        let joinsFirst = position.offset > 0 && leaves[position.index].kind.holdsText
+        let renamed = fragment.renamingFootnotes(definedIn: references, exceptFirst: joinsFirst)
+        let settled = renamed.settlingFootnotes(into: references)
         let end = pasteSettled(settled, at: position)
         return unsettlingFootnotes(settled.document.references.footnotes.subtracting(destination), ending: end)
     }
@@ -133,7 +139,16 @@ extension MarkdownDocument {
         if head.length > 0 {
             join(head: head, to: &pieces, as: target)
         }
-        let end = join(tail: tail, to: &pieces, as: target.kind, in: containers, fillingEmpty: leavingItem)
+        let last = pieces.count - 1
+        let end: DocumentPosition
+        // A pasted note keeps to itself: joined, the rest of the target would be the note's. (The last piece is pasted
+        // unless it's the target's own text, a note's, that the paste went into.)
+        if tail.length > 0, pieces[last].kind == .raw(.footnoteDefinition), !(headJoins && last == 0) {
+            pieces.append(PastePiece(kind: target.kind, containers: containers, content: tail))
+            end = DocumentPosition(index: last, offset: pieces[last].content.length)
+        } else {
+            end = join(tail: tail, to: &pieces, as: target.kind, in: containers, fillingEmpty: leavingItem)
+        }
         // The first piece holds the paste's start, after the text before it, and its end too when it's the only one.
         if pieces.count == 1 || headJoins, case .inline(let joined) = pieces[0].content {
             pieces[0].content = .inline(joined.followingPaste(head.length..<(pieces.count == 1 ? end.offset : joined.length)))

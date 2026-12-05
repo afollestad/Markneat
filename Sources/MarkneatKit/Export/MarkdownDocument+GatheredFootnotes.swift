@@ -27,7 +27,7 @@ extension MarkdownDocument {
                 }
             } else if namesFootnote(references.footnotes, in: leaf, words: nil) {
                 let content = content(at: index)
-                let numbered = content.numberingFootnotes(gathered)
+                let numbered = content.relabelingFootnotes { gathered.number(of: $0).map(String.init) }
                 if numbered != content {
                     document.replaceContent(at: index, with: numbered, keepingPrefixes: true, rereadingDefinitions: false)
                 }
@@ -58,41 +58,13 @@ extension MarkdownDocument {
                 isTight: false
             )
             let containers = ContainerPath([.listItem(item)])
-            let blocks = document.newLeaves(of: note.blocks, inside: containers) { $0.numberingFootnotes(gathered) }
+            let blocks = document.newLeaves(of: note.blocks, inside: containers) { content in
+                content.relabelingFootnotes { gathered.number(of: $0).map(String.init) }
+            }
             // A note saying nothing still takes its number, which the items' count gives the ones after it.
             new += blocks.isEmpty ? [document.newLeaf(.paragraph, containers: containers, content: .inline(InlineContent()))] : blocks
         }
         document.insertLeaves(new, at: document.leaves.count, rereadingDefinitions: false)
         return (document, rule.id)
-    }
-}
-
-private extension LeafContent {
-    /// This content with each footnote marker labelled with the number `notes` gives its note.
-    func numberingFootnotes(_ notes: FootnoteNotes) -> LeafContent {
-        switch self {
-        case .inline(let inline):
-            .inline(inline.numberingFootnotes(notes))
-        case .cells(let cells):
-            .cells(cells.map { $0.numberingFootnotes(notes) })
-        case .text, .none:
-            self
-        }
-    }
-}
-
-private extension InlineContent {
-    func numberingFootnotes(_ notes: FootnoteNotes) -> InlineContent {
-        var content = self
-        var numbered: [Range<Int>] = []
-        for (index, span) in spans.enumerated() {
-            if case .footnoteReference(let label) = span.style, let number = notes.number(of: label), String(number) != label {
-                content.spans[index].style = .footnoteReference(label: String(number))
-                numbered.append(span.range)
-            }
-        }
-        // A run's source still writes the label, where the copy is written as Markdown (a table row in rich text).
-        content.origins.removeAll { origin in numbered.contains { $0.overlaps(origin.displayRange) } }
-        return content
     }
 }

@@ -129,6 +129,11 @@ extension DocumentEditFuzzTests {
             document.paste(pasted, inRowAt: target, from: min(offset, other), to: max(offset, other))
             return "paste of \(described) into row \(target) over \(min(offset, other))..<\(max(offset, other))"
         }
+        // In a note's source the editor types a paste as text (`BlockListView.paste(asPlainText:)`): no blocks land there,
+        // where they would part the note into leaves of its kind that define nothing.
+        guard document.leaves[target].kind != .raw(.footnoteDefinition) else {
+            return nil
+        }
         document.paste(pasted, at: DocumentPosition(index: target, offset: offset))
         return "paste of \(described) at \(target):\(offset)"
     }

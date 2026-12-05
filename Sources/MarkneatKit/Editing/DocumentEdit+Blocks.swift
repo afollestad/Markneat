@@ -12,7 +12,8 @@ extension MarkdownDocument {
         }
         let copied = leaves.elements(in: range)
         let depth = blockCopyDepth(of: copied, at: range.lowerBound)
-        let copy = fragment(blocks: range)
+        // A copied note is one of its own, not a second definition of the same label, which defines nothing.
+        let copy = fragment(blocks: range).renamingFootnotes(definedIn: references)
         let opened = Set(copied.compactMap { $0.containers.frames.count > depth ? $0.containers.frames[depth].id : nil })
         let tables = Set(copied.compactMap(\.kind.tableID))
         var destination = range.upperBound

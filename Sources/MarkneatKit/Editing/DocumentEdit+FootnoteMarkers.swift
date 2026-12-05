@@ -235,6 +235,36 @@ extension LeafContent {
     }
 }
 
+extension LeafContent {
+    /// This content with each footnote marker labelled as `label` gives for its own; one it gives none for keeps it.
+    func relabelingFootnotes(_ label: (String) -> String?) -> LeafContent {
+        switch self {
+        case .inline(let inline):
+            .inline(inline.relabelingFootnotes(label))
+        case .cells(let cells):
+            .cells(cells.map { $0.relabelingFootnotes(label) })
+        case .text, .none:
+            self
+        }
+    }
+}
+
+private extension InlineContent {
+    func relabelingFootnotes(_ label: (String) -> String?) -> InlineContent {
+        var content = self
+        var relabelled: [Range<Int>] = []
+        for (index, span) in spans.enumerated() {
+            if case .footnoteReference(let old) = span.style, let new = label(old), new != old {
+                content.spans[index].style = .footnoteReference(label: new)
+                relabelled.append(span.range)
+            }
+        }
+        // A run's source still writes the old label, where the content is written as Markdown again.
+        content.origins.removeAll { origin in relabelled.contains { $0.overlaps(origin.displayRange) } }
+        return content
+    }
+}
+
 extension ReferenceTable {
     /// The footnote keys whose `[^label]` may read as a marker here or under `old` but not both: a note defined in only
     /// one, or a link's definition (`[ ^x]: /u`), which cmark reads `[^x]` as first, in only one.
