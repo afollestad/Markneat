@@ -146,6 +146,8 @@ public enum ExportStyle {
             }
             th { background: var(--panel); }
             hr { border: 0; border-top: 1px solid var(--rule); }
+            sup.footnote-ref { font-size: \(number(EditorMetrics.footnoteScale))em; line-height: 0; }
+            .footnote-ref a, a.footnote-backref { text-decoration: none; }
             img { max-width: 100%; height: auto; }
 
             """

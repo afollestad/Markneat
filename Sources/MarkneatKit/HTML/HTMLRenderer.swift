@@ -3,8 +3,8 @@ import Foundation
 /// A document as HTML: what the clipboard offers other apps alongside the Markdown, and what export builds on.
 ///
 /// Lists, quotes, and tables are built from the leaves' containers and rows; front matter and reference definitions,
-/// which no Markdown renderer shows, are left out. Inline HTML the editor shows as source stays text here too, so a
-/// paste looks as the copy did.
+/// which no Markdown renderer shows, are left out, and footnotes are gathered after the rest, numbered
+/// (`FootnoteNotes`). Inline HTML the editor shows as source stays text here too, so a paste looks as the copy did.
 public enum HTMLRenderer {
     /// How much of a note's own markup its HTML carries.
     public enum Markup: Sendable {
@@ -20,24 +20,56 @@ public enum HTMLRenderer {
     }
 
     /// The blocks of `document` as an HTML fragment, each image's source passed through `imageSource` when there is one
-    /// (export points them at copies beside the page), in images and in HTML blocks' `<img>` tags alike.
+    /// (export points them at copies beside the page), in images and in HTML blocks' `<img>` tags alike. Its footnotes
+    /// follow, those something names, each marker and note linked to the other.
     public static func html(of document: MarkdownDocument, markup: Markup = .asWritten, imageSource: ((String) -> String)? = nil) -> String {
-        var writer = HTMLBlockWriter(markup: markup, imageSource: imageSource, references: document.references)
-        for (index, leaf) in document.leaves.enumerated() {
+        let footnotes = FootnoteLinks(document.footnoteNotes(keepingUnreferenced: false), isLinked: true)
+        return html(of: document, markup: markup, imageSource: imageSource, footnotes: footnotes)
+    }
+
+    /// `document` as a whole page, as the pasteboard's HTML: the charset keeps non-ASCII text readable in every app.
+    /// Its footnotes follow, with those of `footnotes` it names but doesn't hold
+    /// (`DocumentFragment.footnoteSources()`) and those nothing names, numbered but not linked: pasted, their addresses
+    /// would be another page's.
+    public static func page(of document: MarkdownDocument, footnotes sources: [String: String] = [:]) -> String {
+        let footnotes = FootnoteLinks(document.footnoteNotes(keepingUnreferenced: true, sources: sources), isLinked: false)
+        return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"></head><body>\n"
+            + html(of: document, markup: .asWritten, imageSource: nil, footnotes: footnotes) + "</body></html>\n"
+    }
+
+    /// One block's inline content as HTML; a footnote's marker as `footnotes` numbers it, or its source with none.
+    static func inline(
+        _ content: InlineContent,
+        markup: Markup = .asWritten,
+        imageSource: ((String) -> String)? = nil,
+        footnotes: FootnoteLinks? = nil
+    ) -> String {
+        InlineHTMLWriter(content: content, markup: markup, imageSource: imageSource, footnotes: footnotes).html()
+    }
+
+    private static func html(of document: MarkdownDocument, markup: Markup, imageSource: ((String) -> String)?, footnotes: FootnoteLinks) -> String {
+        var writer = HTMLBlockWriter(markup: markup, imageSource: imageSource, references: document.references, footnotes: footnotes)
+        // A leaf of notes is written with the rest of them, below, or not at all; one that defines none is written where
+        // it is, as before: the paragraph the file reads where an edit left it unfinished, else its source.
+        for (index, leaf) in document.leaves.enumerated() where leaf.kind != .raw(.footnoteDefinition) || document.footnoteLabels(of: leaf).isEmpty {
             writer.write(leaf, content: document.content(at: index))
         }
         writer.finish()
-        return writer.output
-    }
-
-    /// `html(of:)` as a whole page, as the pasteboard's HTML: the charset keeps non-ASCII text readable in every app.
-    public static func page(of document: MarkdownDocument) -> String {
-        "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"></head><body>\n" + html(of: document) + "</body></html>\n"
-    }
-
-    /// One block's inline content as HTML.
-    static func inline(_ content: InlineContent, markup: Markup = .asWritten, imageSource: ((String) -> String)? = nil) -> String {
-        InlineHTMLWriter(content: content, markup: markup, imageSource: imageSource).html()
+        var output = writer.output
+        guard !footnotes.notes.isEmpty else {
+            return output
+        }
+        output += FootnoteLinks.sectionOpening
+        for note in footnotes.notes {
+            var writer = HTMLBlockWriter(markup: markup, imageSource: imageSource, references: note.blocks.references, footnotes: footnotes)
+            for (index, leaf) in note.blocks.leaves.enumerated() {
+                writer.write(leaf, content: note.blocks.content(at: index))
+            }
+            writer.finish()
+            let endsInParagraph = note.blocks.leaves.last.map { $0.kind == .paragraph && $0.containers.depth == 0 } ?? false
+            output += footnotes.item(for: note, blocks: writer.output, endsInParagraph: endsInParagraph)
+        }
+        return output + FootnoteLinks.sectionClosing
     }
 
     /// An HTML block's source with each `<img>` tag's `src` passed through `imageSource`, the rest as written.
@@ -78,6 +110,8 @@ private struct HTMLBlockWriter {
     /// How the next paragraph or heading is laid out, where something outside the document says: an HTML block's
     /// elements, for the blocks they stand for (`writeShown`).
     var layout: (alignment: HTMLDisplay.Alignment, direction: HTMLDisplay.Direction) = (.natural, .natural)
+    /// The page's footnotes, for the numbers its markers show; `nil` in an HTML block's blocks, which hold no marker.
+    let footnotes: FootnoteLinks?
     var output = ""
     private var open: [Open] = []
     private var table: UInt64?
@@ -85,10 +119,11 @@ private struct HTMLBlockWriter {
     /// A task item just opened, whose box goes before its first block's text.
     private var pendingTask: Bool?
 
-    init(markup: HTMLRenderer.Markup, imageSource: ((String) -> String)?, references: ReferenceTable) {
+    init(markup: HTMLRenderer.Markup, imageSource: ((String) -> String)?, references: ReferenceTable, footnotes: FootnoteLinks? = nil) {
         self.markup = markup
         self.imageSource = imageSource
         self.references = references
+        self.footnotes = footnotes
     }
 
     mutating func write(_ leaf: Leaf, content: LeafContent) {
@@ -197,7 +232,7 @@ private struct HTMLBlockWriter {
         switch leaf.kind {
         case .paragraph:
             writePendingTask()
-            let html = HTMLRenderer.inline(content.asInline, markup: markup, imageSource: imageSource)
+            let html = HTMLRenderer.inline(content.asInline, markup: markup, imageSource: imageSource, footnotes: footnotes)
             // A tight list's paragraphs aren't paragraphs of their own, as CommonMark renders them.
             if leaf.containers.listItem?.isTight == true, case .item = open.last {
                 output += layoutAttributes.isEmpty ? html + "\n" : "<div\(layoutAttributes)>" + html + "</div>\n"
@@ -206,7 +241,7 @@ private struct HTMLBlockWriter {
             }
         case .heading(let level, _):
             writePendingTask()
-            let html = HTMLRenderer.inline(content.asInline, markup: markup, imageSource: imageSource)
+            let html = HTMLRenderer.inline(content.asInline, markup: markup, imageSource: imageSource, footnotes: footnotes)
             output += "<h\(level)\(layoutAttributes)>" + html + "</h\(level)>\n"
         case .code(let style):
             writePendingTask()
@@ -292,7 +327,8 @@ private struct HTMLBlockWriter {
             case .center: " align=\"center\""
             case .right: " align=\"right\""
             }
-            html += "<\(element)\(align)>" + HTMLRenderer.inline(cell, markup: markup, imageSource: imageSource) + "</\(element)>"
+            let text = HTMLRenderer.inline(cell, markup: markup, imageSource: imageSource, footnotes: footnotes)
+            html += "<\(element)\(align)>" + text + "</\(element)>"
         }
         output += html + (isHeader ? "</tr>\n</thead>\n" : "</tr>\n")
     }
@@ -303,6 +339,7 @@ private struct InlineHTMLWriter {
     let content: InlineContent
     let markup: HTMLRenderer.Markup
     let imageSource: ((String) -> String)?
+    let footnotes: FootnoteLinks?
 
     func html() -> String {
         let units = Array(content.text.utf16)
@@ -335,7 +372,8 @@ private struct InlineHTMLWriter {
             if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound <= start, atoms[atomIndex].range.upperBound >= end {
                 let atom = atoms[atomIndex]
                 if atom.range.lowerBound == start {
-                    output += atom.style.atomHTML(text: String(decoding: units[atom.range], as: UTF16.self), imageSource: imageSource)
+                    output += footnotes?.marker(for: atom.style)
+                        ?? atom.style.atomHTML(text: String(decoding: units[atom.range], as: UTF16.self), imageSource: imageSource)
                 }
                 continue
             }
@@ -400,7 +438,8 @@ private extension InlineStyle {
         }
     }
 
-    /// An atom's HTML: raw source stays text, as the editor shows it, and a footnote's marker its source.
+    /// An atom's HTML: raw source stays text, as the editor shows it, and so does the marker of a footnote the page
+    /// doesn't show (`FootnoteLinks.marker(for:)` writes the others).
     func atomHTML(text: String, imageSource: ((String) -> String)?) -> String {
         switch self {
         case .image(let image):

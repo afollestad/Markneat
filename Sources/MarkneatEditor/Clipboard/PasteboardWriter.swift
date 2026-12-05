@@ -42,7 +42,7 @@ enum PasteboardWriter {
             item.setData(edges, forType: edgesType)
         }
         if bytes.count <= richTextLimit {
-            item.setDataProvider(RichTextProvider(document: fragment.document, theme: theme), forTypes: [.html, .rtf])
+            item.setDataProvider(RichTextProvider(fragment: fragment, theme: theme), forTypes: [.html, .rtf])
         }
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
@@ -90,23 +90,23 @@ enum PasteboardReader {
     }
 }
 
-/// Makes a copy's HTML and rich text when an app pastes it. Its document is a snapshot, so edits since the copy don't
-/// change what pastes.
+/// Makes a copy's HTML and rich text when an app pastes it. Its fragment is a snapshot, so edits since the copy don't
+/// change what pastes; the notes its markers name but it doesn't hold are read only now (`footnoteSources()`).
 private nonisolated final class RichTextProvider: NSObject, NSPasteboardItemDataProvider, Sendable {
-    private let document: MarkdownDocument
+    private let fragment: DocumentFragment
     private let theme: EditorTheme
 
-    init(document: MarkdownDocument, theme: EditorTheme) {
-        self.document = document
+    init(fragment: DocumentFragment, theme: EditorTheme) {
+        self.fragment = fragment
         self.theme = theme
     }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
         switch type {
         case .html:
-            item.setString(HTMLRenderer.page(of: document), forType: .html)
+            item.setString(HTMLRenderer.page(of: fragment.document, footnotes: fragment.footnoteSources()), forType: .html)
         case .rtf:
-            if let data = RichTextRenderer.rtf(of: document, theme: theme) {
+            if let data = RichTextRenderer.rtf(of: fragment.document, theme: theme) {
                 item.setData(data, forType: .rtf)
             }
         default:

@@ -28,6 +28,8 @@ struct ExportStyleTests {
         #expect(css.contains("h1 { font-size: 1.9em; font-weight: 700; line-height: 1.279; }"))
         #expect(css.contains("h5 { font-size: 1em; font-weight: 600; line-height: 1.35; }"))
         #expect(css.contains("line-height: 1.427;"))
+        // A footnote's marker is sized as the editor's, and never spreads its line.
+        #expect(css.contains("sup.footnote-ref { font-size: 0.7em; line-height: 0; }"))
         #expect(!ExportStyle.css(for: Self.look(columnWidth: nil)).contains("max-width: 720px"))
     }
 
