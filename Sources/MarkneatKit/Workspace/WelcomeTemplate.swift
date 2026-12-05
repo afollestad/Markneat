@@ -33,6 +33,8 @@ enum WelcomeTemplate {
     ⌘B, ⌘I, ⌘U, ⌘E, and ⇧⌘X style a selection
     - Type `/` on an empty line for a menu of blocks to add, or use the toolbar and the Format and Insert menus
     - ⌘K adds or edits a link, a click on one edits it, and ⌘-click opens it
+    - Insert ▸ Footnote puts a footnote's marker where you are and its note at the end; ⌘-click a marker to see its \
+    note, and click the note's ↩ to go back
     - In a list, Tab and ⇧Tab move an item in and out, and Return on an empty item ends the list
     - Drag a block by the handle beside it, or move it with ⌥⌘↑ and ⌥⌘↓
     - Type ```` ``` ```` and Return for a code block, and `---` and Return for a divider; ⌘Return leaves code
@@ -45,7 +47,8 @@ enum WelcomeTemplate {
     - ⇧⌘O opens a file by typing part of its name, the files you opened last listed first
     - ⌥⌘I shows the outline, whose headings take you to their sections; the bar under the file counts its words, and \
     those you've selected
-    - ⌘P prints, and File ▸ Export as PDF… and Export as HTML… save copies to share
+    - ⌘P prints, and File ▸ Export as PDF… and Export as HTML… save copies to share, their footnotes numbered at \
+    the end
     - In Finder, Space on a Markdown file shows it formatted, images and all, and its icon shows its first page
     - Writing Tools, in the menu when you Control-click a selection, proofread or rewrite it across paragraphs, and ⌘Z \
     undoes it all at once
@@ -73,7 +76,7 @@ enum WelcomeTemplate {
     ## Markdown at a glance
 
     - **Bold**, *italic*, ~~strikethrough~~, and `inline code`
-    - [Links](https://markneat.af.codes) and images
+    - [Links](https://markneat.af.codes), images, and footnotes[^1]
     - Numbered lists, quotes, tables, and code blocks
 
     Task lists track what's left:
@@ -92,6 +95,8 @@ enum WelcomeTemplate {
     ```swift
     print("Code blocks keep their formatting")
     ```
+
+    [^1]: A footnote says more without getting in the way.
 
     """
 }

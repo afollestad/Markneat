@@ -32,6 +32,7 @@ extension MenuCommand {
         case .insertTaskList: return (insert, EditorCommandTag.of(InsertCommand.taskList))
         case .insertQuote: return (insert, EditorCommandTag.of(InsertCommand.quote))
         case .insertFrontMatter: return (insert, EditorCommandTag.of(InsertCommand.frontMatter))
+        case .insertFootnote: return (insert, EditorCommandTag.of(InsertCommand.footnote))
         case .indent: return (#selector(MarkdownEditorActions.indentListItem(_:)), 0)
         case .outdent: return (#selector(MarkdownEditorActions.outdentListItem(_:)), 0)
         case .moveBlockUp: return (#selector(MarkdownEditorActions.moveBlockUp(_:)), 0)
@@ -142,7 +143,8 @@ enum EditorContextMenu {
     static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
     static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
     static let insertCommands: [MenuCommand] = [
-        .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter
+        .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
+        .insertFootnote
     ]
     /// Format ▸ Table's commands, in groups: rows, columns, the table, and alignment. None has a shortcut.
     static let tableCommands: [[TableCommand]] = [

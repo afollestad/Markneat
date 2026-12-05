@@ -11,6 +11,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
     case taskList
     case quote
     case frontMatter
+    /// A marker at the caret and its note, which the editor adds as two edits (`newFootnote(forMarkerIn:)`).
+    case footnote
 
     public var title: String {
         switch self {
@@ -30,6 +32,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "Quote"
         case .frontMatter:
             "Front Matter"
+        case .footnote:
+            "Footnote"
         }
     }
 
@@ -52,6 +56,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "text.quote"
         case .frontMatter:
             "doc.badge.gearshape"
+        case .footnote:
+            "textformat.superscript"
         }
     }
 
@@ -74,6 +80,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             ["blockquote", "citation"]
         case .frontMatter:
             ["yaml", "metadata", "properties"]
+        case .footnote:
+            ["note", "reference", "endnote"]
         }
     }
 }
@@ -86,10 +94,11 @@ extension MarkdownDocument {
     static let frontMatterOpening = "---\ntitle: "
 
     /// Whether `command` can be inserted with the caret in leaf `index`: front matter only when the document has none, a
-    /// task list nowhere in a quote, and a link or image never (the editor inserts its own: a card, chosen files).
+    /// task list nowhere in a quote, and a link, image or footnote never (the editor inserts its own: a card, chosen
+    /// files, a marker and its note).
     public func canInsert(_ command: InsertCommand, at index: Int) -> Bool {
         switch command {
-        case .link, .image:
+        case .link, .image, .footnote:
             return false
         case .frontMatter:
             return leaves.first?.kind != .frontMatter
@@ -141,10 +150,53 @@ extension MarkdownDocument {
             } else {
                 makeListItem(at: target, style: .taskList)
             }
-        case .link, .image, .frontMatter:
+        case .link, .image, .frontMatter, .footnote:
             return nil
         }
         return DocumentPosition(index: target, offset: 0)
+    }
+
+    /// The label Insert ▸ Footnote gives a note, the number after the highest a note here has, and where the note goes
+    /// for a marker in leaf `index`: after all the file holds and that leaf, before the empty paragraphs the editor
+    /// keeps at the end. Those still inside a quote or item stay before it: after a note they'd open one of their own.
+    public func newFootnote(forMarkerIn index: Int) -> (label: String, index: Int) {
+        let highest = references.footnotes.compactMap { key -> Int? in
+            let digits = key.dropFirst()
+            return digits.utf8.allSatisfy { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") } ? Int(digits) : nil
+        }.max() ?? 0
+        var place = max(unwrittenStart, index + 1)
+        while place < leaves.count, leaves[place].containers.depth > 0 {
+            place += 1
+        }
+        return (String(min(highest, Int.max - 1) + 1), place)
+    }
+
+    /// Adds an empty note labelled `label` at `index`, a block of its own outside every quote and list. Returns the
+    /// caret in it, where its text goes. Typed into a paragraph instead, its `]:` would be saved escaped.
+    @discardableResult
+    public mutating func insertFootnoteDefinition(labelled label: String, at index: Int) -> DocumentPosition {
+        let opening = "[^\(label)]: "
+        insert([(kind: .raw(.footnoteDefinition), content: .text(opening))], at: index, containers: .root)
+        return DocumentPosition(index: index, offset: opening.utf16.count)
+    }
+
+    /// Puts a marker for the note labelled `label` at `offset` of leaf `index`'s text (in a table row, in the cell
+    /// there). It takes none of the styles around it, parting a run it lands in: code can hold no marker. Returns
+    /// whether the leaf has text to take one, as an empty item or quote does once it's a paragraph.
+    @discardableResult
+    public mutating func insertFootnoteMarker(labelled label: String, at offset: Int, inLeaf index: Int) -> Bool {
+        if leaves[index].kind == .empty {
+            changeKind(at: index, to: .paragraph)
+        }
+        guard let inline = inlineText(at: index, covering: offset..<offset) else {
+            return false
+        }
+        let content = inline.content
+        let place = min(inline.local(offset..<offset).lowerBound, content.length)
+        let marker = InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .footnoteReference(label: label))])
+        replaceInlineText(inline, at: index, with: content.slice(0..<place).appending(marker).appending(content.slice(place..<content.length)))
+        settleLists(around: index)
+        return true
     }
 
     /// Whether the leaf at `index` is a block with nothing in it: an empty paragraph or an empty container's block.

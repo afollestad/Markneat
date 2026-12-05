@@ -4,7 +4,41 @@ import MarkneatKit
 /// Going between a footnote's markers and its note: ⌘-click on a marker shows its note, selected whole, so it stays
 /// rendered, in a read-only file too; a click on a rendered note's `↩︎`, ⌘ held or not, goes back to the first marker
 /// naming it. VoiceOver presses a marker, and a note's opening, as links that do the same (`InlineAccessibilityElement`).
+/// Insert ▸ Footnote adds both.
 extension BlockListView {
+    /// Insert ▸ Footnote: a marker at the caret, or after the selection, and its note at the document's end, the caret
+    /// going into the note, as one undo step. The note first, so the marker names one that's there; each is a commit of
+    /// its own, since one over both would show every block between them afresh.
+    func insertFootnote() {
+        commitMarkedText()
+        // A Writing Tools session under way becomes its own step first, not part of this one.
+        if isEditable {
+            writingTools.personWillEdit()
+        }
+        guard let leafIndex = linkableLeaf(), let offset = commandRange()?.end.offset, let new = document?.newFootnote(forMarkerIn: leafIndex) else {
+            NSSound.beep()
+            return
+        }
+        var caret: DocumentPosition?
+        var place = DocumentPosition(index: leafIndex, offset: offset)
+        var landed = false
+        history.asOneStep {
+            let noted = commitStructural(touching: new.index, named: InsertCommand.footnote.title) {
+                // The offset is the view's, and the note makes a `[^1]` typed before it a marker, a character.
+                reconcile([leafIndex], in: &$0)
+                let text = Array(PlainTextProjection.text(of: $0.content(at: leafIndex)).utf16)
+                caret = $0.insertFootnoteDefinition(labelled: new.label, at: new.index)
+                place = $0.position(of: place, relinkedFrom: text)
+            }
+            landed = noted && commitStructural(touching: leafIndex, named: InsertCommand.footnote.title, changing: [leafIndex]) {
+                $0.insertFootnoteMarker(labelled: new.label, at: place.offset, inLeaf: leafIndex)
+            }
+        }
+        if landed, let caret {
+            placeCaret(at: caret)
+        }
+    }
+
     /// ⌘-click at `offset` of `view`'s text: on a footnote's marker, shows its note; on a rendered note's link back, goes
     /// back, as a plain click there does. Returns whether it went anywhere.
     func followFootnote(at offset: Int, in view: TextBlockView) -> Bool {

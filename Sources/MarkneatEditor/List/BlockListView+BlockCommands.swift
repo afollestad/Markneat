@@ -99,6 +99,10 @@ extension BlockListView {
             chooseImagesToInsert()
             return
         }
+        if command == .footnote {
+            insertFootnote()
+            return
+        }
         commitMarkedText()
         guard isEditable, let leaves = commandLeaves(), let document, document.canInsert(command, at: leaves.upperBound - 1) else {
             NSSound.beep()
@@ -116,7 +120,8 @@ extension BlockListView {
     }
 
     func canInsertBlock(_ command: InsertCommand) -> Bool {
-        if command == .link {
+        // A marker goes where a link's text can.
+        if command == .link || command == .footnote {
             return linkableLeaf() != nil
         }
         if command == .image {

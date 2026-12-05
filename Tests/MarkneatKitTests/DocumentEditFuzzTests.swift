@@ -5,7 +5,7 @@ import Testing
 import MarkneatTestSupport
 
 /// Random edits of the kinds a person makes (typing Markdown-laden text, Return, Backspace at a block's start, deleting
-/// a selection across blocks, block styles, inline formats, list indents), each followed by a save, as autosave makes,
+/// a selection across blocks, block styles, inline formats, list indents, footnotes), each followed by a save, as autosave makes,
 /// over the corpus. A save that reads back as written shows every letter the document did (`isLetter`); one that falls
 /// back on reading the file again still wrote each block's, in order, among the bytes written for that block, though
 /// markup the file now reads differently may hide some; saving again writes the same bytes; and the document as opened,
@@ -184,11 +184,46 @@ struct DocumentEditFuzzTests {
             }
             return "\(format) over \(offset)..<\(end) of leaf \(leaf)"
         default:
-            if Bool.random(using: &random) {
-                return document.canIndentItem(at: leaf) && document.indentItem(at: leaf) ? "indent leaf \(leaf)" : nil
-            }
-            return document.outdentItem(at: leaf) ? "outdent leaf \(leaf)" : nil
+            return itemOrFootnoteEdit(of: &document, at: DocumentPosition(index: leaf, offset: offset), using: &random)
         }
+    }
+
+    private static func itemOrFootnoteEdit(
+        of document: inout MarkdownDocument, at position: DocumentPosition, using random: inout SeededGenerator
+    ) -> String? {
+        let leaf = position.index
+        switch Int.random(in: 0..<3, using: &random) {
+        case 0:
+            return document.canIndentItem(at: leaf) && document.indentItem(at: leaf) ? "indent leaf \(leaf)" : nil
+        case 1:
+            return document.outdentItem(at: leaf) ? "outdent leaf \(leaf)" : nil
+        default:
+            return insertFootnote(in: &document, at: position)
+        }
+    }
+
+    /// Insert ▸ Footnote at `position`, where the editor offers it: in a paragraph's, heading's or cell's text, or an
+    /// empty item or quote. Not while a definition an edit broke holds a `[^` (`[^1]#: `): it shows that text until
+    /// it's read again, where the file, the label defined anew, reads a marker.
+    private static func insertFootnote(in document: inout MarkdownDocument, at position: DocumentPosition) -> String? {
+        let hasText = document.inlineText(at: position.index, covering: position.offset..<position.offset) != nil
+        guard hasText || document.leaves[position.index].kind == .empty else {
+            return nil
+        }
+        let holdsBrokenDefinition = document.leaves.indices.contains { index in
+            let leaf = document.leaves[index]
+            guard leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition) else {
+                return false
+            }
+            return document.footnoteLabels(of: leaf).isEmpty && PlainTextProjection.text(of: document.content(at: index)).contains("[^")
+        }
+        guard !holdsBrokenDefinition else {
+            return nil
+        }
+        let new = document.newFootnote(forMarkerIn: position.index)
+        document.insertFootnoteDefinition(labelled: new.label, at: new.index)
+        document.insertFootnoteMarker(labelled: new.label, at: position.offset, inLeaf: position.index)
+        return "footnote \(new.label) at \(position.offset) of leaf \(position.index), its note at \(new.index)"
     }
 
     /// `offset` in leaf `leaf`'s text, moved back to the start of the character it falls inside (half a surrogate pair,
