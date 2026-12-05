@@ -1,7 +1,8 @@
 import Foundation
 
 /// HTML another app put on the pasteboard, as blocks to paste: paragraphs, headings, lists, quotes, code, dividers, and
-/// tables, with bold, italic, underline, strikethrough, code, links, images, and line breaks inside them.
+/// tables, with bold, italic, underline, strikethrough, code, links, images, and line breaks inside them, and the
+/// footnotes that came with their notes (`HTMLFootnotes`).
 ///
 /// Anything else reads as its text. Styles come from tags and from the inline `style` attributes browsers and word
 /// processors write (Google Docs bolds with `font-weight:700`, and wraps everything in a `<b>` that isn't bold).
@@ -9,23 +10,26 @@ public enum HTMLImporter {
     /// `html` as a fragment to paste, or `nil` when it holds nothing but plain text (unstyled paragraphs, or a lone `<pre>`
     /// as a browser shows a plain text file): the pasteboard's plain text, read as Markdown, says more then.
     public static func fragment(from html: String) -> DocumentFragment? {
+        let tokens = HTMLTokenizer.tokens(html)
+        let footnotes = HTMLFootnotes(tokens)
+        // The markers are read as they will be once their notes follow, or a note's text would write one as text.
+        let labels = Set(footnotes.notes.map { ReferenceTable.footnoteKey(for: $0.label) })
         var builder = HTMLBlockBuilder()
-        for token in HTMLTokenizer.tokens(html) {
-            switch token {
-            case .text(let text):
-                builder.text(text)
-            case .tag(let tag):
-                if tag.isClosing {
-                    builder.close(tag.name)
-                } else {
-                    builder.open(tag)
-                }
-            }
-        }
+        builder.document.references.addFootnoteKeys(labels)
+        builder.read(tokens, in: 0..<tokens.count, footnotes: footnotes)
         builder.closeAll()
-        guard builder.isStyled else {
+        let notes = footnotes.notes.map { note in
+            var blocks = HTMLBlockBuilder()
+            blocks.document.references.takeFootnotes(from: builder.document.references)
+            blocks.read(tokens, in: note.tokens, footnotes: footnotes)
+            blocks.closeAll()
+            return (kind: LeafKind.raw(.footnoteDefinition), content: LeafContent.text(HTMLFootnotes.definition(note.label, blocks.document)))
+        }
+        guard builder.isStyled || !notes.isEmpty else {
             return nil
         }
+        // In one insert: each insert reads every definition again, which takes seconds for a page of hundreds of notes.
+        builder.document.insert(notes, at: builder.document.leaves.count, containers: .root)
         return DocumentFragment(document: builder.document)
     }
 }

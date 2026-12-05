@@ -37,6 +37,11 @@ struct InlineBuffer {
         units.append(0xFFFC)
     }
 
+    mutating func appendFootnoteReference(_ label: String) {
+        spans.append(InlineSpan(units.count..<(units.count + 1), .footnoteReference(label: label)))
+        units.append(0xFFFC)
+    }
+
     /// `style` over the text from `start`, when there is any.
     mutating func addSpan(_ style: InlineStyle, from start: Int) {
         guard start < units.count else {
