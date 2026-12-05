@@ -186,20 +186,21 @@ struct LinkFollowerTests {
         #expect(unrestored.map(\.lastPathComponent) == ["Index.md"])
     }
 
-    /// A link in a footnote follows, and a folder written with its slash keeps it.
+    /// A link in a footnote follows, in whichever of its blocks, and a folder written with its slash keeps it.
     @Test
     func footnotesFollowAndFoldersKeepTheirSlash() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
         try workspace.write("# J\n", to: "Trips/Japan.md")
-        let index = try workspace.write("See[^1] and [t](Trips/).\n\n[^1]: The [plan](Trips/Japan.md).\n", to: "Index.md")
+        let note = "[^1]: The [plan](Trips/Japan.md).\n\n    Its [map](Trips/Japan.md#map):\n\n    - [Kyoto](Trips/Japan.md#kyoto)\n"
+        let index = try workspace.write("See[^1] and [t](Trips/).\n\n" + note, to: "Index.md")
         let old = workspace.url.appendingPathComponent("Trips")
         let new = workspace.url.appendingPathComponent("Travel")
         try FileManager.default.moveItem(at: old, to: new)
 
         let outcome = LinkFollower.follow(from: old, to: new, in: [index], carried: false, rewrites: nil)
         #expect(outcome.unrewritten.isEmpty)
-        #expect(try contents(of: index) == "See[^1] and [t](Travel/).\n\n[^1]: The [plan](Travel/Japan.md).\n")
+        #expect(try contents(of: index) == "See[^1] and [t](Travel/).\n\n" + note.replacingOccurrences(of: "Trips/", with: "Travel/"))
     }
 
     /// A folder renamed only in case: a link into it written with its old name takes the new case.

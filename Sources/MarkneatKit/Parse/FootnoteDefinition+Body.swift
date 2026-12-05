@@ -34,6 +34,13 @@ extension FootnoteDefinition {
         guard CMarkFootnotes(Array(written.utf8)[...], labels: [Array(label.utf8)[...]] + nested).readsLikeDefinition(text) else {
             return nil
         }
+        return blocksAsWritten(references: references)
+    }
+
+    /// The note's blocks (`text`) parsed on their own, whether or not cmark reads the note so (`blocks(references:)`):
+    /// for following a note's links (`MarkdownReferences`), where the few notes cmark ends sooner still have theirs
+    /// read, a link on a line after one that ends the note for cmark alone (a tag, a setext underline) at worst misread.
+    func blocksAsWritten(references: ReferenceTable) -> MarkdownDocument {
         var document = MarkdownParser.parseBlocks(SourceBuffer(text))
         // The note's own link definitions, which cmark reads as the document's; but no footnotes: it holds none.
         var filled = references.filling(from: document.references)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a Markdown document names other files, rewritten in its source with every other byte kept: inline links' and
-/// images' destinations (a footnote definition's too, raw here but read as a paragraph where footnotes are shown), link
+/// images' destinations (a footnote definition's too, raw here but read as blocks where footnotes are shown), link
 /// reference definitions', and HTML tags' `src`, `href`, and each `srcset` URL.
 ///
 /// The scan reads syntax, not structure, so it also finds look-alikes inside code spans, code blocks, and raw text.
@@ -250,36 +250,28 @@ public enum MarkdownReferences {
                 }
             }
         }
-        for leaf in document.leaves {
-            switch LeafContentReader.content(of: leaf, in: document) {
-            case .inline(let content):
-                collect(content)
-            case .cells(let cells):
-                cells.forEach(collect)
-            case .text(let text) where leaf.kind == .htmlBlock:
-                for (_, tag) in HTMLTokenizer.tags(text) {
-                    for reference in tagDestinations(of: tag) {
-                        counts[reference.destination, default: 0] += 1
+        forEachReading(in: document) { read, isNote in
+            for leaf in read.leaves {
+                switch LeafContentReader.content(of: leaf, in: read) {
+                case .inline(let content):
+                    collect(content)
+                case .cells(let cells):
+                    cells.forEach(collect)
+                case .text(let text) where leaf.kind == .htmlBlock:
+                    for (_, tag) in HTMLTokenizer.tags(text) {
+                        for reference in tagDestinations(of: tag) {
+                            counts[reference.destination, default: 0] += 1
+                        }
                     }
-                }
-            case .text(let text) where leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition):
-                // What isn't read as a paragraph is counted as written, so a rewrite refused there is reported. A
-                // definitions leaf's footnotes after them are footnotes too; its definitions are the table's.
-                guard let text = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
+                default:
                     break
                 }
-                let reading = footnoteReading(text, references: document.references)
-                reading.contents.forEach(collect)
-                for candidate in reading.raw.flatMap({ candidates(in: String($0)) }) {
-                    counts[candidate.destination, default: 0] += 1
-                }
-            default:
-                break
             }
-        }
-        for definition in document.references.definitions.values {
-            counts[definition.destination, default: 0] += 1
-        }
+            // A note's table is the document's and the definitions the note holds itself: only those are its own.
+            for (label, definition) in read.references.definitions where !isNote || document.references.definitions[label] == nil {
+                counts[definition.destination, default: 0] += 1
+            }
+        } paragraph: { collect($0) }
         return counts
     }
 
@@ -368,7 +360,8 @@ public enum MarkdownReferences {
     }
 
     /// The destinations of the files `document` shows, as read: Markdown images (whatever file they name, a video
-    /// too), and the `src` and `srcset` URLs of `<img>`, `<video>`, `<audio>`, `<source>`, and `<embed>` tags.
+    /// too), and the `src` and `srcset` URLs of `<img>`, `<video>`, `<audio>`, `<source>`, and `<embed>` tags, in every
+    /// block of its footnotes too (`forEachReading`).
     static func shownSources(in document: MarkdownDocument) -> Set<String> {
         var sources: Set<String> = []
         func collect(html: String) {
@@ -392,27 +385,20 @@ public enum MarkdownReferences {
                 }
             }
         }
-        for leaf in document.leaves {
-            switch LeafContentReader.content(of: leaf, in: document) {
-            case .inline(let content):
-                collect(content)
-            case .cells(let cells):
-                cells.forEach(collect)
-            case .text(let text) where leaf.kind == .htmlBlock:
-                collect(html: text)
-            case .text(let text) where leaf.kind == .raw(.footnoteDefinition):
-                // A footnote shows its images where footnotes are shown; one read as written, the images its scan finds,
-                // as a look-alike only costs a copy.
-                let reading = footnoteReading(text, references: document.references)
-                reading.contents.forEach(collect)
-                for body in reading.raw {
-                    collect(html: String(body))
-                    sources.formUnion(imageDestinations(in: String(body)))
+        forEachReading(in: document) { read, _ in
+            for leaf in read.leaves {
+                switch LeafContentReader.content(of: leaf, in: read) {
+                case .inline(let content):
+                    collect(content)
+                case .cells(let cells):
+                    cells.forEach(collect)
+                case .text(let text) where leaf.kind == .htmlBlock:
+                    collect(html: text)
+                default:
+                    break
                 }
-            default:
-                break
             }
-        }
+        } paragraph: { collect($0) }
         return sources
     }
 

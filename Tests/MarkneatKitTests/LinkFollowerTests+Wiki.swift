@@ -45,7 +45,8 @@ extension LinkFollowerTests {
     }
     /// A wiki link no shorter path of the item's new place leads to alone gets its path from the root, which Obsidian
     /// takes first; one that still leads there alone keeps its spelling; front matter's links follow; a look-alike in
-    /// code, of a name two files have, isn't reported; one in a footnote read as written is.
+    /// code, of a name two files have, isn't reported; one in a footnote's list follows, as does one after a label
+    /// holding a space, which defines nothing.
     @Test
     func wikiLinksFollowFromTheRootAndInFrontMatter() throws {
         let workspace = try TemporaryFolder()
@@ -67,10 +68,14 @@ extension LinkFollowerTests {
         let kyoto = workspace.url.appendingPathComponent("Trips/Kyoto.md")
         let archived = try workspace.folder("Archive").appendingPathComponent("Kyoto.md")
         try FileManager.default.moveItem(at: kyoto, to: archived)
-        let outcome = LinkFollower.follow(from: kyoto, to: archived, in: [index, code, footnote], carried: false, rewrites: nil, root: workspace.url)
+        let loose = try workspace.write("[^my note]: [[Trips/Kyoto]]\n", to: "Loose.md")
+        let files = [index, code, footnote, loose]
+        let outcome = LinkFollower.follow(from: kyoto, to: archived, in: files, carried: false, rewrites: nil, root: workspace.url)
         // A new path is written as the files spell it.
         #expect(try contents(of: index) == "---\nup: \"[[Japan]]\"\n---\n\n[[Japan]] [[Archive/Kyoto]]\n")
-        #expect(outcome.unrewritten.map(\.lastPathComponent) == ["Notes.md"])
+        #expect(try contents(of: footnote) == "See[^1].\n\n[^1]: Related:\n    - [[Archive/Kyoto]]\n")
+        #expect(try contents(of: loose) == "[^my note]: [[Archive/Kyoto]]\n")
+        #expect(outcome.unrewritten.isEmpty)
     }
     /// A folder beside its note (`Japan/`, `Japan.md`): a relative link without `.md` names the note, never the folder,
     /// so renaming the folder leaves it, while links into it follow; a path from the root keeps its `/`; front matter

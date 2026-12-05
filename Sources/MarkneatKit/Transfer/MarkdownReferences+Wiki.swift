@@ -79,8 +79,7 @@ extension MarkdownReferences {
     }
 
     /// How often `document` reads each wiki link's target: in every block's text a rewrite can reach, front matter's
-    /// properties (`up: "[[Projects]]"`), and a footnote read as written, whose links count as written there, so a
-    /// rewrite refused there is reported.
+    /// properties (`up: "[[Projects]]"`), and every block of a footnote (`forEachReading`).
     static func wikiTargetCounts(in document: MarkdownDocument) -> [String: Int] {
         var counts: [String: Int] = [:]
         func collect(_ content: InlineContent) {
@@ -93,25 +92,20 @@ extension MarkdownReferences {
                 counts[String(text[link.target]), default: 0] += 1
             }
         }
-        for leaf in document.leaves {
-            switch LeafContentReader.content(of: leaf, in: document) {
-            case .inline(let content):
-                collect(content)
-            case .cells(let cells):
-                cells.forEach(collect)
-            case .text(let text) where leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition):
-                guard let text = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
+        forEachReading(in: document) { read, _ in
+            for leaf in read.leaves {
+                switch LeafContentReader.content(of: leaf, in: read) {
+                case .inline(let content):
+                    collect(content)
+                case .cells(let cells):
+                    cells.forEach(collect)
+                case .text(let text) where leaf.kind == .frontMatter:
+                    collect(written: text)
+                default:
                     break
                 }
-                let reading = footnoteReading(text, references: document.references)
-                reading.contents.forEach(collect)
-                reading.raw.forEach { collect(written: String($0)) }
-            case .text(let text) where leaf.kind == .frontMatter:
-                collect(written: text)
-            default:
-                break
             }
-        }
+        } paragraph: { collect($0) }
         return counts
     }
 }

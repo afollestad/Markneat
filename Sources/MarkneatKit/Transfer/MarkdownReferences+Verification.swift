@@ -16,7 +16,7 @@ extension MarkdownReferences {
         }
     }
 
-    private static func readsAsRewrite(of old: MarkdownDocument, _ new: MarkdownDocument, check: RewriteCheck) -> Bool {
+    fileprivate static func readsAsRewrite(of old: MarkdownDocument, _ new: MarkdownDocument, check: RewriteCheck) -> Bool {
         guard old.leaves.count == new.leaves.count, check.definitionsMatch(old.references, new.references) else {
             return false
         }
@@ -44,33 +44,11 @@ extension MarkdownReferences {
         return old == new
     }
 
-    /// A footnote definition leaf's definitions (consecutive ones, with no blank line between, share a leaf), each as
-    /// its `[^label]:` as written, with up to three spaces before it, and what it says after; `nil` if `text` doesn't
-    /// open with one.
-    static func footnotes(in text: String) -> [(label: Substring, body: Substring)]? {
-        var found: [(label: Substring, body: Substring)] = []
-        var lineStart = text.startIndex
-        while lineStart < text.endIndex {
-            // Lines as the parse joined them, a line feed apart: a line separator (U+2028) or form feed stays in its line.
-            let lineEnd = text[lineStart...].firstIndex(of: "\n").map { text.index(after: $0) } ?? text.endIndex
-            if let labelEnd = footnoteLabelEnd(in: text, line: lineStart..<lineEnd) {
-                if let last = found.popLast() {
-                    found.append((last.label, text[last.body.startIndex..<lineStart]))
-                }
-                found.append((text[lineStart..<labelEnd], text[labelEnd...]))
-            } else if found.isEmpty {
-                return nil
-            }
-            lineStart = lineEnd
-        }
-        return found.isEmpty ? nil : found
-    }
-
     /// A link reference definitions leaf's footnotes, and its definitions, each line with the definition or footnote it
     /// opens or continues (cmark, footnotes off, reads a footnote among definitions, with no blank line between, as
     /// another definition); `footnotes` is `nil` if there are none. A label counts past any indentation; a footnote's
     /// later lines keep theirs, as it reads them. A footnote whose label holds a space (`[^my note]:`) is no definition to
-    /// cmark, so it ends the leaf rather than joining it, and a rewrite of a link in it there is refused and reported.
+    /// cmark, so it ends the leaf rather than joining it.
     static func definitionParts(of text: String) -> (definitions: String, footnotes: String?) {
         var definitions = ""
         var footnotes = ""
@@ -124,67 +102,40 @@ extension MarkdownReferences {
         return text.index(index, offsetBy: 2)
     }
 
-    /// A footnote definition leaf's definitions as read where footnotes are shown: those read as a paragraph's text, and
-    /// the rest as written, the whole leaf when it doesn't read as definitions.
-    static func footnoteReading(_ text: String, references: ReferenceTable) -> (contents: [InlineContent], raw: [Substring]) {
-        guard let notes = footnotes(in: text) else {
-            return ([], [text[...]])
-        }
-        var contents: [InlineContent] = []
-        var raw: [Substring] = []
-        for note in notes {
-            if let content = footnoteContent(note.body, references: references) {
-                contents.append(content)
-            } else {
-                raw.append(note.body)
+    /// Calls `body` with `document`, then with each note its footnote definitions hold, read as blocks, a document of
+    /// its own (`FootnoteDefinition.blocksAsWritten`), `isNote` set, and so on into a definition a note holds: every
+    /// document whose leaves say what `document` shows, so a link in a note's list or later paragraph is counted as a
+    /// link. What such a leaf says before its first note (`footnoteLead`) goes to `paragraph`.
+    static func forEachReading(
+        in document: MarkdownDocument,
+        isNote: Bool = false,
+        _ body: (_ read: MarkdownDocument, _ isNote: Bool) -> Void,
+        paragraph: (InlineContent) -> Void
+    ) {
+        body(document, isNote)
+        document.leaves.forEach(holding: \.definitions) { _, leaf in
+            // A link definitions leaf's footnotes, after its definitions, are footnotes too.
+            guard leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition),
+                  case .text(let text) = LeafContentReader.content(of: leaf, in: document),
+                  let notes = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
+                return
+            }
+            let definitions = FootnoteReader.definitions(in: notes)
+            if let lead = footnoteLead(of: notes, before: definitions, references: document.references) {
+                paragraph(lead)
+            }
+            for definition in definitions {
+                forEachReading(in: definition.blocksAsWritten(references: document.references), isNote: true, body, paragraph: paragraph)
             }
         }
-        return (contents, raw)
     }
 
-    /// What a footnote's `body` says where footnotes are shown: a paragraph's text. `nil` for one with a line that may
-    /// open another block there, whose links may read otherwise (as written, or apart from a code span the paragraph
-    /// reading would run into them); it's compared, and counted, as written. That's HTML or a code fence on any line;
-    /// indented code, past the footnote's own four columns, on its first line with text; and a line that may open, or
-    /// underline, another block (`mayOpenBlock`) on its first, or on a later one indented as its content is.
-    static func footnoteContent(_ body: Substring, references: ReferenceTable) -> InlineContent? {
-        var isFirst = true
-        for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
-            let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
-            let opening = line.drop { $0 == " " || $0 == "\t" }
-            guard !opening.isEmpty else {
-                continue
-            }
-            // A later line indented less than the footnote's content continues its paragraph, whatever it opens with.
-            if opening.hasPrefix("<") || opening.hasPrefix("```") || opening.hasPrefix("~~~") || isFirst && indent >= 8
-                || (isFirst || indent >= 4) && mayOpenBlock(opening) {
-                return nil
-            }
-            isFirst = false
-        }
-        return InlineParser.parse(Array(body.utf8), references: references)
-    }
-
-    /// Whether `line`, its indentation dropped, may open a block, or underline a heading, where footnotes are shown, by
-    /// its whole shape: a quote or table row; a heading (one to six `#` before a space, a tab or the line's end); a
-    /// bullet or number before one; a setext underline, divider, or table delimiter row, nothing but its marks.
-    private static func mayOpenBlock(_ line: Substring) -> Bool {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard let first = trimmed.first else {
-            return false
-        }
-        let isGap = { (character: Character?) in character.map { $0 == " " || $0 == "\t" } ?? true }
-        let hashes = trimmed.prefix { $0 == "#" }.count
-        let digits = trimmed.prefix { $0.isASCII && $0.isNumber }.count
-        let marks = trimmed.filter { $0 != " " && $0 != "\t" }
-        let single = Set(marks).count == 1 ? marks.first : nil
-        return first == ">" || first == "|"
-            || (1...6).contains(hashes) && isGap(trimmed.dropFirst(hashes).first)
-            || "-*+".contains(first) && isGap(trimmed.dropFirst().first)
-            || (1...9).contains(digits) && trimmed.dropFirst(digits).first.map { $0 == "." || $0 == ")" } == true
-                && isGap(trimmed.dropFirst(digits + 1).first)
-            || single.map { "=-".contains($0) || marks.count >= 3 && "*_".contains($0) } == true
-            || marks.contains("-") && marks.allSatisfy { "|:-".contains($0) } && marks.contains { $0 == "|" || $0 == ":" }
+    /// What a footnote definition leaf's text says before the first of its `definitions`, the whole of it with none: a
+    /// label holding a space (`[^my note]: …`) defines nothing, and reads as a paragraph's text where footnotes are
+    /// shown. `nil` for a leaf that opens with a definition, as nearly all do.
+    static func footnoteLead(of text: String, before definitions: [FootnoteDefinition], references: ReferenceTable) -> InlineContent? {
+        let end = definitions.first?.opening.lowerBound ?? text.endIndex
+        return end == text.startIndex ? nil : InlineParser.parse(Array(text[..<end].utf8), references: references)
     }
 }
 
@@ -282,27 +233,28 @@ private struct RewriteCheck {
         return oldFootnotes.map { footnotesMatch($0, newFootnotes ?? "") } ?? true
     }
 
-    /// A footnote definition leaf: raw here, but its links are links where footnotes are shown. Each definition in it
-    /// keeps its label as written, and reads as it did but for its destinations.
+    /// A footnote definition leaf: raw here, but its links are links where footnotes are shown. Each note in it keeps its
+    /// opening as written, and its blocks (`FootnoteDefinition.blocksAsWritten`) read as they did but for their
+    /// destinations (`readsAsRewrite`); so does what the leaf says before its first note (`footnoteLead`).
     private func footnotesMatch(_ old: String, _ new: String) -> Bool {
-        guard let oldNotes = MarkdownReferences.footnotes(in: old), let newNotes = MarkdownReferences.footnotes(in: new),
-              oldNotes.count == newNotes.count else {
-            return old == new
+        // Most leaves, which no edit touched: the links their notes take from definitions are compared with those.
+        guard old != new else {
+            return true
+        }
+        let oldNotes = FootnoteReader.definitions(in: old)
+        let newNotes = FootnoteReader.definitions(in: new)
+        let oldLead = MarkdownReferences.footnoteLead(of: old, before: oldNotes, references: oldReferences)
+        let newLead = MarkdownReferences.footnoteLead(of: new, before: newNotes, references: newReferences)
+        guard oldNotes.count == newNotes.count, (oldLead == nil) == (newLead == nil) else {
+            return false
+        }
+        if let oldLead, let newLead, !inlineMatches(oldLead, newLead) {
+            return false
         }
         return zip(oldNotes, newNotes).allSatisfy { before, after in
-            guard before.label == after.label else {
-                return false
-            }
-            guard let oldContent = MarkdownReferences.footnoteContent(before.body, references: oldReferences),
-                  let newContent = MarkdownReferences.footnoteContent(after.body, references: newReferences) else {
-                // One opening with HTML is an HTML block where footnotes are shown, whose tags' files may change; one with
-                // code or an escape (an inline tag, then `<img …>` in a code span or fence) may read as a paragraph, compared
-                // exactly.
-                let opening = before.body.drop { $0 == " " || $0 == "\t" }
-                let isHTML = opening.hasPrefix("<") && !opening.contains { $0 == "`" || $0 == "\\" } && !opening.contains("~~~")
-                return isHTML ? htmlMatches(String(before.body), String(after.body)) : before.body == after.body
-            }
-            return inlineMatches(oldContent, newContent)
+            old[before.opening] == new[after.opening] && MarkdownReferences.readsAsRewrite(
+                of: before.blocksAsWritten(references: oldReferences), after.blocksAsWritten(references: newReferences), check: self
+            )
         }
     }
 
