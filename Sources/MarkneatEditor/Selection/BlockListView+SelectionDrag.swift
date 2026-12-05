@@ -116,14 +116,14 @@ extension BlockListView {
     }
 
     /// A plain click that left the list's own caret at `place`, pressed at `pressed` in the canvas: in a block that shows
-    /// other than its text (`clickedWholeBlock(at:)`), or the gap below one.
+    /// other than its text (`clickedWholeBlock(at:)`, or a rendered note's link back), or the gap below one.
     private func clicked(at place: DocumentPosition, pressed: NSPoint) {
         if !takesCaret(place.index), pressed.y > blockBottom(ofLeaf: place.index, columnGeometry()) {
             // In the gap below a divider (or a block too large to show whole), which the click didn't touch: nothing
             // of it is selected, and the caret goes to the start of the block below, where the gap is, as a click
             // into text puts it, without scrolling (where that block takes one, and the list is editable).
             restoreCaret(at: DocumentPosition(index: place.index + 1, offset: 0))
-        } else {
+        } else if !followBacklink(at: pressed, inLeaf: place.index) {
             clickedWholeBlock(at: place)
         }
     }

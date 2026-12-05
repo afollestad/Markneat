@@ -57,4 +57,22 @@ extension MarkdownParserTests {
         let continued = MarkdownParser.parse(source, minimumChunkBytes: 256, parallelThreshold: 0, continuing: preview)
         #expect(continued.references == single.references)
     }
+
+    /// A label leads to the first leaf defining it, however it's cased, and a note back to just past the first marker
+    /// naming it: in a paragraph, or a table row's cell, counted as the row's text joins its cells. Markers in other
+    /// notes' text, and `[^label]` text no marker reads, lead nowhere.
+    @Test
+    func aLabelLeadsToItsNoteAndANoteToItsFirstMarker() {
+        let notes = "[^a]: One, see [^c].\n\n[^b]: Two.\n[^c]: Three.\n\n[^a]: Again.\n"
+        let markdown = "Text `[^a]` and \\[^a] then[^A].\n\n| x | y[^b] |\n| - | - |\n\n" + notes
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(document.footnoteDefinition(of: "A") == 3)
+        #expect(document.footnoteDefinition(of: "c") == 4)
+        #expect(document.footnoteDefinition(of: "missing") == nil)
+        let first = document.firstFootnoteReference(to: "a")
+        #expect(first?.index == 0)
+        #expect(first.map { (document.content(at: 0).asInline.text as NSString).substring(to: $0.offset) } == "Text [^a] and [^a] then\u{FFFC}")
+        #expect(document.firstFootnoteReference(to: "b") == DocumentPosition(index: 1, offset: 4))
+        #expect(document.firstFootnoteReference(to: "c") == nil)
+    }
 }

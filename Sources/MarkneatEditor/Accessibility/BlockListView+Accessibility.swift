@@ -299,7 +299,7 @@ extension BlockListView {
     // MARK: - Attributes
 
     /// `range` of the text with what VoiceOver says about it: a list item's marker (a task's box, as checked or not),
-    /// and the links, images and footnote markers in it, as elements of their own.
+    /// and the links, images, footnote markers and notes' openings in it, as elements of their own.
     func accessibilityAttributedText(in range: NSRange) -> NSAttributedString? {
         guard let document, let text = accessibleText, let bounds = Range(range) else {
             return nil
@@ -337,6 +337,16 @@ extension BlockListView {
         guard leaf.summary.displayLength < LeafTextCache.threshold else {
             return
         }
+        // A note's opening, `[^label]:`, is a link back to where it's named, as its `↩︎` is to the pointer.
+        for opening in document.footnoteOpenings(in: leaf) {
+            let range = NSIntersectionRange(NSRange(location: shift + opening.range.lowerBound, length: opening.range.count), whole)
+            guard range.length > 0 else {
+                continue
+            }
+            let place = NSRange(location: start + opening.range.lowerBound, length: opening.range.count)
+            let element = inlineElement(.link, label: "Back to reference", range: place, press: .backlink(opening.label))
+            string.addAttribute(.accessibilityLink, value: element, range: range)
+        }
         for (offset, inline) in Self.inlineParts(of: document.content(at: leafIndex)) {
             for span in inline.spans {
                 let range = NSIntersectionRange(NSRange(location: shift + offset + span.range.lowerBound, length: span.range.count), whole)
@@ -347,14 +357,14 @@ extension BlockListView {
                 switch span.style {
                 case .link(let link):
                     let label = (inline.text as NSString).substring(with: NSRange(span.range))
-                    let element = inlineElement(.link, label: label, range: place, destination: link.destination)
+                    let element = inlineElement(.link, label: label, range: place, press: .open(link.destination))
                     string.addAttribute(.accessibilityLink, value: element, range: range)
                 case .image(let image):
-                    let element = inlineElement(.image, label: image.alt.isEmpty ? "Image" : image.alt, range: place, destination: nil)
+                    let element = inlineElement(.image, label: image.alt.isEmpty ? "Image" : image.alt, range: place, press: nil)
                     string.addAttribute(.accessibilityAttachment, value: element, range: range)
                 case .footnoteReference(let label):
-                    // Read as a footnote by its label rather than as an unnamed attachment.
-                    let element = inlineElement(.staticText, label: "Footnote \(label)", range: place, destination: nil)
+                    // Read as a footnote by its label rather than as an unnamed attachment, and pressed as a link to its note.
+                    let element = inlineElement(.link, label: "Footnote \(label)", range: place, press: .footnote(label))
                     string.addAttribute(.accessibilityAttachment, value: element, range: range)
                 default:
                     break
@@ -380,14 +390,16 @@ extension BlockListView {
         }
     }
 
-    /// The element VoiceOver reads a link, image or footnote marker at `range` of the text as, the one made before until
-    /// the text changes.
-    private func inlineElement(_ role: NSAccessibility.Role, label: String, range: NSRange, destination: String?) -> InlineAccessibilityElement {
+    /// The element VoiceOver reads a link, image, footnote marker or note's opening at `range` of the text as, the one
+    /// made before until the text changes.
+    private func inlineElement(
+        _ role: NSAccessibility.Role, label: String, range: NSRange, press: InlineAccessibilityElement.Press?
+    ) -> InlineAccessibilityElement {
         let key = InlineAccessibilityElement.Key(range: range, role: role)
         if let element = accessibilityReads.elements[key] {
             return element
         }
-        let element = InlineAccessibilityElement(role: role, label: label, range: range, destination: destination, list: self, parent: canvas)
+        let element = InlineAccessibilityElement(role: role, label: label, range: range, press: press, list: self, parent: canvas)
         accessibilityReads.elements[key] = element
         return element
     }

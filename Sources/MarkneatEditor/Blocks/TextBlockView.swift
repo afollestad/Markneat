@@ -278,8 +278,9 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// block that doesn't take typing goes to the list's canvas, which selects from there.
     override func mouseDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
-        // ⌘-click opens a link, wherever its text is, editable or not.
-        if modifiers == .command, let offset = characterIndex(under: event), list?.openLink(at: offset, in: self) == true {
+        // ⌘-click opens a link, or goes between a footnote's marker and its note, wherever its text is, editable or not.
+        if modifiers == .command, let list, let offset = characterIndex(under: event),
+           list.openLink(at: offset, in: self) || list.followFootnote(at: offset, in: self) {
             return
         }
         if modifiers == .control, showsDocumentMenu(for: event) {

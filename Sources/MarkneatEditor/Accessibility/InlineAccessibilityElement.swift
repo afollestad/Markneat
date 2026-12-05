@@ -1,6 +1,6 @@
 import AppKit
 
-/// A link, image or footnote marker in the canvas's text as VoiceOver reads it
+/// A link, image, footnote marker or note's opening in the canvas's text as VoiceOver reads it
 /// (`BlockListView.accessibilityAttributedText(in:)`): an element of its own, which the list keeps until its text changes
 /// (`BlockListView.AccessibilityReads`). VoiceOver asks about it after the attributed string comes back, and one made for
 /// that string alone is gone by then: none is announced.
@@ -11,21 +11,30 @@ nonisolated final class InlineAccessibilityElement: NSAccessibilityElement {
         let role: NSAccessibility.Role
     }
 
+    /// What pressing it does, as the pointer does there.
+    enum Press {
+        /// Opens a link's destination, as ⌘-click does.
+        case open(String)
+        /// Shows the note a marker labeled so names, as ⌘-click does.
+        case footnote(String)
+        /// Goes back to the first marker naming the note labeled so, as a click on its `↩︎` does.
+        case backlink(String)
+    }
+
     private weak var list: BlockListView?
     /// Where it is in the text (`DocumentText`'s offsets), as of the text it was made for.
     let range: NSRange
-    /// A link's destination, which pressing it opens as ⌘-click does.
-    let destination: String?
+    let press: Press?
 
-    init(role: NSAccessibility.Role, label: String, range: NSRange, destination: String?, list: BlockListView, parent: NSView) {
+    init(role: NSAccessibility.Role, label: String, range: NSRange, press: Press?, list: BlockListView, parent: NSView) {
         self.list = list
         self.range = range
-        self.destination = destination
+        self.press = press
         super.init()
         setAccessibilityRole(role)
         setAccessibilityLabel(label)
         setAccessibilityParent(parent)
-        if let destination {
+        if case .open(let destination) = press {
             setAccessibilityURL(URL(string: destination))
         }
     }
@@ -46,16 +55,26 @@ nonisolated final class InlineAccessibilityElement: NSAccessibilityElement {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard Thread.isMainThread, let destination else {
+        guard Thread.isMainThread, let press else {
             return false
         }
         let list = list
         return MainActor.assumeIsolated {
-            guard let open = list?.controller?.onOpenLink else {
+            guard let list else {
                 return false
             }
-            open(destination)
-            return true
+            switch press {
+            case .open(let destination):
+                guard let open = list.controller?.onOpenLink else {
+                    return false
+                }
+                open(destination)
+                return true
+            case .footnote(let label):
+                return list.showFootnote(label)
+            case .backlink(let label):
+                return list.showFirstReference(to: label)
+            }
         }
     }
 }
