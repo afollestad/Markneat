@@ -11,13 +11,15 @@ enum MarkdownEscaper {
     /// `definable` says whether a `]:` in the text could end a link definition's label (the paragraph opens with `[` and the
     /// text is on its first line); by default, when the text itself opens the paragraph with `[`. `inLinkText` says the
     /// text is inside a link's or image's `[…]`, where any bracket could end the text or start another link.
+    /// `footnotes` says how footnote markers would read the text (`FootnoteEscapes`).
     static func escapeInline(
         _ text: Substring,
         before: Character?,
         after: Character?,
         safe: Bool,
         definable: Bool? = nil,
-        inLinkText: Bool = false
+        inLinkText: Bool = false,
+        footnotes: FootnoteEscapes = FootnoteEscapes()
     ) -> String {
         var result = ""
         result.reserveCapacity(text.utf8.count)
@@ -41,7 +43,13 @@ enum MarkdownEscaper {
                 escapable.contains(read)
             } else {
                 (inLinkText && (read == "[" || read == "]"))
-                    || needsEscape(read, previous: previous, next: next, rest: text[index...], definable: definable)
+                    || (index == text.startIndex && footnotes.marker?.needsEscape(read, next: next) == true)
+                    || (read == "[" && footnotes.readsAsMarker(text[index...]))
+                    // swift-cmark opens an attribute at `^[` (`^[text](attrs)`), so `^[^1]` reads as text and `^[a](u)` as raw.
+                    || (read == "^" && next == "[")
+                    // A `]` ending the text before a marker: the marker's `[^` is no label it would take.
+                    || (!(read == "]" && footnotes.precedesMarker && text.index(after: index) == text.endIndex)
+                        && needsEscape(read, previous: previous, next: next, rest: text[index...], definable: definable))
             }
             if escapes {
                 result.append("\\")
@@ -77,7 +85,8 @@ enum MarkdownEscaper {
             return true
         case "[":
             // A `[` opens nothing without a `]` that's escaped where it would close a link; left alone, a footnote
-            // reference (`[^1]`) or a wiki link (`[[Page]]`) reads as written elsewhere too.
+            // reference that reads as text (`[^1]`, `FootnoteEscapes.readsAsMarker`) or a wiki link (`[[Page]]`) reads
+            // as written elsewhere too.
             return false
         case "]":
             // Before `(` it would close an inline link, before `[` a full reference (but not before `[^`, a footnote,
@@ -207,6 +216,65 @@ enum MarkdownEscaper {
         }
         let body = line.prefix { $0 == marker }
         return line.dropFirst(body.count).allSatisfy { $0 == " " || $0 == "\t" }
+    }
+}
+
+/// What footnotes change in escaping a piece of text (`MarkdownEscaper.escapeInline`), in a block that may read
+/// `[^label]` as a marker.
+struct FootnoteEscapes {
+    /// Whether a footnote label is defined, where `[^label]` text would read as its marker.
+    var defines: (Substring) -> Bool = { _ in false }
+    /// Whether the document defines any note, so the block may be read with footnotes on: there `[^` text whose label
+    /// runs past the piece, into a style or an atom, would read as one (undefined) reference holding that syntax as text.
+    var mayRead = false
+    /// The marker the text comes right after, and whether that starts a line.
+    var marker: FootnoteMarkerEdge?
+    /// Whether a marker is written right after the text, whose `[^` a `]` before it doesn't take for a label.
+    var precedesMarker = false
+
+    /// Whether `rest`, starting with `[`, would read as (part of) a footnote reference: `[^label]` for a note defined, or,
+    /// where notes may be read (`mayRead`), `[^` with no end in the piece, or a label holding a character that would be
+    /// escaped, which a reference shows as written, backslash and all.
+    func readsAsMarker(_ rest: Substring) -> Bool {
+        guard rest.dropFirst().first == "^" else {
+            return false
+        }
+        let label = rest.dropFirst(2).prefix { !$0.utf16.contains(where: InlineContent.endsFootnoteLabel) }
+        let after = rest.dropFirst(2 + label.count)
+        if after.isEmpty {
+            return mayRead
+        }
+        guard !label.isEmpty, after.first == "]" else {
+            return false
+        }
+        return defines(label) || mayRead && label.contains(where: Self.escapedInLabels.contains)
+    }
+
+    /// The characters text is written escaped for that a label may hold: by `MarkdownEscaper.escapeInline`, and `!`
+    /// before `[` and a cell's `|` by `InlineSerializer`.
+    private static let escapedInLabels = Set("*_`<&\\~!|")
+}
+
+/// Where text written right after a footnote's marker (`[^label]`) stands, which a few characters there would change.
+struct FootnoteMarkerEdge {
+    /// Whether the marker starts its line (past blanks), where `[^label]:` opens a note's definition.
+    var startsLine: Bool
+
+    /// Whether `character`, the first written after the marker, would change what it reads as: `(` makes it an inline
+    /// link, `[` (but `[^`, another marker) a reference link's text, and `:` where it starts its line a note's
+    /// definition. A marker whose key a link's definition takes too (`[ ^x]: /u`), or right before a link whose text is
+    /// a defined label (`[^1][docs](/u)`), reads as a link: its save reads the file again.
+    func needsEscape(_ character: Character, next: Character?) -> Bool {
+        switch character {
+        case "(":
+            true
+        case "[":
+            next != "^"
+        case ":":
+            startsLine
+        default:
+            false
+        }
     }
 }
 

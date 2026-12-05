@@ -38,6 +38,29 @@ extension SnapshotTests {
     func renderedBlocks() {
         assertBothAppearances(BlockDocument(markdown: Self.blockDocument), size: CGSize(width: 620, height: 520))
     }
+
+    /// Footnote markers, each its label raised and smaller in the accent, in a heading, a paragraph, italic and bold
+    /// text, and a table's cell, no line taller for one; a label no note defines shows as typed.
+    static let footnoteDocument = """
+    # Findings[^1]
+
+    The survey ran twice.[^1] Its *second pass*[^note] found **more**[^2] than [^missing] suggested.
+
+    | Site | Count |
+    | --- | --- |
+    | North[^note] | 12 |
+
+    [^1]: The first note.
+    [^2]: The second.
+    [^note]: A named note.
+
+    """
+
+    @Test
+    @MainActor
+    func renderedFootnoteMarkers() {
+        assertBothAppearances(BlockDocument(markdown: Self.footnoteDocument), size: CGSize(width: 520, height: 330))
+    }
 }
 
 private struct BlockDocument: NSViewRepresentable {

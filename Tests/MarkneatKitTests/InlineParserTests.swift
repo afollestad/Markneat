@@ -127,8 +127,9 @@ struct InlineParserTests {
 extension InlineParserTests {
     /// Each paragraph's and heading's extracted content, inline-parsed on its own, renders the same HTML as cmark's
     /// parse of the whole document: proof the extractor hands the inline parser exactly the text cmark saw. Fixtures
-    /// with footnote syntax are left out, since Markneat keeps `[^label]` unresolved where cmark (footnotes off) may
-    /// read it as a reference link.
+    /// with footnote syntax are left out: cmark (footnotes off) may read `[^label]` as a reference link, where Markneat
+    /// reads a defined one as a marker (`InlineParserTests+Footnotes.swift`), whose HTML cmark renders only beside its
+    /// definition.
     @Test(arguments: Fixtures.all.filter { !String(utf8: $0.source.bytes).contains("[^") })
     func paragraphAndHeadingContentMatchesCmark(_ fixture: Fixtures.Document) {
         let document = MarkdownParser.parse(fixture.source)

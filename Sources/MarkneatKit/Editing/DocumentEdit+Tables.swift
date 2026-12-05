@@ -312,6 +312,7 @@ extension MarkdownDocument {
     /// What pasting `fragment` in place of the text from `start` to `end` of the row at `index` puts in its cell
     /// (`paste(_:inRowAt:from:to:)`): empty when it says nothing there.
     public func cellPaste(_ fragment: DocumentFragment, inRowAt index: Int, from start: Int, to end: Int) -> InlineContent {
+        let fragment = fragment.settlingFootnotes(into: references, bringingOwn: false)
         let beforeText = cells(at: index).map { cells in
             guard !cells.isEmpty else {
                 return false

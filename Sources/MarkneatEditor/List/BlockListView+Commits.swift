@@ -109,8 +109,7 @@ extension BlockListView {
                 document = new
             }
             if document?.leaves.isIdentical(to: new.leaves) == true {
-                reshowRelinked(from: old, to: new)
-                tileBlocks(keeping: anchor)
+                tileBlocks(keeping: reshowRelinked(from: old, to: new, holding: anchor))
             }
         } else {
             setDocument(new)

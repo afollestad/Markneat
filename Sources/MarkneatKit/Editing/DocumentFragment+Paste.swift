@@ -19,8 +19,34 @@ extension MarkdownDocument {
     /// into an item after another of its list (pasted before all of the item, the item just starts after them). Table
     /// rows, dividers, and empty containers never join text, so a table pasted mid-paragraph lands between its halves.
     /// Returns the position after the pasted content.
+    ///
+    /// The fragment's markers read through the notes the destination defines and those it brings
+    /// (`settlingFootnotes(into:bringingOwn:)`); a note of its own that the paste didn't keep a definition, its first
+    /// block's text joining the target's, leaves its markers text again (`unsettlingFootnotes(_:ending:)`).
     @discardableResult
     public mutating func paste(_ fragment: DocumentFragment, at position: DocumentPosition) -> DocumentPosition {
+        let destination = references.footnotes
+        let settled = fragment.settlingFootnotes(into: references)
+        let end = pasteSettled(settled, at: position)
+        return unsettlingFootnotes(settled.document.references.footnotes.subtracting(destination), ending: end)
+    }
+
+    /// Leaves text again the markers `paste(_:at:)` made for notes `brought` that the document doesn't define after it,
+    /// keeping `end`, the paste's end, after the same text. Only pasted text holds such markers, all before `end` in its
+    /// block: the destination's own text names no note it didn't define.
+    private mutating func unsettlingFootnotes(_ brought: Set<String>, ending end: DocumentPosition) -> DocumentPosition {
+        let lost = brought.subtracting(references.footnotes)
+        guard !lost.isEmpty else {
+            return end
+        }
+        let after = content(at: end.index).length - end.offset
+        var before = references
+        before.addFootnoteKeys(lost)
+        followFootnotes(from: before)
+        return DocumentPosition(index: end.index, offset: content(at: end.index).length - after)
+    }
+
+    private mutating func pasteSettled(_ settled: DocumentFragment, at position: DocumentPosition) -> DocumentPosition {
         let target = leaves[position.index]
         let content = content(at: position.index)
         // A divider has no text, so the offset alone says which side of it the paste goes.
@@ -29,9 +55,9 @@ extension MarkdownDocument {
         // The line break a copy ended right after comes back before text (a cut pasted back where it was), not at a
         // block's end, where the copy left it out rather than end the block with a `<br>`, nor at a line's (before a soft
         // break or a space, which it would take the place of), nor where the fragment goes in whole, nor in HTML's source.
-        let copied = fragment
+        let copied = settled
         let restores = target.kind.holdsInlineText || target.kind.isCode
-        let fragment = restores && Self.textFollows(position.offset, in: content) ? fragment.restoringTrailingBreak : fragment
+        let fragment = restores && Self.textFollows(position.offset, in: content) ? settled.restoringTrailingBreak : settled
         guard !fragment.document.leaves.isEmpty else {
             return position
         }

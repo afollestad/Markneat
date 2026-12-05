@@ -112,13 +112,15 @@ enum InlineMeasure {
         case CMARK_NODE_LINEBREAK:
             return LeafSummary(displayLength: 1, words: 0, breaks: 1)
         case CMARK_NODE_LINK, CMARK_NODE_IMAGE:
-            // cmark, its footnotes off, reads `[^label]: x` as a reference definition and links `[^label]` to it, which
-            // stays unresolved (`ReferenceTable.add`): its text shows, in its brackets (`!` before an image's), with the
-            // label after them as written. Never an address GFM links (`https://x.com[^1]`, linked whole), whose place
-            // cmark gives as an offset into the paragraph, not its line, so other bytes can read as a reference.
+            // cmark, its footnotes off, reads `[^label]: x` as a reference definition and links `[^label]` (or `[ ^label]`,
+            // labels comparing past blanks) to it, which stays unresolved (`ReferenceTable.add`): its text shows, in its
+            // brackets (`!` before an image's), with the label after them as written. Never an address GFM links
+            // (`https://x.com[^1]`, linked whole), whose place cmark gives as an offset into the paragraph, not its line, so
+            // other bytes can read as a reference. A leaf naming a note defined, or a key a link's definition takes, is
+            // measured again once the labels are read (`MarkdownDocument.remeasureFootnoteReferences(stop:)`).
             let opener = node.type == CMARK_NODE_IMAGE ? [UInt8(ascii: "!"), UInt8(ascii: "[")] : [UInt8(ascii: "[")]
             if let bytes = written(node), bytes.starts(with: opener), let reference = reference(bytes),
-               reference.label.first == UInt8(ascii: "^"), !isAddress(node) {
+               reference.label.first(where: { ![0x20, 0x09, 0x0A, 0x0D].contains($0) }) == UInt8(ascii: "^"), !isAddress(node) {
                 let opening = LeafSummary(displayLength: opener.count, words: 0)
                 return opening + measure(node, written: written) + measureText(String(utf8: bytes[reference.textEnd...]), countsWords: true)
             }

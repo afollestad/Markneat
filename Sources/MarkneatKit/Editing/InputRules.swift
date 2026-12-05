@@ -1,8 +1,9 @@
 import Foundation
 
 /// Markdown typed inline that becomes its style as the character closing it is typed: `**bold**`, `*italic*` or
-/// `_italic_`, `` `code` ``, `~~strikethrough~~`, `[text](url)`, and `![alt](source)`, which becomes the image. The
-/// delimiters go, and the text between them takes the style, as the paragraph would read once saved and opened again.
+/// `_italic_`, `` `code` ``, `~~strikethrough~~`, `[text](url)`, `![alt](source)`, which becomes the image, and
+/// `[^label]` for a note the document defines, which becomes its marker. The delimiters go, and the text between them
+/// takes the style, as the paragraph would read once saved and opened again.
 ///
 /// Only plain characters make a rule: a delimiter in code or a bare link's address, written escaped (an origin covers
 /// it), or still as the file had it (`untouched`), is text the author meant, and so is one a word or number runs into
@@ -25,8 +26,13 @@ public enum InputRules {
 
     /// The rule the text before `caret` (just after a typed character) completes, if any. `untouched` is text the editor
     /// still shows as it was read from the file, which an origin no longer covers once an edit inside a styled run drops
-    /// the run's.
-    public static func match(_ content: InlineContent, caret: Int, untouched: [Range<Int>] = []) -> Match? {
+    /// the run's. `references` are the document's, whose footnotes say which labels a marker can name.
+    public static func match(
+        _ content: InlineContent,
+        caret: Int,
+        untouched: [Range<Int>] = [],
+        references: ReferenceTable = ReferenceTable()
+    ) -> Match? {
         let units = Array(content.text.utf16)
         guard caret > 0, caret <= units.count else {
             return nil
@@ -37,6 +43,8 @@ public enum InputRules {
             return scanner.delimited(units[caret - 1])
         case Unit.underscore:
             return nil
+        case Unit.closeBracket:
+            return scanner.footnoteMarker(references: references)
         case Unit.closeParen:
             return scanner.image() ?? scanner.link() ?? closedUnderscore(content, units: units, caret: caret, untouched: untouched)
         default:
@@ -50,7 +58,7 @@ public enum InputRules {
         guard text.count == 1, let last = units.last else {
             return false
         }
-        return [Unit.asterisk, Unit.tilde, Unit.backtick, Unit.closeParen].contains(last)
+        return [Unit.asterisk, Unit.tilde, Unit.backtick, Unit.closeParen, Unit.closeBracket].contains(last)
             || Unit.endsUnderscore(Unit.scalar(endingAt: units.count, in: units))
     }
 
@@ -78,6 +86,7 @@ private enum Unit {
     static let openParen: UInt16 = 0x28
     static let closeParen: UInt16 = 0x29
     static let bang: UInt16 = 0x21
+    static let caret: UInt16 = 0x5E
     static let hardBreak: UInt16 = 0x2028
 
     static func isSpace(_ unit: UInt16) -> Bool {
@@ -212,6 +221,28 @@ private struct RuleScanner {
         return InputRules.Match(content: converted, caret: syntax.lowerBound + 1, style: .image(spec))
     }
 
+    /// `[^label]` closed by the `]` just typed, for a note `references` define, as the file would read it: the syntax
+    /// becomes the marker's one character.
+    func footnoteMarker(references: ReferenceTable) -> InputRules.Match? {
+        guard !references.footnotes.isEmpty, let open = units[..<(caret - 1)].lastIndex(of: Unit.openBracket), open + 3 < caret,
+              units[open + 1] == Unit.caret else {
+            return nil
+        }
+        let labelRange = (open + 2)..<(caret - 1)
+        let label = String(decoding: units[labelRange], as: UTF16.self)
+        let syntax = open..<caret
+        let marker = InlineStyle.footnoteReference(label: label)
+        guard !units[labelRange].contains(where: InlineContent.endsFootnoteLabel),
+              InlineContent.showsMarker(label, in: references), isTyped([syntax], making: marker, over: syntax) else {
+            return nil
+        }
+        // In the runs the syntax was typed in, which go on through it.
+        let runs = content.spans.filter { $0.range.overlaps(syntax) }.map { InlineSpan(0..<1, $0.style) }
+        let piece = InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, marker)] + runs)
+        let converted = content.slice(0..<open).appending(piece).appending(content.slice(caret..<units.count))
+        return InputRules.Match(content: converted, caret: open + 1, style: marker)
+    }
+
     /// `[text](url)` closed by the `)` just typed, not an image's `![…](…)`.
     func link() -> InputRules.Match? {
         let close = (caret - 1)..<caret
@@ -335,7 +366,13 @@ private struct RuleScanner {
             return true
         case .link(let link):
             return link.form != .autolink
-        case .code, .image, .footnoteReference, .softBreak, .hardBreak, .raw:
+        case .code(let backticks):
+            // HTML's `<code>` holds Markdown, a marker in it read as one (`InlineSerializer.htmlCode`).
+            guard case .footnoteReference = style else {
+                return false
+            }
+            return backticks == 0
+        case .image, .footnoteReference, .softBreak, .hardBreak, .raw:
             return false
         }
     }

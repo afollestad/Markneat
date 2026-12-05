@@ -9,6 +9,8 @@ nonisolated enum BlockEstimator {
     struct Built {
         var index: BlockHeightIndex
         var segmented: [BlockID: SegmentedText]
+        /// Each segmented block's leaf index.
+        var segmentedLeaves: [BlockID: Int]
     }
 
     /// Body text's average character width and line height, in em, in the default theme (the system font and
@@ -26,15 +28,17 @@ nonisolated enum BlockEstimator {
         var entries: [HeightEntry] = []
         entries.reserveCapacity(document.leaves.count)
         var segmented: [BlockID: SegmentedText] = [:]
+        var segmentedLeaves: [BlockID: Int] = [:]
         var previous: Leaf?
-        for leaf in document.leaves {
+        for (leafIndex, leaf) in document.leaves.enumerated() {
             if let text = appendItems(for: leaf, after: previous, in: document, to: &entries) {
                 segmented[leaf.id] = text
+                segmentedLeaves[leaf.id] = leafIndex
             }
             previous = leaf
         }
         let index = BlockHeightIndex(entries: PersistentBTree(entries), pointsPerEm: pointsPerEm, width: width, scales: scales)
-        return Built(index: index, segmented: segmented)
+        return Built(index: index, segmented: segmented, segmentedLeaves: segmentedLeaves)
     }
 
     /// Appends one leaf's estimated items, after `previous`, to `entries`: one, or one per segment of a long raw block,

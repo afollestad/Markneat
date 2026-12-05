@@ -144,7 +144,7 @@ extension BlockListView {
             let inText = (lower..<max(lower, upper)).clamped(to: 0..<text.content.length)
             return inText.isEmpty ? nil : inText
         }
-        guard let match = InputRules.match(text.content, caret: caret - text.start, untouched: untouched) else {
+        guard let match = InputRules.match(text.content, caret: caret - text.start, untouched: untouched, references: document.references) else {
             return
         }
         let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: match.style)) { document in
@@ -204,6 +204,8 @@ extension BlockListView {
             "Link"
         case .image:
             "Image"
+        case .footnoteReference:
+            "Footnote"
         default:
             "Typing"
         }

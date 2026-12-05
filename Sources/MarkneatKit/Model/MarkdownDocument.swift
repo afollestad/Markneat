@@ -125,6 +125,11 @@ public struct ReferenceTable: Sendable, Equatable {
         }
     }
 
+    /// Adds footnote labels already keyed (`footnoteKey(for:)`), as another table holds them.
+    mutating func addFootnoteKeys(_ keys: Set<String>) {
+        footnotes.formUnion(keys)
+    }
+
     /// Takes `other`'s footnote labels as its own, keeping its links' definitions.
     mutating func takeFootnotes(from other: ReferenceTable) {
         footnotes = other.footnotes
@@ -167,7 +172,7 @@ public struct ReferenceTable: Sendable, Equatable {
     }
 
     /// The key `footnotes` holds a footnote's label as written under: normalized, with its `^` in front.
-    private static func footnoteKey(for label: String) -> String {
+    static func footnoteKey(for label: String) -> String {
         normalize("^" + label)
     }
 

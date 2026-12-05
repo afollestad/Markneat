@@ -46,7 +46,11 @@ struct InlineSerializer {
                 wrappers.append(trimmed)
             }
         }
-        atoms.sort { $0.range.lowerBound < $1.range.lowerBound }
+        // Of atoms starting together, the longer first, and a marker or image after one over the same text, which holds it.
+        atoms.sort {
+            ($0.range.lowerBound, -$0.range.upperBound, $0.isHeldInCode ? 1 : 0)
+                < ($1.range.lowerBound, -$1.range.upperBound, $1.isHeldInCode ? 1 : 0)
+        }
         atoms = atoms.reduce(into: []) { kept, atom in
             // Atoms can't overlap; a later one inside an earlier one is part of it.
             if kept.last.map({ $0.range.upperBound <= atom.range.lowerBound }) ?? true {
@@ -113,6 +117,8 @@ struct InlineSerializer {
         /// Whether a `[` or `]` in its Markdown can be one Markdown reads (`OpenBrackets`): not a code span's, a break's,
         /// an image's, a footnote marker's (balanced), a `www.` link's, or raw source's.
         var holdsBrackets = false
+        /// Whether it's one HTML's `<code>` over the same text writes inside itself (`htmlCode`): a marker or an image.
+        var isHeldInCode = false
     }
 
     /// Markdown being written, and the lines that start inside an atom (raw HTML or a code span over two lines, an
@@ -123,11 +129,16 @@ struct InlineSerializer {
         var lines = 0
         var interiorLines: Set<Int> = []
         var brackets = OpenBrackets()
+        /// Whether the line being written holds nothing but blanks so far.
+        var lineIsBlank = true
 
         mutating func write(_ piece: String, isAtom: Bool = false, holdsBrackets: Bool = true) {
             if holdsBrackets {
                 brackets.note(piece)
             }
+            let lastLine = piece.utf8.lastIndex(of: 10).map { piece.utf8[piece.utf8.index(after: $0)...] } ?? piece.utf8[...]
+            let blank = lastLine.allSatisfy { $0 == 32 || $0 == 9 }
+            lineIsBlank = blank && (lineIsBlank || piece.utf8.contains(10))
             if piece.contains("\n") {
                 let characters = Array(piece)
                 for (offset, character) in characters.enumerated() where character == "\n" {
@@ -247,13 +258,15 @@ struct InlineSerializer {
             }
             return Atom(range: span.range, markdown: hardBreak(style))
         case .image(let image):
-            return Atom(range: span.range, markdown: Self.image(image, safe: safe))
+            return Atom(range: span.range, markdown: Self.image(image, safe: safe), isHeldInCode: true)
         case .footnoteReference(let label):
-            return Atom(range: span.range, markdown: Self.footnoteReference(label))
+            return Atom(range: span.range, markdown: Self.footnoteReference(label), isHeldInCode: true)
         case .code(let backticks):
-            // In a link's text, a bracket would end it; a link over part of it is written around all of it.
-            let inLinkText = spans.overlapsLink(span.range)
-            return Atom(range: span.range, markdown: Self.code(string, backticks: backticks, inLinkText: inLinkText))
+            if backticks == 0 {
+                // In a link's text, a bracket would end it; a link over part of it is written around all of it.
+                return Atom(range: span.range, markdown: htmlCode(span.range, text: text, inLinkText: spans.overlapsLink(span.range)))
+            }
+            return Atom(range: span.range, markdown: Self.code(string, backticks: backticks))
         case .raw:
             return Atom(range: span.range, markdown: string)
         case .link(let link) where !safe && link.form == .autolink && string.hasPrefix("www.") && "http://" + string == link.destination:

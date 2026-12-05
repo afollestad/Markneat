@@ -40,6 +40,24 @@ public enum LeafContentReader {
         }
     }
 
+    /// `leaf`'s summary, `MarkdownDocument.summary(of: content(of:in:))`, reading an unedited paragraph's or heading's
+    /// text alone (`InlineParser.textAndWordText`).
+    static func summary(of leaf: Leaf, in document: MarkdownDocument) -> LeafSummary {
+        switch leaf.kind {
+        case .paragraph, .heading:
+            guard let extracted = extracted(leaf, in: document)?.text else {
+                break
+            }
+            let read = InlineParser.textAndWordText(extracted, references: document.references)
+            var summary = InlineMeasure.measureText(read.text, countsWords: false)
+            summary.words = InlineMeasure.countWords(in: read.wordText.utf8)
+            return summary
+        default:
+            break
+        }
+        return MarkdownDocument.summary(of: content(of: leaf, in: document))
+    }
+
     /// The extracted text of an unedited leaf, as written (container prefixes and leaf syntax removed).
     public static func extractedText(of leaf: Leaf, in document: MarkdownDocument) -> String? {
         extracted(leaf, in: document).map { String(utf8: $0.text) }

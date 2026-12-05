@@ -112,6 +112,7 @@ public enum MarkdownParser {
             nextIdentifier: 2 << 40
         )
         document.readFootnoteLabels()
+        document.remeasureFootnoteReferences()
         return ParsePreview(document: document, frontMatter: frontMatter, bodyLines: bodyLines, lines: lines, walker: walker)
     }
 
@@ -181,6 +182,9 @@ public enum MarkdownParser {
             nextIdentifier: UInt64(chunks.count + 1) << 40
         )
         document.readFootnoteLabels()
+        guard document.remeasureFootnoteReferences(stop: stop) else {
+            return nil
+        }
         return document
     }
 

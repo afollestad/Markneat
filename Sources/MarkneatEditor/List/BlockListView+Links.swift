@@ -389,27 +389,63 @@ extension TextBlockView {
 }
 
 extension BlockListView {
-    /// After an edit to a link's reference definition (its label, destination, or title), shows the blocks that name the
-    /// labels it changed anew, though the edit didn't touch them, and drops kept renders, any of which may show the old
-    /// links: `new` reads them through its definitions already (`MarkdownDocument.definitionsChanged`).
-    func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument) {
-        let labels = new.references.labels(changedFrom: old.references)
-        guard !labels.isEmpty else {
-            return
+    /// After an edit to a link's reference definition (its label, destination, or title), or one defining a note or
+    /// leaving one undefined, shows the blocks that name the labels it changed anew, though the edit didn't touch them,
+    /// and drops kept renders, any of which may show the old links or markers: `new` reads them through its definitions
+    /// already (`MarkdownDocument.definitionsChanged`). A note's label is looked for apart from links': `[ ^x]: /u`
+    /// defines a link under a note's key. A block shown in segments is shown afresh, as an edit would show it
+    /// (`apply`): its segments come from its text, read once. Returns `anchor` shifted past the items that changes.
+    func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor? {
+        let changed = ChangedLabels(new.references, from: old.references)
+        guard !changed.isEmpty else {
+            return anchor
         }
         renderCache.removeAll()
         // A segmented block's items share one leaf, read once. A block already waiting to be shown afresh is gone
         // through too: its table's columns stay as they were until forgotten.
-        var names: [Int: Bool] = [:]
+        var checked: [Int: Bool] = [:]
         for (item, block) in mounted {
             let leaf = index.leaf(ofItem: item)
-            let named = names[leaf] ?? new.namesReference(to: labels, at: leaf)
-            names[leaf] = named
+            let named = checked[leaf] ?? new.names(changed, at: leaf)
+            checked[leaf] = named
             if named {
                 mounted[item]?.generation = -1
                 // A row's cells may run wider or narrower now, and its table's columns with them.
                 _ = forgetTableColumns(ofRow: block)
             }
         }
+        guard !segmented.isEmpty else {
+            return anchor
+        }
+        let named = segmentedLeaves(in: new).filter { leaf in
+            checked[leaf] ?? new.names(changed, at: leaf)
+        }
+        var anchor = anchor
+        for leaf in named.reversed() where document?.leaves.isIdentical(to: new.leaves) == true {
+            anchor = apply(new, from: new, start: leaf, through: leaf + 1, holding: .some(anchor))
+        }
+        return anchor
+    }
+
+    /// The segmented blocks' leaves in `document`, in order: where their hints say (`segmentedLeafHints`), and, for any
+    /// whose hint went stale, found in one pass over the leaves, which took 5 ms a keystroke in a note's label over
+    /// 100,000 paragraphs.
+    private func segmentedLeaves(in document: MarkdownDocument) -> [Int] {
+        var leaves: [Int] = []
+        var lost: Set<BlockID> = []
+        for id in segmented.keys {
+            if let hint = segmentedLeafHints[id], hint < document.leaves.count, document.leaves[hint].id == id {
+                leaves.append(hint)
+            } else {
+                lost.insert(id)
+            }
+        }
+        if !lost.isEmpty {
+            for (leafIndex, leaf) in document.leaves.enumerated() where lost.contains(leaf.id) {
+                leaves.append(leafIndex)
+                segmentedLeafHints[leaf.id] = leafIndex
+            }
+        }
+        return leaves.sorted()
     }
 }

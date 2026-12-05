@@ -231,6 +231,7 @@ extension BlockListView {
             forget(leaf.id)
             let previous = leafIndex > 0 ? new.leaves[leafIndex - 1] : nil
             segmented[leaf.id] = BlockEstimator.appendItems(for: leaf, after: previous, in: new, to: &entries)
+            segmentedLeafHints[leaf.id] = segmented[leaf.id].map { _ in leafIndex }
         }
         index.replace(oldItems, with: entries)
         let next = start + newCount
@@ -257,8 +258,7 @@ extension BlockListView {
         refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
         let shiftedAnchor = shifted(anchor, replacing: oldItems, with: entries.count)
         if held == nil {
-            reshowRelinked(from: old, to: new)
-            tileBlocks(keeping: shiftedAnchor)
+            tileBlocks(keeping: reshowRelinked(from: old, to: new, holding: shiftedAnchor))
         }
         return shiftedAnchor
     }
@@ -299,6 +299,7 @@ extension BlockListView {
             renderCache[RenderKey(block: block, segment: segment)] = nil
         }
         segmented[block] = nil
+        segmentedLeafHints[block] = nil
         rendersHTML[block] = nil
         tableRowWidths[block] = nil
     }

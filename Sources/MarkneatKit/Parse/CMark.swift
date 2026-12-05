@@ -5,9 +5,11 @@ import Foundation
 /// A parsed cmark-gfm tree, freed when the last reference goes away.
 ///
 /// Parsing is configured once here so the block parse and the per-block inline parse agree: GFM tables, task lists,
-/// strikethrough, and autolinks on; smart punctuation off (`Sources/MarkneatKit/AGENTS.md`), and footnotes, whose
-/// definitions cmark would make containers: they stay raw leaves, their later blocks folded in
-/// (`BlockWalker+Footnotes.swift`), their labels read apart (`MarkdownDocument.footnoteLabels(of:in:)`).
+/// strikethrough, and autolinks on; smart punctuation off (`Sources/MarkneatKit/AGENTS.md`), and footnotes off in the
+/// document's parse, whose definitions cmark would make containers: they stay raw leaves, their later blocks folded in
+/// (`BlockWalker+Footnotes.swift`), their labels read apart (`MarkdownDocument.footnoteLabels(of:in:)`). A block's
+/// inline parse turns them on where it names a defined label (`InlineParser.namesFootnote(in:references:)`), for its
+/// markers.
 final class CMarkTree {
     let root: CMarkNode
     private let node: UnsafeMutablePointer<cmark_node>
@@ -39,9 +41,13 @@ final class CMarkTree {
     /// `textOnly` (`InlineParser.displayText`) skips the passes that leave the text as it was, a third of a long
     /// paragraph's parse: merging neighboring text nodes, and the autolink extension's search for addresses, which
     /// wraps one it finds in a link of the same text. The tree is good only for its text.
-    init(parsingInlines input: CMarkInput, definitions: [[UInt8]], textOnly: Bool = false) {
+    ///
+    /// `footnotes` reads `[^label]` as a footnote reference wherever cmark-gfm's footnote option does, defined or not
+    /// (the document's parse turns undefined ones back to text; this one leaves that to `InlineBuilder`). cmark reads the
+    /// option from the parser, not from the inline parse's own options.
+    init(parsingInlines input: CMarkInput, definitions: [[UInt8]], textOnly: Bool = false, footnotes: Bool = false) {
         let content = input.bytes
-        let parser = Self.makeParser()
+        let parser = Self.makeParser(options: footnotes ? CMARK_OPT_FOOTNOTES : CMARK_OPT_DEFAULT)
         defer { cmark_parser_free(parser) }
         let mem = cmark_get_default_mem_allocator()
         guard let refmap = cmark_reference_map_new(mem), let paragraph = cmark_node_new_with_mem(CMARK_NODE_PARAGRAPH, mem) else {
@@ -115,6 +121,10 @@ struct CMarkNode {
     var isCodeBlock: Bool { type == CMARK_NODE_CODE_BLOCK }
     /// A footnote's definition, which only a parse with footnotes on reads (`typeName` names none).
     var isFootnoteDefinition: Bool { type == CMARK_NODE_FOOTNOTE_DEFINITION }
+    /// A footnote's reference, which only an inline parse with footnotes on reads. Its literal can be read past its
+    /// bytes (cmark-gfm copies the label from the first node after `[` by the columns it spans), so only its position
+    /// is read.
+    var isFootnoteReference: Bool { type == CMARK_NODE_FOOTNOTE_REFERENCE }
     var isBlock: Bool { (Int(type.rawValue) & Int(CMARK_NODE_TYPE_MASK)) == Int(CMARK_NODE_TYPE_BLOCK) }
 
     var children: [CMarkNode] {

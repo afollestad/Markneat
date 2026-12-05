@@ -123,3 +123,9 @@ public struct BlockListPlace: Sendable, Equatable {
     /// shows in segments (`BlockListView.scroll(to:leaf:)`).
     let wasWhole: Bool
 }
+
+/// A place in the list to hold still: an item and how far the top of the view is into its slot.
+struct Anchor {
+    let item: Int
+    let offset: Double
+}

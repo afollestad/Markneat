@@ -14,14 +14,44 @@ public enum InlineParser {
         // Built from the bytes cmark parsed, which its positions are in: an origin holds a NUL's U+FFFD, which an edited
         // block writes back, and `InlineSourceMap` maps source positions past one.
         let input = CMarkInput(content)
-        let tree = inlineTree(input, references: references)
+        let footnotes = namesFootnote(in: input.bytes, references: references)
+        return build(input, references: references, footnotes: footnotes)
+            ?? build(input, references: references, footnotes: false)
+            ?? .empty
+    }
+
+    /// `input` parsed and built, or `nil` where `footnotes` read a reference whose place can't be trusted, most often one
+    /// whose label ran over a line ending, or one no note defines that would read as more than text with them off
+    /// (`InlineBuilder.misplacesFootnoteReference`): the block is read with footnotes off instead, its markers as text.
+    private static func build(_ input: CMarkInput, references: ReferenceTable, footnotes: Bool) -> InlineContent? {
+        let tree = inlineTree(input, references: references, footnotes: footnotes)
         // Nodes point into the tree, so it must stay alive while the builder reads them.
         return withExtendedLifetime(tree) {
             let layout = lineLayout(of: tree.root, in: input.bytes)
-            var builder = InlineBuilder(content: input.bytes, lineStarts: layout.lineStarts, breaks: layout.breaks)
+            var builder = InlineBuilder(
+                content: input.bytes,
+                lineStarts: layout.lineStarts,
+                breaks: layout.breaks,
+                footnotes: footnotes ? references.footnotes : []
+            )
             builder.build(tree.root)
-            return builder.result
+            return builder.misplacesFootnoteReference ? nil : builder.result
         }
+    }
+
+    /// Whether `content` holds a `[^` and names a footnote label `references` defines, in brackets, which is when
+    /// cmark-gfm's footnote option can read a marker in it: a note's key a link's definition takes too (`[ ^x]: /u`)
+    /// as well, which reads as the note's where a label no link defines follows (`[^x][^y]`). Off everywhere else, the
+    /// parse reads exactly as it did before markers rendered, and an undefined `[^x]` reads as the text it has always
+    /// been. The leaves measured again once the labels are read take in all of these
+    /// (`MarkdownDocument.remeasureFootnoteReferences(stop:)`), or their summaries wouldn't be their content's. Off too
+    /// where a reference may run over a line ending (`InlineBuilder.holdsReferenceOverLineEnd`), which cmark misplaces,
+    /// an image's alt text's as well.
+    static func namesFootnote(in content: [UInt8], references: ReferenceTable) -> Bool {
+        guard !references.footnotes.isEmpty, content.withUnsafeBufferPointer({ MarkdownDocument.holdsFootnoteOpener($0) }) else {
+            return false
+        }
+        return namesLabel(in: content) { references.footnotes.contains($0) } && !InlineBuilder.holdsReferenceOverLineEnd(content)
     }
 
     /// `content`'s display text, `parse(_:references:)`'s `text`, without the spans and origins, or the line layout that
@@ -39,25 +69,54 @@ public enum InlineParser {
         return PlainTextProjection.blanking(read.raw, in: read.text)
     }
 
-    /// `content`'s display text and where it shows source as written, from a text-only build; `nil` when a node shown as
-    /// its source (`[](url)`) needs the whole parse's tree and line layout to place it.
+    /// `displayText` and `wordText` together, from one read: what measuring a block takes.
+    static func textAndWordText(_ content: [UInt8], references: ReferenceTable) -> (text: String, wordText: String) {
+        if let read = textOnly(content, references: references) {
+            return (read.text, PlainTextProjection.blanking(read.raw, in: read.text))
+        }
+        let parsed = LeafContent.inline(parse(content, references: references))
+        return (PlainTextProjection.text(of: parsed), PlainTextProjection.wordText(of: parsed))
+    }
+
+    /// `content`'s display text and where it shows source as written, from a text-only build, read with footnotes off
+    /// where `parse(_:references:)` would be; `nil` when a node shown as its source (`[](url)`) needs the whole parse's
+    /// tree and line layout to place it.
     private static func textOnly(_ content: [UInt8], references: ReferenceTable) -> (text: String, raw: [Range<Int>])? {
         guard !content.isEmpty else {
             return ("", [])
         }
         let input = CMarkInput(content)
-        let tree = inlineTree(input, references: references, textOnly: true)
+        var read = textOnly(input, references: references, footnotes: namesFootnote(in: input.bytes, references: references))
+        if read.misplacesFootnoteReference {
+            read = textOnly(input, references: references, footnotes: false)
+        }
+        return read.needsSource ? nil : (read.text, read.rawRanges)
+    }
+
+    /// A text-only build of `input`; with `footnotes`, given the line layout that places their references, a walk of
+    /// the tree's breaks far cheaper than the whole build.
+    private static func textOnly(_ input: CMarkInput, references: ReferenceTable, footnotes: Bool) -> InlineBuilder {
+        let tree = inlineTree(input, references: references, textOnly: true, footnotes: footnotes)
         return withExtendedLifetime(tree) {
             var builder = InlineBuilder(textOf: input.bytes)
+            if footnotes {
+                let layout = lineLayout(of: tree.root, in: input.bytes)
+                builder = InlineBuilder(textOf: input.bytes, lineStarts: layout.lineStarts, breaks: layout.breaks, footnotes: references.footnotes)
+            }
             builder.build(tree.root)
-            return builder.needsSource ? nil : (builder.text, builder.rawRanges)
+            return builder
         }
     }
 
-    /// `input` parsed by cmark's inline parser into a paragraph node; `textOnly`, only as far as its text
-    /// (`CMarkTree.init(parsingInlines:definitions:textOnly:)`).
-    static func inlineTree(_ input: CMarkInput, references: ReferenceTable, textOnly: Bool = false) -> CMarkTree {
-        CMarkTree(parsingInlines: input, definitions: referencedDefinitions(in: input.bytes, references: references), textOnly: textOnly)
+    /// `input` parsed by cmark's inline parser into a paragraph node; `textOnly`, only as far as its text, and with
+    /// `footnotes`, reading footnote references (`CMarkTree.init(parsingInlines:definitions:textOnly:footnotes:)`).
+    static func inlineTree(_ input: CMarkInput, references: ReferenceTable, textOnly: Bool = false, footnotes: Bool = false) -> CMarkTree {
+        CMarkTree(
+            parsingInlines: input,
+            definitions: referencedDefinitions(in: input.bytes, references: references),
+            textOnly: textOnly,
+            footnotes: footnotes
+        )
     }
 
     /// A table row's cells, parsed, as GFM displays them: `columns` of them, padding a short row with empty cells and
@@ -133,13 +192,13 @@ public enum InlineParser {
     /// at a soft break or a spaces hard break, where it also restarts its columns, and none at a backslash hard break,
     /// or at a line ending inside a node, past which columns run on from the line before.
     static func lineLayout(of root: CMarkNode, in content: [UInt8]) -> (breaks: [UnsafeMutablePointer<cmark_node>: Int]?, lineStarts: [Int]) {
-        let newlines = content.indices.filter { content[$0] == 10 }
         var breaks: [CMarkNode] = []
         collectBreaks(in: root, into: &breaks)
         // No breaks: cmark counts no lines, and its columns run on from the start, past any line ending in a code span.
         guard !breaks.isEmpty else {
             return ([:], [0])
         }
+        let newlines = content.indices.filter { content[$0] == 10 }
         guard breaks.count == newlines.count else {
             return (nil, walkedLineStarts(of: root, in: content))
         }
@@ -185,14 +244,17 @@ public enum InlineParser {
         return lineStarts
     }
 
-    /// Every soft and hard break under `node`, in document order.
+    /// Every soft and hard break under `node`, in document order: sibling by sibling, as an array of each node's children
+    /// made a long paragraph's hundreds of thousands of nodes slow to walk.
     private static func collectBreaks(in node: CMarkNode, into breaks: inout [CMarkNode]) {
-        for child in node.children {
-            if child.type == CMARK_NODE_SOFTBREAK || child.type == CMARK_NODE_LINEBREAK {
-                breaks.append(child)
-            } else {
-                collectBreaks(in: child, into: &breaks)
+        var child = node.firstChild
+        while let current = child {
+            if current.type == CMARK_NODE_SOFTBREAK || current.type == CMARK_NODE_LINEBREAK {
+                breaks.append(current)
+            } else if current.firstChild != nil {
+                collectBreaks(in: current, into: &breaks)
             }
+            child = current.next
         }
     }
 }

@@ -23,10 +23,21 @@ extension EditBenchmark {
     }
 
     /// Typing in a footnote's label, each key defining another label and leaving the last one undefined, above paragraphs
-    /// naming other footnotes; or in what the first of many footnotes in one block says, which defines no other label.
+    /// naming other footnotes; in what the first of many footnotes in one block says, which defines no other label; or
+    /// references to one of them at a paragraph's end, each `]` making its marker (`InputRules`).
     static func footnotes(_ scenario: String, into report: inout Report) {
-        if scenario == "footnoteLabel" {
-            let shown = keystrokes(scenario, in: bracketedParagraphsUnderAFootnote(), at: (0, 7), keys: definitionKeys, into: &report)
+        if scenario == "footnoteReference" {
+            let reference = [" ", "[", "^", "n", "1", "]"]
+            let keys = Array(repeating: reference, count: 5).flatMap(\.self)
+            // Each reference shows as a space and its marker.
+            let shown = keystrokes(scenario, in: notedParagraphs(), at: (0, .max), keys: keys, growth: 5 * 2, into: &report)
+            guard shown.content(at: 0).asInline.spans.count(where: { $0.style == .footnoteReference(label: "n1") }) == 5 else {
+                fatalError("\(scenario): the references typed didn't become markers")
+            }
+        } else if scenario == "footnoteLabel" {
+            let shown = keystrokes(
+                scenario, in: bracketedParagraphsUnderAFootnote(), at: (0, 7), keys: definitionKeys, edited: [1], into: &report
+            )
             guard shown.references.definesFootnote("label" + definitionKeys.joined()) else {
                 fatalError("\(scenario): the keys didn't retype the label")
             }
@@ -76,14 +87,17 @@ extension EditBenchmark {
         return (["[label]: /url\n"] + notes + paragraphs).joined(separator: "\n")
     }
 
-    /// A footnote, `[^label]: A note.`, then `replacedDefinitions` more and as many link definitions, a block each: every
-    /// note read again as each key changes the label, no link's definition. Over `bracketedParagraphs` paragraphs naming
-    /// other notes, which a note's label leaves as they are.
+    /// A footnote, `[^label]: A note.`, then two paragraphs of 300 KB, the first edited before the run (shown whole, as
+    /// an edited one is) and the second shown as segments, then `replacedDefinitions` more notes and as many link
+    /// definitions, a block each: every note read again as each key changes the label, no link's definition. Over
+    /// `bracketedParagraphs` paragraphs naming other notes, which a note's label leaves as they are, as it does the long
+    /// ones, which name others too.
     private static func bracketedParagraphsUnderAFootnote() -> String {
+        let long = (0..<9_500).map { "Long cites [^k\($0)] and goes on. " }.joined() + "\n"
         let notes = (0..<replacedDefinitions).map { "[^m\($0)]: Note \($0) says this.\n" }
         let links = (0..<replacedDefinitions).map { "[d\($0)]: /d\($0)\n" }
         let paragraphs = (0..<bracketedParagraphs).map { "Paragraph \($0) cites [^n\($0)] and later goes on with more words.\n" }
-        return (["[^label]: A note.\n"] + notes + links + paragraphs).joined(separator: "\n")
+        return (["[^label]: A note.\n", long, long] + notes + links + paragraphs).joined(separator: "\n")
     }
 
     /// How many footnotes `notedParagraphs()` writes in one block: about as many as a block shows whole, unsegmented,

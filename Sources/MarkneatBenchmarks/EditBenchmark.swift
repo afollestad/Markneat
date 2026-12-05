@@ -12,16 +12,17 @@ import MarkneatKit
 /// a paragraph over it, and an item holding 40,000 items; and saving the rich fixture opening on a `---` divider after
 /// one edit; typing in a link definition's label and in its destination above 2,000 quoted footnotes and 100,000
 /// paragraphs holding brackets, and Replace All over 2,000 link definitions' destinations; typing in the label of a
-/// footnote above 2,000 more, 2,000 link definitions, and 100,000 paragraphs naming others, and in what the first of
-/// 500 footnotes in one block says; and a letter typed into the empty paragraph Return twice leaves mid-way through a
-/// 40,000-item numbered list and a bulleted one, and Backspace, by turns; and typing in the widest cell of a table's
-/// column near its top, and pasting thousands of paragraphs into a table's cell.
+/// footnote above two 300 KB paragraphs, one edited and one shown as segments, 2,000 more footnotes, 2,000 link
+/// definitions, and 100,000 paragraphs naming others, and in what the first of 500 footnotes in one block says, and
+/// references to them typed, each becoming its marker; and a letter typed into the empty paragraph Return twice leaves
+/// mid-way through a 40,000-item numbered list and a bulleted one, and Backspace, by turns; and typing in the widest
+/// cell of a table's column near its top, and pasting thousands of paragraphs into a table's cell.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
         "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave", "definitionLabel", "definitionDestination",
-        "definitionsReplaceAll", "footnoteLabel", "footnoteBody", "numberedListCut", "bulletListCut", "tableWidestCell",
+        "definitionsReplaceAll", "footnoteLabel", "footnoteBody", "footnoteReference", "numberedListCut", "bulletListCut", "tableWidestCell",
         "pasteIntoCell"
     ]
 
@@ -137,7 +138,7 @@ enum EditBenchmark {
             )
         case "definitionLabel", "definitionDestination", "definitionsReplaceAll":
             definitions(scenario, into: &report)
-        case "footnoteLabel", "footnoteBody":
+        case "footnoteLabel", "footnoteBody", "footnoteReference":
             footnotes(scenario, into: &report)
         case "tableWidestCell", "pasteIntoCell":
             table(scenario, into: &report)
@@ -196,20 +197,34 @@ enum EditBenchmark {
     /// letters go into, so none ends the list.
     private static let listKeys = (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
 
+    /// `document` with its leaves at `indices` edited, their content whole, as typing in them leaves it.
+    private static func editing(_ indices: [Int], of document: MarkdownDocument) -> MarkdownDocument {
+        var document = document
+        for index in indices {
+            let content = document.content(at: index).asInline
+            document.replaceContent(at: index, with: .inline(content.replacing(0..<1, with: String(content.text.prefix(1)))))
+        }
+        return document
+    }
+
     /// Shows `markdown`, puts the caret `place.offset` into its leaf (at most its end), and presses `keys` there, a frame
     /// each ("\n" is Return), returning the document they made. With `typingAfterSave`, then saves it as autosave does
     /// and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the view goes on
-    /// from the document the save wrote, as a session's does.
+    /// from the document the save wrote, as a session's does. `growth` is how many units the keys add to the text, where
+    /// not one each (an input rule turning some into a marker). `edited` leaves are edited before it's shown, holding
+    /// their content whole, as one typed in earlier does.
     static func keystrokes(
         _ name: String,
         in markdown: String,
         at place: (leaf: Int, offset: Int),
         keys: [String],
         typingAfterSave: Bool = false,
+        growth: Int? = nil,
+        edited: [Int] = [],
         into report: inout Report
     ) -> MarkdownDocument {
         let benchmark = ScrollBenchmark(recorder: nil)
-        let shownBefore = MarkdownParser.parse(SourceBuffer(markdown))
+        let shownBefore = editing(edited, of: MarkdownParser.parse(SourceBuffer(markdown)))
         _ = benchmark.load(shownBefore)
         let controller = EditorController()
         benchmark.list.beginEditing(with: controller)
@@ -237,7 +252,7 @@ enum EditBenchmark {
         // nothing.
         let returns = keys.filter { $0 == "\n" }.count
         guard let shown = benchmark.list.shownDocument, shown.leaves.count == shownBefore.leaves.count + returns,
-              DocumentText(shown).length == DocumentText(shownBefore).length + keys.count else {
+              DocumentText(shown).length == DocumentText(shownBefore).length + (growth ?? keys.count) else {
             fatalError("\(name): not every key landed")
         }
         if typingAfterSave {

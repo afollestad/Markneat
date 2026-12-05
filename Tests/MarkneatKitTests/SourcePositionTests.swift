@@ -241,6 +241,8 @@ struct SourcePositionTests {
         #expect(try shown("**See [guide](https://example.com/plan) more**\n", "plan") == 4..<9)
         #expect(try shown("For details, run `make\ndocs` and see the\n[guide](https://example.com/plan)\n", "plan") == 39..<44)
         #expect(try shown("An ![image](pics/plan.png) here.\n", "plan") == 3..<4)
+        // A search's match in a marker's label selects the marker.
+        #expect(try shown("[^plan]: Note.\n\nA claim[^plan] here.\n", "plan") == 7..<8)
         #expect(try shown("[see ![pic](pics/plan.png)](https://x.example)\n", "plan") == 4..<5)
         #expect(try shown("[one](https://x.example/plan)[two](https://y.example)\n", "plan") == 0..<3)
         #expect(try shown("**[one](https://x.example/plan)[two](https://y.example)**\n", "plan") == 0..<3)

@@ -154,6 +154,8 @@ public final class BlockListView: NSScrollView {
     var selectionBeforeEdit: DocumentSelection?
     var index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: 15, width: 600)
     var segmented: [BlockID: SegmentedText] = [:]
+    /// Each segmented block's leaf as last known, checked by its id before use (`reshowRelinked(from:to:holding:)`).
+    var segmentedLeafHints: [BlockID: Int] = [:]
     /// A place gone to before the view had a width, as it's made (`scroll(to:leaf:)`), to go to again at its first tile
     /// with one: its blocks stood taller in the narrowest column until then.
     var pendingPlace: (place: BlockListPlace, leaf: Int?)?
@@ -353,10 +355,10 @@ public final class BlockListView: NSScrollView {
         if let document {
             let built = BlockEstimator.build(document, pointsPerEm: theme.pointsPerEm, width: width, scales: index.scales)
             index = built.index
-            segmented = built.segmented
+            (segmented, segmentedLeafHints) = (built.segmented, built.segmentedLeaves)
         } else {
             index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: theme.pointsPerEm, width: width, scales: index.scales)
-            segmented = [:]
+            (segmented, segmentedLeafHints) = ([:], [:])
         }
     }
 
@@ -489,10 +491,4 @@ struct ColumnGeometry: Equatable {
     let width: CGFloat
     /// The space above the first block.
     let top: CGFloat
-}
-
-/// A place in the list to hold still: an item and how far the top of the view is into its slot.
-struct Anchor {
-    let item: Int
-    let offset: Double
 }

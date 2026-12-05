@@ -95,7 +95,15 @@ extension InlineSerializer {
     /// heading would.
     func usableOrigins() -> [InlineOrigin] {
         let units = Array(content.text.utf16)
+        let markers = content.spans.filter { if case .footnoteReference = $0.style { true } else { false } }.map(\.range)
+        let (markerStarts, markerEnds) = (Set(markers.map(\.lowerBound)), Set(markers.map(\.upperBound)))
+        let lineMarkerEnds = Set(markers.filter { startsLine(at: $0.lowerBound, in: units) }.map(\.upperBound))
         return content.origins.filter { origin in
+            // Beside a marker, a run whose source would change what the marker reads as is written afresh, escaped.
+            if !markers.isEmpty,
+               changesMarker(origin, startingAfterOne: markerEnds, startingLines: lineMarkerEnds, endingBeforeOne: markerStarts) {
+                return false
+            }
             guard context == .paragraph || !origin.source.contains(where: Self.isLineEnding) else {
                 return false
             }
@@ -123,6 +131,36 @@ extension InlineSerializer {
             // No span lies across either edge.
             return !origin.displayRange.isEmpty && !spans.crosses(origin.displayRange.lowerBound) && !spans.crosses(origin.displayRange.upperBound)
         }
+    }
+
+    /// Whether `origin` stands right beside a footnote's marker, by `markerEnds` and `markerStarts`, as its source would
+    /// change what the marker reads as: one starting with `(`, or `[` but for another marker's `[^`, after it makes
+    /// the marker a link's text, and `:` after one starting its line (`lineMarkerEnds`) a note's definition; a link
+    /// ending in `]` before it (a shortcut link, `[a]`) takes the marker for its label. Mostly text put next to a marker
+    /// (a join, a marker typed) stands so; a collapsed or full reference link the file held before one (`[a][][^1]`) is
+    /// written afresh all the same. Bracketed text (`[2021][^1]`) and a `:` mid-line keep their source.
+    private func changesMarker(
+        _ origin: InlineOrigin, startingAfterOne markerEnds: Set<Int>, startingLines lineMarkerEnds: Set<Int>,
+        endingBeforeOne markerStarts: Set<Int>
+    ) -> Bool {
+        let start = origin.displayRange.lowerBound
+        if markerEnds.contains(start), let first = origin.source.first {
+            if first == "(" || (first == ":" && lineMarkerEnds.contains(start)) || (first == "[" && origin.source.dropFirst().first != "^") {
+                return true
+            }
+        }
+        let end = origin.displayRange.upperBound
+        return markerStarts.contains(end) && origin.source.last == "]" && spans.ending(at: end).contains { $0.style.isLinkStyle }
+    }
+
+    /// Whether `offset` starts a line, past spaces and tabs: the paragraph's start or right after a line ending (a soft
+    /// break shows as a space, which the walk stops at).
+    private func startsLine(at offset: Int, in text: [UInt16]) -> Bool {
+        var offset = offset
+        while offset > 0, text[offset - 1] == 0x20 || text[offset - 1] == 0x09, !spans.lineEndingCovers.contains(offset - 1) {
+            offset -= 1
+        }
+        return offset == 0 || spans.lineEndingEnds.contains(offset)
     }
 
     /// Whether `origin`'s source ends in a way that changes what's written after it, as it can only once the text that

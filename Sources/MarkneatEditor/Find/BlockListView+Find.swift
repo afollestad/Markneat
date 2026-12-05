@@ -386,7 +386,10 @@ extension BlockListView {
         }
         // Showing its blocks afresh took the selection away; it comes back unless the commit came back with other blocks.
         if committed, self.document?.leaves.count == count {
-            putBack(held, blocks: blocks, revealed: revealed, through: edits)
+            let new = self.document ?? document
+            // Most Replaces change no definition: there each block reads as its edits leave it.
+            let relinks = !ChangedLabels(new.references, from: document.references).isEmpty
+            putBack(held, blocks: blocks, revealed: revealed, through: edits) { relinks ? edits.carry($0, from: document, to: new) : $0 }
         }
     }
 
@@ -395,11 +398,15 @@ extension BlockListView {
     /// replaced, is a caret after what replaced it, as a text view leaves it (one that was only a caret too, AppKit's
     /// Replace putting text in there); a selection or caret anywhere else stays on its text, where a text view would move
     /// it after the replacement, which Replace All may make far away.
+    ///
+    /// `carry` takes a place past the edits to the same text where its block also reads otherwise for definitions they
+    /// changed (`[FoundEdit].carry(_:from:to:)`): its view shown afresh, it's selected again there too.
     private func putBack(
         _ held: DocumentSelection?,
         blocks: BlockSelection?,
         revealed: (block: BlockID, place: Anchor?)?,
-        through edits: [FoundEdit]
+        through edits: [FoundEdit],
+        carrying carry: (DocumentPosition) -> DocumentPosition
     ) {
         if let blocks {
             selection = nil
@@ -411,20 +418,22 @@ extension BlockListView {
         guard let held else {
             return
         }
-        // Untouched, in the view that still has the keyboard, it's there as it was: selected again, a composition's
-        // clause would go to its end and a caret at a wrapped line's end to the next line's start.
-        if held.anchor.index == held.focus.index, !edits.contains(where: { $0.leaf == held.anchor.index }),
-           let view = window?.firstResponder as? TextBlockView, let item = item(of: view), index.leaf(ofItem: item) == held.anchor.index {
-            return
-        }
         let (start, end) = (held.start, held.end)
         let replaced = edits.first { $0.leaf == start.index && start.index == end.index && $0.range == start.offset..<end.offset }
         let caret = replaced.map { edit in
-            let lowerBound = Self.position(DocumentPosition(index: edit.leaf, offset: edit.range.lowerBound), after: edits)
+            let lowerBound = edits.position(DocumentPosition(index: edit.leaf, offset: edit.range.lowerBound))
             return DocumentPosition(index: edit.leaf, offset: lowerBound.offset + edit.string.utf16.count)
         }
-        let anchor = caret ?? Self.position(held.anchor, after: edits)
-        let focus = caret ?? Self.position(held.focus, after: edits)
+        let anchor = carry(caret ?? edits.position(held.anchor))
+        let focus = caret != nil || held.focus == held.anchor ? anchor : carry(edits.position(held.focus))
+        // Untouched, in the view that still has the keyboard, it's there as it was: selected again, a composition's
+        // clause would go to its end and a caret at a wrapped line's end to the next line's start. Not where its text
+        // changed with definitions the edits changed, its view shown afresh.
+        if held.anchor.index == held.focus.index, !edits.contains(where: { $0.leaf == held.anchor.index }),
+           anchor == held.anchor, focus == held.focus,
+           let view = window?.firstResponder as? TextBlockView, let item = item(of: view), index.leaf(ofItem: item) == held.anchor.index {
+            return
+        }
         // HTML find showed the source of, which the commit showed rendered again as it took the block's view away: shown
         // again, with the view where it was over it, which the rendered block, shorter, couldn't hold.
         if let revealed, revealedBlock != revealed.block, let document, document.leaves[anchor.index].id == revealed.block {
@@ -458,21 +467,6 @@ extension BlockListView {
         return DocumentSelection(anchor: modelPosition(ofShown: anchor), focus: modelPosition(ofShown: focus))
     }
 
-    /// Where `position` is once `edits` (each in its block, none overlapping) are made: past the text each one before it
-    /// put in, or right after what replaced the text it was inside.
-    private static func position(_ position: DocumentPosition, after edits: [FoundEdit]) -> DocumentPosition {
-        var shift = 0
-        // In the block's order: `edits` go last first.
-        for edit in edits.reversed() where edit.leaf == position.index && edit.range.lowerBound < position.offset {
-            let length = edit.string.utf16.count
-            guard position.offset >= edit.range.upperBound else {
-                return DocumentPosition(index: position.index, offset: edit.range.lowerBound + shift + length)
-            }
-            shift += length - edit.range.count
-        }
-        return DocumentPosition(index: position.index, offset: position.offset + shift)
-    }
-
     /// `range` of find's string as the leaf holding its start and a range of that leaf's text, ending at most at the
     /// text's end: a match can run on over the break after it.
     private static func found(_ range: NSRange, in document: MarkdownDocument) -> (leaf: Int, local: Range<Int>)? {
@@ -482,11 +476,4 @@ extension BlockListView {
         let length = document.leaves[leafIndex].summary.displayLength
         return (leafIndex, min(range.location - start, length)..<min(NSMaxRange(range) - start, length))
     }
-}
-
-/// A replacement of a match: the leaf, the range of its text replaced, and what replaces it.
-private struct FoundEdit {
-    let leaf: Int
-    let range: Range<Int>
-    let string: String
 }

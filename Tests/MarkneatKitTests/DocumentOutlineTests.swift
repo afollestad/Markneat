@@ -74,14 +74,19 @@ struct DocumentOutlineTests {
         #expect(DocumentOutline.wordCount(of: document, from: DocumentPosition(index: 2, offset: 0), to: DocumentPosition(index: 2, offset: 10)) == 0)
     }
 
-    /// A selection to the end of a paragraph with a footnote reference counts its last words, though the paragraph's
-    /// summary measures the reference shorter than the `[^1]` showing.
-    @Test
-    func aSelectionToTheEndOfAParagraphWithAFootnoteCountsItsLastWords() {
-        let document = MarkdownParser.parse(SourceBuffer("See this[^1] or a\n\n[^1]: note\n"))
-        let shown = DocumentPosition(index: 0, offset: PlainTextProjection.text(of: document.content(at: 0)).utf16.count)
-        // "this[^1] or a", the reference a word of its own, as in the document's total.
-        #expect(DocumentOutline.wordCount(of: document, from: DocumentPosition(index: 0, offset: 4), to: shown) == 4)
+    /// A selection to the end of a paragraph with a footnote's marker counts its last words, the marker none, as the
+    /// document's total does: its summary is measured again once the note's label is read.
+    @Test(arguments: ["See this[^1] or a\n\n[^1]: note\n", "[^1]: note\n\nSee this[^1] or a\n"])
+    func aSelectionToTheEndOfAParagraphWithAFootnoteCountsItsLastWords(_ markdown: String) {
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        let index = markdown.hasPrefix("[^") ? 1 : 0
+        let text = PlainTextProjection.text(of: document.content(at: index))
+        #expect(text == "See this\u{FFFC} or a")
+        #expect(document.leaves[index].summary.displayLength == text.utf16.count)
+        let shown = DocumentPosition(index: index, offset: text.utf16.count)
+        // "this", "or", "a".
+        #expect(DocumentOutline.wordCount(of: document, from: DocumentPosition(index: index, offset: 4), to: shown) == 3)
+        #expect(DocumentOutline.wordCount(of: document) == 4)
     }
 
     /// A selection growing to a block's end counts on as its text reads, where the block's summary counts a word split by

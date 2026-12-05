@@ -11,6 +11,9 @@ extension InlineSerializer {
         var open: [InlineSpan] = []
         var atomIndex = 0
         var walk = WrapperWalk(index: wrappers)
+        let markerEnds = footnoteMarkerEnds
+        // Where the last marker written ends in the output, and what follows it there would change.
+        var marker: (end: Int, edge: FootnoteMarkerEdge)?
         for (start, end) in zip(points, points.dropFirst()) {
             let active = walk.active(from: start, to: end)
             // Close from the innermost out to the first wrapper that isn't active anymore, then reopen what still is.
@@ -32,12 +35,9 @@ extension InlineSerializer {
                 atomIndex += 1
             }
             if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound == start {
-                let atom = atoms[atomIndex]
-                let isLinked = atom.bareLink.map { kind in
-                    kind.starts(after: output.text.last) && (kind.linksInBrackets || !output.brackets.blockBareLinks)
-                        && (kind == .address || !Self.endsInAddressStart(output.text))
-                } ?? true
-                output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true, holdsBrackets: atom.holdsBrackets)
+                if let edge = write(atoms[atomIndex], into: &output, endingMarkerAt: markerEnds) {
+                    marker = (output.text.utf8.count, edge)
+                }
             } else if atomIndex >= atoms.count || atoms[atomIndex].range.lowerBound >= end {
                 let before = start > 0 ? Self.character(text, start - 1) : nil
                 let after = end < text.count ? writtenStart(at: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text) : nil
@@ -47,7 +47,9 @@ extension InlineSerializer {
                     after: after,
                     safe: safe,
                     definable: opensWithBracket,
-                    inLinkText: open.contains { opensBrackets($0, text: text) }
+                    inLinkText: open.contains { opensBrackets($0, text: text) },
+                    footnotes: footnoteEscapes(
+                        after: marker.flatMap { $0.end == output.text.utf8.count ? $0.edge : nil }, precedingMarker: startsMarker(at: end))
                 )
                 output.write(fitted(escaped, before: end, atoms: atoms[atomIndex...], wrappers: wrappers, text: text))
             }
@@ -56,6 +58,76 @@ extension InlineSerializer {
             output.write(closing(span, text: text))
         }
         return output
+    }
+
+    /// Writes `atom`, as GFM would link it where it's a bare link, and where it ends with a footnote's marker (it ends at
+    /// one of `markerEnds`, as its `]`), what text right after it would change.
+    private func write(_ atom: Atom, into output: inout Output, endingMarkerAt markerEnds: Set<Int>) -> FootnoteMarkerEdge? {
+        let isLinked = atom.bareLink.map { kind in
+            kind.starts(after: output.text.last) && (kind.linksInBrackets || !output.brackets.blockBareLinks)
+                && (kind == .address || !Self.endsInAddressStart(output.text))
+        } ?? true
+        let endsMarker = atom.markdown.hasSuffix("]") && markerEnds.contains(atom.range.upperBound)
+        let startsLine = endsMarker && atom.markdown.hasPrefix("[^") && output.lineIsBlank
+        output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true, holdsBrackets: atom.holdsBrackets)
+        return endsMarker ? FootnoteMarkerEdge(startsLine: startsLine) : nil
+    }
+
+    /// An HTML `<code>` run at `range`, whose text is Markdown's, which a bracket would end in a link's text
+    /// (`inLinkText`): its markers written as `[^label]` and its images as images, and its text escaped as anywhere
+    /// else, around and after them too (`FootnoteEscapes`). Other styles in it are written as its text.
+    func htmlCode(_ range: Range<Int>, text: [UInt16], inLinkText: Bool) -> String {
+        var written = "<code>"
+        var start = range.lowerBound
+        var marker: FootnoteMarkerEdge?
+        // From the index, in order: a filter of every span, for each of thousands of runs, took seconds to save.
+        let held: [(range: Range<Int>, style: InlineStyle?)] = spans.nonEmpty(startingIn: range).filter { span in
+            switch span.style {
+            case .footnoteReference, .image:
+                span.range.upperBound <= range.upperBound
+            default:
+                false
+            }
+        }.map { ($0.range, $0.style) }
+        for (end, style) in held + [(range.upperBound..<range.upperBound, nil)] where end.lowerBound >= start {
+            let isMarker = if case .footnoteReference? = style { true } else { false }
+            let piece: String? = switch style {
+            case .footnoteReference(let label): Self.footnoteReference(label)
+            case .image(let image): Self.image(image, safe: safe)
+            default: nil
+            }
+            written += MarkdownEscaper.escapeInline(
+                Substring(Self.string(text, start..<end.lowerBound)),
+                before: nil,
+                after: piece?.first,
+                safe: safe,
+                inLinkText: inLinkText,
+                footnotes: footnoteEscapes(after: marker, precedingMarker: isMarker)
+            )
+            written += piece ?? ""
+            marker = isMarker ? FootnoteMarkerEdge(startsLine: false) : nil
+            start = end.upperBound
+        }
+        return written + "</code>"
+    }
+
+    /// Where the content's footnote markers end.
+    private var footnoteMarkerEnds: Set<Int> {
+        Set(content.spans.compactMap { if case .footnoteReference = $0.style { $0.range.upperBound } else { nil } })
+    }
+
+    /// What footnotes change in escaping text right after `marker`, if it is (`FootnoteEscapes`). Without the document's
+    /// references (`references`), `[^label]` text is left as it is.
+    private func footnoteEscapes(after marker: FootnoteMarkerEdge?, precedingMarker: Bool) -> FootnoteEscapes {
+        guard let references else {
+            return FootnoteEscapes(marker: marker, precedesMarker: precedingMarker)
+        }
+        return FootnoteEscapes(
+            defines: { InlineContent.showsMarker(String($0), in: references) },
+            mayRead: !references.footnotes.isEmpty,
+            marker: marker,
+            precedesMarker: precedingMarker
+        )
     }
 
     /// The offsets where `ranges` start or end, and the text's ends, in order, none past the text.
@@ -130,13 +202,18 @@ extension InlineSerializer {
         return Self.character(text, offset)
     }
 
-    /// Whether what's written at `offset` starts with `[`: a link's opening, or an atom (a link's source) that does.
+    /// Whether what's written at `offset` starts with `[`: a link's opening, or an atom (a link's source) that does. Not
+    /// a footnote's marker: cmark-gfm reads `![^1]` as `!` and the marker.
     private func opensBracket(at offset: Int, atoms: ArraySlice<Atom>, wrappers: WrapperIndex, text: [UInt16]) -> Bool {
         if let atom = atoms.first, atom.range.lowerBound == offset,
            atom.markdown.hasPrefix("[") || atom.unlinkedFallback?.hasPrefix("[") == true {
-            return true
+            return !startsMarker(at: offset)
         }
         return wrappers.starting(at: offset).contains { opening($0, text: text).hasPrefix("[") }
+    }
+
+    private func startsMarker(at offset: Int) -> Bool {
+        spans.starting(at: offset).contains { if case .footnoteReference = $0.style { true } else { false } }
     }
 
     private static func startsWithLineEnding(_ markdown: String) -> Bool {

@@ -65,6 +65,17 @@ extension EditorWindowTests {
         #expect(panel.words == ["brwn", "tablle", "brwn"])
     }
 
+    /// A footnote's marker is checked as nothing, however its label is spelled: the next misspelling is past it.
+    @Test
+    func checkDocumentNowPassesOverAMarker() async throws {
+        let (editing, panel) = Self.checkingDocument("Cited[^speling] in brwn text.\n\n[^speling]: A note.\n")
+        defer { editing.close() }
+        #expect(editing.text(0) == "Cited\u{FFFC} in brwn text.")
+        try await Self.checkDocumentNow(editing)
+        #expect(Self.selectedText(editing) == "brwn")
+        #expect(panel.words.first == "brwn")
+    }
+
     /// Checked a few blocks at a time, past code long enough to be passed over and code short enough to be checked as
     /// spaces, and around from the start, past where it began.
     @Test

@@ -111,11 +111,10 @@ extension DocumentEditTests {
     }
 
     /// A link's label written so it normalizes as a footnote's key does (`[ ^x]`) is a link's all the same: one coming
-    /// to be defined, a note of that label there or not, has a saved, unfinished definition citing it read again, as
-    /// the file now reads a link there.
-    @Test(arguments: ["", "\n[^x]: A note.\n"])
-    func aLinksLabelReadingAsANotesIsALinksStill(_ note: String) {
-        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[q]: /u \"title\"\n\nA.\n\n[baz]: /z\n" + note))
+    /// to be defined has a saved, unfinished definition citing it read again, as the file now reads a link there.
+    @Test
+    func aLinksLabelReadingAsANotesIsALinksStill() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[q]: /u \"title\"\n\nA.\n\n[baz]: /z\n"))
         document.replaceContent(at: 1, with: .text("[q]: /u \"ti [^x]"))
         var saved = MarkdownSerializer.serialize(document)
         #expect(!saved.isReparsed)
@@ -125,6 +124,29 @@ extension DocumentEditTests {
         saved = MarkdownSerializer.serialize(document)
         #expect(saved.isReparsed)
         #expect(saved.document.leaves[1].kind == .paragraph)
+    }
+
+    /// An unfinished definition citing a note the document defines is read again as it's saved: the file reads its
+    /// `[^x]` as the note's marker, which the save check finds as it finds a label a link's definition defines. A link
+    /// then coming to be defined under the note's key (`[ ^x]`) leaves every block measured as the file reads.
+    @Test
+    func anUnfinishedDefinitionCitingANoteIsReadAgain() {
+        var document = MarkdownParser.parse(SourceBuffer("Intro.\n\n[q]: /u \"title\"\n\nA.\n\n[^x]: A note.\n"))
+        document.replaceContent(at: 1, with: .text("[q]: /u \"ti [^x]"))
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(saved.isReparsed)
+        #expect(saved.document.leaves[1].kind == .paragraph)
+        #expect(MarkdownSerializer.serialize(saved.document).bytes == saved.bytes)
+        document = saved.document
+        document.insert([(kind: .raw(.referenceDefinition), content: .text("[ ^x]: /z"))], at: 2, containers: .root)
+        #expect(document.references.definition(for: "^x") != nil)
+        let linked = MarkdownSerializer.serialize(document)
+        let reread = MarkdownParser.parse(SourceBuffer(bytes: linked.bytes))
+        #expect(linked.document.leaves.map(\.summary) == reread.leaves.map(\.summary))
+        for index in reread.leaves.indices {
+            let shown = PlainTextProjection.text(of: reread.content(at: index))
+            #expect(reread.leaves[index].summary.displayLength == shown.utf16.count, "leaf \(index)")
+        }
     }
 
     /// A note's label changed leaves untouched blocks measured as parsing the file measures them, though a link's label
@@ -167,15 +189,15 @@ extension DocumentEditTests {
     }
 
     /// A note relabelled changes no label a block links through, though a link's label reads as the note's key
-    /// (`[ ^x]`): the editor shows no block anew for it (`BlockListView.reshowRelinked`).
+    /// (`[ ^x]`); its key is still one whose marker may read otherwise, where another reference follows (`[^x][^y]`).
     @Test
     func aNoteRelabelledChangesNoLabelLinkedThrough() {
         let before = MarkdownParser.parse(SourceBuffer("See [^x].\n\n[ ^x]: /u\n\n[^x]: note\n"))
         var after = before
         let relabelled = after.replaceText(in: 2..<3, ofLeaf: 2, with: "y")
         #expect(relabelled)
-        #expect(after.references.footnotes != before.references.footnotes)
         #expect(after.references.labels(changedFrom: before.references).isEmpty)
+        #expect(after.references.footnotes(changedFrom: before.references) == ["^x", "^y"])
     }
 
     /// A note in a quote left unfinished, then saved, is read again once a link it names comes to be defined: its first

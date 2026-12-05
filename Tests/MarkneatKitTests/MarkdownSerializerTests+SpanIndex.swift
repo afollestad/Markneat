@@ -105,6 +105,19 @@ extension MarkdownSerializerTests {
         #expect(InlineSerializer(content: content, context: .paragraph, safe: false).markdown() == written)
     }
 
+    /// Emphasis right before a footnote's marker, which stands for itself, closes there: `_a_[^1]`, the `_` closing
+    /// before the `[` as before any punctuation.
+    @Test(arguments: [Delimiter.underscore, .asterisk])
+    func emphasisRightBeforeAMarkerClosesThere(_ delimiter: Delimiter) {
+        var document = MarkdownParser.parse(SourceBuffer("x\n\n[^1]: N.\n"))
+        let spans = [InlineSpan(0..<1, .emphasis(delimiter)), InlineSpan(1..<2, .footnoteReference(label: "1"))]
+        let content = InlineContent(text: "a\u{FFFC}", spans: spans)
+        document.replaceContent(at: 0, with: .inline(content))
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(!saved.isReparsed)
+        #expect(String(utf8: saved.bytes).hasPrefix(delimiter == .underscore ? "_a_[^1]\n" : "*a*[^1]\n"))
+    }
+
     /// Touching runs joined (`joiningTouchingRuns`) nest with the other styles over the same text the same way every
     /// time, so saving the same content twice writes the same bytes: taken in a dictionary's order, which changes from
     /// one dictionary to the next, the nesting did too.

@@ -6,18 +6,20 @@ import Foundation
 /// definitions changed and parse the whole file again (`Writer.finish`).
 extension MarkdownDocument {
     /// Reads `references` again from the definition leaves, as saving reads them back from what it wrote
-    /// (`Writer.references(in:)`), and updates the leaves whose links change with it: an untouched leaf's measures (its
-    /// content follows `references` by itself), an edited one's reference links. Links' definitions are kept as they
-    /// are unless `readingLinks`, footnote labels unless `readingFootnotes`: an edit that changes only one sort (typing
-    /// in a note's label, or in a link's definition) reads no labels of the other, which with thousands of them took most
-    /// of each keystroke.
+    /// (`Writer.references(in:)`), and updates the leaves whose links or markers change with it: an untouched leaf's
+    /// measures (its content follows `references` by itself), an edited one's reference links and footnote markers
+    /// (`followFootnotes(from:)`). Links' definitions are kept as they are unless `readingLinks`, footnote labels unless
+    /// `readingFootnotes`: an edit that changes only one sort (typing in a note's label, or in a link's definition) reads
+    /// no labels of the other, which with thousands of them took most of each keystroke.
     mutating func definitionsChanged(readingLinks: Bool = true, readingFootnotes: Bool = true) {
         guard !readingDefinitionsOnce else {
             linksStale = linksStale || readingLinks
             footnotesStale = footnotesStale || readingFootnotes
             return
         }
-        // A footnote's label changes nothing a leaf shows: only the labels held change.
+        // Markers follow the notes once links have: a link's definition keeps `[^x]` from reading as one.
+        let before = references
+        defer { followFootnotes(from: before) }
         guard readingLinks else {
             if readingFootnotes {
                 readFootnoteLabels()
@@ -107,7 +109,9 @@ extension MarkdownDocument {
 
     /// Marks edited each definition leaf of `candidates` left unfinished that names a label of `labels`, which just came
     /// to be defined or stopped being: saved as the paragraph of its text the file read, it's clean, and the file now
-    /// reads a link there or none, which the next save, comparing it again, reads back as the file has it.
+    /// reads a link there or none, which the next save, comparing it again, reads back as the file has it. Links' labels
+    /// only: a note coming to be defined or stopping leaves such a leaf's `[^label]` as it read until it's edited or the
+    /// file is opened again, as a pass over definitions on every keystroke in a note's label would cost.
     private mutating func recheckUnfinishedDefinitions(_ candidates: [Int], naming labels: Set<String>) {
         guard !labels.isEmpty else {
             return
@@ -274,15 +278,10 @@ extension MarkdownDocument {
         return Array(lines.map { $0.drop { $0 == 32 || $0 == 9 } }.joined(separator: [10]))
     }
 
-    /// Whether the leaf at `index` may read differently once the definitions of `labels` change
-    /// (`ReferenceTable.labels(changedFrom:)`): an untouched one names one of them in brackets, or an edited one links
-    /// through one.
-    public func namesReference(to labels: Set<String>, at index: Int) -> Bool {
-        names(labels, in: leaves[index], words: nil)
-    }
-
-    /// `words`, when given, are `labels`' (`LabelWords`), which an untouched ASCII leaf must hold to name one.
-    private func names(_ labels: Set<String>, in leaf: Leaf, words: LabelWords?) -> Bool {
+    /// Whether `leaf` may read differently once the definitions of `labels` change (`ReferenceTable.labels(changedFrom:)`):
+    /// an untouched one names one of them in brackets, or an edited one links through one. `words`, when given, are
+    /// `labels`' (`LabelWords`), which an untouched ASCII leaf must hold to name one.
+    func names(_ labels: Set<String>, in leaf: Leaf, words: LabelWords?) -> Bool {
         switch leaf.kind {
         case .paragraph, .heading, .tableRow:
             break
@@ -339,10 +338,10 @@ extension MarkdownDocument {
 }
 
 extension ReferenceTable {
-    /// The (normalized) labels this table defines otherwise than `old`, or that only one of them defines. Links' alone:
-    /// a footnote's label changes nothing a leaf shows, and a link's label can normalize to a footnote's key
-    /// (`[ ^x]: /u`), whose note's change would relink and re-show what links through it.
-    public func labels(changedFrom old: ReferenceTable) -> Set<String> {
+    /// The (normalized) labels this table defines otherwise than `old`, or that only one of them defines: links' alone.
+    /// A note's change is left out, or a link whose label normalizes to the note's key (`[ ^x]: /u`) would relink and
+    /// re-show what links through it; `footnotes(changedFrom:)` gives the notes'.
+    func labels(changedFrom old: ReferenceTable) -> Set<String> {
         guard sources != old.sources else {
             return []
         }
