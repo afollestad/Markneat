@@ -5,8 +5,8 @@ import Foundation
 /// schema holds only these names, record types, and IDs, and Apple sees no workspace content. A file too large to
 /// travel inside its record goes as an asset, which CloudKit encrypts on its own.
 ///
-/// The names are permanent once deployed to Production, which can never lose a field; add new ones rather than
-/// renaming these.
+/// Field names are permanent once deployed to Production, which can never lose one: add new ones rather than renaming
+/// these, and never derive one from a variable or ID.
 enum CloudKitRecords {
     static let payloadField = "payload"
     static let contentField = "content"

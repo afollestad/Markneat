@@ -152,7 +152,7 @@ private struct SidebarTransferMenu: View {
 }
 
 extension View {
-    /// A row's click and drag, in the order the drag needs (`Sources/Markneat/Views/Sidebar/Drag/AGENTS.md`).
+    /// A row's click and drag, in the order the drag needs (`sidebarDragSource`).
     func sidebarDrag(_ path: String, drag: SidebarDragController, isEnabled: Bool) -> some View {
         sidebarRowClick(isEnabled: drag.isIdle) { drag.click(path) }
             .sidebarDragGeometry(path)

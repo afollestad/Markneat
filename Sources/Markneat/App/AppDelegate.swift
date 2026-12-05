@@ -101,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
-    /// Saves everything first; quitting waits for that, and asks before losing edits that wouldn't save.
+    /// Saves everything first; quitting waits for that, and asks before losing edits that wouldn't save. Never from
+    /// `applicationWillTerminate`: work behind a `Task` hop there can outlive the process.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         services.restoreSet.beginTermination()
         Task {

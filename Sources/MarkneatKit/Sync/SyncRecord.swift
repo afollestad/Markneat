@@ -45,7 +45,8 @@ enum SyncZone: Hashable, Sendable {
     }
 }
 
-/// What a record holds. Each kind lives in one kind of zone, so a record of the wrong kind there is ignored.
+/// What a record holds. Each kind lives in one kind of zone, so a record of the wrong kind there is ignored. The raw
+/// values are CloudKit's record type names, permanent once deployed to Production: never rename one.
 enum SyncRecordType: String, Hashable, Sendable, CaseIterable {
     case settings = "Settings"
     case tombstone = "WorkspaceTombstone"

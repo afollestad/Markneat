@@ -1,7 +1,5 @@
 ## Repo-Local Workflows
 
-- **Keep workflow homes separate.** Store capability workflows under `.agents/skills`; store review, audit, and check workflows under `.agents/checks`.
-- **Expose workflows through symlinks.** `.claude/checks` and `.codex/checks` link to `.agents/checks`. Add `.claude/skills` and `.codex/skills` links to `.agents/skills` together with the first skill, so no link dangles.
-- **Keep workflows concise.** Put only agent-facing workflow details in workflow Markdown files, within the root `## Keep Guidance Current` budget; keep human workflow docs in `DEVELOPMENT.md`.
-- **Use the self-review check.** For self reviews or audits, follow `.agents/checks/self-review.md`.
-- **Protect secrets.** Never commit signing certificates, API keys, passwords, or base64 secret values.
+- `.agents/checks` holds checks for PR reviewers such as Copilot: one flat `*.md` per check, with `name` and `description` frontmatter.
+- `.claude/checks` and `.codex/checks` link to `.agents/checks`. A first repo-local skill goes in a `skills` folder here, with matching links added in the same change so none dangles.
+- Local self review uses the global `/self-review-diff` skill.

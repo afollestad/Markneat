@@ -23,8 +23,8 @@ Perform a repo-aware quality audit of the current Markneat changes before they a
    - Dead or stale code, and external code that is now unused due to these changes.
    - File-size pressure.
    - Missing unit or snapshot test coverage.
-   - Missing class docs, or code comments.
-   - Missing, stale, redundant, re-derivable, or oversized `AGENTS.md` guidance — prune as well as append, per the root `## Keep Guidance Current` rules.
+   - Comments: a missing non-obvious why, or ones over the root `## Code Style` budget (restated signatures, case inventories, repeated reasons).
+   - Missing, stale, redundant, re-derivable, or oversized `AGENTS.md` guidance, or guidance that restates code — prune as well as append, per the root `## Keep Guidance Current` rules.
    - Lint risks and Swift style issues.
    - Accessibility issues in UI changes.
 5. Confirm snapshot recording or verification (`./scripts/snapshots.sh`) in both light and dark when UI snapshots are affected.

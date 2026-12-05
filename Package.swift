@@ -36,19 +36,19 @@ let package = Package(
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark")
             ],
-            exclude: guidanceFiles(in: "", "Sync", "Updates"),
+            exclude: guidanceFiles(in: "", "Sync"),
             swiftSettings: upcomingFeatures
         ),
         .target(
             name: "MarkneatEditor",
             dependencies: ["MarkneatKit"],
-            exclude: guidanceFiles(in: "", "Images"),
+            exclude: guidanceFiles(in: ""),
             swiftSettings: mainActorByDefault
         ),
         .executableTarget(
             name: "Markneat",
             dependencies: ["MarkneatKit", "MarkneatEditor"],
-            exclude: guidanceFiles(in: "App", "ViewModels", "Views", "Views/Settings", "Views/Sidebar/Drag"),
+            exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
         // The Quick Look extensions `scripts/build.sh` embeds in the app: an app extension's executable starts at

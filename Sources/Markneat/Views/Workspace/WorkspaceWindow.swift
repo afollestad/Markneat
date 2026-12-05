@@ -40,6 +40,7 @@ struct WorkspaceWindow: View {
                 }
             }
         }
+        // Stays visible: it names the open file, and the window to VoiceOver and the Window menu.
         .navigationTitle(model.title)
         .navigationSubtitle(model.openFile == nil ? "" : model.name)
         .background {
@@ -63,6 +64,7 @@ struct WorkspaceWindow: View {
             OutlineToolbarButton(model: model)
             SettingsToolbarButton(settings: model.services.settingsWindow)
         }
+        // Over a pane without a scroll view, macOS otherwise draws an opaque band that mismatches the content.
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 640, minHeight: 420)
         .onAppear { model.activate() }
