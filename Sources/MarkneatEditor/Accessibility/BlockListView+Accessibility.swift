@@ -91,14 +91,14 @@ extension BlockListView {
             if block.isEditable {
                 window?.makeFirstResponder(block)
             } else if let caret = caretPosition(in: block) {
-                // Rendered HTML, which shows its source again for the caret.
+                // A rendered block, which shows its source again for the caret.
                 placeCaretOrTakeKeyboard(at: caret)
             }
             return
         }
         placeCaretInView()
         // No block's top on screen: the block filling the view takes it, at its first character there, when it shows
-        // its text (rendered HTML would show its source instead, the reader's place moving).
+        // its text (a rendered block would show its source instead, the reader's place moving).
         let item = index.item(at: Double(visibleTop - columnGeometry().top))
         guard isEditable, window?.firstResponder === canvas, holdsCaret(index.leaf(ofItem: item)), let view = mounted[item]?.view else {
             return

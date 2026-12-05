@@ -27,10 +27,10 @@ extension BlockListView {
         }
     }
 
-    /// Whether a block of `kind` can show images: inline text, and HTML rendered as what it stands for.
+    /// Whether a block of `kind` can show images: inline text, and HTML and footnotes rendered.
     static func mayHoldImages(_ kind: LeafKind) -> Bool {
         switch kind {
-        case .paragraph, .heading, .htmlBlock, .tableRow:
+        case .paragraph, .heading, .htmlBlock, .tableRow, .raw(.footnoteDefinition):
             true
         default:
             false
@@ -49,7 +49,7 @@ extension BlockListView {
     }
 
     /// Commits what `view` now holds as its leaf's content: never marked text (an input method's composition), until
-    /// committed, nor a view that takes no typing, which may show other than its block's text (rendered HTML).
+    /// committed, nor a view that takes no typing, which may show other than its block's text (a rendered block).
     /// `inserted` is where the edit put its text in the view, when known, in place of `removed` characters, which bare
     /// links follow; `composed` when it's an input method's composition committed.
     func textDidChange(in view: TextBlockView, inserted: NSRange? = nil, removed: Int = 0, composed: Bool = false) {
@@ -254,6 +254,7 @@ extension BlockListView {
         guard document?.leaves.isIdentical(to: new.leaves) == true else {
             return nil
         }
+        keepSourceShown(in: keptView)
         measureInPlace(keptView)
         refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
         let shiftedAnchor = shifted(anchor, replacing: oldItems, with: entries.count)
@@ -300,7 +301,7 @@ extension BlockListView {
         }
         segmented[block] = nil
         segmentedLeafHints[block] = nil
-        rendersHTML[block] = nil
+        rendersSource[block] = nil
         tableRowWidths[block] = nil
     }
 
@@ -428,7 +429,7 @@ extension BlockListView {
             return
         }
         let leafIndex = min(max(position.index, 0), index.leafCount - 1)
-        // Rendered HTML shows its source to take the caret.
+        // A rendered block shows its source to take the caret.
         revealSource(ofLeaf: leafIndex)
         let item = index.firstItem(ofLeaf: leafIndex)
         revealForCaret(item, ofLeaf: leafIndex)

@@ -184,7 +184,7 @@ extension BlockListView {
     /// a divider. A table row before it stays, and so does a block too large to show whole (`segmented`), which
     /// joined would be laid out at once; the caret moves to the block before instead. So does a block of the other
     /// sort, text into inline or the reverse, which a join would keep only the display text of (a link's address, an
-    /// image's Markdown gone), unless it's empty, when it simply goes, and rendered HTML, whose source nobody sees. Where
+    /// image's Markdown gone), unless it's empty, when it simply goes, and a rendered block, whose source nobody sees. Where
     /// no join can be made, an empty block Backspace is pressed in goes too (as one made by a click below a trailing
     /// table), the caret going back before it, or on to the block after where it would cross a block too large to show
     /// whole; with neither, it stays (`emptyBlockStays`).
@@ -194,7 +194,7 @@ extension BlockListView {
             return
         }
         let previous = document.leaves[leafIndex - 1]
-        let otherSort = (Self.isInline(previous.kind) != Self.isInline(document.leaves[leafIndex].kind) || showsRenderedHTML(previous))
+        let otherSort = (Self.isInline(previous.kind) != Self.isInline(document.leaves[leafIndex].kind) || showsRendered(previous))
             && previous.kind != .thematicBreak
         if otherSort, !Self.isTableRow(previous.kind), segmented[previous.id] == nil, document.content(at: leafIndex - 1).length == 0 {
             if commitStructural(touching: leafIndex - 1, { $0.delete((leafIndex - 1)..<leafIndex) }) {
@@ -254,7 +254,7 @@ extension BlockListView {
     }
 
     /// Delete at a block's end: the block after joins this one, unless it's a table row, too large to show whole, of the
-    /// other sort (text and inline), which a join would keep only the display text of, or rendered HTML, whose source
+    /// other sort (text and inline), which a join would keep only the display text of, or a rendered block, whose source
     /// nobody sees; an empty one of the other sort simply goes. An empty block before a divider goes (`mergeWithPrevious`),
     /// the caret going to the end of the block before, where Return made it.
     private func mergeForward(_ leafIndex: Int) {
@@ -265,7 +265,7 @@ extension BlockListView {
         guard !Self.isTableRow(document.leaves[leafIndex].kind), !Self.isTableRow(next.kind), segmented[next.id] == nil else {
             return
         }
-        if Self.isInline(next.kind) != Self.isInline(document.leaves[leafIndex].kind) || showsRenderedHTML(next), next.kind != .thematicBreak {
+        if Self.isInline(next.kind) != Self.isInline(document.leaves[leafIndex].kind) || showsRendered(next), next.kind != .thematicBreak {
             if document.content(at: leafIndex + 1).length == 0 {
                 let caret = caretPosition()
                 if commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
@@ -361,7 +361,7 @@ extension BlockListView {
         guard let leafIndex = caretLeaf(from: index.leaf(ofItem: item), step: step) else {
             return nil
         }
-        // Rendered HTML shows its source to take the caret.
+        // A rendered block shows its source to take the caret.
         revealSource(ofLeaf: leafIndex)
         let candidate = index.firstItem(ofLeaf: leafIndex)
         reveal(candidate)

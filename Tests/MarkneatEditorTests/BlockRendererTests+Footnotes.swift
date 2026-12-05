@@ -211,4 +211,35 @@ extension BlockRendererTests {
         let copied = try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
         #expect(copied.string == "See this.[^note]")
     }
+
+    /// A note shown rendered hangs past its marker: the marker at the margin, its text at a stop that fits a three-digit
+    /// label, so numbered notes line up past 99, and a list it opens with at its own stop past that.
+    @Test
+    func aRenderedNoteHangsPastItsMarker() throws {
+        let theme = EditorTheme(textSize: 14, accent: .systemRed)
+        let document = MarkdownParser.parse(SourceBuffer("[^1]: - item\n[^100]: Text.\n"))
+        let block = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme)
+        let text = block.text.string as NSString
+        #expect(text as String == "\u{FFFC}\t•\titem \u{21A9}\u{FE0E}\n\u{FFFC}\tText. \u{21A9}\u{FE0E}")
+        let first = try #require(block.text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        let second = try #require(block.text.attribute(.paragraphStyle, at: text.length - 1, effectiveRange: nil) as? NSParagraphStyle)
+        let hang = second.headIndent
+        let listIndent = (theme.pointsPerEm * EditorMetrics.listIndent).rounded()
+        #expect(hang >= listIndent)
+        #expect(first.firstLineHeadIndent == 0 && second.firstLineHeadIndent == 0)
+        #expect(first.headIndent == hang + listIndent)
+        #expect(first.tabStops.map(\.location) == [hang, hang + listIndent])
+        let source = BlockRenderer.render(document.leaves[0], segment: 0, segments: 1, in: document, theme: theme, revealsSource: true)
+        #expect(source.text.string == "[^1]: - item\n[^100]: Text.")
+    }
+
+    /// A note copied as rich text copies its source, label and all, until copies gather notes as exports do.
+    @Test
+    func aNoteCopiesAsItsSource() throws {
+        let theme = EditorTheme(textSize: 14, accent: .systemRed)
+        let document = MarkdownParser.parse(SourceBuffer("[^1]: A *note*.\n"))
+        let rtf = try #require(RichTextRenderer.rtf(of: document, theme: theme))
+        let copied = try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+        #expect(copied.string == "[^1]: A *note*.")
+    }
 }

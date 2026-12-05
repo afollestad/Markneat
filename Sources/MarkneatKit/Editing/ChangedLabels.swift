@@ -21,14 +21,19 @@ public struct ChangedLabels {
     public var isEmpty: Bool { links.isEmpty && notes.isEmpty }
 
     fileprivate func named(by leaf: Leaf, in document: MarkdownDocument) -> Bool {
-        !links.isEmpty && document.names(links, in: leaf, words: linkWords)
+        if leaf.kind == .raw(.footnoteDefinition) {
+            // Shown rendered, a note reads its links and markers through the definitions (`MarkdownDocument.notes(in:)`).
+            let text = Array(LeafContentReader.content(of: leaf, in: document).asText.utf8)
+            return InlineParser.namesLabel(in: text) { links.contains($0) || notes.contains($0) }
+        }
+        return !links.isEmpty && document.names(links, in: leaf, words: linkWords)
             || !notes.isEmpty && document.namesFootnote(notes, in: leaf, words: noteWords)
     }
 }
 
 extension MarkdownDocument {
     /// Whether the leaf at `index` may read differently for `changed`: an untouched one names one of its labels, an edited
-    /// one links through one or holds a marker or `[^label]` text naming one of its notes.
+    /// one links through one or holds a marker or `[^label]` text naming one of its notes, and a note's text brackets one.
     public func names(_ changed: ChangedLabels, at index: Int) -> Bool {
         changed.named(by: leaves[index], in: self)
     }

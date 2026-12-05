@@ -1,39 +1,39 @@
 import AppKit
 import MarkneatKit
 
-/// HTML blocks show what their HTML renders to (`HTMLDisplay`) until the caret goes into one, which shows its source to
-/// edit (`revealedBlock`) until the keyboard goes to another block. Rendered, a block takes no caret and no typing
-/// (`holdsCaret`), as a divider doesn't: a selection takes it whole, and find marks it whole.
+/// HTML blocks show what their HTML renders to (`HTMLDisplay`), and footnotes their notes, until the caret goes into one,
+/// which shows its source to edit (`revealedBlock`) until the keyboard goes to another block. Rendered, a block takes no
+/// caret and no typing (`holdsCaret`), as a divider doesn't: a selection takes it whole, and find marks it whole.
 extension BlockListView {
-    /// Whether `leaf` shows what its HTML renders to: it isn't the block being edited, nor too long to show whole, and
-    /// its HTML is all the rendered view shows.
-    func showsRenderedHTML(_ leaf: Leaf) -> Bool {
-        guard leaf.kind == .htmlBlock, leaf.id != revealedBlock, segmented[leaf.id] == nil, let document else {
+    /// Whether `leaf` shows rendered: it isn't the block being edited, nor too long to show whole, and it renders
+    /// (`BlockRenderer.rendersSource(_:in:)`).
+    func showsRendered(_ leaf: Leaf) -> Bool {
+        guard BlockRenderer.mayRender(leaf.kind), leaf.id != revealedBlock, segmented[leaf.id] == nil, let document else {
             return false
         }
-        if let known = rendersHTML[leaf.id] {
+        if let known = rendersSource[leaf.id] {
             return known
         }
-        let renders = BlockRenderer.rendersHTML(leaf, in: document)
-        rendersHTML[leaf.id] = renders
+        let renders = BlockRenderer.rendersSource(leaf, in: document)
+        rendersSource[leaf.id] = renders
         return renders
     }
 
-    /// Which of `range`'s ends show rendered HTML, which a deletion takes whole or leaves as it is
+    /// Which of `range`'s ends show rendered, which a deletion takes whole or leaves as it is
     /// (`DocumentEdit.delete(from:to:whole:)`): its offsets count in source nobody sees.
     func shownWhole(_ range: (start: DocumentPosition, end: DocumentPosition)) -> Set<Int> {
         guard let document else {
             return []
         }
-        return Set([range.start.index, range.end.index].filter { $0 < document.leaves.count && showsRenderedHTML(document.leaves[$0]) })
+        return Set([range.start.index, range.end.index].filter { $0 < document.leaves.count && showsRendered(document.leaves[$0]) })
     }
 
-    /// Shows leaf `leafIndex`'s HTML source to be edited, when it shows rendered, before the caret goes into it, or to show
+    /// Shows leaf `leafIndex`'s source to be edited, when it shows rendered, before the caret goes into it, or to show
     /// a match find selects in it (`forFind`), in a read-only file too; the block that showed its source before goes back
     /// to rendered.
     func revealSource(ofLeaf leafIndex: Int, forFind: Bool = false) {
         guard isEditable || forFind, let document, leafIndex >= 0, leafIndex < document.leaves.count,
-              showsRenderedHTML(document.leaves[leafIndex]) else {
+              showsRendered(document.leaves[leafIndex]) else {
             return
         }
         let previous = revealedBlock
@@ -41,13 +41,26 @@ extension BlockListView {
         reshow([previous, revealedBlock].compactMap(\.self), keeping: nil)
     }
 
-    /// `view`'s block took the keyboard: the HTML block being edited, when it's another, shows rendered again. `view`'s
+    /// `view`, being typed in, may hold HTML or a note an edit just made renderable (`^` typed into a link's definition,
+    /// a divider deleted from a note): it goes on showing its source, as it was when it took the caret, until the
+    /// keyboard leaves; shown rendered, it would take no more typing.
+    func keepSourceShown(in view: TextBlockView?) {
+        guard let view, let item = item(of: view), let document else {
+            return
+        }
+        let leaf = document.leaves[index.leaf(ofItem: item)]
+        if BlockRenderer.mayRender(leaf.kind) {
+            revealedBlock = leaf.id
+        }
+    }
+
+    /// `view`'s block took the keyboard: the block whose source shows, when it's another, shows rendered again. `view`'s
     /// block stays where it is on screen, under the click that may have moved the keyboard there.
     func concealSource(keepingStill view: TextBlockView) {
         concealSource(unlessShowing: item(of: view).map { index.leaf(ofItem: $0) }, keepingStill: view)
     }
 
-    /// The HTML block showing its source shows rendered again, unless it's leaf `leafIndex`: find went on to a match in
+    /// The block showing its source shows rendered again, unless it's leaf `leafIndex`: find went on to a match in
     /// another block, or a click did in a read-only file, where no block takes the keyboard to say so.
     func concealSource(unlessShowing leafIndex: Int?, keepingStill view: TextBlockView? = nil) {
         guard let revealed = revealedBlock, let document else {
@@ -62,8 +75,9 @@ extension BlockListView {
         reshow([revealed], keeping: view)
     }
 
-    /// The find bar closed in a read-only file: HTML whose source find showed shows rendered again, which no block takes
-    /// the keyboard to do, with a match in it selected whole, as a selection takes rendered HTML, so ⌘C still copies it.
+    /// The find bar closed in a read-only file: a block whose source find showed shows rendered again, which no block
+    /// takes the keyboard to do, with a match in it selected whole, as a selection takes a rendered block, so ⌘C still
+    /// copies it.
     func concealSourceAsFindBarCloses() {
         guard let revealed = revealedBlock, let document else {
             return
@@ -82,7 +96,7 @@ extension BlockListView {
     }
 
     /// A click, with no drag, at `position` in a block that shows other than its text: a divider is selected whole, so
-    /// Delete takes it away, and rendered HTML shows its source, the caret at the end of it nearer the click.
+    /// Delete takes it away, and a rendered block shows its source, the caret at the end of it nearer the click.
     func clickedWholeBlock(at position: DocumentPosition) {
         guard let document, position.index < document.leaves.count else {
             return
@@ -90,7 +104,7 @@ extension BlockListView {
         let leaf = document.leaves[position.index]
         if leaf.kind == .thematicBreak {
             selectBlocks(BlockSelection(anchor: position.index, focus: position.index))
-        } else if isEditable, showsRenderedHTML(leaf) {
+        } else if isEditable, showsRendered(leaf) {
             revealSource(ofLeaf: position.index)
             placeCaret(at: position)
         }
@@ -103,7 +117,7 @@ extension BlockListView {
         }
         let ids = Set(blocks)
         for block in ids {
-            // An HTML block that renders is never split, so it has one segment.
+            // A block that renders is never split, so it has one segment.
             renderCache[RenderKey(block: block, segment: 0)] = nil
         }
         for (item, block) in mounted where block.leaf < document.leaves.count && ids.contains(document.leaves[block.leaf].id) {

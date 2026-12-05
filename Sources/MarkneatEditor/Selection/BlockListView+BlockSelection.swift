@@ -97,7 +97,7 @@ extension BlockListView {
     }
 
     /// Return: back to editing, with the caret at the end of the last block selected, or the nearest block after it that
-    /// takes one (`takesCaret`: rendered HTML shows its source).
+    /// takes one (`takesCaret`: a rendered block shows its source).
     func editSelectedBlocks() {
         guard let blocks = blockSelection, let document else {
             return

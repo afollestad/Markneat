@@ -82,7 +82,7 @@ extension BlockListView {
         if last.index != first.index {
             last = DocumentPosition(index: first.index, offset: length(ofLeaf: first.index))
         }
-        // A match in rendered HTML shows in its source, where it can be selected as it is, in a read-only file too (where
+        // A match in a rendered block shows in its source, where it can be selected as it is, in a read-only file too (where
         // the block would be selected whole, which Find Next would go on from the end of).
         revealSource(ofLeaf: first.index, forFind: true)
         // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows

@@ -39,7 +39,7 @@ extension BlockListCanvas: NSServicesMenuRequestor {
         // none: put in, it would start a block after the one replaced. Where the selection ended with a break (the
         // break after a block, or a hard break, which went out as a line feed), that break stays where it is, with the
         // text put in before it, with its own or without: the next block or line is left alone, rather than joined on or
-        // retyped. Only over blocks typing goes into; over code, rendered HTML, or a table, and at a caret, the text goes
+        // retyped. Only over blocks typing goes into; over code, a rendered block, or a table, and at a caret, the text goes
         // in as sent.
         let breaks = list.selectionBreaks
         if breaks.typed, !string.isEmpty {

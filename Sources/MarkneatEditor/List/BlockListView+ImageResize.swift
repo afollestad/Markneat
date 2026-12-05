@@ -16,7 +16,7 @@ extension BlockListView {
         }
         for block in mounted.values where block.view.frameInList.insetBy(dx: -8, dy: -8).contains(point) {
             let kind = document.leaves[block.leaf].kind
-            let resizable = Self.isInline(kind) ? block.view.isEditable : kind == .htmlBlock && showsRenderedHTML(document.leaves[block.leaf])
+            let resizable = Self.isInline(kind) ? block.view.isEditable : kind == .htmlBlock && showsRendered(document.leaves[block.leaf])
             guard resizable, let target = imageTarget(in: block, at: point, document), canResize(target, kind: kind) else {
                 continue
             }

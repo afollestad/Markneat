@@ -390,11 +390,12 @@ extension TextBlockView {
 
 extension BlockListView {
     /// After an edit to a link's reference definition (its label, destination, or title), or one defining a note or
-    /// leaving one undefined, shows the blocks that name the labels it changed anew, though the edit didn't touch them,
-    /// and drops kept renders, any of which may show the old links or markers: `new` reads them through its definitions
-    /// already (`MarkdownDocument.definitionsChanged`). A note's label is looked for apart from links': `[ ^x]: /u`
-    /// defines a link under a note's key. A block shown in segments is shown afresh, as an edit would show it
-    /// (`apply`): its segments come from its text, read once. Returns `anchor` shifted past the items that changes.
+    /// leaving one undefined, shows the blocks that name the labels it changed anew, though the edit didn't touch them
+    /// (notes too, which show them rendered), and drops kept renders, any of which may show the old links or markers:
+    /// `new` reads them through its definitions already (`MarkdownDocument.definitionsChanged`). A note's label is looked
+    /// for apart from links': `[ ^x]: /u` defines a link under a note's key. A block shown in segments is shown afresh, as
+    /// an edit would show it (`apply`): its segments come from its text, read once. Returns `anchor` shifted past the
+    /// items that changes.
     func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor? {
         let changed = ChangedLabels(new.references, from: old.references)
         guard !changed.isEmpty else {

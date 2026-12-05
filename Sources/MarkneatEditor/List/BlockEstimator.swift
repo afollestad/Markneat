@@ -110,6 +110,13 @@ nonisolated enum BlockEstimator {
         case .code, .frontMatter:
             let lines = Double(leaf.summary.breaks + 1)
             return HeightEntry(gap: gap, fixed: lines * codeLineHeight + panelPadding, area: 0, role: .code, startsLeaf: true)
+        case .raw(.footnoteDefinition):
+            // Shown rendered, as it usually is, as body text: a line per line in its source, wrapping as a paragraph does,
+            // and a paragraph's gap between lines, as between notes written one after another.
+            let lines = Double(leaf.summary.breaks + 1)
+            let area = max(characters * bodyCharacterWidth - lines * firstLineWidth, 0) * bodyLineHeight
+            let fixed = lines * (bodyLineHeight + Double(EditorMetrics.paragraphGap)) - Double(EditorMetrics.paragraphGap)
+            return HeightEntry(gap: gap, fixed: fixed, area: area, role: .body, startsLeaf: true)
         case .raw:
             // Wrapped: at least a line per line break.
             let lines = max(Double(leaf.summary.breaks + 1), (characters / codeCharactersPerLine).rounded(.up))

@@ -40,7 +40,8 @@ extension SnapshotTests {
     }
 
     /// Footnote markers, each its label raised and smaller in the accent, in a heading, a paragraph, italic and bold
-    /// text, and a table's cell, no line taller for one; a label no note defines shows as typed.
+    /// text, and a table's cell, no line taller for one; a label no note defines shows as typed. The notes show rendered
+    /// in place, each hanging past its label's marker with a link back, one holding a list and one a marker of its own.
     static let footnoteDocument = """
     # Findings[^1]
 
@@ -51,25 +52,41 @@ extension SnapshotTests {
     | North[^note] | 12 |
 
     [^1]: The first note.
-    [^2]: The second.
-    [^note]: A named note.
+    [^2]: The second, with a list:
+
+        - one
+        - two
+
+    [^note]: A named note, citing [^1].
 
     """
 
     @Test
     @MainActor
     func renderedFootnoteMarkers() {
-        assertBothAppearances(BlockDocument(markdown: Self.footnoteDocument), size: CGSize(width: 520, height: 330))
+        assertBothAppearances(BlockDocument(markdown: Self.footnoteDocument), size: CGSize(width: 520, height: 470))
+    }
+
+    /// The first notes' block showing its source to edit, as the caret going into it shows it, the other rendered.
+    @Test
+    @MainActor
+    func revealedFootnote() {
+        assertBothAppearances(BlockDocument(markdown: Self.footnoteDocument, revealsFirstNote: true), size: CGSize(width: 520, height: 470))
     }
 }
 
 private struct BlockDocument: NSViewRepresentable {
     let markdown: String
+    var revealsFirstNote = false
 
     func makeNSView(context: Context) -> BlockListView {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
         list.isEditable = true
-        list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        list.setDocument(document)
+        if revealsFirstNote, let note = document.leaves.indices.first(where: { document.leaves[$0].kind == .raw(.footnoteDefinition) }) {
+            list.revealSource(ofLeaf: note)
+        }
         return list
     }
 

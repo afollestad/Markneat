@@ -105,7 +105,7 @@ extension BlockListView {
         }
     }
 
-    /// A plain click at `found` in a read-only file shows rendered HTML whose source find showed rendered again, as a
+    /// A plain click at `found` in a read-only file shows a rendered block whose source find showed rendered again, as a
     /// click elsewhere would by taking the keyboard in an editable file, with the clicked block held still under the
     /// pointer (a Shift-click extends from the source, which stays showing for it). Returns where `event` presses in the
     /// canvas now: held still by scrolling, the clicked block is elsewhere in it, and the gap below a divider is measured

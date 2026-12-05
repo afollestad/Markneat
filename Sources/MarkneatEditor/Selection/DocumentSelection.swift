@@ -20,7 +20,7 @@ struct DocumentSelection: Equatable {
     var isEmpty: Bool { anchor == focus }
 
     /// The range to copy or delete: an end at the start of a block holding no text, or one a selection takes whole or not
-    /// at all (`shownWhole`: rendered HTML, a block too large to show whole), leaves that block out (it ends at the end
+    /// at all (`shownWhole`: a rendered block, a block too large to show whole), leaves that block out (it ends at the end
     /// of the one before), and a start at the end of one leaves it out too, as they show. `nil` when nothing's left.
     func deletable(in document: MarkdownDocument, shownWhole: (Leaf) -> Bool) -> (start: DocumentPosition, end: DocumentPosition)? {
         var (start, end) = (start, end)

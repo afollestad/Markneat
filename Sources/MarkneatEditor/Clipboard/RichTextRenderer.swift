@@ -25,7 +25,10 @@ nonisolated enum RichTextRenderer {
             default:
                 break
             }
-            let rendered = BlockRenderer.render(leaf, segment: 0, segments: 1, in: document, theme: theme)
+            // A note copies as its source, which a rendered one's text leaves out (its label, as a marker's cell).
+            let rendered = BlockRenderer.render(
+                leaf, segment: 0, segments: 1, in: document, theme: theme, revealsSource: leaf.kind == .raw(.footnoteDefinition)
+            )
             let block = NSMutableAttributedString(attributedString: rendered.text)
             plain(block)
             if let marker = marker(of: leaf, after: previous) {

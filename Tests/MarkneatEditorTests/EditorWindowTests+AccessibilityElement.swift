@@ -68,12 +68,12 @@ extension EditorWindowTests {
         let editing = Editing("<p align=\"center\">\(words)</p>\n\nAfter.\n")
         defer { editing.close() }
         let list = editing.list
-        #expect(list.showsRenderedHTML(editing.document.leaves[0]))
+        #expect(list.showsRendered(editing.document.leaves[0]))
         editing.window.makeFirstResponder(nil)
         list.scroll(toLeaf: 0, offset: 1_000)
         let shown = list.contentView.bounds.origin
         list.canvas.setAccessibilityFocused(true)
-        #expect(list.showsRenderedHTML(editing.document.leaves[0]))
+        #expect(list.showsRendered(editing.document.leaves[0]))
         #expect(list.contentView.bounds.origin == shown)
         #expect(editing.window.firstResponder === list.canvas)
     }

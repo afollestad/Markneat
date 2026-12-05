@@ -12,17 +12,17 @@ extension BlockListView {
             return false
         }
         let leaf = document.leaves[leafIndex]
-        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsRenderedHTML(leaf)
+        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsRendered(leaf)
     }
 
     /// Whether a selection takes `leaf` whole or not at all, by the side of it an end is on, as its highlight shows:
-    /// rendered HTML, which shows other than its text, and a block too large to show whole, with no caret to end one
+    /// a rendered block, which shows other than its text, and a block too large to show whole, with no caret to end one
     /// inside it. Deleting from a block before to the start of one, which would join it, leaves it be.
     func selectsWhole(_ leaf: Leaf) -> Bool {
-        showsRenderedHTML(leaf) || segmented[leaf.id] != nil
+        showsRendered(leaf) || segmented[leaf.id] != nil
     }
 
-    /// Whether leaf `index`'s block can be given the caret: one that holds it, or rendered HTML, which shows its source
+    /// Whether leaf `index`'s block can be given the caret: one that holds it, or a rendered block, which shows its source
     /// to take it (`placeCaret(at:)`, while the list is editable). A divider, a table's delimiter row, and a block too
     /// large to show whole take none.
     func takesCaret(_ leafIndex: Int) -> Bool {
@@ -86,13 +86,13 @@ extension BlockListView {
         }
     }
 
-    /// `position` as a selection's end in rendered HTML, which shows none of the source its offsets count in: at its
+    /// `position` as a selection's end in a rendered block, which shows none of the source its offsets count in: at its
     /// start, or else its end, as `caretLine` draws it, so what Delete or Copy takes is what's highlighted. (An offset
     /// inside it comes from its source, shown while it was edited.) Other blocks that hold no caret keep theirs: a
     /// table row's or a segment's are in text they show, where Find steps on from a match.
     func snapped(_ position: DocumentPosition) -> DocumentPosition {
         guard position.offset != 0, let document, position.index >= 0, position.index < document.leaves.count,
-              showsRenderedHTML(document.leaves[position.index]) else {
+              showsRendered(document.leaves[position.index]) else {
             return position
         }
         return DocumentPosition(index: position.index, offset: length(ofLeaf: position.index))

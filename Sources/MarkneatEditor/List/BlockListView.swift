@@ -80,10 +80,10 @@ public final class BlockListView: NSScrollView {
     var listNumbers: [UInt64: [UInt64: Int]] = [:]
     /// Set while pasted text goes into a block as typing would.
     var isPastingText = false
-    /// The HTML block showing its source to be edited rather than what it renders to (`BlockListView+HTMLBlocks.swift`).
+    /// The HTML block or footnote showing its source to be edited rather than rendered (`BlockListView+RenderedBlocks.swift`).
     var revealedBlock: BlockID?
-    /// Whether each HTML block asked about renders (`showsRenderedHTML`), until it changes.
-    var rendersHTML: [BlockID: Bool] = [:]
+    /// Whether each HTML block or footnote asked about renders (`showsRendered`), until it changes.
+    var rendersSource: [BlockID: Bool] = [:]
     /// How far each code block is scrolled sideways, so its segments scroll as one and it's where it was when it scrolls
     /// back into view (`codeBlockDidScroll`).
     var codeScrollOffsets: [BlockID: CGFloat] = [:]
@@ -296,7 +296,7 @@ public final class BlockListView: NSScrollView {
         // In the model's content: a block can show more (`BlockListView+ShownOffsets.swift`), which no block shown afresh
         // shows.
         let caret = keepingPlace ? caretPosition().map(contentPosition(ofShown:)) : nil
-        // Before the caches go: it asks whether its block shows rendered HTML, which would fill them from this document.
+        // Before the caches go: it asks whether its block shows rendered, which would fill them from this document.
         keepPlace(acrossReload: keepingPlace)
         let previous = self.document
         stickyX = nil
@@ -311,7 +311,7 @@ public final class BlockListView: NSScrollView {
         let hadKeyboard = cardHadKeyboard || (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
         renderCache.removeAll()
         listNumbers.removeAll()
-        rendersHTML.removeAll()
+        rendersSource.removeAll()
         forgetTableWidths()
         columnChanges = TableColumnChanges()
         if !keepingPlace {

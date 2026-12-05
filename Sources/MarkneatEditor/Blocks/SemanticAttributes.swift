@@ -3,9 +3,10 @@ import MarkneatKit
 
 /// What a block's text means, carried on its attributed string beside how it looks: one attribute per inline span
 /// (`spanKey(_:)`), one per run whose exact Markdown is known (`origin`), a marker on the zero-width space an empty
-/// block shows (`placeholder`), and one on the break after each of a table row's cells (`cellEnd`). Presentation
-/// (fonts, colors) is derived from them (`BlockRenderer.applyPresentation`), and `InlineExtractor` rebuilds the
-/// block's `InlineContent` from them after an edit.
+/// block shows (`placeholder`), one on the break after each of a table row's cells (`cellEnd`), and one on a rendered
+/// note's link back (`footnoteBacklink`). Presentation (fonts, colors) is derived from them
+/// (`BlockRenderer.applyPresentation`), and `InlineExtractor` rebuilds the block's `InlineContent` from them after an
+/// edit.
 ///
 /// Each span is its own key holding a `SpanToken`, so typed text joins exactly the spans the typing rules give it
 /// (`TextBlockView+Typing.swift`), and two spans of the same style side by side stay two.
@@ -16,6 +17,8 @@ nonisolated enum SemanticAttributes {
     /// The line break ending each of a table row's cells, which is no text of the cell's: it ends the paragraph its
     /// column's `NSTextTableBlock` lays out.
     static let cellEnd = NSAttributedString.Key("markneat.cellEnd")
+    /// The link back from a footnote shown rendered to where it's named, holding the note's label as written.
+    static let footnoteBacklink = NSAttributedString.Key("markneat.footnoteBacklink")
 
     static func spanKey(_ number: Int) -> NSAttributedString.Key {
         NSAttributedString.Key(spanPrefix + String(number))

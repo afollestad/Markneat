@@ -58,6 +58,8 @@ public enum EditorMetrics {
     /// How far a footnote marker's baseline sits above its text's, in em of that text, at most: it rises only as far as
     /// the faces the text beside it may be in leave room (`FootnoteCell`).
     public static let footnoteRise: CGFloat = 0.33
+    /// The least space between a footnote's marker and its text where the note shows in place, in em.
+    public static let footnoteMarkerGap: CGFloat = 0.5
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {

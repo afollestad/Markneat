@@ -12,7 +12,7 @@ struct MountedBlock {
     /// The view's width, which every item of the same depth shares.
     let width: CGFloat
     var height: CGFloat
-    /// The `generation` the view was filled in, or -1 when it's to be shown afresh (`BlockListView+HTMLBlocks.swift`).
+    /// The `generation` the view was filled in, or -1 when it's to be shown afresh (`BlockListView+RenderedBlocks.swift`).
     var generation: Int
     /// Per container frame: whether the previous item sits in the same one (a quote's bar runs up through the gap), and
     /// whether this item opens it (a list item's marker goes beside it).

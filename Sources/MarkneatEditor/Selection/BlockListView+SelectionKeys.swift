@@ -342,7 +342,7 @@ extension BlockListView {
         #selector(NSResponder.insertTab(_:))
     ]
 
-    /// The selection gives way to the caret at `position`: in rendered HTML, which shows its source, and beside a block
+    /// The selection gives way to the caret at `position`: in a rendered block, which shows its source, and beside a block
     /// that takes none (`placeCaret(nearest:backward:)`).
     func collapse(to position: DocumentPosition, backward: Bool) {
         selection = nil

@@ -44,9 +44,9 @@ nonisolated enum BlockAppearance: Sendable, Equatable {
 }
 
 /// Builds each display item's attributed text from the document. Paragraphs and headings show their inline styles, code
-/// and front matter show on a panel, dividers as a rule, table rows as their cells in `table`'s columns, and an HTML
-/// block as what it renders to (`HTMLDisplay`) unless it's being edited (`revealsSource`) or holds HTML the view doesn't
-/// render; anything else shows its source as text.
+/// and front matter show on a panel, dividers as a rule, table rows as their cells in `table`'s columns, an HTML block
+/// as what it renders to (`HTMLDisplay`) and a footnote as its notes, each unless it's being edited (`revealsSource`) or
+/// holds what the view doesn't render; anything else shows its source as text.
 ///
 /// Nonisolated and pure, so the off-main measurer renders exactly what the view on screen shows.
 nonisolated enum BlockRenderer {
@@ -75,6 +75,9 @@ nonisolated enum BlockRenderer {
         images: ImageContext? = nil,
         table: TableLayout? = nil
     ) -> RenderedBlock {
+        if !revealsSource, rawText == nil, let text = renderedSource(of: leaf, in: document, theme: theme, images: images) {
+            return RenderedBlock(text: text, appearance: .text, topPadding: 0, bottomPadding: 0, sidePadding: 0)
+        }
         switch leaf.kind {
         case .empty:
             // A container with nothing in it yet takes typing as a paragraph does.
@@ -110,12 +113,7 @@ nonisolated enum BlockRenderer {
             block.language = "yaml"
             return block
         case .htmlBlock:
-            let source = text(of: leaf, segment: segment, rawText, in: document)
-            if !revealsSource, rawText == nil, let display = HTMLDisplay(html: source) {
-                let text = htmlText(display, theme: theme, images: images)
-                return RenderedBlock(text: text, appearance: .text, topPadding: 0, bottomPadding: 0, sidePadding: 0)
-            }
-            var block = raw(source, panel: false, theme: theme, segment: segment, segments: segments)
+            var block = raw(text(of: leaf, segment: segment, rawText, in: document), panel: false, theme: theme, segment: segment, segments: segments)
             block.language = "html"
             return block
         case .thematicBreak:
@@ -128,9 +126,40 @@ nonisolated enum BlockRenderer {
         }
     }
 
-    /// Whether `leaf` shows as what its HTML renders to rather than its source, when it isn't being edited.
-    static func rendersHTML(_ leaf: Leaf, in document: MarkdownDocument) -> Bool {
-        leaf.kind == .htmlBlock && HTMLDisplay(html: rawText(of: leaf, in: document)) != nil
+    /// Whether a block of `kind` may show rendered (`rendersSource(_:in:)`): HTML and footnotes. Whatever else holds
+    /// that a block shows rendered asks this first, so it never shows rendered text as though it were the source.
+    static func mayRender(_ kind: LeafKind) -> Bool {
+        kind == .htmlBlock || kind == .raw(.footnoteDefinition)
+    }
+
+    /// Whether `leaf` shows rendered rather than as its source, when it isn't being edited: HTML as what it renders to,
+    /// a footnote as its notes (`shownNotes(of:in:)`).
+    static func rendersSource(_ leaf: Leaf, in document: MarkdownDocument) -> Bool {
+        switch leaf.kind {
+        case .htmlBlock:
+            HTMLDisplay(html: rawText(of: leaf, in: document)) != nil
+        case .raw(.footnoteDefinition):
+            shownNotes(of: leaf, in: document) != nil
+        default:
+            false
+        }
+    }
+
+    /// What `leaf` shows rendered (`rendersSource(_:in:)`), or `nil` where it shows its source.
+    private static func renderedSource(
+        of leaf: Leaf,
+        in document: MarkdownDocument,
+        theme: EditorTheme,
+        images: ImageContext?
+    ) -> NSAttributedString? {
+        switch leaf.kind {
+        case .htmlBlock:
+            HTMLDisplay(html: rawText(of: leaf, in: document)).map { htmlText($0, theme: theme, images: images) }
+        case .raw(.footnoteDefinition):
+            shownNotes(of: leaf, in: document).map { noteText($0, theme: theme, images: images) }
+        default:
+            nil
+        }
     }
 
     private static func text(of leaf: Leaf, segment: Int, _ rawText: SegmentedText?, in document: MarkdownDocument) -> String {

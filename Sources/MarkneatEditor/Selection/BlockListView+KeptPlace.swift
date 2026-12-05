@@ -6,7 +6,7 @@ import MarkneatKit
 /// a pooled view, showing another block or none, no longer holds.
 extension BlockListView {
     /// The blocks selected whole, or the selection or caret in the block that last had the keyboard, while that still
-    /// shows text that takes one: rendered HTML shown again, in the view that showed its source, keeps a selection that
+    /// shows text that takes one: a rendered block shown again, in the view that showed its source, keeps a selection that
     /// counts in source. What shows selected with the keyboard elsewhere, which the status
     /// bar counts: not a selection kept once its block's view was pooled (`keptPlace`), which shows nowhere. In what the
     /// blocks show, as `commandRange()` is.
