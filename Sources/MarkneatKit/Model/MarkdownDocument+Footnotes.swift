@@ -93,7 +93,7 @@ extension MarkdownDocument {
     /// (`BlockWalker.splitLeadingDefinitions()`): on the lines of the definitions it starts with, and on those after
     /// them where they open a footnote, a block of its own, not where they read as a paragraph; none where it starts
     /// with no definition. Not on its first line: one opening as a footnote's is a link's after a task's box
-    /// (`BlockWalker.isFootnoteDefinition(_:path:)`), the only place a link's definition leaf opens so.
+    /// (`BlockWalker.isFootnoteDefinition(_:path:startingOn:)`), the only place a link's definition leaf opens so.
     private static func labelsAmongLinkDefinitions(in text: ArraySlice<UInt8>) -> [ArraySlice<UInt8>] {
         let paragraph = definitionText(of: String(utf8: text))
         let parsed = CMarkReferences.leadingDefinitions(in: paragraph[...])

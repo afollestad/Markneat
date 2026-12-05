@@ -41,7 +41,7 @@ struct BlockWalker {
     /// takes in.
     var footnoteEnd: (start: Int, end: Int)?
     /// The task item walked last and its marker's line, where a block after its box can't be a footnote definition
-    /// (`isFootnoteDefinition(_:path:)`). An item nested in it replaces it, but by then its own first block is walked.
+    /// (`isFootnoteDefinition(_:path:startingOn:)`). An item nested in it replaces it, but by then its own first block is walked.
     var taskBoxLine: (itemID: UInt64, line: Int)?
 
     init(source: SourceBuffer, firstLine: Int, identifiers: IdentifierAllocator) {
@@ -68,7 +68,7 @@ struct BlockWalker {
         case CMARK_NODE_LIST:
             walkList(node, path: path, span: span)
         case CMARK_NODE_PARAGRAPH:
-            if isFootnoteDefinition(node, path: path) {
+            if isFootnoteDefinition(node, path: path, startingOn: start) {
                 appendLeaf(.raw(.footnoteDefinition), node: node, path: path, span: span, summary: .zero)
                 measureTextLeaf()
             } else {

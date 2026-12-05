@@ -85,8 +85,19 @@ extension BlockWalker {
     /// (`- [ ] [^1]: A.` defines no note, but a link's definition for `^1`, and a note there would take in the code under
     /// it). A box alone on its line leaves the next line a block's start. An edit taking the text off the box's line (the
     /// box removed, the item outdented or restyled) keeps its kind, so its save reads the file, now a note there, again.
-    func isFootnoteDefinition(_ node: CMarkNode, path: ContainerPath) -> Bool {
-        !followsTaskBox(startingOn: absoluteLine(node.startLine), in: path) && Self.startsFootnoteDefinition(bytesFromStart(of: node))
+    ///
+    /// `start` is the line the walk places the paragraph on. One a table split off reports no position of its own
+    /// (`startLine(of:at:)`), and read by it would answer for the first line parsed: every paragraph right above a
+    /// table a note, in a document a note opens. Its line is read past its containers' prefixes instead.
+    func isFootnoteDefinition(_ node: CMarkNode, path: ContainerPath, startingOn start: Int) -> Bool {
+        guard !followsTaskBox(startingOn: start, in: path) else {
+            return false
+        }
+        guard node.startLine > 0 else {
+            let line = ContentExtractor(source: source).extract(kind: .paragraph, containers: path, range: source.range(ofLines: start...start))
+            return Self.startsFootnoteDefinition(line.text)
+        }
+        return Self.startsFootnoteDefinition(bytesFromStart(of: node))
     }
 
     /// Whether a block starting on `line` in `path` follows its task item's box, on the box's line.
@@ -114,7 +125,7 @@ extension BlockWalker {
         var reason = RawReason.unclaimed
         // A footnote defines no link, even where cmark (footnotes off) reads `[^label]: x` as a link's definition; its
         // label is read once the leaves are (`MarkdownDocument.readFootnoteLabels()`). On a task's box's line, it's a
-        // link's, as anywhere else no block starts (`isFootnoteDefinition(_:path:)`).
+        // link's, as anywhere else no block starts (`isFootnoteDefinition(_:path:startingOn:)`).
         if content.starts(with: Array("[^".utf8)), !followsTaskBox(startingOn: lines.lowerBound, in: path) {
             reason = .footnoteDefinition
         } else {

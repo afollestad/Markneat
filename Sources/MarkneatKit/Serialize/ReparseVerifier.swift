@@ -193,7 +193,7 @@ struct BlockSignature: Equatable, CustomStringConvertible {
             return "row+table"
         case .raw(let reason):
             // A note, apart from other raw text: one whose line an edit put a task's box on reads as none, and text after a
-            // box the edit took away reads as one (`BlockWalker.isFootnoteDefinition(_:path:)`), its label with it.
+            // box the edit took away reads as one (`BlockWalker.isFootnoteDefinition(_:path:startingOn:)`), its label with it.
             return reason == .footnoteDefinition ? "raw footnote" : "raw"
         // Named here rather than described (`"\(kind)"`), which reflects on the value at every block a save checks.
         case .paragraph:

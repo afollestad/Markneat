@@ -33,6 +33,22 @@ extension MarkdownParserTests {
         #expect(document.references.definitions.isEmpty == !source.hasPrefix("[a]"))
     }
 
+    /// A paragraph a table follows right after is read by its own line, in a quote or an item too: cmark's table
+    /// extension gives it no position, and read by that it would answer for the document's first line, a note's.
+    @Test(arguments: ["", "> ", "- "])
+    func aParagraphRightAboveATableIsNoNoteWhereTheDocumentOpensWithOne(_ prefix: String) {
+        let continuation = prefix == "- " ? "  " : prefix
+        let table = "\(prefix)See[^a] the table\n\(continuation)| h | x |\n\(continuation)| - | - |\n"
+        let document = MarkdownParser.parse(SourceBuffer("[^a]: Note a.\n\n" + table))
+        #expect(document.leaves.map { $0.kind.tableID != nil } == [false, false, true, true])
+        #expect(document.leaves[1].kind == .paragraph)
+        #expect(document.content(at: 1).asInline.spans.map(\.style) == [.footnoteReference(label: "a")])
+
+        // And a note there is one, whatever the document opens with.
+        let note = MarkdownParser.parse(SourceBuffer("Text.\n\n\(prefix)[^b]: Note b.\n\(continuation)| h | x |\n\(continuation)| - | - |\n"))
+        #expect(note.references.footnotes == ["^b"])
+    }
+
     @Test
     func aFootnoteDefinedIsLookedUpByItsLabelAsWritten() {
         let document = MarkdownParser.parse(SourceBuffer("See [^Note].\n\n[^note]: A note.\n"))
