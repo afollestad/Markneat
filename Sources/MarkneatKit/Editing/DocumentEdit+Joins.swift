@@ -36,6 +36,24 @@ extension MarkdownDocument {
         !kind.holdsInlineText && endKind.holdsInlineText && tail.showsMoreThanItsText
     }
 
+    /// The leaf at `start` made `head` followed by `tail`, the leaves after it through `end` removed. Returns where the
+    /// two meet. `head` and `tail` were read while the notes among those leaves were defined: their markers for one
+    /// that went are written back as the text they now read as, and the meeting place is past what `head`'s went back
+    /// to, not inside it, where the next key would split a `[^1]`.
+    mutating func joining(_ head: LeafContent, _ tail: LeafContent, from start: Int, through end: Int) -> DocumentPosition {
+        let before = references
+        let joined = Self.join(head, tail, as: leaves[start].kind)
+        removeLeaves((start + 1)..<(end + 1))
+        replaceContent(at: start, with: joined)
+        followFootnotes(from: before)
+        let joint = DocumentPosition(index: start, offset: head.length)
+        // A marker's text is longer than the marker, so most joins, turning none back, stop here.
+        guard leaves[start].summary.displayLength != joined.length else {
+            return joint
+        }
+        return position(of: joint, relinkedFrom: Array(PlainTextProjection.text(of: joined).utf16))
+    }
+
     /// A delete from inside an HTML block's source, at `start`, to `end` in a later text block: what's left of the HTML,
     /// with the rest of the other block (joined, in the HTML's containers, as any join is) or kept apart from it
     /// (`apart`, a paragraph showing links, in the same containers), may no longer read as HTML (`<!-- note -->` cut to

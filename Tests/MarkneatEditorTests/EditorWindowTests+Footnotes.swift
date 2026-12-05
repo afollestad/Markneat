@@ -192,6 +192,31 @@ extension EditorWindowTests {
         #expect(marker?.accessibilityLabel() == "Footnote 1")
     }
 
+    /// A selection from a paragraph, over its marker's note, into the next paragraph, deleted: the marker goes back to
+    /// its text, the caret stays where the two paragraphs met, and typing goes on from there.
+    @Test
+    func deletingAcrossANoteTurnsItsMarkerToText() {
+        let editing = Editing("Claim[^1] and more.\n\n[^1]: Source.\n\nNext paragraph.\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 4))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.text(0) == "Claim[^1] paragraph.")
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 9))
+        editing.type(",")
+        #expect(editing.markdown == "Claim[^1], paragraph.\n")
+    }
+
+    /// Typing over a selection from past a marker, over its note, to a divider puts what's typed after the marker's text,
+    /// not inside it.
+    @Test
+    func typingOverANoteGoesAfterItsMarkersText() {
+        let editing = Editing("Claim[^1] and more.\n\n[^1]: Source.\n\n---\n\nNext\n")
+        defer { editing.close() }
+        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 0))
+        editing.list.canvas.insertText("X")
+        #expect(editing.markdown == "Claim[^1]X\n\nNext\n")
+    }
+
     /// A block holding a marker dragged by its handle below another keeps its marker, written as it was.
     @Test
     func aBlockDraggedKeepsItsMarker() throws {

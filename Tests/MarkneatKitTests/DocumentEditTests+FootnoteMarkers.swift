@@ -51,6 +51,42 @@ extension DocumentEditTests {
         expectReadsAsSaved(document)
     }
 
+    /// A selection from one paragraph into a later one, deleted with the note between them, leaves the marker either
+    /// end held as text: both ends were read while the note was still defined. The caret stays where the two met.
+    @Test(arguments: [
+        ("Claim[^1] and more.\n\n[^1]: Source.\n\nNext paragraph.\n", 6, 4, "Claim[^1] paragraph.", 9),
+        ("Claim and more.\n\n[^1]: Source.\n\nNext[^1] paragraph.\n", 5, 0, "ClaimNext[^1] paragraph.", 5)
+    ])
+    func aNoteDeletedBetweenJoinedParagraphsTurnsTheirMarkersToText(_ markdown: String, start: Int, end: Int, joined: String, caret: Int) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let joint = document.delete(from: DocumentPosition(index: 0, offset: start), to: DocumentPosition(index: 2, offset: end))
+        #expect(joint == DocumentPosition(index: 0, offset: caret))
+        #expect(document.references.footnotes.isEmpty)
+        #expect(document.leaves.count == 1)
+        #expect(document.content(at: 0).asInline.text == joined)
+        #expect(markerLabels(document.content(at: 0)).isEmpty)
+        expectReadsAsSaved(document)
+    }
+
+    /// A selection deleted with a note or a link's definition in it, where what's left of its first block joins nothing
+    /// (it ends in a note shown whole or at a divider, or starts in a table's row, never cut): the caret goes to that
+    /// block's end as it reads now, past the text its marker or link went back to.
+    @Test(arguments: [
+        ("Claim[^1] and more.\n\n[^1]: Source.\n", [0, 10, 1, 13], Set([1]), "Claim[^1] and"),
+        ("Claim[^1] and more.\n\n[^1]: Source.\n\n---\n", [0, 10, 2, 0], Set<Int>(), "Claim[^1] and"),
+        ("See [docs]\n\n[docs]: /u\n\n---\n", [0, 8, 2, 0], Set<Int>(), "See [docs]"),
+        ("| A | B |\n| --- | --- |\n| x | see[^1] |\n\n[^1]: Source.\n", [2, 1, 3, 13], Set([3]), "x\tsee[^1]")
+    ])
+    func aDefinitionDeletedPastABlockCarriesTheCaretToItsEnd(_ markdown: String, ends: [Int], whole: Set<Int>, left: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let start = DocumentPosition(index: ends[0], offset: ends[1])
+        let caret = document.delete(from: start, to: DocumentPosition(index: ends[2], offset: ends[3]), whole: whole)
+        #expect(document.references.footnotes.isEmpty)
+        #expect(PlainTextProjection.text(of: document.content(at: start.index)) == left)
+        #expect(caret == DocumentPosition(index: start.index, offset: left.utf16.count))
+        expectReadsAsSaved(document)
+    }
+
     /// Text typed before its note is defined turns into markers once it is, and back once the note is deleted.
     @Test
     func aNoteAddedAndDeletedTurnsTypedTextAround() {

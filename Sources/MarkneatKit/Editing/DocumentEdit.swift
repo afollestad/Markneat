@@ -271,13 +271,14 @@ extension MarkdownDocument {
             if apart {
                 literalizingCutHTML(at: start.index, head: head, cutFrom: first.length)
             }
-            return DocumentPosition(index: start.index, offset: head.length)
+            // What's left of the start ends at the caret (a row is never cut), as it reads now: a marker or link in it
+            // whose definition went is text again, and longer. A block shown whole stays as it was, the caret in it.
+            return DocumentPosition(index: start.index, offset: whole.contains(start.index) ? head.length : content(at: start.index).length)
         }
         let endContainers = leaves[end.index].containers
-        removeLeaves((start.index + 1)..<(end.index + 1))
-        replaceContent(at: start.index, with: Self.join(head, tail, as: kind))
+        let joint = joining(head, tail, from: start.index, through: end.index)
         settle(endContainers, joinedInto: start.index, now: settling, ended: &ended)
-        return DocumentPosition(index: start.index, offset: head.length)
+        return joint
     }
 
     /// `delete(from:to:whole:)` within the leaf at `index`, between two offsets in it.
