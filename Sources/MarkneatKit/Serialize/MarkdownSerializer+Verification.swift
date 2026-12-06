@@ -116,7 +116,8 @@ extension Writer {
     }
 
     /// Where a window starting at `leaf` begins: at the marker line of an item opening on its own line before it, or
-    /// else its body. The separator's other lines stay out: on their own they'd reopen the quotes of the block before.
+    /// else its body. The separator's other lines stay out: some would reopen the quotes of the block before, and the
+    /// body opens its own.
     func windowStart(at leaf: Leaf) -> Int {
         var start = leaf.triviaRange.lowerBound
         for line in Self.lines(of: output[leaf.triviaRange]) {

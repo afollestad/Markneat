@@ -1,7 +1,7 @@
 import Foundation
 
-/// Reference definitions, which cmark drops from its tree: as whole paragraphs they leave lines no node covers, and at
-/// the start of a paragraph or setext heading they sit inside that node's lines.
+/// Reference definitions, which cmark drops from its tree: as whole paragraphs they leave lines no node covers, or that a
+/// setext heading's span runs onto, and at the start of a paragraph or setext heading they sit inside that node's lines.
 extension BlockWalker {
     /// Turns runs of lines in `lines` that hold more than `path`'s prefixes into raw leaves. Lines of nothing but
     /// container syntax (the bare `>` a quote can end with) are separators, not content.
@@ -23,9 +23,8 @@ extension BlockWalker {
         }
     }
 
-    /// Ends the last leaf, a setext heading, on its underline. cmark ends one on the line that closes it, which the next
-    /// block's start cuts off (`walk`); a paragraph of reference definitions leaves no block, and its line, read as the
-    /// underline, would go with the heading's next edit.
+    /// Ends the last leaf, a setext heading, on its underline: a paragraph of reference definitions leaves no block to cut
+    /// it off (`walk`), and its line, read as the underline, would go with the heading's next edit.
     mutating func trimLinePastUnderline() {
         guard let last = leaves.last, last.lines.count > 2 else {
             return

@@ -124,7 +124,6 @@ struct MarkdownParserTests {
         #expect(document.references.definition(for: "B")?.destination == "/two")
     }
 
-    /// cmark's tree holds nothing for the definition, so nothing ends the heading before it.
     @Test(arguments: [
         ("Title\n---\n[x]: /u\n", "Title"),
         ("Two\nlines\n===\n[x]: /u\n\nSee [x].\n", "Two lines"),
@@ -140,6 +139,14 @@ struct MarkdownParserTests {
         let saved = MarkdownSerializer.serialize(document)
         #expect(String(utf8: saved.bytes).contains("[x]: /u"))
         #expect(!saved.isReparsed)
+    }
+
+    @Test
+    func aSetextHeadingBeforeAParagraphKeepsItsUnderline() {
+        let document = MarkdownParser.parse(SourceBuffer("Two\r\nlines\r\n===\r\nText\r\n"))
+        #expect(document.leaves.map(\.kind.name) == ["heading", "paragraph"])
+        #expect(document.displayText(at: 0) == "Two lines")
+        #expect(document.displayText(at: 1) == "Text")
     }
 
     @Test

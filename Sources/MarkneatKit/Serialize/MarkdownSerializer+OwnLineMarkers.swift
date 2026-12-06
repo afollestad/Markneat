@@ -1,9 +1,10 @@
 import Foundation
 
-/// Item markers written on lines of their own, in the separator before a leaf's first line, as a parse reads them there.
-/// cmark-gfm reads a task box only right before its item's own paragraph, on a line that item's marker starts: before
-/// anything else (`- [ ] ` then a heading) the marker and box get a line of their own, and so does the marker of an item
-/// opening before it on the same line (`- - [ ] b` is text; `-` then `  - [ ] b` is a task).
+/// Container markers on lines of their own in the separator before a leaf's first line, as a parse reads them there:
+/// item markers, and the bare `>` lines that open a leaf's quotes. cmark-gfm reads a task box only right before its
+/// item's own paragraph, on a line that item's marker starts: before anything else (`- [ ] ` then a heading) the marker
+/// and box get a line of their own, and so does the marker of an item opening before it on the same line (`- - [ ] b`
+/// is text; `-` then `  - [ ] b` is a task).
 extension Writer {
     /// Writes the marker of each item in `containers`, from `opening` on, that needs a line of its own before a leaf of
     /// `kind` (`ownLineMarker`), one per line. Returns `containers` with those items marked as opening on a line of

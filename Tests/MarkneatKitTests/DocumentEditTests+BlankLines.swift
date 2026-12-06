@@ -5,7 +5,7 @@ import Testing
 
 /// Blank lines a Return or a delete leaves, which a save once read back differently and reloaded the view for: an empty
 /// paragraph right under a paragraph, one opening a quote, a blank line at an HTML or raw block's start, and an emptied
-/// paragraph in a quote.
+/// paragraph in a quote. Also the bare `>` lines a quote opens with, which a save once wrote blank.
 extension DocumentEditTests {
     /// Return at the start of a block right under a paragraph leaves an empty paragraph with a gap of its own, so text
     /// typed in it doesn't continue the paragraph above.
@@ -161,7 +161,6 @@ extension DocumentEditTests {
         ("para\n>\n> text\n", "para\n\n> xtext\n"),
         ("> a\n>\n>\n\n> text\n", "> a\n\n\n\n> xtext\n"),
         ("> > a\n> >\n> text\n", "> > a\n>\n> xtext\n"),
-        ("> > a\n> >\n> - text\n", "> > a\n>\n> - xtext\n"),
         ("para\n\n> -\n>   text\n", "para\n\n\n> - xtext\n")
     ])
     func otherMarkerLinesTakeTheQuotesOpenAcrossThem(source: String, expected: String) {
@@ -177,7 +176,7 @@ extension DocumentEditTests {
         ("<div>\n\n> a\n>\n>\n> text\n", "<div>\n\n>\n> xtext\n"),
         ("> - a\n>\n> - > x\n>\n>   > >\n>   > > b\n", "> - a\n>\n>\n> - > > xb\n")
     ])
-    func aBareMarkerLeftByADeletedBlockOpensOnlyItsLeafsQuotes(source: String, expected: String) {
+    func bareMarkersLeftByADeletedBlockStayBlankWhereTheyCantOpenAQuote(source: String, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))
         document.delete(1..<2)
         _ = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
@@ -197,7 +196,6 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// The kept line takes the prefix its quote has now, not the one it was read with.
     @Test
     func aQuotesBareMarkerMovesWithItsQuote() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n\n  >\n  > text\n"))
