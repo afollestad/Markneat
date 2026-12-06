@@ -20,32 +20,14 @@ Built per the global `static-site-rules` skill, as a sibling of the Alveary, Chr
 
 ## Images
 
-### Screenshots
+Regenerate them with `main`'s `update-site-images` skill (`.agents/skills/update-site-images/SKILL.md`). Keep their steps there, not here, even where `static-site-rules` asks for recipes: this section holds only what the images must match.
 
-`images/{showcase,source,editing}-{light,dark}.webp` are 1920x1200 captures of the main window from `main`'s demo mode, which seeds a fixed Notes workspace (`DemoSeed`), so the alt text describes that data. To regenerate:
-
-1. On `main`, run `./scripts/screenshots.sh -b` as `DEVELOPMENT.md` there describes. It writes 2560x1600 PNGs of the window alone, with transparent rounded corners, to `.build/screenshots/<scene>-<light|dark>.png`.
-2. Convert each to sRGB, since the captures are Display P3 and `cwebp` drops the profile: `sips -m "/System/Library/ColorSync/Profiles/sRGB Profile.icc" <scene>-<theme>.png --out <srgb>.png`.
-3. Downscale by three quarters, which keeps both sides integral: `sips -z 1200 1920 <srgb>.png --out <tmp>.png`.
-4. `cwebp -lossless -z 9 -alpha_q 100 <tmp>.png -o images/<scene>-<theme>.webp`. Every capture shares one size, repeated in `.screenshot`'s and `.compare`'s `aspect-ratio` and each `<img>`'s `width`/`height`.
-5. `images/sidebar-<theme>.webp` is the top left 900x860 of the full-size sRGB `showcase` capture, kept at 2x: `cwebp -lossless -z 9 -alpha_q 100 -crop 0 0 900 860 <srgb>.png -o images/sidebar-<theme>.webp`. `sips` crops from the center, so crop with `cwebp`.
-6. Update the alt text if the demo data changed, and re-render the link preview if `showcase-dark.webp` or `source-dark.webp` did.
-
-### Exports
-
-`images/export-pdf.webp` and `images/export-html-{light,dark}.webp` are 680x880 renders of `Travel/Kyoto.md` as the app exports it. To regenerate:
-
-1. On `main`, open the demo in its light theme (`launch_demo_app showcase -DemoTheme light` from `scripts/lib/demo.sh`), and save File ▸ Export as PDF… and File ▸ Export as HTML…. The save panel's controls belong to a system process that automation can't read, so press Return in the app's own Save sheet (`cua-driver press_key`, in the foreground, at that sheet's window), or click Export by hand.
-2. Draw the PDF's first page on white at 680 pixels wide with a renderer that scales the page itself, such as Core Graphics' `CGPDFPage`; `sips` only enlarges its 72 dpi render. Then `cwebp -lossless -z 9`. The page is white in both themes, so it ships once.
-3. Capture `Kyoto.html`, beside its `Kyoto_files` folder, with headless Chrome at `--window-size=680,880 --force-device-scale-factor=1 --hide-scrollbars`, once with `--blink-settings=preferredColorScheme=1` and once with `--force-dark-mode`, then `cwebp -lossless -z 9` each.
-4. The three share one size, repeated in `.export-page img`'s `aspect-ratio` and each `<img>`'s `width`/`height`. Update the alt text if the demo data changed.
-
-### Icons
-
-- `images/app-icon-light.png` and `-dark.png` are `main`'s `docs/images/app-icon-light.png` and `-dark.png`, its `AppIcon.icon` renders at 256x256 in sRGB with the plate and corner mask baked in; copy them again when the icon changes. Keep both paths: af.codes loads each app's icons from its site by these names.
-- `favicon.png` is the light render at 96x96 in both themes (`sips -Z 96`); `apple-touch-icon.png` is it at 180x180, flattened onto opaque white, which `sips` can't do, so composite it with any tool that can.
+- `images/{showcase,source,editing}-{light,dark}.webp` are captures of `main`'s demo mode, which seeds a fixed Notes workspace (`DemoSeed`), so the alt text describes that data and the window's controls. They share one size, 1920x1200, repeated in `.screenshot`'s and `.compare`'s `aspect-ratio` and each `<img>`'s `width`/`height`. `images/sidebar-{light,dark}.webp`, a 900x860 crop of `showcase`, repeat theirs in `.excerpt img`'s `aspect-ratio` and its `<img>`.
+- `images/export-pdf.webp` and `images/export-html-{light,dark}.webp` are 680x880 renders of `Travel/Kyoto.md` as the app exports it, so their alt text describes that note. The size is repeated in `.export-page img`'s `aspect-ratio` and each `<img>`'s `width`/`height`.
+- `images/app-icon-light.png` and `-dark.png` are `main`'s `docs/images/` renders of `AppIcon.icon`: 256x256 sRGB with the plate and corner mask baked in, a size `index.html` and `og-image/og-image.html` repeat. Keep both paths: af.codes loads each app's icons from its site by these names, so once markneat.af.codes serves a new dark icon, re-render af.codes' link preview as af.codes' `AGENTS.md` says.
+- `favicon.png` is the light icon at 96x96 for both themes, a size `index.html`'s `sizes` repeats; `apple-touch-icon.png` is it at 180x180 on opaque white.
 - The header logo loads from `https://af.codes/images/af.png` on `--logo-circle`, whose values match af.codes and the other siblings; change them together.
 
 ### Link preview
 
-`images/og-image.png` is rendered by `og-image/render.sh` from `og-image/og-image.html`, which links the site's own common and dark sheets and freezes the comparison at a fixed `--split`. Re-render it in the same change as the name, tagline, dark colors, comparison, icon, `showcase-dark.webp` or `source-dark.webp`, then check `file images/og-image.png` reports 1200 x 630 RGB and view it.
+`images/og-image.png` is rendered by `og-image/render.sh` from `og-image/og-image.html`, which links the site's own common and dark sheets and freezes the comparison at a fixed `--split`. Re-render it in the same change as the name, tagline, dark colors, comparison, icon, `showcase-dark.webp` or `source-dark.webp`; it must stay a 1200 x 630 RGB PNG.

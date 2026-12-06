@@ -370,7 +370,7 @@ button:focus-visible {
    draw no frame; drop-shadow follows the alpha, and its tight first layer
    gives the light window an edge on the light page. 60rem keeps the 1920px
    captures at 2x. Every capture shares one size, which the aspect-ratio and
-   each <img>'s width and height repeat (AGENTS.md has the recipe). */
+   each <img>'s width and height repeat. */
 .screenshot {
     width: 100%;
     max-width: 60rem;
