@@ -29,10 +29,18 @@ if command -v caffeinate >/dev/null 2>&1; then
   keep_awake=(caffeinate -d -i)
 fi
 
-# The scripts' own Python tests, the release scripts' included, run with a full test run, not a filtered one.
+# The scripts' own Python tests, the release scripts' included, run with a full test run, not a filtered one. What they
+# print shows only when one fails.
 if [ ${#filters[@]} -eq 0 ]; then
-  python3 -I scripts/lib/provisioning_profile_tests.py
-  python3 -I -m unittest discover -s scripts/ci -p '*_tests.py'
+  mkdir -p "$logs_dir"
+  python_log="$logs_dir/python-tests.log"
+  if ! { python3 -I scripts/lib/provisioning_profile_tests.py &&
+    python3 -I -m unittest discover -s scripts/ci -p '*_tests.py'; } >"$python_log" 2>&1; then
+    cat "$python_log" >&2
+    echo "The scripts' Python tests failed (above, and in .build/logs/python-tests.log)." >&2
+    exit 1
+  fi
+  echo "python_tests: $(awk '/^Ran [0-9]+ tests? / { total += $2 } END { print total + 0 }' "$python_log") passed"
 fi
 
 # In CI, an event stream per test product lets `scripts/ci/show-unfinished-tests.py` say where a stalled run stopped,
@@ -47,12 +55,27 @@ fi
 run_filtered test ${keep_awake[@]+"${keep_awake[@]}"} swift test ${filters[@]+"${filters[@]}"} \
   ${event_stream[@]+"${event_stream[@]}"}
 
-# xcsift counts no skips, so a test whose `.enabled(if:)` fails on this Mac would pass quietly: list them, with reasons.
-# Byte for byte (`LC_ALL=C`): in a UTF-8 locale macOS awk stops at an invalid byte, which would end a passing run here.
-skipped=$(LC_ALL=C awk '/^➜ (Suite|Test) .* skipped/' "$logs_dir/test.log")
+# xcsift counts no skips, so a test whose `.enabled(if:)` fails on this Mac would pass quietly: list them, a line per
+# reason. Byte for byte (`LC_ALL=C`): in a UTF-8 locale macOS awk stops at an invalid byte, which would end a passing run
+# here.
+skipped=$(LC_ALL=C awk '
+  /^➜ (Suite|Test) .* skipped/ {
+    name = $0
+    sub(/^➜ (Suite|Test) /, "", name)
+    reason = "no reason given"
+    if (match(name, / skipped: /)) {
+      reason = substr(name, RSTART + RLENGTH)
+      name = substr(name, 1, RSTART - 1)
+    } else {
+      sub(/ skipped.*$/, "", name)
+    }
+    names[reason] = (reason in names) ? names[reason] ", " name : name
+  }
+  END { for (reason in names) print "  " reason ": " names[reason] }
+' "$logs_dir/test.log" | LC_ALL=C sort)
 if [ -n "$skipped" ]; then
   echo "skipped:"
-  echo "$skipped" | LC_ALL=C sed 's/^➜ /  /'
+  echo "$skipped"
 fi
 
 # A test process whose main run loop is stopped under a window test goes on (`Tests/MarkneatTestSupport/MainRunLoop.swift`),

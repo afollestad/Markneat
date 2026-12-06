@@ -38,7 +38,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 
 ### `xcsift` Output
 
-- `build.sh`, `test.sh`, and `snapshots.sh` pipe through `xcsift -f toon -w` when it is installed (`--no-xcsift` for raw output); treat TOON `status` and the `summary` counts as the result. Raw logs stay in `.build/logs/`.
+- `build.sh`, `test.sh`, and `snapshots.sh` pipe through `xcsift -f toon -w` when it is installed (`--no-xcsift` for raw output); treat TOON `status` and the `summary` counts as the result (`build.sh` prints none for a clean build). Raw logs stay in `.build/logs/`.
 - **`test.sh` fails when the `warnings` or `unreported_tests` count is non-zero, and in CI when a test process ended early** (`scripts/ci/show-unfinished-tests.py --check`). Fix the cause; never loosen the gate.
 - **Run tests through `test.sh`, never a bare `swift test`:** it holds the display awake, and AppKit animation and scrolling stall while the display sleeps.
 

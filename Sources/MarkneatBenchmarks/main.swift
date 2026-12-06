@@ -3,9 +3,9 @@ import Foundation
 @_spi(Benchmarks) import MarkneatEditor
 import MarkneatKit
 
-/// The arguments of `MarkneatBenchmarks` (`usage`), run by `scripts/benchmark.sh`. It prints a JSON report and writes it
-/// to DIR, with frames when asked for, and exits 1 when the run misses any of its targets (`Gates`), 2 on arguments it
-/// doesn't take.
+/// The arguments of `MarkneatBenchmarks` (`usage`), run by `scripts/benchmark.sh`. It writes a JSON report to DIR, with
+/// frames when asked for, and exits 1 when the run misses any of its targets (`Gates`) or can't write the report, 2 on
+/// arguments it doesn't take.
 struct Options {
     static let usage = """
         usage: MarkneatBenchmarks scroll [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] [--output DIR]
@@ -132,14 +132,23 @@ func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
     return (name, report)
 }
 
-func write<Report: Encodable>(_ report: Report, named name: String, to directory: URL) {
+/// Ends a run: its report to `<name>.json` in `directory`, and to standard output the gates it missed, how many passed,
+/// and where the report is. The file is the report's only copy, so a run that can't write it fails.
+func finish<Report: Encodable>(_ report: Report, named name: String, conditions: RunConditions, gates: [GateResult], in directory: URL) -> Never {
+    conditions.print()
+    print(Gates.summary(gates).joined(separator: "\n"))
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    let json = (try? encoder.encode(report)) ?? Data()
-    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try? json.write(to: directory.appendingPathComponent("\(name).json"))
-    FileHandle.standardOutput.write(json)
-    FileHandle.standardOutput.write(Data("\n".utf8))
+    let file = directory.appendingPathComponent("\(name).json")
+    do {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(report).write(to: file)
+    } catch {
+        FileHandle.standardError.write(Data("error: couldn't write \(file.path): \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+    print("report: \(file.path)")
+    exit(Gates.exitStatus(gates))
 }
 
 let options: Options
@@ -158,20 +167,11 @@ NSApplication.shared.setActivationPolicy(.prohibited)
 switch options.command {
 case "source":
     let report = SourceBenchmark.run(megabytes: options.megabytes)
-    write(report, named: "source-\(options.megabytes)mb", to: options.output)
-    report.conditions.print()
-    Gates.print(report.gates)
-    exit(Gates.exitStatus(report.gates))
+    finish(report, named: "source-\(options.megabytes)mb", conditions: report.conditions, gates: report.gates, in: options.output)
 case "edit":
     let report = EditBenchmark.run(megabytes: options.megabytes, only: options.scenario)
-    write(report, named: "edit-\(options.megabytes)mb", to: options.output)
-    report.conditions.print()
-    Gates.print(report.gates)
-    exit(Gates.exitStatus(report.gates))
+    finish(report, named: "edit-\(options.megabytes)mb", conditions: report.conditions, gates: report.gates, in: options.output)
 default:
     let scroll = runScroll(options)
-    write(scroll.report, named: scroll.name, to: options.output)
-    scroll.report.conditions.print()
-    Gates.print(scroll.report.gates)
-    exit(Gates.exitStatus(scroll.report.gates))
+    finish(scroll.report, named: scroll.name, conditions: scroll.report.conditions, gates: scroll.report.gates, in: options.output)
 }

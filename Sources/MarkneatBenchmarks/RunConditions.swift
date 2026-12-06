@@ -41,7 +41,7 @@ struct RunConditions: Codable {
         return warnings
     }
 
-    /// One line per condition on standard error, before the gates it casts doubt on.
+    /// One line per condition on standard error, before the verdict it casts doubt on.
     func print() {
         for warning in warnings {
             FileHandle.standardError.write(Data("warning: \(warning); frames run slower than the code alone makes them\n".utf8))

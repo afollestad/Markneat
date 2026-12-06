@@ -27,6 +27,7 @@ for arg in "$@"; do
       ;;
   esac
 done
+xcsift_flags+=(-q)
 
 # `--product` keeps test-only targets and their dependencies out of the app build.
 # The `+` guards keep macOS's bash 3.2 from treating an empty array as unbound under `set -u`.
@@ -174,6 +175,15 @@ use_profile() {
   entitlement_flags=(--entitlements "$entitlements_file")
 }
 
+# `codesign --force` with the arguments given, showing what it says only when it fails: every rebuild's "replacing
+# existing signature" otherwise.
+sign() {
+  if ! codesign --force "$@" 2>"$logs_dir/codesign.log"; then
+    cat "$logs_dir/codesign.log" >&2
+    return 1
+  fi
+}
+
 # Signs each extension with its own entitlements and the identity and options given, which are the app's. Call it before
 # signing the app, whose signature seals the extensions' as it finds them.
 sign_extensions() {
@@ -181,7 +191,7 @@ sign_extensions() {
   for extension in "${extensions[@]}"; do
     # `|| return`: where a caller tests this function's result, bash doesn't stop it at a failure, and the next
     # extension's success would hide one.
-    codesign --force "$@" --entitlements "$repo_root/Config/Extensions/$extension.entitlements" \
+    sign "$@" --entitlements "$repo_root/Config/Extensions/$extension.entitlements" \
       "$app/Contents/PlugIns/$extension.appex" || return
   done
 }
@@ -206,7 +216,7 @@ if [ "$identity" != - ]; then
   fi
   # Notarization requires the hardened runtime and a secure timestamp.
   sign_extensions --options runtime --timestamp --sign "${certificate:-$identity}"
-  codesign --force --options runtime --timestamp --sign "${certificate:-$identity}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} "$app"
+  sign --options runtime --timestamp --sign "${certificate:-$identity}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} "$app"
 elif [ "$configuration" = debug ]; then
   # Privacy grants (Desktop, Documents, removable volumes) are tied to the designated requirement, and an ad hoc
   # signature's changes with every rebuild. The identifier-only requirement keeps the grants matching any signer, ad hoc
@@ -254,7 +264,7 @@ elif [ "$configuration" = debug ]; then
     fi
   fi
   if ! sign_extensions --timestamp=none --sign "${debug_identity:--}" ||
-    ! codesign --force --timestamp=none --sign "${debug_identity:--}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} \
+    ! sign --timestamp=none --sign "${debug_identity:--}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} \
       --requirements "$repo_root/Config/CodeSigning/MarkneatDebugTCC.requirements" "$app"; then
     # Over SSH the login keychain is usually locked, so codesign can't reach the identity's private key.
     if [ "${debug_identity:--}" != - ]; then
@@ -264,6 +274,6 @@ elif [ "$configuration" = debug ]; then
   fi
 else
   sign_extensions --sign -
-  codesign --force --sign - "$app"
+  sign --sign - "$app"
 fi
 echo "Built $app"

@@ -24,11 +24,15 @@ if [ "${NO_XCSIFT:-0}" = 1 ]; then
   use_xcsift=false
 fi
 
+# What `run_filtered` passes xcsift. A script that only builds adds `-q`, which shows nothing for a build without errors
+# or warnings; never a test run, whose gate reads the counts (`test.sh`).
+xcsift_flags=(-f toon -w)
+
 # Runs a command, always teeing its raw output to .build/logs/<log-name>.log, and condensing what the terminal shows
-# through `xcsift -f toon -w` (kept in .build/logs/<log-name>.toon) when xcsift is installed and enabled.
+# through xcsift (kept in .build/logs/<log-name>.toon) when xcsift is installed and enabled.
 #
-# When the command fails and xcsift printed nothing (output it does not recognize, such as a package-resolution
-# failure), the raw log is printed instead, so a failure is never silent.
+# When the command fails and xcsift printed nothing (it read the output as a clean build under `-q`, or died), the raw
+# log's end is printed instead, so a failure is never silent.
 # Usage: run_filtered <log-name> <command...>
 run_filtered() {
   local log_name=$1
@@ -51,7 +55,7 @@ run_filtered() {
   set +e
   # The compiler colors diagnostics (and links them with OSC 8) even into a pipe, and xcsift misses colored lines, so
   # its warning count, which the test gate reads, stayed 0. Strip escapes for xcsift; the raw log keeps them.
-  "$@" 2>&1 | tee "$raw_log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g; s/\e\]8;;.*?\e\\//g' | xcsift -f toon -w | tee "$filtered_log"
+  "$@" 2>&1 | tee "$raw_log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g; s/\e\]8;;.*?\e\\//g' | xcsift "${xcsift_flags[@]}" | tee "$filtered_log"
   statuses=("${PIPESTATUS[@]}")
   set -e
 
@@ -70,8 +74,8 @@ run_filtered() {
 
   if [ "$command_status" -ne 0 ] && [ ! -s "$filtered_log" ]; then
     echo "" >&2
-    echo "$1 exited $command_status and xcsift produced no output - raw log ($raw_log):" >&2
-    cat "$raw_log" >&2
+    echo "$1 exited $command_status and xcsift produced no output - the end of the raw log ($raw_log):" >&2
+    tail -n 120 "$raw_log" >&2
   elif [ "$command_status" -eq 0 ]; then
     echo "" >&2
     echo "output formatting failed (statuses: ${statuses[*]}); raw log: $raw_log" >&2

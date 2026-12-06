@@ -135,12 +135,10 @@ enum Gates {
         megabytes * 1_000_000 / 1_048_576
     }
 
-    /// One line per gate on standard error, so a run's verdict reads without the JSON.
-    static func print(_ gates: [GateResult]) {
-        for gate in gates {
-            let verdict = gate.passed ? "pass" : "FAIL"
-            FileHandle.standardError.write(Data("\(verdict)  \(gate.name): \(gate.actual) (limit \(gate.limit))\n".utf8))
-        }
+    /// A line per gate missed, then how many passed: a run's verdict without its report.
+    static func summary(_ gates: [GateResult]) -> [String] {
+        let missed = gates.filter { !$0.passed }.map { "FAIL  \($0.name): \($0.actual) (limit \($0.limit))" }
+        return missed + ["\(gates.count - missed.count)/\(gates.count) gates passed"]
     }
 
     /// The process's exit status for a run held to `gates`: 1 when any failed, so a script or a person running it can

@@ -135,6 +135,12 @@ struct GatesTests {
         #expect(Gates.exitStatus([passed, GateResult("keystrokeP99", 9, below: 8)]) == 1)
     }
 
+    @Test
+    func theSummaryNamesOnlyMissedGates() {
+        let gates = [GateResult("artifacts", 0, below: 0, inclusive: true), GateResult("keystrokeP99", 9, below: 8)]
+        #expect(Gates.summary(gates) == ["FAIL  keystrokeP99: 9.0 (limit 8.0)", "1/2 gates passed"])
+    }
+
     /// A 100 MB run keeps under three times the file's size in memory, unless it saved its frames, whose bitmaps the
     /// system holds on to.
     @Test
