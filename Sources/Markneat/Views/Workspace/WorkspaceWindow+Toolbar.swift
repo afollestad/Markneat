@@ -1,31 +1,28 @@
 import SwiftUI
 
-/// The formatting toolbar: the block style, the inline styles, a link, and Insert, each sent to the rendered view as its
-/// menu item is (`MenuCommand.sendToEditor`). Clicking a toolbar item leaves the keyboard where it was, so the styles go
-/// to the selection being formatted. On only while the rendered view has the keyboard over a file it can change
-/// (`WorkspaceWindowModel.takesFormatting`); its menus, as they open, offer only what the view would act on.
+/// Clicking an item leaves the keyboard where it was, so the styles go to the selection being formatted.
 struct FormattingToolbar: ToolbarContent {
     let model: WorkspaceWindowModel
 
     /// The inline styles' buttons and their symbols.
     private static let formats: [(command: MenuCommand, symbol: String)] = [
-        (.bold, "bold"), (.italic, "italic"), (.underline, "underline"), (.strikethrough, "strikethrough"),
-        (.inlineCode, "chevron.left.forwardslash.chevron.right")
+        (.bold, "bold"), (.italic, "italic"), (.underline, "underline"), (.strikethrough, "strikethrough")
     ]
 
     var body: some ToolbarContent {
         let takesCommands = model.takesFormatting
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
-                CommandMenuButtons(model: model, commands: EditorContextMenu.blockStyleCommands)
+                // Inline Code is here, not a button: a `</>` button reads as Code Block.
+                CommandMenuButtons(model: model, commands: EditorContextMenu.blockStyleCommands + [.inlineCode])
                 Divider()
                 CommandMenuButtons(model: model, commands: EditorContextMenu.listCommands)
             } label: {
-                Label("Block Style", systemImage: "textformat")
+                Label("Style", systemImage: "textformat")
             }
-            .help("Block Style")
+            .help("Style")
             // A toolbar menu's own name, without which VoiceOver reads its pulldown arrow's symbol.
-            .accessibilityLabel("Block Style")
+            .accessibilityLabel("Style")
             .disabled(!takesCommands)
             ControlGroup {
                 ForEach(Self.formats, id: \.command) { format in
@@ -37,13 +34,6 @@ struct FormattingToolbar: ToolbarContent {
                     .help(format.command.title)
                 }
             }
-            .disabled(!takesCommands)
-            Button {
-                MenuCommand.link.sendToEditor()
-            } label: {
-                Label("Link", systemImage: "link")
-            }
-            .help("Link")
             .disabled(!takesCommands)
             Menu {
                 CommandMenuButtons(model: model, commands: EditorContextMenu.insertCommands)
@@ -69,6 +59,7 @@ private struct CommandMenuButtons: View {
             Button(command.title) {
                 command.sendToEditor()
             }
+            .menuShortcut(command)
             .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
         }
     }

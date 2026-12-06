@@ -25,7 +25,7 @@ struct MenuShortcut: Hashable {
     }
 }
 
-/// The menu a command lives in, the one place its shortcut shows.
+/// The menu bar menu a command lives in.
 enum MenuHome: Hashable {
     case app
     case file
@@ -37,7 +37,7 @@ enum MenuHome: Hashable {
 }
 
 /// Every command Markneat adds to the menu bar: its title, its shortcut, and its home menu. Menus and context menus
-/// take titles and shortcuts from here, so a shortcut is defined once and shows in exactly one menu item.
+/// take titles and shortcuts from here, so a shortcut is defined once and belongs to one menu bar item.
 ///
 /// Keys a focused text view or the sidebar needs for itself (⌘⌫, Escape, ⇧Return, the arrows, alone or with the
 /// modifiers a text view moves and selects by) are never shortcuts here: menus see key equivalents before the focused

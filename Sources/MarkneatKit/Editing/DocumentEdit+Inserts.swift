@@ -37,7 +37,6 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         }
     }
 
-    /// An SF Symbol for menus and the toolbar.
     public var symbolName: String {
         switch self {
         case .link:
