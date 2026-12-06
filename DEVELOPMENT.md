@@ -70,7 +70,7 @@ Debug builds have a demo mode for the website's screenshots: a lived-in Notes wo
 
 To add a scene, add a case to `DemoScene` (`Sources/Markneat/App/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
-The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); that branch's `AGENTS.md` says how these captures become its images. Pushing the branch publishes the site.
+The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images. Pushing the branch publishes the site.
 
 ## Benchmarks
 
