@@ -5,8 +5,7 @@ import Foundation
 /// excluded text).
 extension MarkdownDocument {
     /// Replaces `range` of the document's text (`DocumentText`'s offsets) with `string`, leaving each of `kept` (runs of
-    /// that text: a leaf without inline text and the breaks around it, or an image or footnote marker inside a
-    /// paragraph) as it is.
+    /// that text) as it is.
     ///
     /// Each kept run inside `range` must appear in `string`, in order; the text between two of them replaces the text
     /// between them, each piece as `replaceText(from:to:with:)` puts it in, so the text comes out exactly as `string`
@@ -20,7 +19,6 @@ extension MarkdownDocument {
         }
         let original = Array(text.string(in: range).utf16)
         let replacement = Array(string.utf16)
-        // Each piece between kept runs, as a range of the original and what replaces it.
         var pieces: [(original: Range<Int>, replacement: ArraySlice<UInt16>)] = []
         var matches: [(kept: ArraySlice<UInt16>, found: Range<Int>)] = []
         var cursor = 0
@@ -52,7 +50,6 @@ extension MarkdownDocument {
             of: pieces, in: range, text: text, units: (original, replacement), diffing: sameLines && !Self.ambiguous(matches, in: replacement)
         )
         var edited = self
-        // The definitions read once, past every piece.
         let replaced = edited.readingDefinitionsOnce { edited in
             // From the last, so each piece's offsets are still the original's.
             for hunk in hunks.reversed() {
@@ -71,11 +68,10 @@ extension MarkdownDocument {
         return true
     }
 
-    /// The changes `pieces` make, in order, as `replaceText(in:with:keeping:)` puts them in: word by word where
-    /// `diffing` (`hunks(of:in:diffing:whole:)`), marks replaced by words cut at a style's edge (`splittingMarks`), and
-    /// fitted to the styles (`fittingStyles`). Struck text a change reaches: its piece goes in whole, struck text in it
-    /// dropped, as one replacement of it would; rewritten words a strike went over would show struck, saying the sentence
-    /// otherwise. A word Proofread fixes (a piece of its own) keeps the strike over it.
+    /// The changes `pieces` make, in order, as `replaceText(in:with:keeping:)` puts them in. Where a change reaches
+    /// struck text, its piece goes in whole, struck text in it dropped, as one replacement of it would: rewritten words a
+    /// strike went over would show struck, saying the sentence otherwise. A word Proofread fixes (a piece of its own)
+    /// keeps the strike over it.
     private func changes(
         of pieces: [(original: Range<Int>, replacement: ArraySlice<UInt16>)], in range: Range<Int>, text: DocumentText,
         units: (original: [UInt16], replacement: [UInt16]), diffing: Bool
@@ -93,14 +89,11 @@ extension MarkdownDocument {
     }
 
     /// Each piece's changes, as ranges of `original` and of the replacement the pieces' come from, word by word
-    /// (`WordDiff`) where `diffing`: what comes back as it was keeps its styles, and a typo fixed inside a bare link is
-    /// an edit of the link alone, which it follows. A piece holding a line feed (one Writing Tools adds: it keeps the
-    /// breaks between blocks) is one change, its lines going in as `replaceText(from:to:with:)` lays them out, each block
-    /// a line replaces kept: a diff could pair a break with other text, moving it into another block. So is a piece
-    /// one of whose changes replaces words with words and moves one (puts in one another change takes out, anywhere, or
-    /// takes out one another puts in: `[Safari](u) or Chrome` for `Chrome or Safari`): its words don't stand for the
-    /// ones they replace, and a style over one would go to another. Words only put in (one moved there among them) are
-    /// new words where they land, taking a style they land within, as typed there.
+    /// (`WordDiff`) where `diffing`, so a typo fixed inside a bare link is an edit of the link alone, which it follows. A
+    /// piece holding a line feed is one change: a diff could pair a break with other text, moving it into another block.
+    /// So is a piece one of whose changes replaces words with words and moves one (`[Safari](u) or Chrome` for `Chrome or
+    /// Safari`): its words don't stand for the ones they replace, and a style over one would go to another. Words only
+    /// put in are new words where they land, taking a style they land within, as typed there.
     private static func hunks(
         of pieces: [(original: Range<Int>, replacement: ArraySlice<UInt16>)], in original: [UInt16], diffing: Bool, whole: Set<Int> = []
     ) -> [WordDiff.Hunk] {
@@ -109,9 +102,8 @@ extension MarkdownDocument {
             let diffs = diffing && !whole.contains(index) && !old.contains(0x0A) && !new.contains(0x0A)
             return (old: old, new: new, hunks: diffs ? WordDiff.hunks(from: old, to: new) : nil)
         }
-        // Each hunk's words (case folded) it takes out and puts in, less those it holds on both sides (one the comparison
-        // didn't pair, or one only recased, isn't moved); and how many times the change takes out, and puts in, each.
-        // A piece going in whole counts as one change of all its text: a word moved into or out of it is still a move.
+        // Each hunk's words less those it holds on both sides: one the comparison didn't pair, or one only recased, isn't
+        // moved. A piece going in whole counts as one change of all its text: a word moved into or out of it is still a move.
         let net = diffs.map { diff in
             diff.hunks.map { $0.map { netWords(diff.old[$0.old], diff.new[$0.new]) } } ?? [netWords(diff.old[...], diff.new[...])]
         }
@@ -153,12 +145,10 @@ extension MarkdownDocument {
         return (out, put)
     }
 
-    /// `hunks` (of the range's text, in order, each in one of `pieces`) widened and joined so that a style (`styles`) over text
-    /// they change covers each whole or holds none of it, within its piece. A style covering a hunk goes over its
-    /// replacement, one inside a hunk goes with it (`InlineContent.replacing`); one a hunk cuts across would keep only its
-    /// part outside (a link left over `the `), so the hunk takes it in whole, as one replacement of all the text would.
-    /// Only as far as the piece's edge: past it is text kept as it is (a code span or image in the link), or outside the
-    /// range, as one replacement of the piece leaves it.
+    /// `hunks` (of the range's text, in order, each in one of `pieces`) widened and joined so that a style (`styles`) over
+    /// text they change covers each whole or holds none of it, within its piece. A style a hunk cuts across would keep
+    /// only its part outside (a link left over `the `), so the hunk takes it in whole, as one replacement of all the text
+    /// would. Only as far as the piece's edge: past it is text kept as it is, or outside the range.
     private static func fittingStyles(_ hunks: [WordDiff.Hunk], pieces: [Range<Int>], styles: [Range<Int>]) -> [WordDiff.Hunk] {
         guard !hunks.isEmpty else {
             return hunks
@@ -350,9 +340,9 @@ extension MarkdownDocument {
         return outer.lowerBound < inner.lowerBound && inner.lowerBound < outer.upperBound
     }
 
-    /// Whether a kept run plain text can hold (any but a break or an image's or footnote marker's character: a code
-    /// span's, even of marks, `.` or `--`) is found again in `replacement` past where it's matched, before the next
-    /// run's match (past that, it couldn't be the one, the runs going in order).
+    /// Whether a kept run plain text can hold (any but a break or an image's or footnote marker's character) is found
+    /// again in `replacement` past where it's matched, before the next run's match (past that, it couldn't be the one,
+    /// the runs going in order).
     private static func ambiguous(_ matches: [(kept: ArraySlice<UInt16>, found: Range<Int>)], in replacement: [UInt16]) -> Bool {
         matches.indices.contains { index in
             let (kept, found) = matches[index]

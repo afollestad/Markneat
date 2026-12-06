@@ -69,10 +69,9 @@ extension SyncBaseStore {
         /// Records iCloud refused as too large, by the digest refused, so the same content isn't sent again.
         var tooLarge: [String: String] = [:]
         /// What each file held when last agreed, should this Mac forget the zone while its workspace stays here (kept
-        /// apart, or merging again): digests by lowercased path, each kept until the file is agreed again, a conflict copy
-        /// takes its path, it's gone as the workspace merges, or the workspace goes. When they merge, a file unchanged
-        /// since takes the zone's version when that supersedes it (`SyncPayloads.File.basedOn`, `origin`), and otherwise
-        /// is kept beside it, unless a Welcome note merges over its templates.
+        /// apart, or merging again): digests by lowercased path. When they merge, a file unchanged since takes the zone's
+        /// version when that supersedes it (`SyncPayloads.File.basedOn`, `origin`), and otherwise is kept beside it,
+        /// unless a Welcome note merges over its templates.
         var priorDigests: [String: String] = [:]
         /// Folders by where they were before a move of them, or of a folder holding them, agreed here, by lowercased path,
         /// which a Mac that hadn't seen the move still names for an item it adds there (`WorkspaceSync.placement`): one
@@ -124,13 +123,12 @@ extension SyncBaseStore {
         /// sends one it already holds once its network returns, after the withdrawal. Meant for the one Mac whose
         /// withdrawal went, so one makes the zone anew; one whose result was lost holds none, and keeps the workspace
         /// apart as the others do. A deletion made and withdrawn again while this Mac fetched neither as saved leaves a
-        /// second holder. Kept until that, a tombstone for it, or its deletion here.
+        /// second holder.
         var withdrawn: Set<WorkspaceID> = []
         /// Workspaces merging with a zone another Mac made as it withdrew their deletion, asked about here or synced again
         /// with this Mac's own withdrawal owed (`WorkspaceSync.tombstoneWithdrawn`): one the whole fetch then doesn't bring
         /// was deleted late (`withdrawn`), and stays apart here, leaving the Mac that withdrew it to make its zone anew
-        /// rather than both sending each note. Kept until a whole fetch ends the merge, it's kept apart
-        /// (`WorkspaceSync.keepApart`), or it's deleted here or gone from the list.
+        /// rather than both sending each note.
         var mergingWithdrawn: Set<WorkspaceID> = []
         /// Workspaces another Mac deleted, waiting for the person to confirm here.
         var awaitingConfirmation: [WorkspaceID] = []
@@ -153,12 +151,7 @@ extension SyncBaseStore {
         /// Whether a whole fetch has been applied while workspaces sync: until then an item that never synced can't tell
         /// whether the account already holds it, so it isn't sent (`WorkspaceSync.mayGoOut`).
         var wholeFetchApplied = false
-        /// Workspaces synced again after being kept here (`WorkspaceSync.syncAgain`), after a deletion still asked about
-        /// was withdrawn, or whose folder was made again at a launch (`InternalWorkspaceRegistry.remadeFolders`), whose
-        /// zone this Mac forgot; holding another Mac's change that waited for unsaved edits as sync stopped
-        /// (`WorkspaceSync.flush`); held back for a newer Markneat's records until an update; whose changes arrived
-        /// while its folder was moved outside Markneat (`WorkspaceSync.syncRoot`); whose records' file was lost
-        /// (`SyncBaseStore.loadZones`); or whose zone was made again unseen (`WorkspaceSync.isMadeAgain`). Nothing of
+        /// Workspaces whose zone this Mac forgot or found made again, or whose changes it has yet to apply. Nothing of
         /// theirs that never synced goes out until a whole fetch has applied what the zone already holds.
         var rejoining: Set<WorkspaceID> = []
         /// Workspaces whose zone's records a fetch skipped while they were deleted or asked about here, so withdrawing that

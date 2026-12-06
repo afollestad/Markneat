@@ -6,9 +6,6 @@ import Testing
 /// Saving after edits in the rendered view: typing, deleting, Return and Backspace leave everything the edit didn't
 /// touch as it was written, and the rest reading as the view shows it.
 extension MarkdownSerializerTests {
-    /// Return anywhere in a block, then Backspace (or, at its end, Delete in the new block), leaves the file as it was:
-    /// the block itself is never written afresh (a setext underline, a lazy quote line, an entity), keeps its separator,
-    /// and a list item its checkbox, number, heading, and the blocks after it in the item.
     @Test(arguments: [
         ("Title\n===\n", 0, 5), ("> foo\nbar\n", 0, 7), ("Fish &amp; chips\n", 0, 12), ("Fish &amp; chips\n", 0, 0),
         ("# Title\nSome text.\n", 1, 0), ("a\n\n\nb\n", 1, 0), ("- [x] done\n", 0, 0), ("1. one\n2. two\n", 0, 0),
@@ -36,9 +33,6 @@ extension MarkdownSerializerTests {
         }
     }
 
-    /// Return then Backspace (or, in the empty block Return made, Delete) at every paragraph's and heading's start,
-    /// middle, and end, across the corpus and the spec's examples, leaves the file as it was: nothing Return rewrote
-    /// stays rewritten (the separator of the block after, its prefixes, the line endings).
     @Test
     func returnThenBackspaceAnywhereLeavesTheFile() {
         for fixture in Fixtures.files + Fixtures.specExamples {
@@ -60,8 +54,6 @@ extension MarkdownSerializerTests {
         }
     }
 
-    /// A join takes Return back only straight after it: an edit in between (typing, another join) stays, the join
-    /// happening as any other.
     @Test
     func aJoinTakesBackOnlyTheReturnJustMade() {
         var typed = MarkdownParser.parse(SourceBuffer("# foo\n## bar\n"))
@@ -78,8 +70,8 @@ extension MarkdownSerializerTests {
         #expect(PlainTextProjection.text(of: elsewhere.content(at: 1)) == "bc")
     }
 
-    /// Return at the end of a list item with more blocks makes the new item after them, which saves as Markdown reads
-    /// it rather than an empty line holding the item's nested list.
+    /// Return at the item's end: the new item saves as Markdown reads it, not as an empty line holding the item's
+    /// nested list.
     @Test(arguments: ["- a\n  - child\n- b\n", "1. a\n\n   para\n2. b\n"])
     func aNewItemGoesAfterTheItemsBlocks(_ markdown: String) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
@@ -91,13 +83,6 @@ extension MarkdownSerializerTests {
         #expect(MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes)).leaves.count == document.leaves.count)
     }
 
-    /// Text typed into a paragraph leaves the rest as it was written: spaces the parser trimmed from its end don't come
-    /// to show; a code span or link holding only a space is neither a blank line nor a blank end; lines inside raw HTML
-    /// or a code span aren't escaped as line starts; `_` emphasis a word comes to touch takes `*`; a U+2028 at the end is
-    /// text, not a line ending; text after a bare email address keeps its source; brackets that close no link (a
-    /// footnote reference, a wiki link) stay unescaped; a `!` before a link doesn't make it an image, in safe mode too;
-    /// a line start that opens no block (a `#tag`, a `2.` past the first line) keeps its source; and a plain run typed
-    /// into keeps its untouched start and end as written (a formula's escapes, a wiki link's `_`, an entity).
     @Test(arguments: [
         ("**Note:** run `make`  \n", Int.max, "!", "**Note:** run `make`!\n"),
         ("Press\n` `\nto continue\n", Int.max, "!", "Press\n` `\nto continue!\n"),
@@ -146,11 +131,6 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == expected)
     }
 
-    /// Text deleted from a paragraph leaves the rest reading as the view shows it: a bare URL that comes to follow a
-    /// letter or a tag, where GFM wouldn't link it, or one whose `http://` went, is written as a link that holds
-    /// anywhere; touching runs of one style are written as one where their delimiters would run together, as touching
-    /// code spans' fences would, and as they were where they read apart; and where a run's kept bytes meet and make
-    /// syntax (a tag, a link), it's written afresh, not in safe mode.
     @Test(arguments: [
         ("Docs at https://example.com/docs today\n", 7, 1, "Docs at<https://example.com/docs> today\n"),
         ("See www.example.com today\n", 3, 1, "See[www.example.com](http://www.example.com) today\n"),
@@ -175,7 +155,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == expected)
     }
 
-    /// A tab-indented code block whose neighbor changes keeps its tabs: at the top level, no prefix moves its columns.
+    /// At the top level, no prefix moves the code's columns.
     @Test
     func codeBesideAnEditKeepsItsTabs() throws {
         var split = MarkdownParser.parse(SourceBuffer("Intro.\n\n\tmake all\n\tmake install\n"))
@@ -189,8 +169,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(merged).bytes) == "One.Two.\n\n\tcode\n")
     }
 
-    /// Return in the middle of a plain run keeps both halves' bytes: each keeps the source of its own part, never bytes
-    /// from elsewhere in the run that happen to show the same.
+    /// Each half keeps the source of its own part, never bytes from elsewhere in the run that happen to show the same.
     @Test(arguments: [
         ("Before $\\{a\\}$ after $\\{b\\}$.\n", "after", 2, "Before $\\{a\\}$ af\n\nter $\\{b\\}$.\n"),
         ("x\\_y, x_y\n", "x_y", 0, "x\\_y,\n\nx_y\n"),
@@ -204,8 +183,8 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == expected)
     }
 
-    /// A run's kept part never meets an edit on literal punctuation, which the new text beside it could make syntax: there
-    /// it's written afresh, escaped as it needs, and the rest of the paragraph (a formula, a wiki link) keeps its bytes.
+    /// The new text beside it could make the punctuation syntax: there it's written afresh, escaped as it needs, and the
+    /// rest of the paragraph keeps its bytes.
     @Test
     func keptPartsNeverMeetAnEditOnPunctuation() {
         let markdown = "Euler $e^{i\\pi} + 1 = 0$ via [[_inbox]] is *neat*: takes ~5 min, or ~10 min.\n"
@@ -221,8 +200,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "Euler $e^{i\\pi} + 1 = 0$ via [[_inbox]] is *neat*: takes ~5 min, or\\~10 min.\n")
     }
 
-    /// Typing right after a bare URL's trailing `.` (which GFM leaves out of the link) leaves the paragraph's other runs as
-    /// written: a formula, a wiki link, an entity.
+    /// Typed right after a bare URL's trailing `.`, which GFM leaves out of the link.
     @Test
     func typingAfterABareLinkKeepsTheRest() {
         let markdown = "The set $\\{x\\}$ is in [[_inbox]] &amp;amp; https://example.com/guide.\nNext $\\{y\\}$ line.\n"
@@ -239,9 +217,6 @@ extension MarkdownSerializerTests {
         #expect(written.hasSuffix("\nNext $\\{y\\}$ line.\n"))
     }
 
-    /// Typing in a block keeps the prefixes its lines were written with while its containers stay as they were: a tab or
-    /// four spaces nesting an item, a `>` with no space after it (after a list too), a continuation line's indent, a
-    /// paragraph's own indent.
     @Test(arguments: [
         ("- a\n\t- b\n", 1, 1, "- a\n\t- bx\n"),
         ("- a\n    - b\n", 1, 1, "- a\n    - bx\n"),
@@ -265,8 +240,8 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == expected)
     }
 
-    /// Return in a list nested with a tab or four spaces leaves the items after the new empty one its siblings: that item
-    /// starts blank, which puts its content two columns past its marker, so its marker stands where theirs do.
+    /// The new empty item starts blank, which puts its content two columns past its marker, so its marker stands where
+    /// its siblings' do.
     @Test(arguments: [
         ("- [ ] Groceries\n\t- milk\n\t- eggs\n", 1, 4, "- [ ] Groceries\n\t- milk\n    -\n\t- eggs\n"),
         ("- a\n    - b\n    - c\n", 1, 1, "- a\n    - b\n    -\n    - c\n"),
@@ -280,8 +255,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == expected)
     }
 
-    /// An indented paragraph that comes to follow a list, right after it or after an emptied paragraph's blank line,
-    /// leaves the indent that would make it more of the list's last item.
+    /// It leaves the indent that would make it more of the list's last item.
     @Test
     func anIndentedParagraphAfterAListStaysOutOfIt() {
         var merged = MarkdownParser.parse(SourceBuffer("- item\n\ntext between\n\n   para\n"))
@@ -298,8 +272,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: emptiedOutput.bytes) == "- item\n\n\n\npaxra\n")
     }
 
-    /// Emptying a paragraph that separated two lists has the save read the lists on both sides together: they now
-    /// read as one, which the view didn't show.
+    /// The lists now read as one, which the view didn't show.
     @Test
     func emptyingWhatSeparatedTwoListsReadsThemAgain() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n\nThen:\n\n3. b\n"))
@@ -311,7 +284,6 @@ extension MarkdownSerializerTests {
         #expect(serialized.isReparsed || !serialized.unverified.isEmpty)
     }
 
-    /// A block re-prefixed for a list change keeps its lazy lines' leading spaces.
     @Test
     func movedLazyLinesKeepTheirIndent() throws {
         var document = MarkdownParser.parse(SourceBuffer("- one\n- two\n  wraps\n lazy wrap\n"))
@@ -323,8 +295,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "- one\n- x\n- two\n  wraps\n lazy wrap\n")
     }
 
-    /// A footnote definition right after link definitions stays one, raw as one on its own is, and an edit writes it as
-    /// typed rather than escaping it as paragraph text.
+    /// An edit writes it as typed rather than escaping it as paragraph text.
     @Test
     func aFootnoteAfterDefinitionsStaysAFootnote() {
         var document = MarkdownParser.parse(SourceBuffer("[home]: https://example.com\n[^1]: First note with detail.\n[^2]: Second note.\n"))
@@ -339,8 +310,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "[home]: https://example.com\n[^1]: First note with details.\n[^2]: Second note.\n")
     }
 
-    /// A `!` a line ends with, joined to a link on the next, is escaped rather than making the link an image; and safe
-    /// mode, which escapes every `!` itself, escapes it once.
+    /// Safe mode, which escapes every `!` itself, escapes it once.
     @Test
     func aBangJoinedToALinkStaysText() {
         let link = InlineSpan(4..<8, .link(LinkSpec(destination: "u", title: nil, form: .inline)))
@@ -359,8 +329,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "Wow\\![a](u) see\n")
     }
 
-    /// Items whose text starts with a box that cmark-gfm reads no checkbox in (in a quote, as Obsidian's checklists are,
-    /// or with nothing after it) keep their bytes when the items around them change, and when their own text does.
+    /// cmark-gfm reads no checkbox in a box in a quote (as Obsidian's checklists are) or with nothing after it.
     @Test
     func boxesThatArentCheckboxesStayAsWritten() {
         var quoted = MarkdownParser.parse(SourceBuffer("> - [ ] one\n> - [ ] two\n"))
@@ -385,8 +354,6 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(edited).bytes) == "> - [ ] caxll home\n")
     }
 
-    /// A paragraph that comes to open a list item (the block before it in the item emptied and gone) and starts with
-    /// `[ ]` or `[x]` stays text, not the item's checkbox.
     @Test(arguments: zip(["- foo\n\n  [ ] bar\n", "- foo\n\n  [x] bar\n"], ["- \\[ ] bar\n", "- [x\\] bar\n"]))
     func aBoxComingToOpenAnItemStaysText(_ markdown: String, _ expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
@@ -395,7 +362,6 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == expected)
     }
 
-    /// A setext heading in a task item, whose box sits on a line of its own, keeps its bytes as the box is checked.
     @Test
     func aTasksSetextHeadingKeepsItsBytes() {
         var document = MarkdownParser.parse(SourceBuffer("- [ ] \n  [x] Title\n  ===\n"))
@@ -406,10 +372,9 @@ extension MarkdownSerializerTests {
         #expect(!saved.isReparsed)
     }
 
-    /// A save whose link definitions read back otherwise than the model holds them reads the file again: links in blocks
-    /// nobody touched read differently. A definition joined onto the block before (no longer one) unlinks those blocks
-    /// in the model already, and one that leaves the definitions as they were doesn't, even where cmark read a title it
-    /// then rejected past a definition's line.
+    /// A definition joined onto the block before (no longer one) unlinks the links to it in the model already, and a
+    /// save that leaves the definitions as they were reads nothing again, even where cmark read a title it then
+    /// rejected past a definition's line.
     @Test
     func definitionsTheModelMissesReadTheFileAgain() {
         var document = MarkdownParser.parse(SourceBuffer("See [the docs][d] here.\n\nA note.\n\n[d]: /docs\n"))
@@ -428,8 +393,7 @@ extension MarkdownSerializerTests {
         #expect(MarkdownSerializer.serialize(titled).isReparsed == false)
     }
 
-    /// A backslash a run ends with stays a backslash whatever comes to follow it: joined to a line break, it doesn't
-    /// escape the break's own.
+    /// Joined to a line break, it doesn't escape the break's own.
     @Test
     func aTrailingBackslashEscapesNothingAfterIt() {
         var document = MarkdownParser.parse(SourceBuffer("C:\\\n\nbar\n"))
@@ -441,7 +405,6 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "C:\\\\\\\nbar\n")
     }
 
-    /// Merged paragraphs whose code spans meet join them whatever their fences, but not across a link's edge.
     @Test(arguments: [
         ("See [`config`](docs.md)\n\n`run` it\n", "See [`config`](docs.md)`run` it\n"),
         ("Use `a`\n\n``b`c`` x\n", "Use ``ab`c`` x\n")
@@ -454,9 +417,7 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == expected)
     }
 
-    /// A bare link the view shows stays a link in the file when text typed or deleted around it would stop GFM linking
-    /// it as written (a `[` left open before it, a `-` or `_` on an address's end, a path run onto it): the check that
-    /// lets the file link a URL the model doesn't yet never lets it drop one the model links.
+    /// The check that lets the file link a URL the model doesn't yet never lets it drop one the model links.
     @Test(arguments: [
         ("Notes on the draft, see www.example.com for details.\n", "draft", 0, 0, "["),
         ("Interval 0, 1) is half-open; docs at https://example.com.\n", "0, 1)", 0, 0, "["),

@@ -23,8 +23,8 @@ extension Writer {
 
     /// The line of the markers of `containers`' items `first` through `item`, the last alone at its end. A plain item's
     /// marker alone sets its text column a column past it: it moves right to keep the frame's, as an empty item's does,
-    /// but only as far as CommonMark allows before a marker, and not at all where it wouldn't read as this item's
-    /// (`markerLineFits`). A column it sets otherwise is noted (`ItemChange`).
+    /// unless it wouldn't read as this item's there (`markerLineFits`). A column it sets otherwise is noted
+    /// (`ItemChange`).
     mutating func ownMarkerLine(through item: Int, from first: Int, in containers: ContainerPath) -> [UInt8] {
         let path = ContainerPath(Array(containers.frames.prefix(item + 1)))
         var line = ContainerPrefixes.firstLine(path, opening: first, blank: true)
@@ -77,8 +77,7 @@ extension Writer {
     /// them), and a saved model reads as its file does. Also whether the leaf is in an item whose text column moved:
     /// its lines, copied at the old column, may read differently there (indented code and HTML gain or lose spaces),
     /// so the save check compares their content. An item's leaves are contiguous, so one a leaf isn't in is done
-    /// with, and once none is left the rest of the file passes through untouched. Consecutive leaves sharing a path
-    /// share what it becomes.
+    /// with, and once none is left the rest of the file passes through untouched.
     mutating func withItemChanges(_ containers: ContainerPath) -> (containers: ContainerPath, moved: Bool) {
         guard !itemChanges.isEmpty else {
             return (containers, false)
@@ -174,12 +173,11 @@ extension Writer {
 
     /// The item frame, at or after `opening`, whose marker needs a line of its own before a leaf of `kind` whose body's
     /// first line holds `firstLine`. Before an HTML or raw block starting indented, every item's: a marker would take
-    /// that indent, the block's own text, for the spaces after it. Otherwise the first task item's, with its box, unless
-    /// a paragraph (or an empty item) right inside it follows; and before that, the first item opening on the same line,
-    /// whose marker would start the line the box is on. Items open in order, so the next call settles the one after. A
-    /// link's definition opening as a footnote's (`[^1]: /u`), which is one only after the box, stays on its line: on a
-    /// line of its own it would open a note. But not one holding `[x]`, which checks the box for cmark-gfm wherever it
-    /// is on the marker's line (`BlockWalker.taskBox`).
+    /// that indent, the block's own text, for the spaces after it. Otherwise the first task item's, unless a paragraph
+    /// (or an empty item) right inside it follows; and before that, the first item opening on the same line. Items open
+    /// in order, so the next call settles the one after. A link's definition opening as a footnote's (`[^1]: /u`), which
+    /// is one only after the box, stays on its line: on a line of its own it would open a note. But not one holding
+    /// `[x]`, which checks the box for cmark-gfm wherever it is on the marker's line (`BlockWalker.taskBox`).
     private static func ownLineMarker(kind: LeafKind, firstLine: [UInt8], containers: ContainerPath, opening: Int) -> Int? {
         if firstLine.first == 32 || firstLine.first == 9, kind == .htmlBlock || kind.isRaw {
             return containers.frames.indices.dropFirst(opening).first { containers.frames[$0].listItem != nil }
@@ -200,8 +198,7 @@ extension Writer {
         return followsBox && task == containers.depth - 1 ? nil : task
     }
 
-    /// Whether a link's definition whose first line is `line` stays on its task's box's line: it opens as a footnote's
-    /// would, and holds no `[x]` or `[X]`.
+    /// Whether a link's definition whose first line is `line` stays on its task's box's line (`ownLineMarker`).
     private static func staysOnBoxLine(_ line: [UInt8]) -> Bool {
         let checks: [[UInt8]] = [Array("[x]".utf8), Array("[X]".utf8)]
         return BlockWalker.startsFootnoteDefinition(line) && !line.indices.contains { index in

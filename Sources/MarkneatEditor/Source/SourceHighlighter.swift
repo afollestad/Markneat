@@ -10,8 +10,7 @@ import MarkneatKit
 /// into step with the states from before the edit (`Tail`), which it goes on from.
 ///
 /// Coloring happens as the text view is about to draw (`SourceTextView.viewWillDraw()`), for whichever visible lines
-/// haven't been colored since the last edit. So scrolling, resizing, and the first draw at a real size all color what
-/// they expose, however many come before a draw, and nothing reaches the screen uncolored.
+/// haven't been colored since the last edit, so nothing a scroll or resize exposes reaches the screen uncolored.
 @MainActor
 final class SourceHighlighter {
     var theme: SourceTheme {
@@ -44,10 +43,9 @@ final class SourceHighlighter {
         self.theme = theme
     }
 
-    /// Forgets every line state after the line before the one holding `edited`'s start, in the text as edited: lines
-    /// above decide the state a line starts in, and an edit at a line's start can change the line ending before it (the
-    /// line feed of a CRLF), which decides where that line ends. What was known past `edited`, which the edit changed in
-    /// length by `delta`, is kept aside as the tail a scan can come back into step with.
+    /// Forgets every line state after the line before the one holding `edited`'s start, in the text as edited: an edit
+    /// at a line's start can change the line ending before it (the line feed of a CRLF), which decides where that line
+    /// ends. What was known past `edited` is kept aside as the tail a scan can come back into step with.
     func invalidate(_ edited: NSRange, changeInLength delta: Int) {
         let text = (textView?.textStorage?.string ?? "") as NSString
         var lineStart = text.lineRange(for: NSRange(location: min(max(edited.location, 0), text.length), length: 0)).location
@@ -96,8 +94,8 @@ final class SourceHighlighter {
             let scannedState = changes[changes.count - 1].state
             var segments = [TailSegment([carried])]
             if kept + 1 < changes.count {
-                // The states on the shorter side of the edit are copied: below it into the tail, or above it into a new
-                // `changes`, the tail taking the array.
+                // The shorter side is copied: below the edit into the tail, or above it into a new `changes`, the tail
+                // taking the array.
                 if changes.count - kept - 1 <= kept + 1 {
                     segments.append(TailSegment(Array(changes[(kept + 1)...]), offset: delta))
                 } else {
@@ -137,7 +135,7 @@ final class SourceHighlighter {
         edits += 1
     }
 
-    /// Colors the visible lines not colored yet; called as the text view is about to draw.
+    /// Colors the visible lines not colored yet.
     func highlightIfNeeded() {
         guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer,
               !textView.visibleRect.isEmpty else {
@@ -292,7 +290,6 @@ final class SourceHighlighter {
         return true
     }
 
-    /// The first line start at or after `location`.
     private static func lineStart(atOrAfter location: Int, in text: NSString) -> Int {
         guard location > 0, location <= text.length else {
             return min(max(location, 0), text.length)
@@ -353,7 +350,6 @@ final class SourceHighlighter {
         scannedTo = lineStart
     }
 
-    /// The last change at or above `location`.
     private func changeIndex(containing location: Int) -> Int {
         Self.changeIndex(containing: location, in: changes)
     }

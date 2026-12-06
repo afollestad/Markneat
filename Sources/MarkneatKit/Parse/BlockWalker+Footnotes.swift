@@ -8,23 +8,20 @@ import Foundation
 /// cmark carries a note on through a line indented four or more columns past its containers, or one with nothing at
 /// all on it (`parse_footnote_definition_block_prefix`, which reads the line's first byte, before any container's
 /// prefix: a blank line in a quote, `>`, ends the note), and through a lazy line that continues a paragraph the note
-/// ends with. Which lines it takes is read from cmark itself, once per note (`footnoteEnd(of:)`): the lines that may be
-/// its are found by that rule, then cmark, footnotes on, reads them. `FootnoteDefinition.text` reads the note's blocks
-/// back by the same rule, and the cmark oracle tests (`FootnoteRegionTests`) hold both to cmark's own reading.
+/// ends with. Which lines it takes is read from cmark itself, once per note (`footnoteEnd(of:)`).
+/// `FootnoteDefinition.text` reads the note's blocks back by the same rule, and `FootnoteRegionTests` holds both to
+/// cmark's own reading.
 ///
 /// Where the parse with footnotes off reads a note's lines otherwise than as a paragraph's or code, they stay what it
 /// read: a lazy line underlined into a heading, or a table's rows; a lazy line at an item's or a quote's note that ends
-/// the container there (a list after it then starts over); and blocks after a note it reads as a link's definition and drops
-/// (`[^1]: /url`), which leaves the note no paragraph to go on from: among link definitions, or as an item's first block
-/// before two blank lines. A link's definition right under a later paragraph of the note, which cmark reads as a lazy
-/// line of it, stays a definition, and one among the note's later blocks defines nothing for the document (it reads
-/// as code). And the reverse: a paragraph lazily continuing a note is the note's whole, though a later line of it opens
-/// a block that ends the note (`+`, `2.`, a tag alone on its line: none can interrupt a paragraph,
-/// `foldParagraphIntoFootnote()`), though a later paragraph of a note in an item or quote with lines outside them (lazy
-/// ones) stays its own (a definition opening on a line of it defines nothing, and typing in it parts it from the note
-/// as GitHub reads it: written afresh, its lazy lines take the item's prefixes); so is a note's first paragraph, though
-/// a line indented under it opens a fence, a heading, a divider, a tag or an empty quote, which cmark reads as a block
-/// of the note ending its paragraph, so that a line after it is no longer lazily the note's.
+/// the container there; and blocks after a note it reads as a link's definition and drops (`[^1]: /url`), which leaves
+/// the note no paragraph to go on from. A link's definition right under a later paragraph of the note, which cmark
+/// reads as a lazy line of it, stays a definition, and one among the note's later blocks defines nothing for the
+/// document (it reads as code). And the reverse: a paragraph lazily continuing a note is the note's whole
+/// (`foldParagraphIntoFootnote()`), though one in an item or quote with lazy lines outside them stays its own (a
+/// definition opening on a line of it defines nothing, and typing in it parts it from the note as GitHub reads it). A
+/// note's first paragraph is its whole too, though a line indented under it opens a block of the note that, as cmark
+/// reads it, ends the paragraph, so that a line after it is no longer lazily the note's.
 extension BlockWalker {
     /// Folds the last leaf, indented code, into the footnote definition right before it in the same containers, as far
     /// as cmark gives the note lines: the code after a blank line that ends the note stays code. Measures whatever it
@@ -65,7 +62,7 @@ extension BlockWalker {
             return false
         }
         // Not one with lazy lines, outside the note's items or quotes: written back as the note's, under their prefixes,
-        // they would read otherwise (`lazy`, `Head`, `===` underlined into a heading in the item).
+        // they would read otherwise (`===` underlining a heading in the item).
         let extractor = ContentExtractor(source: source)
         guard paragraph.lines.allSatisfy({ line in
             extractor.stripContainers(source.lineRange(line), containers: note.containers, isFirstLine: false).matchesContainers
@@ -85,14 +82,12 @@ extension BlockWalker {
         return true
     }
 
-    /// Whether `line` carries on a footnote definition in `containers`, as cmark reads it: every container's prefix
-    /// matched, and then four columns of indentation, or a line with nothing at all on it.
+    /// Whether `line` carries on a footnote definition in `containers`, as cmark reads it.
     func continuesFootnote(_ line: Int, containers: ContainerPath) -> Bool {
         Self.continuesFootnote(source.lineRange(line), in: source, containers: containers)
     }
 
-    /// `continuesFootnote(_:containers:)` for the line at `range` in `source`, which needn't be a parsed document's: the
-    /// serializer reads what it wrote after a note so (`Writer.codeRunOn`).
+    /// `continuesFootnote(_:containers:)` for the line at `range` in `source`, which needn't be a parsed document's.
     static func continuesFootnote(_ range: Range<Int>, in source: SourceBuffer, containers: ContainerPath) -> Bool {
         let cursor = ContentExtractor(source: source).stripContainers(range, containers: containers, isFirstLine: false)
         guard cursor.matchesContainers else {
@@ -103,14 +98,13 @@ extension BlockWalker {
         return first == 10 || first == 13 || cursor.indent >= 4
     }
 
-    /// The last line cmark gives the footnote `note` ends with, from the lines after it that may be the note's: each
-    /// carrying it on (`continuesFootnote`), or with text right after a line with text, which may be a lazy line. A
-    /// blank line that doesn't carry it on ends them, as does a line with text indented less after a blank one, one
-    /// opening another definition or a block (`opensBlockAfterNote(_:)`: cmark's reading would stop there all the same,
-    /// but reading on to it would read each nested item's note to the list's end), or one outside the note's containers
-    /// (cmark may read it lazily, but the parse with footnotes off ended them there, and only blocks in them are folded).
-    /// Read once for the note, from its opening: the blocks it takes in then extend it, and a note a list item holds
-    /// reads no further than the item. A leaf opening none reads nothing.
+    /// The last line cmark, footnotes on, gives the footnote `note` ends with, from the lines after it that may be the
+    /// note's: each carrying it on (`continuesFootnote`), or with text right after a line with text, which may be a lazy
+    /// line. They end before a line opening another definition or a block (`opensBlockAfterNote(_:)`: cmark's reading
+    /// would stop there all the same, but reading on to it would read each nested item's note to the list's end), and
+    /// before one outside the note's containers (cmark may read it lazily, but the parse with footnotes off ended them
+    /// there, and only blocks in them are folded). Read once for the note, from its opening: the blocks it takes in then
+    /// extend it.
     private mutating func footnoteEnd(of note: ParsedLeaf) -> Int {
         if let known = footnoteEnd, known.start == note.lines.lowerBound {
             return known.end
@@ -202,9 +196,8 @@ extension BlockWalker {
     }
 
     /// Whether a definition leaf's text takes in a line right after it opening an item that can't interrupt a paragraph
-    /// (numbered past 1, or empty), as the parse reads them, so the item reads as no item: it ends in paragraph text (a link's
-    /// definition, a note's first paragraph or a lazy line) or a block that runs to a blank line (`<div>`), not in code
-    /// or a fence a note took in.
+    /// (numbered past 1, or empty), as the parse reads them, so the item reads as no item: it ends in paragraph text or a
+    /// block that runs to a blank line (`<div>`), not in code or a fence a note took in.
     static func takesInItemAfter(_ text: ArraySlice<UInt8>) -> Bool {
         var text = text
         if text.last == 10 {
@@ -221,10 +214,8 @@ extension BlockWalker {
     /// Whether a note, its text `note` in `containers`, takes in `block`, the lines of a block of `kind` past the prefixes
     /// of its own `blockContainers` (all the note is in, or some), written right under it, as the parse reads them: both
     /// written under their prefixes (but the block's lazy lines), so a block outside the note's items reads as the file's
-    /// lazy line would (text after a link's definition the note ends with goes on with its paragraph, in the note's
-    /// items). Taken unless a block of that kind starts there, in as many containers. A paragraph joins a note ending in
-    /// paragraph text; `***` or `<div>` interrupts it, `---` underlines it. A table's header row is read with a delimiter
-    /// row under it, as it's written. `nil` (a block whose lines aren't known) counts as taken.
+    /// lazy line would. Taken unless a block of that kind starts there, in as many containers. A table's header row is
+    /// read with a delimiter row under it, as it's written. `nil` (a block whose lines aren't known) counts as taken.
     static func takesIn(
         _ block: [Line]?,
         of kind: LeafKind,
@@ -290,7 +281,7 @@ extension BlockWalker {
         return prefix + line + [10]
     }
 
-    /// Whether cmark-gfm, footnotes on, reads the first line of `block` right under `note` (both past their containers'
+    /// Whether cmark-gfm, footnotes on, reads `first`, a block's first line, right under `note` (both past their containers'
     /// prefixes) as a lazy line of the note. For a block outside the note's items or quotes, which the parse never
     /// folds into the note (`foldParagraphIntoFootnote()`), but GitHub shows as the note's.
     static func continuesLazily(_ first: [UInt8], after note: ArraySlice<UInt8>) -> Bool {

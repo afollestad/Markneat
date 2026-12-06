@@ -38,7 +38,6 @@ public final class BlockListView: NSScrollView {
             }
         }
     }
-    /// Whole blocks selected (`BlockListView+BlockSelection.swift`).
     var blockSelection: BlockSelection? {
         didSet {
             if blockSelection != oldValue {
@@ -66,9 +65,7 @@ public final class BlockListView: NSScrollView {
     let selectionTextCache = LeafTextCache()
     /// Writing Tools over the document, which the canvas's coordinator works through (`WritingToolsSession`).
     let writingTools = WritingToolsSession()
-    /// VoiceOver's Headings rotor, whose search this view answers.
     lazy var headingsRotor = NSAccessibilityCustomRotor(rotorType: .heading, itemSearchDelegate: self)
-    /// Find's view of the document (`MarkdownFindClient`), and the finder showing its bar above the list.
     let findClient = MarkdownFindClient()
     let textFinder = NSTextFinder()
     /// Replace All's replacements, gathered as AppKit hands them over, until they're made in one commit
@@ -99,7 +96,6 @@ public final class BlockListView: NSScrollView {
     /// Set while the list scrolls code blocks itself (placing a reused host, one segment following another): those
     /// scrolls aren't the person's, and recorded, a reused host's would replace its new block's place.
     var isPlacingCode = false
-    /// The card a link is edited in (`BlockListView+Links.swift`), and the slash menu (`+SlashMenu.swift`), over the blocks.
     var linkCard: LinkCardSession?
     var slashMenu: SlashMenuSession?
     private var findMatchesObservation: NSKeyValueObservation?
@@ -144,7 +140,6 @@ public final class BlockListView: NSScrollView {
             }
         }
     }
-    /// The rendered view's undo history (`EditHistory`), whose steps the controller's undo manager holds.
     let history = EditHistory()
     /// Where vertical caret moves aim, across blocks of different lengths, until the caret moves any other way.
     var stickyX: CGFloat?
@@ -189,7 +184,6 @@ public final class BlockListView: NSScrollView {
     var lastInsetTop: CGFloat?
     /// Mounts and layouts so far, for the scroll benchmark (`BlockListView+Benchmarks.swift`).
     var counters = BlockListStatistics()
-    /// Spelling and grammar as the person types (`BlockListView+Spelling.swift`).
     var spelling = BlockListSpelling()
     /// The open file's folder, which images' relative sources resolve in (`setImageSource`).
     public internal(set) var imageDirectory: URL?
@@ -212,8 +206,7 @@ public final class BlockListView: NSScrollView {
     /// (`markerOverhang(in:theme:)`): on screen the window's margin holds them, where a page's edge would cut them.
     var printLeading: CGFloat = 0
     /// Whether `document` is the whole file, or only a large file's start while the rest parses (a preview,
-    /// `MarkdownParser.preview(of:)`). A caret or selection waiting for the view waits for the whole file too
-    /// (`EditorController.applyPendingCaret(lookingAgain:)`).
+    /// `MarkdownParser.preview(of:)`).
     public private(set) var isComplete = true
     /// Below a preview's blocks, about as much height as the rest of the file will take, so the scroller's knob keeps
     /// its size and place when the rest arrives: worked out from the start's heights as they stand, so it follows a
@@ -284,8 +277,7 @@ public final class BlockListView: NSScrollView {
     /// across a reload: by identity, which a reload keeps for blocks that didn't change (`adoptingIdentities(from:)`), or
     /// by position when the block is gone or changed. Another file (`keepingPlace` false) keeps neither: its blocks'
     /// identities count from the same start, so they'd match blocks that have nothing to do with them. A document that
-    /// isn't `complete` is a preview of the file's start; a view scrolled past its blocks, into the height standing in
-    /// for the rest, stays that far down as the rest arrives.
+    /// isn't `complete` is a preview of the file's start.
     public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true, complete: Bool = true) {
         // Writing Tools' offsets are into the text this replaces.
         writingTools.personWillEdit()
@@ -318,7 +310,6 @@ public final class BlockListView: NSScrollView {
         forgetTableWidths()
         columnChanges = TableColumnChanges()
         if !keepingPlace {
-            // Another file's blocks count identities from the same start.
             revealedBlock = nil
             codeScrollOffsets.removeAll()
             tableScrollOffsets.removeAll()
@@ -353,7 +344,6 @@ public final class BlockListView: NSScrollView {
         }
     }
 
-    /// Builds the height index for `document` from estimates.
     private func estimate(_ document: MarkdownDocument?, width: CGFloat) {
         if let document {
             let built = BlockEstimator.build(document, pointsPerEm: theme.pointsPerEm, width: width, scales: index.scales)
@@ -365,7 +355,6 @@ public final class BlockListView: NSScrollView {
         }
     }
 
-    /// Scrolls the view's top to `top` in the canvas, as far as the view can go.
     func scroll(toTop top: CGFloat) {
         pendingPlace = nil
         let limits = scrollLimits
@@ -487,7 +476,6 @@ public final class BlockListView: NSScrollView {
     }
 }
 
-/// The column every block sits in.
 struct ColumnGeometry: Equatable {
     /// The column's leading edge and width, in the canvas.
     let leading: CGFloat

@@ -29,9 +29,8 @@ public enum MarkdownSerializer {
     }
 
     /// `content`, a leaf's of `kind`, written as Markdown, without its containers' prefixes: each run as its source
-    /// where it has one, as a save first tries. What a view with no source to show for an edited leaf shows instead (a
-    /// table row it has no columns for). For reading, not saving: nothing checks that it reads back, where a save falls
-    /// back to a form that escapes all it can.
+    /// where it has one, as a save first tries. For reading, not saving: nothing checks that it reads back, where a save
+    /// falls back to a form that escapes all it can.
     public static func markdown(of content: LeafContent, as kind: LeafKind, references: ReferenceTable) -> String {
         LeafRenderer.lines(kind: kind, content: content, safe: false, references: references).joined(separator: "\n")
     }
@@ -106,12 +105,11 @@ struct Writer: Sendable {
     var separatorStart = 0
     /// Where the lines of the last leaf written end in the file, when they're from it (`followsAsRead(_:)`).
     var sourceEnd: Int?
-    /// Items this save writes otherwise than their frames say, by item ID: every leaf of theirs is recorded so
-    /// (`withItemChanges`). The last path that took them, and what it became.
+    /// Items this save writes otherwise than their frames say, by item ID (`withItemChanges`).
     var itemChanges: [UInt64: ItemChange] = [:]
     var changedPath: ChangedPath?
-    /// Items whose text column this save moved (`ItemChange.contentIndent`), kept past their last leaf: a block after
-    /// one, its indent read against that column, is checked (`followsMovedColumn`).
+    /// Items whose text column this save moved (`ItemChange.contentIndent`), kept past their last leaf
+    /// (`followsMovedColumn`).
     var movedColumns: Set<UInt64> = []
     /// Indices in `leaves` of edited leaves whose text may read back shorter than the model's (`remeasure(_:)`).
     var remeasured: [Int] = []
@@ -133,7 +131,6 @@ struct Writer: Sendable {
         leaves.reserveCapacity(document.leaves.count)
     }
 
-    /// Writes every leaf of the document, in order.
     mutating func writeLeaves() {
         var index = 0
         while let leaf = upcoming.next() {
@@ -142,7 +139,6 @@ struct Writer: Sendable {
         }
     }
 
-    /// Writes `leaf`, the document's leaf at `index`.
     private mutating func write(_ leaf: Leaf, at index: Int) {
         var containers = numbering.path(for: leaf.containers)
         // Whatever comes next starts on a line of its own, even after a last line that had no line ending.
@@ -317,7 +313,6 @@ struct Writer: Sendable {
     /// Writes the separator before `leaf` and returns the index of the first container frame that opens on the leaf's
     /// own first line. An item whose marker sits alone on the line before (`-`, then `  text`) opens in the separator.
     private mutating func writeTrivia(_ leaf: Leaf, containers: ContainerPath, shared: Int) -> Int {
-        // More of an item opened by its marker alone, which a blank line would end (an item emptied, or one moved into).
         let followsBlankItem = blankItemOpened.map { shared > $0 } ?? false
         guard case .source(let range) = leaf.trivia else {
             writeNewTrivia(leaf, containers: containers, followsBlankItem: followsBlankItem)
@@ -337,8 +332,8 @@ struct Writer: Sendable {
             lines.removeAll(where: Self.isBlankLine)
         }
         let opening = Self.openedInSeparator(lines, containers: containers, shared: shared)
-        // The separator's last lines hold those items' markers, a line ending at each item on a line of its own
-        // (`markerLineItems`); the earliest takes any more than there are such lines.
+        // The separator's last lines hold those items' markers (`markerLineItems`); the earliest takes any more than
+        // there are such lines.
         let markerItems = Self.markerLineItems(containers, from: shared, to: opening)
         let markerLines = min(lines.reversed().prefix { LineClassifier.isMarkerOnly($0.text[...]) }.count, markerItems.count)
         let prefixesChanged: Bool
@@ -432,7 +427,6 @@ struct Writer: Sendable {
         return output[start..<end].allSatisfy { $0 == 32 || $0 == 9 || $0 == UInt8(ascii: ">") }
     }
 
-    /// Splits bytes into lines, each with its line ending.
     static func lines(of bytes: ArraySlice<UInt8>) -> [Line] {
         var lines: [Line] = []
         var start = bytes.startIndex

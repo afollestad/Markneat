@@ -4,8 +4,7 @@ import Testing
 @testable import MarkneatKit
 import MarkneatTestSupport
 
-/// A moving note's images (`AssetAwareMover.unshared`, `TransferPlan.add`): those nothing else in the workspace may use
-/// go with it, and come back with an undo; those another file may use are copied, however it names them.
+/// A moving note's images (`AssetAwareMover.unshared`, `TransferPlan.add`).
 extension FileTransferTests {
     /// A workspace whose `Notes/Trip.md` shows `Notes/assets/p 1.png`.
     private func tripWorkspace() throws -> TemporaryFolder {
@@ -15,8 +14,8 @@ extension FileTransferTests {
         return workspace
     }
 
-    /// Moves `tripWorkspace`'s note into `Archive`, the workspace given to look through, with `unsaved` notes, and says
-    /// whether its image stayed where it was; either way one lands beside the note.
+    /// Moves `tripWorkspace`'s note into `Archive`, and says whether its image stayed where it was; either way one lands
+    /// beside the note.
     private func movesTrip(
         in workspace: TemporaryFolder,
         unsaved: [URL] = []
@@ -31,8 +30,7 @@ extension FileTransferTests {
         return (outcome, FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Notes/assets/p 1.png").path))
     }
 
-    /// An image nothing else uses goes with its note, its link as written, and an undo brings it back, the folder made
-    /// for it gone; once a note anywhere in the workspace comes to show it where it went, an undo leaves it there too.
+    /// Once a note anywhere in the workspace comes to show it where it went, an undo leaves it there too.
     @Test
     func anUnsharedImageMovesWithItsNoteAndComesBack() throws {
         let workspace = try tripWorkspace()
@@ -53,7 +51,6 @@ extension FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Archive/assets/p 1.png").path))
     }
 
-    /// An image copy a move made for its note stays on undo once a note anywhere in the workspace comes to show it.
     @Test
     func anUndoLeavesAnImageCopyANoteElsewhereShows() throws {
         let workspace = try tripWorkspace()
@@ -67,8 +64,6 @@ extension FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Archive/assets/p 1.png").path))
     }
 
-    /// An undo counts a note it can't read, or a folder it can't list, as showing none, as it did looking beside the note:
-    /// otherwise every undo would leave the moved image, or the copy, behind while one is evicted to iCloud.
     @Test
     func anUndoLooksPastWhatItCantRead() throws {
         for shared in [false, true] {
@@ -86,8 +81,6 @@ extension FileTransferTests {
         }
     }
 
-    /// An image another note names in any spelling is copied, not taken: in another case, through `./` and `..`,
-    /// percent-encoded, in a tag, with a character reference, or as plain text in front matter.
     @Test
     func anImageAnotherNoteSpellsAnyWayIsCopied() throws {
         let spellings = [
@@ -126,8 +119,6 @@ extension FileTransferTests {
         #expect(try movesTrip(in: aliased).stayed)
     }
 
-    /// An image another note embeds by name, Obsidian's way, or shows from a footnote, or that a canvas places, is
-    /// copied.
     @Test
     func anImageEmbeddedByNameOrInAFootnoteOrOnACanvasIsCopied() throws {
         let others = [
@@ -143,7 +134,6 @@ extension FileTransferTests {
         }
     }
 
-    /// While a note that may show it can't be read, every image counts as shared, and is copied.
     @Test
     func anUnreadableNoteKeepsEveryImageShared() throws {
         let workspace = try tripWorkspace()
@@ -154,8 +144,7 @@ extension FileTransferTests {
         #expect(try movesTrip(in: workspace).stayed)
     }
 
-    /// A note at the workspace's root takes along only the images nobody else uses, and points at the others where they
-    /// are, rather than carrying every image in the workspace.
+    /// It points at the others where they are, rather than carrying every image in the workspace.
     @Test
     func aRootNoteOwnsOnlyTheImagesNobodyElseUses() throws {
         let workspace = try TemporaryFolder()
@@ -175,7 +164,6 @@ extension FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent("Trips/k.png").path))
     }
 
-    /// A move that fails once its images went puts them back.
     @Test
     func aFailedMovePutsBackTheImagesItTook() throws {
         let workspace = try tripWorkspace()
@@ -216,8 +204,7 @@ extension FileTransferTests {
         #expect(FileManager.default.fileExists(atPath: moved.outcome.destination.path))
     }
 
-    /// A web page in a legacy encoding is read as it's encoded, and its character references as it reads them, so the
-    /// image it shows is copied; a folder the scan can't list may hold anything, so every image counts as shared.
+    /// A web page in a legacy encoding is read as it's encoded, and its character references as it reads them.
     @Test
     func aLegacyPageOrAnUnlistableFolderKeepsImagesShared() throws {
         let workspace = try tripWorkspace()
@@ -228,7 +215,6 @@ extension FileTransferTests {
         try #require(page.data(using: .windowsCP1252)).write(to: workspace.url.appendingPathComponent("Page.html"))
         #expect(try movesTrip(in: workspace).stayed)
 
-        // One naming it with a character reference, which a page reads.
         let referenced = try tripWorkspace()
         defer { referenced.cleanUp() }
         try referenced.write("<img src=\"Notes/assets/p&#32;1.png\">\n", to: "Page.html")
@@ -261,8 +247,7 @@ extension FileTransferTests {
         }
     }
 
-    /// An image the moving note names itself where its rewrite doesn't follow, a front matter cover or a wiki embed by
-    /// its path from the root, is copied, so that name still leads to it.
+    /// Named where the note's rewrite doesn't follow, it's copied so that name still leads to it.
     @Test
     func anImageTheNoteNamesOutsideItsLinksIsCopied() throws {
         let own = [
@@ -277,7 +262,6 @@ extension FileTransferTests {
         }
     }
 
-    /// A canvas naming an image through JSON's escapes, or a page through a percent-encoded `src`, keeps it shared.
     @Test
     func anImageACanvasOrPageNamesEncodedIsCopied() throws {
         let others = [
@@ -292,8 +276,7 @@ extension FileTransferTests {
         }
     }
 
-    /// An image the note spells in another case than the disk's, where the volume ignores case, goes back under its own
-    /// name on undo.
+    /// For an image the note spells in another case than the disk's, where the volume ignores case.
     @Test
     func anUndoPutsAMovedImageBackUnderItsOwnName() throws {
         let workspace = try TemporaryFolder()
@@ -314,9 +297,8 @@ extension FileTransferTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: assets.path) == ["Photo.PNG"])
     }
 
-    /// Pasted screenshots share names across folders (each note's own `assets/image.png`): a link that leads to another
-    /// file of the name, from its note's folder or the workspace's root or as an absolute path, or a canvas placing one, doesn't keep an image
-    /// shared, while a path from the root to the image itself does.
+    /// Pasted screenshots share names across folders (each note's own `assets/image.png`); a path from the root to the
+    /// image itself does keep it shared.
     @Test
     func anotherFolderOwnImageOfTheNameDoesntKeepItShared() throws {
         let workspace = try TemporaryFolder()
@@ -388,10 +370,8 @@ extension FileTransferTests {
         #expect(try movesTrip(in: based).stayed)
     }
 
-    /// A link that leads nowhere names an image by its decoded name (`Q%26A.png`), which Obsidian then finds it by; and a
-    /// move while a note the workspace reaches isn't on disk (`unsavedNotes`) takes none along: one in it by its path,
-    /// however spelled, though gone, or through a folder linked in, by its path there or its file. One elsewhere holds
-    /// nothing back.
+    /// A link that leads nowhere names an image by its decoded name (`Q%26A.png`), which Obsidian then finds it by; a
+    /// note that isn't on disk (`unsavedNotes`) keeps it only where the workspace reaches the note.
     @Test
     func aNameLeadingNowhereOrAnUnsavedNoteKeepsAnImageShared() throws {
         let workspace = try TemporaryFolder()
@@ -463,7 +443,6 @@ extension FileTransferTests {
         #expect(!FileManager.default.fileExists(atPath: trips.appendingPathComponent("assets").path))
     }
 
-    /// Tools' folders (`node_modules`) aren't the person's notes: what they name doesn't keep an image shared.
     @Test
     func aToolsFolderDoesntKeepAnImageShared() throws {
         let workspace = try tripWorkspace()

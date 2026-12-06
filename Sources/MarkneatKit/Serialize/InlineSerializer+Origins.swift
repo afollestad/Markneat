@@ -3,12 +3,10 @@ import Foundation
 /// Which runs `InlineSerializer` writes as their source, and how it treats the text around them: an origin is copied
 /// byte for byte only while its source still reads as the run does where it now stands.
 extension InlineSerializer {
-    /// `content` with touching runs of one style written in Markdown (the space between `*one* _two_` deleted) as one
-    /// span: written apart, their delimiters would run together (`*one**two*`, the `_` taking `*` against a letter) and
-    /// read as something else, as two code spans' fences do (`` `one``two` `` is one span holding backticks). Only where
-    /// nothing else is written between them (no other span starts or ends there):
-    /// after a link's `](…)`, or as HTML tags, they read apart. The origins they held then lie under a larger span, and
-    /// aren't used (`usableOrigins`).
+    /// `content` with touching runs of one style written in Markdown as one span: written apart, their delimiters would
+    /// run together (`*one**two*`) and read as something else, as two code spans' fences do (`` `one``two` `` is one
+    /// span holding backticks). Only where no other span starts or ends between them: after a link's `](…)`, or as HTML
+    /// tags, they read apart. The origins they held then lie under a larger span, and aren't used (`usableOrigins`).
     static func joiningTouchingRuns(_ content: InlineContent) -> InlineContent {
         var groups: [Int: [InlineSpan]] = [:]
         var spans: [InlineSpan] = []
@@ -72,8 +70,7 @@ extension InlineSerializer {
         return InlineSignature(read(before.source + after.source)) == InlineSignature(read(before.source).appending(read(after.source)))
     }
 
-    /// Which runs read as one style however they're delimited (`*` or `_`, `~` or `~~`, any fence); HTML tags read
-    /// apart anyway (`<code>` is `backticks` 0).
+    /// Which runs read as one style however they're delimited; HTML tags read apart anyway (`<code>` is `backticks` 0).
     private static func joinKind(_ style: InlineStyle) -> Int? {
         switch style {
         case .strong(let delimiter) where !delimiter.isHTML:
@@ -91,15 +88,13 @@ extension InlineSerializer {
 
     /// Origins whose source still describes their display text: no span may cross one's edge or reach past it (a style
     /// typed text took on beyond the run, whose source already closes it, would be written around it a second time),
-    /// and on one line (a heading, a table cell) none may bring a line ending, as a paragraph's soft break joined to a
-    /// heading would.
+    /// and outside a paragraph none may bring a line ending.
     func usableOrigins() -> [InlineOrigin] {
         let units = Array(content.text.utf16)
         let markers = content.spans.filter { if case .footnoteReference = $0.style { true } else { false } }.map(\.range)
         let (markerStarts, markerEnds) = (Set(markers.map(\.lowerBound)), Set(markers.map(\.upperBound)))
         let lineMarkerEnds = Set(markers.filter { startsLine(at: $0.lowerBound, in: units) }.map(\.upperBound))
         return content.origins.filter { origin in
-            // Beside a marker, a run whose source would change what the marker reads as is written afresh, escaped.
             if !markers.isEmpty,
                changesMarker(origin, startingAfterOne: markerEnds, startingLines: lineMarkerEnds, endingBeforeOne: markerStarts) {
                 return false
@@ -107,10 +102,8 @@ extension InlineSerializer {
             guard context == .paragraph || !origin.source.contains(where: Self.isLineEnding) else {
                 return false
             }
-            // Breaks written otherwise (a backslash break with only blanks after it, the text cut away by Return, is a
-            // `<br>`; a soft break right after a hard one is nothing; so is a `<br>` in a paragraph showing nothing else)
-            // aren't written from their source either, which would leave a stray backslash, a blank line, or an HTML
-            // block.
+            // Breaks written otherwise than their source aren't written from it either, which would leave a stray
+            // backslash, a blank line, or an HTML block.
             let writesLess = spans.breaks(startingIn: origin.displayRange).contains { span in
                 switch span.style {
                 case .hardBreak(.backslash):
@@ -128,17 +121,14 @@ extension InlineSerializer {
             guard !writesLess, !endChangesWhatFollows(origin, in: units), !underscoreTouchesAWord(origin, in: units) else {
                 return false
             }
-            // No span lies across either edge.
             return !origin.displayRange.isEmpty && !spans.crosses(origin.displayRange.lowerBound) && !spans.crosses(origin.displayRange.upperBound)
         }
     }
 
-    /// Whether `origin` stands right beside a footnote's marker, by `markerEnds` and `markerStarts`, as its source would
-    /// change what the marker reads as: one starting with `(`, or `[` but for another marker's `[^`, after it makes
-    /// the marker a link's text, and `:` after one starting its line (`lineMarkerEnds`) a note's definition; a link
-    /// ending in `]` before it (a shortcut link, `[a]`) takes the marker for its label. Mostly text put next to a marker
-    /// (a join, a marker typed) stands so; a collapsed or full reference link the file held before one (`[a][][^1]`) is
-    /// written afresh all the same. Bracketed text (`[2021][^1]`) and a `:` mid-line keep their source.
+    /// Whether `origin` stands right beside a footnote's marker with a source that changes what the marker reads as:
+    /// `(`, or `[` but for another marker's `[^`, after it makes the marker a link's text, and `:` after one starting
+    /// its line a note's definition; a link ending in `]` before it (a shortcut link, `[a]`) takes the marker for its
+    /// label. A collapsed or full reference link the file held before one (`[a][][^1]`) is written afresh all the same.
     private func changesMarker(
         _ origin: InlineOrigin, startingAfterOne markerEnds: Set<Int>, startingLines lineMarkerEnds: Set<Int>,
         endingBeforeOne markerStarts: Set<Int>
@@ -153,8 +143,7 @@ extension InlineSerializer {
         return markerStarts.contains(end) && origin.source.last == "]" && spans.ending(at: end).contains { $0.style.isLinkStyle }
     }
 
-    /// Whether `offset` starts a line, past spaces and tabs: the paragraph's start or right after a line ending (a soft
-    /// break shows as a space, which the walk stops at).
+    /// Whether `offset` starts a line, past spaces and tabs (a soft break shows as a space, which the walk stops at).
     private func startsLine(at offset: Int, in text: [UInt16]) -> Bool {
         var offset = offset
         while offset > 0, text[offset - 1] == 0x20 || text[offset - 1] == 0x09, !spans.lineEndingCovers.contains(offset - 1) {
@@ -164,15 +153,10 @@ extension InlineSerializer {
     }
 
     /// Whether `origin`'s source ends in a way that changes what's written after it, as it can only once the text that
-    /// followed it is deleted, retyped, or added:
-    /// - an unescaped backslash would escape the next character (a break's backslash, a tag's `<`, a code span's
-    ///   backtick);
-    /// - spaces the parser trimmed from the paragraph's end (its last run's source keeps them) would show before text
-    ///   typed after the run;
-    /// - a space before a soft break, past any blanks typed between (which are trimmed there), would end that line in
-    ///   two or more spaces, a hard break, since the parser gives a line's trailing spaces to its break.
-    ///
-    /// Written afresh, the text has its backslashes escaped and those spaces left out.
+    /// followed it is edited: an unescaped backslash would escape the next character; spaces the parser trimmed from
+    /// the paragraph's end (its last run's source keeps them) would show before text typed after the run; and a space
+    /// before a soft break, past any blanks typed between (which are trimmed there), would end that line in a hard
+    /// break, since the parser gives a line's trailing spaces to its break.
     private func endChangesWhatFollows(_ origin: InlineOrigin, in units: [UInt16]) -> Bool {
         let end = origin.displayRange.upperBound
         guard end < units.count, end > origin.displayRange.lowerBound else {
@@ -211,12 +195,10 @@ extension InlineSerializer {
         return false
     }
 
-    /// Whether `origin` opens or closes with an `_` delimiter (a span starting or ending at its edge) where a letter or
-    /// digit now touches it, as once the space beside it is deleted or text is typed against it: within a word, `_`
+    /// Whether `origin` opens or closes with an `_` delimiter where a letter or digit now touches it: within a word, `_`
     /// neither opens nor closes emphasis. Written afresh, the emphasis takes `*`, which does. A run beside it whose
-    /// syntax ends or starts there (`*a*_b_`) stands between. An `_` that's text (a formula's subscript, a wiki link's
-    /// `_inbox`) stays as written; should it pair with another, saving's next try writes it afresh
-    /// (`MarkdownSerializer+Body`).
+    /// syntax ends or starts there (`*a*_b_`) stands between. An `_` that's text stays as written; should it pair with
+    /// another, saving's next try writes it afresh (`MarkdownSerializer+Body`).
     private func underscoreTouchesAWord(_ origin: InlineOrigin, in units: [UInt16]) -> Bool {
         let range = origin.displayRange
         let opens = origin.source.hasPrefix("_") && spans.starting(at: range.lowerBound).contains(where: \.style.isEmphasisLike)
@@ -228,8 +210,8 @@ extension InlineSerializer {
     }
 
     /// For an origin that's a bare URL or address (GFM's extended autolink, not in angle brackets): the link as it holds
-    /// anywhere, for where the space before it was deleted, or a tag or link now ends right before it, and GFM would
-    /// leave it unlinked (or an address would take in the word before).
+    /// anywhere, for where GFM would leave it unlinked after what now ends right before it (or an address would take in
+    /// the word before).
     func bareLinkFallback(for origin: InlineOrigin, in units: [UInt16]) -> (fallback: String, kind: BareLink)? {
         // A bare link's source is its text (and, at the paragraph's end, the blanks the parser trimmed): one that isn't
         // (`*<https://x.com>*`, a style around the whole link) isn't one.
@@ -269,10 +251,10 @@ extension InlineSerializer {
     }
 
     /// Whether the bare link GFM reads over `linked` of the text ends there as written: only the trailing punctuation it
-    /// leaves off one (`?!.,:;*_~)'"`) runs from its end to ASCII whitespace or a line break, a `<` or a tag, or the
-    /// text's end, written as it shows (no escape lands in it, no style's delimiter opens in it, no backslash break ends
-    /// it), and none of it is punctuation GFM takes in after all (`takesIn`). Anything else would go into the link.
-    /// (cmark-gfm ends one at no other blank.) An address ends by its own rules (`endsAddress`).
+    /// leaves off one runs from its end to ASCII whitespace (cmark-gfm ends one at no other blank) or a line break
+    /// (not a backslash one, whose `\` the link would take in), a `<` or a tag, or the text's end, written as it shows,
+    /// and none of it is punctuation GFM takes in after all (`takesIn`). Anything else would go into the link. An address
+    /// ends by its own rules (`endsAddress`).
     func endsBareLink(_ linked: Range<Int>, in text: [UInt16]) -> Bool {
         let isAddress = spans.starting(at: linked.lowerBound).contains { span in
             guard span.range == linked, case .link(let link) = span.style else {
@@ -306,8 +288,7 @@ extension InlineSerializer {
         if end < text.count, breakStyle(at: end) == .hardBreak(.backslash) {
             return false
         }
-        // A style starting there writes its delimiter against the link (a code span's backtick, a link's `[`), unless
-        // it opens with a tag, whose `<` ends it.
+        // A style starting there writes its delimiter against the link, unless it opens with a tag, whose `<` ends it.
         // (An empty one writes nothing: `trimmed` drops it.)
         let opensStyle = spans.nonEmpty(startingIn: offset..<max(end, offset + 1)).contains { span in
             !span.style.isBreak && !writtenStart(of: span, in: text).hasPrefix("<")
@@ -339,8 +320,7 @@ extension InlineSerializer {
         return !name.isEmpty && semicolon - name.count - 1 >= linked.lowerBound && text[semicolon - name.count - 1] == 0x26
     }
 
-    /// How `span` starts written: its delimiter, or for a run written whole (code, an image, a footnote's marker, raw
-    /// source), its own start.
+    /// How `span` starts written: its delimiter, or for a run written whole, its own start.
     private func writtenStart(of span: InlineSpan, in text: [UInt16]) -> String {
         switch span.style {
         case .raw:
@@ -381,11 +361,10 @@ extension InlineSerializer {
         case www
         case address
 
-        /// Whether GFM links one written after `previous` (the last character written, `nil` at the start): a URL after
-        /// anything but a letter (which would be read as its scheme's) or a `<`; a `www.` link only after whitespace or one of
-        /// `*`, `_`, `~`, and `(`; an address after anything it wouldn't take in as its own (a letter or digit, `.`,
-        /// `+`, `-`, `_`, or the `:` of a `mailto:` or `xmpp:`), nor after a `;`, which may end an entity that decodes to
-        /// one of those.
+        /// Whether GFM links one written after `previous` (the last character written, `nil` at the start): a URL not
+        /// after a letter, which would be read as its scheme's; an address not after what it would take in as its own
+        /// (the `:` of a `mailto:` or `xmpp:` too), nor after a `;`, which may end an entity that decodes to one of
+        /// those.
         func starts(after previous: Character?) -> Bool {
             guard let previous else {
                 return true
@@ -407,8 +386,8 @@ extension InlineSerializer {
         }
     }
 
-    /// Whether a span written as syntax of its own covers `offset`: code, an image, a footnote's marker, raw source, or a
-    /// link, whose text isn't blank in the file even when it's only spaces.
+    /// Whether a span written as syntax of its own covers `offset`: its text isn't blank in the file even when it's
+    /// only spaces.
     private func standsForItself(at offset: Int) -> Bool {
         spans.standsForItself(at: offset)
     }
@@ -422,8 +401,8 @@ extension InlineSerializer {
         }
     }
 
-    /// Whether nothing but spaces and breaks follows `offset`: no other character, and no code, image, footnote marker,
-    /// raw, or link span running past it, which stand for themselves whatever their text.
+    /// Whether nothing but spaces and breaks follows `offset`: no other character, and no span that stands for itself
+    /// running past it.
     func onlyBlanks(after offset: Int, in text: [UInt16]) -> Bool {
         guard !text[min(offset, text.count)...].contains(where: { !Self.isBlank($0) }) else {
             return false
@@ -431,10 +410,9 @@ extension InlineSerializer {
         return !(spans.standingEnd.map { $0 > offset } ?? false)
     }
 
-    /// Whether `span`, a line ending, ends a line holding nothing but spaces and tabs (none under code or another span
-    /// written as syntax): one starting at the paragraph's start or right after another line ending (a soft break, a
-    /// backslash or spaces break; a `<br>` doesn't end the line in the file). Written, it would make a blank line,
-    /// which ends the paragraph.
+    /// Whether `span`, a line ending, ends a line holding nothing but spaces and tabs (none under a span written as
+    /// syntax), from the paragraph's start or another line ending (a `<br>` doesn't end the line in the file). Written,
+    /// it would make a blank line, which ends the paragraph.
     func startsBlankLine(_ span: InlineSpan, in text: [UInt16]) -> Bool {
         var offset = span.range.lowerBound
         while offset > 0, text[offset - 1] == 0x20 || text[offset - 1] == 0x09, !spans.lineEndingCovers.contains(offset - 1),
@@ -468,10 +446,10 @@ private extension InlineStyle {
     }
 
     /// Whether a run of this style is written with syntax of its own at its end (`atEnd`) or start that keeps an `_`
-    /// beside it from touching the run's text: a `*` delimiter, a tag, a link's or footnote marker's brackets. An `_`
-    /// delimiter runs together with it, and cmark-gfm lets no `_` open or close against a `~`. A bare autolink starts
-    /// with its text wherever GFM links one (an `_` before it doesn't stop it), and ends in brackets wherever its text
-    /// would run on (`endsBareLink`), as it would into an `_`; raw source is its text.
+    /// beside it from touching the run's text. An `_` delimiter runs together with it, and cmark-gfm lets no `_` open
+    /// or close against a `~`. A bare autolink starts with its text wherever GFM links one (an `_` before it doesn't
+    /// stop it), and ends in brackets wherever its text would run on (`endsBareLink`), as it would into an `_`; raw
+    /// source is its text.
     func writesSyntax(atEnd: Bool) -> Bool {
         switch self {
         case .strong(let delimiter), .emphasis(let delimiter), .strikethrough(let delimiter):

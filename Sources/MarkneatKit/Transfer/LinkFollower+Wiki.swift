@@ -3,24 +3,21 @@ import Foundation
 /// Obsidian's wiki links following a move (`MarkdownReferences+Wiki.swift`). Obsidian finds a link's file by its path
 /// from the vault's root first, then by the end of its path anywhere in the vault, in any case and a note's `.md` left
 /// off (`[[Japan]]`, `[[Trips/Japan]]`), or from the note's folder for one opening `./` or `../`. A link that led to the
-/// item alone, and no longer does, leads to it again by the shortest end of its new path, no shorter than it was
-/// written, that leads only there (its whole path, at worst); one that may have led to another file of its name is
-/// left, and its note reported.
+/// item alone, and no longer does, is written to lead only there again (`newTarget`); one that may have led to another
+/// file of its name is left, and its note reported.
 extension LinkFollower {
     /// A wiki link's target that can't be written (`MarkdownReferences.isWikiTarget`): what a link becomes when where it
-    /// should lead can't be told (it may have led to the item among others, the item takes it from another file, or one
-    /// an earlier follow found taken may lead amiss now: `Move.says(taken:earlier:read:)`), so the rewrite leaves it and
-    /// reports it, as for any it refuses, and only where a block reads it (not in code).
+    /// should lead can't be told, so the rewrite leaves it and reports it, as for any it refuses, and only where a block
+    /// reads it (not in code).
     static let ambiguousTarget = "[ambiguous]"
 
     /// What a follow found of a note's wiki links by name, so a later follow of the same item undoes or carries on only
-    /// what this one did: the next name an auto-named note takes, an undo's follow back, or a redo's follow after its
-    /// undo (`follow(…leaving:)`).
+    /// what this one did (`follow(…leaving:)`).
     public struct WikiHistory: Sendable, Equatable {
         /// Targets that led elsewhere and lead to the item now, alone or among others, or that may have led to it among
         /// others, left as they were: another file's, so a later follow of the item leaves them as written, while the note
-        /// reads them, saying them where they may lead amiss. Each with how many links the note read by it (look-alikes in
-        /// code left out), so one written since, which may be the item's, is told apart.
+        /// reads them, saying them where they may lead amiss (`Move.says(taken:earlier:read:)`). Each with how many links
+        /// the note read by it (look-alikes in code left out), so one written since, which may be the item's, is told apart.
         var taken: [String: Int] = [:]
         /// Of `taken`, those that may have led to the item among others: one of them may be the item's.
         var ambiguous: Set<String> = []
@@ -51,8 +48,7 @@ extension LinkFollower {
         let isFolder: Bool
         private let isCaseSensitive: Bool
         private var listed: WikiListing?
-        /// Targets by name that led elsewhere and lead to the item once it moved, alone or among others, or that may have
-        /// led to it among others (`ambiguous` too).
+        /// Targets by name this follow found taken, as `WikiHistory.taken` has them (`ambiguous` too).
         private(set) var taken: Set<String> = []
         private(set) var ambiguous: Set<String> = []
         /// What each target written by name becomes, worked out once a follow.
@@ -83,14 +79,14 @@ extension LinkFollower {
             self.isCaseSensitive = isCaseSensitive
         }
 
-        /// Whether the item's paths are in the workspace as it lists them (`placed`), once it's listed.
+        /// `placed`, once the workspace is listed.
         var isPlaced: Bool {
             _ = list()
             return placed
         }
 
         /// `folder`'s path in the workspace as the listing walks it, by the rule the item's paths are placed by
-        /// (`walkedPath`): as the workspace spells it, or its real place under the root.
+        /// (`walkedPath`).
         func place(of folder: URL) -> [String]? {
             let written = folder.standardizedFileURL.path
             if written == spelled || written == root.path {
@@ -145,8 +141,7 @@ extension LinkFollower {
             return exact.count == 1 ? exact : found
         }
 
-        /// Records `written`, a target by name, as one the item took, or, `ambiguous`, one that may have led to it among
-        /// others (`LinkFollower.WikiHistory.taken`).
+        /// Records `written`, a target by name, as one the item took (`LinkFollower.WikiHistory.taken`).
         func take(_ written: String, ambiguous: Bool = false) {
             taken.insert(written)
             if ambiguous {
@@ -154,7 +149,6 @@ extension LinkFollower {
             }
         }
 
-        /// What `written`, a target by name, becomes, from `work` once a follow.
         func named(_ written: String, _ work: () -> String?) -> String? {
             if let known = named[written] {
                 return known
@@ -267,7 +261,7 @@ extension LinkFollower {
 
 extension LinkFollower.Move {
     /// What a wiki link's `target`, written in a note in `folder`, becomes: `nil` unless it led to the item, or into
-    /// it, and no longer does (`LinkFollower+Wiki.swift`); `byName` only leaves ones opening `./` or `../` alone.
+    /// it, and no longer does; `byNameOnly` leaves ones opening `./` or `../` alone.
     func wikiDestination(for target: String, in folder: URL, byNameOnly: Bool = false) -> String? {
         guard let index = wiki else {
             return nil
@@ -336,12 +330,10 @@ extension LinkFollower.Move {
 
     /// Whether this follow says a link by `written`, which the `earlier` follow of the item found taken and the note
     /// reads `read` of now, rather than leaving it unsaid. It does where a link may lead amiss once the item moves: to
-    /// the item alone now, as it didn't; away from it, where one of its links may have been the item's (the earlier
-    /// follow wrote it, more are read than were taken, or it may have led there among others); or to it among others,
-    /// having led there alone or among others too, where one of its links is the item's (written, or more read), as a
-    /// follow without a history says such a link. Not where the name never reached the item, so a link said once isn't
-    /// said again at each name an auto-named note takes; nor where it comes to reach the item only among others; nor
-    /// where it reaches the item as it did, alone, or among others with none of its links the item's.
+    /// the item alone now, as it didn't; away from it, where one of its links may have been the item's; or to it among
+    /// others, having led there too, where one of its links is the item's, as a follow without a history says such a
+    /// link. Not where the name never reached the item, so a link said once isn't said again at each name an auto-named
+    /// note takes (`LinkFollowerTests+Histories`).
     func says(taken written: String, earlier: LinkFollower.WikiHistory, read: Int) -> Bool {
         let isItems = earlier.written.contains(written) || read > earlier.taken[written, default: 0]
         guard let before = wikiReach(of: written, before: true), let now = wikiReach(of: written, before: false) else {
@@ -368,14 +360,12 @@ extension LinkFollower.Move {
             return nil
         }
         // One naming the item by neither its old name nor its new one leads where it did, and the workspace isn't listed
-        // for it (a look-alike in code, say): a folder is named by a link's folders (`[[Japan/Kyoto]]`, or `[[Sub/Kyoto]]`
-        // reaching into it by one inside, which `Japan` renamed `Sub` gives another file), a file by its file part.
+        // for it: a folder is named by a link's folders, a file by its file part.
         let names = LinkFollower.names(of: index.old.last ?? "") + LinkFollower.names(of: index.new.last ?? "")
         let naming = index.isFolder ? parts.dropLast() : parts.suffix(1)
         guard naming.contains(where: { names.contains(LinkFollower.folded($0)) }) else {
             return nil
         }
-        // An item the listing doesn't reach: a link naming its old name or its new one may lead there, so it's reported.
         guard index.isPlaced else {
             return LinkFollower.ambiguousTarget
         }
@@ -387,9 +377,8 @@ extension LinkFollower.Move {
             if !led.isEmpty, now.contains(where: index.isItemAfter) {
                 index.take(written)
             }
-            // It led elsewhere, and leads to the item alone now (a note renamed to a name a path from the root, or the only
-            // file, now gives it): it's said, not rewritten. One that led nowhere and leads somewhere now is mended; one
-            // the rename only makes ambiguous isn't the item's to say.
+            // It led elsewhere, and leads to the item alone now: it's said, not rewritten. One the rename only makes
+            // ambiguous isn't the item's to say.
             return !led.isEmpty && now != led && now.count == 1 && now.allSatisfy(index.isItemAfter) ? LinkFollower.ambiguousTarget : nil
         }
         guard led.count == 1 else {
@@ -437,8 +426,7 @@ extension LinkFollower.Move {
     /// A link opening `./` or `../`, from the note's folder, in the workspace's own paths, as Obsidian reads it within
     /// the vault (a folder linked in from elsewhere included), still opening `./` or `../`, so it isn't read by name
     /// instead. A name without `.md` is a note's first, as Obsidian reads it, and never a folder's, which Obsidian
-    /// doesn't link (a folder beside its note, `Japan/` and `Japan.md`). One to an item the workspace can't place is
-    /// reported.
+    /// doesn't link.
     private func relativeWikiDestination(_ written: String, in folder: URL) -> String? {
         guard let index = wiki, let from = index.place(of: folder) else {
             return nil

@@ -4,14 +4,12 @@ import MarkneatKit
 /// The rendered view's undo: one step per structural edit (Return, a merge), and one per run of typing in a block.
 ///
 /// Steps keep whole documents rather than inverse operations: the leaves are a persistent B-tree, so a snapshot shares
-/// every node the edits after it didn't touch, and undo restores it exactly. A save re-bases the document on the bytes it
-/// wrote, which shares nothing, so steps from before a save keep that earlier version alive, bytes and tree; the controller
-/// bounds what they keep (`UndoMemory`). A run of typing ends when the caret is moved by hand, when another block is typed
-/// in, or at a structural edit.
+/// every node the edits after it didn't touch, and undo restores it exactly. What steps from before a save keep alive,
+/// the controller bounds (`UndoMemory`). A run of typing ends when the caret is moved by hand, when another block is
+/// typed in, or at a structural edit.
 @MainActor
 final class EditHistory {
     weak var list: BlockListView?
-    /// The block the current run of typing is in.
     private(set) var typingRun: BlockID?
     /// Set while a step is put back, whose own changes aren't steps.
     private var isRestoring = false
@@ -49,8 +47,7 @@ final class EditHistory {
         typingRun = nil
     }
 
-    /// An undo or redo is about to put a group of steps back (`BlockListView.undo()` and `redo()`, the manager's only
-    /// callers).
+    /// An undo or redo is about to put a group of steps back.
     func replayWillStart() {
         replayRegistered = false
     }
@@ -80,9 +77,9 @@ final class EditHistory {
         edits()
     }
 
-    /// Each step is a group of its own (the manager doesn't group by event: two edits in one turn of the run loop,
-    /// as a script or a test makes, are still two steps). Restoring a snapshot registers the document it replaces,
-    /// which the manager, mid-undo, files as the redo.
+    /// Each step is a group of its own (the manager doesn't group by event: two edits in one turn of the run loop are
+    /// still two steps). Restoring a snapshot registers the document it replaces, which the manager, mid-undo, files as
+    /// the redo.
     ///
     /// A step outlives this view when the controller's file shows in another (`EditorController`), and the manager
     /// keeps no hold on a step's target: the step's own token is its target, which its closure holds, and it's put
@@ -93,7 +90,7 @@ final class EditHistory {
         }
         let undoManager = controller.undoManager
         let grouped = !undoManager.isUndoing && !undoManager.isRedoing
-        // Into the group `asOneStep` opened, unless undo was forgotten meanwhile, which closed it.
+        // Into the group `asOneStep` opened, if it's still open.
         let joinsPrevious = grouped ? joinsOneStep == true && undoManager.groupingLevel > 0 : replayRegistered
         if !grouped {
             replayRegistered = true
@@ -124,8 +121,8 @@ final class EditHistory {
     }
 
     /// Puts `snapshot` back, registering the document it replaces as the opposite step. A composition still open is
-    /// committed first, into that document, not as a step of its own. A restore the app refuses (the file stopped
-    /// being editable, or was reloaded) registers nothing, since nothing changed.
+    /// committed first, into that document, not as a step of its own. A restore the app refuses registers nothing,
+    /// since nothing changed.
     private func restore(_ snapshot: EditSnapshot) {
         // Nor once a reload landed as an earlier action of the same step was put back: what it shows replaced the
         // document the rest of the step was made against (`EditorController.resetUndo()`).
@@ -144,7 +141,7 @@ final class EditHistory {
         let blocks = list.blockSelection
         let ownSelection = list.keyboardBlockSelection()
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
-        // Across a save that read the file back as other blocks, either way, the two documents' blocks needn't line up.
+        // Across a re-read, either way (`EditorController.takeUndo(from:to:reread:)`).
         let showsWhole = snapshot.showsWhole || snapshot.rereads != list.controller?.rereads
         // The span shown afresh, as `commitEdit(diffing:span:)` clamped it to the leaves the view had.
         var shown = snapshot.span
@@ -247,9 +244,8 @@ final class UndoMemory {
     }
 
     /// Drops the oldest steps while the versions of the file they keep, other than `current`'s, cost more than the
-    /// budget: how many is worked out in one pass, oldest first, a group at a time (the manager's `levelsOfUndo` counts
-    /// groups, and a key over a selection makes two steps in one), each version's cost going with its last step, and
-    /// then they go at once; the manager lets go of what it drops at once.
+    /// budget: a group at a time (the manager's `levelsOfUndo` counts groups), each version's cost going with its last
+    /// step. The manager lets go of what it drops at once.
     func trim(_ manager: UndoManager, current: MarkdownDocument?) {
         let undoSteps = liveUndoSteps()
         let currentVersion = current.map(Self.version(of:))
@@ -323,9 +319,8 @@ final class UndoMemory {
     }
 }
 
-/// What the history needs to remember about an edit: the document before it, the first leaf it touched, and the
-/// caret or selection before it. An edit that changed scattered leaves in place (Replace All) lists them in `touched`,
-/// so putting it back refreshes those alone.
+/// What the history remembers about an edit. One that changed scattered leaves in place (Replace All) lists them in
+/// `touched`, so putting it back refreshes those alone.
 struct EditSnapshot {
     let document: MarkdownDocument
     let start: Int
@@ -342,19 +337,17 @@ struct EditSnapshot {
     /// For an edit that `diffs`, the leaves putting it back shows afresh, in the document it's put back over: found once,
     /// as the edit was made, since a save in between would make comparing the documents find every leaf changed.
     var span: Range<Int>?
-    /// `EditorController.rereads` when the step was recorded: a step from before a save read the file back as other
-    /// blocks is put back whole.
+    /// `EditorController.rereads` when the step was recorded (`EditorController.takeUndo(from:to:reread:)`).
     var rereads = 0
     /// Whether putting the step back shows the document afresh whole: the opposite of one that was.
     var showsWhole = false
-    /// Whether the edit changed what the file holds: putting back one that didn't (the empty paragraph made for the caret
-    /// at the document's end, `BlockListView.addPlaceholder(inLastBlock:named:)`), or its opposite, doesn't either, so the
-    /// file isn't marked edited for it (`EditorController.commit`).
+    /// Whether the edit changed what the file holds: putting back one that didn't
+    /// (`BlockListView.addPlaceholder(inLastBlock:named:)`), or its opposite, doesn't either, so the file isn't marked
+    /// edited for it (`EditorController.commit`).
     var changesFile = true
 }
 
-/// Edit ▸ Undo and Redo, from a block or the canvas, through the controller's undo manager, which holds the history's
-/// steps, and the selections putting a step back selects again.
+/// Edit ▸ Undo and Redo, and the selections putting a step back selects again.
 extension BlockListView {
     /// `view`'s own selection, when it has one rather than a caret, as places in the list: what undoing an edit that
     /// replaces it selects again.
@@ -372,7 +365,6 @@ extension BlockListView {
         )
     }
 
-    /// The own selection of the block with the keyboard (`ownSelection(in:)`).
     func keyboardBlockSelection() -> DocumentSelection? {
         (window?.firstResponder as? TextBlockView).flatMap(ownSelection(in:))
     }
@@ -404,9 +396,8 @@ extension BlockListView {
         }
     }
 
-    /// Edit ▸ Undo, from a block or the canvas. A composition is committed first rather than lost to the snapshot undo
-    /// puts back: into the current run of typing when it's in that run's block (so this undo takes both), or else as
-    /// a step of its own.
+    /// Edit ▸ Undo. A composition is committed first rather than lost to the snapshot undo puts back: into the current
+    /// run of typing when it's in that run's block (so this undo takes both), or else as a step of its own.
     func undo() {
         guard isEditable, let controller else {
             return

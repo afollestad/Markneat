@@ -7,22 +7,19 @@ import Synchronization
 /// Layout reads an image's natural size on any thread (`ImageCell` asks while the measurer lays a block out off the main
 /// actor); drawing reads the decoded image on the main actor. Sizes are kept for good, but decoded images live in a cache
 /// that lets them go under memory pressure, after which drawing one loads it again, unless something still holds it (a
-/// print, `loadNow(_:)`). When a load finishes, `didLoad` is posted on the main actor, and lists lay out again the blocks
-/// that show it (`BlockListView+Images.swift`). One load of an image runs at a time, which everyone asking for it shares.
+/// print, `loadNow(_:)`). When a load finishes, lists lay out again the blocks that show it (`didLoad`,
+/// `BlockListView+Images.swift`). One load of an image runs at a time, which everyone asking for it shares.
 ///
-/// Nothing is final: a block shown afresh checks its file's image against the file (`FileStamp.of(_:)`), loading it again
-/// once it was edited, added after a load found nothing, or deleted, and tries again after `retryDelay` a web image whose
-/// server couldn't be reached, or a file that couldn't be read (an iCloud download not finished, an I/O error). A print
-/// (`loadNow(_:)`) checks a file's image against its file too, whether a block showing it was shown afresh or not, tries a
-/// file's image that failed again, and a web image as a block shown afresh would, then cuts its pages around a
-/// `snapshot(of:)` of them, which nothing changes.
+/// Nothing is final: a block shown afresh checks its file's image against the file (`FileStamp.of(_:)`), and tries a
+/// failure again once it may be (`mayRetry(_:)`). A print (`loadNow(_:)`) checks a file's image too, whether a block
+/// showing it was shown afresh or not, tries a file's image that failed again, and a web image as a block shown afresh
+/// would, then cuts its pages around a `snapshot(of:)` of them, which nothing changes.
 nonisolated public final class ImageStore: Sendable {
     public static let shared = ImageStore()
     /// Posted on the main actor with the loaded image's key under `keyInfo`, whether it loaded or failed.
     static let didLoad = Notification.Name("MarkneatImageStoreDidLoad")
     static let keyInfo = "key"
 
-    /// What's known of one image.
     struct Entry: Sendable {
         /// In points, one per pixel, as a browser shows an image without a size of its own.
         var size: CGSize?
@@ -43,8 +40,7 @@ nonisolated public final class ImageStore: Sendable {
         var stamp: FileStamp?
         /// Whether that check is under way.
         var isChecking = false
-        /// When its last load failed (`elapsed`): a web image's server that couldn't be reached, or a file that couldn't be
-        /// read, is tried again after `retryDelay` (`isRetriable`).
+        /// When its last load failed, on `elapsed`, which `mayRetry(_:)` counts `retryDelay` from.
         var failedAt: Duration?
         /// Whether its load failed only for want of a server to answer or a file to read, not for what it read not being
         /// an image (`ImageDecoder.Decode.isRetriable`).
@@ -66,8 +62,7 @@ nonisolated public final class ImageStore: Sendable {
 
     private let entries = Mutex<[String: Entry]>([:])
     private let images = DecodedImages()
-    /// How long a web image that failed for want of an answer (offline, say), or a file that couldn't be read, waits
-    /// before it's tried again.
+    /// How long a failure worth trying again (`Entry.isRetriable`) waits before it is.
     static let retryDelay: Duration = .seconds(30)
     /// The time since the store was made, on its clock.
     private let elapsed: @Sendable () -> Duration
@@ -137,23 +132,19 @@ nonisolated public final class ImageStore: Sendable {
         images.remove(key)
     }
 
-    /// Lets go of `key`'s decoded image from the cache, as memory pressure or a full cache does; a test's stand-in for
-    /// those. Whoever still holds the image (`loadNow(_:)`) still finds it here.
+    /// A test's stand-in for memory pressure or a full cache letting go of `key`'s decoded image.
     func evict(_ key: String) {
         images.evict(key)
     }
 
-    /// The decoded image, while the cache holds it or something else does (`loadNow(_:)`).
     func image(for key: String) -> NSImage? {
         images.image(for: key)
     }
 
     /// Starts loading `reference`, unless it's loading, failed, or loaded and still cached at least as large as it shows:
-    /// `side` pixels on its longest side, or as `fit` comes to for its size (worked out from its header as it decodes,
-    /// when that isn't known yet), or its own, with neither. `afresh` is a block showing it being shown anew (mounted),
-    /// which lets an image the cache let go of load again, checks a file's image against its file, and tries a web image
-    /// whose server couldn't be reached, or a file that couldn't be read, again once `retryDelay` has passed. `key` is
-    /// `reference.key`, which costs a digest to make for an inline image.
+    /// `side` pixels on its longest side, or as `fit` comes to for its size, or its own, with neither. `afresh` is a block
+    /// showing it being shown anew (mounted), which lets an image the cache let go of load again, checks a file's image
+    /// against its file, and tries a failure again once it may be (`mayRetry(_:)`). `key` as in `naturalSize(of:key:)`.
     func load(_ reference: ImageReference, key: String? = nil, afresh: Bool = false, side: Int? = nil, fit: ImageFit? = nil) {
         guard !isFrozen else {
             return
@@ -205,8 +196,8 @@ nonisolated public final class ImageStore: Sendable {
         }
     }
 
-    /// Whether an image that has loaded loads again: shown larger than it was decoded for (a wider window, another
-    /// block, a sharper display), the smaller one drawn meanwhile, or let go of by the cache, `maxReloads` times at most.
+    /// Whether an image that has loaded loads again: shown larger than it was decoded for, the smaller one drawn
+    /// meanwhile, or let go of by the cache, `maxReloads` times at most.
     private func loadsAgain(_ entry: inout Entry, key: String) -> Bool {
         if images.image(for: key) != nil {
             return entry.pixels.map { $0 < entry.side } ?? false
@@ -225,8 +216,6 @@ nonisolated public final class ImageStore: Sendable {
     /// answering holds until the print is cancelled, as it would a load.
     func loadNow(_ reference: ImageReference) async -> DecodedImage? {
         let key = reference.key
-        // A file edited or deleted since its image loaded, which no block showing it shown afresh checked (one off screen),
-        // prints as it is now.
         var current: FileStamp??
         if !isFrozen, case .file(let url) = reference, entries.withLock({ $0[key]?.stamp != nil }) {
             current = await Self.stamp(of: url)
@@ -388,8 +377,7 @@ nonisolated public final class ImageStore: Sendable {
     }
 
     /// Records a load's result, with the stamp of the file it read (`nil` for none, or a test's result, which no
-    /// check then reloads) and whether a failure is worth trying again later, and tells the lists; a test's way to
-    /// load an image without waiting on one.
+    /// check then reloads), and tells the lists; a test's way to load an image without waiting on one.
     /// `fitted` when the load worked its side out from the image's header (`ImageFit`), which later loads then take too;
     /// any other load's side (a print's, whole) is its own.
     func finish(_ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false, fitted: Bool = false) {
@@ -407,10 +395,7 @@ nonisolated public final class ImageStore: Sendable {
                 }
                 images.insert(decoded, for: key)
             } else {
-                // Kept, or drawing would ask again forever, until its file changes, a print tries it again (a web image
-                // only if retriable, after `retryDelay`), or it's forgotten (`forget`), or, retriable, a block showing it
-                // is shown afresh after `retryDelay` (`load(_:key:afresh:side:fit:)`); a size its header gave keeps the
-                // space it takes.
+                // Kept, or drawing would ask again forever; a size its header gave keeps the space it takes.
                 entry.failed = true
                 entry.failedAt = elapsed()
                 entry.isRetriable = retriable

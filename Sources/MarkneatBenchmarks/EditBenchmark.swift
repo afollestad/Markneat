@@ -3,20 +3,8 @@ import AppKit
 import MarkneatKit
 
 /// Edits and commands whose cost grows with a block or the whole document, each on a document generated for it, in the
-/// rendered view off screen: Return among typing (no save between) in the middle of a 40,000-item numbered list and of
-/// an outline of 40,000 items under one bullet, typing in the middle of a paragraph just under the size that shows as segments, ⌘A
-/// then Paragraph, Bold, or Copy over the rich fixture, Replace All over 100,000 matches, saving each list after its
-/// keystrokes and a paragraph of 2,000 styled spans after one, a key typed after the numbered list's save, which
-/// renumbered every item after the Returns, Code Block on a long hard-broken paragraph, and Paragraph on a long code
-/// block whose lines read as styled Markdown, then saving it; a block dragged by its handle: a table of 20,000 rows,
-/// a paragraph over it, and an item holding 40,000 items; and saving the rich fixture opening on a `---` divider after
-/// one edit; typing in a link definition's label and in its destination above 2,000 quoted footnotes and 100,000
-/// paragraphs holding brackets, and Replace All over 2,000 link definitions' destinations; typing in the label of a
-/// footnote above two 300 KB paragraphs, one edited and one shown as segments, 2,000 more footnotes, 2,000 link
-/// definitions, and 100,000 paragraphs naming others, and in what the first of 500 footnotes in one block says, and
-/// references to them typed, each becoming its marker; and a letter typed into the empty paragraph Return twice leaves
-/// mid-way through a 40,000-item numbered list and a bulleted one, and Backspace, by turns; and typing in the widest
-/// cell of a table's column near its top, and pasting thousands of paragraphs into a table's cell.
+/// rendered view off screen (`scenarioNames`). The key typed after the numbered list's save follows a save that
+/// renumbered every item after the Returns.
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
@@ -26,24 +14,19 @@ enum EditBenchmark {
         "pasteIntoCell"
     ]
 
-    /// How many items each list has, and the size of the paragraph typed in: just under
-    /// `BlockRenderer.paragraphSegmentThreshold` (256 KiB), past which it would show as segments of plain text.
     static let listItems = 40_000
-    /// How many rows the dragged table has.
     static let tableRows = 20_000
+    /// The size of the paragraph typed in: just under `BlockRenderer.paragraphSegmentThreshold` (256 KiB), past which it
+    /// would show as segments of plain text.
     static let paragraphBytes = 250_000
     /// How many lines the paragraph Code Block makes code has: few enough that it stays under `paragraphBytes`.
     static let hardBrokenLineCount = 6_000
-    /// How many lines the code block Paragraph makes a paragraph has, each read as six spans: raw HTML, code, emphasis,
-    /// two links, and a break.
+    /// How many lines the code block Paragraph makes a paragraph has, each read as six spans (`codeLines()`).
     static let codeLineCount = 3_000
-    /// How many paragraphs are pasted into a table's cell.
     static let pastedParagraphs = 4_000
-    /// How many paragraphs follow the link definition or footnote typed in, each with brackets naming nothing defined:
-    /// some 7 MB.
+    /// Paragraphs under the link definition or footnote typed in, each with brackets naming nothing defined: some 7 MB.
     static let bracketedParagraphs = 100_000
-    /// How many link definitions Replace All rewrites, each with a paragraph naming it, and how many footnotes and link
-    /// definitions are typed among.
+    /// How many link definitions Replace All rewrites, and how many footnotes and link definitions are typed among.
     static let replacedDefinitions = 2_000
 
     struct Report: Codable {
@@ -63,22 +46,19 @@ enum EditBenchmark {
         var replaceAllMatches: Int?
         var replaceAllFindMilliseconds: Double?
         var replaceAllMilliseconds: Double?
-        /// Writing the document out, re-checking what's written as a save does (`ScrollBenchmark.serializeTime`): each
-        /// list after its keystrokes, and the paragraph of styled spans after one typed character.
+        /// Writing the document out, re-checking what's written as a save does (`ScrollBenchmark.serializeTime`).
         var numberedListSaveMilliseconds: Double?
         var outlineSaveMilliseconds: Double?
         var styledSpansSaveMilliseconds: Double?
-        /// Code Block on a paragraph of `hardBrokenLineCount` hard-broken lines, one word bold, and Paragraph on a code block of
-        /// `codeLineCount` lines of code that read as Markdown with styles and links, each through drawing; then writing
-        /// the paragraph out.
+        /// Code Block over `hardBrokenLines()` and Paragraph over `codeLines()`, each through drawing; then writing the
+        /// paragraph out.
         var codeBlockStyleMilliseconds: Double?
         var paragraphStyleMilliseconds: Double?
         var paragraphStyleSaveMilliseconds: Double?
         /// Writing the rich fixture out after one typed character, opened on a `---` divider with text under it, which a
         /// `---` or `...` line anywhere below would make front matter (`MarkdownSerializer`).
         var dividerSaveMilliseconds: Double?
-        /// ⌘V of `pastedParagraphs` paragraphs into a cell of a row deep in a table, each a line of the cell, through
-        /// drawing.
+        /// ⌘V of `pastedParagraphs` paragraphs into a table's cell, through drawing.
         var pasteIntoCellMilliseconds: Double?
         /// Replace All over `replacedDefinitions` link definitions' destinations, through drawing.
         var definitionsReplaceAllMilliseconds: Double?
@@ -105,7 +85,7 @@ enum EditBenchmark {
         return report
     }
 
-    /// Scenario `scenario`, its results put in the report; `rich` is the rich fixture of `megabytes` MB once made.
+    /// `rich` is the rich fixture of `megabytes` MB once made.
     private static func run(_ scenario: String, megabytes: Int, rich: inout String?, into report: inout Report) {
         switch scenario {
         case "numberedList":
@@ -165,9 +145,8 @@ enum EditBenchmark {
         return document
     }
 
-    /// The ⌘A command `name` over the rich fixture's `markdown`, or its save opened on a divider (`dividerSave`), its time
-    /// put in the report. Copy's has a link definition at its end, as many documents do, which has a copy look for the
-    /// labels its links name.
+    /// The ⌘A command `name` over the rich fixture's `markdown`, or its save opened on a divider. Copy's has a link
+    /// definition at its end, as many documents do, which has a copy look for the labels its links name.
     private static func command(_ name: String, over markdown: String, into report: inout Report) {
         switch name {
         case "dividerSave":
@@ -186,7 +165,7 @@ enum EditBenchmark {
         }
     }
 
-    /// Letters, a space after each five, in the middle of a paragraph just under the size that shows as segments.
+    /// Letters, a space after each five, in the middle of `longParagraph()`.
     private static func typeInLongParagraph(into report: inout Report) {
         let paragraph = longParagraph()
         let keys = (0..<60).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
@@ -211,8 +190,8 @@ enum EditBenchmark {
     /// each ("\n" is Return), returning the document they made. With `typingAfterSave`, then saves it as autosave does
     /// and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the view goes on
     /// from the document the save wrote, as a session's does. `growth` is how many units the keys add to the text, where
-    /// not one each (an input rule turning some into a marker). `edited` leaves are edited before it's shown, holding
-    /// their content whole, as one typed in earlier does.
+    /// not one each (an input rule turning some into a marker). `edited` leaves are edited before it's shown
+    /// (`editing(_:of:)`).
     static func keystrokes(
         _ name: String,
         in markdown: String,
@@ -331,8 +310,8 @@ enum EditBenchmark {
         return time
     }
 
-    /// Replace All over 100,000 matches: four in each of 25,000 paragraphs, with a heading between each two, so each
-    /// paragraph is a run of neighboring blocks of its own.
+    /// Replace All over 100,000 matches, a heading between each two paragraphs, so each paragraph is a run of neighboring
+    /// blocks of its own.
     private static func replaceAll(into report: inout Report) {
         var markdown = ""
         for number in 0..<25_000 {
@@ -362,9 +341,8 @@ enum EditBenchmark {
     }
 
     /// A block dragged by its handle, a step of the pointer a frame, down the whole document as scrolling past the view's
-    /// edge takes it: a table of `tableRows` rows taken whole (`dragTable`), a paragraph carried over it
-    /// (`dragOverTable`), whose drops between rows go to the table's nearer edge, and an item holding `listItems` items
-    /// between two quotes (`dragNestedItems`), where it can go only if none is a task.
+    /// edge takes it: a table taken whole, a paragraph carried over it, whose drops between rows go to the table's nearer
+    /// edge, and an item holding `listItems` items between two quotes, where it can go only if none is a task.
     private static func dragBlock(into report: inout Report) {
         let rows = (0..<tableRows).map { "| Row \($0) | Value \($0) |" }.joined(separator: "\n")
         let table = "Above the table.\n\n| Name | Value |\n|---|---|\n" + rows + "\n\nBelow the table.\n"

@@ -5,11 +5,9 @@ import UniformTypeIdentifiers
 /// Moves or copies a file or folder into another folder, of the same workspace or another, so the Markdown files that
 /// go keep pointing at what they pointed at before (`MarkdownReferences`).
 ///
-/// - A Markdown file carries the images (and videos, audio, PDFs) it shows from its own folder or below
-///   (`assets/photo.png`) to the same place beside its new location. A move takes along those nothing else in the
-///   workspace may use, judged by where links lead and, where none does, by name, as no scan can be sure what an
-///   Obsidian `![[photo.png]]` finds (`unshared`); the others are copied, their originals left for what else shows them.
-///   A note at the workspace's root, whose folder holds every image there, carries only the ones it takes along.
+/// - A Markdown file carries the images (and videos, audio, PDFs) it shows from its own folder or below to the same
+///   place beside its new location (`TransferPlan.add`). A move takes along those nothing else in the workspace may
+///   use (`unshared`); the others are copied, their originals left for what else shows them.
 /// - A folder carries everything in it, so references between its files hold as they are.
 /// - Other references are rewritten to reach the same file from the new location. Into another workspace, an image from
 ///   outside what moved is copied into an `assets` folder beside the file instead, and a link to another file is left as
@@ -34,9 +32,8 @@ public enum AssetAwareMover {
         /// The workspace's folder: for the moved notes' wiki links that name what moved by its old place, and for which of
         /// a moving note's images nothing else uses (`unshared`), which go with it.
         public var root: URL?
-        /// The notes whose edits aren't on disk (in conflict, whose file went, or a save didn't reach), wherever they are:
-        /// while one in the workspace, however it's reached (a folder linked in), may show any image, a moving note takes
-        /// none along.
+        /// The notes whose edits aren't on disk, wherever they are: while one in the workspace, however it's reached, may
+        /// show any image, a moving note takes none along.
         public var unsavedNotes: [URL]
         /// Counts the transfer's work in bytes (its notes read, the item copied, its notes rewritten), and stops it,
         /// throwing `CancellationError` with nothing changed, once it's cancelled before the item goes; then it's
@@ -73,7 +70,7 @@ public enum AssetAwareMover {
         /// Where the item landed.
         public let destination: URL
         /// Markdown files, where they landed, with a reference that couldn't be rewritten: one the re-parse check
-        /// refused, or in a file too large, or not text, to read and write back as it was.
+        /// refused, or in a file that couldn't be read for it (`TravellingDocument.read`).
         public let unrewritten: [URL]
         /// What undoing the transfer needs (`undo(_:trash:)`); `nil` when nothing moved.
         public let undo: Undo?
@@ -119,9 +116,8 @@ public enum AssetAwareMover {
         return Outcome(destination: destination, unrewritten: unrewritten, undo: plan.undo(linkTarget: linkTarget))
     }
 
-    /// The Markdown files that go, each from where it is to where it lands: a folder's, or the item itself. A symbolic
-    /// link goes as the link it is: rewriting the note through it would change the note it leads to, which stays where
-    /// it was.
+    /// The Markdown files that go, each from where it is to where it lands. A symbolic link goes as the link it is:
+    /// rewriting the note through it would change the note it leads to, which stays where it was.
     private static func travellingNotes(of item: URL, to destination: URL, isFolder: Bool, isLink: Bool) -> [(origin: URL, landing: URL)] {
         if isLink {
             return []
@@ -132,11 +128,9 @@ public enum AssetAwareMover {
         return MarkdownFileTypes.isMarkdown(item) ? [(item, destination)] : []
     }
 
-    /// Reads each of `travelling` into `plan`, counting its bytes (`sizes`) on `progress`, and stops, throwing
-    /// `CancellationError`, once that's cancelled; returns the notes read, each with its size as counted, and where
-    /// those it couldn't read land. Each is planned from its contents, then let go: a folder of large notes mustn't be
-    /// held in memory at once. Its rewrite reads it again, and only writes over what was planned from
-    /// (`TravellingDocument.digest`).
+    /// Reads each of `travelling` into `plan`; returns the notes read, each with its size as counted, and where those it
+    /// couldn't read land. Each is planned from its contents, then let go: a folder of large notes mustn't be held in
+    /// memory at once; its rewrite reads it again (`TravellingDocument.digest`).
     private static func read(
         _ travelling: [(origin: URL, landing: URL)],
         sizes: [Int],
@@ -162,8 +156,8 @@ public enum AssetAwareMover {
         return (documents, unread)
     }
 
-    /// The bytes transferring `item` copies, as far as a look now tells: all of a copy's, and a move's to another
-    /// volume, which copies too; none for a move that's a rename, or of a symbolic link, which goes as itself.
+    /// The bytes transferring `item` copies, as far as a look now tells: none for a move that's a rename, or of a
+    /// symbolic link, which goes as itself.
     private static func bytesCopied(by request: Request, of item: URL, isLink: Bool, _ progress: CopyProgress) -> Int {
         guard !isLink, request.mode == .copy || !CoordinatedFiles.sharesVolume(item, request.folder) else {
             return 0
@@ -176,8 +170,8 @@ public enum AssetAwareMover {
     }
 
     /// Points `link`, a symbolic link that moved or was copied, at what it led to from `folder`, where it was: a
-    /// relative target (`Real.md`) leads somewhere else, or nowhere, from its new place. The new link takes the old
-    /// one's place in one step, so it never goes missing; one that can't stays as it was.
+    /// relative target leads somewhere else, or nowhere, from its new place. One that can't be pointed there stays as it
+    /// was (`retarget`).
     static func reaim(_ link: URL, whichLedTo target: String, from folder: URL) {
         guard !target.hasPrefix("/") else {
             return
@@ -211,8 +205,8 @@ public enum AssetAwareMover {
     /// tools' files, thousands of them, and no notes of the person's.
     static let unwalkedFolders: Set<String> = [".git", "node_modules"]
 
-    /// The Markdown files in `folder` and below, as paths from `folder`: hidden ones too (`.drafts/x.md`), which go
-    /// along with the folder and must keep their links as much as any, but none inside a package or `unwalkedFolders`.
+    /// The Markdown files in `folder` and below, as paths from `folder`: hidden ones too, which go along with the folder
+    /// and must keep their links as much as any, but none inside a package or `unwalkedFolders`.
     static func markdownFiles(in folder: URL) -> [String] {
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
@@ -297,9 +291,9 @@ public enum AssetAwareMover {
         return result
     }
 
-    /// Whether `url` is a file a note shows that may go along with it: past any symlinks, an ordinary file of an image,
-    /// video, audio, or PDF type, no larger than `HTMLExporter.maxImageBytes`. Anything else a note names that way (a
-    /// key, a database) stays, as export leaves it (`HTMLExporter.isCopyableImage`).
+    /// Whether `url` is a file a note shows that may go along with it: past any symlinks, an ordinary file of a shown
+    /// type, no larger than `HTMLExporter.maxImageBytes`. Anything else a note names that way (a key, a database) stays,
+    /// as export leaves it (`HTMLExporter.isCopyableImage`).
     static func isCopyableShownFile(_ url: URL) -> Bool {
         let file = url.resolvingSymlinksInPath()
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),

@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 
 /// Points the links of a workspace's other notes at an item that moved or was renamed in it, so they lead where they
-/// did: every link, image, reference definition, and HTML tag whose destination, as written in whatever spelling, led to
-/// the item or into it, a folder (`MarkdownReferences.rewrite`, whose re-parse check keeps each note reading the same).
+/// did: each whose destination, as written in whatever spelling, led to the item or into it, a folder
+/// (`MarkdownReferences.rewrite`, whose re-parse check keeps each note reading the same).
 ///
 /// The notes the item carried are its own to rewrite (`AssetAwareMover`). Each note is written only over what was read
 /// for it, so a change made meanwhile is read again and rewritten; an open session with unsaved edits merges the rewrite
@@ -24,8 +24,8 @@ public enum LinkFollower {
         public var followed: [FollowedNote] = []
         /// Each note's `WikiHistory`, where it has one, for a later follow of the same item.
         public var histories: [URL: WikiHistory] = [:]
-        /// Notes that still lead where the item was: one Markneat read but can't write back (read-only, or locked), or
-        /// one with a link the re-parse check refused; with `reportingSkipped`, one it left unread too (`look`).
+        /// Notes that still lead where the item was: one read that can't be written back, or with a link the re-parse
+        /// check refused; with `reportingSkipped`, one left unread too (`look`).
         public var unrewritten: [URL] = []
 
         public init() {}
@@ -36,11 +36,9 @@ public enum LinkFollower {
 
     /// In each of `notes`, rewrites each link that led to `old`, or into it, to lead to `new`. A move's notes at `new`,
     /// or inside it, are skipped (`carried`): the move rewrote its own; a rename's aren't, as one climbing out through
-    /// `..` and back in by the old name needs the new. A note is read only when its text names `old`'s name or `new`'s
-    /// (`mentionsName`). `reportingSkipped` for notes known to lead there (an undo's), so one left unread is reported.
-    /// With the workspace's `root`, Obsidian's wiki links follow too, found by name in it (`LinkFollower+Wiki.swift`),
-    /// each note's leaving what an earlier follow of the item, to `old`, found its name took (`histories`). Counts each
-    /// note on `progress` as it's done, out of all of them, which it expects.
+    /// `..` and back in by the old name needs the new. `reportingSkipped` for notes known to lead there, so one left
+    /// unread is reported. With the workspace's `root`, Obsidian's wiki links follow too (`LinkFollower+Wiki.swift`),
+    /// each note's leaving what an earlier follow of the item, to `old`, found its name took (`histories`).
     public static func follow(
         from old: URL,
         to new: URL,
@@ -117,8 +115,7 @@ public enum LinkFollower {
 
     /// Undoes `followed`, the notes a follow from `old` to `new` rewrote, once the item is back at `old`: a note as
     /// written goes back byte for byte; one changed since is followed back from `new` to `old`, its edits kept, and the
-    /// wiki links the move took for the item left as they were (`WikiHistory`). Returns the notes still leading to `new`,
-    /// and those put back by a wiki name another file took since, with what its follow back found (`Undone`).
+    /// wiki links the move took for the item left as they were (`WikiHistory`).
     public static func undoing(
         _ followed: [FollowedNote],
         from old: URL,
@@ -179,8 +176,7 @@ public enum LinkFollower {
     }
 
     /// Follows `move` in `note`, leaving the wiki links an `earlier` follow of the item found it took; `false` when it was
-    /// left unread though it may lead there (it can't be read, or is an alias), `true` once it's settled: rewritten,
-    /// reported, gone, or not naming the item.
+    /// left unread though it may lead there, `true` once it's settled.
     private static func follow(
         _ note: URL,
         _ move: Move,
@@ -219,7 +215,6 @@ public enum LinkFollower {
             do {
                 try MarkdownFileStore.write(rewrite.bytes, encoding: file.encoding, to: note, expecting: expectation(for: file))
             } catch MarkdownFileError.changedOnDisk {
-                // Saved meanwhile: what it holds now is read and rewritten again.
                 continue
             } catch {
                 outcome.unrewritten.append(note)
@@ -238,9 +233,8 @@ public enum LinkFollower {
         return true
     }
 
-    /// `bytes`, a note's in `folder`, with `move` followed, and what it found of its wiki links: those an `earlier`
-    /// follow found the item took stay as they were, and stay taken while the note reads them, said where this follow
-    /// may leave them leading amiss (`Move.says(taken:earlier:read:)`).
+    /// `bytes`, a note's in `folder`, with `move` followed, and what it found of its wiki links, those an `earlier`
+    /// follow found the item took left as `WikiHistory.taken` has them.
     private static func rewrite(
         _ bytes: [UInt8],
         parsed: MarkdownDocument,
@@ -264,8 +258,7 @@ public enum LinkFollower {
                 let written = target.trimmingCharacters(in: .whitespaces)
                 let read = counts[written, default: 0]
                 if let earlier, let taken = earlier.taken[written] {
-                    // Taken, it's never rewritten, and stays so for the next follow of the item while the note reads it,
-                    // counted as fewer once some are gone, so one written since is told apart.
+                    // Counted as fewer once some are gone, so one written since is told apart.
                     if read > 0 {
                         history.taken[written] = min(taken, read)
                         if earlier.written.contains(written) {
@@ -322,10 +315,9 @@ public enum LinkFollower {
         /// Their paths past symbolic links (`canonical`), as each note's links are resolved and written from its own.
         let old: String
         let new: URL
-        /// Whether its volume tells names apart by case, where `Trip.md` and `trip.md` are different files.
+        /// Whether its volume tells names apart by case.
         let isCaseSensitive: Bool
-        /// What every spelling of a link to it, by its old name or new one, holds one of, its ASCII letters lowered
-        /// (`LinkFollower.needles`).
+        /// `LinkFollower.needles(for:)` of its old name and its new one.
         let needles: [[UInt8]]
         /// The workspace's files, for wiki links, when its root is known.
         let wiki: WikiIndex?
@@ -358,9 +350,7 @@ public enum LinkFollower {
             return path == new.path || path.hasPrefix(new.path + "/")
         }
 
-        /// Whether `note`'s bytes hold one of `needles`, ASCII letters in any case, before it's decoded and parsed. A
-        /// note in another encoding (UTF-16, or a legacy one, read as not being UTF-8), whose bytes may spell a name
-        /// with other letters otherwise, is always read.
+        /// Whether `note`'s bytes may hold one of `needles` (`mayHold`), before it's decoded and parsed.
         func mentionsName(of note: URL) -> Bool {
             // Read, not mapped: another app saving it in place, shorter, would leave a mapping's end unbacked.
             guard !needles.isEmpty, let data = try? Data(contentsOf: note) else {
@@ -413,9 +403,9 @@ public enum LinkFollower {
     }
 
     /// Byte strings, ASCII letters lowered, one of which every spelling of a link to an item named `name` holds: its
-    /// longest run of ASCII letters and digits; where that's shorter than 3 and the name has others (日本, Заметки), its
-    /// longest run of letters and digits in any script, in each case and normalization form, as written and
-    /// percent-encoded. None, so every note is read, for a name with no letters or digits.
+    /// longest run of ASCII letters and digits; where that's shorter than 3 and the name has others, its longest run of
+    /// letters and digits in any script, in each case and normalization form, as written and percent-encoded. None, so
+    /// every note is read, for a name with no letters or digits.
     static func needles(for name: String) -> [[UInt8]] {
         let ascii = longestRun(in: name) { $0.isASCII && ($0.isLetter || $0.isNumber) }.lowercased()
         let any = longestRun(in: name) { $0.isLetter || $0.isNumber }

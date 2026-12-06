@@ -3,11 +3,8 @@ import Testing
 
 @testable import MarkneatKit
 
-/// Pastes and copies that once saved lists differently than the view showed them: items reopened after another item of
-/// their list, lists running on past a block that parts them, and numbers read from a different start.
+/// Pastes and copies whose lists must save as the view shows them.
 extension DocumentEditTests {
-    /// Pasted into an item's text, the pasted items join its list, the rest of the target item goes with the last of
-    /// them, and blocks after an item go into it.
     @Test(arguments: [
         ("1. a\n2. b\n3. c\n", "para\n\n1. p\n2. q\n", DocumentPosition(index: 1, offset: 0), "1. a\n2. para\n3. p\n4. qb\n5. c\n"),
         ("- a\n\n  q\n", "- x\n- y\n", DocumentPosition(index: 0, offset: 1), "- ax\n\n- y\n\n  q\n"),
@@ -33,19 +30,19 @@ extension DocumentEditTests {
         ("- a\n- b\n\npara\n", "- x\n- y\n", DocumentPosition(index: 2, offset: 0), "- a\n- b\n- x\n\nypara\n"),
         // A block pasted between an ordered list's items leaves the rest counting on.
         ("1. [ ] a\n2. [ ] b\n3. [ ] c\n", "***\n", DocumentPosition(index: 1, offset: 0), "1. [ ] a\n\n---\n\n2. [ ] b\n3. [ ] c\n"),
-        // In a quote, a pasted task item is a plain item showing its box as text, as Markdown reads it there.
+        // In a quote, a pasted task item is a plain item showing its box as text.
         ("> - a\n", "- [ ] t\n- [x] u\n", DocumentPosition(index: 0, offset: 1), "> - at\n> - [x] u\n"),
         ("> ab\n", "- [ ] t\n", DocumentPosition(index: 0, offset: 1), "> atb\n"),
         ("> ab\n", "- [ ] t\n- [x] u\n", DocumentPosition(index: 0, offset: 1), "> at\n>\n> ub\n"),
         ("> ***\n", "- [ ] \n- [x] u\n", DocumentPosition(index: 0, offset: 0), "> - [ ]\n> - [x] u\n>\n> ***\n"),
         // Before a divider or table an item starts with, pasted items go before the item, as items of its list (the
-        // innermost, keeping the lists outside it whole); after a divider, after it.
+        // innermost, keeping the lists outside it whole).
         ("- ***\n", "- [ ] t\n", DocumentPosition(index: 0, offset: 0), "- [ ] t\n- ___\n"),
         ("1. a\n2. - ***\n", "- x\n", DocumentPosition(index: 1, offset: 0), "1. a\n2. - x\n   - ___\n"),
         ("- - ***\n", "- x\n", DocumentPosition(index: 0, offset: 0), "- - x\n  - ___\n"),
         ("1. | a |\n   | --- |\n   | 1 |\n", "- [ ] t\n", DocumentPosition(index: 0, offset: 0), "1. [ ] t\n2. | a |\n   | --- |\n   | 1 |\n"),
         ("- a\n- ***\n- b\n", "- x\n", DocumentPosition(index: 1, offset: 0), "- a\n- x\n- ___\n- b\n"),
-        // Items of another list become items of the item's list, as pasted into its text, with its marker and spacing.
+        // Items of another list become items of the item's list, with its marker and spacing.
         ("- a\n- ***\n- b\n", "1. x\n", DocumentPosition(index: 1, offset: 0), "- a\n- x\n- ___\n- b\n"),
         ("1. a\n2. ***\n3. b\n", "- x\n- y\n", DocumentPosition(index: 1, offset: 0), "1. a\n2. x\n3. y\n4. ___\n5. b\n"),
         ("   -    a\n   -    ***\n   -    b\n", "1. x\n", DocumentPosition(index: 1, offset: 0), "   -    a\n   -    x\n   -    ___\n   -    b\n"),
@@ -111,8 +108,6 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Pasted at the start of an item's later block, the pasted items follow what the item already holds, and the rest
-    /// of the item goes with the last of them.
     @Test
     func itemsPastedAtTheStartOfAnItemsLaterBlockTakeItsRest() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n\n  b\n\n  c\n- d\n"))
@@ -123,8 +118,6 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Copies carry the numbers the file holds once saved, which an edit not yet saved leaves the written ones behind;
-    /// a list no edit changed is copied as written.
     @Test
     func copiesTakeTheNumbersTheFileHoldsOnceSaved() {
         var deleted = MarkdownParser.parse(SourceBuffer("1. x\n2. a\n\npara\n"))
@@ -169,8 +162,8 @@ extension DocumentEditTests {
         #expect(String(utf8: other.fragment(blocks: 3..<4).markdown) == "9. m\n")
     }
 
-    /// Task items pasted into a quote show their box as text, once per item (an item's later blocks don't repeat it),
-    /// and the caret lands after the pasted text, past the box (all an empty task item shows).
+    /// The box shows as text once per item (an item's later blocks don't repeat it), and the caret lands past it (all an
+    /// empty task item shows).
     @Test(arguments: [
         ("- [ ] t\n- [x] u\n", "> at\n>\n> - [x] u\n", DocumentPosition(index: 1, offset: 5)),
         ("- a\n- [ ] \n", "> aa\n>\n> - [ ]\n", DocumentPosition(index: 1, offset: 3)),
@@ -184,9 +177,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Text pasted into an item whose marker would nest it in an empty item above respaces the whole item, not only the
-    /// pasted part: its later blocks, written where they were, would read at the old column (indented code and HTML
-    /// gaining spaces).
+    /// An item whose marker would nest it in an empty item above: its later blocks, written where they were, would read
+    /// at the old column (indented code and HTML gaining spaces).
     @Test(arguments: [
         ("-\n\n   1.   a\n\n        b\n\n            code\n", 0, "-\n\n1.    za\n\n      b\n\n          code\n"),
         ("-\n\n   1.   a\n\n        b\n\n            code\n", 1, "-\n\n1.    az\n\n      b\n\n          code\n"),
@@ -236,8 +228,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// An item copied as it was, whose marker's indent would nest it under the changed item before it (here made
-    /// narrower), gets its marker afresh.
+    /// Copied as it was, it would nest under the changed item before it (here made narrower).
     @Test
     func anItemWhoseIndentWouldNestItGetsItsMarkerAfresh() {
         var document = MarkdownParser.parse(SourceBuffer("-   a\n   - b\n"))
@@ -255,8 +246,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Items pasted after a divider an item ends with, in a list repeating one number, repeat it too, read from the list
-    /// where it is, however far down the document.
+    /// The number is read from the list where it is, however far down the document.
     @Test
     func itemsPastedAfterABlockInARepeatingListRepeatItsNumber() {
         var document = MarkdownParser.parse(SourceBuffer(String(repeating: "p\n\n", count: 70) + "1. a\n1. ***\n1. b\n"))
@@ -266,8 +256,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An item whose marker sits on a line of its own before its text keeps its bytes after the item before it changes:
-    /// that line places it, whatever the indent of the text under it.
+    /// It keeps its bytes after the item before it changes: its marker's line places it, whatever the indent of the text
+    /// under it.
     @Test(arguments: [
         ("- [x] done\n-\n  next\n", "- [x] zdone\n-\n  next\n"),
         ("1. a\n2. [ ] \n   - [ ] x\n", "1. za\n2. [ ] \n   - [ ] x\n")
@@ -280,7 +270,6 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Items pasted after a table or divider an item ends with go after the empty paragraph Return left in the item.
     @Test(arguments: [
         ("- ***\n- b\n", 0, "- ***\n\n- x\n- b\n"),
         ("- a\n  - ***\n- b\n", 1, "- a\n  - ***\n\n  - x\n- b\n"),
@@ -296,8 +285,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// A long list after a pasted one keeps its items: the pasted ones join it, past an empty paragraph Return twice
-    /// left before them.
+    /// A long list after a pasted one keeps its items: the pasted ones join it.
     @Test
     func aListPastedAfterAnEmptyParagraphJoinsTheListAfterIt() {
         var document = MarkdownParser.parse(SourceBuffer("q\n\n- a\n-\tb\n"))
@@ -323,7 +311,6 @@ extension DocumentEditTests {
         #expect(document.leaves[1].containers.listItem?.listID == document.leaves[2].containers.listItem?.listID)
     }
 
-    /// Lists that join repeat a number either one repeats.
     @Test
     func joinedListsKeepANumberEitherRepeats() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n\npara\n\n1. c\n1. d\n"))
@@ -335,7 +322,6 @@ extension DocumentEditTests {
         #expect(written(other) == "1. a\n2. c\n3. d\n")
     }
 
-    /// ⌘D on the first item of a list repeating one number goes on repeating it.
     @Test
     func duplicatingTheFirstItemOfARepeatingListRepeatsItsNumber() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n1. b\n1. c\n"))
@@ -343,7 +329,6 @@ extension DocumentEditTests {
         #expect(written(document) == "1. a\n1. a\n1. b\n1. c\n")
     }
 
-    /// The rest of a list that pasted blocks part from its earlier items, past an empty paragraph, starts a list of its own.
     @Test
     func pastedBlocksPartAListRunningOnPastAnEmptyParagraph() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n"))
@@ -356,8 +341,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// A copy placed past items that an empty paragraph (Return twice) leaves the rest of their list after parts that
-    /// rest from them, which joins the copies' list where it meets it.
+    /// The rest of the list then joins the copies' list where it meets it.
     @Test
     func copiesPastAnEmptyParagraphPartTheListAfterIt() {
         var document = MarkdownParser.parse(SourceBuffer("1) z\n\n1. a\n2. b\n"))
@@ -369,9 +353,8 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Replace emptying the paragraph that parts two lists joins them, emphasis or a blank kept between runs left
-    /// aside, and filling an empty one between items parts them; a paragraph of `<br>`s kept from the file, of a
-    /// blank written as an entity, or opening a quote (whose `>` it writes) parts lists like any text.
+    /// A paragraph of `<br>`s kept from the file, of a blank written as an entity, or opening a quote (whose `>` it
+    /// writes) parts lists like any text.
     @Test
     func replacingAParagraphBetweenItemsSettlesTheirLists() {
         var joined = MarkdownParser.parse(SourceBuffer("- a\n\npara\n\n- b\n"))
@@ -416,7 +399,7 @@ extension DocumentEditTests {
         }
     }
 
-    /// Items joining a list count on from its last, their text indented past a marker that grows a digit.
+    /// Their text is indented past a marker that grows a digit.
     @Test
     func itemsJoiningAListPastNineKeepTheirText() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n3. c\n4. d\n5. e\n6. f\n7. g\n8. h\n9. i\n\n   more\n"))
@@ -427,8 +410,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Lists joined count on from the earlier one's numbers, and a list repeating a number other than its start (its
-    /// first item deleted) is renumbered, since Markdown would read it as starting at that number.
+    /// Markdown would read it as starting at that number; lists joined count on from the earlier one's numbers.
     @Test
     func aListRepeatingANumberItDoesntStartAtIsRenumbered() {
         var document = MarkdownParser.parse(SourceBuffer("1. x\n2. a\n\npara\n\n2. b\n"))

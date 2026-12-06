@@ -5,9 +5,7 @@ import Testing
 @testable import MarkneatEditor
 
 /// Places in a block showing more than its model counts (`BlockListView+ShownOffsets.swift`): spaces a save dropped, as a
-/// block past what a commit takes back shows, and a leaf the parser measured short of its text. The list's selection
-/// counts in what the block shows, what's found in the model's text (find, Writing Tools, a workspace search) is placed
-/// where the block shows it, and a commit takes back the blanks the view's model holds.
+/// block past what a commit takes back shows, and a leaf the parser measured short of its text.
 extension EditorWindowTests {
     /// `markdown` with a space typed before leaf `leaf`'s first line break, which a save then drops from the model while
     /// the block keeps showing it (the view's document set to the one read back, with no commit to take it back).
@@ -23,7 +21,6 @@ extension EditorWindowTests {
         editing.list.mounted[editing.list.index.firstItem(ofLeaf: leaf)]?.view
     }
 
-    /// ⌘A takes in all the last block shows, so Delete leaves nothing of it.
     @Test
     func selectingAllTakesAllTheLastBlockShows() {
         let editing = Self.droppedSpace("Intro.\n\nabc\ndef ghi\n", leaf: 1)
@@ -54,8 +51,6 @@ extension EditorWindowTests {
         #expect(long.list.selection?.end == DocumentPosition(index: last, offset: 12))
     }
 
-    /// ⇧⌘↓, Shift-moving back into a block, and a drag ending in the gap after a block end the selection past all the
-    /// block shows.
     @Test
     func extendingToABlocksEndTakesAllItShows() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -80,8 +75,7 @@ extension EditorWindowTests {
         #expect(last.focused?.selectedRange() == NSRange(location: 9, length: 3))
     }
 
-    /// ⇧Page Down landing in the lower half of a block a page down that isn't mounted (the window taller than what's
-    /// mounted beyond it) ends the selection past all the block shows once it is.
+    /// Landing in the block's lower half, in a window taller than what's mounted beyond it.
     @Test
     func shiftPageIntoABlockNotMountedTakesAllItShows() throws {
         let filler = (1...60).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
@@ -116,7 +110,6 @@ extension EditorWindowTests {
         #expect(editing.list.selection?.focus == DocumentPosition(index: target, offset: shownEnd))
     }
 
-    /// ⇧Page Down landing inside a mounted block ends the selection where it lands, not at the block's end.
     @Test
     func shiftPageIntoAMountedBlockEndsWhereItLands() {
         let long = String(repeating: "lantern harbor maple ", count: 120)
@@ -129,8 +122,7 @@ extension EditorWindowTests {
         #expect((focus?.offset ?? 0) > 0 && (focus?.offset ?? .max) < editing.list.length(ofLeaf: 1))
     }
 
-    /// A selection held while a new text size shows its block afresh, from the model, without the space, keeps the text
-    /// it had: a Delete then takes what was selected.
+    /// The new size shows the block afresh, from the model, without the space.
     @Test
     func aSelectionHeldThroughANewTextSizeKeepsItsText() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -143,7 +135,7 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "abc def xt.")
     }
 
-    /// So does a selection in the block the keyboard last had, with the keyboard elsewhere: Find Next goes on from its text.
+    /// A selection in the block the keyboard last had, with the keyboard elsewhere: Find Next goes on from its text.
     @Test
     func aSelectionLeftThroughANewTextSizeKeepsItsText() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -155,7 +147,6 @@ extension EditorWindowTests {
         #expect(view.string == "abc def ghi" && view.selectedRange() == NSRange(location: 8, length: 3))
     }
 
-    /// So does the caret in such a block: typed after a word, the text lands after it.
     @Test
     func theCaretThroughANewTextSizeKeepsItsPlace() {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -166,8 +157,7 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "abc defX ghi")
     }
 
-    /// A block shown again as it showed (its render from before the save, as when the list turns read-only and back)
-    /// keeps the selection's ends where they were, a space it shows included.
+    /// The block is shown again from its render from before the save, as when the list turns read-only and back.
     @Test
     func aSelectionHeldThroughTheSameRenderStays() throws {
         let filler = (1...200).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n")
@@ -191,8 +181,8 @@ extension EditorWindowTests {
         #expect(editing.list.selection == selection)
     }
 
-    /// A match starting at a block's break (a pattern starting with a line break) is empty in that block: selected at
-    /// the end of what it shows, not over the space the save dropped.
+    /// A pattern starting with a line break: its match is selected at the end of what the block shows, not over the
+    /// space the save dropped.
     @Test
     func aMatchFromABlocksBreakIsEmptyInIt() throws {
         let editing = Editing("abc\n\nNext.\n")
@@ -215,7 +205,6 @@ extension EditorWindowTests {
         #expect(last.focused?.selectedRange() == NSRange(location: 4, length: 0))
     }
 
-    /// A workspace search's match, found in the model's text, is selected where the block shows it.
     @Test
     func aWorkspaceMatchIsSelectedWhereItShows() {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -224,9 +213,8 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange() == NSRange(location: 9, length: 3))
     }
 
-    /// A block saved without the space and still showing it, with the view given the document the save re-based (as it
-    /// is past what a commit takes back): find's text holds no stray space, a match selects the text it found, and a place
-    /// between the space and the line break counts in the model as the end of the first line, the break after it.
+    /// The view is given the document the save re-based, as it is past what a commit takes back. A place between the
+    /// space and the line break counts in the model as the end of the first line, the break after it.
     @Test
     func aBlockSavedWithoutItsSpaceIsFoundWhereItShows() throws {
         let editing = Editing("abc\ndef ghi\n\nNext.\n")
@@ -247,8 +235,7 @@ extension EditorWindowTests {
         #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 5)) == DocumentPosition(index: 0, offset: 4))
     }
 
-    /// A caret or a range in another document with the same blocks (one holding the space the view's model lacks, or the
-    /// view's own) lands at the same text where the block shows it.
+    /// The other document holds the space the view's model lacks, or is the view's own.
     @Test
     func aPlaceFromAnotherDocumentLandsWhereItsTextShows() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -267,9 +254,8 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange() == NSRange(location: 9, length: 3))
     }
 
-    /// A document shown with the caret's block (a save read back as other blocks, a reload after a save) keeps the caret at
-    /// its text in a block that showed a blank the file doesn't hold: one the model held, or one only the block showed
-    /// (past what a commit takes back).
+    /// In a block that showed a blank the file doesn't hold: one the model held, or one only the block showed (past what
+    /// a commit takes back).
     @Test
     func aReloadKeepsTheCaretAtItsText() {
         let unsaved = Editing("abc\ndef ghi\n\nNext.\n")
@@ -289,8 +275,7 @@ extension EditorWindowTests {
         #expect(saved.focused?.selectedRange() == NSRange(location: 8, length: 0))
     }
 
-    /// A commit takes the view's model text for each block where it holds blanks the committed document lacks, and only
-    /// then: a block whose texts differ otherwise is left as the committed document has it.
+    /// A block whose texts differ otherwise is left as the committed document has it.
     @Test
     func aCommitTakesTheModelsBlanksOnly() throws {
         let editing = Editing("abc\ndef ghi\n\nNext.\n\nabc\ndef\n")
@@ -318,7 +303,6 @@ extension EditorWindowTests {
         #expect(PlainTextProjection.text(of: other.content(at: 2)) == "abc  def")
     }
 
-    /// A block selected whole takes in all it shows: Bold covers its last character, and find counts it whole.
     @Test
     func aBlockSelectedWholeTakesInAllItShows() {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -329,8 +313,8 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes).hasPrefix("**abc\ndef ghi**\n"))
     }
 
-    /// Bold from inside a block too long for a commit to take its blanks back (`takesWithin`) starts where the selection
-    /// does in what it shows, past the space a save dropped: the command reads the shown text of the blocks it covers.
+    /// A block too long for a commit to take its blanks back (`takesWithin`): the command reads the shown text of the
+    /// blocks it covers.
     @Test
     func aFormatFromALongBlockCountsInWhatItShows() {
         let tail = String(repeating: "y", count: BlockListView.takesWithin)
@@ -352,8 +336,7 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(last.document).bytes).hasSuffix("yy**y**\n\nNext.\n"))
     }
 
-    /// A commit takes back the blanks of at most so many blocks, none past a length: each one taken is written afresh at
-    /// every save.
+    /// At most `BlockListView.takesAtMost` blocks, none past `takesWithin`.
     @Test
     func aCommitTakesBackOnlySoMuch() throws {
         let long = String(repeating: "x", count: BlockListView.takesWithin)
@@ -377,8 +360,8 @@ extension EditorWindowTests {
         #expect(taken == Array(1..<BlockListView.takesAtMost))
     }
 
-    /// Text a service or an assistive app puts over a block selected whole replaces all it shows after a save, a block too
-    /// long for a commit to take its blank back included: the session's document, which the commit lands in, lacks it.
+    /// As a service or an assistive app puts text. The session's document, which the commit lands in, lacks the blank;
+    /// `long` is a block too long for a commit to take it back.
     @Test(arguments: [false, true])
     func textPutOverABlockSelectedWholeAfterASaveReplacesIt(long: Bool) throws {
         let first = long ? String(repeating: "abcd ", count: BlockListView.takesWithin / 5 + 1) + "end" : "abc"
@@ -408,8 +391,6 @@ extension EditorWindowTests {
         return document
     }
 
-    /// A block the parser measured short of its text ends where it shows: ⇧← into it from the next block and Delete join
-    /// the two, and a point below it is at its end.
     @Test
     func aBlockMeasuredShortOfItsTextEndsWhereItShows() throws {
         let editing = Editing("")
@@ -425,8 +406,6 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "Hello[^1] worldNext.")
     }
 
-    /// In a block the parser measured short of its text, a document position counts in its content: ⌘/'s place, a
-    /// reload's caret, a caret carried from another document, and a search's match stay where they were.
     @Test
     func aPlaceInABlockMeasuredShortOfItsTextCountsInItsContent() throws {
         let markdown = "Claim.[^1] More text\n\nNext.\n"
@@ -446,8 +425,8 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange() == NSRange(location: 16, length: 4))
     }
 
-    /// A search's match that maps to one place (a table row's bytes, a link's destination) beside a blank the view's
-    /// model holds and the session's doesn't is a caret there, not a selection of the blank.
+    /// A match that maps to one place (a table row's bytes, a link's destination); the blank is one the view's model
+    /// holds and the session's doesn't.
     @Test
     func aMatchAtOnePlaceBesideABlankIsACaret() {
         let editing = Editing("abc\ndef ghi\n\nNext.\n")
@@ -459,8 +438,7 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange().length == 0)
     }
 
-    /// Redo puts back the caret or selection the person had as they undid, in a block the step left as it was, which
-    /// still shows the space: at the same text, not a unit before it.
+    /// The place is in a block the step left as it was, which still shows the space.
     @Test(arguments: [false, true])
     func redoPutsThePlaceBackWhereItsBlockShowsIt(selecting: Bool) throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
@@ -478,7 +456,6 @@ extension EditorWindowTests {
         #expect(view.selectedRange() == NSRange(location: 9, length: selecting ? 3 : 0))
     }
 
-    /// Writing Tools' lines for text after the space start where the block shows that text.
     @Test
     func writingToolsLinesAreWhereTheTextShows() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)

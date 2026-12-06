@@ -5,9 +5,6 @@ import Testing
 
 /// A bare link following the edits made to it and around it: typed against, typed into, replaced across.
 extension DocumentEditTests {
-    /// A bare link goes on showing its own address as text is typed against it: what GFM takes into a link joins it
-    /// (past a `.` it leaves off, once more follows), up to a space; text a `<…>` or a style's end keeps apart stays
-    /// apart; and replacing part of its own text joins nothing.
     @Test(arguments: [
         TypingCase(
             "see https://example.com now\n", [(23, "/"), (24, "d"), (25, "oc")], "see <https://example.com/doc> now\n", "https://example.com/doc"
@@ -21,7 +18,7 @@ extension DocumentEditTests {
         TypingCase("see https://example.com now\n", [(23, "/docs, more")], "see <https://example.com/docs>, more now\n", "https://example.com/docs"),
         // Only punctuation GFM leaves off comes off what was typed: a character no address holds joins nothing.
         TypingCase("see https://example.com now\n", [(23, "/a\u{7}")], "see <https://example.com>/a\u{7} now\n", "https://example.com"),
-        // Text in a script written without spaces is the writer's, though GFM would take it in.
+        // Text in a script written without spaces stays out, though GFM would take it in (`joinedRange`).
         TypingCase("see https://example.com now\n", [(23, "を参照")], "see <https://example.com>を参照 now\n", "https://example.com"),
         TypingCase("see https://example.com now\n", [(23, "/a日本")], "see <https://example.com/a>日本 now\n", "https://example.com/a"),
         TypingCase("see www.example.com now\n", [(19, "/a")], "see www.example.com/a now\n", "http://www.example.com/a"),
@@ -42,9 +39,7 @@ extension DocumentEditTests {
         #expect(content.spans.compactMap { if case .link(let link) = $0.style { link.destination } else { nil } } == [edit.destination])
     }
 
-    /// Text past punctuation after a link written in angle brackets, or afresh, stays apart (only a bare one takes it
-    /// in, as GFM reads one), even once the link's own text is edited; a closing `` ` ``, `>`, or `]` typed last joins
-    /// nothing.
+    /// Text past punctuation after a link in angle brackets stays apart even once the link's own text is edited.
     @Test(arguments: [
         TypingCase("see <https://example.com>,foo now\n", [], "see <https://exampel.com>,bar now\n", "https://exampel.com"),
         TypingCase("see https://example.com now\n", [(23, "`")], "see <https://example.com>\\` now\n", "https://example.com"),
@@ -65,9 +60,7 @@ extension DocumentEditTests {
         #expect(content.spans.compactMap { if case .link(let link) = $0.style { link.destination } else { nil } } == [edit.destination])
     }
 
-    /// A possessive or anything else typed past a quote, a `)`, or an emphasis delimiter after a link stands apart from
-    /// it; a link whose text ends in a closing character still follows its address when edited inside; and a deletion
-    /// before a link whose text holds a blank leaves it as it was.
+    /// A link whose text ends in a closing character still follows its address when edited inside.
     @Test
     func editsAroundALinkThatArentMoreOfItLeaveIt() throws {
         func destinations(_ document: MarkdownDocument) throws -> [String] {
@@ -92,8 +85,7 @@ extension DocumentEditTests {
         #expect(try destinations(spaced) == ["https://a.com/https://b.com"])
     }
 
-    /// Deleting beside a link joins nothing to it, even punctuation GFM would take in were it typed; nor does a blank or
-    /// text in another script typed there.
+    /// A deletion joins nothing, even punctuation GFM would take in were it typed.
     @Test(arguments: ["", " ", "日本"])
     func deletingOrSpacingBesideALinkJoinsNothing(_ typed: String) throws {
         var document = MarkdownParser.parse(SourceBuffer("see <https://example.com/(a>) now\n"))
@@ -104,8 +96,7 @@ extension DocumentEditTests {
         #expect(written(document).hasPrefix("see <https://example.com/(a>)"))
     }
 
-    /// A blank or `<` typed inside a link, and deleted again, leaves it whole, going where it went: while its text shows
-    /// no address, it keeps its destination.
+    /// While its text shows no address, a link keeps its destination.
     @Test(arguments: [
         TypingCase("see https://example.com now\n", [(15, " ")], "see <https://example.com> now\n", "https://example.com"),
         TypingCase("see www.example.com now\n", [(11, " ")], "see www.example.com now\n", "http://www.example.com"),
@@ -125,9 +116,7 @@ extension DocumentEditTests {
         #expect(content.spans.compactMap { if case .link(let link) = $0.style { link.destination } else { nil } } == [edit.destination])
     }
 
-    /// A link backspaced to text GFM wouldn't link whole (`https://example.`, from `.com`) takes in what's typed next,
-    /// as GFM reads it, rather than keeping the address of the last keystroke but one. (Typed on without a save between:
-    /// saved, one no prefix of which GFM links, `me@example.`, is written and read back as an inline link.)
+    /// The link doesn't keep the address of the last keystroke but one. Typed on without a save between.
     @Test(arguments: [
         TypingCase("See https://example.com now\n", [(23, "org")], "See <https://example.org> now\n", "https://example.org"),
         TypingCase("See https://x.com/file.pdf now\n", [(26, "docx")], "See <https://x.com/file.docx> now\n", "https://x.com/file.docx"),
@@ -151,8 +140,8 @@ extension DocumentEditTests {
         #expect(content.spans.compactMap { if case .link(let link) = $0.style { link.destination } else { nil } } == [edit.destination])
     }
 
-    /// The editor's typing, which keeps text typed at a link's end out of it and text typed inside in it, reaches the
-    /// same, told where the text went: the link follows its address.
+    /// As the editor records typing (text typed at a link's end outside its span, text typed inside within it), the link
+    /// follows its address all the same.
     @Test
     func autolinksFollowTypingAsTheEditorRecordsIt() {
         let link = { (range: Range<Int>, destination: String) in InlineSpan(range, .link(LinkSpec(destination: destination, form: .autolink))) }
@@ -179,9 +168,6 @@ extension DocumentEditTests {
         #expect(stale.followingAutolinks(typed: 22..<23, replacing: 0).spans == stale.spans)
     }
 
-    /// What a replacement retypes as it was, around what it changes, is no text typed against a link: a no-op Replace
-    /// beside one changes nothing, one that puts text in before what's kept joins only that, and one that puts it after
-    /// joins nothing.
     @Test(arguments: [
         LinkEditCase(
             source: "see <https://example.com>/docs now\n", range: 23..<24, replacement: "/",
@@ -203,8 +189,6 @@ extension DocumentEditTests {
         #expect(written(document) == edit.expected)
     }
 
-    /// A replacement crossing into a link, or a deleted last character the next one repeats, still leaves it showing its
-    /// own address; one the replacement doesn't reach keeps its destination, though the text around repeats.
     @Test(arguments: [
         LinkEditCase(
             source: "Mail john.doe@example.com now\n", range: 4..<10, replacement: " Y ", expected: "Mail Y <doe@example.com> now\n",
@@ -218,8 +202,7 @@ extension DocumentEditTests {
             source: "see <https://example.com/a>a now\n", range: 24..<25, expected: "see <https://example.com/>a now\n",
             destinations: ["https://example.com/"]
         ),
-        // A replacement across a link's end or start retyping what it took off as it was: the link keeps that, and
-        // goes to the address it still shows, or the one its changed text shows.
+        // A replacement across a link's end or start retyping what it took off as it was.
         LinkEditCase(
             source: "See https://example.com/docs for more\n", range: 24..<32, replacement: "docs, for",
             expected: "See <https://example.com/docs>, for more\n", destinations: ["https://example.com/docs"]
@@ -235,14 +218,12 @@ extension DocumentEditTests {
             source: "see https://example.com. now\n", range: 20..<24, replacement: "org.", expected: "see <https://example.org>. now\n",
             destinations: ["https://example.org"]
         ),
-        // A link's end replaced: it keeps the address it had over what's left, rather than one cut short, and a save
-        // keeps it too, as text right after a link is part of what the person sees as its address
-        // (`settlingStaleAutolinks()`).
+        // A link's end replaced: it keeps the address it had, and a save keeps it too (`settlingStaleAutolinks()`).
         LinkEditCase(
             source: "see https://example.com now\n", range: 20..<27, replacement: "org later",
             expected: "see [https://example.](https://example.com)org later\n", destinations: ["https://example.com"]
         ),
-        // A rewrite putting words in before a link that end (or start) as it does: they go in beside it, not inside it.
+        // A rewrite putting words in before a link that end (or start) as it does.
         LinkEditCase(
             source: "Visit https://x.com\n", range: 0..<19, replacement: "Visit here: https://x.com", expected: "Visit here: <https://x.com>\n",
             destinations: ["https://x.com"]
@@ -255,8 +236,8 @@ extension DocumentEditTests {
             source: "Go to www.example.com now\n", range: 0..<25, replacement: "Go to website www.example.com now",
             expected: "Go to website www.example.com now\n", destinations: ["http://www.example.com"]
         ),
-        // Put in inside it where it can't have gone beside it, the rewrite takes the link as a whole, as other styles:
-        // it goes, and the text reads as GFM links it (no expected bytes: a reload links `https://a.com/`).
+        // Put in inside it where it can't have gone beside it, the rewrite takes the link whole: it goes (no expected
+        // bytes: a reload links `https://a.com/`).
         LinkEditCase(source: "go https://a.com/x now\n", range: 0..<22, replacement: "go https://a.com/ and x now", destinations: []),
         // An emoji replaced by another sharing its first half is changed whole.
         LinkEditCase(
@@ -290,10 +271,6 @@ extension DocumentEditTests {
         #expect(autolinks == edit.destinations)
     }
 
-    /// A save writes a bare link cut short past its dot as the address its own text shows, written bare, which text
-    /// typed on after the save still joins; cut short to text GFM links nothing in (an address), it's plain. Text right
-    /// after it (CJK, with no blank), text holding a blank (a space typed in, as a Replace's words), and text showing no
-    /// address (`mail`) keep the link as it was.
     @Test(arguments: [
         StaleLinkSave(
             "See https://example.com now\n", 20..<23, "", saved: "See https://example. now\n", typed: "org", "See <https://example.org> now\n"
@@ -311,8 +288,7 @@ extension DocumentEditTests {
         StaleLinkSave(
             "Mail me@x.com now\n", 5..<13, "mail", saved: "Mail [mail](mailto:me@x.com) now\n", typed: "", "Mail [mail](mailto:me@x.com) now\n"
         ),
-        // A character typed inside an address, and the start of one that text follows with no blank, which written plain
-        // would join it, keep the link as it is.
+        // A character typed inside an address, and the start of one that text follows with no blank.
         StaleLinkSave(
             "Mail me@example.com now\n", 17..<17, "+", saved: "Mail [me@example.c+om](mailto:me@example.com) now\n", typed: "",
             "Mail [me@example.c+om](mailto:me@example.com) now\n"
@@ -321,14 +297,12 @@ extension DocumentEditTests {
             "Mail <me@example.com>abc now\n", 16..<19, "", saved: "Mail [me@example.](mailto:me@example.com)abc now\n", typed: "",
             "Mail [me@example.](mailto:me@example.com)abc now\n"
         ),
-        // An app's address, which GFM doesn't link bare, cut short keeps its link: written plain, it would never link
-        // again.
+        // An app's address, which GFM doesn't link bare.
         StaleLinkSave(
             "See <obsidian://vault/note> now\n", 21..<25, "", saved: "See [obsidian://vault/](obsidian://vault/note) now\n", typed: "",
             "See [obsidian://vault/](obsidian://vault/note) now\n"
         ),
-        // Not cut short at its end: a `)` typed inside, a typo fixed inside, and `www.` alone (which GFM links in the
-        // sentence) keep the link as it was.
+        // Not cut short at its end: a `)` typed inside, a typo fixed inside, and `www.` alone.
         StaleLinkSave(
             "See https://en.wikipedia.org/wiki/Mercury_(planet) now\n", 46..<46, ")",
             saved: "See [https://en.wikipedia.org/wiki/Mercury\\_(pla)net)](https://en.wikipedia.org/wiki/Mercury_(planet)) now\n", typed: "",
@@ -360,8 +334,6 @@ extension DocumentEditTests {
         #expect(written(rebased) == edit.expected)
     }
 
-    /// A bare link cut short beside another link (its end cut and pasted back) keeps its address, as the view shows the
-    /// two as one.
     @Test
     func aBareLinkBesideAnotherLinkIsntSettled() {
         var document = MarkdownParser.parse(SourceBuffer("See https://example.com now\n"))
@@ -371,8 +343,7 @@ extension DocumentEditTests {
         #expect(written(document) == "See [https://example.](https://example.com)[com](https://example.com) now\n")
     }
 
-    /// Typed over whole, a bare link goes only for a key, or a composition however long: text put in whole otherwise
-    /// (Make Upper Case) takes the link, as a Replace's does.
+    /// A composition, however long, drops it too; text put in whole (Make Upper Case) takes the link.
     @Test
     func onlyAKeyTypedOverABareLinkDropsIt() {
         let link = InlineStyle.link(LinkSpec(destination: "http://www.example.com", form: .autolink))
@@ -383,8 +354,7 @@ extension DocumentEditTests {
         #expect(whole.followingTyping(typed: 4..<19, replacing: 15, composed: true).spans.isEmpty)
     }
 
-    /// A copy keeps a bare link it cuts short at its address, which pasting the part back puts back; only a file writes
-    /// it as the address its text shows.
+    /// Pasting the part back puts the address back; only a file writes it as the address its text shows.
     @Test
     func copiesKeepABareLinkTheyCutShort() {
         let document = MarkdownParser.parse(SourceBuffer("See https://example.com now\n"))

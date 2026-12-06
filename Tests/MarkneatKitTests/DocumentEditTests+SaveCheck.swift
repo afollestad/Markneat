@@ -6,8 +6,7 @@ import Testing
 /// Saves around code a block now runs into, and the save check's reach: models a file can't hold, wherever their parts
 /// are, read back as what the file says.
 extension DocumentEditTests {
-    /// Fenced code written without its closing fence gets one once what follows it changes, its own lines kept as
-    /// they were: an item's marker on the line before isn't written again, and the info string keeps its bytes.
+    /// An item's marker on the line before isn't written again, and the info string keeps its bytes.
     @Test
     func anOpenFenceGetsItsClosingFenceAsWritten() {
         var marker = MarkdownParser.parse(SourceBuffer("-\n  ```\n  code\n- b\n"))
@@ -23,8 +22,7 @@ extension DocumentEditTests {
         #expect(!infoSaved.isReparsed)
     }
 
-    /// An empty paragraph after an item's open fence, whose blank lines the fence would take in, closes it, as does a
-    /// block put in the fence's item, once a block before it moved it too.
+    /// The fence would take in an empty paragraph's blank lines after it, or a block put in its item.
     @Test
     func blankLinesAndBlocksAfterAnOpenFenceStayApartFromIt() {
         var blank = MarkdownParser.parse(SourceBuffer("- ```\n  code\n-\n- c\n"))
@@ -48,8 +46,6 @@ extension DocumentEditTests {
         #expect(!movedSaved.isReparsed)
     }
 
-    /// An item's open fence gets its closing fence before blank lines the deleted block after it leaves: kept at the
-    /// file's end (even one, or spaces), or in the separator before its new neighbor.
     @Test(arguments: [
         "- ```\n  code\n- b\n\n\n", "- ```\n  code\n- b\n\n", "- ```\n  code\n- b\n   ", "- ```\n  code\n- b\n\n- c\n",
         "> ```\n> code\n\n> b\n>\n>\n"
@@ -62,9 +58,8 @@ extension DocumentEditTests {
         #expect(MarkdownParser.parse(SourceBuffer(bytes: saved.bytes)).content(at: 0) == .text("code"))
     }
 
-    /// A closing fence added to code copied as it was is checked like any change, though nothing else around it is
-    /// rewritten (here only the separator after it changed, to a blank line): one that doesn't close it (a model whose
-    /// fence is shorter than its bytes') is caught, the blank line after it read as more code.
+    /// Though nothing else around the code is rewritten, a fence that doesn't close it (a model whose fence is shorter
+    /// than its bytes') is caught, the blank line after it read as more code.
     @Test
     func aClosingFenceAddedIsChecked() {
         var document = MarkdownParser.parse(SourceBuffer("- ````\n  code\n- b\n"))
@@ -79,8 +74,7 @@ extension DocumentEditTests {
         #expect(saved.isReparsed)
     }
 
-    /// A paragraph a save left empty between items, kept from the file, writes nothing: the list runs on past it, its
-    /// numbers too, and edits beside it save as the view shows them.
+    /// It writes nothing: the list runs on past it, its numbers too.
     @Test
     func anEmptyParagraphASaveKeptLeavesItsListWhole() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n3. c\n"))
@@ -95,9 +89,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: saved) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: again.bytes))))
     }
 
-    /// An open fence a block moved into its quote follows is closed against it, as is one whose containers changed
-    /// beside the block that followed it, and one before that block edited, whose separator is written afresh (an item's
-    /// marker line opening a quote becomes a blank line).
+    /// An edited neighbor's separator is written afresh: an item's marker line opening a quote becomes a blank line.
     @Test
     func anOpenFenceStaysApartFromItsOldNeighbor() {
         var edited = MarkdownParser.parse(SourceBuffer("- ```\n  code\n- >\n  > b\n"))
@@ -119,8 +111,6 @@ extension DocumentEditTests {
         #expect(MarkdownParser.parse(SourceBuffer(bytes: unquotedSaved.bytes)).leaves.count == 2)
     }
 
-    /// A block emptied, or left empty by Return twice, after an item's open fence is blank lines the fence would take
-    /// in, so it's closed, however many spaces it holds.
     @Test
     func anOpenFenceStaysApartFromABlockWrittenAsBlankLines() {
         var emptied = MarkdownParser.parse(SourceBuffer("- x\n  ```\n  code\n\npara\n\n- b\n"))
@@ -143,8 +133,7 @@ extension DocumentEditTests {
         }
     }
 
-    /// An open fence at an item's end, before a block whose separator is written afresh with a blank line in it (an
-    /// item after it outdented to a paragraph, a copy put after it), is closed: the blank line would read as more code.
+    /// The fresh separator's blank line would read as more code.
     @Test
     func anOpenFenceStaysApartFromABlockAFreshSeparatorParts() {
         var outdented = MarkdownParser.parse(SourceBuffer("- ```\n  a\n\n- b\n"))
@@ -165,9 +154,8 @@ extension DocumentEditTests {
         }
     }
 
-    /// A quote, item, or list opened again beside an edit, or two lists the model keeps apart where the file reads one,
-    /// never reads back: the check of the edit's window catches it, where the whole-file walk watches nothing (the edit
-    /// only typed, and the identity changed on a leaf kept as the file had it).
+    /// The whole-file walk watches nothing here: the edit only typed, and the identity changed on a leaf kept as the
+    /// file had it.
     @Test(arguments: [Reidentified.listAgain, .itemAgain, .itemAfterSibling, .quoteAgain, .newList])
     func theWindowCatchesContainersTheModelHasOtherwise(change: Reidentified) {
         var document = MarkdownParser.parse(SourceBuffer(change.source))
@@ -186,9 +174,8 @@ extension DocumentEditTests {
         #expect(MarkdownSerializer.serialize(document).isReparsed)
     }
 
-    /// How `theWindowCatchesContainersTheModelHasOtherwise` relabels the last leaf: into the list a block parts it from,
-    /// into the item or quote before that block, into the first item past a sibling, or into a list of its own right
-    /// after its old one.
+    /// How the last leaf is relabeled: into the list a block parts it from, into the item or quote before that block,
+    /// into the first item past a sibling, or into a list of its own right after its old one.
     enum Reidentified: Sendable {
         case listAgain
         case itemAgain
@@ -206,8 +193,7 @@ extension DocumentEditTests {
         }
     }
 
-    /// A nested list closes with its item's parent item: one with its identity under the next item opens it again,
-    /// even right after it (which the check of the edit's window sees too).
+    /// One with its identity under the next item opens it again, even right after it.
     @Test
     func aNestedListClosesWithItsParentItem() {
         let document = MarkdownParser.parse(SourceBuffer("- a\n  - n\n- b\n  - m\n"))
@@ -268,8 +254,6 @@ extension DocumentEditTests {
         }
     }
 
-    /// An open fence that nothing could run into keeps its bytes: its neighbor in place though edited, or a block
-    /// outside its item after a separator without blank lines (an item's marker on a line of its own ends it).
     @Test(arguments: [
         ("- ```\n  code\n\nafter\n", FenceEdit.type("z", atStartOf: 1), "- ```\n  code\n\nzafter\n"),
         ("- ```\n  code\n-\n  para\n", .type("z", atStartOf: 1), "- ```\n  code\n-\n  zpara\n"),
@@ -302,9 +286,6 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// A model opening an item again after another item of its list (given that item's containers), or a list again
-    /// past a block that parts it (its innermost item moved into that list), never reads back: the save check catches
-    /// it, however far apart the two are, and when the moved leaf's text was typed in before it moved.
     @Test(arguments: [
         ContainerMove(source: "- a\n- b\n- c\n", leaf: 2, like: 0, listOnly: false),
         ContainerMove(source: "x\n\n- a\n- b\n- c\n", leaf: 3, like: 1, listOnly: false),
@@ -329,9 +310,8 @@ extension DocumentEditTests {
         #expect(MarkdownSerializer.serialize(document).isReparsed)
     }
 
-    /// A block moved away from the rest of its item yet still in it (as no move leaves it) opens the item again past
-    /// other items, however many: the check watches the containers of a block that no longer follows the one it did,
-    /// though they're the ones it was written in, and catches it.
+    /// As no move leaves it: the check watches the containers of a block that no longer follows the one it did, though
+    /// they're the ones it was written in.
     @Test
     func theSaveCheckCatchesABlockMovedPastOtherItemsInItsOwn() {
         let items = (0..<300).map { "- i\($0)\n" }.joined()
@@ -342,9 +322,8 @@ extension DocumentEditTests {
         #expect(MarkdownSerializer.serialize(document).isReparsed)
     }
 
-    /// A block an edit puts in place in an item far past where the item closed (as no edit leaves it) opens the item
-    /// again past other items, which the check's windows around it can't tell from a new item: the check watches a new
-    /// block's containers too, and catches it.
+    /// As no edit leaves it: the check's windows around the block can't tell it from a new item, so the check watches a
+    /// new block's containers too.
     @Test
     func theSaveCheckCatchesANewBlockOpeningAnItemAgainPastOtherItems() {
         let items = (0..<300).map { "- i\($0)\n" }.joined()
@@ -354,8 +333,7 @@ extension DocumentEditTests {
         #expect(MarkdownSerializer.serialize(document).isReparsed)
     }
 
-    /// A paragraph of nothing but a no-break space, or a line break typed as text (`&#10;`), is text: it parts the list
-    /// around it, and saving it reads back as it is.
+    /// A no-break space, or a line break typed as text (`&#10;`), parts the list around it.
     @Test(arguments: ["\u{00A0}", "\n", "\r\n", "\u{2028}"])
     func aSpaceOrBreakTypedAsTextIsText(typed: String) {
         var document = MarkdownParser.parse(SourceBuffer("- a\n- b\n"))
@@ -367,7 +345,6 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// A paragraph edited to hold only `<br>`s is written as a blank line, so the lists around it read as one.
     @Test
     func anEditedParagraphOfBreaksWritesNothingBetweenItems() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n\npara\n\n- b\n"))
@@ -381,7 +358,6 @@ extension DocumentEditTests {
         #expect(reread.leaves.count == 2 && reread.leaves[0].containers.listItem?.listID == reread.leaves[1].containers.listItem?.listID)
     }
 
-    /// Blank lines at the file's end stay when the last block's list is only relabeled.
     @Test
     func blankLinesAtTheEndStayWhenTheLastListIsRelabeled() {
         var document = MarkdownParser.parse(SourceBuffer("> - a\n>\n> para\n>\n> - b\n>\n>\n"))

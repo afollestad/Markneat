@@ -23,7 +23,7 @@ public final class EditorController {
     /// Called whenever the caret or selection moves, or what shows selected changes with the keyboard elsewhere, which
     /// the status bar's count follows (`selectedWordCount()`).
     public var onSelectionChange: (() -> Void)?
-    /// Opens a link ⌘-clicked, or opened from its card, by its destination as written (`LinkTarget`).
+    /// Opens a link by its destination as written (`LinkTarget`).
     public var onOpenLink: ((String) -> Void)?
     /// Told when a block shows an image from the web this document may not load yet (`allowsRemoteImages`).
     public var onBlockedRemoteImages: (() -> Void)?
@@ -45,12 +45,10 @@ public final class EditorController {
     /// The words Ignore Spelling ignored in the file, in every block of it (`BlockListView+Spelling.swift`), and in source
     /// mode when the app hands its controller the same.
     public let ignoredWords = IgnoredWords()
-    /// The app's generation of the document the view shows: as `MarkdownEditorView` hands one over, and as `commit`
-    /// returns the view's own edits. `commit` checks it, since an edit made against an older document's blocks would
-    /// land on other ones.
+    /// The app's generation of the document the view shows. `commit` checks it, since an edit made against an older
+    /// document's blocks would land on other ones.
     public var documentGeneration: Int?
-    /// The file's undo history in the rendered view, which blocks and the canvas hand Edit ▸ Undo to. `EditHistory`
-    /// groups each step itself, so it doesn't group by event.
+    /// The file's undo history in the rendered view. `EditHistory` groups each step itself, so it doesn't group by event.
     public let undoManager: UndoManager = {
         let manager = UndoManager()
         manager.groupsByEvent = false
@@ -59,12 +57,10 @@ public final class EditorController {
     /// What the undo history's steps keep alive, which it bounds (`UndoMemory`).
     let undoMemory = UndoMemory()
     /// Counts the saves that read the file back as other blocks while undo kept its steps (`takeUndo(from:to:reread:)`).
-    /// A step made before one puts its document back whole, as a reload shows a file (`EditHistory`): showing it from
-    /// the leaf it changed on assumes the blocks before that leaf are the ones it left, which a re-read can change.
     private(set) var rereads = 0
     weak var listView: BlockListView?
-    /// A caret to place once the view shows its document, as for a new file, or a range to select there, as for a
-    /// workspace search's match, with the document it counts in when that isn't the view's (`select(from:to:in:)`).
+    /// A caret to place once the view shows its document, or a range to select there, with the document it counts in
+    /// when that isn't the view's (`select(from:to:in:)`).
     private var pendingCaret: DocumentPosition?
     private(set) var pendingSelection: PendingSelection?
     /// The leaf at the top of the last view shown, and how far into it (which segment, and into that) the view was
@@ -77,13 +73,12 @@ public final class EditorController {
     /// has scrolled since (`placeWaitingCaret(_:waited:in:)`).
     private var placeShown: BlockListPlace?
     /// Whether `pendingCaret`, and `pendingFocusCaret`, waited while a large file's start showed
-    /// (`BlockListView.isComplete`), which the person may have scrolled through meanwhile. Only then does `placeShown`
-    /// tell a scroll: a view put at its place before it had a size moves as it gets one, and a short file then settles
-    /// at its top.
+    /// (`BlockListView.isComplete`). Only then does `placeShown` tell a scroll: a view put at its place before it had a
+    /// size moves as it gets one, and a short file then settles at its top.
     private var caretWaited = false
     private var focusCaretWaited = false
-    /// Set when undo was forgotten while the manager was putting a step back (`resetUndo()`): the rest of the step (a
-    /// group's other actions) puts back nothing over what replaced the document (`EditHistory.restore`).
+    /// Set when undo was forgotten while the manager was putting a step back (`resetUndo()`): the rest of the step puts
+    /// back nothing (`EditHistory.restore`).
     private(set) var forgetsUndoAfterStep = false
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
     private(set) var pendingFocus = false
@@ -98,9 +93,8 @@ public final class EditorController {
         applyPendingCaret()
     }
 
-    /// Takes `generation` as the document a newly attached view shows. The undo history was made against the one the
-    /// controller last showed; when that isn't this one (a reload, or source mode's edits, landed while no view showed
-    /// the file), its snapshots don't fit, and it's forgotten.
+    /// Takes `generation` as the document a newly attached view shows. An undo history made against another (a reload,
+    /// or source mode's edits, landed while no view showed the file) is forgotten: its snapshots don't fit.
     func adopt(generation: Int) {
         if documentGeneration != generation {
             resetUndo()
@@ -108,9 +102,9 @@ public final class EditorController {
         documentGeneration = generation
     }
 
-    /// Forgets the undo history, as after a reload or a switch from source mode, whose snapshots no longer apply. In the
-    /// middle of undo or redo (a reload landing as the step is shown, where an input method turns the run loop), the
-    /// manager can't drop its steps, which would throw as the step ends: it drops them once it has (`stepDidEnd()`).
+    /// Forgets the undo history. In the middle of undo or redo (a reload landing as the step is shown, where an input
+    /// method turns the run loop), the manager can't drop its steps, which would throw as the step ends: it drops them
+    /// once it has (`stepDidEnd()`).
     public func resetUndo() {
         listView?.history.breakTypingRun()
         guard !undoManager.isUndoing, !undoManager.isRedoing else {
@@ -120,8 +114,8 @@ public final class EditorController {
         undoManager.removeAllActions()
     }
 
-    /// Undo or redo is over: forgets the history, if a reload asked to meanwhile (`resetUndo()`). `BlockListView.undo()`
-    /// and `redo()`, the manager's only callers, call it; one that didn't would leave every later step put back as nothing.
+    /// Undo or redo is over: forgets the history, if a reload asked to meanwhile (`resetUndo()`). A caller of the
+    /// manager's undo or redo that didn't call it would leave every later step put back as nothing.
     func stepDidEnd() {
         if forgetsUndoAfterStep {
             forgetsUndoAfterStep = false
@@ -131,7 +125,9 @@ public final class EditorController {
 
     /// Keeps the undo history as the view goes from showing generation `shown` to `generation`, when that only re-reads
     /// the one before it (a save the file read back as other blocks, `reread`, `DocumentSession.rereadGeneration`): each
-    /// step is a whole earlier document, which still says what it said. Forgets it otherwise, as for a reload.
+    /// step is a whole earlier document, which still says what it said. Forgets the history otherwise, as for a reload.
+    /// A step made before the re-read puts its document back whole (`rereads`, `EditHistory.restore`): showing it from
+    /// the leaf it changed on assumes the blocks before that leaf are the ones it left, which a re-read can change.
     func takeUndo(from shown: Int?, to generation: Int, reread: Int?) {
         if reread == generation, shown == generation - 1 {
             rereads += 1
@@ -148,8 +144,8 @@ public final class EditorController {
     }
 
     /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
-    /// block: what `commit` does when the document changed under the view. Undo goes, as for any document the view
-    /// didn't make, unless it only re-reads the one the view showed (`reread`, `takeUndo(from:to:reread:)`).
+    /// block: what `commit` does when the document changed under the view. Whether undo survives is
+    /// `takeUndo(from:to:reread:)`'s to say.
     public func show(_ document: MarkdownDocument?, generation: Int, reread: Int? = nil) {
         // Read first: swapping can hand the keyboard on, which an input method answers while the run loop turns, and
         // SwiftUI's update for the same generation would move it there.
@@ -162,10 +158,9 @@ public final class EditorController {
         takeUndo(from: shown, to: generation, reread: reread)
     }
 
-    /// Shows `document`, of generation `generation`, as the app replaces the one the view shows (a reload, a save read
-    /// back as other blocks), rather than at SwiftUI's next update: a keystroke handled before then would be made against
-    /// the old blocks, and refused. Nothing to do while no view shows the file (one made takes the document SwiftUI hands
-    /// it), or once the view shows `generation`.
+    /// Shows `document`, of generation `generation`, as the app replaces the one the view shows, rather than at SwiftUI's
+    /// next update: a keystroke handled before then would be made against the old blocks, and refused. A view made
+    /// later takes the document SwiftUI hands it.
     public func showReplacement(_ document: MarkdownDocument?, generation: Int, reread: Int?) {
         guard listView != nil, documentGeneration != generation else {
             return
@@ -194,9 +189,9 @@ public final class EditorController {
     }
 
     /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows
-    /// the document: a workspace search's match, in a file it has just opened. Should something else have taken the
-    /// keyboard by then (the person went back to the search field while the file loaded), it's only scrolled to: a
-    /// selection taking the keyboard there would take typing meant elsewhere, over the match.
+    /// the document: a workspace search's match. Should something else have taken the keyboard by then (the person went
+    /// back to the search field while the file loaded), it's only scrolled to: a selection taking the keyboard there
+    /// would take typing meant elsewhere, over the match.
     ///
     /// `start` and `end` count in `document` (the view's own when `nil`), the session's, which a save re-bases without blanks
     /// the view's keeps: they're carried into the view's as it shows them (`MarkdownDocument.position(of:in:endingRange:)`).
@@ -207,7 +202,7 @@ public final class EditorController {
     }
 
     /// Scrolls block `id` (leaf `leaf` when the outline was read, which a later edit may have moved) to the top of the
-    /// view, putting the caret at its start: an outline entry clicked. Returns whether the block was found.
+    /// view, putting the caret at its start. Returns whether the block was found.
     @discardableResult
     public func jump(toBlock id: BlockID, near leaf: Int) -> Bool {
         guard let view = listView, let document = view.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
@@ -222,10 +217,10 @@ public final class EditorController {
         return true
     }
 
-    /// Places the caret or selection asked for once the view shows the whole document. A selection finds the keyboard
-    /// held by something other than the document's text (the find bar, a link card's or the slash menu's field count as
-    /// other) only scrolled to, after one more look (`lookingAgain`), as for `applyPendingFocus(lookingAgain:)`: what
-    /// has it may be the view SwiftUI is removing.
+    /// Places the caret or selection asked for once the view shows the whole document. A selection that finds the
+    /// keyboard held by something other than the document's text (the find bar, a link card's or the slash menu's field
+    /// count as other) is only scrolled to (`select(from:to:in:)`), after one more look (`lookingAgain`), as for
+    /// `applyPendingFocus(lookingAgain:)`.
     func applyPendingCaret(lookingAgain: Bool = true) {
         if pendingCaret != nil, listView?.isComplete == false {
             caretWaited = true
@@ -262,8 +257,7 @@ public final class EditorController {
                 }
                 return
             }
-            // Its blocks mounted first: their views can show spaces a save dropped, a space or two along from the text the
-            // match was found in.
+            // Its blocks mounted first: their views can show spaces a save dropped.
             view.placeCaret(at: start)
             view.mountingInPlace(ofLeaf: end.index) {
                 let shownStart = view.shownPosition(ofContent: start)
@@ -294,9 +288,9 @@ public final class EditorController {
         }
     }
 
-    /// Gives the rendered view the keyboard, with the caret at `caret` when there is one, now or once it's on screen, as
-    /// when it takes over from source mode, but only if nothing else has the keyboard then: the sidebar keeps it, and a
-    /// request made for a view that never appeared doesn't take it from whatever has it by the time one does.
+    /// Gives the rendered view the keyboard, with the caret at `caret` when there is one, now or once it's on screen,
+    /// but only if nothing else has the keyboard then: the sidebar keeps it, and a request made for a view that never
+    /// appeared doesn't take it from whatever has it by the time one does.
     ///
     /// `caret` is an offset in what the view shows, or with `document`, in that document, carried into the view's as
     /// `select(from:to:in:)` carries a range.
@@ -325,7 +319,7 @@ public final class EditorController {
     /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
     /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
     /// block it showed takes the keyboard again where that block still is (`BlockListView.restoreKeptPlace()`, which
-    /// gives it the keyboard), or else the view, with no caret, as after a reload. Anything else is `responder` itself.
+    /// gives it the keyboard), or else the view, with no caret, as after a reload.
     public func keyboardReturn(for responder: NSView) -> NSView {
         guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.keyboardBlock !== block else {
             return responder

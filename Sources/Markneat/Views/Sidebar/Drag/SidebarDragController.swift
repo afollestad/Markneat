@@ -4,10 +4,8 @@ import Observation
 import SwiftUI
 
 /// The sidebar's drag, from a row's gesture passing its threshold to the drop, after Reqling's: rows stay put and the
-/// dragged ones fade, a border shows the folder a drop goes into, and nothing changes until the mouse comes up. Option
-/// held at the drop copies instead of moving. Escape cancels, a closed folder opens if the pointer rests on it, and the
-/// list scrolls near its edges (`SidebarDragMonitorView`). Leaving the list hands it to AppKit (`handOff()`), so it
-/// can drop in Finder or another window.
+/// dragged ones fade, a border shows the folder a drop goes into, and nothing changes until the mouse comes up.
+/// Leaving the list hands it to AppKit (`handOff()`).
 ///
 /// A row's gesture only starts the drag; from there the event monitor at the list's root drives it, since the row can
 /// scroll out of the list mid-drag and take its gesture with it. Observed state is only what draws: `state`, which every
@@ -65,8 +63,7 @@ final class SidebarDragController {
         state == .idle
     }
 
-    /// The drag over the list now, its own or a native one, which a spring-loaded folder and a pause for geometry wait
-    /// on.
+    /// The drag over the list now, its own or a native one.
     var dragID: UUID? {
         state.session?.id ?? nativeDrag?.id
     }
@@ -92,8 +89,7 @@ final class SidebarDragController {
         return isIdle
     }
 
-    /// Whether `path`'s gesture may start or continue a drag; only the dragged row's may while one is under way, and none
-    /// while it's cancelled or handed off.
+    /// Whether `path`'s gesture may start or continue a drag.
     func isSourceEnabled(_ path: String) -> Bool {
         switch state {
         case .idle: true
@@ -112,12 +108,10 @@ final class SidebarDragController {
         listHost.focusTable()
     }
 
-    /// The sidebar's rows now.
     func layout() -> SidebarDragLayout {
         SidebarDragLayout.make(children: model.children(of:), isExpanded: model.isExpanded)
     }
 
-    /// Whether `path` can be dragged: not while a row is being renamed, and only a row the sidebar shows.
     private func canDrag(_ path: String) -> Bool {
         model.renaming == nil && model.searchQuery.isEmpty && layout().row(path) != nil
     }
@@ -217,8 +211,7 @@ final class SidebarDragController {
         }
     }
 
-    /// Drops the drag outright: the pointer came up unseen, the window lost focus, or the list went away, began a
-    /// rename, or started searching.
+    /// Drops the drag outright.
     func teardown() {
         guard !isIdle || candidate != nil || pendingMonitorLocation != nil || nativeDrag != nil else {
             return
@@ -276,8 +269,7 @@ final class SidebarDragController {
         setCandidate(next)
     }
 
-    /// The drag over the list, where the pointer is, and what it holds. `nil` without one, or for a native drag of
-    /// nothing that can go here.
+    /// `nil` without a drag over the list, or for a native drag of nothing that can go here.
     private func overTheList() -> DragOverList? {
         if let session = state.session, let location = session.location {
             return DragOverList(id: session.id, location: location, dragged: [session.source], fromElsewhere: false)
@@ -309,7 +301,7 @@ final class SidebarDragController {
         updateSpringLoad()
     }
 
-    /// Waits out one grace period, never extended, for the full set of frames to confirm a target change.
+    /// Waits out one grace period, never extended (`UpdateReason.geometry`).
     private func scheduleGeometryMiss(for sessionID: UUID) {
         guard geometryMissToken == nil else {
             return
@@ -367,8 +359,8 @@ final class SidebarDragController {
 
     /// Hands the list's drag to AppKit as the pointer leaves the list, so it can drop in Finder, another app, or another
     /// window's sidebar: what it carries, which `SidebarDragMonitorView` begins AppKit's session with; `nil` without one
-    /// under way. What's typed in an open note it holds is saved, as the file goes as it is on disk, and the note isn't
-    /// named after its first line until the drag ends, which would leave it carrying a path that's gone.
+    /// under way. What's typed in an open note it holds is saved, as the file goes as it is on disk, and that note's
+    /// naming waits until the drag ends (`WorkspaceWindowModel.holdsNaming`).
     func handOff() -> SidebarHandOff? {
         guard case .active(let session) = state, let root = model.root else {
             return nil
@@ -410,9 +402,9 @@ final class SidebarDragController {
         dropping = Task { await model.load(WorkspacePaths.parent(of: handOff.item.path)) }
     }
 
-    /// Lets the open note be named after its first line again once the hand-off holding it ends, after the usual pause
-    /// (`documentTextChanged()`, which checks it's still open here and named so); not as the window loses focus mid-drag
-    /// (`teardown()`), while AppKit's session still carries its path.
+    /// Lets the open note be named again once the hand-off holding it ends, after the usual pause
+    /// (`documentTextChanged()`, which checks it's still open here and auto-named); not as the window loses focus
+    /// mid-drag (`teardown()`), while AppKit's session still carries its path.
     private func releaseNaming(_ id: UUID) {
         guard namingHeldBy == id else {
             return

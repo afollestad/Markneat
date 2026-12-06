@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class WorkspaceWindowModel {
-    /// The workspace shown. A folder workspace whose folder moved since takes its new location as the window appears.
+    /// The workspace shown, which changes only in `followMovedFolder()`.
     private(set) var workspace: WorkspaceRef
     let owner = SessionOwner()
     /// The folder shown, `nil` when a folder workspace's folder can't be found.
@@ -21,7 +21,6 @@ final class WorkspaceWindowModel {
     /// Set when the root couldn't be listed, as when macOS hasn't given Markneat access to it.
     private(set) var rootUnreadable = false
     var expandedFolders: Set<String> = []
-    /// The sidebar's selection: a file, a folder, or nothing.
     var selectedPath: String?
     /// The file open in the editor, which a folder selection leaves in place.
     var openFile: String?
@@ -36,8 +35,7 @@ final class WorkspaceWindowModel {
         didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
     }
     /// Whether the window shows files as their Markdown source rather than rendered (View ▸ Show Source, ⌘/). Switch it
-    /// with an open file only through `toggleSource()`, which lands both modes' typing and compositions, takes the
-    /// keyboard from the view going, and carries the place over.
+    /// with an open file only through `toggleSource()`, which lands both modes' typing and carries the place over.
     var showsSource = false {
         didSet {
             services.workspaceState.update(workspace) { $0.showsSource = showsSource }
@@ -49,10 +47,8 @@ final class WorkspaceWindowModel {
     var showsOutline = false {
         didSet { services.workspaceState.update(workspace) { $0.showsOutline = showsOutline } }
     }
-    /// The workspace's Markdown files and folders, for Quick Open, search, and Move To, crawled once the sidebar first
-    /// lists (`loadFileIndex()`).
+    /// The workspace's Markdown files and folders, crawled once the sidebar first lists (`loadFileIndex()`).
     var fileIndex: WorkspaceFileIndex?
-    /// Whether Quick Open shows, and what's typed in it.
     var showsQuickOpen = false
     var quickOpenQuery = "" {
         didSet {
@@ -81,8 +77,7 @@ final class WorkspaceWindowModel {
     /// later (it was hidden).
     var wantsSearchFocus = false
     /// Asks the sidebar's list for the keyboard, once: the sidebar clears it as it answers, giving the list the keyboard
-    /// only where `SidebarListFocus` and the list showing allow. Set by a Quick Open pick that shows a file another window
-    /// has, as when the file is picked there, and by another window's drop of this list's item, whose undo is here.
+    /// only where `SidebarListFocus` and the list showing allow.
     var wantsListFocus: SidebarListFocus?
     /// Whether Quick Open closed by handing the keyboard on (a pick, Find in Workspace…) rather than back: it mustn't
     /// go back to the file being left, where typing meant for the next would land unseen.
@@ -118,7 +113,7 @@ final class WorkspaceWindowModel {
     var imageImport: ImageImportProgress? {
         didSet { shownImageImport = imageImport ?? shownImageImport }
     }
-    /// The latest images shown coming in, which their sheet keeps showing as it slides away once they're in.
+    /// The latest images shown coming in, kept for their sheet as `shownExportProgress` is.
     private(set) var shownImageImport: ImageImportProgress?
     /// Every image import under way, shown or not yet, oldest first, and those that have taken long enough to show.
     @ObservationIgnored var imageImports: [ImageImportProgress] = []
@@ -130,13 +125,11 @@ final class WorkspaceWindowModel {
             shownFolderTransfer = folderTransfer ?? shownFolderTransfer
         }
     }
-    /// Whether a folder transfer is under way, which the window's root (its sheet) and the menus (Import and Export)
-    /// read instead of `folderTransfer`, whose progress would redraw them at every step.
+    /// Whether a folder transfer is under way, read instead of `folderTransfer` as `showsExportProgress` is.
     private(set) var showsFolderTransfer = false
-    /// The latest folder transfer, which its sheet keeps showing as it slides away once the transfer's over.
+    /// The latest folder transfer, kept for its sheet as `shownExportProgress` is.
     private(set) var shownFolderTransfer: FolderTransferProgress?
-    /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it:
-    /// the sidebar, Quick Open, a link's card.
+    /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it.
     private(set) var keyboard: DocumentKeyboard?
 
     /// The crawl and index updates under way, in order, each after the one before, and a count telling stale ones apart.
@@ -158,10 +151,10 @@ final class WorkspaceWindowModel {
     var waitingNameFollows: [NameFollow] = []
     /// The one under way, whose file isn't named again until it's done: its listing would miss both names.
     @ObservationIgnored var runningNameFollow: NameFollow?
-    /// The last one's findings for the next (`NameFollowHistory`), and the operations begun, telling them stale.
+    /// The last one's findings for the next (`NameFollowHistory`).
     @ObservationIgnored var lastNameFollow: NameFollowHistory?
     @ObservationIgnored var operationsBegun = OperationsBegun()
-    /// The undo manager tests hand in, as there's no window (`fileUndoManager`).
+    /// The undo manager tests hand in (`fileUndoManager`).
     @ObservationIgnored var undoManagerOverride: UndoManager?
     /// The file steps on the undo manager, or under way, for taking them off (`dropAllFileUndo`).
     @ObservationIgnored var fileUndoSteps = NSHashTable<FileUndoStep>.weakObjects()
@@ -169,8 +162,7 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var fileUndoCount = 0
     /// The undo or redo last started (`runFileUndo`), which tests wait for.
     @ObservationIgnored var lastFileUndo: Task<Void, Never>?
-    /// Follows what Quick Open ranks while it shows (`rankQuickOpen()`), and how many rankings it has made, which tests
-    /// count.
+    /// Follows what Quick Open ranks while it shows (`rankQuickOpen()`), and its rankings so far, which tests count.
     @ObservationIgnored var quickOpenRanker: Task<Void, Never>?
     @ObservationIgnored var quickOpenRankings = 0
     /// The query Return was pressed on before its results were ranked, whose best match opens once they are.
@@ -187,8 +179,7 @@ final class WorkspaceWindowModel {
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
     @ObservationIgnored var autoNameTimer: Task<Void, Never>?
     /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`): naming it after
-    /// its first line then would leave the drag carrying a path that's gone, so `autoName()` waits, however its timer
-    /// comes round.
+    /// its first line then would leave the drag carrying a path that's gone, so `autoName()` waits.
     @ObservationIgnored var holdsNaming = false
     @ObservationIgnored var isActive = false
     /// The open file's real path as FSEvents reports it, to tell its changes from others'.
@@ -214,7 +205,6 @@ final class WorkspaceWindowModel {
         services.name(of: workspace)
     }
 
-    /// The window's title: the open file's name, or the workspace's.
     var title: String {
         openFile.map { ($0 as NSString).lastPathComponent } ?? name
     }
@@ -237,9 +227,8 @@ final class WorkspaceWindowModel {
         case findBar
     }
 
-    /// Whether the rendered view has the keyboard, so Format, Insert, and its Edit items (`MarkdownEditorActions`)
-    /// reach it. Off anywhere else, where their shortcuts belong to what has the keyboard, or beep, rather than doing
-    /// nothing.
+    /// Whether the rendered view has the keyboard, so its commands (`MarkdownEditorActions`) reach it. Off anywhere else,
+    /// where their shortcuts belong to what has the keyboard, or beep, rather than doing nothing.
     var takesEditorCommands: Bool {
         keyboard == .rendered && !showsSource
     }
@@ -279,8 +268,7 @@ final class WorkspaceWindowModel {
 
     // MARK: - Lifecycle
 
-    /// Called as the window appears: records it, starts watching the folder, lists the sidebar, and opens the file the
-    /// router asked for or the one open last time. Returns the loading, for tests to wait on.
+    /// Called as the window appears. Returns the loading, for tests to wait on.
     @discardableResult
     func activate() -> Task<Void, Never>? {
         guard !isActive else {
@@ -303,14 +291,13 @@ final class WorkspaceWindowModel {
         return startShowingRoot(selecting: file)
     }
 
-    /// Called as the window closes: lets any file switch finish, saves the open file, and lets it go. Edits that won't
-    /// save stay with the app, which asks about them (`AppLifecycle`).
+    /// Called as the window closes. Edits that won't save stay with the app, which asks about them (`AppLifecycle`).
     func deactivate() async {
         guard isActive else {
             return
         }
         isActive = false
-        // Its file operations' steps go with it: the window that undoes them is closing.
+        // The window that undoes its file steps is closing.
         dropAllFileUndo()
         monitor?.stop()
         monitor = nil
@@ -482,12 +469,10 @@ final class WorkspaceWindowModel {
 enum SidebarListFocus: Equatable {
     /// Only if nothing has it, as a Quick Open pick's file would take it.
     case ifFree
-    /// From whatever has it but a rename's field or Quick Open, as the list's own drop takes it, so Edit ▸ Undo reaches
-    /// the step a drop registered.
+    /// From whatever has it but a rename's field or Quick Open, so Edit ▸ Undo reaches the step a drop registered.
     case always
 }
 
-/// A folder's visible rows, and what they were shaped from.
 private struct CachedRows {
     let revision: Int
     let showsAllFiles: Bool

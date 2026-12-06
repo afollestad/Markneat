@@ -3,16 +3,16 @@ import Foundation
 /// Replacing text inside one leaf, as Find's Replace does: the replacement takes the styles of the text it replaces.
 extension MarkdownDocument {
     /// Replaces `range` of leaf `index`'s display text (`PlainTextProjection`) with `string`. Returns whether it could: a
-    /// range across a table row's cells, or in a leaf with no text, is left alone. The lists around a paragraph that
-    /// showed nothing, or shows nothing after, settle (`settleLists(around:)`), which can change other leaves' containers.
+    /// range across a table row's cells, or in a leaf with no text, is left alone. Can change other leaves' containers,
+    /// as the lists around the paragraph settle (`settleLists(around:)`).
     @discardableResult
     public mutating func replaceText(in range: Range<Int>, ofLeaf index: Int, with string: String) -> Bool {
         replaceText([(range, string)], ofLeaf: index) == 1
     }
 
     /// `replaceText(in:ofLeaf:with:)` for several ranges of leaf `index`'s display text, none overlapping, each counted
-    /// in the text before any is replaced: the leaf is read and written once, not once a range (Replace All's matches,
-    /// several in a block), and a code block's text copied once. Returns how many it replaced.
+    /// in the text before any is replaced: the leaf is read and written once, not once a range, and a code block's text
+    /// copied once. Returns how many it replaced.
     @discardableResult
     public mutating func replaceText(_ edits: [(range: Range<Int>, string: String)], ofLeaf index: Int) -> Int {
         let original = content(at: index)
@@ -46,8 +46,7 @@ extension MarkdownDocument {
             return 0
         }
         replaceContent(at: index, with: content)
-        // An empty paragraph between two items of a list given text parts it, and one emptied joins what it parted: only
-        // a paragraph that showed nothing, or shows nothing now, changes the lists around it.
+        // An empty paragraph between two items of a list given text parts it, and one emptied joins what it parted.
         if case .inline(let before) = original, case .inline(let after) = content, before.showsNothing || after.showsNothing {
             settleLists(around: index)
         }
@@ -99,12 +98,10 @@ extension MarkdownDocument {
 
 extension InlineContent {
     /// This content with `range` of its text replaced by `string`. A style covering the whole range covers the
-    /// replacement too, as text typed over a selection inside it would; one-character runs (images, footnote markers,
-    /// line breaks) in the range go with it; origins the range touches are dropped, since their source no longer reads
-    /// as the text. An autolink the replacement reaches follows it as GFM reads it
-    /// (`followingAutolinks(typed:replacing:)`), taking only what the replacement changed for its edit, as it would for
-    /// typing: what it retyped as it was at either end stays the link's (a no-op Replace across its end changes nothing).
-    /// Any other link keeps its destination.
+    /// replacement too, as text typed over a selection inside it would; origins the range touches are dropped, since
+    /// their source no longer reads as the text. An autolink the replacement reaches follows it
+    /// (`followingAutolinks(typed:replacing:)`), taking only what the replacement changed for its edit
+    /// (`changedPart(of:replacedWith:in:)`). Any other link keeps its destination.
     public func replacing(_ range: Range<Int>, with string: String) -> InlineContent {
         let replacement = Array(string.utf16)
         let delta = replacement.count - range.count
@@ -166,9 +163,8 @@ extension InlineContent {
         return (range, range.lowerBound..<(range.lowerBound + replacement.count))
     }
 
-    /// `span` once `range` of the text is replaced with `count` characters (the text's length changing by `delta`): a
-    /// style covering the whole range covers the replacement too; inside the range, it goes with the text; partly inside,
-    /// the part that remains stays, without the replacement.
+    /// `span` once `range` of the text is replaced with `count` characters (the text's length changing by `delta`):
+    /// inside the range, it goes with the text; partly inside, the part that remains stays, without the replacement.
     private static func span(_ span: InlineSpan, after range: Range<Int>, becomes count: Int, delta: Int) -> InlineSpan? {
         let (lower, upper) = (span.range.lowerBound, span.range.upperBound)
         if upper <= range.lowerBound {
@@ -210,18 +206,16 @@ extension MarkdownDocument {
     /// out (a break for each line feed), so a caller tracking offsets across the leaves (`DocumentText`) can go on
     /// replacing. A U+2028 becomes a hard break.
     ///
-    /// Where `string` has a line for each leaf the range touches (a rewrite that keeps its paragraphs), each line
-    /// replaces its own leaf's part, and the leaves keep their kinds and containers: a heading stays a heading, a list
-    /// item an item. Otherwise it goes in as typed over the selection: the ends join, the first's kind winning
-    /// (`delete(from:to:)`), and each line feed splits the block as Return does. Within one leaf, a style covering the
-    /// whole range covers the replacement too (`InlineContent.replacing`), so a corrected word stays bold. Returns where
-    /// the inserted text ends, or `nil`, leaving the document as it was, where a leaf on the way holds no inline text
-    /// (code, a table row, a divider), or a U+2028 would land inside raw HTML (one inside a code span cuts it).
+    /// Where `string` has a line for each leaf the range touches, each line replaces its own leaf's part, and the leaves
+    /// keep their kinds and containers. Otherwise it goes in as typed over the selection: the ends join, the first's kind
+    /// winning (`delete(from:to:)`), and each line feed splits the block as Return does. Returns where the inserted text
+    /// ends, or `nil`, leaving the document as it was, where a leaf on the way holds no inline text, or a U+2028 would
+    /// land inside raw HTML.
     ///
-    /// Without `keepingOffsets` (text inserted once, by a caller that goes on from the caret returned), a line feed at a
-    /// list item's end that holds nested blocks starts the new item after them, as Return does there, rather than refusing
-    /// the text, which would no longer read as `string` lays it out; unless the range ended in other items, whose rest
-    /// would be left behind it (the caller can delete the range first, then insert).
+    /// Without `keepingOffsets` (a caller that goes on from the caret returned), a line feed at the end of a list item
+    /// that holds nested blocks starts the new item after them, as Return does there, rather than refusing the text;
+    /// unless the range ended in other items, whose rest would be left behind it (the caller can delete the range first,
+    /// then insert).
     @discardableResult
     public mutating func replaceText(
         from start: DocumentPosition, to end: DocumentPosition, with string: String, keepingOffsets: Bool = true
@@ -253,9 +247,8 @@ extension MarkdownDocument {
         var caret = edited.delete(from: start, to: end, whole: [], settling: false, ended: &ended)
         for (number, line) in lines.enumerated() {
             if number > 0 {
-                // The next part goes right after this one, or the text no longer reads as `string` lays it out (at a list
-                // item's end, Return puts the new item after the item's nested blocks). Not past what's left of the items
-                // the end was in, which waits to follow the last line (`settleItems`).
+                // The next part goes right after this one, or the text no longer reads as `string` lays it out. Not past
+                // what's left of the items the end was in, which waits to follow the last line (`settleItems`).
                 guard let next = edited.split(at: caret), next == caret.index + 1 || (!keepingOffsets && ended == nil) else {
                     return nil
                 }
@@ -267,8 +260,8 @@ extension MarkdownDocument {
             }
             caret.offset += line.utf16.count
         }
-        // What's left of the items the end was in follows the last line, as after typing the lines over the selection;
-        // then lists the deleted blocks stood between join, at the first line and after the last.
+        // What's left of the items the end was in follows the last line; then lists the deleted blocks stood between
+        // join, at the first line and after the last.
         if let ended {
             edited.settleItems(of: ended, joinedInto: caret.index)
         }
@@ -290,8 +283,7 @@ extension MarkdownDocument {
     }
 
     /// Replaces `range` of leaf `index`'s inline text with `line`, which holds no line feed; a U+2028 in it becomes a
-    /// hard break, cutting a code span it lands in (`breaking(_:at:)`), and refused inside raw HTML, whose source would
-    /// hold it as written.
+    /// hard break, or is refused (`breaking(_:at:)`).
     private mutating func replaceLine(_ range: Range<Int>, ofLeaf index: Int, with line: String) -> Bool {
         guard !line.isEmpty || !range.isEmpty else {
             return true
@@ -359,18 +351,16 @@ extension MarkdownDocument {
 }
 
 extension MarkdownDocument {
-    /// A paragraph at `index` written as blank lines, given content (text, as it mostly is). One that's an item's first
-    /// writes its marker alone (as a save writes an emptied item): the block after it in the item has no blank line
-    /// before it (none, or a nested item's marker line), as one would have ended the item, and is placed under text now
-    /// (`predecessorChanged`): the separator `TriviaPolicy` picks, the blank line a loose item has between blocks, and
-    /// the one a marker alone needs under text. A file read as it was never has a block in an item right after an empty
-    /// first paragraph of its own, so nothing else changes; one emptied by an edit since keeps what the file had.
+    /// A paragraph at `index` written as blank lines, given content. One that's an item's first writes its marker alone
+    /// (as a save writes an emptied item): the block after it in the item has no blank line before it, as one would have
+    /// ended the item, and is placed under text now (`predecessorChanged`). A file read as it was never has a block in an
+    /// item right after an empty first paragraph of its own, so nothing else changes; one emptied by an edit since keeps
+    /// what the file had.
     ///
-    /// Any other paragraph written as blank lines is one a save kept, Return having left it, or emptied. The block after
-    /// it with no line of its own between them (in a tight item, the empty paragraph's lines stood for one), when it
-    /// would read otherwise under text (`readsOtherwiseUnderText`), is written afresh from its lines, keeping its
-    /// separator, so its first line gets the blank line it needs there (`needsBlankLineBefore`). Any other block keeps
-    /// its bytes.
+    /// Any other paragraph written as blank lines is one a save kept. The block after it with no line of its own between
+    /// them (in a tight item, the empty paragraph's lines stood for one), when it would read otherwise under text
+    /// (`readsOtherwiseUnderText`), is written afresh from its lines, keeping its separator, so its first line gets the
+    /// blank line it needs there (`needsBlankLineBefore`). Any other block keeps its bytes.
     mutating func separateFromEmptiedItem(after index: Int) {
         let next = index + 1
         guard next < leaves.count else {
@@ -394,10 +384,9 @@ extension MarkdownDocument {
     /// Whether the leaf at `next`, right under the paragraph at `index` and in every container of it, would read
     /// otherwise under text there: an item opening on its first line that can't interrupt a paragraph, numbered past 1
     /// or empty (`Writer.needsBlankLineBefore`, which then writes the blank line). Anything else interrupts the paragraph
-    /// as written (a bullet or `1.` item with text, a fence, an HTML block, a table, a heading, a quote, a divider), and
-    /// is copied as it was: written afresh, its first line would be spelled anew (`>` as `> `, a tab as spaces, `01.`
-    /// as `1.`). A `---` divider would underline the text, but gets there only typed right under the empty paragraph,
-    /// which the save check catches.
+    /// as written, and is copied as it was: written afresh, its first line would be spelled anew (`>` as `> `, a tab as
+    /// spaces, `01.` as `1.`). A `---` divider would underline the text, but gets there only typed right under the empty
+    /// paragraph, which the save check catches.
     func readsOtherwiseUnderText(_ next: Int, after index: Int) -> Bool {
         let paragraph = leaves[index].containers
         let frames = leaves[next].containers.frames

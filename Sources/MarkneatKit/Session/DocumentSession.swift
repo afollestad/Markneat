@@ -1,17 +1,14 @@
 import Foundation
 import Observation
 
-/// Why a document couldn't be opened.
 public enum DocumentLoadFailure: Error, Equatable, Sendable {
-    /// The file holds binary data, not text.
     case binary
     case unreadable(String)
 }
 
 /// One open Markdown file: its document, autosave, and what happens when the file changes underneath it.
 ///
-/// - Edits go through `edit(_:)`, and autosave writes them once typing pauses (`AutosavePolicy`); `flush()` saves now,
-///   for a file switch, a window close, or quit.
+/// - Edits go through `edit(_:)`, and autosave writes them once typing pauses (`AutosavePolicy`); `flush()` saves now.
 /// - The session follows its file across renames and moves, including a rename of a folder above it.
 /// - A change on disk reloads the document when there are no unsaved edits, and otherwise holds the change as a
 ///   conflict until `keepMine()` or `useTheirs()`; nothing saves meanwhile, so neither version is lost unseen.
@@ -21,7 +18,7 @@ public enum DocumentLoadFailure: Error, Equatable, Sendable {
 /// applies in turn (`handle(_:)`); calls such as `save()` wait until their own result has been applied. The loop never
 /// waits for a result itself: it would arrive on the same stream, behind the event being applied.
 ///
-/// Open it with `open()` and end it with `close()`, which flushes and stops presenting the file.
+/// Open it with `open()` and end it with `close()`.
 @MainActor
 @Observable
 public final class DocumentSession {
@@ -41,17 +38,15 @@ public final class DocumentSession {
     /// parse whole straight away.
     public private(set) var preview: MarkdownDocument?
     public internal(set) var readOnlyReason: ReadOnlyReason?
-    /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice. The
-    /// title bar marks it, and `close()` refuses while it's set.
+    /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice.
     public var hasUnsavedChanges: Bool {
         hasUnsavedEdits || hasUncommittedEdits
     }
     /// Keystrokes an editor holds before committing them through `edit(_:)` (source mode does, to parse off the main
     /// actor; the rendered view does while an input method composes). While set, a change on disk becomes a conflict
-    /// instead of a reload that would discard them, and `close()` refuses; the editor commits them before a flush, a
-    /// file switch, or quit. An autosave waits for them too (a save that read back differently would replace the
-    /// blocks they're on), and so does the file's turn to read-only, which would refuse them; each goes ahead once they
-    /// land, or are taken back.
+    /// instead of a reload that would discard them, and `close()` refuses; the editor commits them before a flush. An
+    /// autosave waits for them too (a save that read back differently would replace the blocks they're on), and so does
+    /// the file's turn to read-only, which would refuse them; each goes ahead once they land, or are taken back.
     ///
     /// Clear it only from outside an editor's own call (an input method's, which AppKit is still in): what waited is
     /// taken up at once, and a read-back taken up replaces the blocks the editor shows (`onDocumentReplaced`).
@@ -68,13 +63,12 @@ public final class DocumentSession {
             }
         }
     }
-    /// Called as the document is replaced by one no editor made (a reload, Use Theirs, a save read back as other blocks),
-    /// once the session has taken it, and never from inside an editor's own call: an editor showing the old blocks
-    /// takes the new ones then, before another keystroke can arrive, which it would otherwise make against blocks the
-    /// session no longer has (`contentGeneration`), to be refused.
+    /// Called as the document is replaced by one no editor made, once the session has taken it, and never from inside an
+    /// editor's own call: an editor showing the old blocks takes the new ones then, before another keystroke can arrive,
+    /// which it would otherwise make against blocks the session no longer has (`contentGeneration`), to be refused.
     @ObservationIgnored public var onDocumentReplaced: (@MainActor () -> Void)?
-    /// A save's document, read back differently than written, that waits for uncommitted edits to land before it
-    /// replaces the blocks they're on, with the generation it was written at.
+    /// A save's document, read back differently than written, that waits for uncommitted edits to land, with the
+    /// generation it was written at.
     @ObservationIgnored private var heldReparse: (document: MarkdownDocument, generation: Int)?
     /// Why the file stopped being writable, found while edits were uncommitted: editing goes on until they land
     /// (`turnReadOnly(_:)`).
@@ -194,7 +188,6 @@ public final class DocumentSession {
         scheduleAutosave()
     }
 
-    /// Saves now (⌘S, or Retry after a failure).
     public func save() async {
         await performSave(.edits)
     }
@@ -255,7 +248,6 @@ public final class DocumentSession {
         await withCheckedContinuation { waiters.append((sequence, $0)) }
     }
 
-    /// Records that the finding numbered `sequence` has been applied, releasing calls waiting for it.
     func finishedApplying(_ sequence: Int) {
         appliedSequence = max(appliedSequence, sequence)
         let ready = waiters.filter { $0.sequence <= appliedSequence }
@@ -302,8 +294,7 @@ public final class DocumentSession {
         var replaced = false
         if saved == generation, phase == .ready {
             if serialized.isReparsed {
-                // An input method composing (or source mode's typing) on the blocks the views show would lose them; the
-                // model takes up what the file reads back once that settles (`hasUncommittedEdits`).
+                // Waits for them to land (`hasUncommittedEdits`).
                 if hasUncommittedEdits {
                     heldReparse = (serialized.document, generation)
                 } else {
@@ -321,8 +312,8 @@ public final class DocumentSession {
         }
     }
 
-    /// Takes up what waited for uncommitted edits, once they've landed or been taken back: the file's turn to read-only,
-    /// and a save's read-back, unless an edit came since (whose own save reads back).
+    /// Takes up what waited for uncommitted edits: a save's read-back only if no edit came since, whose own save reads
+    /// back.
     private func takeUpHeld() {
         guard phase == .ready else {
             return
@@ -340,10 +331,9 @@ public final class DocumentSession {
         }
     }
 
-    /// The file stopped being writable (`reason`), or can be written again (`nil`). Saves stop at once, since a write
-    /// would only fail (and fail another app's coordinated read that asks for one); editing stops only once uncommitted
-    /// edits (an input method's composition, source mode's typing) have landed, which would otherwise be refused, and
-    /// lost, as a change on disk waits for them. Writable again, edits from before the turn save as any edits do.
+    /// The file stopped being writable, or can be written again (`nil`). Saves stop at once, since a write would only
+    /// fail (and fail another app's coordinated read that asks for one); editing stops only once uncommitted edits have
+    /// landed (`hasUncommittedEdits`). Writable again, edits from before the turn save as any edits do.
     ///
     /// A file found undecodable makes the session read-only only while the text it shows is that file's lossy decoding
     /// (`adopt`). Beside the person's own text (a conflict held over it) it says nothing of whether the file can be

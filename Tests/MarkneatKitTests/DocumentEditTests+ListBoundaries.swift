@@ -3,9 +3,7 @@ import Testing
 
 @testable import MarkneatKit
 
-/// Where a list item ends, as Markdown reads it, after edits that once made a save read it differently: an item opened
-/// by its marker alone (a blank line after it ends it), an empty item typed into, a quote's `>` written without its
-/// space, quotes side by side in a tight item, and blocks a quote or a copy puts in or past a list.
+/// Where a list item ends, as Markdown reads it, after edits that could make a save read it differently.
 extension DocumentEditTests {
     enum ItemShift: Sendable, CustomStringConvertible {
         case indent(Int)
@@ -19,8 +17,8 @@ extension DocumentEditTests {
         }
     }
 
-    /// An item whose first line is its marker alone (`-`, `- [ ] `) ends at a blank line, so more of it written after
-    /// one would leave it: blocks moved into it follow it directly, whatever separator they had.
+    /// Such an item (`-`, `- [ ] `) ends at a blank line, so more of it written after one would leave it: blocks moved
+    /// into it follow it directly, whatever separator they had.
     @Test(arguments: [
         ("- a\n\n-\n\n- c\n", ItemShift.indent(2), "- a\n\n-\n  - c\n"),
         ("- f\n\n\n- [ ] \n\n- [ ] b\n", .indent(2), "- f\n\n\n- [ ] \n  - [ ] b\n"),
@@ -41,8 +39,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An item emptied of its text loses the blank line before what follows in it (but not a nested item's marker on
-    /// a line of its own), and gets it back once typed in.
+    /// It loses the blank line before what follows in it (but not a nested item's marker on a line of its own), and gets
+    /// it back once typed in.
     @Test(arguments: [
         ("- a\n\n  b\n", 0, "-\n  b\n"),
         ("- a\n\n  - [ ] \n    ## H\n", 0, "-\n  - [ ] \n    ## H\n"),
@@ -64,8 +62,8 @@ extension DocumentEditTests {
         #expect(written(document) == source)
     }
 
-    /// Typed into after a save wrote it emptied, without the blank line before what follows in it, an item gets that
-    /// line back: a loose item has one between its blocks, and a block right under its text could read as more of it.
+    /// The item gets back the blank line the save left out: a loose item has one between its blocks, and a block right
+    /// under its text could read as more of it.
     @Test(arguments: [
         "- a\n\n  b\n", "- a\n\n      code\n", "> - a\n>\n>   b\n", "- [ ] a\n\n  b\n", "1. a\n\n   b\n",
         // A block that isn't text gets its blank line back too, which keeps the list loose.
@@ -89,7 +87,6 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// A paragraph emptied in the middle of an item, saved, and typed into again leaves the block after it as written.
     @Test
     func aMiddleParagraphTypedIntoAfterASaveLeavesTheBlockAfterIt() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n\n  b\n\n\tc\n"))
@@ -103,8 +100,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An item and the empty item nested in it, both emptied and saved, then the outer one typed into: the nested
-    /// marker, alone on its line, goes past a blank line under the text, where it would underline it.
+    /// The nested marker, alone on its line, goes past a blank line under the text, where it would underline it.
     @Test(arguments: [
         ("- a\n  - b\n", "- x\n\n  -\n"),
         ("1. a\n   1. b\n", "1. x\n\n   1.\n"),
@@ -124,8 +120,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An emptied paragraph that opens a quote is an empty quote, which ends the list before it as the quote did: the
-    /// blocks after it stay as written.
+    /// An emptied paragraph that opens a quote is an empty quote: the blocks after it stay as written.
     @Test(arguments: ["- a\n\n> x\n\n  b\n", "- a\n\n> x\n\n  <div>\n  hi\n  </div>\n", "- a\n\n> x\n\n      code\n"])
     func anEmptiedQuoteStillEndsTheListBeforeIt(source: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))
@@ -136,8 +131,6 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Blocks under a list item whose indent stays short of the item's text (a fence indented two spaces under `1.`)
-    /// aren't in it, and stay as they were written when the item is edited.
     @Test(arguments: [
         ("1. Install:\n\n  ```sh\n  npm install\n  ```\n\n2. Run\n", "1. xInstall:\n\n  ```sh\n  npm install\n  ```\n\n2. Run\n"),
         ("- a\n\n <div>\n hi\n </div>\n", "- xa\n\n <div>\n hi\n </div>\n"),
@@ -156,8 +149,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Text typed into a block that had none leaves the separator of the block after it alone, unless that block is
-    /// more of an item the empty block opened: the block after an emptied heading stays right under it.
+    /// Unless the block after it is more of an item the empty block opened.
     @Test(arguments: [
         ("# H\npara\n", 0, "# x\npara\n"),
         ("#\npara\n", 0, "# x\npara\n"),
@@ -183,7 +175,6 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Typing into an item's text leaves the separator before more of the item as it was.
     @Test
     func typingIntoAnItemKeepsTheSeparatorAfterIt() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n  - c\n\n- d\n"))
@@ -192,9 +183,8 @@ extension DocumentEditTests {
         #expect(written(document) == "- ax\n  - c\n\n- d\n")
     }
 
-    /// Typing into an item leaves the next one as written when its marker sits on a line of its own before its text
-    /// (`- >` opening an empty quote line too): that line opens the item, so the text's indent reads as more of it, and
-    /// the marker isn't written again.
+    /// A marker on a line of its own before its text (`- >` opening an empty quote line too) opens the item, so the
+    /// text's indent reads as more of it, and the marker isn't written again.
     @Test(arguments: [
         ("- a\n- >\n  > q\n", 0, "- xa\n- >\n  > q\n"),
         ("- a\n- >\n  >\n  > q\n", 0, "- xa\n- >\n  >\n  > q\n"),
@@ -214,9 +204,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An untouched item after a pasted list it would nest in gets its marker afresh, judged by its own separator and the
-    /// block written right before: not by a marker line earlier in the file, nor reset by blank lines kept from
-    /// paragraphs emptied and saved between them.
+    /// An untouched item after a pasted list it would nest in gets its marker afresh: not judged by a marker line earlier
+    /// in the file, nor reset by blank lines kept from paragraphs emptied and saved between them.
     @Test
     func anItemAfterAPastedListIsJudgedByWhatComesRightBefore() {
         var marked = MarkdownParser.parse(SourceBuffer("-\n  x\n\n***\n\n  - b\n"))
@@ -233,8 +222,8 @@ extension DocumentEditTests {
         }
     }
 
-    /// An empty item opened by its marker moved right to keep its text column (a new item after a wide-spaced one),
-    /// with a block moved into it, takes it directly under the marker.
+    /// The marker moved right to keep its text column (a new item after a wide-spaced one); the block goes directly
+    /// under it.
     @Test
     func anEmptyItemWithItsMarkerMovedRightTakesWhatsMovedIn() {
         var document = MarkdownParser.parse(SourceBuffer("-   a\n\n-   b\n"))
@@ -248,8 +237,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Blocks that write markers alone without being empty (a spaced divider, a task whose text is `-`) end no item at a
-    /// blank line: the blocks after them in their items stay as written, through edits elsewhere.
+    /// They end no item at a blank line: the blocks after them in their items stay as written, through edits elsewhere.
     @Test(arguments: ["- * * *\n\n  para\n\nlater\n", "- [ ] -\n\n  para\n\nmid\n\nlater\n", "> 1. * * *\n>\n>    para\n\nlater\n"])
     func blocksWritingMarkersAloneAreNoEmptyItems(source: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))
@@ -261,8 +249,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An item emptied of text that followed its marker by more than a space takes its text column from the marker
-    /// alone, nearer than its later blocks were written for: never written so they read as something else unnoticed.
+    /// It takes its text column from the marker alone, nearer than its later blocks were written for: never written so
+    /// they read as something else unnoticed.
     @Test(arguments: ["-   a\n\n        code\n", "1.  a\n\n        code\n", "-   a\n\n    b\n\n        code\n"])
     func anItemEmptiedOfWideSpacedTextChangesNothingUnnoticed(source: String) {
         var document = MarkdownParser.parse(SourceBuffer(source))
@@ -273,8 +261,7 @@ extension DocumentEditTests {
         #expect(serialized.isReparsed || DocumentSignature(reread) == DocumentSignature(document))
     }
 
-    /// An emptied item's marker alone, with an emptied item nested in it right after: no blank line goes between, as
-    /// one would under text (where a marker alone would underline it).
+    /// No blank line goes between, as one would under text.
     @Test
     func anEmptyItemNestedInAnEmptiedOneFollowsItDirectly() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n  - b\n"))
@@ -285,8 +272,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// An empty item that changes and stays empty (a task box added) still ends at the blank line after it, so the
-    /// indented block past that line stays as written.
+    /// The item still ends at the blank line after it.
     @Test
     func aBlockAfterAnEmptyItemThatStaysEmptyIsKept() {
         var document = MarkdownParser.parse(SourceBuffer("-\n\n  foo\n"))
@@ -296,8 +282,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// Text typed into an empty item followed by a blank line and an indented block (which the empty item didn't take)
-    /// leaves the block out of the item, as it was: written with its indent, it would read as more of the item now.
+    /// The empty item didn't take the indented block past its blank line: written with its indent, the block would read
+    /// as more of the item now.
     @Test(arguments: [
         ("-\n\n  foo\n", "- x\n\nfoo\n"),
         ("-\n\n      code\n", "- x\n\n```\n  code\n```\n"),
@@ -314,8 +300,8 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// A quote written `>>` places the lines in it as `> >` does: an emptied paragraph no longer closes the item above,
-    /// so the line after it, indented as far as the item's text, is written without its indent; one indented less stays.
+    /// An emptied paragraph in a quote written `>>` no longer closes the item above, so the line after it, indented as
+    /// far as the item's text, is written without its indent; one indented less stays.
     @Test(arguments: [
         (">> - a\n>>\n>> x\n>>\n>>   b\n", 1, ">> - a\n>>\n>>\n>>\n> > b\n"),
         (">> - a\n>>\n>> x\n>>\n>>  b\n", 1, ">> - a\n>>\n>>\n>>\n>>  b\n"),
@@ -335,7 +321,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// A quote put right above another in a tight item gets a blank line between: `>` under `>` would continue it.
+    /// They get a blank line between: `>` under `>` would continue the quote.
     @Test
     func quotesSideBySideInATightItemStayApart() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n  > b\n- c\n"))
@@ -345,8 +331,7 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// A quote taken off a block in the middle of a list item leaves the rest of the quote a quote of its own, still in
-    /// that item, and the list it's in whole: the next item is still its second.
+    /// The rest of the quote stays a quote of its own, still in that item, and the next item is still the list's second.
     @Test
     func aQuoteTakenOffPartOfAnItemLeavesItsListWhole() {
         var document = MarkdownParser.parse(SourceBuffer("1. > a\n   >\n   > b\n   >\n   > c\n2. d\n"))
@@ -357,8 +342,6 @@ extension DocumentEditTests {
         #expect(document.shownNumber(ofItemAt: 0, around: 3) == 2)
     }
 
-    /// A blank line taken out of a quote, where it sat between two items of a list, leaves two quotes, each with a list
-    /// of its own.
     @Test
     func aBlankLineTakenOutOfAQuotedListPartsTheList() {
         var document = MarkdownParser.parse(SourceBuffer("> - a\n> - b\n"))
@@ -418,8 +401,8 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// ⌘D on items with the empty paragraph Return left between them copies them as one list, as the file reads them:
-    /// the copied item past that paragraph still follows the one before it.
+    /// ⌘D on items with the empty paragraph Return left between them: the file reads them as one list, so the copied item
+    /// past that paragraph still follows the one before it.
     @Test
     func duplicatesPastAnEmptyParagraphKeepTheirListWhole() {
         var document = MarkdownParser.parse(SourceBuffer("- a\n- b\n"))
@@ -432,8 +415,7 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// ⇧Tab on an empty item holding a nested list takes the item out of its list: the empty block it leaves writes
-    /// nothing, so the nested items it held read as more of that list.
+    /// ⇧Tab on the item: the empty block it leaves writes nothing, so the nested items it held read as more of that list.
     @Test
     func anEmptyItemTakenOutOfItsListLeavesItsItemsInIt() {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n   1. c\n   2. d\n"))
@@ -446,10 +428,10 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(bytes: serialized.bytes))))
     }
 
-    /// Each block with text the file writes, by the lists it's in: for every item around it, which list (numbered in the order lists
-    /// first appear), which item of it, and the number an ordered one shows. `BlockSignature` leaves out which list an
-    /// item continues and the numbers. A note an edit left opening no definition, which the model keeps one leaf, writes
-    /// a block for each its text reads as (`MarkdownDocument.blockKinds(ofDefinition:content:references:)`).
+    /// Each block with text the file writes, by the lists it's in: for every item around it, which list (numbered in the
+    /// order lists first appear), which item of it, and the number an ordered one shows. `BlockSignature` leaves out which
+    /// list an item continues and the numbers. A note an edit left opening no definition, which the model keeps one leaf,
+    /// writes a block for each its text reads as (`MarkdownDocument.blockKinds(ofDefinition:content:references:)`).
     static func lists(of document: MarkdownDocument) -> [[String]] {
         var lists: [UInt64: Int] = [:]
         var items: [UInt64: Int] = [:]

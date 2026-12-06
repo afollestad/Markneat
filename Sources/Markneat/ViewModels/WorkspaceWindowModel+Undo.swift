@@ -11,13 +11,11 @@ struct OperationsBegun {
 }
 
 /// What an undo or redo's link follow found of wiki links (`LinkFollower.WikiHistory`), for the step that does it the
-/// other way, and how many operations through `serially` had begun then (`OperationsBegun.serial`): another since, an
-/// auto-name's follow say, leaves them stale.
+/// other way, and `OperationsBegun.serial` then: another operation since, an auto-name's follow say, leaves them stale.
 struct StepHistories {
     var histories: [URL: LinkFollower.WikiHistory] = [:]
     var operation = -1
 
-    /// The histories, for a step with no operation through `serially` begun since them.
     func fresh(at operation: Int) -> [URL: LinkFollower.WikiHistory] {
         self.operation == operation ? histories : [:]
     }
@@ -27,15 +25,13 @@ struct StepHistories {
 /// way (`WorkspaceWindowModel.registerFileUndo(_:)`).
 @MainActor
 final class FileUndoStep {
-    /// Its name in Edit ▸ Undo and Redo: "Move", "Rename".
+    /// Its name in Edit ▸ Undo and Redo.
     let name: String
-    /// `nil` until what it undoes is done: an operation's step goes on as it's asked for, and a step's way back as the
-    /// step runs, so each lands where the undo manager expects (`runFileUndo(_:)`).
+    /// `nil` until what it undoes is done (`undoably`, `runFileUndo(_:)`).
     var run: ((WorkspaceWindowModel) async throws -> FileUndoStep)?
     /// When it went on the undo manager, counting every file step (`WorkspaceWindowModel.fileUndoCount`).
     var registeredAt = 0
-    /// Whether it was taken off for a step after it that couldn't be done, which it may rely on: one already under way
-    /// stops (`dropAllFileUndo(through:)`).
+    /// Whether `dropAllFileUndo(through:)` took it off, which stops one already under way.
     var isDropped = false
 
     init(_ name: String, run: ((WorkspaceWindowModel) async throws -> FileUndoStep)? = nil) {
@@ -44,17 +40,15 @@ final class FileUndoStep {
     }
 }
 
-/// A step that failed with its alert already shown (`performTransfer`'s, a question about unsaved edits), which
-/// undoing doesn't show again.
+/// A step that failed with its alert already shown, which undoing doesn't show again.
 struct FileUndoReported: Error {}
 
-/// Undo and redo for the sidebar's renames, moves to the Trash, moves, and copies, on the window's undo manager: Edit ▸
-/// Undo reaches it while the sidebar has the keyboard, the editor's views keeping their own, and it goes with the window.
-/// Each operation, and each undo, runs after the one before (`serially`), since one planned while another runs would
-/// read paths the other is changing.
+/// Undo and redo for the sidebar's file operations, on the window's undo manager: Edit ▸ Undo reaches it while the
+/// sidebar has the keyboard, the editor's views keeping their own, and it goes with the window. Each operation, and
+/// each undo, runs after the one before (`serially`), since one planned while another runs would read paths the other
+/// is changing.
 extension WorkspaceWindowModel {
-    /// The undo manager the sidebar's file operations register on: the window's, which Edit ▸ Undo reaches while the
-    /// sidebar has the keyboard; tests, with no window, hand in one of their own.
+    /// The window's; tests, with no window, hand in one of their own (`undoManagerOverride`).
     var fileUndoManager: UndoManager? {
         undoManagerOverride ?? hostWindow?.undoManager
     }
@@ -72,10 +66,9 @@ extension WorkspaceWindowModel {
         await task.value
     }
 
-    /// Does `operation`, asked for now, through `serially`: its step goes on the undo manager at once, so an undo pressed
-    /// while it runs undoes it rather than the one before, and learns what to do once the operation gives it a step
-    /// back (`nil`, as when nothing went, takes it off). Going on, like any new step, it ends what Redo held, even for an
-    /// operation that then does nothing.
+    /// Does `operation` through `serially`. Its step goes on the undo manager at once, so an undo pressed while it runs
+    /// undoes it rather than the one before, and learns what to do once the operation gives a step back (`nil` takes it
+    /// off). Going on, it ends what Redo held, even for an operation that then does nothing.
     func undoably(_ name: String, _ operation: @escaping () async -> FileUndoStep?) async {
         let step = FileUndoStep(name)
         registerFileUndo(step)
@@ -102,7 +95,6 @@ extension WorkspaceWindowModel {
         fileUndoSteps.add(step)
     }
 
-    /// Takes `step` off the undo manager.
     func dropFileUndo(_ step: FileUndoStep) {
         fileUndoManager?.removeAllActions(withTarget: step)
     }
@@ -118,8 +110,8 @@ extension WorkspaceWindowModel {
     }
 
     /// Runs `step`, an undo or a redo. The step back goes on at once, while the manager is undoing or redoing, so it lands
-    /// on the stack across; it learns what to do once `step` is done, which it waits for, as every step runs serially.
-    /// A step that can't be done leaves its alert, and the window's file steps go (`dropAllFileUndo`).
+    /// on the stack across; it learns what to do once `step` is done. A step that can't be done leaves its alert, and the
+    /// window's file steps go (`dropAllFileUndo`).
     private func runFileUndo(_ step: FileUndoStep) {
         let undoing = fileUndoManager?.isUndoing != false
         let back = FileUndoStep(step.name)
@@ -153,9 +145,9 @@ extension WorkspaceWindowModel {
 
     // MARK: - Rename
 
-    /// The step that renames `path` to `name`, auto-named or not; refused once another item is there. Undoing a rename,
-    /// it puts back the links that followed it (`followed`); redoing one (`nil`), they follow it again, leaving what the
-    /// undo found its name took (`leaving`).
+    /// The step that renames `path` to `name`; refused once another item is there. Undoing a rename, it puts back the
+    /// links that followed it (`followed`); redoing one (`nil`), they follow it again, leaving what the undo found its
+    /// name took (`leaving`).
     func renameStep(
         _ path: String,
         back name: String,
@@ -197,10 +189,9 @@ extension WorkspaceWindowModel {
     }
 
     /// Points the links of this workspace's notes that led to `old` at `new`, once it moved or was renamed there
-    /// (`LinkFollower`), the workspace's open notes saved first. `carried` for a move, whose notes the move rewrote
-    /// itself. A note open in an editor takes the rewrite as a reload, or merged into what's typed since, so its editor's
-    /// Undo starts over there, as for any change on disk. `leaving` what an earlier follow of the item, to `old`, found
-    /// its name took (`LinkFollower.WikiHistory`); counting each note on `progress`, which a move's sheet shows.
+    /// (`LinkFollower`), the open notes saved first. `carried` for a move, whose notes the move rewrote itself; `leaving`
+    /// what an earlier follow of the item, to `old`, found its name took. A note open in an editor takes the rewrite as a
+    /// reload, or merged into what's typed since, so its editor's Undo starts over there, as for any change on disk.
     func followLinks(
         from old: URL,
         to new: URL,
@@ -224,7 +215,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Puts back the links that followed an item from `old` to `new`, once it's back at `old`, the open notes saved
-    /// first; returns what `LinkFollower.undoing` does: the notes still leading to `new`, and what its follow back found.
+    /// first (`LinkFollower.undoing`).
     func undoFollowed(_ followed: [LinkFollower.FollowedNote], from old: URL, to new: URL) async -> LinkFollower.Undone {
         guard !followed.isEmpty else {
             return LinkFollower.Undone()
@@ -257,8 +248,8 @@ extension WorkspaceWindowModel {
     // MARK: - Move to Trash
 
     /// Moves `path` to the Trash, letting go of the open file first when it's inside; the step that puts it back, or
-    /// `nil` when there's none: edits that won't save keep the open file (the window asks whether to discard them and go
-    /// on, `closeOpenFile(trashing:)`), or the Trash didn't say where it went. With `expecting`, only that very item.
+    /// `nil` when there's none: edits that won't save keep the open file (`closeOpenFile(trashing:)` asks about them), or
+    /// the Trash didn't say where it went. With `expecting`, only that very item.
     func trashItem(_ path: String, expecting identity: FileIdentity? = nil) async throws -> FileUndoStep? {
         await settleSwitching()
         let url = try place(of: path)
@@ -333,9 +324,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Undoes a transfer of `path` that `undo` describes. What landed here is saved first if it's open, as for a move; a
-    /// copy that goes is let go of, and a note open through a link that moves back reopens where it is then. Edits that
-    /// won't save keep everything as it is.
+    /// Undoes the transfer of `path` that `undo` describes. A copy that goes is let go of, and a note open through a link
+    /// that moves back reopens where it is then. Edits that won't save keep everything as it is.
     private func undoTransfer(
         _ undo: AssetAwareMover.Undo,
         of path: String,
@@ -366,7 +356,7 @@ extension WorkspaceWindowModel {
         let rewrites = services.sessions.rewrites
         var unrestored: [URL]
         do {
-            // On a dispatch queue: putting a moved note's wiki links back reads the workspace.
+            // Putting a moved note's wiki links back reads the workspace (`onFileQueue`).
             unrestored = try await Self.onFileQueue { try files.undo(undo, rewrites: rewrites) }
         } catch {
             // Refused, everything stays where it is: the note closed for it opens again, unless another was opened meanwhile.
@@ -420,8 +410,8 @@ extension WorkspaceWindowModel {
 
     /// Saves the open notes at or inside `places` (this workspace, by default), what an editor holds uncommitted too, so
     /// what's read on disk is what shows; others' wait for nothing here (a save to a volume gone quiet). An input
-    /// method's composition stays as it is, unsaved: the person may be composing as an operation's turn comes, and a
-    /// note holding one takes a rewrite as a conflict.
+    /// method's composition stays unsaved: the person may be composing as an operation's turn comes, and a note holding
+    /// one takes a rewrite as a conflict.
     func saveOpenNotes(within places: [URL]? = nil) async {
         guard let places = places ?? root.map({ [$0] }) else {
             return

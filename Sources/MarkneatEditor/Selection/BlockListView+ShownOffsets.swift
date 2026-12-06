@@ -29,10 +29,8 @@ extension BlockListView {
     }
 
     /// `position`, an offset in what its block's view shows, as an offset in its leaf's content
-    /// (`MarkdownDocument.content(at:)`), where a document position counts: carried into another document, the source's
-    /// text, or a block shown afresh. Unlike `modelPosition(ofShown:)`, which counts to the leaf's summary, as short of
-    /// its content as the parser measured some leaves (`InlineMeasure`'s estimate). Reads the content: for a place
-    /// carried once (⌘/, a reload), not per keystroke.
+    /// (`MarkdownDocument.content(at:)`), where a document position counts. Reads the content: for a place carried once
+    /// (⌘/, a reload), not per keystroke.
     func contentPosition(ofShown position: DocumentPosition) -> DocumentPosition {
         guard let drift = contentDrift(ofLeaf: position.index) else {
             return position
@@ -55,11 +53,10 @@ extension BlockListView {
         shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: length(ofLeaf: leafIndex))).offset
     }
 
-    /// The places in leaf `leafIndex`'s mounted `view` that count in what it shows (the list's selection's ends there,
-    /// and the view's own selection while it has the keyboard, or had it last), as offsets in the model's text, before the block is
-    /// shown afresh (a new theme or text size, an image loaded): a render from the model shows none of the spaces a save
-    /// dropped that the view showed, so they're placed again in what it shows then (`placeHeld(_:inLeaf:in:)`). `nil`
-    /// where the view shows no more than the model holds, or holds none of them.
+    /// The places in leaf `leafIndex`'s mounted `view` that count in what it shows (`HeldPlaces`), as offsets in the
+    /// model's text, before the block is shown afresh (a new theme or text size, an image loaded): a render from the
+    /// model shows none of the spaces a save dropped that the view showed, so they're placed again in what it shows then
+    /// (`placeHeld(_:inLeaf:in:)`).
     func heldPlaces(inLeaf leafIndex: Int, of view: TextBlockView) -> HeldPlaces? {
         guard let storage = view.textStorage, Self.modelOffset(storage.length, in: view) > length(ofLeaf: leafIndex) else {
             return nil
