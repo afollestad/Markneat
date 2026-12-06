@@ -82,6 +82,7 @@ struct BlockWalker {
             appendLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span, summary: measure(node))
             if style == .setext {
                 trimTrailingBlankLines()
+                trimLinePastUnderline()
                 splitLeadingDefinitions()
             }
         case CMARK_NODE_CODE_BLOCK:

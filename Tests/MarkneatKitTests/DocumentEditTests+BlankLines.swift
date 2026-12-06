@@ -142,4 +142,69 @@ extension DocumentEditTests {
         #expect(String(utf8: serialized.bytes) == expected)
         #expect(!serialized.isReparsed)
     }
+
+    @Test(arguments: [
+        (">\n> text\n", 0, ">\n> xtext\n"),
+        ("para\n\n>\n>\n> text\n", 1, "para\n\n>\n>\n> xtext\n"),
+        ("> a\n>\n> >\n> > text\n", 1, "> a\n>\n> >\n> > xtext\n"),
+        ("- a\n\n  >\n  > text\n", 1, "- a\n\n  >\n  > xtext\n")
+    ])
+    func aQuoteOpenedByABareMarkerKeepsItsLine(source: String, leaf: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        _ = document.replaceText(in: 0..<0, ofLeaf: leaf, with: "x")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    @Test(arguments: [
+        ("para\n>\n> text\n", "para\n\n> xtext\n"),
+        ("> a\n>\n>\n\n> text\n", "> a\n\n\n\n> xtext\n"),
+        ("> > a\n> >\n> text\n", "> > a\n>\n> xtext\n"),
+        ("> > a\n> >\n> - text\n", "> > a\n>\n> - xtext\n"),
+        ("para\n\n> -\n>   text\n", "para\n\n\n> - xtext\n")
+    ])
+    func otherMarkerLinesTakeTheQuotesOpenAcrossThem(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        _ = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// With leaf 1 deleted, the `>` lines after it come right under the HTML block, or before an item their leaf opens.
+    @Test(arguments: [
+        ("<div>\n\n> a\n>\n>\n> text\n", "<div>\n\n>\n> xtext\n"),
+        ("> - a\n>\n> - > x\n>\n>   > >\n>   > > b\n", "> - a\n>\n>\n> - > > xb\n")
+    ])
+    func aBareMarkerLeftByADeletedBlockOpensOnlyItsLeafsQuotes(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        document.delete(1..<2)
+        _ = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    /// Unquoted twice, `a` leaves `text` a separator whose `> >` comes before a `>`.
+    @Test
+    func aBareMarkerBeforeAShallowerOneIsWrittenBlank() {
+        var document = MarkdownParser.parse(SourceBuffer("> > a\n> >\n> >\n>\n> > text\n"))
+        document.apply(.quote, to: 0..<1)
+        document.apply(.quote, to: 0..<1)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "a\n\n\n>\n> > text\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    /// The kept line takes the prefix its quote has now, not the one it was read with.
+    @Test
+    func aQuotesBareMarkerMovesWithItsQuote() {
+        var document = MarkdownParser.parse(SourceBuffer("- a\n\n  >\n  > text\n"))
+        document.apply(.numberedList, to: 0..<1)
+        _ = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
+        let numbered = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: numbered.bytes) == "1. a\n\n   >\n   > xtext\n")
+        #expect(!numbered.isReparsed)
+    }
 }

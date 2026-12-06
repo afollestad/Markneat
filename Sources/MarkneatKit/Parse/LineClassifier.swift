@@ -97,6 +97,15 @@ enum LineClassifier {
         return nil
     }
 
+    /// Whether a line past its containers' prefixes is a setext heading's underline: `=`s or `-`s alone.
+    static func isSetextUnderline(_ line: ArraySlice<UInt8>) -> Bool {
+        let marks = line.drop(while: isSpaceOrNewline)
+        guard let marker = marks.first, marker == UInt8(ascii: "=") || marker == UInt8(ascii: "-") else {
+            return false
+        }
+        return marks.drop { $0 == marker }.allSatisfy(isSpaceOrNewline)
+    }
+
     static func isSpaceOrNewline(_ byte: UInt8) -> Bool {
         byte == 32 || byte == 9 || byte == 10 || byte == 13
     }

@@ -23,6 +23,20 @@ extension BlockWalker {
         }
     }
 
+    /// Ends the last leaf, a setext heading, on its underline. cmark ends one on the line that closes it, which the next
+    /// block's start cuts off (`walk`); a paragraph of reference definitions leaves no block, and its line, read as the
+    /// underline, would go with the heading's next edit.
+    mutating func trimLinePastUnderline() {
+        guard let last = leaves.last, last.lines.count > 2 else {
+            return
+        }
+        let lastLine = source.lineRange(last.lines.upperBound)
+        let rest = ContentExtractor(source: source).stripContainers(lastLine, containers: last.containers, isFirstLine: false).rest.range
+        if !LineClassifier.isSetextUnderline(source.bytes[rest]) {
+            leaves[leaves.count - 1].lines = last.lines.lowerBound...(last.lines.upperBound - 1)
+        }
+    }
+
     /// Moves reference definitions at the start of the last leaf (a paragraph or setext heading) into a raw leaf of
     /// their own, so they never display as text.
     mutating func splitLeadingDefinitions() {

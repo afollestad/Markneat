@@ -345,12 +345,8 @@ struct Writer: Sendable {
         }
         // A blank line between leaves carries the markers of the quotes that stay open across it. Those were written
         // for the leaf's old neighbors, so where it moved or they changed, it takes the ones open now.
-        let openQuotes = containers.frames.prefix(shared).count { frame in
-            if case .quote = frame {
-                return true
-            }
-            return false
-        }
+        let openQuotes = containers.frames.prefix(shared).count { $0.listItem == nil }
+        let earlyQuotes = earlyQuoteDepths(lines, containers: containers, shared: shared, open: openQuotes)
         for index in lines.indices {
             let text = lines[index].text
             let fromEnd = lines.count - 1 - index
@@ -360,6 +356,8 @@ struct Writer: Sendable {
                     let first = fromEnd == markerLines - 1 ? shared : items.lowerBound
                     lines[index].text = ownMarkerLine(through: items.upperBound, from: first, in: containers)
                 }
+            } else if let depth = earlyQuotes[index] {
+                lines[index].text = ContainerPrefixes.blankLine(containers, depth: depth)
             } else if LineClassifier.isBlank(text[...])
                 ? openQuotes > 0
                 : LineClassifier.isContainerOnly(text[...]) && (prefixesChanged || text.count(where: { $0 == UInt8(ascii: ">") }) != openQuotes) {
@@ -373,7 +371,7 @@ struct Writer: Sendable {
     }
 
     /// A separator's line that's blank: nothing on it, or quote markers alone (no list marker opening an item).
-    private static func isBlankLine(_ line: Line) -> Bool {
+    static func isBlankLine(_ line: Line) -> Bool {
         LineClassifier.isContainerOnly(line.text[...]) && !LineClassifier.isMarkerOnly(line.text[...])
     }
 

@@ -124,6 +124,24 @@ struct MarkdownParserTests {
         #expect(document.references.definition(for: "B")?.destination == "/two")
     }
 
+    /// cmark's tree holds nothing for the definition, so nothing ends the heading before it.
+    @Test(arguments: [
+        ("Title\n---\n[x]: /u\n", "Title"),
+        ("Two\nlines\n===\n[x]: /u\n\nSee [x].\n", "Two lines"),
+        ("- Title\n  -\n  [x]: /u\n- b\n", "Title"),
+        ("> Title\r\n> ---\r\n> [x]: /u\r\n", "Title")
+    ])
+    func aDefinitionRightUnderASetextHeadingIsntItsUnderline(markdown: String, title: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(document.leaves.prefix(2).map(\.kind.name) == ["heading", "raw"])
+        #expect(document.displayText(at: 0) == title)
+        #expect(document.references.definition(for: "x")?.destination == "/u")
+        document.replaceText(in: 0..<0, ofLeaf: 0, with: "A ")
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes).contains("[x]: /u"))
+        #expect(!saved.isReparsed)
+    }
+
     @Test
     func tableInterruptingAParagraphKeepsTheParagraph() {
         let leaves = Array(MarkdownParser.parse(SourceBuffer("Intro\nmore\n| a | b |\n|---|---|\n| 1 | 2 |\n")).leaves)

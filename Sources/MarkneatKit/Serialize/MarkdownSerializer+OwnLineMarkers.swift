@@ -132,6 +132,25 @@ extension Writer {
         return opening
     }
 
+    /// The depth each of the last lines of a leaf's separator as read opens the leaf's own quotes to, ahead of its first
+    /// line (a quote starting with a bare `>`), by line: `>`s alone, each opening no fewer than the one before. Not one
+    /// right under another block's last line, where it could read as more of that block (an HTML block's).
+    func earlyQuoteDepths(_ lines: [Line], containers: ContainerPath, shared: Int, open: Int) -> [Int: Int] {
+        var depths: [Int: Int] = [:]
+        var (limit, first) = (containers.depth - shared, lines.count)
+        while first > 0, case let text = lines[first - 1].text, case let early = text.count(where: { $0 == UInt8(ascii: ">") }) - open,
+              early > 0, early <= limit, Self.isBlankLine(lines[first - 1]),
+              containers.frames[shared..<(shared + early)].allSatisfy({ $0.listItem == nil }) {
+            first -= 1
+            depths[first] = shared + early
+            limit = early
+        }
+        if first == 0, previous != nil {
+            depths[0] = nil
+        }
+        return depths
+    }
+
     /// The items `shared..<opening` by the marker line each sits on, a line ending at each item that opens on a line of
     /// its own.
     static func markerLineItems(_ containers: ContainerPath, from shared: Int, to opening: Int) -> [ClosedRange<Int>] {
