@@ -143,12 +143,14 @@ private struct SettingsHistoryButtons: ToolbarContent {
             Button { model.goBack() } label: {
                 Label("Back", systemImage: "chevron.left")
             }
+            .keyboardShortcut("[")
             .disabled(model.backPages.isEmpty)
             .help("Back")
             .accessibilityLabel("Back")
             Button { model.goForward() } label: {
                 Label("Forward", systemImage: "chevron.right")
             }
+            .keyboardShortcut("]")
             .disabled(model.forwardPages.isEmpty)
             .help("Forward")
             .accessibilityLabel("Forward")
