@@ -5,7 +5,7 @@ import Testing
 
 /// Blank lines a Return or a delete leaves, which a save once read back differently and reloaded the view for: an empty
 /// paragraph right under a paragraph, one opening a quote, a blank line at an HTML or raw block's start, and an emptied
-/// paragraph in a quote. Also the bare `>` lines a quote opens with, which a save once wrote blank.
+/// paragraph in a quote. Also the bare `>` lines a quote opens or ends with, which a save once wrote blank.
 extension DocumentEditTests {
     /// Return at the start of a block right under a paragraph leaves an empty paragraph with a gap of its own, so text
     /// typed in it doesn't continue the paragraph above.
@@ -158,9 +158,31 @@ extension DocumentEditTests {
     }
 
     @Test(arguments: [
+        ("> a\n>\n>\n\nnext\n", "> a\n>\n>\n\nxnext\n"),
+        ("> a\n>\n>\n\n> text\n", "> a\n>\n>\n\n> xtext\n"),
+        ("> > a\n> >\n> text\n", "> > a\n> >\n> xtext\n"),
+        ("> > a\n> >\n>\nnext\n", "> > a\n> >\n>\nxnext\n")
+    ])
+    func aQuoteClosedByBareMarkersKeepsThem(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        _ = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    @Test
+    func anEditedQuoteKeepsTheBareMarkersClosingIt() {
+        var document = MarkdownParser.parse(SourceBuffer("> a\n>\n>\n\nnext\n"))
+        let typed = document.replaceText(in: 0..<0, ofLeaf: 0, with: "x") && document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
+        #expect(typed)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "> xa\n>\n>\n\nxnext\n")
+        #expect(!serialized.isReparsed)
+    }
+
+    @Test(arguments: [
         ("para\n>\n> text\n", "para\n\n> xtext\n"),
-        ("> a\n>\n>\n\n> text\n", "> a\n\n\n\n> xtext\n"),
-        ("> > a\n> >\n> text\n", "> > a\n>\n> xtext\n"),
         ("para\n\n> -\n>   text\n", "para\n\n\n> - xtext\n")
     ])
     func otherMarkerLinesTakeTheQuotesOpenAcrossThem(source: String, expected: String) {
@@ -171,9 +193,13 @@ extension DocumentEditTests {
         #expect(!serialized.isReparsed)
     }
 
-    /// With leaf 1 deleted, the `>` lines after it come right under the HTML block, or before an item their leaf opens.
+    /// With leaf 1 deleted, the `>` lines after it come right under the HTML block, another quote or an open fence, or
+    /// before an item their leaf opens.
     @Test(arguments: [
         ("<div>\n\n> a\n>\n>\n> text\n", "<div>\n\n>\n> xtext\n"),
+        ("> ```\n> code\n\n> a\n>\n\nnext\n", "> ```\n> code\n\n\nxnext\n"),
+        ("> first\n\n> a\n>\n> text\n", "> first\n\n> xtext\n"),
+        ("> > first\n\n> > a\n> >\n>\n> text\n", "> > first\n\n>\n> xtext\n"),
         ("> - a\n>\n> - > x\n>\n>   > >\n>   > > b\n", "> - a\n>\n>\n> - > > xb\n")
     ])
     func bareMarkersLeftByADeletedBlockStayBlankWhereTheyCantOpenAQuote(source: String, expected: String) {
@@ -182,6 +208,16 @@ extension DocumentEditTests {
         _ = document.replaceText(in: 0..<0, ofLeaf: 1, with: "x")
         let serialized = MarkdownSerializer.serialize(document)
         #expect(String(utf8: serialized.bytes) == expected)
+        #expect(!serialized.isReparsed)
+    }
+
+    @Test
+    func backspaceIntoAQuoteKeepsTheNextQuoteApart() {
+        var document = MarkdownParser.parse(SourceBuffer("> p\n\nq\n>\n> b\n"))
+        let joined = document.mergeWithPrevious(at: 1)
+        #expect(joined != nil)
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "> pq\n\n> b\n")
         #expect(!serialized.isReparsed)
     }
 

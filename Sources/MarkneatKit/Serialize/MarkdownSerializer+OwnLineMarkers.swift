@@ -1,10 +1,10 @@
 import Foundation
 
 /// Container markers on lines of their own in the separator before a leaf's first line, as a parse reads them there:
-/// item markers, and the bare `>` lines that open a leaf's quotes. cmark-gfm reads a task box only right before its
-/// item's own paragraph, on a line that item's marker starts: before anything else (`- [ ] ` then a heading) the marker
-/// and box get a line of their own, and so does the marker of an item opening before it on the same line (`- - [ ] b`
-/// is text; `-` then `  - [ ] b` is a task).
+/// item markers, and the bare `>` lines that open a leaf's quotes or close the previous leaf's. cmark-gfm reads a task
+/// box only right before its item's own paragraph, on a line that item's marker starts: before anything else (`- [ ] `
+/// then a heading) the marker and box get a line of their own, and so does the marker of an item opening before it on
+/// the same line (`- - [ ] b` is text; `-` then `  - [ ] b` is a task).
 extension Writer {
     /// Writes the marker of each item in `containers`, from `opening` on, that needs a line of its own before a leaf of
     /// `kind` (`ownLineMarker`), one per line. Returns `containers` with those items marked as opening on a line of
@@ -136,7 +136,7 @@ extension Writer {
     /// The depth each of the last lines of a leaf's separator as read opens the leaf's own quotes to, ahead of its first
     /// line (a quote starting with a bare `>`), by line: `>`s alone, each opening no fewer than the one before. Not one
     /// right under another block's last line, where it could read as more of that block (an HTML block's).
-    func earlyQuoteDepths(_ lines: [Line], containers: ContainerPath, shared: Int, open: Int) -> [Int: Int] {
+    private func earlyQuoteDepths(_ lines: [Line], containers: ContainerPath, shared: Int, open: Int) -> [Int: Int] {
         var depths: [Int: Int] = [:]
         var (limit, first) = (containers.depth - shared, lines.count)
         while first > 0, case let text = lines[first - 1].text, case let early = text.count(where: { $0 == UInt8(ascii: ">") }) - open,
@@ -150,6 +150,41 @@ extension Writer {
             depths[0] = nil
         }
         return depths
+    }
+
+    /// The bare `>` lines of a leaf's separator as read that open its quotes (`earlyQuoteDepths`) or, first, close the
+    /// previous leaf's, written for those quotes, by line. A leaf given other prefixes (`keepsClosing`) takes plain
+    /// blank lines for the previous leaf's, as a separator written afresh would.
+    func bareQuoteLines(_ lines: [Line], containers: ContainerPath, shared: Int, open: Int, keepsClosing: Bool) -> [Int: [UInt8]] {
+        var written = earlyQuoteDepths(lines, containers: containers, shared: shared, open: open)
+            .mapValues { ContainerPrefixes.blankLine(containers, depth: $0) }
+        guard keepsClosing, let previous else {
+            return written
+        }
+        let late = { (line: Line) in line.text.count(where: { $0 == UInt8(ascii: ">") }) - open }
+        var (limit, end) = (previous.containers.frames.dropFirst(shared).prefix { $0.listItem == nil }.count, 0)
+        while end < lines.count, written[end] == nil, case let depth = late(lines[end]), depth > 0, depth <= limit,
+              Self.isBlankLine(lines[end]) {
+            limit = depth
+            end += 1
+        }
+        // A quote of the leaf's own right after them would read as more of the previous leaf's (its opening line was
+        // left by a deleted or merged block): a line with no more `>`s than stay open has to end those first.
+        let opensQuote = containers.depth > shared && containers.frames[shared].listItem == nil
+        guard !opensQuote || end < lines.count && late(lines[end]) <= 0 else {
+            return written
+        }
+        for index in 0..<end {
+            written[index] = ContainerPrefixes.blankLine(previous.containers, depth: shared + late(lines[index]))
+        }
+        return written
+    }
+
+    /// Whether a separator read from `start` can close the previous leaf's quotes (`bareQuoteLines`): only right
+    /// after the leaf it followed in the file, or one written afresh. A fence or HTML block copied as read can run on to
+    /// its quote's end, and would take the lines in.
+    func keepsClosingQuotes(from start: Int) -> Bool {
+        sourceEnd == start || previousInDocument.map { Self.sourceLines(of: $0) == nil } ?? false
     }
 
     /// The items `shared..<opening` by the marker line each sits on, a line ending at each item that opens on a line of

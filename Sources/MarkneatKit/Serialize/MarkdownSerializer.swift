@@ -346,7 +346,8 @@ struct Writer: Sendable {
         // A blank line between leaves carries the markers of the quotes that stay open across it. Those were written
         // for the leaf's old neighbors, so where it moved or they changed, it takes the ones open now.
         let openQuotes = containers.frames.prefix(shared).count { $0.listItem == nil }
-        let earlyQuotes = earlyQuoteDepths(lines, containers: containers, shared: shared, open: openQuotes)
+        let keepsClosing = !prefixesChanged && keepsClosingQuotes(from: range.lowerBound)
+        let quoteLines = bareQuoteLines(lines, containers: containers, shared: shared, open: openQuotes, keepsClosing: keepsClosing)
         for index in lines.indices {
             let text = lines[index].text
             let fromEnd = lines.count - 1 - index
@@ -356,8 +357,8 @@ struct Writer: Sendable {
                     let first = fromEnd == markerLines - 1 ? shared : items.lowerBound
                     lines[index].text = ownMarkerLine(through: items.upperBound, from: first, in: containers)
                 }
-            } else if let depth = earlyQuotes[index] {
-                lines[index].text = ContainerPrefixes.blankLine(containers, depth: depth)
+            } else if let quoteLine = quoteLines[index] {
+                lines[index].text = quoteLine
             } else if LineClassifier.isBlank(text[...])
                 ? openQuotes > 0
                 : LineClassifier.isContainerOnly(text[...]) && (prefixesChanged || text.count(where: { $0 == UInt8(ascii: ">") }) != openQuotes) {
