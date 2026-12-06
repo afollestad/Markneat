@@ -16,6 +16,7 @@ struct SettingsWindow: View {
         SettingsScreen(model: model)
             .frame(minWidth: 420, minHeight: 360)
             .background(WindowConfigurator(representedURL: nil, isDocumentEdited: false, onWindow: Self.joinActiveSpace))
+            .onAppear { model.windowOpened() }
             .onDisappear { model.windowClosed() }
     }
 

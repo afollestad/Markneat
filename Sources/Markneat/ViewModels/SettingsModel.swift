@@ -2,12 +2,25 @@ import Foundation
 import MarkneatKit
 import Observation
 
-/// The Settings window: which page shows, the settings its controls change, what the General page asks of macOS
-/// (whether Markneat opens Markdown files, and making it), and the Updates page's updater.
+/// The Settings window: which page shows and the pages visited before it, the settings its controls change, what the
+/// General page asks of macOS (whether Markneat opens Markdown files, and making it), and the Updates page's updater.
 @MainActor
 @Observable
 final class SettingsModel {
-    var page = SettingsPage.appearance
+    var page: SettingsPage {
+        get { currentPage }
+        set {
+            guard newValue != currentPage else {
+                return
+            }
+            backPages.append(currentPage)
+            forwardPages.removeAll()
+            currentPage = newValue
+        }
+    }
+
+    private(set) var backPages: [SettingsPage] = []
+    private(set) var forwardPages: [SettingsPage] = []
     @ObservationIgnored let updates: UpdatesModel
     @ObservationIgnored let iCloud: ICloudSyncModel
     /// The families the Appearance page's font pickers offer.
@@ -17,6 +30,7 @@ final class SettingsModel {
     private(set) var isMakingDefault = false
     /// Why making Markneat the default app last failed.
     private(set) var defaultAppError: String?
+    private var currentPage = SettingsPage.appearance
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private let system: any AppSystem
 
@@ -61,10 +75,33 @@ final class SettingsModel {
         self.page = page
     }
 
+    func goBack() {
+        guard let previous = backPages.popLast() else {
+            return
+        }
+        forwardPages.append(currentPage)
+        currentPage = previous
+    }
+
+    func goForward() {
+        guard let next = forwardPages.popLast() else {
+            return
+        }
+        backPages.append(currentPage)
+        currentPage = next
+    }
+
     /// Markneat ▸ Check for Updates…: Updates, checking.
     func checkForUpdates() {
         page = .updates
         Task { await updates.check() }
+    }
+
+    /// The last opening's history goes here rather than on close: an opener sets `page` before the window appears, and
+    /// that write would count as a visit.
+    func windowOpened() {
+        backPages.removeAll()
+        forwardPages.removeAll()
     }
 
     /// The window closed: one model serves every opening, so a Make Default failure doesn't greet the next.

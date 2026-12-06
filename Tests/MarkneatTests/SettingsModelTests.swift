@@ -4,7 +4,8 @@ import Testing
 
 @testable import Markneat
 
-/// The Settings window's model: its writes stamp settings for sync, and the General page's default-app status.
+/// The Settings window's model: its writes stamp settings for sync, the General page's default-app status, and the
+/// page history Back and Forward walk.
 @MainActor
 struct SettingsModelTests {
     @Test
@@ -39,6 +40,43 @@ struct SettingsModelTests {
         app.system.isDefaultMarkdownApp = true
         model.refreshDefaultApp()
         #expect(model.isDefaultMarkdownApp)
+    }
+
+    @Test
+    func backAndForwardRetraceVisitedPages() {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let model = SettingsModel(services: app.services)
+        model.page = .editing
+        model.page = .editing
+        model.show(.iCloud)
+        #expect(model.backPages == [.appearance, .editing])
+
+        model.goBack()
+        model.goBack()
+        #expect(model.page == .appearance)
+        #expect(model.backPages.isEmpty)
+        model.goForward()
+        #expect(model.page == .editing)
+        #expect(model.forwardPages == [.iCloud])
+
+        model.page = .updates
+        #expect(model.forwardPages.isEmpty)
+        #expect(model.backPages == [.appearance, .editing])
+    }
+
+    @Test
+    func reopeningTheWindowStartsAFreshPageHistory() {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let model = SettingsModel(services: app.services)
+        model.page = .editing
+        model.page = .general
+        model.goBack()
+        model.windowOpened()
+        #expect(model.page == .editing)
+        #expect(model.backPages.isEmpty)
+        #expect(model.forwardPages.isEmpty)
     }
 
     @Test

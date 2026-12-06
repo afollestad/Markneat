@@ -13,7 +13,7 @@ nonisolated enum SettingsScreenLayout {
     static let settingsControlSurfaceHeight: CGFloat = 36
     static let settingsPickerWidth: CGFloat = 150
     /// Inset shared by the detail column and the compact navigation strip's leading edge, so
-    /// the first chip and the header title below it cannot drift apart.
+    /// the first chip and the page description below it cannot drift apart.
     static let settingsContentInset: CGFloat = 24
     static let settingsSectionCornerRadius: CGFloat = 18
     /// The menu picker's surface: a control inside a card, so smaller than the card's own radius.

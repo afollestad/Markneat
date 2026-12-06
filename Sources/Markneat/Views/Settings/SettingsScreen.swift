@@ -1,11 +1,11 @@
 import MarkneatKit
 import SwiftUI
 
-/// The Settings window's content. Wide windows list the pages on the side; narrow ones switch to a scrolling chip
-/// strip so every page stays reachable.
+/// The Settings window's content. Wide windows list the pages in a full-height sidebar; narrow ones switch to a
+/// scrolling chip strip so every page stays reachable.
 struct SettingsScreen: View {
     private static let sidebarLayoutMinimumWidth: CGFloat = 640
-    private static let sidebarWidth: CGFloat = 180
+    static let sidebarWidth: CGFloat = 180
 
     @Bindable var model: SettingsModel
     @Environment(\.controlActiveState) private var activeState
@@ -15,10 +15,11 @@ struct SettingsScreen: View {
         let page = model.page
         GeometryReader { proxy in
             if proxy.size.width >= Self.sidebarLayoutMinimumWidth {
-                HStack(spacing: 0) {
+                NavigationSplitView {
                     SettingsSideList(selection: $model.page)
-                        .frame(width: Self.sidebarWidth)
-                    Divider()
+                        .toolbar(removing: .sidebarToggle)
+                        .navigationSplitViewColumnWidth(Self.sidebarWidth)
+                } detail: {
                     SettingsDetail(model: model)
                 }
             } else {
@@ -31,6 +32,9 @@ struct SettingsScreen: View {
                 }
             }
         }
+        // The toolbar these buttons need is what gives the title its full size, level with the window's buttons.
+        .toolbar { SettingsHistoryButtons(model: model) }
+        .navigationTitle(page.title)
         .onChange(of: activeState, initial: true) { _, state in
             if state == .key {
                 model.refreshDefaultApp()
@@ -39,7 +43,7 @@ struct SettingsScreen: View {
     }
 }
 
-private struct SettingsSideList: View {
+struct SettingsSideList: View {
     @Binding var selection: SettingsPage
 
     var body: some View {
@@ -51,18 +55,17 @@ private struct SettingsSideList: View {
             }
         }
         .listStyle(.sidebar)
-        // The sidebar style backs the list with behind-window vibrancy, which shows the desktop through it here.
-        .scrollContentBackground(.hidden)
     }
 }
 
-private struct SettingsDetail: View {
+struct SettingsDetail: View {
     let model: SettingsModel
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
-                SettingsPageHeader(page: model.page)
+                Text(model.page.description)
+                    .foregroundStyle(.secondary)
                 switch model.page {
                 case .appearance:
                     AppearanceSettingsPage(model: model)
@@ -79,22 +82,6 @@ private struct SettingsDetail: View {
             .padding(SettingsScreenLayout.settingsContentInset)
             // Fills the pane so the trailing inset matches the leading one; a width cap strands a gap on wide windows.
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-/// A page's title and what it's for.
-private struct SettingsPageHeader: View {
-    let page: SettingsPage
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(page.title)
-                .font(.largeTitle.weight(.semibold))
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            Text(page.description)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -144,5 +131,27 @@ private struct SettingsChipStyle: ButtonStyle {
                 isSelected ? Color(nsColor: accent).opacity(0.22) : Color.secondary.opacity(configuration.isPressed ? 0.2 : 0.1)
             ))
             .foregroundStyle(isSelected ? Color(nsColor: accent) : Color.primary)
+    }
+}
+
+/// Back and Forward through the pages visited, as System Settings has.
+private struct SettingsHistoryButtons: ToolbarContent {
+    let model: SettingsModel
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button { model.goBack() } label: {
+                Label("Back", systemImage: "chevron.left")
+            }
+            .disabled(model.backPages.isEmpty)
+            .help("Back")
+            .accessibilityLabel("Back")
+            Button { model.goForward() } label: {
+                Label("Forward", systemImage: "chevron.right")
+            }
+            .disabled(model.forwardPages.isEmpty)
+            .help("Forward")
+            .accessibilityLabel("Forward")
+        }
     }
 }

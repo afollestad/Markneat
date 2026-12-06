@@ -8,14 +8,14 @@ import Testing
 
 /// Settings ▸ Updates in each state, and the toolbar gear's badges.
 extension SnapshotTests {
-    private static let updatesSize = CGSize(width: 760, height: 640)
+    private static let updatesSize = CGSize(width: settingsDetailWidth, height: 640)
 
-    /// Settings on its Updates page, over an updater that answers `lookup`.
+    /// Settings' Updates page, over an updater that answers `lookup`.
     private func updatesScreen(_ app: TestApp) -> some View {
         let settings = app.services.settingsWindow
         settings.page = .updates
         // A fixed zone and locale, so "checked at" reads the same on every Mac.
-        return SettingsScreen(model: settings)
+        return SettingsDetail(model: settings)
             .environment(\.timeZone, TimeZone(identifier: "UTC")!)
             .environment(\.locale, Locale(identifier: "en_US"))
     }

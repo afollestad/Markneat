@@ -4,14 +4,25 @@ import Testing
 @testable import Markneat
 @testable import MarkneatKit
 
-/// The Settings window: wide, with the pages listed on the side, and narrow, with them as a strip of chips.
+/// The Settings window: wide, as its side list and its detail pane, and narrow, with the pages as a strip of chips.
 extension SnapshotTests {
+    /// The detail pane's width beside the side list in a default-size window.
+    static let settingsDetailWidth = 760 - SettingsScreen.sidebarWidth
+
+    /// Shown on its own: a `NavigationSplitView`'s sidebar column renders its rows' text in the wrong appearance offscreen.
     @Test
     @MainActor
-    func settingsWide() {
+    func settingsSideList() {
+        assertBothAppearances(SettingsSideList(selection: .constant(.appearance)), size: CGSize(width: SettingsScreen.sidebarWidth, height: 300))
+    }
+
+    @Test
+    @MainActor
+    func settingsAppearance() {
         let app = TestApp()
         defer { app.cleanUp() }
-        assertBothAppearances(SettingsScreen(model: SettingsModel(services: app.services)), size: CGSize(width: 760, height: 820))
+        let model = SettingsModel(services: app.services)
+        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 820))
     }
 
     @Test
@@ -36,7 +47,7 @@ extension SnapshotTests {
         model.page = .general
         app.system.makeDefaultError = DefaultAppFailure()
         await model.makeDefaultMarkdownApp()
-        assertBothAppearances(SettingsScreen(model: model), size: CGSize(width: 760, height: 300))
+        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 300))
     }
 
     @Test
@@ -47,7 +58,7 @@ extension SnapshotTests {
         app.system.isDefaultMarkdownApp = true
         let model = SettingsModel(services: app.services)
         model.page = .general
-        assertBothAppearances(SettingsScreen(model: model), size: CGSize(width: 760, height: 300))
+        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 300))
     }
 }
 
@@ -72,6 +83,23 @@ extension SnapshotTests {
         window.contentView = NSHostingView(rootView: SettingsWindow(services: app.services))
         window.layoutIfNeeded()
         #expect(window.collectionBehavior.contains(.moveToActiveSpace))
+    }
+
+    /// Pins `SettingsWindow` calling `windowOpened()` as it appears.
+    @Test
+    @MainActor
+    func settingsOpensWithoutPageHistory() {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        app.services.settingsWindow.show(.iCloud)
+        let frame = CGRect(x: -3000, y: -3000, width: 760, height: 620)
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: SettingsWindow(services: app.services))
+        window.layoutIfNeeded()
+        #expect(app.services.settingsWindow.page == .iCloud)
+        #expect(app.services.settingsWindow.backPages.isEmpty)
     }
 }
 
@@ -98,6 +126,6 @@ extension SnapshotTests {
         )
         let model = SettingsModel(services: app.services, iCloud: iCloud)
         model.page = .iCloud
-        assertBothAppearances(SettingsScreen(model: model), size: CGSize(width: 760, height: 1_000))
+        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 1_000))
     }
 }
