@@ -12,7 +12,7 @@ Built per the global `static-site-rules` skill, as a sibling of the Alveary, Chr
 - Window screenshots are centered under their text, like Reqling's and Alveary's, since a window needs the full width. `#workspaces` splits its text beside `.excerpt`, a corner cut from a capture whose cut edges fade.
 - `#export` shows what the app's own exports made of the hero's note, as two sheets of one size: the PDF's first page beside the web page.
 - Keys in the copy are `<kbd>` keycaps.
-- `scripts/platform-gate.js` greys out the download for visitors not on a Mac before first paint, keyed on `#release-link`; it is Alveary's, Roastier's and Reqling's `gh-pages` copy verbatim, so change the four together. `main`'s `Sources/MarkneatKit/Updates/AGENTS.md` owns the release asset that link names.
+- `scripts/platform-gate.js` greys out the download for visitors not on a Mac before first paint, keyed on `#release-link`; it is Alveary's, Roastier's and Reqling's `gh-pages` copy verbatim, so change the four together. `main`'s `Sources/MarkneatKit/AGENTS.md` (App Updates) owns the release asset that link names.
 
 ## Theming
 
