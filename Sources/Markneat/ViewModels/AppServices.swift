@@ -33,6 +33,7 @@ final class AppServices {
     let settings: SettingsStore
     let sessions: DocumentSessionRegistry
     let files: FileOperations
+    let summaries: DocumentSummaries
     let windows = WindowDirectory()
     let menuTracking = MenuTracking()
     let installedFonts: InstalledFonts
@@ -91,6 +92,7 @@ final class AppServices {
         settings = SettingsStore(preferences: profile.preferences)
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
+        summaries = DocumentSummaries(clock: clock)
         self.updateHelper = updateHelper
         updateManager = updates ?? .make(for: profile, helper: updateHelper)
     }

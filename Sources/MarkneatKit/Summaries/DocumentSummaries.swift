@@ -1,0 +1,303 @@
+import Foundation
+import Synchronization
+
+/// The sidebar's one-line summaries of Markdown files, for every window: read only for rows that show, kept in memory
+/// by real path, and read again once a changed file has gone `quietPeriod` without another change.
+///
+/// A row shows what's kept at once, without touching the disk, then a check reads the file again only if `stat` says
+/// it changed. Checks run one at a time on a dispatch queue (`Sources/MarkneatKit/AGENTS.md`), files not yet read first.
+@MainActor
+public final class DocumentSummaries {
+    typealias Reader = @Sendable (_ path: String, _ known: SummaryStamp?) -> SummaryRead
+
+    /// Most files kept; the least recently shown go first.
+    static let capacity = 2_000
+
+    private struct Entry {
+        /// `nil` when the text must be read again whatever `stat` says.
+        let stamp: SummaryStamp?
+        let text: String?
+        var lastUsed: Int
+    }
+
+    private let clock: any Clock<Duration>
+    private let quietPeriod: Duration
+    private let read: Reader
+    private let queue = DispatchQueue(label: "com.afollestad.markneat.summaries", qos: .utility)
+    private var entries: [String: Entry] = [:]
+    private var useCount = 0
+    /// Weak, so a row's summary lives only while a row holds it, and two rows of one file share it.
+    private var live: [String: WeakSummary] = [:]
+    private var sweepsLiveAt = 64
+    private var watchers: [String: Int] = [:]
+    /// Files to check, most recently asked for last.
+    private var requests: [String] = []
+    private var isReading = false
+    private var quietChecks: [String: Task<Void, Never>] = [:]
+    private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+
+    public convenience init(clock: any Clock<Duration>) {
+        self.init(clock: clock, reading: SummaryReader.read)
+    }
+
+    init(clock: any Clock<Duration>, quietPeriod: Duration = .seconds(10), reading read: @escaping Reader) {
+        self.clock = clock
+        self.quietPeriod = quietPeriod
+        self.read = read
+    }
+
+    /// `node`'s summary, or `nil` for anything but a Markdown file.
+    public func summary(for node: FileTreeNode) -> FileSummary? {
+        guard node.kind == .markdown else {
+            return nil
+        }
+        let path = node.realPath
+        touch(path)
+        if let summary = live[path]?.summary {
+            return summary
+        }
+        let summary = FileSummary(path: path, state: entries[path].map { Self.state(of: $0) } ?? .pending)
+        live[path] = WeakSummary(summary: summary)
+        if live.count >= sweepsLiveAt {
+            live = live.filter { $0.value.summary != nil }
+            sweepsLiveAt = max(64, live.count * 2)
+        }
+        return summary
+    }
+
+    /// Checks `summary`'s file, then again after it changes, until the returned watch ends.
+    func beginWatching(_ summary: FileSummary) -> SummaryWatch {
+        watchers[summary.path, default: 0] += 1
+        if watchers[summary.path] == 1 {
+            request(summary.path)
+        }
+        return SummaryWatch(summaries: self, summary: summary)
+    }
+
+    /// Watches `summary` until the calling task is cancelled, as a row's `.task` is when the row scrolls away.
+    public func watch(_ summary: FileSummary) async {
+        let watch = beginWatching(summary)
+        let cancellation = CancellationWait()
+        await withTaskCancellationHandler {
+            await cancellation.wait()
+        } onCancel: {
+            cancellation.cancel()
+        }
+        watch.end()
+    }
+
+    func endWatching(_ summary: FileSummary) {
+        let path = summary.path
+        guard let count = watchers[path] else {
+            return
+        }
+        guard count <= 1 else {
+            watchers[path] = count - 1
+            return
+        }
+        watchers[path] = nil
+        requests.removeAll { $0 == path }
+        quietChecks.removeValue(forKey: path)?.cancel()
+        touch(path)
+    }
+
+    /// A window's FSEvents batch: a shown file checks again once it has gone `quietPeriod` without changing, and a
+    /// file that went away is forgotten.
+    public func filesChanged(_ events: [WorkspaceFileEvent]) {
+        // Matched by each file's folders against the batch's paths: a checkout's thousands of events times every kept
+        // entry would hold the main thread for seconds.
+        let changed = Set(events.map { Self.trimmed($0.path) })
+        // Not `.renamed`, which flags a move's destination too, where `itemMoved` just carried an entry its row has yet
+        // to ask for. A path moved away keeps its entry, which `stat` corrects should a file appear there.
+        let gone = Set(events.filter { $0.flags.contains(.removed) }.map { Self.trimmed($0.path) })
+        // Coalesced or dropped events may name any folder, or none a file's path runs through.
+        let rescans = events.contains { !$0.flags.isDisjoint(with: [.mustRescan, .rootChanged]) }
+        for path in watchers.keys where rescans || Self.isUnder(path, any: changed) {
+            checkWhenQuiet(path)
+        }
+        guard !gone.isEmpty else {
+            return
+        }
+        for path in entries.keys where watchers[path] == nil && Self.isUnder(path, any: gone) {
+            entries[path] = nil
+        }
+    }
+
+    /// Whether `path` or a folder it's in is one of `paths`.
+    private static func isUnder(_ path: String, any paths: Set<String>) -> Bool {
+        var current = Substring(path)
+        while true {
+            if paths.contains(String(current)) {
+                return true
+            }
+            guard let slash = current.lastIndex(of: "/"), slash != current.startIndex else {
+                return paths.contains("/")
+            }
+            current = current[..<slash]
+        }
+    }
+
+    private static func trimmed(_ path: String) -> String {
+        path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
+    /// Markneat made the file at `url`, empty: its row is one line from the start, rather than holding one for a read.
+    public func fileCreated(at url: URL) {
+        useCount += 1
+        entries[FileTreeLister.realPath(of: url)] = Entry(stamp: nil, text: nil, lastUsed: useCount)
+        evictIfFull()
+    }
+
+    /// Markneat moved or renamed the item at real path `from` to `destination`, its files' summaries with it: the rows
+    /// there show them at once, and a check confirms them.
+    public func itemMoved(from: String, to destination: String) {
+        let prefix = from + "/"
+        let renamed = (from as NSString).lastPathComponent != (destination as NSString).lastPathComponent
+        for (path, entry) in entries where path == from || path.hasPrefix(prefix) {
+            entries[path] = nil
+            // A summary leaves out a line that repeats the file's name, so a renamed file's is read again.
+            let carried = path == from && renamed ? Entry(stamp: nil, text: entry.text, lastUsed: entry.lastUsed) : entry
+            entries[destination + path.dropFirst(from.count)] = carried
+        }
+    }
+
+    /// Quiet-period checks waiting.
+    var pendingChecks: Int {
+        quietChecks.count
+    }
+
+    /// Returns once no read is queued or under way.
+    func settled() async {
+        guard isReading || !requests.isEmpty else {
+            return
+        }
+        await withCheckedContinuation { settledWaiters.append($0) }
+    }
+
+    // MARK: - Checks
+
+    private func checkWhenQuiet(_ path: String) {
+        quietChecks[path]?.cancel()
+        quietChecks[path] = Task { [clock, quietPeriod] in
+            // Cancelled after waking, its entry is already the next change's.
+            guard (try? await clock.sleep(for: quietPeriod)) != nil, !Task.isCancelled else {
+                return
+            }
+            quietChecks[path] = nil
+            request(path)
+        }
+    }
+
+    private func request(_ path: String) {
+        requests.removeAll { $0 == path }
+        requests.append(path)
+        readNext()
+    }
+
+    private func readNext() {
+        guard !isReading else {
+            return
+        }
+        guard let index = requests.lastIndex(where: { entries[$0] == nil }) ?? requests.indices.last else {
+            let waiters = settledWaiters
+            settledWaiters = []
+            waiters.forEach { $0.resume() }
+            return
+        }
+        let path = requests.remove(at: index)
+        isReading = true
+        let known = entries[path]?.stamp
+        let read = read
+        queue.async {
+            let result = read(path, known)
+            Task { @MainActor in
+                self.finish(path, result)
+            }
+        }
+    }
+
+    private func finish(_ path: String, _ result: SummaryRead) {
+        isReading = false
+        switch result {
+        case .unchanged:
+            // A row drawn before `itemMoved` carried its entry here shows what was kept for the path before.
+            if let summary = live[path]?.summary, summary.state != Self.state(of: entries[path]) {
+                summary.state = Self.state(of: entries[path])
+            }
+        case .gone:
+            entries[path] = nil
+            live[path]?.summary?.state = .empty
+        case .unreadable:
+            // Checked afresh each time: a download leaves its stamp as it was.
+            useCount += 1
+            entries[path] = Entry(stamp: nil, text: nil, lastUsed: useCount)
+            evictIfFull()
+            live[path]?.summary?.state = .empty
+        case .read(let stamp, let input):
+            useCount += 1
+            entries[path] = Entry(stamp: stamp, text: input.excerpt, lastUsed: useCount)
+            evictIfFull()
+            if let summary = live[path]?.summary {
+                let state = Self.state(of: entries[path])
+                if summary.state != state {
+                    summary.state = state
+                }
+            }
+        }
+        readNext()
+    }
+
+    private func touch(_ path: String) {
+        guard entries[path] != nil else {
+            return
+        }
+        useCount += 1
+        entries[path]?.lastUsed = useCount
+    }
+
+    private func evictIfFull() {
+        guard entries.count > Self.capacity else {
+            return
+        }
+        let oldest = entries.filter { watchers[$0.key] == nil }.min { $0.value.lastUsed < $1.value.lastUsed }
+        if let oldest {
+            entries[oldest.key] = nil
+        }
+    }
+
+    private static func state(of entry: Entry?) -> FileSummary.State {
+        entry?.text.map(FileSummary.State.text) ?? .empty
+    }
+}
+
+private struct WeakSummary {
+    weak var summary: FileSummary?
+}
+
+/// Resumes `wait()` once `cancel()` is called, before or after.
+private final class CancellationWait: Sendable {
+    private let state = Mutex<(isCancelled: Bool, continuation: CheckedContinuation<Void, Never>?)>((false, nil))
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let isCancelled = state.withLock { state in
+                if !state.isCancelled {
+                    state.continuation = continuation
+                }
+                return state.isCancelled
+            }
+            if isCancelled {
+                continuation.resume()
+            }
+        }
+    }
+
+    func cancel() {
+        let continuation = state.withLock { state in
+            state.isCancelled = true
+            defer { state.continuation = nil }
+            return state.continuation
+        }
+        continuation?.resume()
+    }
+}

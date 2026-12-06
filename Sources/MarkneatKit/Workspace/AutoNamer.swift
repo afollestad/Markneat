@@ -52,7 +52,7 @@ public enum AutoNamer {
 
     /// The text before the first line break, soft or hard. A soft break displays as a space, so only its span tells
     /// where the source's first line ends.
-    private static func firstLine(of content: LeafContent) -> String {
+    static func firstLine(of content: LeafContent) -> String {
         guard case .inline(let inline) = content else {
             return PlainTextProjection.text(of: content)
         }

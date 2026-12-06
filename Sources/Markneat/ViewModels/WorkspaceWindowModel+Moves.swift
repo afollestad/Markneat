@@ -291,7 +291,12 @@ extension WorkspaceWindowModel {
 
     /// `path` moved, or was copied, to `landed` in this workspace: the sidebar follows it there and shows it.
     func landedHere(_ path: String, at landed: String, copying: Bool) async {
-        if !copying, landed != path {
+        if !copying, landed != path, let root {
+            // Its old path is gone, but not the folder it was in, which `realPath` leaves unresolved should it be a link.
+            let old = WorkspacePaths.url(of: path, in: root)
+            let folder = FileTreeLister.realPath(of: old.deletingLastPathComponent().resolvingSymlinksInPath())
+            let from = (folder as NSString).appendingPathComponent(old.lastPathComponent)
+            services.summaries.itemMoved(from: from, to: FileTreeLister.realPath(of: WorkspacePaths.url(of: landed, in: root)))
             services.workspaceState.itemMoved(from: path, to: landed, in: workspace)
             expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: landed) })
             persistExpandedFolders()

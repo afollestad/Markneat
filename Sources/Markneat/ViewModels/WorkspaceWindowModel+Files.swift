@@ -29,6 +29,7 @@ extension WorkspaceWindowModel {
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
             let url = try await Self.offMain { try files.createFile(in: parent) }
+            services.summaries.fileCreated(at: url)
             let path = Self.join(folder, url.lastPathComponent)
             services.workspaceState.setAutoNamed(true, path, in: workspace)
             await reveal(folder: folder)
@@ -126,11 +127,13 @@ extension WorkspaceWindowModel {
         let url = WorkspacePaths.url(of: path, in: root)
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
+        let realPath = FileTreeLister.realPath(of: url)
         let renamed = try await Self.offMain { try files.rename(url, to: name) }
         let newPath = Self.join(WorkspacePaths.parent(of: path), renamed.lastPathComponent)
         guard newPath != path else {
             return path
         }
+        services.summaries.itemMoved(from: realPath, to: FileTreeLister.realPath(of: renamed))
         services.workspaceState.itemMoved(from: path, to: newPath, in: workspace)
         expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: newPath) })
         selectedPath = selectedPath.map { Self.moved($0, from: path, to: newPath) }
@@ -183,6 +186,11 @@ extension WorkspaceWindowModel {
             return
         }
         guard let proposed = AutoNamer.proposedURL(for: url, document: model) else {
+            return
+        }
+        // Saved first: the renamed row reads its line at once, which would otherwise be of the last save.
+        await document?.session?.flush()
+        guard renaming == nil, !holdsNaming, self.openFile == openFile else {
             return
         }
         let new: URL

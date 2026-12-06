@@ -20,6 +20,30 @@ extension SnapshotTests {
         await notes.window.deactivate()
     }
 
+    /// A row on screen reads its own summary, with nothing else asking.
+    @Test
+    @MainActor
+    func sidebarRowsReadTheirSummaries() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# Plans\n\nPack light. Then go.\n".utf8).write(to: notes.appendingPathComponent("Plans.md"))
+        let window = await app.window(.internal(.notes))
+        let node = try #require(window.children(of: "").first { $0.name == "Plans.md" })
+        // The row is handed this same summary while it's held.
+        let summary = try #require(window.summary(for: node))
+        #expect(summary.state == .pending)
+
+        let host = NSWindow(contentRect: CGRect(x: -3000, y: -3000, width: 260, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = NSHostingView(rootView: SidebarView(model: window).frame(width: 260, height: 300))
+        host.layoutIfNeeded()
+        host.displayIfNeeded()
+        try await waitUntil { summary.state == .text("Pack light.") }
+        host.close()
+        await window.deactivate()
+    }
+
     /// Mid-drag, started at a pointer since a snapshot can't move a mouse: the dragged file fades, and a border wraps the
     /// open folder it would go into and that folder's contents.
     @Test
@@ -210,7 +234,7 @@ extension SnapshotTests {
 }
 
 /// A folder workspace named "Field Notes" with a folder, two Markdown files, and a text file, spelling off so no
-/// squiggle lands in a baseline.
+/// squiggle lands in a baseline, and the sidebar's summaries read.
 @MainActor
 struct FieldNotes {
     static let ideas = """
@@ -277,6 +301,7 @@ struct FieldNotes {
         app.services.settings.update { $0.checksSpelling = false }
         app.services.workspaceState.update(.folder(at: root)) { $0.expandedFolders = ["Journal"] }
         window = await app.window(.folder(at: root))
+        await window.readSummaries()
     }
 
     func cleanUp() {

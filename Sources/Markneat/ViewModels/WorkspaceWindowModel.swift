@@ -450,6 +450,7 @@ final class WorkspaceWindowModel {
 
     func filesChanged(_ events: [WorkspaceFileEvent]) {
         updateFileIndex(for: events)
+        services.summaries.filesChanged(events)
         if events.contains(where: { !$0.flags.isDisjoint(with: [.removed, .renamed, .mustRescan, .rootChanged]) }) {
             checkMarkedFiles()
         }

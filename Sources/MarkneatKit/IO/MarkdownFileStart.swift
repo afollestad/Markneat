@@ -1,7 +1,7 @@
 import Foundation
 
-/// The beginning of a Markdown file, for what shows no more of one than its start: Quick Look's preview
-/// (`PreviewPage`) and a file's thumbnail. Reading a 100 MB note whole would keep either waiting for seconds.
+/// The beginning of a Markdown file, for what shows no more of one than its start: reading a 100 MB note whole takes
+/// seconds.
 public struct MarkdownFileStart: Sendable {
     public let document: MarkdownDocument
     /// Whether the file goes on past `document`.

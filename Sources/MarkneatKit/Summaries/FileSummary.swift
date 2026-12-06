@@ -1,0 +1,45 @@
+import Foundation
+import Observation
+
+/// One Markdown file's line in the sidebar, which its row observes alone (`DocumentSummaries.summary(for:)`).
+@MainActor
+@Observable
+public final class FileSummary {
+    public enum State: Equatable, Sendable {
+        /// Not read yet: the line is held, blank, so the row doesn't grow as it arrives.
+        case pending
+        /// Nothing to say: the row is one line.
+        case empty
+        case text(String)
+    }
+
+    public internal(set) var state: State
+    /// The file's real path, which the summary is kept by.
+    @ObservationIgnored let path: String
+
+    init(path: String, state: State) {
+        self.path = path
+        self.state = state
+    }
+}
+
+/// A row's hold on a summary while it shows (`DocumentSummaries.beginWatching(_:)`).
+@MainActor
+final class SummaryWatch {
+    private weak var summaries: DocumentSummaries?
+    private let summary: FileSummary
+    private var isEnded = false
+
+    init(summaries: DocumentSummaries, summary: FileSummary) {
+        self.summaries = summaries
+        self.summary = summary
+    }
+
+    func end() {
+        guard !isEnded else {
+            return
+        }
+        isEnded = true
+        summaries?.endWatching(summary)
+    }
+}

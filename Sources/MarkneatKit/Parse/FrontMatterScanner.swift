@@ -6,7 +6,7 @@ enum FrontMatterScanner {
     /// very next line (or the closing `---` does, for empty front matter), which tells front matter from a document
     /// that opens with a `---` divider and a blank line.
     static func scan(_ source: SourceBuffer) -> ClosedRange<Int>? {
-        guard source.lineCount >= 2, lineContent(source, 0).elementsEqual("---".utf8), !lineContent(source, 1).isEmpty else {
+        guard opens(source) else {
             return nil
         }
         // Compared as bytes, and only lines that start as a closer does: saving looks for one in every line of a file
@@ -23,6 +23,11 @@ enum FrontMatterScanner {
             }
         }
         return nil
+    }
+
+    /// Whether `source` starts as front matter does, closed or not.
+    static func opens(_ source: SourceBuffer) -> Bool {
+        source.lineCount >= 2 && lineContent(source, 0).elementsEqual("---".utf8) && !lineContent(source, 1).isEmpty
     }
 
     /// A line's bytes without its line ending or trailing spaces.

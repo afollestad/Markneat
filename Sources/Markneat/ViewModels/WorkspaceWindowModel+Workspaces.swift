@@ -48,7 +48,11 @@ extension WorkspaceWindowModel {
     /// Renames an iCloud workspace, and its folder, which every window showing it follows. Returns why it couldn't.
     func renameICloudWorkspace(_ id: WorkspaceID, to name: String) -> String? {
         do {
+            let old = services.workspaces.directory(for: id).map(FileTreeLister.realPath(of:))
             try services.workspaces.rename(id, to: name)
+            if let old, let new = services.workspaces.directory(for: id).map(FileTreeLister.realPath(of:)) {
+                services.summaries.itemMoved(from: old, to: new)
+            }
             services.windows.model(for: .internal(id))?.rootMoved()
             return nil
         } catch {

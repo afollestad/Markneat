@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import UniformTypeIdentifiers
-import MarkneatKit
+@testable import MarkneatKit
 import MarkneatTestSupport
 
 @testable import Markneat
@@ -185,5 +185,24 @@ final class ObservedChanges {
             MainActor.assumeIsolated { self?.count += 1 }
             Task { @MainActor in self?.follow() }
         }
+    }
+}
+
+extension WorkspaceWindowModel {
+    /// Reads the summaries of the rows the sidebar lists, as their rows showing would.
+    func readSummaries() async {
+        var watches: [SummaryWatch] = []
+        func watch(_ folder: String) {
+            for node in children(of: folder) {
+                if node.kind == .folder, isExpanded(node.relativePath) {
+                    watch(node.relativePath)
+                } else if let summary = summary(for: node) {
+                    watches.append(services.summaries.beginWatching(summary))
+                }
+            }
+        }
+        watch("")
+        await services.summaries.settled()
+        watches.forEach { $0.end() }
     }
 }

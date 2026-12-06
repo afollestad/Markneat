@@ -8,6 +8,9 @@ import SwiftUI
 /// outline's (`SidebarRowName`).
 struct SidebarNodeRow: View, Equatable {
     static let indentPerLevel: CGFloat = 13
+    /// Between a row's pill and its name.
+    static let pillSpacing: CGFloat = 8
+    static let trailingGap: CGFloat = 4
 
     let node: FileTreeNode
     let depth: Int
@@ -22,7 +25,7 @@ struct SidebarNodeRow: View, Equatable {
                 SidebarFolderContents(folder: node.relativePath, depth: depth + 1, model: model)
             }
         case .markdown, .other:
-            SidebarFileRow(node: node, indent: indent, model: model)
+            SidebarFileRow(node: node, indent: indent, summary: model.summary(for: node), model: model)
         }
     }
 
@@ -47,13 +50,13 @@ private struct SidebarFolderRow: View, Equatable {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: SidebarNodeRow.pillSpacing) {
             SidebarFolderToggle(isExpanded: isExpanded) {
                 model.setExpanded(!model.isExpanded(node.relativePath), folder: node.relativePath)
             }
             .disabled(!node.isExpandable)
             SidebarRowName(node: node, model: model)
-            Spacer(minLength: 4)
+            Spacer(minLength: SidebarNodeRow.trailingGap)
         }
         .padding(.leading, indent)
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
@@ -68,31 +71,44 @@ private struct SidebarFolderRow: View, Equatable {
 private struct SidebarFileRow: View, Equatable {
     let node: FileTreeNode
     let indent: CGFloat
+    let summary: FileSummary?
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
-        lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.model === rhs.model
+        lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.summary === rhs.summary && lhs.model === rhs.model
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
-                Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
+        VStack(alignment: .leading, spacing: 1) {
+            // The pill centers on the name alone, in line with the folder toggles, never across both lines.
+            HStack(spacing: SidebarNodeRow.pillSpacing) {
+                SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
+                    Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
+                }
+                .accessibilityHidden(true)
+                SidebarRowName(node: node, model: model)
+                    // Shown only with Show All Files, and dimmed, since Markneat opens only Markdown.
+                    .opacity(node.kind == .other ? 0.5 : 1)
+                Spacer(minLength: SidebarNodeRow.trailingGap)
             }
-            .accessibilityHidden(true)
-            SidebarRowName(node: node, model: model)
-                // Shown only with Show All Files, and dimmed, since Markneat opens only Markdown.
-                .opacity(node.kind == .other ? 0.5 : 1)
-            Spacer(minLength: 4)
+            if let summary {
+                SidebarRowSummary(summary: summary)
+                    .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
+            }
         }
         .padding(.leading, indent)
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .contextMenu {
             SidebarItemMenu(node: node, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
+        }
+        .task(id: node) {
+            if let summary {
+                await model.watch(summary)
+            }
         }
     }
 }
@@ -169,10 +185,14 @@ struct SidebarPill<Content: View>: View {
 
     var body: some View {
         content
-            .frame(width: 26, height: 16)
+            .frame(width: SidebarPillMetrics.width, height: 16)
             .background(
                 RoundedRectangle(cornerRadius: AppMetrics.badgeCornerRadius, style: .continuous)
                     .fill(BadgeTint(color: tint).opacity(fillOpacity))
             )
     }
+}
+
+enum SidebarPillMetrics {
+    static let width: CGFloat = 26
 }
