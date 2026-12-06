@@ -23,8 +23,9 @@ enum SummaryRead: Sendable, Equatable {
 /// Reads a file's summary input, the start only (`SummaryInput.readLimit`), and only if it changed. Blocking: run it on
 /// a dispatch queue (`DocumentSummaries`).
 enum SummaryReader {
-    /// Checks the file at real path `path` against `known`, the stamp its summary was read at.
-    static func read(_ path: String, known: SummaryStamp?) -> SummaryRead {
+    /// Checks the file at real path `path` against `known`, the stamp its summary was read at, with `budget` characters
+    /// for the model (`DocumentSummarizer.inputLimit`).
+    static func read(_ path: String, known: SummaryStamp?, budget: Int = 0) -> SummaryRead {
         var info = stat()
         // `stat` follows symlinks, and the stamp comes from this one call, before the read: a write after it leaves the
         // stamp older than the text, so the next check reads again rather than keeping stale text.
@@ -46,7 +47,7 @@ enum SummaryReader {
             return .unreadable
         }
         let name = url.deletingPathExtension().lastPathComponent
-        return .read(stamp, SummaryInput(document: start.document, isCut: start.isCut, name: name))
+        return .read(stamp, SummaryInput(document: start.document, isCut: start.isCut, name: name, budget: budget))
     }
 
     /// Whether the reader opens a file: an ordinary one (a pipe named like Markdown would never finish reading), held

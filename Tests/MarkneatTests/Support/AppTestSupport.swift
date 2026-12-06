@@ -136,7 +136,11 @@ struct TestApp {
 
     /// `updates` stands in for the updater, which is otherwise an offline one (`AppUpdateStubs`), and holds its install
     /// helper in `updateHelper`.
-    init(updates: AppUpdateManager? = nil, updateHelper: PendingUpdateHelper = PendingUpdateHelper()) {
+    init(
+        updates: AppUpdateManager? = nil,
+        updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
+        summarizer: any DocumentSummarizer = UnavailableSummarizer()
+    ) {
         services = AppServices(
             profile: profile,
             system: system,
@@ -144,7 +148,8 @@ struct TestApp {
             monitorFactory: { _, _ in nil },
             updates: updates,
             updateHelper: updateHelper,
-            fontChanges: fontChanges
+            fontChanges: fontChanges,
+            summarizer: summarizer
         )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }
@@ -191,6 +196,13 @@ final class ObservedChanges {
 extension WorkspaceWindowModel {
     /// Reads the summaries of the rows the sidebar lists, as their rows showing would.
     func readSummaries() async {
+        let watches = watchSummaries()
+        await services.summaries.settled()
+        watches.forEach { $0.end() }
+    }
+
+    /// Watches the summaries of the rows the sidebar lists until the returned watches end.
+    func watchSummaries() -> [SummaryWatch] {
         var watches: [SummaryWatch] = []
         func watch(_ folder: String) {
             for node in children(of: folder) {
@@ -202,7 +214,6 @@ extension WorkspaceWindowModel {
             }
         }
         watch("")
-        await services.summaries.settled()
-        watches.forEach { $0.end() }
+        return watches
     }
 }

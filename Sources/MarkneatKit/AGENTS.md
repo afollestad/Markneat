@@ -1,6 +1,7 @@
 ## MarkneatKit
 
 - **Import neither AppKit nor SwiftUI.** Anything that needs `NSImage`, `NSFont`, or a view lives in `MarkneatEditor` or the app; Kit takes plain values (paths, strings, sRGB components) instead.
+- **Never import `FoundationModels` here:** the Quick Look extensions link Kit. The model runs in the app, behind `DocumentSummarizer` (`Sources/Markneat/ViewModels/SystemModelSummarizer.swift`).
 - Inject the file system, clock, and other machine state that tests must not touch (`Tests/AGENTS.md`).
 - Run the edit benchmark after changing edits, find, or saving here (`Sources/MarkneatEditor/AGENTS.md`).
 - **Bump `SyncPayloads.schemaVersion` (`Sync/SyncPayloads.swift`) when a synced setting gains a field or a value** (a new `AppSettings` property, a new `AppTheme` case): an older Mac would write the settings back without it.

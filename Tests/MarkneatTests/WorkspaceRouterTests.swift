@@ -32,7 +32,9 @@ struct WorkspaceRouterTests {
     func requestsWaitForTheWindowOpener() {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
-        let services = AppServices(profile: profile, system: FakeSystem(), clock: ManualClock(), monitorFactory: { _, _ in nil })
+        let services = AppServices(
+            profile: profile, system: FakeSystem(), clock: ManualClock(), monitorFactory: { _, _ in nil }, summarizer: UnavailableSummarizer()
+        )
         services.router.show(.internal(.notes), selecting: "Welcome.md")
         services.router.show(.internal(.notes))
         var opened: [WorkspaceRef] = []

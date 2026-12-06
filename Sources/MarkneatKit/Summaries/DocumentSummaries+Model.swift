@@ -1,0 +1,110 @@
+import Foundation
+
+/// The model queue: one run at a time, keyed by the model text's digest, delivered to every file waiting on it.
+extension DocumentSummaries {
+    /// The entry a read of `input` makes: a digest already summarized takes its line without a run; a new one queues a
+    /// run, keeping the line for the text before on show meanwhile. Call `runNext()` once it's stored.
+    func modelEntry(for input: SummaryInput, replacing old: Entry?, stamp: SummaryStamp, lastUsed: Int) -> Entry {
+        var entry = Entry(stamp: stamp, excerpt: input.excerpt, digest: input.digest, lastUsed: lastUsed)
+        guard let digest = input.digest, let text = input.modelText else {
+            return entry
+        }
+        if let old, old.digest == digest, old.model != .provisional {
+            entry.model = old.model
+            entry.summary = old.summary
+        } else if let known = entries.values.first(where: { $0.digest == digest && ($0.model == .done || $0.model == .declined) }) {
+            entry.model = known.model
+            entry.summary = known.summary
+        } else if summarizer.isAvailable {
+            entry.model = .pending
+            // Only a file's first read shows the placeholder; after that, its line stays until the model's replaces it.
+            entry.summary = old?.model == .done || old?.model == .pending ? old?.summary : old.flatMap { _ in input.excerpt }
+            if running?.digest != digest {
+                modelTexts[digest] = text
+                modelOrder.removeAll { $0 == digest }
+                modelOrder.append(digest)
+            }
+        } else {
+            entry.model = .provisional
+        }
+        return entry
+    }
+
+    /// Starts the next run: one a row waits on with nothing to show first, then the most recently asked for. A digest
+    /// no shown row waits on is dropped before it starts.
+    func runNext() {
+        guard running == nil else {
+            return
+        }
+        // Whether a shown row waiting on each digest has nothing on show.
+        var waiting: [String: Bool] = [:]
+        for path in watchers.keys {
+            if let entry = entries[path], entry.model == .pending, let digest = entry.digest {
+                waiting[digest] = waiting[digest] == true || entry.summary == nil
+            }
+        }
+        for digest in modelOrder where waiting[digest] == nil {
+            modelTexts[digest] = nil
+            deliver(.unavailable, for: digest)
+        }
+        modelOrder.removeAll { waiting[$0] == nil }
+        guard let digest = modelOrder.last(where: { waiting[$0] == true }) ?? modelOrder.last,
+            let text = modelTexts.removeValue(forKey: digest)
+        else {
+            resumeIfSettled()
+            return
+        }
+        modelOrder.removeAll { $0 == digest }
+        runCount += 1
+        let id = runCount
+        running = (digest, id)
+        let summarizer = summarizer
+        let run = Task { await summarizer.summarize(text) }
+        // A run that ignores its cancellation still frees the queue.
+        let timeout = Task { [clock, modelTimeout] in
+            guard (try? await clock.sleep(for: modelTimeout)) != nil else {
+                return
+            }
+            run.cancel()
+            self.finishRun(id, .unavailable)
+        }
+        Task {
+            let outcome = await run.value
+            timeout.cancel()
+            self.finishRun(id, outcome)
+        }
+    }
+
+    private func finishRun(_ id: Int, _ outcome: SummaryOutcome) {
+        guard let running, running.id == id else {
+            return
+        }
+        self.running = nil
+        deliver(outcome, for: running.digest)
+        runNext()
+    }
+
+    /// Gives `outcome` to every file still waiting on `digest`.
+    private func deliver(_ outcome: SummaryOutcome, for digest: String) {
+        for (path, var entry) in entries where entry.digest == digest && entry.model == .pending {
+            switch outcome {
+            case .summary(let text):
+                entry.model = .done
+                entry.summary = text
+            case .declined:
+                entry.model = .declined
+                entry.summary = nil
+            case .unavailable:
+                entry.model = .provisional
+                entry.summary = nil
+            }
+            entries[path] = entry
+            if let summary = live[path]?.summary {
+                let state = Self.state(of: entry)
+                if summary.state != state {
+                    summary.state = state
+                }
+            }
+        }
+    }
+}

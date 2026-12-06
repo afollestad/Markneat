@@ -57,7 +57,8 @@ struct DemoMode {
         }
         // The first-launch question would cover the window, and isn't the developer's to answer for a demo.
         profile.preferences.set(true, forKey: DefaultAppPrompt.askedKey)
-        let services = AppServices(profile: profile, system: system)
+        // Captures show excerpts, the same on every Mac, and never wait on the model.
+        let services = AppServices(profile: profile, system: system, summarizer: UnavailableSummarizer())
         // Underlined place names would mark every capture.
         services.settings.update { $0.checksSpelling = false }
         do {

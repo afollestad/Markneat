@@ -9,14 +9,15 @@ import MarkneatTestSupport
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct DocumentSummariesTests {
-    private let clock = ManualClock()
-    private let reader = FakeSummaryReader()
+    let clock = ManualClock()
+    let reader = FakeSummaryReader()
+    let model = FakeSummarizer()
 
-    private func makeSummaries() -> DocumentSummaries {
-        DocumentSummaries(clock: clock, reading: { [reader] in reader.read($0, known: $1) })
+    func makeSummaries() -> DocumentSummaries {
+        DocumentSummaries(clock: clock, summarizer: model, reading: { [reader] path, known, _ in reader.read(path, known: known) })
     }
 
-    private func node(_ name: String, kind: FileTreeNode.Kind = .markdown) -> FileTreeNode {
+    func node(_ name: String, kind: FileTreeNode.Kind = .markdown) -> FileTreeNode {
         node(real: "/w/\(name)", kind: kind)
     }
 
@@ -315,9 +316,15 @@ struct DocumentSummariesTests {
 }
 
 /// Files by path, each with a stamp that changes whenever its text is set.
-private final class FakeSummaryReader: Sendable {
+final class FakeSummaryReader: Sendable {
+    private struct File {
+        let stamp: SummaryStamp
+        let text: String?
+        let model: String?
+    }
+
     private struct State {
-        var files: [String: (stamp: SummaryStamp, text: String?)] = [:]
+        var files: [String: File] = [:]
         var unreadable: Set<String> = []
         var reads: [String] = []
         var contentReads = 0
@@ -335,10 +342,13 @@ private final class FakeSummaryReader: Sendable {
         state.withLock { $0.contentReads }
     }
 
-    func set(_ path: String, text: String?) {
+    /// `model` is the file's model text.
+    func set(_ path: String, text: String?, model: String? = nil) {
         state.withLock { state in
             state.nextInode += 1
-            state.files[path] = (SummaryStamp(size: 0, modified: 0, modifiedNanoseconds: 0, inode: state.nextInode), text)
+            state.files[path] = File(
+                stamp: SummaryStamp(size: 0, modified: 0, modifiedNanoseconds: 0, inode: state.nextInode), text: text, model: model
+            )
             state.unreadable.remove(path)
         }
     }
@@ -356,7 +366,7 @@ private final class FakeSummaryReader: Sendable {
             guard let file = state.files.removeValue(forKey: path) else {
                 return
             }
-            state.files[destination] = (file.stamp, text)
+            state.files[destination] = File(stamp: file.stamp, text: text, model: file.model)
         }
     }
 
@@ -377,7 +387,7 @@ private final class FakeSummaryReader: Sendable {
                 return .unchanged
             }
             state.contentReads += 1
-            return .read(file.stamp, SummaryInput(excerpt: file.text))
+            return .read(file.stamp, SummaryInput(excerpt: file.text, modelText: file.model))
         }
     }
 }

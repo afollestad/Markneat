@@ -77,6 +77,7 @@ final class AppServices {
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         fontChanges: NotificationCenter = .default,
+        summarizer: any DocumentSummarizer = SystemModelSummarizer(),
         macNameSuffix: String = ""
     ) {
         self.profile = profile
@@ -92,7 +93,7 @@ final class AppServices {
         settings = SettingsStore(preferences: profile.preferences)
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
-        summaries = DocumentSummaries(clock: clock)
+        summaries = DocumentSummaries(clock: clock, summarizer: summarizer)
         self.updateHelper = updateHelper
         updateManager = updates ?? .make(for: profile, helper: updateHelper)
     }

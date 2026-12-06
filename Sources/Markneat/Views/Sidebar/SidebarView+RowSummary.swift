@@ -5,6 +5,8 @@ import SwiftUI
 struct SidebarRowSummary: View {
     let summary: FileSummary
     @Environment(\.sidebarRowSize) private var rowSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sidebarSummaryPulses) private var pulses
 
     var body: some View {
         switch summary.state {
@@ -12,6 +14,8 @@ struct SidebarRowSummary: View {
             Text(verbatim: " ")
                 .font(font)
                 .accessibilityHidden(true)
+        case .loading:
+            SummarySkeleton(font: font, pulses: pulses && !reduceMotion)
         case .empty:
             EmptyView()
         case .text(let text):
@@ -34,5 +38,36 @@ struct SidebarRowSummary: View {
         default:
             .subheadline
         }
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether a loading summary's placeholder pulses; snapshots turn it off to capture one frame.
+    @Entry var sidebarSummaryPulses = true
+}
+
+/// A summary the model is still writing: a faint bar a line of `font` tall.
+private struct SummarySkeleton: View {
+    let font: Font
+    let pulses: Bool
+
+    var body: some View {
+        // The hidden text sizes the bar as a line of the summary would be, at every sidebar size.
+        Text(verbatim: " ")
+            .font(font)
+            .frame(maxWidth: 120, alignment: .leading)
+            .hidden()
+            .overlay {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(.quaternary)
+                    .padding(.vertical, 2)
+                    // Phases rather than a repeating animation of a state, which a row hosted again finds already set.
+                    .phaseAnimator(pulses ? [1, 0.4] : [1]) { bar, opacity in
+                        bar.opacity(opacity)
+                    } animation: { _ in
+                        .easeInOut(duration: 0.9)
+                    }
+            }
+            .accessibilityHidden(true)
     }
 }

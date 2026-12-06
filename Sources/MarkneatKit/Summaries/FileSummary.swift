@@ -8,6 +8,8 @@ public final class FileSummary {
     public enum State: Equatable, Sendable {
         /// Not read yet: the line is held, blank, so the row doesn't grow as it arrives.
         case pending
+        /// The model is writing the line: the row shows a placeholder.
+        case loading
         /// Nothing to say: the row is one line.
         case empty
         case text(String)

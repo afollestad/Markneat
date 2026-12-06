@@ -54,7 +54,7 @@ enum WelcomeTemplate {
     undoes it all at once
     - Misspelled words are underlined as you type, outside code and links; Control-click one for suggestions, \
     ⌘; goes to the next, and Edit ▸ Spelling and Grammar turns checking off, or grammar on
-    - Under each note's name, the sidebar shows its first sentence
+    - Under each note's name, the sidebar shows a line Apple Intelligence writes about it on this Mac, or its first sentence
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash; there, ⌘Z undoes a rename, a move, \
     a copy, or a trip to the Trash
     - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \

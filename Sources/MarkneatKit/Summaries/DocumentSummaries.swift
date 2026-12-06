@@ -6,43 +6,74 @@ import Synchronization
 ///
 /// A row shows what's kept at once, without touching the disk, then a check reads the file again only if `stat` says
 /// it changed. Checks run one at a time on a dispatch queue (`Sources/MarkneatKit/AGENTS.md`), files not yet read first.
+/// A read whose model text is new queues a model run (`DocumentSummaries+Model.swift`).
 @MainActor
 public final class DocumentSummaries {
-    typealias Reader = @Sendable (_ path: String, _ known: SummaryStamp?) -> SummaryRead
+    typealias Reader = @Sendable (_ path: String, _ known: SummaryStamp?, _ budget: Int) -> SummaryRead
 
     /// Most files kept; the least recently shown go first.
     static let capacity = 2_000
 
-    private struct Entry {
+    struct Entry {
         /// `nil` when the text must be read again whatever `stat` says.
-        let stamp: SummaryStamp?
-        let text: String?
+        var stamp: SummaryStamp?
+        var excerpt: String?
+        /// The model text's, `nil` when the excerpt says it all.
+        var digest: String?
+        var model = ModelState.none
+        /// The model's line for `digest`, or while `.pending`, the line shown meanwhile.
+        var summary: String?
         var lastUsed: Int
     }
 
-    private let clock: any Clock<Duration>
+    enum ModelState {
+        case none
+        /// Queued or running.
+        case pending
+        case done
+        case declined
+        /// The model couldn't run; tried again when the file is next checked with it available.
+        case provisional
+    }
+
+    let clock: any Clock<Duration>
+    let summarizer: any DocumentSummarizer
+    let modelTimeout: Duration
     private let quietPeriod: Duration
     private let read: Reader
     private let queue = DispatchQueue(label: "com.afollestad.markneat.summaries", qos: .utility)
-    private var entries: [String: Entry] = [:]
+    var entries: [String: Entry] = [:]
     private var useCount = 0
     /// Weak, so a row's summary lives only while a row holds it, and two rows of one file share it.
-    private var live: [String: WeakSummary] = [:]
+    var live: [String: WeakSummary] = [:]
     private var sweepsLiveAt = 64
-    private var watchers: [String: Int] = [:]
+    var watchers: [String: Int] = [:]
     /// Files to check, most recently asked for last.
     private var requests: [String] = []
     private var isReading = false
     private var quietChecks: [String: Task<Void, Never>] = [:]
     private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Model texts to summarize by digest, and their digests, most recently asked for last.
+    var modelTexts: [String: String] = [:]
+    var modelOrder: [String] = []
+    var running: (digest: String, id: Int)?
+    var runCount = 0
 
-    public convenience init(clock: any Clock<Duration>) {
-        self.init(clock: clock, reading: SummaryReader.read)
+    public convenience init(clock: any Clock<Duration>, summarizer: any DocumentSummarizer) {
+        self.init(clock: clock, summarizer: summarizer, reading: SummaryReader.read)
     }
 
-    init(clock: any Clock<Duration>, quietPeriod: Duration = .seconds(10), reading read: @escaping Reader) {
+    init(
+        clock: any Clock<Duration>,
+        summarizer: any DocumentSummarizer = UnavailableSummarizer(),
+        quietPeriod: Duration = .seconds(10),
+        modelTimeout: Duration = .seconds(30),
+        reading read: @escaping Reader
+    ) {
         self.clock = clock
+        self.summarizer = summarizer
         self.quietPeriod = quietPeriod
+        self.modelTimeout = modelTimeout
         self.read = read
     }
 
@@ -144,7 +175,7 @@ public final class DocumentSummaries {
     /// Markneat made the file at `url`, empty: its row is one line from the start, rather than holding one for a read.
     public func fileCreated(at url: URL) {
         useCount += 1
-        entries[FileTreeLister.realPath(of: url)] = Entry(stamp: nil, text: nil, lastUsed: useCount)
+        entries[FileTreeLister.realPath(of: url)] = Entry(lastUsed: useCount)
         evictIfFull()
     }
 
@@ -156,7 +187,10 @@ public final class DocumentSummaries {
         for (path, entry) in entries where path == from || path.hasPrefix(prefix) {
             entries[path] = nil
             // A summary leaves out a line that repeats the file's name, so a renamed file's is read again.
-            let carried = path == from && renamed ? Entry(stamp: nil, text: entry.text, lastUsed: entry.lastUsed) : entry
+            var carried = entry
+            if path == from && renamed {
+                carried.stamp = nil
+            }
             entries[destination + path.dropFirst(from.count)] = carried
         }
     }
@@ -166,12 +200,25 @@ public final class DocumentSummaries {
         quietChecks.count
     }
 
-    /// Returns once no read is queued or under way.
+    /// Returns once no read or model run is queued or under way.
     func settled() async {
-        guard isReading || !requests.isEmpty else {
+        guard !isIdle else {
             return
         }
         await withCheckedContinuation { settledWaiters.append($0) }
+    }
+
+    private var isIdle: Bool {
+        !isReading && requests.isEmpty && running == nil && modelOrder.isEmpty
+    }
+
+    func resumeIfSettled() {
+        guard isIdle else {
+            return
+        }
+        let waiters = settledWaiters
+        settledWaiters = []
+        waiters.forEach { $0.resume() }
     }
 
     // MARK: - Checks
@@ -199,17 +246,17 @@ public final class DocumentSummaries {
             return
         }
         guard let index = requests.lastIndex(where: { entries[$0] == nil }) ?? requests.indices.last else {
-            let waiters = settledWaiters
-            settledWaiters = []
-            waiters.forEach { $0.resume() }
+            resumeIfSettled()
             return
         }
         let path = requests.remove(at: index)
         isReading = true
-        let known = entries[path]?.stamp
+        let entry = entries[path]
+        let known = entry?.model == .provisional && summarizer.isAvailable ? nil : entry?.stamp
         let read = read
+        let summarizer = summarizer
         queue.async {
-            let result = read(path, known)
+            let result = read(path, known, summarizer.inputLimit)
             Task { @MainActor in
                 self.finish(path, result)
             }
@@ -230,12 +277,12 @@ public final class DocumentSummaries {
         case .unreadable:
             // Checked afresh each time: a download leaves its stamp as it was.
             useCount += 1
-            entries[path] = Entry(stamp: nil, text: nil, lastUsed: useCount)
+            entries[path] = Entry(lastUsed: useCount)
             evictIfFull()
             live[path]?.summary?.state = .empty
         case .read(let stamp, let input):
             useCount += 1
-            entries[path] = Entry(stamp: stamp, text: input.excerpt, lastUsed: useCount)
+            entries[path] = modelEntry(for: input, replacing: entries[path], stamp: stamp, lastUsed: useCount)
             evictIfFull()
             if let summary = live[path]?.summary {
                 let state = Self.state(of: entries[path])
@@ -243,6 +290,7 @@ public final class DocumentSummaries {
                     summary.state = state
                 }
             }
+            runNext()
         }
         readNext()
     }
@@ -265,12 +313,22 @@ public final class DocumentSummaries {
         }
     }
 
-    private static func state(of entry: Entry?) -> FileSummary.State {
-        entry?.text.map(FileSummary.State.text) ?? .empty
+    static func state(of entry: Entry?) -> FileSummary.State {
+        guard let entry else {
+            return .empty
+        }
+        switch entry.model {
+        case .done:
+            return entry.summary.map(FileSummary.State.text) ?? .empty
+        case .pending:
+            return entry.summary.map(FileSummary.State.text) ?? .loading
+        case .none, .declined, .provisional:
+            return entry.excerpt.map(FileSummary.State.text) ?? .empty
+        }
     }
 }
 
-private struct WeakSummary {
+struct WeakSummary {
     weak var summary: FileSummary?
 }
 

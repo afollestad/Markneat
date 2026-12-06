@@ -9,39 +9,52 @@ struct SummaryInput: Sendable, Equatable {
 
     /// The first paragraph's opening sentence, else the first heading that says more than the file's name.
     let excerpt: String?
+    /// What the model reads (`SummaryInput+Model.swift`), `nil` when the excerpt already says it all.
+    let modelText: String?
+    /// Names `modelText`, so a copy, a rename, or an edit the outline leaves alone never runs the model again.
+    let digest: String?
 
-    init(excerpt: String?) {
+    init(excerpt: String?, modelText: String? = nil) {
         self.excerpt = excerpt
+        self.modelText = modelText
+        digest = modelText.map(Self.digest(of:))
     }
 
-    /// `document` read from a file named `name` (without its extension), `isCut` when the file goes on past it.
-    init(document: MarkdownDocument, isCut: Bool, name: String) {
+    /// `document` read from a file named `name` (without its extension), `isCut` when the file goes on past it, with
+    /// `budget` characters for the model.
+    init(document: MarkdownDocument, isCut: Bool, name: String, budget: Int = 0) {
         // Cut inside front matter, the YAML would read as the document's first paragraph.
         guard !(isCut && FrontMatterScanner.opens(document.source) && FrontMatterScanner.scan(document.source) == nil) else {
-            excerpt = nil
+            self.init(excerpt: nil)
             return
         }
         // The cut can land inside the last block, which a giant paragraph or an inline image's data may be; a blank line
         // before it has ended that block.
         let end = isCut && !Self.endsInBlankLine(document.source.bytes) ? max(document.leaves.count - 1, 0) : document.leaves.count
+        self.init(
+            excerpt: Self.excerpt(of: document, upTo: end, name: name),
+            modelText: Self.modelText(of: document, upTo: end, budget: budget)
+        )
+    }
+
+    private static func excerpt(of document: MarkdownDocument, upTo end: Int, name: String) -> String? {
         var heading: String?
         for index in 0..<end {
             switch document.leaves[index].kind {
             case .paragraph:
-                if let sentence = Self.firstSentence(of: Self.text(of: document.content(at: index), name: name), name: name) {
-                    excerpt = sentence
-                    return
+                if let sentence = firstSentence(of: text(of: document.content(at: index), name: name), name: name) {
+                    return sentence
                 }
             case .heading where heading == nil:
-                let text = Self.collapsed(document.displayText(at: index))
-                if !text.isEmpty, !Self.isName(text, name) {
-                    heading = Self.capped(text)
+                let text = collapsed(document.displayText(at: index))
+                if !text.isEmpty, !isName(text, name) {
+                    heading = capped(text)
                 }
             default:
                 continue
             }
         }
-        excerpt = heading
+        return heading
     }
 
     private static func endsInBlankLine(_ bytes: some BidirectionalCollection<UInt8>) -> Bool {
@@ -62,7 +75,7 @@ struct SummaryInput: Sendable, Equatable {
 
     /// `text` with every run of whitespace or control characters made one space, and an inline image's or footnote
     /// marker's U+FFFC dropped.
-    private static func collapsed(_ text: String) -> String {
+    static func collapsed(_ text: String) -> String {
         var result = ""
         var pendingSpace = false
         for scalar in text.unicodeScalars where scalar != "\u{FFFC}" {
@@ -81,7 +94,7 @@ struct SummaryInput: Sendable, Equatable {
 
     /// The first sentence of `text` that the file's name doesn't already show, as the name's leading sentences do when
     /// it was cut from a long first line.
-    private static func firstSentence(of text: String, name: String) -> String? {
+    static func firstSentence(of text: String, name: String) -> String? {
         var sentence: String?
         var pending = ""
         var shown = name[...]
@@ -111,7 +124,7 @@ struct SummaryInput: Sendable, Equatable {
 
     /// Whether ICU's break after `piece`, before `next`, ends a sentence: ICU also breaks at a `!` or `?` inside a word
     /// (`[!NOTE]`, a URL's query), which only a space or wide text after it confirms. `。` needs no space after it.
-    private static func endsSentence(_ piece: Substring, before next: Character?) -> Bool {
+    static func endsSentence(_ piece: Substring, before next: Character?) -> Bool {
         if piece.last?.isWhitespace == true {
             return true
         }
@@ -133,7 +146,7 @@ struct SummaryInput: Sendable, Equatable {
             || [.closePunctuation, .finalPunctuation].contains(character.unicodeScalars.first?.properties.generalCategory)
     }
 
-    private static func capped(_ text: String) -> String {
+    static func capped(_ text: String) -> String {
         text.count > excerptLength ? String(text.prefix(excerptLength - 1)).trimmingCharacters(in: .whitespaces) + "…" : text
     }
 

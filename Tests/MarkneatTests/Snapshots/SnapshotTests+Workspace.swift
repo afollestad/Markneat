@@ -1,6 +1,7 @@
-import MarkneatKit
+@testable import MarkneatKit
 import MarkneatTestSupport
 import SwiftUI
+import Synchronization
 import Testing
 
 @testable import Markneat
@@ -17,6 +18,28 @@ extension SnapshotTests {
         defer { notes.cleanUp() }
 
         assertBothAppearances(SidebarView(model: notes.window), size: CGSize(width: 260, height: 300))
+        await notes.window.deactivate()
+    }
+
+    /// A row whose summary the model is writing shows a placeholder; the rest show their excerpts.
+    @Test
+    @MainActor
+    func sidebarLoadingSummaries() async throws {
+        let model = HeldSummarizer()
+        let notes = try await FieldNotes(summarizer: model)
+        defer { notes.cleanUp() }
+        let watches = notes.window.watchSummaries()
+        let summaries = notes.window.children(of: "").compactMap { notes.window.summary(for: $0) }
+        await model.waitForRun()
+        try await waitUntil { summaries.allSatisfy { $0.state != .pending } }
+        #expect(summaries.contains { $0.state == .loading })
+
+        assertBothAppearances(
+            SidebarView(model: notes.window).environment(\.sidebarSummaryPulses, false),
+            size: CGSize(width: 260, height: 300)
+        )
+        model.releaseAll()
+        watches.forEach { $0.end() }
         await notes.window.deactivate()
     }
 
@@ -286,11 +309,13 @@ struct FieldNotes {
 
     """
 
-    let app = TestApp()
+    let app: TestApp
     let folder: TemporaryFolder
     let window: WorkspaceWindowModel
 
-    init() async throws {
+    /// With `summarizer`, the rows' summaries are left for the test to read.
+    init(summarizer: (any DocumentSummarizer)? = nil) async throws {
+        app = TestApp(summarizer: summarizer ?? UnavailableSummarizer())
         folder = try TemporaryFolder()
         let root = try folder.folder("Field Notes")
         try folder.write(Self.ideas, to: "Field Notes/Ideas.md")
@@ -301,11 +326,67 @@ struct FieldNotes {
         app.services.settings.update { $0.checksSpelling = false }
         app.services.workspaceState.update(.folder(at: root)) { $0.expandedFolders = ["Journal"] }
         window = await app.window(.folder(at: root))
-        await window.readSummaries()
+        if summarizer == nil {
+            await window.readSummaries()
+        }
     }
 
     func cleanUp() {
         app.cleanUp()
         folder.cleanUp()
+    }
+}
+
+/// A model whose runs wait until `releaseAll()`, suspended rather than holding a thread.
+private final class HeldSummarizer: DocumentSummarizer {
+    private struct State {
+        var runs = 0
+        var held: [CheckedContinuation<SummaryOutcome, Never>] = []
+        var waiter: CheckedContinuation<Void, Never>?
+    }
+
+    private let state = Mutex(State())
+
+    var inputLimit: Int {
+        4_000
+    }
+
+    var isAvailable: Bool {
+        true
+    }
+
+    func summarize(_ text: String) async -> SummaryOutcome {
+        await withCheckedContinuation { continuation in
+            let waiter = state.withLock { state in
+                state.runs += 1
+                state.held.append(continuation)
+                defer { state.waiter = nil }
+                return state.waiter
+            }
+            waiter?.resume()
+        }
+    }
+
+    /// Returns once a run has started.
+    func waitForRun() async {
+        await withCheckedContinuation { continuation in
+            let hasRun = state.withLock { state in
+                if state.runs == 0 {
+                    state.waiter = continuation
+                }
+                return state.runs > 0
+            }
+            if hasRun {
+                continuation.resume()
+            }
+        }
+    }
+
+    func releaseAll() {
+        let held = state.withLock { state in
+            defer { state.held = [] }
+            return state.held
+        }
+        held.forEach { $0.resume(returning: .declined) }
     }
 }
