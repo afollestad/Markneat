@@ -20,7 +20,7 @@ Built per the global `static-site-rules` skill, as a sibling of the Alveary, Chr
 
 ## Images
 
-Regenerate them with `main`'s `update-site-images` skill (`.agents/skills/update-site-images/SKILL.md`). Keep their steps there, not here, even where `static-site-rules` asks for recipes: this section holds only what the images must match.
+Regenerate them with `main`'s `update-site-images` skill (`.agents/skills/update-site-images/SKILL.md`). Keep their steps there, not here: this section holds only what the images must match.
 
 - `images/{showcase,source,editing}-{light,dark}.webp` are captures of `main`'s demo mode, which seeds a fixed Notes workspace (`DemoSeed`), so the alt text describes that data and the window's controls. They share one size, 1920x1200, repeated in `.screenshot`'s and `.compare`'s `aspect-ratio` and each `<img>`'s `width`/`height`. `images/sidebar-{light,dark}.webp`, a 900x860 crop of `showcase`, repeat theirs in `.excerpt img`'s `aspect-ratio` and its `<img>`.
 - `images/export-pdf.webp` and `images/export-html-{light,dark}.webp` are 680x880 renders of `Travel/Kyoto.md` as the app exports it, so their alt text describes that note. The size is repeated in `.export-page img`'s `aspect-ratio` and each `<img>`'s `width`/`height`.
