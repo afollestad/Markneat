@@ -12,8 +12,16 @@ struct SidebarRowName: View {
 
     var body: some View {
         if model.renaming == node.relativePath {
-            SidebarRenameField(path: node.relativePath, original: node.name, model: model)
-                .id(model.renameSession)
+            // In the name's height, not the field's own, taller at smaller sizes: a summary's row would grow, moving those below.
+            Text(node.name)
+                .lineLimit(1)
+                .hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    SidebarRenameField(path: node.relativePath, original: node.name, model: model)
+                        .id(model.renameSession)
+                }
+                .layoutPriority(1)
         } else {
             Text(node.name)
                 .lineLimit(1)
@@ -91,7 +99,6 @@ private struct SidebarRenameField: View {
         .padding(.horizontal, Self.chromeInset)
         .modifier(InlineRenameChrome())
         .padding(.leading, -Self.chromeInset)
-        .layoutPriority(1)
         // A field that goes mid-edit keeps what was typed, as clicking away does.
         .onDisappear(perform: commit)
     }
