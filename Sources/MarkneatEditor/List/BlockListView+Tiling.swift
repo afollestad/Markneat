@@ -23,6 +23,8 @@ extension BlockListView {
         let inset = contentView.contentInsets.top
         let shownTop = lastInsetTop.map { contentView.bounds.minY + $0 } ?? visibleTop
         let anchor = explicitAnchor ?? captureAnchor(geometry, at: shownTop)
+        // After the anchor, which holds its item still as the gap above item 0 changes.
+        syncPendingFrontMatterGap(geometry)
         // At the end, the view stays at the end as the blocks there are measured: holding the block at the top still
         // instead would leave the rest of a tail that measured taller than estimated below the view. Exactly at the
         // limit (where End and jumps land), or within a pixel of it and unmoved since the last tile; a scroll up that
@@ -386,7 +388,7 @@ extension BlockListView {
             }
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
         }
-        positionFrontMatterHeader()
+        positionFrontMatterHeader(geometry)
         canvas.chrome = Self.joiningQuoteBars(chrome)
         if selection != nil || blockSelection != nil {
             updateSelectionOverlay()

@@ -8,7 +8,12 @@ extension BlockListView {
     /// Whether `leaf` shows rendered: it isn't the block being edited, nor too long to show whole, and it renders
     /// (`BlockRenderer.rendersSource(_:in:)`).
     func showsRendered(_ leaf: Leaf) -> Bool {
-        guard BlockRenderer.mayRender(leaf.kind), leaf.id != revealedBlock, segmented[leaf.id] == nil, let document else {
+        leaf.id != revealedBlock && rendersConcealed(leaf)
+    }
+
+    /// Whether `leaf` shows rendered once it isn't showing its source to edit.
+    func rendersConcealed(_ leaf: Leaf) -> Bool {
+        guard BlockRenderer.mayRender(leaf.kind), segmented[leaf.id] == nil, let document else {
             return false
         }
         if let known = rendersSource[leaf.id] {

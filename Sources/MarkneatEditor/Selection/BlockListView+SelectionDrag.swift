@@ -19,6 +19,7 @@ extension BlockListView {
     /// (`commitMarkedText(carrying:)`).
     @discardableResult
     func trackSelection(from event: NSEvent, extending: Bool) -> (Int) -> Int {
+        endFrontMatterInputForPress()
         var pressed = canvas.convert(event.locationInWindow, from: nil)
         // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press,
         // one below a divider too (`pressedBelowDivider`).
@@ -74,9 +75,21 @@ extension BlockListView {
             }
             return true
         }
-        followDrag(follow)
-        endDrag(at: canvas.convert(point, from: nil), pressed: pressed, extending: extending)
+        followPress(follow) {
+            endDrag(at: canvas.convert(point, from: nil), pressed: pressed, extending: extending)
+        }
         return carry ?? { $0 }
+    }
+
+    /// Follows the press (`followDrag`), ends it, then runs what waited for it to end (`afterPress`).
+    func followPress(_ follow: @escaping (NSEvent) -> Bool, then end: () -> Void) {
+        isFollowingPress = true
+        followDrag(follow)
+        end()
+        isFollowingPress = false
+        let ended = afterPress
+        afterPress = []
+        ended.forEach { $0() }
     }
 
     /// Whether `found`, a press's place at `pressed` in the canvas, is the start of the block under a divider, pressed in

@@ -106,6 +106,7 @@ enum MenuCommand: CaseIterable {
     case insertTaskList
     case insertQuote
     case insertFrontMatter
+    case insertTags
     case insertFootnote
     case toggleSource
     case toggleOutline
@@ -178,6 +179,7 @@ enum MenuCommand: CaseIterable {
         case .insertTable: "Table"
         case .insertDivider: "Horizontal Divider"
         case .insertFrontMatter: "Front Matter"
+        case .insertTags: "Tags"
         case .insertFootnote: "Footnote"
         case .indent: "Indent"
         case .outdent: "Outdent"
@@ -266,7 +268,7 @@ enum MenuCommand: CaseIterable {
              .exitCodeBlock:
             .format
         case .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
-             .insertFootnote:
+             .insertTags, .insertFootnote:
             .insert
         case .toggleSource, .toggleOutline, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view
         case .website, .gitHub, .reportIssue: .help

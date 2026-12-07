@@ -80,11 +80,11 @@ extension BlockListView {
             return
         }
         if frontMatterHeaderHasKeyboard {
-            // A value typed in the header commits as the match takes the keyboard, changing only the front matter's text:
-            // a match there is from the text before, which the commit told the finder changed, so its next action finds
-            // it afresh.
+            // What's typed in the header commits as the match takes the keyboard, changing the front matter's text, or
+            // making it, a leaf before every other: a match there, or anywhere once it's made, is from the text before,
+            // which the commit told the finder changed, so its next action finds it afresh.
             finishFrontMatterEditing(discarding: false)
-            guard first.index > 0 || self.document?.leaves.isIdentical(to: document.leaves) == true else {
+            guard let now = self.document?.leaves, now.count == document.leaves.count, first.index > 0 || now.isIdentical(to: document.leaves) else {
                 return
             }
         }

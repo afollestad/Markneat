@@ -17,8 +17,17 @@ struct FrontMatterHeaderContent: Equatable {
     /// The pill a new tag is typed in shows after the tags, and the row a new field is named in after the rows.
     var addsTag = false
     var addsField = false
+    /// Shown with no front matter yet (`BlockListView.FrontMatterHeaderSession.isPending`): no YAML to edit, and as tall
+    /// as the header its input's commit makes, so the text below stays put.
+    var isPending = false
 
     init() {}
+
+    init(pendingWithTheme theme: EditorTheme) {
+        isEditable = true
+        isPending = true
+        self.theme = theme
+    }
 
     init(fields: FrontMatterFields, isEditable: Bool, theme: EditorTheme) {
         let tagField = fields.tagField
@@ -194,8 +203,10 @@ struct FrontMatterHeader: View {
                     .help(Text("Add a tag"))
             }
             Spacer()
-            Button("Edit YAML", action: actions.editYAML)
-                .help(Text("Show the front matter as YAML to edit it"))
+            if !content.isPending {
+                Button("Edit YAML", action: actions.editYAML)
+                    .help(Text("Show the front matter as YAML to edit it"))
+            }
         }
         .buttonStyle(.borderless)
         .font(Font(detailFont))

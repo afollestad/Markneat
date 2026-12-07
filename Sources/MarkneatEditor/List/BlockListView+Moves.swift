@@ -173,7 +173,7 @@ extension BlockListView {
         let pressedGeneration = generation
         var isCurrent: Bool { generation == pressedGeneration && self.document?.leaves.count == document.leaves.count }
         canvas.handle = nil
-        followDrag { [self] event in
+        followPress({ [self] event in
             guard event.type != .leftMouseUp, isCurrent else {
                 return false
             }
@@ -191,21 +191,22 @@ extension BlockListView {
             }
             target = dragStep(unit, to: canvas.convert(point, from: nil), startX: canvas.convert(start, from: nil).x, facts: facts)
             return true
-        }
-        let dragged = canvas.draggedUnit != nil
-        endDragging()
-        guard isCurrent else {
-            return
-        }
-        guard dragged else {
-            selectBlocks(BlockSelection(anchor: unit.range.lowerBound, focus: unit.range.upperBound - 1))
-            return
-        }
-        guard let target, let current = self.document, !isInPlace(unit, target, in: current),
-              let landed = commitMove(unit, to: target.slot, in: target.parent) else {
-            return
-        }
-        selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
+        }, then: { [self] in
+            let dragged = canvas.draggedUnit != nil
+            endDragging()
+            guard isCurrent else {
+                return
+            }
+            guard dragged else {
+                selectBlocks(BlockSelection(anchor: unit.range.lowerBound, focus: unit.range.upperBound - 1))
+                return
+            }
+            guard let target, let current = self.document, !isInPlace(unit, target, in: current),
+                  let landed = commitMove(unit, to: target.slot, in: target.parent) else {
+                return
+            }
+            selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
+        })
     }
 
     /// Whether dropping at `target` leaves `unit` where it is, in the containers it's in.

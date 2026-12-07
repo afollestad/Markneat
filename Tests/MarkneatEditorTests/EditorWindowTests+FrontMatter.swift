@@ -281,20 +281,6 @@ extension EditorWindowTests {
     }
 
     @Test
-    func insertedFrontMatterShowsItsYAMLToEditThenTheHeader() throws {
-        let editing = Editing("Body.\n")
-        defer { editing.close() }
-        editing.place(0, 0)
-        editing.list.insertBlock(.frontMatter)
-        #expect(editing.focused?.string == "---\ntitle: \n---")
-        #expect(editing.caret == DocumentPosition(index: 0, offset: 11))
-        editing.type("Trip")
-        editing.place(1, 0)
-        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
-        #expect(try Self.header(editing).host.content.rows.map(\.value) == ["Trip"])
-    }
-
-    @Test
     func aReadOnlyHeaderOffersNoEditing() throws {
         let editing = Editing(Self.tagged)
         defer { editing.close() }

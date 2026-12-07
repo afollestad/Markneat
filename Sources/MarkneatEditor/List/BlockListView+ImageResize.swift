@@ -93,7 +93,7 @@ extension BlockListView {
         let aspect = target.rect.height / max(target.rect.width, 1)
         let pressedGeneration = generation
         var width = target.rect.width
-        followDrag { [self] event in
+        followPress({ [self] event in
             guard event.type != .leftMouseUp, generation == pressedGeneration else {
                 return false
             }
@@ -108,13 +108,14 @@ extension BlockListView {
             width = min(max(grown, Self.minimumImageWidth), target.maxWidth).rounded()
             overlay.preview = NSRect(origin: target.rect.origin, size: CGSize(width: width, height: Self.height(width, aspect)))
             return true
-        }
-        overlay.preview = nil
-        guard generation == pressedGeneration, abs(width - target.rect.width) >= 1 else {
-            return
-        }
-        resizeImage(target, width: Int(width), height: Int(Self.height(width, aspect)))
-        updateImageTarget(at: canvas.convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil))
+        }, then: { [self] in
+            overlay.preview = nil
+            guard generation == pressedGeneration, abs(width - target.rect.width) >= 1 else {
+                return
+            }
+            resizeImage(target, width: Int(width), height: Int(Self.height(width, aspect)))
+            updateImageTarget(at: canvas.convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil))
+        })
     }
 
     /// Whether `target`'s image can take a size where it's written: in text, not where its tag would start an HTML block

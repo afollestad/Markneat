@@ -10,9 +10,12 @@ public enum InsertCommand: String, Sendable, CaseIterable {
     case codeBlock
     case taskList
     case quote
+    /// A field added to the front matter, which the editor's header writes once it's named.
     case frontMatter
     /// A marker at the caret and its note, which the editor adds as two edits (`newFootnote(forMarkerIn:)`).
     case footnote
+    /// A tag added to the front matter, which the editor's header writes once it's typed.
+    case tags
 
     public var title: String {
         switch self {
@@ -34,6 +37,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "Front Matter"
         case .footnote:
             "Footnote"
+        case .tags:
+            "Tags"
         }
     }
 
@@ -57,6 +62,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "doc.badge.gearshape"
         case .footnote:
             "textformat.superscript"
+        case .tags:
+            "tag"
         }
     }
 
@@ -78,29 +85,24 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         case .quote:
             ["blockquote", "citation"]
         case .frontMatter:
-            ["yaml", "metadata", "properties"]
+            ["frontmatter", "yaml", "metadata", "properties", "field"]
         case .footnote:
             ["note", "reference", "endnote"]
+        case .tags:
+            ["tag", "label", "category", "keywords"]
         }
     }
 }
 
 /// Inserting the blocks `InsertCommand` names, with the caret in a leaf.
 extension MarkdownDocument {
-    /// New front matter's text up to the caret. Its middle line isn't empty: `FrontMatterScanner` reads a `---` line
-    /// followed by a blank one as a divider (as a document opening with a divider writes it), so empty YAML wouldn't read
-    /// back, and saving would turn it into two dividers.
-    static let frontMatterOpening = "---\ntitle: "
-
-    /// Whether `command` can be inserted with the caret in leaf `index`: front matter only when the document has none, a
-    /// task list nowhere in a quote, and a link, image or footnote never (the editor inserts its own: a card, chosen
-    /// files, a marker and its note).
+    /// Whether `command` can be inserted with the caret in leaf `index`: a task list nowhere in a quote, and a link,
+    /// image, footnote, field or tag never (the editor inserts its own: a card, chosen files, a marker and its note, the
+    /// front matter header's inputs).
     public func canInsert(_ command: InsertCommand, at index: Int) -> Bool {
         switch command {
-        case .link, .image, .footnote:
+        case .link, .image, .footnote, .frontMatter, .tags:
             return false
-        case .frontMatter:
-            return leaves.first?.kind != .frontMatter
         case .divider, .codeBlock, .quote, .table:
             return leaves.indices.contains(index)
         case .taskList:
@@ -116,17 +118,12 @@ extension MarkdownDocument {
     /// Inserts the block `command` makes for the caret in leaf `index`: an empty paragraph (or empty container's block)
     /// there becomes it; otherwise it goes right after that leaf (after the last row of a table), in its containers, in
     /// an empty paragraph already there or a new one.
-    /// Front matter always goes first in the document. Returns where the caret goes (inside the new code block, item, or
-    /// quote; in a new table's first header cell; on the empty paragraph after a divider; at the end of front matter's
-    /// middle line), or nil when it doesn't apply.
+    /// Returns where the caret goes (inside the new code block, item, or quote; in a new table's first header cell; on
+    /// the empty paragraph after a divider), or nil when it doesn't apply.
     @discardableResult
     public mutating func insert(_ command: InsertCommand, at index: Int) -> DocumentPosition? {
         guard canInsert(command, at: index) else {
             return nil
-        }
-        if command == .frontMatter {
-            insert([(kind: .frontMatter, content: .text(Self.frontMatterOpening + "\n---"))], at: 0, containers: .root)
-            return DocumentPosition(index: 0, offset: Self.frontMatterOpening.utf16.count)
         }
         let end = blockEnd(at: index)
         let target = isEmptyBlock(at: index) ? index : emptyParagraph(after: end) ?? insertParagraph(after: end)
@@ -149,7 +146,7 @@ extension MarkdownDocument {
             } else {
                 makeListItem(at: target, style: .taskList)
             }
-        case .link, .image, .frontMatter, .footnote:
+        case .link, .image, .frontMatter, .footnote, .tags:
             return nil
         }
         return DocumentPosition(index: target, offset: 0)

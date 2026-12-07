@@ -55,6 +55,25 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// A tag typed in the header, its front matter yet to be made or not, is in the text source mode shows.
+    @Test(arguments: [false, true])
+    @MainActor
+    func enteringSourceModeKeepsATypedTag(withFrontMatter: Bool) async throws {
+        let text = withFrontMatter ? "---\ntitle: Trip\n---\n\nOne.\n" : "One.\n"
+        let hosted = try await HostedWorkspace(files: ["Note.md": text], open: "Note.md")
+        defer { hosted.close() }
+        let list = try await hosted.list()
+        list.placeCaret(at: DocumentPosition(index: withFrontMatter ? 1 : 0, offset: 2))
+        list.insertBlock(.tags)
+        let field = try #require(list.frontMatterHeader?.host.field(for: .newTag))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("beach", replacementRange: editor.selectedRange())
+
+        await hosted.window.toggleSource()
+        #expect(await hosted.settle { hosted.window.document?.editor.textView?.string.contains("tags: [beach]") == true })
+        await hosted.window.deactivate()
+    }
+
     /// Source mode takes up the rendered view's caret, or the start of what it shows selected, scrolled into view, with
     /// the keyboard: typing goes on where the person was, not at the file's top.
     @Test(arguments: RenderedPlace.allCases)

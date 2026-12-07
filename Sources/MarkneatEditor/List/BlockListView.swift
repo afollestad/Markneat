@@ -100,6 +100,9 @@ public final class BlockListView: NSScrollView {
     var slashMenu: SlashMenuSession?
     /// The front matter header over item 0, once a document has shown one (`BlockListView+FrontMatter.swift`).
     var frontMatterHeader: FrontMatterHeaderSession?
+    /// Set while a press is followed (`followPress`), which runs `afterPress` once it ends.
+    var isFollowingPress = false
+    var afterPress: [() -> Void] = []
     private var findMatchesObservation: NSKeyValueObservation?
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).

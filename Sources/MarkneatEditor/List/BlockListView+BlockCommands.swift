@@ -89,7 +89,8 @@ extension BlockListView {
     }
 
     /// Insert ▸ and the slash menu: the block `command` makes at the caret's block (an empty paragraph becomes it), the
-    /// caret going into it. A link is edited in its card instead, and images are chosen in a panel.
+    /// caret going into it. A link is edited in its card instead, images are chosen in a panel, and a field or tag is
+    /// typed in the front matter header.
     func insertBlock(_ command: InsertCommand) {
         if command == .link {
             editLink()
@@ -103,6 +104,10 @@ extension BlockListView {
             insertFootnote()
             return
         }
+        if command == .frontMatter || command == .tags {
+            beginFrontMatter(command)
+            return
+        }
         commitMarkedText()
         guard isEditable, let leaves = commandLeaves(), let document, document.canInsert(command, at: leaves.upperBound - 1) else {
             NSSound.beep()
@@ -110,7 +115,7 @@ extension BlockListView {
         }
         let leafIndex = leaves.upperBound - 1
         var caret: DocumentPosition?
-        let committed = commitStructural(touching: command == .frontMatter ? 0 : leafIndex, named: command.title, diffing: true) {
+        let committed = commitStructural(touching: leafIndex, named: command.title, diffing: true) {
             reconcile([leafIndex], in: &$0)
             caret = $0.insert(command, at: leafIndex)
         }
@@ -126,6 +131,9 @@ extension BlockListView {
         }
         if command == .image {
             return canInsertImages
+        }
+        if command == .frontMatter || command == .tags {
+            return canBeginFrontMatter(command)
         }
         guard isEditable, let leaves = commandLeaves(), let document else {
             return false

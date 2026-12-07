@@ -145,6 +145,12 @@ public final class EditorController {
         listView?.commitFrontMatterValue()
     }
 
+    /// Lands a new tag or field typed in the front matter header, which ends its input, as the file goes: not in
+    /// `finishComposition`, as a save or a pause in typing would take the keyboard from it.
+    public func finishFrontMatterInput() {
+        listView?.finishFrontMatterEditing(discarding: false)
+    }
+
     /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
     /// block: what `commit` does when the document changed under the view. Whether undo survives is
     /// `takeUndo(from:to:reread:)`'s to say.
@@ -315,6 +321,7 @@ public final class EditorController {
               responder.isDescendant(of: view.canvas) else {
             return
         }
+        finishFrontMatterInput()
         window.makeFirstResponder(nil)
     }
 
@@ -386,6 +393,7 @@ public final class EditorController {
         // closing window takes the view down before the app's own commit (`finishComposition`) can reach it.
         view.commitMarkedText()
         view.commitFrontMatterValue()
+        view.finishFrontMatterEditing(discarding: false)
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
         view.writingTools.personWillEdit()
         place = view.topPlace()

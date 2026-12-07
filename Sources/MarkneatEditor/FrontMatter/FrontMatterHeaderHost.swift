@@ -7,10 +7,14 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     private let actions: FrontMatterHeaderActions
     /// Where its fields' typing is undone: the canvas it sits in would take it to the document's.
     private let fieldsUndo: () -> UndoManager?
+    /// The document's undo, for a step its inputs have none of their own to undo before: a tag just entered, its pill
+    /// still open for the next.
+    private weak var canvas: BlockListCanvas?
     private(set) var content = FrontMatterHeaderContent()
 
-    init(actions: FrontMatterHeaderActions, fieldsUndo: @escaping () -> UndoManager?) {
+    init(actions: FrontMatterHeaderActions, canvas: BlockListCanvas, fieldsUndo: @escaping () -> UndoManager?) {
         self.actions = actions
+        self.canvas = canvas
         self.fieldsUndo = fieldsUndo
         controller = NSHostingController(rootView: FrontMatterHeader(content: FrontMatterHeaderContent(), actions: actions))
         // The list sizes the host from `height(fittingWidth:)`; left to size itself, it would fight the slot's frame.
@@ -34,23 +38,48 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     }
 
     @objc func undo(_ sender: Any?) {
-        fieldsUndo()?.undo()
+        if let undo = fieldsUndo(), undo.canUndo {
+            undo.undo()
+        } else {
+            documentStep { $0.undo(sender) }
+        }
     }
 
+    /// Not the document's while the input holds typing of its own: its text would go for an older step, as a text view's
+    /// typing ends what it could redo.
     @objc func redo(_ sender: Any?) {
-        fieldsUndo()?.redo()
+        if let undo = fieldsUndo(), undo.canRedo {
+            undo.redo()
+        } else if fieldsUndo()?.canUndo != true {
+            documentStep { $0.redo(sender) }
+        }
+    }
+
+    /// The input lets go first, holding nothing typed: left as the step puts its caret back, it would commit the text
+    /// it holds over the field the step restored.
+    private func documentStep(_ step: (BlockListCanvas) -> Void) {
+        guard let canvas else {
+            return
+        }
+        canvas.list?.finishFrontMatterEditing(discarding: true)
+        step(canvas)
     }
 
     func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         let undo = fieldsUndo()
         switch item.action {
-        case #selector(undo(_:)):
+        case #selector(undo(_:)) where undo?.canUndo == true:
             // Named here, or the menu keeps the name the document's last step gave it.
             (item as? NSMenuItem)?.title = undo?.undoMenuItemTitle ?? "Undo"
-            return undo?.canUndo ?? false
-        case #selector(redo(_:)):
+            return true
+        case #selector(redo(_:)) where undo?.canRedo == true:
             (item as? NSMenuItem)?.title = undo?.redoMenuItemTitle ?? "Redo"
-            return undo?.canRedo ?? false
+            return true
+        case #selector(redo(_:)) where undo?.canUndo == true:
+            (item as? NSMenuItem)?.title = "Redo"
+            return false
+        case #selector(undo(_:)), #selector(redo(_:)):
+            return canvas?.validateUserInterfaceItem(item) ?? false
         default:
             return true
         }

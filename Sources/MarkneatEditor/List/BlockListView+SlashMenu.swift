@@ -145,8 +145,14 @@ extension BlockListView {
             switch item {
             case .style(let style):
                 return document.canApply(style, to: menu.leaf..<(menu.leaf + 1))
+            case .insert(.link):
+                return true
+            case .insert(.image):
+                return canInsertImages
+            case .insert(let command) where command == .frontMatter || command == .tags:
+                return canBeginFrontMatter(command)
             case .insert(let command):
-                return command == .link || (command == .image ? canInsertImages : document.canInsert(command, at: menu.leaf))
+                return document.canInsert(command, at: menu.leaf)
             }
         }
         guard !items.isEmpty else {
@@ -161,7 +167,7 @@ extension BlockListView {
     }
 
     /// Takes the menu's `row`: the `/` and its word go, and the paragraph becomes the block chosen, as one undo step (a
-    /// link's card opens once they've gone).
+    /// link's card, or the front matter header's input, opens once they've gone).
     private func chooseSlashItem(_ row: Int) {
         guard let menu = slashMenu, menu.items.indices.contains(row) else {
             return
@@ -183,20 +189,25 @@ extension BlockListView {
             switch item {
             case .style(let style):
                 caret = document.apply(style, to: leafIndex..<(leafIndex + 1)).map { DocumentPosition(index: $0.lowerBound, offset: 0) } ?? caret
-            case .insert(let command) where command != .link && command != .image:
-                caret = document.insert(command, at: leafIndex)
-            case .insert:
+            case .insert(.link), .insert(.image), .insert(.frontMatter), .insert(.tags):
                 break
+            case .insert(let command):
+                caret = document.insert(command, at: leafIndex)
             }
         }
         guard committed, let caret else {
             return
         }
         placeCaret(at: caret)
-        if case .insert(.link) = item {
+        switch item {
+        case .insert(.link):
             editLink()
-        } else if case .insert(.image) = item {
+        case .insert(.image):
             chooseImagesToInsert()
+        case .insert(let command) where command == .frontMatter || command == .tags:
+            beginFrontMatter(command)
+        default:
+            break
         }
     }
 }
@@ -208,7 +219,8 @@ enum SlashItem: Equatable {
 
     static let all: [SlashItem] = [
         .style(.heading(1)), .style(.heading(2)), .style(.heading(3)), .style(.bulletedList), .style(.numberedList), .style(.taskList),
-        .style(.quote), .style(.codeBlock), .insert(.table), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter)
+        .style(.quote), .style(.codeBlock), .insert(.table), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter),
+        .insert(.tags)
     ]
 
     var title: String {

@@ -6,19 +6,19 @@ import Testing
 
 /// Front matter edited in its header: values, tags and fields, each change one undo step.
 extension EditorWindowTests {
-    nonisolated private static let fielded = "---\ntitle: Trip\ntags: [lisbon, food]\ncity: Lisbon\n---\n\nBody text.\n"
+    nonisolated static let fielded = "---\ntitle: Trip\ntags: [lisbon, food]\ncity: Lisbon\n---\n\nBody text.\n"
 
-    private static func host(_ editing: Editing) throws -> FrontMatterHeaderHost {
+    static func host(_ editing: Editing) throws -> FrontMatterHeaderHost {
         try #require(editing.list.frontMatterHeader?.host)
     }
 
-    private static func valueInput(_ editing: Editing, _ key: String) throws -> FrontMatterInput {
+    static func valueInput(_ editing: Editing, _ key: String) throws -> FrontMatterInput {
         let row = try #require(try host(editing).content.rows.first { $0.id.key == key })
         return .value(row.id)
     }
 
     /// Gives `input` the keyboard and types `text` over what it holds.
-    private static func type(_ text: String, into input: FrontMatterInput, _ editing: Editing) throws {
+    static func type(_ text: String, into input: FrontMatterInput, _ editing: Editing) throws {
         let field = try #require(try host(editing).field(for: input))
         editing.window.makeFirstResponder(field)
         let editor = try #require(field.currentEditor() as? NSTextView)
@@ -26,16 +26,16 @@ extension EditorWindowTests {
         editor.insertText(text, replacementRange: editor.selectedRange())
     }
 
-    private static func press(_ selector: Selector, _ editing: Editing) throws {
+    static func press(_ selector: Selector, _ editing: Editing) throws {
         try #require(editing.window.firstResponder as? NSTextView).doCommand(by: selector)
     }
 
-    private static func editingInput(_ editing: Editing) throws -> FrontMatterInput? {
+    static func editingInput(_ editing: Editing) throws -> FrontMatterInput? {
         try host(editing).editingField?.input
     }
 
     /// Lets work the header put off to the next turn of the main queue run.
-    private static func settle() async {
+    static func settle() async {
         await withCheckedContinuation { done in
             DispatchQueue.main.async {
                 done.resume()
@@ -207,17 +207,18 @@ extension EditorWindowTests {
         #expect(editing.markdown.contains("city: Lisboa\n"))
     }
 
-    /// Each input's typing undoes there only: the steps of one already left would replay its ranges over the next's text.
-    @Test
-    func typingLeftInAnotherInputCantBeUndoneHere() throws {
+    /// Out of its window first, the input has ended already, its commit put off to a turn that comes too late.
+    @Test(arguments: [false, true])
+    func aTypedTagLandsAsTheViewGoes(outOfItsWindow: Bool) throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        try Self.type("Porto", into: Self.valueInput(editing, "title"), editing)
-        try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
-        #expect(!editing.list.fieldsUndoManager.canUndo)
-        try Self.type("Lisboa", into: Self.valueInput(editing, "city"), editing)
-        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
-        #expect(!editing.list.fieldsUndoManager.canUndo)
+        editing.list.beginAddingFrontMatterTag()
+        try Self.type("beach", into: .newTag, editing)
+        if outOfItsWindow {
+            editing.list.removeFromSuperview()
+        }
+        editing.controller.detach(editing.list)
+        #expect(editing.markdown.contains("tags: [lisbon, food, beach]"))
     }
 
     @Test
@@ -249,7 +250,7 @@ extension EditorWindowTests {
         #expect(try Self.editingInput(editing) == .newTag)
     }
 
-    /// Leaving the new tag's pill adds what it holds; it goes once its field has finished editing.
+    /// Leaving the new tag's pill adds what it holds on the next turn, as its field has finished editing.
     @Test
     func leavingANewTagAddsIt() async throws {
         let editing = Editing(Self.fielded)
@@ -257,8 +258,8 @@ extension EditorWindowTests {
         editing.list.beginAddingFrontMatterTag()
         try Self.type("beach", into: .newTag, editing)
         editing.place(1, 0)
-        #expect(editing.markdown.contains("tags: [lisbon, food, beach]"))
         await Self.settle()
+        #expect(editing.markdown.contains("tags: [lisbon, food, beach]"))
         #expect(try !Self.host(editing).content.addsTag)
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
     }
@@ -373,28 +374,6 @@ extension EditorWindowTests {
         #expect(try Self.editingInput(editing) == (name.isEmpty ? nil : .newField))
     }
 
-    @Test
-    func typingInAnInputUndoesThere() throws {
-        let editing = Editing(Self.fielded)
-        defer { editing.close() }
-        try Self.type("Porto", into: Self.valueInput(editing, "title"), editing)
-        let editor = try #require(editing.window.firstResponder as? NSTextView)
-        #expect(editor.undoManager === editing.list.fieldsUndoManager)
-        // Edit ▸ Undo goes to the first responder up the chain that takes it: the canvas would undo the document.
-        let undo = #selector(FrontMatterHeaderHost.undo(_:))
-        let target = sequence(first: editor as NSResponder, next: \.nextResponder).first { $0.responds(to: undo) }
-        #expect(try target === Self.host(editing))
-        // Validated there too, not left enabled under the document's step's name.
-        let validated = try #require(target as? NSUserInterfaceValidations)
-        #expect(!validated.validateUserInterfaceItem(UndoItem(action: #selector(FrontMatterHeaderHost.redo(_:)))))
-        editing.list.removeFrontMatter(.removeTag("food"), named: "Remove Tag")
-        let item = NSMenuItem(title: "Undo Remove Tag", action: undo, keyEquivalent: "")
-        #expect(validated.validateUserInterfaceItem(item) == editing.list.fieldsUndoManager.canUndo)
-        #expect(item.title == editing.list.fieldsUndoManager.undoMenuItemTitle)
-        // VoiceOver doesn't take the canvas for the document's focus while the input has the keyboard.
-        #expect(!editing.list.canvas.isAccessibilityFocused())
-    }
-
     @Test(arguments: [false, true])
     func aReloadOrReadOnlyDropsWhatsTyped(readOnly: Bool) throws {
         let editing = Editing(Self.fielded)
@@ -430,14 +409,5 @@ extension EditorWindowTests {
         #expect(editing.list.mounted[0] != nil)
         #expect(try Self.editingInput(editing) == Self.valueInput(editing, "title"))
         #expect(editing.list.documentHasKeyboard == false)
-    }
-}
-
-private final class UndoItem: NSObject, NSValidatedUserInterfaceItem {
-    let action: Selector?
-    let tag = 0
-
-    init(action: Selector) {
-        self.action = action
     }
 }

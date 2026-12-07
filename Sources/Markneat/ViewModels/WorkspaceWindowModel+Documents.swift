@@ -250,6 +250,7 @@ extension WorkspaceWindowModel {
             return true
         }
         autoNameTimer?.cancel()
+        document.renderedEditor.finishFrontMatterInput()
         if let session = document.session {
             var released = false
             // Commits without stopping: a release that fails keeps the file open, still following its session.

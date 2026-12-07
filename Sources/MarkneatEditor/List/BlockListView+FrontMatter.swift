@@ -18,6 +18,15 @@ extension BlockListView {
         var addsField = false
         /// `BlockListView.frontMatterHoldsValue`.
         var holdsValue = false
+        /// The caret a command that opened an input came from, to go back to as the header lets the keyboard go.
+        var returnTo: FrontMatterReturnPlace?
+        /// Item 0's gap, in em, while the header shows with no front matter yet (`syncPendingFrontMatterGap`).
+        var pendingGap: Double?
+
+        /// Whether an input is open in a header with no front matter behind it yet: nothing's written until it commits.
+        func isPending(in document: MarkdownDocument) -> Bool {
+            (addsTag || addsField) && document.leaves.first.map { $0.kind != .frontMatter } == true
+        }
 
         init(host: FrontMatterHeaderHost) {
             self.host = host
@@ -40,10 +49,13 @@ extension BlockListView {
         }
         let header = frontMatterHeaderSession()
         if header.shown?.block != leaf.id || header.shown?.generation != generation {
-            guard let fields = document.frontMatterFields() else {
+            let pending = header.isPending(in: document)
+            let fields = pending ? nil : document.frontMatterFields()
+            guard pending || fields != nil else {
                 return 0
             }
-            var content = FrontMatterHeaderContent(fields: fields, isEditable: isEditable, theme: theme)
+            var content = fields.map { FrontMatterHeaderContent(fields: $0, isEditable: isEditable, theme: theme) }
+                ?? FrontMatterHeaderContent(pendingWithTheme: theme)
             content.addsTag = isEditable && header.addsTag
             content.addsField = isEditable && header.addsField
             if header.host.show(content) {
@@ -69,15 +81,21 @@ extension BlockListView {
         }
     }
 
-    /// Frames the header over item 0's hidden view, or hides it while that isn't mounted or shows the YAML.
-    func positionFrontMatterHeader() {
-        guard let view = mounted[0]?.view, view.rendered?.appearance == .frontMatterHeader else {
+    /// Frames the header over item 0's hidden view, or in its gap while there's no front matter yet, or hides it while
+    /// that isn't mounted or shows the YAML.
+    func positionFrontMatterHeader(_ geometry: ColumnGeometry) {
+        let frame: NSRect
+        if let header = frontMatterHeader, header.pendingGap != nil, let measured = header.measured {
+            frame = NSRect(x: geometry.leading, y: geometry.top, width: geometry.width, height: measured.height)
+        } else if let view = mounted[0]?.view, view.rendered?.appearance == .frontMatterHeader {
+            frame = view.frame
+        } else {
             frontMatterHeader?.host.isHidden = true
             return
         }
         let host = frontMatterHeaderSession().host
-        if host.frame != view.frame {
-            host.frame = view.frame
+        if host.frame != frame {
+            host.frame = frame
         }
         if host.isHidden {
             host.isHidden = false
@@ -99,15 +117,28 @@ extension BlockListView {
     func editFrontMatterSource() {
         commitMarkedText()
         finishFrontMatterEditing(discarding: false)
-        guard isEditable, let document, let leaf = document.leaves.first, showsFrontMatterHeader(leaf),
-              case .text(let text) = document.content(at: 0) else {
+        guard isEditable, let document, let leaf = document.leaves.first, showsFrontMatterHeader(leaf) else {
             return
         }
-        let closer = (text as NSString).range(of: "\n", options: .backwards).location
-        placeCaret(at: DocumentPosition(index: 0, offset: closer == NSNotFound ? 0 : closer))
+        placeCaretAtFrontMatterEnd()
     }
 
-    private func frontMatterHeaderSession() -> FrontMatterHeaderSession {
+    func placeCaretAtFrontMatterEnd() {
+        if let end = frontMatterEnd() {
+            placeCaret(at: end)
+        }
+    }
+
+    /// The end of the front matter's last line before its closing fence.
+    func frontMatterEnd() -> DocumentPosition? {
+        guard let document, document.leaves.first?.kind == .frontMatter, case .text(let text) = document.content(at: 0) else {
+            return nil
+        }
+        let closer = (text as NSString).range(of: "\n", options: .backwards).location
+        return DocumentPosition(index: 0, offset: closer == NSNotFound ? 0 : closer)
+    }
+
+    func frontMatterHeaderSession() -> FrontMatterHeaderSession {
         if let frontMatterHeader {
             return frontMatterHeader
         }
@@ -121,7 +152,7 @@ extension BlockListView {
             inputChanged: { [weak self] input, text in self?.frontMatterInputChanged(input, text: text) },
             inputEnded: { [weak self] input, text, end in self?.frontMatterInputEnded(input, text: text, end: end) }
         )
-        let host = FrontMatterHeaderHost(actions: actions) { [weak self] in
+        let host = FrontMatterHeaderHost(actions: actions, canvas: canvas) { [weak self] in
             self?.fieldsUndoManager
         }
         host.isHidden = true
@@ -130,4 +161,12 @@ extension BlockListView {
         frontMatterHeader = session
         return session
     }
+}
+
+/// Where the keyboard goes back to as the front matter header lets it go (`BlockListView.frontMatterReturnPosition()`).
+struct FrontMatterReturnPlace {
+    let caret: DocumentPosition
+    let block: BlockID
+    /// The block's length then: changed since, an offset in it names another place.
+    let length: Int
 }

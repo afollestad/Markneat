@@ -315,6 +315,7 @@ final class OpenDocument {
     /// already replaced (the reload just hadn't reached the editor) goes, as the reload would have taken it. Only for a
     /// window that's going: a file staying open must keep following its session.
     func finishEditing() async {
+        renderedEditor.finishFrontMatterInput()
         await commitPendingText()
         stop()
         if let session, hasPendingText, loadedReloadCount != session.reloadCount {

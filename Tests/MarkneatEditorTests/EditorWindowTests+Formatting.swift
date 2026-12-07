@@ -262,7 +262,7 @@ extension EditorWindowTests {
     }
 
     @Test
-    func commandsChangingLeavesElsewhereShowThemAfresh() {
+    func commandsChangingLeavesElsewhereShowThemAfresh() throws {
         let editing = Editing("Intro\n\n- one\n- two\n- three\n\n# A\n\nB\n\n## C\n")
         defer { editing.close() }
         // Numbered List from the third item renumbers the whole list.
@@ -275,13 +275,17 @@ extension EditorWindowTests {
         editing.list.applyBlockStyle(.paragraph)
         #expect(editing.markdown.hasSuffix("A\n\nB\n\nC\n"))
         Self.expectViewsMatchModel(editing)
-        // Front matter from the slash menu, far from the top.
+        // A front matter field from the slash menu, far from the top, written once it's named.
         editing.place(6, Int.max)
         editing.press(#selector(NSResponder.insertNewline(_:)))
         Self.typeEach("/front", in: editing)
         editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(try Self.editingInput(editing) == .newField)
+        try Self.type("title", into: .newField, editing)
+        try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
         #expect(editing.document.leaves[0].kind == .frontMatter)
         Self.expectViewsMatchModel(editing)
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
         editing.controller.undoManager.undo()
         Self.expectViewsMatchModel(editing)
         editing.controller.undoManager.undo()

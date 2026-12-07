@@ -342,7 +342,9 @@ private struct InsertCommands: View {
             EditorCommandButtons(commands: [.link, .insertImage], validatingIn: validatingIn)
             Divider()
             EditorCommandButtons(
-                commands: [.insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter, .insertFootnote],
+                commands: [
+                    .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter, .insertTags, .insertFootnote
+                ],
                 validatingIn: validatingIn
             )
         }

@@ -35,6 +35,8 @@ enum WelcomeTemplate {
     - ⌘K adds or edits a link, a click on one edits it, and ⌘-click opens it
     - Insert ▸ Footnote puts a footnote's marker where you are and its note at the end; ⌘-click a marker to see its \
     note, and click the note's ↩ to go back
+    - Front matter shows as fields to edit and tags to add or remove; type `/tags` to tag a note, `/frontmatter` to \
+    add a field, or click Edit YAML to change it as written
     - In a list, Tab and ⇧Tab move an item in and out, and Return on an empty item ends the list
     - Drag a block by the handle beside it, or move it with ⌥⌘↑ and ⌥⌘↓
     - Type ```` ``` ```` and Return for a code block, and `---` and Return for a divider; ⌘Return leaves code

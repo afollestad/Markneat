@@ -313,21 +313,15 @@ extension DocumentEditTests {
         #expect(document.leaves.count > 2)
     }
 
-    /// Front matter goes first, with the caret where its first key's value goes; a document has one at most.
+    /// The header writes a field or tag once it's named (`editFrontMatter`), and a link is edited in its card.
     @Test
-    func frontMatterGoesFirstOnce() {
+    func theEditorInsertsItsOwnFieldsTagsAndLinks() {
         var document = MarkdownParser.parse(SourceBuffer("Body\n"))
-        #expect(document.canInsert(.frontMatter, at: 0))
-        #expect(document.insert(.frontMatter, at: 0) == DocumentPosition(index: 0, offset: 11))
-        #expect(document.leaves[0].kind == .frontMatter)
-        #expect(written(document) == "---\ntitle: \n---\n\nBody\n")
-        #expect(readsBack(document))
-        #expect(!document.canInsert(.frontMatter, at: 1))
-        #expect(document.insert(.frontMatter, at: 1) == nil)
-        let parsed = MarkdownParser.parse(SourceBuffer("---\ntitle: x\n---\n\nBody\n"))
-        #expect(!parsed.canInsert(.frontMatter, at: 1))
-        // A link is the editor's own to insert.
-        #expect(!parsed.canInsert(.link, at: 1))
+        for command in [InsertCommand.frontMatter, .tags, .link] {
+            #expect(!document.canInsert(command, at: 0))
+            #expect(document.insert(command, at: 0) == nil)
+        }
+        #expect(written(document) == "Body\n")
     }
 
     /// Every style on every block and pair of blocks, and every insert at every block, of a document with every kind of
