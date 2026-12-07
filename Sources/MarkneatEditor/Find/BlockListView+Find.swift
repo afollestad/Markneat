@@ -79,6 +79,15 @@ extension BlockListView {
               var last = DocumentText(document).position(at: NSMaxRange(range)) else {
             return
         }
+        if frontMatterHeaderHasKeyboard {
+            // A value typed in the header commits as the match takes the keyboard, changing only the front matter's text:
+            // a match there is from the text before, which the commit told the finder changed, so its next action finds
+            // it afresh.
+            finishFrontMatterEditing(discarding: false)
+            guard first.index > 0 || self.document?.leaves.isIdentical(to: document.leaves) == true else {
+                return
+            }
+        }
         if last.index != first.index {
             last = DocumentPosition(index: first.index, offset: length(ofLeaf: first.index))
         }

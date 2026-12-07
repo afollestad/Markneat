@@ -36,6 +36,9 @@ extension BlockListView {
               showsRendered(document.leaves[leafIndex]) else {
             return
         }
+        if leafIndex == 0 {
+            finishFrontMatterEditing(discarding: false)
+        }
         let previous = revealedBlock
         revealedBlock = document.leaves[leafIndex].id
         // Hidden as the header shows again, the YAML's view would drop the keyboard to the window, where find leaves no caret.

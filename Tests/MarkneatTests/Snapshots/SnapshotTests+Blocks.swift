@@ -49,6 +49,13 @@ extension SnapshotTests {
         assertBothAppearances(BlockDocument(markdown: Self.blockDocument, revealsFrontMatter: true), size: CGSize(width: 620, height: 600))
     }
 
+    /// The header's inputs for a new tag, after the pills, and a new field's name, under the rows.
+    @Test
+    @MainActor
+    func addingToFrontMatter() {
+        assertBothAppearances(BlockDocument(markdown: Self.blockDocument, addsToFrontMatter: true), size: CGSize(width: 620, height: 420))
+    }
+
     /// Footnote markers, each its label raised and smaller in the accent, in a heading, a paragraph, italic and bold
     /// text, and a table's cell, no line taller for one; a label no note defines shows as typed. The notes show rendered
     /// in place, each hanging past its label's marker with a link back, one holding a list and one a marker of its own.
@@ -89,6 +96,7 @@ private struct BlockDocument: NSViewRepresentable {
     let markdown: String
     var revealsFirstNote = false
     var revealsFrontMatter = false
+    var addsToFrontMatter = false
 
     func makeNSView(context: Context) -> BlockListView {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
@@ -100,6 +108,10 @@ private struct BlockDocument: NSViewRepresentable {
         }
         if revealsFrontMatter {
             list.revealSource(ofLeaf: 0)
+        }
+        if addsToFrontMatter {
+            list.beginAddingFrontMatterTag()
+            list.beginAddingFrontMatterField()
         }
         return list
     }

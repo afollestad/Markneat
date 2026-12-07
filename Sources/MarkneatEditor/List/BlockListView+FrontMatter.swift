@@ -10,7 +10,14 @@ extension BlockListView {
         let host: FrontMatterHeaderHost
         /// The block and generation whose front matter the host shows, until an edit to the block (`forget`).
         var shown: (block: BlockID, generation: Int)?
+        /// The fields the host shows, which its rows' IDs name (`commitFrontMatter`).
+        var fields: FrontMatterFields?
         var measured: (width: CGFloat, height: CGFloat)?
+        /// Whether the new tag's pill, or the new field's row, shows (`beginAddingFrontMatterTag`).
+        var addsTag = false
+        var addsField = false
+        /// `BlockListView.frontMatterHoldsValue`.
+        var holdsValue = false
 
         init(host: FrontMatterHeaderHost) {
             self.host = host
@@ -36,10 +43,14 @@ extension BlockListView {
             guard let fields = document.frontMatterFields() else {
                 return 0
             }
-            if header.host.show(FrontMatterHeaderContent(fields: fields, isEditable: isEditable, theme: theme)) {
+            var content = FrontMatterHeaderContent(fields: fields, isEditable: isEditable, theme: theme)
+            content.addsTag = isEditable && header.addsTag
+            content.addsField = isEditable && header.addsField
+            if header.host.show(content) {
                 header.measured = nil
             }
             header.shown = (leaf.id, generation)
+            header.fields = fields
         }
         if let measured = header.measured, abs(measured.width - width) <= 0.25 {
             return measured.height
@@ -87,6 +98,7 @@ extension BlockListView {
     /// Edit YAML: the caret goes to the end of the last field, the YAML showing in the header's place.
     func editFrontMatterSource() {
         commitMarkedText()
+        finishFrontMatterEditing(discarding: false)
         guard isEditable, let document, let leaf = document.leaves.first, showsFrontMatterHeader(leaf),
               case .text(let text) = document.content(at: 0) else {
             return
@@ -99,8 +111,18 @@ extension BlockListView {
         if let frontMatterHeader {
             return frontMatterHeader
         }
-        let host = FrontMatterHeaderHost { [weak self] in
-            self?.editFrontMatterSource()
+        let actions = FrontMatterHeaderActions(
+            editYAML: { [weak self] in self?.editFrontMatterSource() },
+            addTag: { [weak self] in self?.beginAddingFrontMatterTag() },
+            addField: { [weak self] in self?.beginAddingFrontMatterField() },
+            removeTag: { [weak self] tag in self?.removeFrontMatter(.removeTag(tag), named: "Remove Tag") },
+            removeField: { [weak self] id in self?.removeFrontMatter(.removeField(id), named: "Remove Field") },
+            inputTookKeyboard: { [weak self] in self?.frontMatterInputTookKeyboard() },
+            inputChanged: { [weak self] input, text in self?.frontMatterInputChanged(input, text: text) },
+            inputEnded: { [weak self] input, text, end in self?.frontMatterInputEnded(input, text: text, end: end) }
+        )
+        let host = FrontMatterHeaderHost(actions: actions) { [weak self] in
+            self?.fieldsUndoManager
         }
         host.isHidden = true
         canvas.addSubview(host)

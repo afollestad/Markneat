@@ -223,7 +223,7 @@ extension BlockListView {
         // The selection or caret while the document's text has the keyboard; with it moved on meanwhile (the find bar,
         // the sidebar, Esc selecting blocks whole), the caret the block that last had it keeps, not a find's match or the
         // blocks Esc selected, and the keyboard stays where it went.
-        let hasKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false
+        let hasKeyboard = documentHasKeyboard
         let shown = hasKeyboard && blockSelection == nil ? document.flatMap(pasteTarget(in:)) : nil
         guard isEditable, let document, var target = shown ?? keyboardBlock.flatMap(selectedRange(in:)) else {
             discard()

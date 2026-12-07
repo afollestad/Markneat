@@ -22,7 +22,7 @@ extension EditorWindowTests {
         let fields = try #require(editing.document.frontMatterFields(), sourceLocation: sourceLocation)
         let content = FrontMatterHeaderContent(fields: fields, isEditable: list.isEditable, theme: list.theme)
         #expect(header.host.content == content, sourceLocation: sourceLocation)
-        let fresh = NSHostingController(rootView: FrontMatterHeader(content: content) {})
+        let fresh = NSHostingController(rootView: FrontMatterHeader(content: content, actions: FrontMatterHeaderActions()))
         let height = fresh.sizeThatFits(in: NSSize(width: view.frame.width, height: .greatestFiniteMagnitude)).height.rounded(.up)
         #expect(view.isHidden && !header.host.isHidden && view.host == nil, sourceLocation: sourceLocation)
         #expect(header.host.frame == view.frameInList, sourceLocation: sourceLocation)

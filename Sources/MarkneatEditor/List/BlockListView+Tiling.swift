@@ -144,15 +144,22 @@ extension BlockListView {
         let ends = (isEditable ? selection.map { [$0.anchor.index, $0.focus.index] } ?? [] : []).filter { leafIndex in
             leafIndex < document.leaves.count && segmented[document.leaves[leafIndex].id] == nil
         }
-        // A link's card follows its block (`positionLinkCard()`), and would close with it, losing what's typed in it.
+        // A link's card follows its block (`positionLinkCard()`), and would close with it, losing what's typed in it, as
+        // the header would with what's typed in its inputs.
         let card = linkCard.map { index.firstItem(ofLeaf: $0.leaf) }
+        let header = frontMatterHeaderHasKeyboard ? 0 : nil
         for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf)
-            && item != card {
+            && item != card && item != header {
             pool.enqueue(block.view)
             mounted[item] = nil
         }
         var changed = false
         for item in first...last where mount(item, document, geometry) {
+            changed = true
+        }
+        // Mounted again too, off screen: an edit to the front matter puts away the view the header stands over, whose host
+        // would hide with its input's keyboard.
+        if let header, mounted[header] == nil, mount(header, document, geometry) {
             changed = true
         }
         // A block pinned off screen (the caret's) follows a new text size or editability too.

@@ -137,10 +137,12 @@ public final class EditorController {
         }
     }
 
-    /// Commits an input method's composition, so it isn't lost to a mode switch, a file switch, or a save before
-    /// quitting. (A reload waits for it on its own: the composition counts as an uncommitted edit, `onComposingChange`.)
+    /// Commits an input method's composition, and a value being typed in the front matter header, so neither is lost to a
+    /// mode switch, a file switch, or a save before quitting. (A reload waits for a composition on its own: it counts as an
+    /// uncommitted edit, `onComposingChange`.)
     public func finishComposition() {
         listView?.commitMarkedText()
+        listView?.commitFrontMatterValue()
     }
 
     /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
@@ -183,9 +185,9 @@ public final class EditorController {
     }
 
     /// Whether an input method is composing in the view, or one just emptied left a change not yet in the document
-    /// (`BlockListView.isComposing`).
+    /// (`BlockListView.isComposing`), or a front matter value being typed differs from it (`frontMatterHoldsValue`).
     public var isComposing: Bool {
-        listView?.isComposing ?? false
+        (listView?.isComposing ?? false) || (listView?.frontMatterHoldsValue ?? false)
     }
 
     /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows
@@ -319,8 +321,13 @@ public final class EditorController {
     /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
     /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
     /// block it showed takes the keyboard again where that block still is (`BlockListView.restoreKeptPlace()`, which
-    /// gives it the keyboard), or else the view, with no caret, as after a reload.
+    /// gives it the keyboard), or else the view, with no caret, as after a reload. A front matter header's input gone
+    /// since (a new tag's or field's goes as it loses the keyboard), or hidden with its header scrolled away, gives it
+    /// to the view too.
     public func keyboardReturn(for responder: NSView) -> NSView {
+        if let view = listView, responder is FrontMatterInputField, responder.window == nil || responder.isHiddenOrHasHiddenAncestor {
+            return view.canvas
+        }
         guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.keyboardBlock !== block else {
             return responder
         }
@@ -375,9 +382,10 @@ public final class EditorController {
         guard listView === view else {
             return
         }
-        // A composition still open lands in this file before the view goes: a closing window takes the view down
-        // before the app's own commit (`finishComposition`) can reach it.
+        // A composition still open, or a front matter value being typed, lands in this file before the view goes: a
+        // closing window takes the view down before the app's own commit (`finishComposition`) can reach it.
         view.commitMarkedText()
+        view.commitFrontMatterValue()
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
         view.writingTools.personWillEdit()
         place = view.topPlace()

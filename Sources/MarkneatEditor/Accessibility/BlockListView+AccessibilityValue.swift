@@ -132,7 +132,7 @@ extension BlockListView {
     /// puts it (`keepingOffsets`). A refusal there beeps.
     private func typeValueText(_ range: NSRange, _ string: String) {
         // The keyboard elsewhere, or the canvas holding it with nothing selected, where nothing would go in.
-        let inDocument = (window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false
+        let inDocument = documentHasKeyboard
         if !inDocument || (caretPosition() == nil && selection == nil && blockSelection == nil) {
             takeKeyboardForAccessibility()
         }

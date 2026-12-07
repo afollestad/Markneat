@@ -86,7 +86,7 @@ extension BlockListView {
             return
         }
         // The document takes the keyboard, as a press on its text would, so Undo reaches the resize.
-        if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
+        if !documentHasKeyboard {
             window?.makeFirstResponder(canvas)
         }
         let start = canvas.convert(event.locationInWindow, from: nil)

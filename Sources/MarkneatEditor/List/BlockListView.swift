@@ -128,6 +128,7 @@ public final class BlockListView: NSScrollView {
             if newValue != isEditable {
                 // Re-showing its block would drop a composition.
                 commitMarkedText()
+                finishFrontMatterEditing(discarding: true)
             }
         }
         didSet {
@@ -301,6 +302,7 @@ public final class BlockListView: NSScrollView {
         stickyX = nil
         selection = nil
         blockSelection = nil
+        finishFrontMatterEditing(discarding: true)
         // Its blocks are the document's before; the keyboard a link's card had stays in the document.
         let cardHadKeyboard = linkCardHasKeyboard
         closeLinkCard()

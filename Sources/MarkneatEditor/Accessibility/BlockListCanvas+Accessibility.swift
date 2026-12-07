@@ -36,7 +36,7 @@ extension BlockListCanvas {
         guard let responder = window?.firstResponder as? NSView else {
             return false
         }
-        return responder.isDescendant(of: self)
+        return responder.isDescendant(of: self) && list?.frontMatterHeaderHasKeyboard != true
     }
 
     override func accessibilityValue() -> Any? {

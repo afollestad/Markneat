@@ -70,6 +70,8 @@ public enum EditorMetrics {
     /// text.
     public static let frontMatterDetailScale: CGFloat = 0.88
     public static let frontMatterTagInset = CGSize(width: 0.55, height: 0.15)
+    /// The width of the pill a new tag is typed in, in em: fixed, so typing never reflows the header.
+    public static let frontMatterNewTagWidth: CGFloat = 8
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {

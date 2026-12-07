@@ -399,7 +399,7 @@ extension BlockListView {
     /// keyboard, so the scroll keys still work.
     func placeCaretOrTakeKeyboard(at position: DocumentPosition) {
         placeCaret(at: position)
-        if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
+        if !documentHasKeyboard {
             window?.makeFirstResponder(canvas)
         }
     }
@@ -416,7 +416,7 @@ extension BlockListView {
         if let first {
             restoreCaret(at: DocumentPosition(index: first.leaf, offset: 0))
         }
-        if !((window?.firstResponder as? NSView)?.isDescendant(of: canvas) ?? false) {
+        if !documentHasKeyboard {
             window?.makeFirstResponder(canvas)
         }
     }

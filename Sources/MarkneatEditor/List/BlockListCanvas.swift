@@ -127,8 +127,12 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         }
     }
 
-    @objc private func windowKeyStateChanged() {
+    @objc private func windowKeyStateChanged(_ notification: Notification) {
         highlightNeedsDisplay()
+        if notification.name == NSWindow.didResignKeyNotification {
+            // A changed value left in a header input holds the file's saves until it lands (`frontMatterHoldsValue`).
+            list?.commitFrontMatterValue()
+        }
     }
 
     private func highlightNeedsDisplay() {
