@@ -32,8 +32,13 @@ struct BlockWalker {
     let source: SourceBuffer
     /// The absolute line index of the parsed text's first line.
     let firstLine: Int
+    /// Paragraphs and headings of this many source bytes or more keep the display text their measure reads.
+    let minimumTextBytes: Int
     var identifiers: IdentifierAllocator
     var leaves: [ParsedLeaf] = []
+    /// Large paragraphs' and headings' display texts, by first line (`appendInlineLeaf`): apart from `leaves`, whose
+    /// every leaf would otherwise hold room for one.
+    var texts: [Int: String] = [:]
     /// Every reference definition found, in document order.
     var definitions: [ParsedDefinition] = []
     /// The first line of the footnote leaf the walk last read the end of, and the last line cmark-gfm gives the note it
@@ -44,15 +49,20 @@ struct BlockWalker {
     /// (`isFootnoteDefinition(_:path:startingOn:)`). An item nested in it replaces it, but by then its own first block is walked.
     var taskBoxLine: (itemID: UInt64, line: Int)?
 
-    init(source: SourceBuffer, firstLine: Int, identifiers: IdentifierAllocator) {
+    init(source: SourceBuffer, firstLine: Int, identifiers: IdentifierAllocator, minimumTextBytes: Int) {
         self.source = source
         self.firstLine = firstLine
+        self.minimumTextBytes = minimumTextBytes
         self.identifiers = identifiers
     }
 
     /// Walks the parsed tree's root.
     mutating func walk(_ document: CMarkNode) {
         walkChildren(document.children, path: .root, lines: firstLine...max(firstLine, absoluteLine(document.endLine)))
+        // cmark resolved the chunk's links against its own definitions, which the document's table may not hold.
+        if !definitions.isEmpty {
+            texts = [:]
+        }
     }
 
     /// Walks `node`, which starts on line `start` and ends by line `lastLine` at the latest.
@@ -72,14 +82,14 @@ struct BlockWalker {
                 appendLeaf(.raw(.footnoteDefinition), node: node, path: path, span: span, summary: .zero)
                 measureTextLeaf()
             } else {
-                appendLeaf(.paragraph, node: node, path: path, span: span, summary: measure(node))
+                appendInlineLeaf(.paragraph, node: node, path: path, span: span)
                 if !foldParagraphIntoFootnote() {
                     splitLeadingDefinitions()
                 }
             }
         case CMARK_NODE_HEADING:
             let style: HeadingStyle = node.isSetextHeading ? .setext : .atx(closed: headingIsClosed(node))
-            appendLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span, summary: measure(node))
+            appendInlineLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span)
             if style == .setext {
                 trimTrailingBlankLines()
                 trimLinePastUnderline()
@@ -125,6 +135,28 @@ struct BlockWalker {
         let content = ContentExtractor(source: source).extract(kind: last.kind, containers: last.containers, range: source.range(ofLines: last.lines))
         last.summary = InlineMeasure.measureText(String(utf8: content.text), countsWords: false)
         leaves.append(last)
+    }
+
+    /// Appends a paragraph or heading measured from `node`'s inlines. One of `minimumTextBytes` or more is read as its display
+    /// text instead, which the leaf keeps (`MarkdownDocument.parsedText(of:)`) rather than the editor parsing it again.
+    private mutating func appendInlineLeaf(_ kind: LeafKind, node: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) {
+        appendLeaf(kind, node: node, path: path, span: span, summary: .zero)
+        guard var last = leaves.popLast() else {
+            return
+        }
+        defer { leaves.append(last) }
+        // Not a paragraph a table split off (no position, `startLine(of:at:)`): cmark-gfm read its `\|`s as `|`s.
+        if node.startLine > 0, source.range(ofLines: last.lines).count >= minimumTextBytes {
+            // Footnotes are off in the walk's tree, so only a node shown as its source needs the content it isn't given.
+            var builder = InlineBuilder(textOf: [])
+            builder.build(node)
+            if !builder.needsSource {
+                last.summary = InlineMeasure.measureText(builder.text, wordText: PlainTextProjection.blanking(builder.rawRanges, in: builder.text))
+                texts[last.lines.lowerBound] = builder.text
+                return
+            }
+        }
+        last.summary = measure(node)
     }
 
     /// Walks the children of a container spanning `lines`, each limited to end before the next one starts, and claims

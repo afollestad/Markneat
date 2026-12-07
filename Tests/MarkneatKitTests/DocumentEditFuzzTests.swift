@@ -39,7 +39,13 @@ struct DocumentEditFuzzTests {
 
     static func fuzz(_ fixture: Fixtures.Document, seed: UInt64) {
         var random = SeededGenerator(seed: seed &* 0x9E37_79B9 &+ UInt64(fixture.name.utf8.reduce(0) { $0 &* 31 &+ Int($1) }.magnitude))
-        let opened = MarkdownParser.parse(fixture.source)
+        // Every paragraph keeps the text its parse read, which edits and saves must never leave stale.
+        let opened = MarkdownParser.parse(
+            fixture.source,
+            minimumChunkBytes: SafeSplitScanner.defaultMinimumChunkBytes,
+            parallelThreshold: SafeSplitScanner.parallelThresholdBytes,
+            minimumTextBytes: 0
+        )
         var document = opened
         for step in 0..<editsPerSeed {
             let before = String(utf8: MarkdownSerializer.serialize(document).bytes)
@@ -51,6 +57,8 @@ struct DocumentEditFuzzTests {
             let saved = MarkdownSerializer.serialize(document)
             let reread = MarkdownParser.parse(SourceBuffer(bytes: saved.bytes))
             let context: Comment = "\(fixture.name), seed \(seed), step \(step): \(edit) in \(before.prefix(600).debugDescription)"
+            #expect(staleParsedTexts(in: document).isEmpty, "edited: \(context)")
+            #expect(staleParsedTexts(in: saved.document).isEmpty, "saved: \(context)")
             if saved.isReparsed {
                 // The save found the file reads differently than the document said (an edit inside raw HTML or front
                 // matter that changed what it is) and took up what it reads: the safety net. What it wrote still holds
@@ -64,6 +72,16 @@ struct DocumentEditFuzzTests {
             #expect(MarkdownSerializer.serialize(document).bytes == saved.bytes, context)
         }
         #expect(MarkdownSerializer.serialize(opened).bytes == fixture.source.bytes)
+    }
+
+    /// The leaves whose kept text (`MarkdownDocument.parsedText(of:)`) isn't what reading them again shows.
+    static func staleParsedTexts(in document: MarkdownDocument) -> [Int] {
+        var reread = document
+        reread.parsedTexts = [:]
+        return document.leaves.indices.filter { index in
+            let leaf = document.leaves[index]
+            return document.parsedText(of: leaf).map { $0 != LeafContentReader.displayText(of: leaf, in: reread) } ?? false
+        }
     }
 
     /// Every letter the document shows (`isLetter`), in order: the text a save must keep, whatever spacing, escaping, or

@@ -149,7 +149,7 @@ extension Writer {
     }
 
     /// The range of `leaf`'s lines as the file has them, and the containers they were written for; `nil` once edited.
-    private static func copiedLines(of leaf: Leaf) -> (range: Range<Int>, prefixedFor: ContainerPath)? {
+    static func copiedLines(of leaf: Leaf) -> (range: Range<Int>, prefixedFor: ContainerPath)? {
         switch leaf.body {
         case .source(let range):
             (range, leaf.containers)

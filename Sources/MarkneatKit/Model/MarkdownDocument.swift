@@ -27,6 +27,8 @@ public struct MarkdownDocument: Sendable {
     var linksStale = false
     /// Whether one of those edits may have changed a footnote's label, so the read after reads every note's again.
     var footnotesStale = false
+    /// Large paragraphs' and headings' display texts, as the parse read them (`parsedText(of:)`).
+    var parsedTexts: [BlockID: ParsedText] = [:]
     private var nextIdentifier: UInt64
 
     public init(
@@ -96,6 +98,11 @@ public struct ReferenceTable: Sendable, Equatable {
     public private(set) var footnotes: Set<String> = []
 
     public init() {}
+
+    /// Whether it defines no link and no footnote, so no paragraph's text depends on the definitions.
+    var isEmpty: Bool {
+        definitions.isEmpty && footnotes.isEmpty
+    }
 
     /// Records a definition unless the label is already defined: like CommonMark, the first definition wins.
     public mutating func add(label: String, definition: Definition, source: String) {

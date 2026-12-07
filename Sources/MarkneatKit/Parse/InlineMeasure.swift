@@ -65,6 +65,12 @@ enum InlineMeasure {
         LeafSummary(displayLength: text.utf16.count, words: countsWords ? countWords(in: text.utf8) : 0, breaks: countBreaks(in: text))
     }
 
+    static func measureText(_ text: String, wordText: String) -> LeafSummary {
+        var summary = measureText(text, countsWords: false)
+        summary.words = countWords(in: wordText.utf8)
+        return summary
+    }
+
     /// Counts line feeds and U+2028s (a hard break's character), the breaks `DocumentText` numbers lines at. A 100 MB code
     /// block's text is counted as it's parsed, so it's read eight bytes at a time; only a word holding U+2028's first
     /// byte is read byte by byte.

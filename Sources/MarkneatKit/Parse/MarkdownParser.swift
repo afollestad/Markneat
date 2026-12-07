@@ -15,6 +15,9 @@ public enum MarkdownParser {
     /// splitter misreads, which can put every cut inside a later fence) parses whole, as finding a cut would take longer
     /// than it saves.
     static let previewMaximumBytes = 1_024 * 1_024
+    /// Paragraphs and headings this large, in source bytes, keep the display text the parse reads
+    /// (`MarkdownDocument.parsedText(of:)`).
+    public static let largeParagraphBytes = 256 * 1_024
 
     /// Parses on a background thread.
     @concurrent
@@ -88,7 +91,7 @@ public enum MarkdownParser {
         guard var lines = SafeSplitScanner.firstChunk(source, lines: bodyLines, minimumChunkBytes: bytes, maximumBytes: maximumBytes) else {
             return nil
         }
-        var walker = walk(lines, identifierBlock: 0, source: source)
+        var walker = walk(lines, identifierBlock: 0, source: source, minimumTextBytes: largeParagraphBytes)
         while let last = walker.leaves.last, last.lines.upperBound >= lines.upperBound - 1 {
             let budget = maximumBytes - source.range(ofLines: lines.lowerBound...(lines.upperBound - 1)).count
             let rest = lines.upperBound..<bodyLines.upperBound
@@ -96,11 +99,11 @@ public enum MarkdownParser {
                 return nil
             }
             lines = lines.lowerBound..<next.upperBound
-            walker = walk(lines, identifierBlock: 0, source: source)
+            walker = walk(lines, identifierBlock: 0, source: source, minimumTextBytes: largeParagraphBytes)
         }
         var assembler = DocumentAssembler(source: source)
         frontMatter.map { assembler.add($0) }
-        walker.leaves.forEach { assembler.add($0) }
+        assembler.add(walker)
         let assembled = assembler.finish(before: lines.upperBound)
         var references = ReferenceTable()
         references.add(walker.definitions)
@@ -112,6 +115,7 @@ public enum MarkdownParser {
             nextIdentifier: 2 << 40
         )
         document.readFootnoteLabels()
+        document.keepParsedTexts(assembled.texts)
         document.remeasureFootnoteReferences()
         return ParsePreview(document: document, frontMatter: frontMatter, bodyLines: bodyLines, lines: lines, walker: walker)
     }
@@ -122,9 +126,17 @@ public enum MarkdownParser {
         _ source: SourceBuffer,
         minimumChunkBytes: Int,
         parallelThreshold: Int,
-        continuing preview: ParsePreview? = nil
+        continuing preview: ParsePreview? = nil,
+        minimumTextBytes: Int = largeParagraphBytes
     ) -> MarkdownDocument {
-        let document = parse(source, minimumChunkBytes: minimumChunkBytes, parallelThreshold: parallelThreshold, continuing: preview, stop: nil)
+        let document = parse(
+            source,
+            minimumChunkBytes: minimumChunkBytes,
+            parallelThreshold: parallelThreshold,
+            continuing: preview,
+            stop: nil,
+            minimumTextBytes: minimumTextBytes
+        )
         guard let document else {
             preconditionFailure("A parse nothing can stop always finishes")
         }
@@ -139,7 +151,8 @@ public enum MarkdownParser {
         parallelThreshold: Int,
         continuing preview: ParsePreview?,
         stop: ParseStop?,
-        readsFrontMatter: Bool = true
+        readsFrontMatter: Bool = true,
+        minimumTextBytes: Int = largeParagraphBytes
     ) -> MarkdownDocument? {
         // A preview found the front matter already: an unclosed `---` is a scan of every line.
         let (frontMatter, bodyLines) = preview.map { ($0.frontMatter, $0.bodyLines) }
@@ -149,7 +162,9 @@ public enum MarkdownParser {
         var chunks = isLarge
             ? SafeSplitScanner.chunks(source, lines: restLines, minimumChunkBytes: minimumChunkBytes, stop: stop)
             : (restLines.isEmpty ? [] : [restLines])
-        guard var walked = parseChunks(chunks, source: source, firstIdentifierBlock: preview == nil ? 0 : 1, stop: stop) else {
+        let firstBlock = preview == nil ? 0 : 1
+        let walks = parseChunks(chunks, source: source, firstIdentifierBlock: firstBlock, stop: stop, minimumTextBytes: minimumTextBytes)
+        guard var walked = walks else {
             return nil
         }
         if let preview {
@@ -167,7 +182,7 @@ public enum MarkdownParser {
             guard stop?.isSet != true else {
                 return nil
             }
-            walker.leaves.forEach { assembler.add($0) }
+            assembler.add(walker)
         }
         let assembled = assembler.finish()
         guard stop?.isSet != true else {
@@ -182,6 +197,7 @@ public enum MarkdownParser {
             nextIdentifier: UInt64(chunks.count + 1) << 40
         )
         document.readFootnoteLabels()
+        document.keepParsedTexts(assembled.texts)
         guard document.remeasureFootnoteReferences(stop: stop) else {
             return nil
         }
@@ -207,13 +223,20 @@ public enum MarkdownParser {
     /// line was cut inside a block that spans blank lines (a fence or raw HTML block `SafeSplitScanner` misjudged):
     /// it's merged with the next chunk and walked again, so chunked parsing never differs from a single pass. `nil` once
     /// `stop` is set, checked before each walk.
-    private static func parseChunks(_ chunks: [Range<Int>], source: SourceBuffer, firstIdentifierBlock: Int, stop: ParseStop?) -> [BlockWalker]? {
+    private static func parseChunks(
+        _ chunks: [Range<Int>],
+        source: SourceBuffer,
+        firstIdentifierBlock: Int,
+        stop: ParseStop?,
+        minimumTextBytes: Int
+    ) -> [BlockWalker]? {
         let results = ChunkResults(count: chunks.count)
         DispatchQueue.concurrentPerform(iterations: chunks.count) { index in
             guard stop?.isSet != true else {
                 return
             }
-            results.store(walk(chunks[index], identifierBlock: firstIdentifierBlock + index, source: source), at: index)
+            let walker = walk(chunks[index], identifierBlock: firstIdentifierBlock + index, source: source, minimumTextBytes: minimumTextBytes)
+            results.store(walker, at: index)
         }
         guard stop?.isSet != true else {
             return nil
@@ -234,16 +257,16 @@ public enum MarkdownParser {
             ranges.remove(at: index + 1)
             walkers.remove(at: index + 1)
             blocks.remove(at: index + 1)
-            walkers[index] = walk(ranges[index], identifierBlock: blocks[index], source: source)
+            walkers[index] = walk(ranges[index], identifierBlock: blocks[index], source: source, minimumTextBytes: minimumTextBytes)
         }
         return walkers
     }
 
     /// Parses and walks one chunk, its containers drawing identifiers from block `identifierBlock`.
-    private static func walk(_ lines: Range<Int>, identifierBlock: Int, source: SourceBuffer) -> BlockWalker {
+    private static func walk(_ lines: Range<Int>, identifierBlock: Int, source: SourceBuffer, minimumTextBytes: Int) -> BlockWalker {
         let tree = CMarkTree(parsing: source.bytes[source.range(ofLines: lines.lowerBound...(lines.upperBound - 1))])
         let identifiers = IdentifierAllocator(start: UInt64(identifierBlock + 1) << 40)
-        var walker = BlockWalker(source: source, firstLine: lines.lowerBound, identifiers: identifiers)
+        var walker = BlockWalker(source: source, firstLine: lines.lowerBound, identifiers: identifiers, minimumTextBytes: minimumTextBytes)
         walker.walk(tree.root)
         return walker
     }

@@ -45,11 +45,8 @@ extension MarkdownDocument {
         var next = max(identifierWatermark, previous.identifierWatermark)
         let tables = Self.tableShapes(of: new, keptTable: { matches[$0].flatMap { old[$0].kind.tableID } }, next: &next)
         for index in new.indices {
-            let id: BlockID
-            if let adopted = matches[index] {
-                id = old[adopted].id
-            } else {
-                id = BlockID(rawValue: next)
+            let id = matches[index].map { old[$0].id } ?? BlockID(rawValue: next)
+            if matches[index] == nil {
                 next += 1
             }
             let leaf = new[index]
@@ -63,6 +60,7 @@ extension MarkdownDocument {
             )
         }
         return MarkdownDocument(source: source, leaves: PersistentBTree(new), references: references, epilogue: epilogue, nextIdentifier: next)
+            .rekeyingParsedTexts(parsedTexts, from: leaves)
     }
 
     /// Kinds as identity compares them: a table row by its role and its table's columns, not the table's identity, which

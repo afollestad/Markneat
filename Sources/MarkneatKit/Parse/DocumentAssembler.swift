@@ -12,30 +12,48 @@ struct DocumentAssembler {
     private var leaves = PersistentBTree<Leaf>.Builder()
     private var nextLine = 0
     private var triviaStart = 0
+    private var texts: [BlockID: ParsedText] = [:]
 
     init(source: SourceBuffer) {
         self.source = source
     }
 
-    mutating func add(_ parsed: ParsedLeaf) {
+    /// Adds a walk's leaves, and the texts of those it read.
+    mutating func add(_ walker: BlockWalker) {
+        for parsed in walker.leaves {
+            add(parsed, text: walker.texts[parsed.lines.lowerBound])
+        }
+    }
+
+    mutating func add(_ parsed: ParsedLeaf, text: String? = nil) {
         if parsed.lines.lowerBound < nextLine {
             mergeOverlap(parsed)
             return
         }
         addGap(nextLine..<parsed.lines.lowerBound)
-        appendLeaf(kind: parsed.kind, containers: parsed.containers, lines: parsed.lines, summary: parsed.summary)
+        let leaf = appendLeaf(kind: parsed.kind, containers: parsed.containers, lines: parsed.lines, summary: parsed.summary)
+        guard let text, case .source(let range) = leaf.body else {
+            return
+        }
+        // Only these read inline text: no other kind's leaf takes one starting on its line.
+        switch leaf.kind {
+        case .paragraph, .heading:
+            texts[leaf.id] = ParsedText(range: range, kind: leaf.kind, containers: leaf.containers, text: text)
+        default:
+            break
+        }
     }
 
     /// Closes the document: trailing non-blank lines become raw leaves and the remaining bytes the epilogue.
-    consuming func finish() -> (leaves: PersistentBTree<Leaf>, epilogue: LeafText) {
+    consuming func finish() -> AssembledLeaves {
         finish(before: source.lineCount)
     }
 
     /// Closes the document at line `end` (a preview's, which stops short of the source), as `finish()` does at the end.
-    consuming func finish(before end: Int) -> (leaves: PersistentBTree<Leaf>, epilogue: LeafText) {
+    consuming func finish(before end: Int) -> AssembledLeaves {
         addGap(nextLine..<end)
         let endByte = end < source.lineCount ? source.lineStarts[end] : source.bytes.count
-        return (leaves.finish(), .source(triviaStart..<endByte))
+        return AssembledLeaves(leaves: leaves.finish(), epilogue: .source(triviaStart..<endByte), texts: texts)
     }
 
     private mutating func addGap(_ lines: Range<Int>) {
@@ -63,18 +81,21 @@ struct DocumentAssembler {
         appendLeaf(kind: .raw(.unclaimed), containers: .root, lines: lines, summary: summary)
     }
 
-    private mutating func appendLeaf(kind: LeafKind, containers: ContainerPath, lines: ClosedRange<Int>, summary: LeafSummary) {
+    @discardableResult
+    private mutating func appendLeaf(kind: LeafKind, containers: ContainerPath, lines: ClosedRange<Int>, summary: LeafSummary) -> Leaf {
         let range = source.range(ofLines: lines)
-        leaves.append(Leaf(
+        let leaf = Leaf(
             id: BlockID(rawValue: identifiers.make()),
             kind: kind,
             containers: containers,
             trivia: .source(triviaStart..<range.lowerBound),
             body: .source(range),
             summary: summary
-        ))
+        )
+        leaves.append(leaf)
         triviaStart = range.upperBound
         nextLine = lines.upperBound + 1
+        return leaf
     }
 
     /// Folds a leaf that starts on a line the previous leaf already covers into that leaf, as raw source: two blocks
@@ -83,6 +104,7 @@ struct DocumentAssembler {
         guard var last = leaves.popLast(), case .source(let range) = last.body else {
             return
         }
+        texts[last.id] = nil
         let lastLine = max(source.line(containing: max(range.upperBound - 1, range.lowerBound)), parsed.lines.upperBound)
         let merged = range.lowerBound..<source.range(ofLines: lastLine...lastLine).upperBound
         last = Leaf(
@@ -97,4 +119,10 @@ struct DocumentAssembler {
         triviaStart = merged.upperBound
         nextLine = lastLine + 1
     }
+}
+
+struct AssembledLeaves {
+    let leaves: PersistentBTree<Leaf>
+    let epilogue: LeafText
+    let texts: [BlockID: ParsedText]
 }

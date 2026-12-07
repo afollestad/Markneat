@@ -282,7 +282,7 @@ extension MarkdownDocument {
             references: parsed.references,
             epilogue: parsed.epilogue,
             nextIdentifier: next
-        )
+        ).rekeyingParsedTexts(parsed.parsedTexts, from: parsed.leaves)
     }
 }
 

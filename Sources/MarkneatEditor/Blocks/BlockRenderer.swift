@@ -58,7 +58,7 @@ nonisolated enum BlockRenderer {
     static let segmentThreshold = 16 * 1024
     /// Paragraphs and headings this large, in source bytes, show as plain text split into segments of about
     /// `paragraphSegmentLength` UTF-8 bytes: laid out whole, one would take seconds per change of width.
-    static let paragraphSegmentThreshold = 256 * 1024
+    static let paragraphSegmentThreshold = MarkdownParser.largeParagraphBytes
     static let paragraphSegmentLength = 16 * 1024
     /// What an empty block shows: a zero-width space, so its one line takes the block's font everywhere it's laid out.
     /// Without text there are no attributes, and each layout falls back to its own default font.

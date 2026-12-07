@@ -69,6 +69,8 @@ struct Writer: Sendable {
     var unverified: Set<BlockID> = []
     /// Indented code written fenced (`MarkdownDocument.indentedCodeWrittenFenced`).
     var writtenFenced: Set<BlockID> = []
+    /// `MarkdownDocument.parsedTexts`, carried (`keepParsedText(of:as:)`).
+    var parsedTexts: [BlockID: ParsedText] = [:]
     /// What leaves whose bare links were settled were written as, which the check compares the file with.
     var settledContent: [BlockID: LeafContent] = [:]
     let settlesBareLinks: Bool
@@ -212,6 +214,7 @@ struct Writer: Sendable {
             rewritten.append(true)
             comparesContent.append(compares)
         }
+        keepParsedText(of: leaf, as: written, copied: rewritten.last == false)
         // An empty paragraph in a quote writes the quote's `>` and nothing else: a blank line there, too, unless it opens
         // a container: an item, whose marker on the line before (in its separator) stays open for what comes next, or
         // the quote itself, an empty quote that closes the list before it.
@@ -302,6 +305,7 @@ struct Writer: Sendable {
             isReparsed = true
         } else {
             remeasure(&rebased)
+            rebased.parsedTexts = parsedTexts
         }
         rebased.indentedCodeWrittenFenced = writtenFenced
         let ordered = leaves.map(\.id).filter(unverified.contains)

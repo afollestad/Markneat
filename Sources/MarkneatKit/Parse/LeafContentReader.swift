@@ -16,6 +16,9 @@ public enum LeafContentReader {
         if case .edited(let edited) = leaf.body {
             return PlainTextProjection.text(of: edited.content)
         }
+        if let parsed = document.parsedText(of: leaf) {
+            return parsed
+        }
         let extracted = extracted(leaf, in: document)?.text ?? []
         switch leaf.kind {
         case .paragraph, .heading:
@@ -49,9 +52,7 @@ public enum LeafContentReader {
                 break
             }
             let read = InlineParser.textAndWordText(extracted, references: document.references)
-            var summary = InlineMeasure.measureText(read.text, countsWords: false)
-            summary.words = InlineMeasure.countWords(in: read.wordText.utf8)
-            return summary
+            return InlineMeasure.measureText(read.text, wordText: read.wordText)
         default:
             break
         }
