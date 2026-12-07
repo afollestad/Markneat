@@ -17,6 +17,8 @@ public protocol DocumentSummarizer: Sendable {
     var inputLimit: Int { get }
     /// Whether a run now could succeed; while it can't, rows show their excerpts rather than wait.
     var isAvailable: Bool { get }
+    /// Changes with anything that changes its lines, such as its prompt: lines kept from another version are dropped.
+    var version: Int { get }
     func summarize(_ text: String) async -> SummaryOutcome
 }
 
@@ -30,6 +32,10 @@ public struct UnavailableSummarizer: DocumentSummarizer {
 
     public var isAvailable: Bool {
         false
+    }
+
+    public var version: Int {
+        0
     }
 
     public func summarize(_ text: String) async -> SummaryOutcome {

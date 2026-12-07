@@ -1,8 +1,9 @@
 import Foundation
 import Synchronization
 
-/// The sidebar's one-line summaries of Markdown files, for every window: read only for rows that show, kept in memory
-/// by real path, and read again once a changed file has gone `quietPeriod` without another change.
+/// The sidebar's one-line summaries of Markdown files, for every window: read only for rows that show, kept by real
+/// path, the model's across launches too (`SummaryStore`), and read again once a changed file has gone `quietPeriod`
+/// without another change.
 ///
 /// A row shows what's kept at once, without touching the disk, then a check reads the file again only if `stat` says
 /// it changed. Checks run one at a time on a dispatch queue (`Sources/MarkneatKit/AGENTS.md`), files not yet read first.
@@ -24,6 +25,9 @@ public final class DocumentSummaries {
         /// The model's line for `digest`, or while `.pending`, the line shown meanwhile.
         var summary: String?
         var lastUsed: Int
+        /// Trashes not yet put back, a note's and then its folder's, say: kept in memory only, for Put Back, until a
+        /// check finds the file again.
+        var trashes = 0
     }
 
     enum ModelState {
@@ -49,7 +53,14 @@ public final class DocumentSummaries {
     private let quietPeriod: Duration
     private let read: Reader
     private let queue = DispatchQueue(label: "com.afollestad.markneat.summaries", qos: .utility)
+    let store: SummaryStore?
+    /// Apart from `queue`, so a write never waits behind a read stuck on a slow volume.
+    let saving = DispatchQueue(label: "com.afollestad.markneat.summaries.saving", qos: .utility)
     var entries: [String: Entry] = [:]
+    /// What the last launch kept, by `SummaryStore.key(of:)`, of files no row has asked for yet.
+    var kept: [String: SummaryStore.Kept]
+    var saveTask: Task<Void, Never>?
+    var needsSave = false
     private var useCount = 0
     /// Weak, so a row's summary lives only while a row holds it, and two rows of one file share it.
     var live: [String: WeakSummary] = [:]
@@ -69,8 +80,9 @@ public final class DocumentSummaries {
     /// Rate limits since a run last ended any other way.
     var rateLimits = 0
 
-    public convenience init(clock: any Clock<Duration>, summarizer: any DocumentSummarizer) {
-        self.init(clock: clock, summarizer: summarizer, reading: SummaryReader.read)
+    /// Keeps the model's lines at `storeURL` across launches.
+    public convenience init(clock: any Clock<Duration>, summarizer: any DocumentSummarizer, storeURL: URL) {
+        self.init(clock: clock, summarizer: summarizer, store: SummaryStore(url: storeURL, version: summarizer.version), reading: SummaryReader.read)
     }
 
     init(
@@ -78,13 +90,17 @@ public final class DocumentSummaries {
         summarizer: any DocumentSummarizer = UnavailableSummarizer(),
         quietPeriod: Duration = .seconds(10),
         modelTimeout: Duration = .seconds(30),
+        store: SummaryStore? = nil,
         reading read: @escaping Reader
     ) {
         self.clock = clock
         self.summarizer = summarizer
         self.quietPeriod = quietPeriod
         self.modelTimeout = modelTimeout
+        self.store = store
         self.read = read
+        kept = store?.load() ?? [:]
+        useCount = kept.values.map(\.lastUsed).max() ?? 0
     }
 
     /// `node`'s summary, or `nil` for anything but a Markdown file.
@@ -93,6 +109,7 @@ public final class DocumentSummaries {
             return nil
         }
         let path = node.realPath
+        adopt(path)
         touch(path)
         if let summary = live[path]?.summary {
             return summary
@@ -159,8 +176,19 @@ public final class DocumentSummaries {
         guard !gone.isEmpty else {
             return
         }
+        let count = entries.count + kept.count
         for path in entries.keys where watchers[path] == nil && Self.isUnder(path, any: gone) {
             entries[path] = nil
+        }
+        // `kept` holds no paths to match a folder's files by: theirs age out instead.
+        if !kept.isEmpty {
+            // Hashed only for Markdown files, all `kept` holds: a checkout removes thousands of others.
+            for path in gone where MarkdownFileTypes.extensions.contains((path as NSString).pathExtension.lowercased()) {
+                kept[SummaryStore.key(of: path)] = nil
+            }
+        }
+        if entries.count + kept.count < count {
+            keptChanged()
         }
     }
 
@@ -184,25 +212,53 @@ public final class DocumentSummaries {
 
     /// Markneat made the file at `url`, empty: its row is one line from the start, rather than holding one for a read.
     public func fileCreated(at url: URL) {
+        let path = FileTreeLister.realPath(of: url)
+        // Adopted to be replaced, or the line kept for the path would be written back once this entry moves away.
+        adopt(path)
         useCount += 1
-        entries[FileTreeLister.realPath(of: url)] = Entry(lastUsed: useCount)
+        entries[path] = Entry(lastUsed: useCount)
         evictIfFull()
     }
 
     /// Markneat moved or renamed the item at real path `from` to `destination`, its files' summaries with it: the rows
     /// there show them at once, and a check confirms them.
     public func itemMoved(from: String, to destination: String) {
+        adopt(from)
         let prefix = from + "/"
         let renamed = (from as NSString).lastPathComponent != (destination as NSString).lastPathComponent
         for (path, entry) in entries where path == from || path.hasPrefix(prefix) {
+            keptChanged()
             entries[path] = nil
             // A summary leaves out a line that repeats the file's name, so a renamed file's is read again.
             var carried = entry
             if path == from && renamed {
                 carried.stamp = nil
             }
-            entries[destination + path.dropFirst(from.count)] = carried
+            let landed = destination + path.dropFirst(from.count)
+            adopt(landed)
+            entries[landed] = carried
         }
+    }
+
+    /// Markneat moved the item at real path `path` to the Trash, which FSEvents reports as a rename: the summaries this
+    /// launch has of its files leave the disk now, rather than lingering until newer ones push them out.
+    public func itemTrashed(at path: String) {
+        adopt(path)
+        countTrashes(under: path) { $0 += 1 }
+    }
+
+    /// What `itemTrashed(at:)` was told of came back to real path `path`, as Put Back does.
+    public func itemPutBack(at path: String) {
+        countTrashes(under: path) { $0 = max($0 - 1, 0) }
+    }
+
+    private func countTrashes(under path: String, _ change: (inout Int) -> Void) {
+        let prefix = path + "/"
+        for (key, var entry) in entries where key == path || key.hasPrefix(prefix) {
+            change(&entry.trashes)
+            entries[key] = entry
+        }
+        keptChanged()
     }
 
     /// Quiet-period checks waiting.
@@ -277,10 +333,16 @@ public final class DocumentSummaries {
         isReading = false
         switch result {
         case .unchanged:
+            if (entries[path]?.trashes ?? 0) != 0 {
+                entries[path]?.trashes = 0
+                keptChanged()
+            }
             // A row drawn before `itemMoved` carried its entry here shows what was kept for the path before.
             showEntry(at: path)
         case .gone:
-            entries[path] = nil
+            if entries.removeValue(forKey: path) != nil {
+                keptChanged()
+            }
             live[path]?.summary?.state = .empty
         case .unreadable:
             // Checked afresh each time: a download leaves its stamp as it was.
@@ -310,10 +372,16 @@ public final class DocumentSummaries {
         }
         useCount += 1
         entries[path]?.lastUsed = useCount
+        needsSave = true
     }
 
     private func evictIfFull() {
-        guard entries.count > Self.capacity else {
+        guard entries.count + kept.count > Self.capacity else {
+            return
+        }
+        // Older than any entry this launch has shown.
+        if let oldest = kept.min(by: { $0.value.lastUsed < $1.value.lastUsed }) {
+            kept[oldest.key] = nil
             return
         }
         let oldest = entries.filter { watchers[$0.key] == nil }.min { $0.value.lastUsed < $1.value.lastUsed }

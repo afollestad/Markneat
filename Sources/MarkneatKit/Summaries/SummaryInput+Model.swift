@@ -9,6 +9,14 @@ extension SummaryInput {
     private struct Block {
         let text: String
         let isHeading: Bool
+        /// `line`'s, counted once: a long note's thousands of blocks are measured more than once.
+        let length: Int
+
+        init(text: String, isHeading: Bool) {
+            self.text = text
+            self.isHeading = isHeading
+            length = text.count + (isHeading ? 2 : 0)
+        }
 
         var line: String {
             isHeading ? "# " + text : text
@@ -35,7 +43,7 @@ extension SummaryInput {
             }
             if !block.text.isEmpty {
                 blocks.append(block)
-                length += block.line.count + 1
+                length += block.length + 1
             }
         }
         guard length > excerptLength + 1 else {
@@ -47,8 +55,8 @@ extension SummaryInput {
         return outline(of: blocks, budget: budget)
     }
 
-    /// The shortest line an outline is sized for: blocks are sampled to as many such lines as fit before their
-    /// sentences are found, which on thousands of paragraphs would take seconds.
+    /// The shortest line an outline is sized for when its paragraphs are longer: blocks are sampled to as many lines as
+    /// fit before their sentences are found, which on thousands of paragraphs would take seconds.
     static let shortestOutlineLine = 24
 
     /// A line of the outline, at `place`: its block's index, then its sentence's within the block.
@@ -60,9 +68,9 @@ extension SummaryInput {
     /// past where it was cut too.
     private static func outline(of blocks: [Block], budget: Int) -> String {
         var openingCount = 1
-        var openingLength = blocks[0].line.count
-        while openingCount < blocks.count, openingLength + blocks[openingCount].line.count + 1 <= budget / 4 {
-            openingLength += blocks[openingCount].line.count + 1
+        var openingLength = blocks[0].length
+        while openingCount < blocks.count, openingLength + blocks[openingCount].length + 1 <= budget / 4 {
+            openingLength += blocks[openingCount].length + 1
             openingCount += 1
         }
         let opening = String(blocks.prefix(openingCount).map(\.line).joined(separator: "\n").prefix(budget / 4))
@@ -70,7 +78,12 @@ extension SummaryInput {
         let rest = blocks.indices.dropFirst(openingCount)
         let headings: [Part] = rest.filter { blocks[$0].isHeading }.map { ([$0], cut(blocks[$0].line)) }
         let paragraphs = rest.filter { !blocks[$0].isHeading }
-        let sentences: [Part] = sampled(paragraphs, min(paragraphs.count, room / shortestOutlineLine)).compactMap { index in
+        // A first sentence is no longer than its paragraph, so short ones, as a checklist's, sample more. Their average
+        // goes up to the next multiple of 4, so an edit to an item left out rarely changes the sample, and with it the digest.
+        let lengths = paragraphs.reduce(0) { $0 + min(blocks[$1].length, outlineLineLength) + 1 }
+        let line = min(shortestOutlineLine, (lengths / max(paragraphs.count, 1) + 4) / 4 * 4)
+        let count = min(paragraphs.count, room / line)
+        let sentences: [Part] = sampled(paragraphs, count).compactMap { index in
             firstSentence(of: blocks[index].text, name: "").map { ([index, 0], cut($0)) }
         }
         var kept = fitted(headings, room: room / 2)
@@ -78,7 +91,7 @@ extension SummaryInput {
         room -= length(of: kept)
         if room > budget / 4 {
             // Only the first block is ever cut: any later one that doesn't fit whole is left out of the opening.
-            let isCut = blocks[0].line.count > budget / 4
+            let isCut = blocks[0].length > budget / 4
             let candidates = (isCut && !blocks[0].isHeading ? [0] : []) + paragraphs
             var later: [Part] = []
             for index in sampled(candidates, min(candidates.count, room / shortestOutlineLine)) {
@@ -141,6 +154,13 @@ extension SummaryInput {
     }
 
     static func digest(of text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        // Not `String(format:)` per byte, which takes 50 times as long as the hash.
+        let digits = Array("0123456789abcdef".unicodeScalars)
+        var hex = String.UnicodeScalarView()
+        for byte in SHA256.hash(data: Data(text.utf8)) {
+            hex.append(digits[Int(byte >> 4)])
+            hex.append(digits[Int(byte & 0xF)])
+        }
+        return String(hex)
     }
 }

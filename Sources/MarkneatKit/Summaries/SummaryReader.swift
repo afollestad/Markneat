@@ -1,7 +1,7 @@
 import Foundation
 
 /// A file as `stat` last saw it: one whose stamp is unchanged reads the same.
-struct SummaryStamp: Equatable, Sendable {
+struct SummaryStamp: Codable, Equatable, Sendable {
     let size: Int64
     /// Seconds and nanoseconds apart: as one count of nanoseconds, a date before 1677 overflows.
     let modified: Int64

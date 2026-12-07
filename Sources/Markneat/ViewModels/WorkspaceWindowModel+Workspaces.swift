@@ -70,11 +70,15 @@ extension WorkspaceWindowModel {
                 return
             }
         }
+        let realPath = services.workspaces.directory(for: id).map(FileTreeLister.realPath(of:))
         do {
             try services.workspaces.delete(id)
         } catch {
             self.error = WorkspaceError("Couldn't Delete the Workspace", error)
             return
+        }
+        if let realPath {
+            services.summaries.itemTrashed(at: realPath)
         }
         services.workspaceState.forget(.internal(id))
         if let shown {

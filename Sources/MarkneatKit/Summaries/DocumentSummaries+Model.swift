@@ -17,7 +17,9 @@ extension DocumentSummaries {
             entry.model = old.model
             // A rename changes the excerpt, not the digest.
             entry.summary = old.model == .pending ? meanwhile : old.summary
-        } else if let known = entries.values.first(where: { $0.digest == digest && ($0.model == .done || $0.model == .declined) }) {
+        } else if let known = entries.values.first(where: { $0.digest == digest && ($0.model == .done || $0.model == .declined) })
+            ?? kept.values.first(where: { $0.digest == digest }).map(Entry.init)
+        {
             entry.model = known.model
             entry.summary = known.summary
         } else if summarizer.isAvailable, holds.isEmpty || meanwhile != nil {
@@ -103,9 +105,11 @@ extension DocumentSummaries {
             case .summary(let text):
                 entry.model = .done
                 entry.summary = text
+                keptChanged()
             case .declined:
                 entry.model = .declined
                 entry.summary = nil
+                keptChanged()
             case .unavailable, .rateLimited:
                 entry.model = .provisional
                 entry.summary = nil

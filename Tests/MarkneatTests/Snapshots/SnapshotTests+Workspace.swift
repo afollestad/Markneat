@@ -355,6 +355,10 @@ private final class HeldSummarizer: DocumentSummarizer {
         true
     }
 
+    var version: Int {
+        1
+    }
+
     func summarize(_ text: String) async -> SummaryOutcome {
         await withCheckedContinuation { continuation in
             let waiter = state.withLock { state in

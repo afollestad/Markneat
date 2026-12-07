@@ -2,6 +2,7 @@ import Foundation
 import FoundationModels
 import MarkneatKit
 import NaturalLanguage
+import Synchronization
 
 /// Summaries from Apple's on-device model (`Sources/MarkneatKit/AGENTS.md`).
 struct SystemModelSummarizer: DocumentSummarizer {
@@ -14,11 +15,25 @@ struct SystemModelSummarizer: DocumentSummarizer {
     /// text and leaves room in English.
     private static let reservedTokens = 600
 
-    /// Read once: on macOS 27 it asks the model.
-    private static let limit = max(0, SystemLanguageModel.default.contextSize - reservedTokens)
+    /// Read only once the model is ready (mid-download it may report less), then kept: each read takes ~10 ms.
+    private static let readyLimit = Mutex<Int?>(nil)
 
     var inputLimit: Int {
-        Self.limit
+        if let limit = Self.readyLimit.withLock({ $0 }) {
+            return limit
+        }
+        let model = SystemLanguageModel.default
+        // Any budget past an excerpt's will do: a file read meanwhile is provisional, and read again at its next check.
+        guard model.isAvailable else {
+            return 4_096 - Self.reservedTokens
+        }
+        let limit = max(0, model.contextSize - Self.reservedTokens)
+        Self.readyLimit.withLock { $0 = limit }
+        return limit
+    }
+
+    var version: Int {
+        1
     }
 
     var isAvailable: Bool {

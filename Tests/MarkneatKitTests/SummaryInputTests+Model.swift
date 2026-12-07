@@ -59,6 +59,23 @@ extension SummaryInputTests {
         #expect(!model.contains("\nq="))
     }
 
+    @Test
+    func aLongChecklistFillsTheOutline() throws {
+        let items = (0..<2_000).map { "- Item \($0)" }
+        let model = try #require(input("# Groceries\n\n" + items.joined(separator: "\n") + "\n", budget: 1_000).modelText)
+        #expect(model.hasSuffix("\nItem 1999"))
+        #expect(model.count > 800 && model.count <= 1_000)
+
+        func list(editing edit: String) -> String {
+            "# Groceries\n\n" + (0..<300).map { "- Item \($0)" + ($0 == 151 ? edit : "") }.joined(separator: "\n") + "\n"
+        }
+        let digest = input(list(editing: ""), budget: 1_000).digest
+        #expect(!(try #require(input(list(editing: ""), budget: 1_000).modelText)).contains("Item 151\n"))
+        for length in 1...30 {
+            #expect(input(list(editing: " " + String(repeating: "x", count: length)), budget: 1_000).digest == digest)
+        }
+    }
+
     /// Without headings, first sentences are sampled through the note; an edit past them keeps the digest.
     @Test
     func aNoteWithoutHeadingsIsSampledThroughout() throws {

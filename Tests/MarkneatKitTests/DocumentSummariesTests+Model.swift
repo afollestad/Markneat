@@ -230,6 +230,10 @@ final class FakeSummarizer: DocumentSummarizer {
         isOn
     }
 
+    var version: Int {
+        1
+    }
+
     var isOn: Bool {
         get { state.withLock { $0.isOn } }
         set { state.withLock { $0.isOn = newValue } }

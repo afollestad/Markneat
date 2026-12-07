@@ -267,7 +267,9 @@ extension WorkspaceWindowModel {
         }
         let files = services.files
         let marks = services.workspaceState.marks(within: path, in: workspace)
+        let realPath = FileTreeLister.realPath(of: url)
         let trashed = try await Self.offMain { try files.moveToTrash(url) }
+        services.summaries.itemTrashed(at: realPath)
         forgetItem(path)
         await load(WorkspacePaths.parent(of: path))
         return trashed.map { trashed in
@@ -282,6 +284,7 @@ extension WorkspaceWindowModel {
         let url = try place(of: path)
         let files = services.files
         try await Self.offMain { try files.putBack(trashed, to: url) }
+        services.summaries.itemPutBack(at: FileTreeLister.realPath(of: url))
         await cameBack(path, marks: marks)
         let identity = FileIdentity(of: url)
         return FileUndoStep("Move to Trash") { model in

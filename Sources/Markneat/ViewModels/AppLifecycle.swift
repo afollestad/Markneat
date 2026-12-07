@@ -21,6 +21,7 @@ final class AppLifecycle {
             await model.document?.commitPendingText()
         }
         await services.sessions.flushAll()
+        await services.summaries.flush()
         let unsaved = services.sessions.sessionsWithUnsavedChanges
         let shouldQuit = unsaved.isEmpty || services.system.confirmQuitLosingEdits(fileNames: unsaved.map(\.url.lastPathComponent))
         return services.updates.quitDecided(shouldQuit)

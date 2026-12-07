@@ -105,6 +105,11 @@ public struct AppStorageProfile: @unchecked Sendable {
         applicationSupportDirectory.appendingPathComponent("recent-workspaces.json")
     }
 
+    /// The sidebar's summaries from the model (`SummaryStore`).
+    public var summariesURL: URL {
+        applicationSupportDirectory.appendingPathComponent("summaries.json")
+    }
+
     /// Staged updates, their metadata, and the install helper's scripts and logs (`DefaultAppUpdateStager`). The dev
     /// build's Application Support folder is its own, so its updates never mix with the release build's.
     public var updatesDirectory: URL {

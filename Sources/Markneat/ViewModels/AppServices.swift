@@ -93,7 +93,7 @@ final class AppServices {
         settings = SettingsStore(preferences: profile.preferences)
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
-        summaries = DocumentSummaries(clock: clock, summarizer: summarizer)
+        summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
         self.updateHelper = updateHelper
         updateManager = updates ?? .make(for: profile, helper: updateHelper)
     }
