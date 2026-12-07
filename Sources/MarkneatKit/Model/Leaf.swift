@@ -157,7 +157,8 @@ public struct LinePrefixes: Sendable, Hashable {
 public enum LeafContent: Sendable, Hashable {
     /// Paragraphs and headings.
     case inline(InlineContent)
-    /// Code, raw, HTML, and front matter blocks: their text without fences or container prefixes.
+    /// Code, raw, HTML, and front matter blocks: their text without container prefixes, and a code block's without its
+    /// fences (front matter keeps its `---` lines).
     case text(String)
     /// A table's header or body row.
     case cells([InlineContent])

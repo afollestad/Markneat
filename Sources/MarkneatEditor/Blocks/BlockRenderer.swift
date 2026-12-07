@@ -53,6 +53,7 @@ nonisolated enum BlockRenderer {
     /// Lines per display segment of a long code, raw, HTML, or front matter block, so no one text view lays out more:
     /// the scroll benchmark showed a 2,000-line segment taking 30 to 50 ms to lay out as it scrolls in, and 400 lines a
     /// few.
+    /// `MarkdownDocument.fitsHeader(_:)` keeps front matter under it, so the header never shows a segmented block.
     static let segmentLines = 400
     /// Raw blocks smaller than this, in source bytes, are never split: they hold fewer lines than one segment does.
     static let segmentThreshold = 16 * 1024
