@@ -14,8 +14,12 @@ extension BlockListView {
         var fields: FrontMatterFields?
         var measured: (width: CGFloat, height: CGFloat)?
         /// Whether the new tag's pill, or the new field's row, shows (`beginAddingFrontMatterTag`).
-        var addsTag = false
+        var addsTag = false {
+            didSet { newTag = "" }
+        }
         var addsField = false
+        /// What's typed in the new tag's input, which its width follows (`FrontMatterHeaderContent.newTagWidth`).
+        var newTag = ""
         /// `BlockListView.frontMatterHoldsValue`.
         var holdsValue = false
         /// The caret a command that opened an input came from, to go back to as the header lets the keyboard go.
@@ -57,6 +61,9 @@ extension BlockListView {
             var content = fields.map { FrontMatterHeaderContent(fields: $0, isEditable: isEditable, theme: theme) }
                 ?? FrontMatterHeaderContent(pendingWithTheme: theme)
             content.addsTag = isEditable && header.addsTag
+            if content.addsTag {
+                content.newTagWidth = FrontMatterHeader.newTagWidth(for: header.newTag, theme: theme)
+            }
             content.addsField = isEditable && header.addsField
             if header.host.show(content) {
                 header.measured = nil
@@ -121,6 +128,50 @@ extension BlockListView {
             return
         }
         placeCaretAtFrontMatterEnd()
+    }
+
+    /// The header shows in place of its YAML, the keyboard staying at it (`keyboardAtFrontMatterHeader`). Returns whether
+    /// the YAML showed and can show as the header.
+    func concealFrontMatterSource() -> Bool {
+        guard let leaf = document?.leaves.first, leaf.kind == .frontMatter, leaf.id == revealedBlock, rendersConcealed(leaf) else {
+            return false
+        }
+        // First, as the YAML's view hides with the keyboard in it.
+        window?.makeFirstResponder(canvas)
+        concealSource(unlessShowing: nil)
+        let start = DocumentPosition(index: 0, offset: 0)
+        selection = DocumentSelection(anchor: start, focus: start)
+        // Taller, the YAML may have been scrolled past its top, where the header would now sit out of view.
+        reveal(0)
+        return true
+    }
+
+    /// The canvas has the keyboard at the header, with nothing selected: the header holds no caret of its own.
+    var keyboardAtFrontMatterHeader: Bool {
+        selection.map { $0.isEmpty && showsFrontMatterHeader(at: $0.focus.index) } ?? false
+    }
+
+    /// Where the caret goes on from the keyboard at the header, as ↓ takes it: the block below, or nil where none takes it.
+    func caretBelowFrontMatterHeader() -> DocumentPosition? {
+        guard keyboardAtFrontMatterHeader, let focus = selection?.focus else {
+            return nil
+        }
+        let below = caretPastFrontMatterHeader(focus)
+        return below.index > 0 ? below : nil
+    }
+
+    /// ↓ or → from the keyboard at the header, while it shows: the caret goes into the block below it. Returns whether it
+    /// did; scrolled away from, the keys scroll as they would anyway.
+    func moveCaretBelowFrontMatterHeader(for selector: Selector) -> Bool {
+        let onward = [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveRight(_:)), #selector(NSResponder.moveForward(_:))]
+        guard isEditable, onward.contains(selector), let host = frontMatterHeader?.host, !host.isHidden,
+              contentView.bounds.intersects(host.frame), let below = caretBelowFrontMatterHeader() else {
+            return false
+        }
+        restoreCaret(at: below)
+        // Past a header taller than the view, the caret would land out of sight.
+        reveal(index.firstItem(ofLeaf: below.index))
+        return true
     }
 
     func placeCaretAtFrontMatterEnd() {

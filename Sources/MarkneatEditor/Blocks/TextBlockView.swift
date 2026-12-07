@@ -464,8 +464,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         return pboard.setString(text, forType: .string)
     }
 
-    /// Esc: a link's card or the find bar closes, or the block is selected whole (`BlockListView.escape(in:)`). An input
-    /// method composing takes Esc first, to cancel the composition.
+    /// Esc (`BlockListView.escape(in:)`). An input method composing takes Esc first, to cancel the composition.
     override func cancelOperation(_ sender: Any?) {
         list?.escape(in: self)
     }

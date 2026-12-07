@@ -26,7 +26,7 @@ struct FrontMatterTextField: NSViewRepresentable {
     let placeholder: String
     let label: String
     let font: NSFont
-    /// A fixed width (the new tag's pill), else as wide as it's offered.
+    /// A fixed width, else as wide as it's offered.
     var width: CGFloat?
     let onKeyboard: () -> Void
     let onChange: (FrontMatterInput, String) -> Void
@@ -40,6 +40,8 @@ struct FrontMatterTextField: NSViewRepresentable {
         let field = FrontMatterInputField()
         field.isBordered = false
         field.drawsBackground = false
+        // The caret, and the new tag's pill, show where typing goes: a ring would box in a row's whole width.
+        field.focusRingType = .none
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
@@ -57,7 +59,9 @@ struct FrontMatterTextField: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView field: FrontMatterInputField, context: Context) -> CGSize? {
         let height = field.intrinsicContentSize.height
-        return CGSize(width: width ?? proposal.width ?? field.intrinsicContentSize.width, height: height)
+        // No wider than offered: a flow's row is narrower than a long tag.
+        let fixed = width.map { min($0, proposal.width ?? $0) }
+        return CGSize(width: fixed ?? proposal.width ?? field.intrinsicContentSize.width, height: height)
     }
 
     private func update(_ field: FrontMatterInputField, coordinator: Coordinator) {

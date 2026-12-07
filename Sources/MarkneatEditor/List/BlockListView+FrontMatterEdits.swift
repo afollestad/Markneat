@@ -71,6 +71,16 @@ extension BlockListView {
     }
 
     func frontMatterInputChanged(_ input: FrontMatterInput, text: String) {
+        if input == .newTag, let header = frontMatterHeader {
+            // The pill grows with the tag, the header shown afresh only as its width changes.
+            let width = { FrontMatterHeader.newTagWidth(for: $0, theme: self.theme) }
+            let before = width(header.newTag)
+            header.newTag = Self.singleLine(text)
+            if width(header.newTag) != before {
+                refreshFrontMatterHeader()
+            }
+            return
+        }
         guard case .value(let id) = input, let row = frontMatterHeader?.host.content.rows.first(where: { $0.id == id }) else {
             return
         }

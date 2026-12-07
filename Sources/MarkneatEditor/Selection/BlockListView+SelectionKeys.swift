@@ -272,6 +272,9 @@ extension BlockListView {
             moveFocus(of: selection, by: move)
             return true
         }
+        if moveCaretBelowFrontMatterHeader(for: selector) {
+            return true
+        }
         // Where a click left nothing selected (a divider, a read-only block), the keys scroll as they would anyway.
         guard !selection.isEmpty else {
             return false

@@ -5,8 +5,7 @@ import MarkneatKit
 /// blocks, Duplicate (⌘D) copies them below, Copy, Cut, and Paste act on them, Tab and ⇧Tab indent and outdent the
 /// list items among them, and Return goes back to editing.
 extension BlockListView {
-    /// Esc in a block: a link's card a click showed closes first, then the find bar, when they're open; otherwise the
-    /// block is selected whole.
+    /// Esc in a block: what it closes or shows rendered again, nearest first; otherwise the block is selected whole.
     func escape(in view: TextBlockView) {
         // A link's card a click showed, the keyboard still in the text: it goes, the caret staying put.
         if linkCard != nil {
@@ -21,6 +20,9 @@ extension BlockListView {
             return
         }
         let leafIndex = index.leaf(ofItem: item)
+        if leafIndex == 0, concealFrontMatterSource() {
+            return
+        }
         selectBlocks(BlockSelection(anchor: leafIndex, focus: leafIndex))
     }
 

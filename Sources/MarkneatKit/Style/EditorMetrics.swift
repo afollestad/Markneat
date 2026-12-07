@@ -60,18 +60,21 @@ public enum EditorMetrics {
     public static let footnoteRise: CGFloat = 0.33
     /// The least space between a footnote's marker and its text where the note shows in place, in em.
     public static let footnoteMarkerGap: CGFloat = 0.5
-    /// The front matter header's gaps, in em: between tag pills (across and down), between rows, between a row's name
-    /// and value, and above its divider.
+    /// The front matter header's gaps, in em: between tag pills (across and down), below the tags, between rows, between
+    /// a row's name and value, and above its divider.
     public static let frontMatterTagGap: CGFloat = 0.35
+    public static let frontMatterGapBelowTags: CGFloat = 0.7
     public static let frontMatterRowGap: CGFloat = 0.45
     public static let frontMatterColumnGap: CGFloat = 1.2
     public static let frontMatterDividerGap: CGFloat = 0.6
     /// The text size of the header's tag pills and its buttons, in em, and the space inside a pill beside and above its
     /// text.
     public static let frontMatterDetailScale: CGFloat = 0.88
-    public static let frontMatterTagInset = CGSize(width: 0.55, height: 0.15)
-    /// The width of the pill a new tag is typed in, in em: fixed, so typing never reflows the header.
-    public static let frontMatterNewTagWidth: CGFloat = 8
+    public static let frontMatterTagInset = CGSize(width: 0.7, height: 0.2)
+    /// The least width of the input a new tag is typed in, in em: it grows with what's typed.
+    public static let frontMatterNewTagLeastWidth: CGFloat = 3.5
+    /// The width of the input a new field is named in, and the least of the names' column, in em.
+    public static let frontMatterNewFieldWidth: CGFloat = 5
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {

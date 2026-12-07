@@ -110,6 +110,112 @@ extension EditorWindowTests {
         #expect(view.isHidden && !host.isHidden)
     }
 
+    @Test(arguments: [true, false], [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveRight(_:))])
+    func escInTheYAMLShowsTheHeaderAgain(withBody: Bool, key: Selector) throws {
+        let editing = Editing(withBody ? Self.tagged : "---\ntitle: Trip\n---\n")
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+        #expect(try !Self.header(editing).host.isHidden)
+        #expect(editing.window.firstResponder === editing.list.canvas)
+        let start = DocumentPosition(index: 0, offset: 0)
+        #expect(editing.list.selection == DocumentSelection(anchor: start, focus: start))
+        editing.list.canvas.doCommand(by: key)
+        if withBody {
+            #expect(editing.focused === Self.view(editing, leaf: 1))
+            #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        } else {
+            #expect(editing.window.firstResponder === editing.list.canvas)
+        }
+    }
+
+    @Test
+    func aPasteAfterEscInTheYAMLGoesBelowTheHeader() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("Pasted words, ", forType: .string)
+        editing.list.editFrontMatterSource()
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+        #expect(editing.list.canvas.validateUserInterfaceItem(paste))
+        editing.list.canvas.paste(nil)
+        #expect(editing.markdown.hasSuffix("---\n\nPasted words,Body text.\n"))
+    }
+
+    @Test
+    func pasteIsOffAfterEscInYAMLWithNothingBelow() throws {
+        let editing = Editing("---\ntitle: Trip\n---\n")
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString("Pasted", forType: .string)
+        editing.list.editFrontMatterSource()
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+        #expect(!editing.list.canvas.validateUserInterfaceItem(paste))
+    }
+
+    @Test
+    func escInTallYAMLShowsTheHeader() throws {
+        let tags = (0..<80).map { "  - tag\($0)" }.joined(separator: "\n")
+        let body = (0..<80).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let editing = Editing("---\ntitle: Trip\ntags:\n\(tags)\n---\n\n\(body)\n")
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        let host = try Self.header(editing).host
+        #expect(!host.isHidden && editing.list.contentView.bounds.intersects(host.frame))
+        try #require(host.frame.height > editing.list.contentView.bounds.height)
+        // Past the header, taller than the view, to the caret below it.
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        let below = try #require(Self.view(editing, leaf: 1))
+        #expect(editing.list.contentView.bounds.intersects(below.frameInList))
+    }
+
+    @Test
+    func downScrollsAfterEscOnceTheHeaderIsScrolledAway() throws {
+        let body = (0..<200).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let editing = Editing(Self.tagged + "\n" + body + "\n")
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        editing.list.scroll(toLeaf: 100)
+        let before = editing.list.contentView.bounds.minY
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        #expect(editing.list.contentView.bounds.minY > before)
+        #expect(editing.window.firstResponder === editing.list.canvas)
+    }
+
+    @Test
+    func downScrollsAReadOnlyNoteAfterAClickAboveItsHeader() throws {
+        let body = (0..<200).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let editing = Editing(Self.tagged + "\n" + body + "\n")
+        defer { editing.close() }
+        editing.list.isEditable = false
+        let geometry = editing.list.columnGeometry()
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: geometry.leading + 20, y: geometry.top - 2), to: nil))
+        let before = editing.list.contentView.bounds.minY
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        #expect(editing.list.contentView.bounds.minY > before)
+    }
+
+    @Test
+    func escInYAMLTheHeaderCantShowSelectsIt() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        editing.place(0, 4)
+        editing.type("oops\n")
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+    }
+
     /// An edit to the YAML, and undoing it once the header shows again, show in the header.
     @Test
     func theHeaderFollowsEditsToItsYAML() throws {

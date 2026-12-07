@@ -116,6 +116,14 @@ extension BlockListView {
             NSSound.beep()
             return
         }
+        if keyboardAtFrontMatterHeader {
+            // Where ↓ takes the caret.
+            guard let below = caretBelowFrontMatterHeader() else {
+                NSSound.beep()
+                return
+            }
+            restoreCaret(at: below)
+        }
         commitMarkedText()
         if blockSelection != nil {
             guard let fragment = PasteboardReader.fragment(from: pasteboard) else {
@@ -129,6 +137,11 @@ extension BlockListView {
         if !asPlainText, pasteLinkOverSelection() {
             return
         }
+        pasteAtTarget(asPlainText: asPlainText, in: document)
+    }
+
+    /// Paste over the selection or at the caret (`pasteTarget(in:)`), as the block it lands in takes it.
+    private func pasteAtTarget(asPlainText: Bool, in document: MarkdownDocument) {
         guard let target = pasteTarget(in: document) else {
             NSSound.beep()
             return
@@ -313,6 +326,7 @@ extension BlockListView {
             return isEditable && hasCopyableSelection
         case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:)):
             return isEditable && PasteboardReader.canRead(pasteboard) && (blockSelection != nil || selectedRange() != nil)
+                && (!keyboardAtFrontMatterHeader || caretBelowFrontMatterHeader() != nil)
         case #selector(NSText.delete(_:)):
             return inBlock ? nil : isEditable && (blockSelection != nil || selection?.isEmpty == false)
         case #selector(NSText.selectAll(_:)):

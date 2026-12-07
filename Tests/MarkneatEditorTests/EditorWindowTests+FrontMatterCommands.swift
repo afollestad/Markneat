@@ -230,6 +230,55 @@ extension EditorWindowTests {
         #expect(editing.focused?.string == (command == .tags ? "---\ntitle: Trip\ntags: [date]\n---" : "---\ntitle: Trip\ndate:\n---"))
     }
 
+    @Test
+    func theNewTagsPillGrowsWithItsTag() throws {
+        let editing = Editing(Self.plain)
+        defer { editing.close() }
+        editing.list.insertBlock(.tags)
+        let host = try Self.host(editing)
+        let empty = try #require(host.field(for: .newTag)).frame.width
+        try Self.type("photography-trips", into: .newTag, editing)
+        #expect(try #require(host.field(for: .newTag)).frame.width > empty)
+        try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
+        #expect(try #require(host.field(for: .newTag)).frame.width == empty)
+    }
+
+    @Test
+    func theNewTagsPillOpensAgainAtItsLeastWidth() throws {
+        let editing = Editing(Self.plain)
+        defer { editing.close() }
+        editing.list.insertBlock(.tags)
+        let host = try Self.host(editing)
+        let empty = try #require(host.field(for: .newTag)).frame.width
+        try Self.type("photography-trips", into: .newTag, editing)
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        editing.list.insertBlock(.tags)
+        #expect(try #require(host.field(for: .newTag)).frame.width == empty)
+    }
+
+    @Test
+    func theNewTagsPillStaysInItsRow() throws {
+        let editing = Editing(Self.plain)
+        defer { editing.close() }
+        editing.list.insertBlock(.tags)
+        try Self.type(String(repeating: "long-tag-", count: 30), into: .newTag, editing)
+        let host = try Self.host(editing)
+        let field = try #require(host.field(for: .newTag))
+        #expect(field.convert(field.bounds, to: host).maxX <= host.bounds.maxX)
+    }
+
+    @Test
+    func theNewTagsPillFollowsTheTextSize() throws {
+        let editing = Editing(Self.plain)
+        defer { editing.close() }
+        editing.list.insertBlock(.tags)
+        try Self.type("photography-trips", into: .newTag, editing)
+        let host = try Self.host(editing)
+        let before = try #require(host.field(for: .newTag)).frame.width
+        editing.list.setTheme(EditorTheme(textSize: 24, accent: Self.accent))
+        #expect(try #require(host.field(for: .newTag)).frame.width > before)
+    }
+
     /// A press on a block that takes no keyboard reaches the list with the pending tag still editing, which lands.
     @Test
     func clickingADividerAfterAPendingTagAddsIt() async throws {

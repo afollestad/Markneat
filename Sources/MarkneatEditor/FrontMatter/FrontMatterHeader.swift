@@ -17,6 +17,8 @@ struct FrontMatterHeaderContent: Equatable {
     /// The pill a new tag is typed in shows after the tags, and the row a new field is named in after the rows.
     var addsTag = false
     var addsField = false
+    /// The new tag's input's width (`FrontMatterHeader.newTagWidth(for:theme:)`).
+    var newTagWidth: CGFloat = 0
     /// Shown with no front matter yet (`BlockListView.FrontMatterHeaderSession.isPending`): no YAML to edit, and as tall
     /// as the header its input's commit makes, so the text below stays put.
     var isPending = false
@@ -71,15 +73,34 @@ struct FrontMatterHeader: View {
         content.theme.pointsPerEm
     }
 
+    private var newFieldWidth: CGFloat {
+        (size * EditorMetrics.frontMatterNewFieldWidth).rounded()
+    }
+
     private var detailFont: NSFont {
-        content.theme.bodyFont.withSize((size * EditorMetrics.frontMatterDetailScale).rounded())
+        Self.detailFont(content.theme)
+    }
+
+    /// How wide the new tag's input stands holding `text`: from its least width, as wide as `text` and the caret after it.
+    static func newTagWidth(for text: String, theme: EditorTheme) -> CGFloat {
+        let least = (theme.pointsPerEm * EditorMetrics.frontMatterNewTagLeastWidth).rounded()
+        let typed = (text as NSString).size(withAttributes: [.font: detailFont(theme)]).width
+        // The field's cell insets its text by a few points each side.
+        return max(least, (typed + 8).rounded(.up))
+    }
+
+    private static func detailFont(_ theme: EditorTheme) -> NSFont {
+        theme.bodyFont.withSize((theme.pointsPerEm * EditorMetrics.frontMatterDetailScale).rounded())
     }
 
     var body: some View {
         let rowGap = (size * EditorMetrics.frontMatterRowGap).rounded()
         VStack(alignment: .leading, spacing: rowGap) {
             if !content.tags.isEmpty || content.addsTag {
+                // Only above rows or buttons: the divider keeps its own gap.
+                let below = !content.rows.isEmpty || content.isEditable
                 tags
+                    .padding(.bottom, below ? (size * EditorMetrics.frontMatterGapBelowTags).rounded() - rowGap : 0)
             }
             if !content.rows.isEmpty || content.addsField {
                 Grid(
@@ -92,9 +113,8 @@ struct FrontMatterHeader: View {
                     }
                     if content.addsField {
                         GridRow {
-                            // Across the row, so it leaves the names' column as wide as the names.
-                            input(.newField, text: "", placeholder: "Name", label: "New field name")
-                                .gridCellColumns(2)
+                            // Fixed, as a flexible input would take the width a Grid probes it with.
+                            input(.newField, text: "", placeholder: "Name", label: "New field name", width: newFieldWidth)
                         }
                     }
                 }
@@ -125,11 +145,11 @@ struct FrontMatterHeader: View {
             }
             if content.addsTag {
                 TagPill(theme: content.theme, font: detailFont) {
-                    input(.newTag, text: "", placeholder: "Tag", label: "New tag", width: (size * EditorMetrics.frontMatterNewTagWidth).rounded())
+                    input(.newTag, text: "", placeholder: "Tag", label: "New tag", width: content.newTagWidth)
                 }
             } else if content.isEditable {
                 Button(action: actions.addTag) {
-                    // A pill's height, so it centers on the pills beside it.
+                    // A pill's room around it, as the pills beside it have.
                     TagPill(theme: content.theme, font: detailFont, filled: false) {
                         Image(systemName: "plus")
                     }
@@ -157,6 +177,8 @@ struct FrontMatterHeader: View {
         GridRow {
             Text(row.id.key)
                 .foregroundStyle(.secondary)
+                // As wide as the new field's input, so the values stay put as one opens, and as a name no wider lands.
+                .frame(minWidth: newFieldWidth, alignment: .leading)
                 .onHover(perform: hover)
                 .contextMenu {
                     if content.isEditable {

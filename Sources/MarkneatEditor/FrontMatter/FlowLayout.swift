@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Lays its subviews out in rows, left to right, starting a new row when the next wouldn't fit, with `spacing` between
-/// them across and down. A subview wider than the row is proposed the row's width.
+/// them across and down, each centered down its row. A subview wider than the row is proposed the row's width.
 struct FlowLayout: Layout {
     var spacing: CGFloat
 
@@ -37,17 +37,27 @@ struct FlowLayout: Layout {
         cache.sizes = sizes
         var frames: [CGRect] = []
         var origin = CGPoint.zero
+        var rowStart = 0
         var rowHeight: CGFloat = 0
         for size in sizes {
             let size = CGSize(width: min(size.width, width), height: size.height)
             if origin.x > 0, origin.x + size.width > width {
+                center(&frames[rowStart...], in: rowHeight)
                 origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
+                rowStart = frames.count
                 rowHeight = 0
             }
             frames.append(CGRect(origin: origin, size: size))
             origin.x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+        center(&frames[rowStart...], in: rowHeight)
         return frames
+    }
+
+    private func center(_ row: inout ArraySlice<CGRect>, in height: CGFloat) {
+        for index in row.indices {
+            row[index].origin.y += ((height - row[index].height) / 2).rounded()
+        }
     }
 }
