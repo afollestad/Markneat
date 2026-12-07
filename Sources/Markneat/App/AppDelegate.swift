@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .shared
     }
 
+    private var powerStateObserver: (any NSObjectProtocol)?
+
     /// Finder, the Dock icon, and `open` hand over files and folders here; before launch finishes, they also stop the
     /// last session's windows from reopening.
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -14,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        followSummaryHolds()
         #if DEBUG
         if let demo = DemoMode.current {
             // A demo shows the appearance it was launched for, whatever Settings say.
@@ -43,6 +46,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func followSummaryHolds() {
+        services.summaries.setAppActive(NSApp.isActive)
+        services.summaries.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
+        powerStateObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { _ in
+            Task { @MainActor in
+                AppServices.shared.summaries.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         services.router.restoreWindows()
         if services.iCloud.isAvailable {
@@ -62,6 +75,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         services.iCloud.setActive(true)
+        services.summaries.setAppActive(true)
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        services.summaries.setAppActive(false)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

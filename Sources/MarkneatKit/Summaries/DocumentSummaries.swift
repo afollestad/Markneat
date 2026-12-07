@@ -32,8 +32,15 @@ public final class DocumentSummaries {
         case pending
         case done
         case declined
-        /// The model couldn't run; tried again when the file is next checked with it available.
+        /// The model couldn't run; tried again when the file is next checked with it available, or as a hold ends.
         case provisional
+    }
+
+    /// A model run under way: its text, queued again after a rate limit, and its number.
+    struct Run {
+        let digest: String
+        let text: String
+        let id: Int
     }
 
     let clock: any Clock<Duration>
@@ -56,8 +63,11 @@ public final class DocumentSummaries {
     /// Model texts to summarize by digest, and their digests, most recently asked for last.
     var modelTexts: [String: String] = [:]
     var modelOrder: [String] = []
-    var running: (digest: String, id: Int)?
+    var running: Run?
     var runCount = 0
+    var holds: Set<Hold> = []
+    /// Rate limits since a run last ended any other way.
+    var rateLimits = 0
 
     public convenience init(clock: any Clock<Duration>, summarizer: any DocumentSummarizer) {
         self.init(clock: clock, summarizer: summarizer, reading: SummaryReader.read)
@@ -200,7 +210,7 @@ public final class DocumentSummaries {
         quietChecks.count
     }
 
-    /// Returns once no read or model run is queued or under way.
+    /// Returns once no read or model run is queued or under way, but for runs a hold keeps.
     func settled() async {
         guard !isIdle else {
             return
@@ -209,7 +219,7 @@ public final class DocumentSummaries {
     }
 
     private var isIdle: Bool {
-        !isReading && requests.isEmpty && running == nil && modelOrder.isEmpty
+        !isReading && requests.isEmpty && running == nil && (modelOrder.isEmpty || !holds.isEmpty)
     }
 
     func resumeIfSettled() {
@@ -235,7 +245,7 @@ public final class DocumentSummaries {
         }
     }
 
-    private func request(_ path: String) {
+    func request(_ path: String) {
         requests.removeAll { $0 == path }
         requests.append(path)
         readNext()
@@ -252,7 +262,7 @@ public final class DocumentSummaries {
         let path = requests.remove(at: index)
         isReading = true
         let entry = entries[path]
-        let known = entry?.model == .provisional && summarizer.isAvailable ? nil : entry?.stamp
+        let known = entry?.model == .provisional && summarizer.isAvailable && holds.isEmpty ? nil : entry?.stamp
         let read = read
         let summarizer = summarizer
         queue.async {
@@ -268,9 +278,7 @@ public final class DocumentSummaries {
         switch result {
         case .unchanged:
             // A row drawn before `itemMoved` carried its entry here shows what was kept for the path before.
-            if let summary = live[path]?.summary, summary.state != Self.state(of: entries[path]) {
-                summary.state = Self.state(of: entries[path])
-            }
+            showEntry(at: path)
         case .gone:
             entries[path] = nil
             live[path]?.summary?.state = .empty
@@ -284,15 +292,16 @@ public final class DocumentSummaries {
             useCount += 1
             entries[path] = modelEntry(for: input, replacing: entries[path], stamp: stamp, lastUsed: useCount)
             evictIfFull()
-            if let summary = live[path]?.summary {
-                let state = Self.state(of: entries[path])
-                if summary.state != state {
-                    summary.state = state
-                }
-            }
+            showEntry(at: path)
             runNext()
         }
         readNext()
+    }
+
+    func showEntry(at path: String) {
+        if let summary = live[path]?.summary, summary.state != Self.state(of: entries[path]) {
+            summary.state = Self.state(of: entries[path])
+        }
     }
 
     private func touch(_ path: String) {

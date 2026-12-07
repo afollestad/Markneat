@@ -9,16 +9,20 @@ extension DocumentSummaries {
         guard let digest = input.digest, let text = input.modelText else {
             return entry
         }
+        // Only a file's first read shows the placeholder; after that, its model line stays until the next replaces it,
+        // and an excerpt follows the text, as it would for hours behind a hold.
+        let keepsLine = old?.model == .done || old?.model == .pending && old?.summary != old?.excerpt
+        let meanwhile = keepsLine ? old?.summary : old.flatMap { _ in input.excerpt }
         if let old, old.digest == digest, old.model != .provisional {
             entry.model = old.model
-            entry.summary = old.summary
+            // A rename changes the excerpt, not the digest.
+            entry.summary = old.model == .pending ? meanwhile : old.summary
         } else if let known = entries.values.first(where: { $0.digest == digest && ($0.model == .done || $0.model == .declined) }) {
             entry.model = known.model
             entry.summary = known.summary
-        } else if summarizer.isAvailable {
+        } else if summarizer.isAvailable, holds.isEmpty || meanwhile != nil {
             entry.model = .pending
-            // Only a file's first read shows the placeholder; after that, its line stays until the model's replaces it.
-            entry.summary = old?.model == .done || old?.model == .pending ? old?.summary : old.flatMap { _ in input.excerpt }
+            entry.summary = meanwhile
             if running?.digest != digest {
                 modelTexts[digest] = text
                 modelOrder.removeAll { $0 == digest }
@@ -48,7 +52,7 @@ extension DocumentSummaries {
             deliver(.unavailable, for: digest)
         }
         modelOrder.removeAll { waiting[$0] == nil }
-        guard let digest = modelOrder.last(where: { waiting[$0] == true }) ?? modelOrder.last,
+        guard holds.isEmpty, let digest = modelOrder.last(where: { waiting[$0] == true }) ?? modelOrder.last,
             let text = modelTexts.removeValue(forKey: digest)
         else {
             resumeIfSettled()
@@ -57,7 +61,7 @@ extension DocumentSummaries {
         modelOrder.removeAll { $0 == digest }
         runCount += 1
         let id = runCount
-        running = (digest, id)
+        running = Run(digest: digest, text: text, id: id)
         let summarizer = summarizer
         let run = Task { await summarizer.summarize(text) }
         // A run that ignores its cancellation still frees the queue.
@@ -80,6 +84,14 @@ extension DocumentSummaries {
             return
         }
         self.running = nil
+        if case .rateLimited(let wait) = outcome {
+            // Asked again once the wait is over, by the rows still showing a line meanwhile.
+            modelTexts[running.digest] = running.text
+            modelOrder.append(running.digest)
+            backOff(wait)
+            return
+        }
+        rateLimits = 0
         deliver(outcome, for: running.digest)
         runNext()
     }
@@ -94,17 +106,12 @@ extension DocumentSummaries {
             case .declined:
                 entry.model = .declined
                 entry.summary = nil
-            case .unavailable:
+            case .unavailable, .rateLimited:
                 entry.model = .provisional
                 entry.summary = nil
             }
             entries[path] = entry
-            if let summary = live[path]?.summary {
-                let state = Self.state(of: entry)
-                if summary.state != state {
-                    summary.state = state
-                }
-            }
+            showEntry(at: path)
         }
     }
 }

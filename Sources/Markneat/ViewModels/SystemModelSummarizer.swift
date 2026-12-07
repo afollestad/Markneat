@@ -93,6 +93,8 @@ struct SystemModelSummarizer: DocumentSummarizer {
     static func outcome(of error: any Error) -> SummaryOutcome {
         if #available(macOS 27, *), let error = error as? LanguageModelError {
             switch error {
+            case .rateLimited(let limit):
+                return .rateLimited(retryAfter: limit.resetDate.map { .seconds($0.timeIntervalSinceNow) })
             case .contextSizeExceeded, .guardrailViolation, .refusal, .unsupportedCapability, .unsupportedTranscriptContent,
                 .unsupportedGenerationGuide, .unsupportedLanguageOrLocale:
                 return .declined
@@ -105,6 +107,8 @@ struct SystemModelSummarizer: DocumentSummarizer {
             case .exceededContextWindowSize, .guardrailViolation, .unsupportedGuide, .unsupportedLanguageOrLocale, .decodingFailure,
                 .refusal:
                 return .declined
+            case .rateLimited:
+                return .rateLimited(retryAfter: nil)
             default:
                 return .unavailable
             }

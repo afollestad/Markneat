@@ -1,3 +1,4 @@
+import Foundation
 import FoundationModels
 import MarkneatKit
 import Testing
@@ -36,7 +37,20 @@ struct SystemModelSummarizerTests {
         let context = LanguageModelSession.GenerationError.Context(debugDescription: "")
         #expect(SystemModelSummarizer.outcome(of: LanguageModelSession.GenerationError.guardrailViolation(context)) == .declined)
         #expect(SystemModelSummarizer.outcome(of: LanguageModelSession.GenerationError.unsupportedLanguageOrLocale(context)) == .declined)
-        #expect(SystemModelSummarizer.outcome(of: LanguageModelSession.GenerationError.rateLimited(context)) == .unavailable)
+        #expect(SystemModelSummarizer.outcome(of: LanguageModelSession.GenerationError.rateLimited(context)) == .rateLimited(retryAfter: nil))
         #expect(SystemModelSummarizer.outcome(of: CancellationError()) == .unavailable)
+    }
+
+    @Test
+    func aRateLimitSaysWhenItEnds() throws {
+        guard #available(macOS 27, *) else {
+            return
+        }
+        let limit = LanguageModelError.RateLimited(resetDate: Date(timeIntervalSinceNow: 120), debugDescription: "")
+        guard case .rateLimited(let wait?) = SystemModelSummarizer.outcome(of: LanguageModelError.rateLimited(limit)) else {
+            Issue.record("Not a rate limit with a wait")
+            return
+        }
+        #expect(wait > Duration.seconds(110) && wait <= Duration.seconds(120))
     }
 }
