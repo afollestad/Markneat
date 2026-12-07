@@ -59,7 +59,7 @@ final class ScrollBenchmark {
             return OpenTimes(document: document, read: read, parse: parse, firstPaint: load(document))
         }
         let parse = Self.milliseconds(since: start)
-        let firstPaint = load(preview.document, complete: false)
+        let firstPaint = load(preview.document, wholeFileBytes: preview.fileBytes)
         start = DispatchTime.now()
         let document = MarkdownParser.parse(file.source, continuing: preview)
         let restParse = Self.milliseconds(since: start)
@@ -91,12 +91,12 @@ final class ScrollBenchmark {
         return samples.sorted()[2]
     }
 
-    /// Shows `document` (a preview of a file's start, unless `complete`) and returns how long until its first frame was
+    /// Shows `document` (a preview of a file's start, given `wholeFileBytes`) and returns how long until its first frame was
     /// drawn, in milliseconds.
-    func load(_ document: MarkdownDocument, complete: Bool = true) -> Double {
+    func load(_ document: MarkdownDocument, wholeFileBytes: Int? = nil) -> Double {
         let start = DispatchTime.now()
         leafCount = document.leaves.count
-        list.setDocument(document, complete: complete)
+        list.setDocument(document, wholeFileBytes: wholeFileBytes)
         window.displayIfNeeded()
         // Committed, as a frame is: until then nothing has reached the screen.
         CATransaction.flush()

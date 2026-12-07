@@ -205,17 +205,19 @@ public final class BlockListView: NSScrollView {
     /// Paper's column starts this far in, for the numbers of a top-level list that reach past the column's leading edge
     /// (`markerOverhang(in:theme:)`): on screen the window's margin holds them, where a page's edge would cut them.
     var printLeading: CGFloat = 0
-    /// Whether `document` is the whole file, or only a large file's start while the rest parses (a preview,
-    /// `MarkdownParser.preview(of:)`).
-    public private(set) var isComplete = true
+    /// While `document` is only a large file's start (a preview, `MarkdownParser.preview(of:)`), the whole file's size.
+    private var wholeFileBytes: Int?
+    public var isComplete: Bool {
+        wholeFileBytes == nil
+    }
     /// Below a preview's blocks, about as much height as the rest of the file will take, so the scroller's knob keeps
     /// its size and place when the rest arrives: worked out from the start's heights as they stand, so it follows a
     /// width or theme change and blocks being measured.
     var restHeight: CGFloat {
-        guard !isComplete, let document else {
+        guard let wholeFileBytes, let document else {
             return 0
         }
-        return Self.restHeight(after: document, startHeight: index.totalHeight)
+        return Self.restHeight(after: document, fileBytes: wholeFileBytes, startHeight: index.totalHeight)
     }
 
     /// Whether the view's top is past a preview's blocks, in the height standing in for the rest.
@@ -276,9 +278,9 @@ public final class BlockListView: NSScrollView {
     /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as
     /// across a reload: by identity, which a reload keeps for blocks that didn't change (`adoptingIdentities(from:)`), or
     /// by position when the block is gone or changed. Another file (`keepingPlace` false) keeps neither: its blocks'
-    /// identities count from the same start, so they'd match blocks that have nothing to do with them. A document that
-    /// isn't `complete` is a preview of the file's start.
-    public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true, complete: Bool = true) {
+    /// identities count from the same start, so they'd match blocks that have nothing to do with them. A document given
+    /// `wholeFileBytes` is a preview of the file's start.
+    public func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true, wholeFileBytes: Int? = nil) {
         // Writing Tools' offsets are into the text this replaces.
         writingTools.personWillEdit()
         // At the very end (End or ⌘↓ while the rest parsed), the view goes to the whole file's end; elsewhere past the
@@ -319,7 +321,7 @@ public final class BlockListView: NSScrollView {
         pendingPlace = nil
         generation += 1
         self.document = document
-        isComplete = complete
+        self.wholeFileBytes = wholeFileBytes
         let geometry = columnGeometry()
         estimate(document, width: geometry.width)
         // Only once the new document and index are in: pooling the caret's view and moving the keyboard switch the
@@ -364,11 +366,11 @@ public final class BlockListView: NSScrollView {
 
     /// About how tall the rest of the file a preview stops short of will stand: as tall per byte as the preview's own
     /// blocks, whose bytes end where its epilogue does.
-    private static func restHeight(after preview: MarkdownDocument, startHeight: Double) -> CGFloat {
+    private static func restHeight(after preview: MarkdownDocument, fileBytes: Int, startHeight: Double) -> CGFloat {
         guard case .source(let epilogue) = preview.epilogue, epilogue.upperBound > 0 else {
             return 0
         }
-        let rest = preview.source.bytes.count - epilogue.upperBound
+        let rest = fileBytes - epilogue.upperBound
         return CGFloat(startHeight / Double(epilogue.upperBound) * Double(rest)).rounded()
     }
 

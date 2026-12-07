@@ -4,7 +4,7 @@ import Testing
 
 @testable import MarkneatEditor
 
-/// A large file's start shown while the rest parses (`BlockListView.setDocument(_:keepingPlace:complete:)`), then the
+/// A large file's start shown while the rest parses (`BlockListView.setDocument(_:keepingPlace:wholeFileBytes:)`), then the
 /// whole file in its place.
 extension EditorWindowTests {
     private static let previewSource: SourceBuffer = {
@@ -15,7 +15,7 @@ extension EditorWindowTests {
         return SourceBuffer(sections.joined(separator: "\n\n") + "\n")
     }()
 
-    /// A view showing the start of `previewSource`, and the whole it's the start of.
+    /// A view showing a preview, and the whole file it's the start of.
     private struct HostedPreview {
         let window: NSWindow
         let list: BlockListView
@@ -23,9 +23,13 @@ extension EditorWindowTests {
         let whole: MarkdownDocument
     }
 
-    private static func hostPreview() throws -> HostedPreview {
-        let preview = try #require(MarkdownParser.preview(of: previewSource, thresholdBytes: 0, bytes: 2_048))
-        let whole = MarkdownParser.parse(previewSource, continuing: preview)
+    private static func hostPreview(
+        of source: SourceBuffer = previewSource,
+        bytes: Int = 2_048,
+        maximumBytes: Int = .max
+    ) throws -> HostedPreview {
+        let preview = try #require(MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: bytes, maximumBytes: maximumBytes))
+        let whole = MarkdownParser.parse(source, continuing: preview)
         let list = BlockListView(theme: EditorTheme(textSize: 14, accent: accent))
         let window = NSWindow(
             contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400),
@@ -35,7 +39,7 @@ extension EditorWindowTests {
         )
         window.isReleasedWhenClosed = false
         window.contentView = list
-        list.setDocument(preview.document, complete: false)
+        list.setDocument(preview.document, wholeFileBytes: preview.fileBytes)
         window.layoutIfNeeded()
         list.tile()
         return HostedPreview(window: window, list: list, preview: preview.document, whole: whole)
@@ -58,13 +62,37 @@ extension EditorWindowTests {
         let place = try #require(list.topPlace())
         let block = preview.leaves[place.leaf].id
 
-        list.setDocument(whole, complete: true)
+        list.setDocument(whole)
         #expect(list.isComplete)
         #expect(list.restHeight == 0)
         let wholeHeight = list.canvas.frame.height
         #expect(abs(wholeHeight - previewHeight) < wholeHeight * 0.5)
         let after = try #require(list.topPlace())
         #expect(whole.leaves[after.leaf].id == block)
+        #expect(abs(after.offset - place.offset) < 0.5)
+    }
+
+    @Test
+    func aViewIntoAPreviewsCutParagraphKeepsItsPlace() throws {
+        let paragraph = Array(repeating: "word", count: 300_000).joined(separator: " ")
+        let hosted = try Self.hostPreview(
+            of: SourceBuffer("# Title\n\n" + paragraph + "\n\nAfter.\n"),
+            bytes: MarkdownParser.previewBytes,
+            maximumBytes: MarkdownParser.previewMaximumBytes
+        )
+        let list = hosted.list
+        let preview = hosted.preview
+        let whole = hosted.whole
+        defer { hosted.window.close() }
+        #expect(list.restHeight > 0)
+        list.scroll(toLeaf: 1, segment: 10, offset: 4)
+        let place = try #require(list.topPlace())
+        #expect(place.leaf == 1 && place.segment == 10)
+
+        list.setDocument(whole)
+        let after = try #require(list.topPlace())
+        #expect(whole.leaves[after.leaf].id == preview.leaves[1].id)
+        #expect(after.segment == place.segment)
         #expect(abs(after.offset - place.offset) < 0.5)
     }
 
@@ -83,7 +111,7 @@ extension EditorWindowTests {
         list.tile()
         #expect(abs(list.contentView.bounds.minY - target) < 1)
 
-        list.setDocument(whole, complete: true)
+        list.setDocument(whole)
         let limits = list.scrollLimits
         #expect(abs(list.contentView.bounds.minY - min(target, limits.upper)) < 1)
         Self.expectTiled(list)
@@ -104,7 +132,7 @@ extension EditorWindowTests {
         controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
         #expect(list.selectedRange() == nil)
 
-        list.setDocument(whole, complete: true)
+        list.setDocument(whole)
         controller.attach(list)
         let range = try #require(list.selectedRange())
         #expect(range.start == DocumentPosition(index: leaf, offset: 0))
@@ -131,7 +159,7 @@ extension EditorWindowTests {
         let editor = hosted.window.firstResponder
 
         list.isEditable = true
-        list.setDocument(hosted.whole, complete: true)
+        list.setDocument(hosted.whole)
         controller.attach(list)
         for _ in 0..<5 {
             await Task.yield()
@@ -156,7 +184,7 @@ extension EditorWindowTests {
         #expect(hosted.window.makeFirstResponder(outgoing))
 
         list.isEditable = true
-        list.setDocument(hosted.whole, complete: true)
+        list.setDocument(hosted.whole)
         controller.attach(list)
         outgoing.removeFromSuperview()
         for _ in 0..<5 {
@@ -176,7 +204,7 @@ extension EditorWindowTests {
         list.contentView.scroll(to: NSPoint(x: 0, y: list.scrollLimits.upper))
         list.reflectScrolledClipView(list.contentView)
 
-        list.setDocument(hosted.whole, complete: true)
+        list.setDocument(hosted.whole)
         #expect(abs(list.contentView.bounds.minY - list.scrollLimits.upper) < 1)
     }
 
@@ -194,7 +222,7 @@ extension EditorWindowTests {
         #expect(!(hosted.window.firstResponder is TextBlockView))
 
         list.isEditable = true
-        list.setDocument(hosted.whole, complete: true)
+        list.setDocument(hosted.whole)
         controller.attach(list)
         #expect(hosted.window.firstResponder is TextBlockView)
         #expect(list.caretPosition() == DocumentPosition(index: 0, offset: 0))
@@ -215,7 +243,7 @@ extension EditorWindowTests {
         let place = try #require(list.topPlace())
 
         list.isEditable = true
-        list.setDocument(hosted.whole, complete: true)
+        list.setDocument(hosted.whole)
         controller.attach(list)
         let after = try #require(list.topPlace())
         #expect(after.leaf == place.leaf)

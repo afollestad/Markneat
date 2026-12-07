@@ -20,7 +20,7 @@ extension DocumentSessionTests {
         let opening = Task { await session.open() }
 
         try await waitUntil { session.preview != nil }
-        let start = try #require(session.preview).leaves.map(\.id)
+        let start = try #require(session.preview).document.leaves.map(\.id)
         #expect(session.phase == .loading)
         #expect(session.document == nil)
         #expect(!session.isEditable)
@@ -80,6 +80,29 @@ extension DocumentSessionTests {
         await opening.value
         #expect(cancelled.withLock { $0 } == true)
         #expect(session.phase == .closed)
+    }
+
+    /// Through the session's own background parse.
+    @Test
+    func aFileWhoseStartIsCutInsideABlockOpensWhole() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let text = "# Title\n\n" + Array(repeating: "word", count: 5_000).joined(separator: " ") + "\n"
+        let url = try folder.write(text, to: "Note.md")
+        let session = DocumentSession(url: url, clock: ManualClock())
+        let wasCut = Mutex(false)
+        session.parsePreview = { source in
+            let preview = MarkdownParser.preview(of: source, thresholdBytes: 0, bytes: 1_000, maximumBytes: 4_000)
+            wasCut.withLock { $0 = preview != nil && preview?.safeStart == nil }
+            return preview
+        }
+        await session.open()
+        #expect(wasCut.withLock { $0 })
+        #expect(session.phase == .ready)
+        let document = try #require(session.document)
+        #expect(document.leaves.map(\.id) == MarkdownParser.parse(SourceBuffer(text)).leaves.map(\.id))
+        #expect(document.leaves.last.map { LeafContentReader.displayText(of: $0, in: document).count } == text.count - 10)
+        await session.close()
     }
 
     /// Previews `session`'s file however small, and holds parsing the rest until `release` ends.

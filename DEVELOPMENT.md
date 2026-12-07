@@ -83,7 +83,7 @@ The website, [markneat.af.codes](https://markneat.af.codes), is this repository'
 
 | Target | Limit |
 |---|---|
-| First paint (reading the file, parsing it or its start, the first frame) | 150 ms to 1 MB, 250 ms to 10 MB, 500 ms beyond |
+| First paint (reading the file, parsing it or its start, the first frame), and swapping in the whole file after its start | 150 ms to 1 MB, 250 ms to 10 MB, 500 ms beyond |
 | Keystroke, Return included (p99) | under 8 ms |
 | Steady scroll, fling, and scrolling back up (p99) | under 8.3 ms; no steady-scroll frame over 16.7 ms |
 | A resize, panel toggle, text size, or appearance change | no frame over 33 ms |

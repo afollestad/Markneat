@@ -27,6 +27,10 @@ enum Gates {
         var gates: [GateResult] = []
         let firstPaintLimit: Double = report.fileMegabytes <= 1 ? 150 : report.fileMegabytes <= 10 ? 250 : 500
         gates.append(GateResult("firstPaint", report.openMilliseconds, below: firstPaintLimit, inclusive: true))
+        // `firstPaint` times only a previewed file's start: showing the whole is a frame of its own.
+        if let restShown = report.restShownMilliseconds {
+            gates.append(GateResult("restShown", restShown, below: firstPaintLimit, inclusive: true))
+        }
         let scenarios = Dictionary(report.scenarios.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         if let typing = scenarios["typing"], typing.frames > 0 {
             gates.append(GateResult("keystrokeP99", typing.frameMilliseconds.p99, below: 8))

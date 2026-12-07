@@ -36,7 +36,7 @@ public final class DocumentSession {
     /// While a large file loads, its start (`MarkdownParser.preview(of:)`), to show until `document` arrives: never
     /// edited or saved, since its blocks stop short of the file. `nil` once loading ends, and for a file small enough to
     /// parse whole straight away.
-    public private(set) var preview: MarkdownDocument?
+    public private(set) var preview: ParsePreview?
     public internal(set) var readOnlyReason: ReadOnlyReason?
     /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice.
     public var hasUnsavedChanges: Bool {
@@ -423,7 +423,7 @@ public final class DocumentSession {
             guard phase == .loading else {
                 return
             }
-            preview = start.document
+            preview = start
             parsed = await parseRest(file.source, start)
         } else {
             parsed = await MarkdownParser.parseInBackground(file.source)

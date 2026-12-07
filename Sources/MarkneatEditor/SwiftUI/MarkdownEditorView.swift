@@ -8,8 +8,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
     let document: MarkdownDocument?
     /// Changes whenever `document` does; the document itself isn't compared, which would cost as much as it's large.
     let generation: Int
-    /// Whether `document` is the whole file, or a large file's start while the rest parses (`DocumentSession.preview`).
-    let isComplete: Bool
+    /// `nil` when `document` is the whole file; for a large file's start while the rest parses (`DocumentSession.preview`),
+    /// the whole file's size.
+    let wholeFileBytes: Int?
     let theme: EditorTheme
     let isEditable: Bool
     /// The file's folder, which images' relative sources resolve in.
@@ -26,7 +27,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public init(
         document: MarkdownDocument?,
         generation: Int,
-        isComplete: Bool = true,
+        wholeFileBytes: Int? = nil,
         theme: EditorTheme,
         isEditable: Bool = false,
         imageDirectory: URL? = nil,
@@ -39,7 +40,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.document = document
         self.generation = generation
         self.rereadGeneration = rereadGeneration
-        self.isComplete = isComplete
+        self.wholeFileBytes = wholeFileBytes
         self.theme = theme
         self.isEditable = isEditable
         self.imageDirectory = imageDirectory
@@ -53,7 +54,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let view = BlockListView(theme: theme)
         view.isEditable = isEditable
         view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
-        view.setDocument(document, complete: isComplete)
+        view.setDocument(document, wholeFileBytes: wholeFileBytes)
         context.coordinator.generation = generation
         controller.adopt(generation: generation)
         controller.attach(view)
@@ -75,7 +76,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.generation = generation
             // The new file shows with its own folder's images, rendered once.
             view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-            view.setDocument(document, keepingPlace: false, complete: isComplete)
+            view.setDocument(document, keepingPlace: false, wholeFileBytes: wholeFileBytes)
             controller.adopt(generation: generation)
             controller.attach(view)
             controller.restorePlace(in: view)
@@ -91,7 +92,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
                 // A document the view wasn't shown as the app took it: the whole of a file whose start showed, or a
                 // reload, which the history's steps don't fit; or a save the file read back differently from, which they
                 // still do. Shown first, as `EditorController.show` does.
-                view.setDocument(document, complete: isComplete)
+                view.setDocument(document, wholeFileBytes: wholeFileBytes)
                 controller.takeUndo(from: shownGeneration, to: generation, reread: rereadGeneration)
             }
             // Only now: anything committed while the view swapped was made against the old blocks, and is refused.

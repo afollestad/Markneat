@@ -15,8 +15,9 @@ struct BenchmarkReport: Codable {
     var parseMilliseconds: Double
     var firstPaintMilliseconds: Double
     var openMilliseconds: Double
-    /// For a file large enough to show its start first (`parseMilliseconds` is then only the start's): parsing the
-    /// rest, off the main actor in the app, then swapping the whole in, which is one long frame on it.
+    /// For a file large enough to show its start first (`parseMilliseconds` is then only the start's): parsing the rest
+    /// (or, for a start cut inside a block, the whole body), off the main actor in the app, then swapping the whole in,
+    /// which is one long frame on it.
     var restParseMilliseconds: Double?
     var restShownMilliseconds: Double?
     /// Writing the document out after one keystroke's edit, re-checking what it wrote, as a save does. Only the rich

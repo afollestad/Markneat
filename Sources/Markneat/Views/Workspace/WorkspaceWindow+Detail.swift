@@ -117,9 +117,9 @@ private struct RenderedPane: View {
     var body: some View {
         let isReady = session.phase == .ready
         MarkdownEditorView(
-            document: isReady ? session.document : session.preview,
+            document: isReady ? session.document : session.preview?.document,
             generation: session.contentGeneration,
-            isComplete: isReady,
+            wholeFileBytes: isReady ? nil : session.preview?.fileBytes,
             theme: theme,
             isEditable: session.isEditable,
             imageDirectory: session.url.deletingLastPathComponent(),

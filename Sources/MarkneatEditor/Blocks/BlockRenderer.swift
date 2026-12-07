@@ -260,6 +260,8 @@ nonisolated enum BlockRenderer {
 
 /// A large raw block's text, split once into the segments it shows as: the text whole, and where each segment starts,
 /// rather than an array of its lines, which for a 100 MB block would cost millions of allocations before the first paint.
+/// Boundaries are found from the text's start: a preview cut inside the block (`MarkdownParser.preview(of:)`) splits as
+/// the whole file's does up to its last segment, so the view keeps its place as one replaces the other.
 nonisolated final class SegmentedText: Sendable {
     private let text: String
     /// Each segment's start, then the text's end.
