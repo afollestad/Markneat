@@ -30,6 +30,17 @@ nonisolated enum BlockMeasurer {
         return results
     }
 
+    /// How far the widest laid-out line reaches, by each line's own used rect: after an edit, `usedRect(for:)` reports
+    /// the whole container's width, 10,000,000 points for code (`BlockMeasurer.unwrappedWidth`), so the block would
+    /// scroll sideways into blank panel until shown again.
+    static func widestLine(in layoutManager: NSLayoutManager) -> CGFloat {
+        var widest: CGFloat = 0
+        layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { _, used, _, _, _ in
+            widest = max(widest, used.maxX)
+        }
+        return ceil(widest)
+    }
+
     /// The width code, whose lines don't wrap (`RenderedBlock.wraps`), is laid out at: wider than any line.
     static let unwrappedWidth: CGFloat = 10_000_000
 

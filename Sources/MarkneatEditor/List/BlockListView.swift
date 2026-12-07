@@ -98,6 +98,8 @@ public final class BlockListView: NSScrollView {
     var isPlacingCode = false
     var linkCard: LinkCardSession?
     var slashMenu: SlashMenuSession?
+    /// The front matter header over item 0, once a document has shown one (`BlockListView+FrontMatter.swift`).
+    var frontMatterHeader: FrontMatterHeaderSession?
     private var findMatchesObservation: NSKeyValueObservation?
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
@@ -472,6 +474,7 @@ public final class BlockListView: NSScrollView {
         // then mustn't find views already in the pool still mounted.
         let views = mounted.values.map(\.view)
         mounted.removeAll()
+        frontMatterHeader?.host.isHidden = true
         for view in views {
             pool.enqueue(view)
         }

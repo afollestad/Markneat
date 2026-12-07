@@ -7,12 +7,15 @@ import Testing
 @testable import MarkneatEditor
 
 /// Code, front matter, dividers, and HTML in the rendered view: highlighted code on its panel with a line too long to
-/// wrap, YAML front matter, a divider's rule, and HTML shown as what it renders to, centered.
+/// wrap, front matter as its header (tag pills, then fields, a nested value dimmed), a divider's rule, and HTML shown as
+/// what it renders to, centered.
 extension SnapshotTests {
     static let blockDocument = """
     ---
     title: Release notes
+    tags: [release, swift, mac]
     draft: false
+    authors: {lead: Ana}
     ---
 
     <h2 align="center">Markneat <em>1.0</em></h2>
@@ -36,7 +39,14 @@ extension SnapshotTests {
     @Test
     @MainActor
     func renderedBlocks() {
-        assertBothAppearances(BlockDocument(markdown: Self.blockDocument), size: CGSize(width: 620, height: 520))
+        assertBothAppearances(BlockDocument(markdown: Self.blockDocument), size: CGSize(width: 620, height: 600))
+    }
+
+    /// The front matter's YAML shown in the header's place, as Edit YAML shows it.
+    @Test
+    @MainActor
+    func revealedFrontMatter() {
+        assertBothAppearances(BlockDocument(markdown: Self.blockDocument, revealsFrontMatter: true), size: CGSize(width: 620, height: 600))
     }
 
     /// Footnote markers, each its label raised and smaller in the accent, in a heading, a paragraph, italic and bold
@@ -78,6 +88,7 @@ extension SnapshotTests {
 private struct BlockDocument: NSViewRepresentable {
     let markdown: String
     var revealsFirstNote = false
+    var revealsFrontMatter = false
 
     func makeNSView(context: Context) -> BlockListView {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
@@ -86,6 +97,9 @@ private struct BlockDocument: NSViewRepresentable {
         list.setDocument(document)
         if revealsFirstNote, let note = document.leaves.indices.first(where: { document.leaves[$0].kind == .raw(.footnoteDefinition) }) {
             list.revealSource(ofLeaf: note)
+        }
+        if revealsFrontMatter {
+            list.revealSource(ofLeaf: 0)
         }
         return list
     }

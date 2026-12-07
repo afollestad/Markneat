@@ -1,0 +1,53 @@
+import SwiftUI
+
+/// Lays its subviews out in rows, left to right, starting a new row when the next wouldn't fit, with `spacing` between
+/// them across and down. A subview wider than the row is proposed the row's width.
+struct FlowLayout: Layout {
+    var spacing: CGFloat
+
+    struct Cache {
+        /// Each subview's ideal size: measuring a SwiftUI subview isn't free, and every placement would repeat it.
+        var sizes: [CGSize]?
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache()
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.sizes = nil
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let frames = arrange(subviews, in: proposal.width ?? .infinity, cache: &cache)
+        let widest = frames.map(\.maxX).max() ?? 0
+        let width = proposal.width.map { $0.isFinite ? $0 : widest } ?? widest
+        return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let frames = arrange(subviews, in: bounds.width, cache: &cache)
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, in width: CGFloat, cache: inout Cache) -> [CGRect] {
+        let sizes = cache.sizes ?? subviews.map { $0.sizeThatFits(.unspecified) }
+        cache.sizes = sizes
+        var frames: [CGRect] = []
+        var origin = CGPoint.zero
+        var rowHeight: CGFloat = 0
+        for size in sizes {
+            let size = CGSize(width: min(size.width, width), height: size.height)
+            if origin.x > 0, origin.x + size.width > width {
+                origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
+                rowHeight = 0
+            }
+            frames.append(CGRect(origin: origin, size: size))
+            origin.x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return frames
+    }
+}

@@ -284,7 +284,7 @@ public final class EditorController {
            top.leaf != shown.leaf || top.segment != shown.segment || abs(top.offset - shown.offset) >= 1 {
             view.placeCaretInView()
         } else {
-            view.placeCaretOrTakeKeyboard(at: caret)
+            view.placeCaretOrTakeKeyboard(at: view.caretPastFrontMatterHeader(caret))
         }
     }
 

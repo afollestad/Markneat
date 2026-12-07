@@ -35,6 +35,8 @@ public struct BlockListStatistics {
     /// composition, or an image changed, measured where it is (`TextBlockView.layOut(width:)` counts them all).
     public internal(set) var mounts = 0
     public internal(set) var layouts = 0
+    /// Front matter headers measured (`BlockListView.frontMatterHeaderHeight(width:)`).
+    public internal(set) var frontMatterMeasures = 0
     /// Whether a prefetch batch near the view is still measuring off the main actor.
     public internal(set) var prefetching = false
 }

@@ -70,7 +70,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
 
     /// A click below the last block puts the caret there (`BlockListView.clickedBelowLastBlock()`); anywhere else,
     /// as in a block that doesn't take typing, starts a selection from the nearest place (`trackSelection`), or takes
-    /// the keyboard for scrolling.
+    /// the keyboard for scrolling unless a block has it.
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let list else {
@@ -91,9 +91,11 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             return
         }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        // A repeat press keeps the caret the first one placed: taken by the canvas, typing would go nowhere.
+        let keepsCaret = event.clickCount > 1 && modifiers.isEmpty && (window?.firstResponder as? TextBlockView)?.list === list
         if event.clickCount == 1, modifiers.isEmpty, list.document != nil {
             list.trackSelection(from: event, extending: event.modifierFlags.contains(.shift))
-        } else {
+        } else if !keepsCaret {
             window?.makeFirstResponder(self)
         }
     }

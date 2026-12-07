@@ -38,6 +38,11 @@ extension BlockListView {
         }
         let previous = revealedBlock
         revealedBlock = document.leaves[leafIndex].id
+        // Hidden as the header shows again, the YAML's view would drop the keyboard to the window, where find leaves no caret.
+        if previous != revealedBlock, previous == document.leaves.first?.id, showsFrontMatterHeader(document.leaves[0]),
+           let view = mounted[0]?.view, window?.firstResponder === view {
+            window?.makeFirstResponder(canvas)
+        }
         reshow([previous, revealedBlock].compactMap(\.self), keeping: nil)
     }
 
@@ -96,7 +101,8 @@ extension BlockListView {
     }
 
     /// A click, with no drag, at `position` in a block that shows other than its text: a divider is selected whole, so
-    /// Delete takes it away, and a rendered block shows its source, the caret at the end of it nearer the click.
+    /// Delete takes it away, and a rendered block shows its source, the caret at the end of it nearer the click. The
+    /// front matter header, whose YAML shows only when asked for, gives the caret to the block below it instead.
     func clickedWholeBlock(at position: DocumentPosition) {
         guard let document, position.index < document.leaves.count else {
             return
@@ -104,6 +110,8 @@ extension BlockListView {
         let leaf = document.leaves[position.index]
         if leaf.kind == .thematicBreak {
             selectBlocks(BlockSelection(anchor: position.index, focus: position.index))
+        } else if showsFrontMatterHeader(leaf) {
+            restoreCaret(at: caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if isEditable, showsRendered(leaf) {
             revealSource(ofLeaf: position.index)
             placeCaret(at: position)

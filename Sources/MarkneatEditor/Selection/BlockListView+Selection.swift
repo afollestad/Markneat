@@ -24,13 +24,13 @@ extension BlockListView {
 
     /// Whether leaf `index`'s block can be given the caret: one that holds it, or a rendered block, which shows its source
     /// to take it (`placeCaret(at:)`, while the list is editable). A divider, a table's delimiter row, and a block too
-    /// large to show whole take none.
+    /// large to show whole take none; nor does the front matter header, whose YAML shows only when asked for.
     func takesCaret(_ leafIndex: Int) -> Bool {
         guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
             return false
         }
         let leaf = document.leaves[leafIndex]
-        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil
+        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsFrontMatterHeader(leaf)
     }
 
     /// The nearest leaf past `leafIndex` in the direction of `step` that `takesCaret`, found without showing anything:

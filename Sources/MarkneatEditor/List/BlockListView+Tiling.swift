@@ -305,6 +305,9 @@ extension BlockListView {
     }
 
     func rendered(_ leaf: Leaf, segment: Int, of text: SegmentedText?, in document: MarkdownDocument, table: TableLayout? = nil) -> RenderedBlock {
+        if showsFrontMatterHeader(leaf) {
+            return BlockRenderer.frontMatterHeader(theme: theme)
+        }
         let key = RenderKey(block: leaf.id, segment: segment)
         // A table row rendered in columns its table no longer has is rendered again.
         if let cached = renderCache[key], cached.table?.layout == table {
@@ -376,6 +379,7 @@ extension BlockListView {
             }
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
         }
+        positionFrontMatterHeader()
         canvas.chrome = Self.joiningQuoteBars(chrome)
         if selection != nil || blockSelection != nil {
             updateSelectionOverlay()

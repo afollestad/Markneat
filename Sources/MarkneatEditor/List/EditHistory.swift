@@ -185,12 +185,15 @@ final class EditHistory {
     private func selectAgain(_ snapshot: EditSnapshot, in list: BlockListView) {
         if let blocks = snapshot.blocks {
             list.selectBlocks(blocks)
+        } else if let selection = snapshot.selection, selection.end.index == 0, list.showsFrontMatterHeader(at: 0) {
+            // Reselected, it would snap into the YAML the header hides again and collapse to no caret.
+            list.placeCaretOrTakeKeyboard(at: list.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if let selection = snapshot.selection {
             list.reselect(selection, inItsBlock: false)
         } else if let selection = snapshot.ownSelection {
             list.reselect(selection, inItsBlock: true)
         } else {
-            list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? DocumentPosition(index: snapshot.start, offset: 0))
+            list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? list.caretPastFrontMatterHeader(DocumentPosition(index: snapshot.start, offset: 0)))
         }
     }
 }

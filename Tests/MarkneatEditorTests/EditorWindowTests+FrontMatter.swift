@@ -1,0 +1,306 @@
+import AppKit
+import MarkneatKit
+import SwiftUI
+import Testing
+
+@_spi(Benchmarks) @testable import MarkneatEditor
+
+/// Front matter shown as the header over item 0, and its YAML shown in its place to edit.
+extension EditorWindowTests {
+    nonisolated private static let tagged = "---\ntitle: Trip\ntags: [lisbon, food]\nabout: {a: b}\n---\n\nBody text.\n"
+
+    private static func header(_ editing: Editing) throws -> BlockListView.FrontMatterHeaderSession {
+        try #require(editing.list.frontMatterHeader)
+    }
+
+    /// The header shows the document's front matter as the list shows it now, in a slot as tall as a hosting controller
+    /// made afresh for that measures it.
+    private static func expectSlotFitsHeader(_ editing: Editing, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let list = editing.list
+        let view = try #require(Self.view(editing, leaf: 0), sourceLocation: sourceLocation)
+        let header = try Self.header(editing)
+        let fields = try #require(editing.document.frontMatterFields(), sourceLocation: sourceLocation)
+        let content = FrontMatterHeaderContent(fields: fields, isEditable: list.isEditable, theme: list.theme)
+        #expect(header.host.content == content, sourceLocation: sourceLocation)
+        let fresh = NSHostingController(rootView: FrontMatterHeader(content: content) {})
+        let height = fresh.sizeThatFits(in: NSSize(width: view.frame.width, height: .greatestFiniteMagnitude)).height.rounded(.up)
+        #expect(view.isHidden && !header.host.isHidden && view.host == nil, sourceLocation: sourceLocation)
+        #expect(header.host.frame == view.frameInList, sourceLocation: sourceLocation)
+        #expect(view.frame.height == height, sourceLocation: sourceLocation)
+    }
+
+    @Test
+    func theSlotFollowsWhatTheHeaderShows() throws {
+        let editing = Editing("---\ntitle: Trip\n---\n\nBody text.\n")
+        defer { editing.close() }
+        try Self.expectSlotFitsHeader(editing)
+        let one = try #require(Self.view(editing, leaf: 0)).frame.height
+        editing.list.editFrontMatterSource()
+        editing.type("\na: 1\nb: 2\nc: 3")
+        editing.place(1, 0)
+        try Self.expectSlotFitsHeader(editing)
+        #expect(try #require(Self.view(editing, leaf: 0)).frame.height > one)
+        editing.list.setDocument(MarkdownParser.parse(SourceBuffer(Self.tagged)), keepingPlace: false)
+        try Self.expectSlotFitsHeader(editing)
+        editing.list.setTheme(EditorTheme(textSize: 22, accent: Self.accent))
+        try Self.expectSlotFitsHeader(editing)
+        editing.list.isEditable = false
+        try Self.expectSlotFitsHeader(editing)
+    }
+
+    @Test(arguments: [false, true])
+    func theHeaderGoesWithItsDocument(toNone: Bool) throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.list.setDocument(toNone ? nil : MarkdownParser.parse(SourceBuffer("")), keepingPlace: false)
+        #expect(try Self.header(editing).host.isHidden)
+    }
+
+    /// A caret asked for at either end of the front matter (the start, or back from source mode's blank line below it)
+    /// goes below the header, or with nothing below, into its YAML; one asked for inside the YAML stays there.
+    @Test
+    func aCaretAtTheStartGoesBelowTheHeader() {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.controller.placeCaretAtStart()
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+        editing.place(1, 3)
+        editing.controller.placeCaret(at: DocumentPosition(index: 0, offset: editing.list.length(ofLeaf: 0)))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        editing.controller.placeCaret(at: DocumentPosition(index: 0, offset: 10))
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 10))
+        let alone = Editing("---\ntitle: Trip\n---\n")
+        defer { alone.close() }
+        alone.controller.placeCaretAtStart()
+        #expect(alone.caret == DocumentPosition(index: 0, offset: 0))
+    }
+
+    @Test
+    func frontMatterShowsAsTheHeaderOverItsSlot() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        let view = try #require(Self.view(editing, leaf: 0))
+        let header = try Self.header(editing)
+        #expect(view.isHidden && view.rendered?.appearance == .frontMatterHeader)
+        #expect(!header.host.isHidden && header.host.frame == view.frame)
+        let list = editing.list
+        #expect(abs(list.index.height(ofItem: 0) - list.index.gap(ofItem: 0) - Double(view.frame.height)) < 0.5)
+        try Self.expectSlotFitsHeader(editing)
+        let content = header.host.content
+        #expect(content.tags == ["lisbon", "food"])
+        #expect(content.rows.map(\.id.key) == ["title", "about"])
+        #expect(content.rows.map(\.isFixed) == [false, true])
+        #expect(content.isEditable)
+        #expect(!list.takesCaret(0) && !list.holdsCaret(0))
+    }
+
+    @Test
+    func editYAMLShowsTheSourceUntilTheKeyboardLeaves() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        let yaml = "---\ntitle: Trip\ntags: [lisbon, food]\nabout: {a: b}\n---"
+        #expect(editing.focused?.string == yaml)
+        #expect(editing.caret == DocumentPosition(index: 0, offset: yaml.utf16.count - 4))
+        #expect(try Self.header(editing).host.isHidden)
+        editing.place(1, 0)
+        let view = try #require(Self.view(editing, leaf: 0))
+        let host = try Self.header(editing).host
+        #expect(view.isHidden && !host.isHidden)
+    }
+
+    /// An edit to the YAML, and undoing it once the header shows again, show in the header.
+    @Test
+    func theHeaderFollowsEditsToItsYAML() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        editing.place(0, 15)
+        editing.type(" Home")
+        editing.place(1, 0)
+        let header = try Self.header(editing)
+        #expect(header.host.content.rows.first?.value == "Trip Home")
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+        editing.controller.undoManager.undo()
+        editing.place(1, 0)
+        #expect(header.host.content.rows.first?.value == "Trip")
+        #expect(editing.markdown == Self.tagged)
+        Self.expectViewsMatchModel(editing)
+    }
+
+    /// The YAML's view, in a code host while it had the caret, leaves it as the caret goes to a rendered block (by a
+    /// click, or ↓ into a footnote), whose source shows before the YAML's view lets the keyboard go.
+    @Test(arguments: [false, true])
+    func leavingTheYAMLForARenderedBlockShowsTheHeaderInItsSlot(byKeys: Bool) throws {
+        let below = byKeys ? "[^1]: A note.\n\nBody.[^1]" : "<div>Hi</div>"
+        let editing = Editing("---\ntitle: Trip\n---\n\n\(below)\n\nEnd.\n")
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        if byKeys {
+            editing.press(#selector(NSResponder.moveDown(_:)))
+            editing.press(#selector(NSResponder.moveDown(_:)))
+            #expect(editing.caret?.index == 1)
+        } else {
+            editing.list.clickedWholeBlock(at: DocumentPosition(index: 1, offset: 0))
+            #expect(editing.caret?.index == 1)
+        }
+        try Self.expectSlotFitsHeader(editing)
+    }
+
+    /// Undoing a Replace All in the YAML, from the find bar with or without a match selected, leaves a caret below the
+    /// header rather than in its YAML or nowhere.
+    @Test(arguments: [false, true])
+    func undoingAReplaceInTheYAMLLeavesTheCaretBelow(selected: Bool) throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        try Self.focusFindBar(editing)
+        if selected {
+            editing.list.selectFound(Self.match("Trip", inLeaf: 0, editing))
+        }
+        editing.list.replaceAll(editing.list.findMatches(of: "Trip"), with: "Home")
+        try #require(editing.markdown.contains("title: Home"))
+        editing.place(1, 4)
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == Self.tagged)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+        #expect(try Self.header(editing).host.content.rows.first?.value == "Trip")
+    }
+
+    /// The match ends up selected in that block's source.
+    @Test
+    func findNextFromTheYAMLToARenderedBlockKeepsTheKeyboard() throws {
+        let editing = Editing("---\ntitle: Home\n---\n\n[^1]: Trip note.\n\nBody.[^1]\n")
+        defer { editing.close() }
+        editing.list.editFrontMatterSource()
+        editing.list.selectFound(try #require(editing.list.findMatches(of: "Trip").first))
+        #expect(editing.focused === Self.view(editing, leaf: 1))
+        #expect(editing.list.selection == nil)
+        try Self.expectSlotFitsHeader(editing)
+    }
+
+    @Test
+    func findShowsTheYAMLOfAMatchInTheHeader() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        try Self.focusFindBar(editing)
+        editing.list.selectFound(Self.match("Trip", inLeaf: 0, editing))
+        #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("---\ntitle: Trip") == true)
+        #expect(try Self.header(editing).host.isHidden)
+    }
+
+    /// ↑, Backspace, and ⌘↑ from the first line below the header leave the caret there.
+    @Test
+    func theCaretNeverGoesIntoTheHeader() {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        let start = DocumentPosition(index: 1, offset: 0)
+        for selector in [#selector(NSResponder.moveUp(_:)), #selector(NSResponder.deleteBackward(_:))] {
+            editing.place(1, 0)
+            editing.press(selector)
+            #expect(editing.caret == start)
+        }
+        editing.place(1, 4)
+        editing.list.moveToDocumentEdge(end: false)
+        #expect(editing.caret == start)
+        #expect(editing.markdown == Self.tagged)
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+    }
+
+    /// A click on the header, or in the space above it, leaves a caret to type at: below it, its YAML unshown; and so
+    /// does a double click, whose second press the header passes on to the canvas too.
+    @Test(arguments: [false, true])
+    func aClickOnTheHeaderGoesToTheBlockBelow(above: Bool) throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.place(1, 4)
+        let header = try #require(Self.view(editing, leaf: 0)).frameInList
+        let clickY = above ? header.minY / 2 : header.midY
+        let point = editing.list.canvas.convert(NSPoint(x: header.minX + 4, y: clickY), to: nil)
+        try editing.click(at: point)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        let frameView = try #require(editing.window.contentView?.superview)
+        let target = try #require(frameView.hitTest(frameView.convert(point, from: nil)))
+        let host = try Self.header(editing).host
+        #expect(above || target.isDescendant(of: host))
+        let second = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: editing.window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 2, pressure: 1
+        ))
+        target.mouseDown(with: second)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+        editing.type("x")
+        #expect(editing.text(1) == "xBody text.")
+    }
+
+    @Test
+    func typingElsewhereLeavesTheHeaderMeasured() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        let measures = editing.list.counters.frontMatterMeasures
+        try #require(measures > 0)
+        editing.place(1, 0)
+        editing.type("More ")
+        #expect(editing.list.counters.frontMatterMeasures == measures)
+    }
+
+    /// Prefetch would measure the header as its hidden view's one empty line.
+    @Test
+    func prefetchLeavesTheHeaderToTheMainActor() async throws {
+        let markdown = Self.tagged + (0..<60).map { "Paragraph \($0)." }.joined(separator: "\n\n") + "\n"
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        let list = editing.list
+        list.scroll(toLeaf: 60)
+        while let batch = list.prefetch, !list.isIdlePrefetch {
+            await batch.value
+        }
+        try #require(list.mounted[0] == nil && (1..<list.index.count).allSatisfy(list.index.isMeasured))
+        list.index.forgetMeasured(in: 0..<1)
+        list.prefetch?.cancel()
+        list.prefetch = nil
+        list.tileBlocks()
+        let batch = try #require(list.prefetch)
+        await batch.value
+        #expect(!list.index.isMeasured(0))
+    }
+
+    @Test(arguments: [
+        "---\n- a\n- b\n---\n\nBody.\n",
+        "---\nabout: |\n" + String(repeating: "  x\n", count: 450) + "---\n\nBody.\n"
+    ])
+    func frontMatterTheHeaderCantShowStaysYAML(markdown: String) throws {
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        let view = try #require(editing.list.mounted[0]?.view)
+        #expect(!view.isHidden && view.rendered?.appearance == .panel)
+        #expect(editing.list.frontMatterHeader?.host.isHidden ?? true)
+        #expect(editing.list.takesCaret(0))
+    }
+
+    @Test
+    func insertedFrontMatterShowsItsYAMLToEditThenTheHeader() throws {
+        let editing = Editing("Body.\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        editing.list.insertBlock(.frontMatter)
+        #expect(editing.focused?.string == "---\ntitle: \n---")
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 11))
+        editing.type("Trip")
+        editing.place(1, 0)
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+        #expect(try Self.header(editing).host.content.rows.map(\.value) == ["Trip"])
+    }
+
+    @Test
+    func aReadOnlyHeaderOffersNoEditing() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.list.isEditable = false
+        #expect(try !Self.header(editing).host.content.isEditable)
+        editing.list.editFrontMatterSource()
+        #expect(Self.view(editing, leaf: 0)?.isHidden == true)
+    }
+}

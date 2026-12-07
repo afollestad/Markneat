@@ -194,6 +194,8 @@ extension BlockListView {
         var items: [Int] = []
         var below = range.upperBound + start
         var above = range.lowerBound - start
+        // Only the main actor measures the header (`frontMatterHeaderHeight(width:)`).
+        let header = document?.leaves.first.map(showsFrontMatterHeader) == true
         while items.count < Self.prefetchItems, below <= belowEnd || above >= aboveEnd {
             if below <= belowEnd {
                 if !index.isMeasured(below) {
@@ -202,7 +204,7 @@ extension BlockListView {
                 below += 1
             }
             if above >= aboveEnd, items.count < Self.prefetchItems {
-                if !index.isMeasured(above) {
+                if !index.isMeasured(above), above > 0 || !header {
                     items.append(above)
                 }
                 above -= 1

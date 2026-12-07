@@ -41,6 +41,9 @@ nonisolated enum BlockAppearance: Sendable, Equatable {
     case tableRow
     /// A table's delimiter row, which shows nothing and takes no height: its header's look says what it said.
     case tableDelimiter
+    /// Front matter shown as the header: the view draws nothing, and its slot is the header's height
+    /// (`BlockListView+FrontMatter.swift`).
+    case frontMatterHeader
 }
 
 /// Builds each display item's attributed text from the document. Paragraphs and headings show their inline styles, code
@@ -130,23 +133,33 @@ nonisolated enum BlockRenderer {
     /// Whether a block of `kind` may show rendered (`rendersSource(_:in:)`): HTML and footnotes. Whatever else holds
     /// that a block shows rendered asks this first, so it never shows rendered text as though it were the source.
     static func mayRender(_ kind: LeafKind) -> Bool {
-        kind == .htmlBlock || kind == .raw(.footnoteDefinition)
+        kind == .htmlBlock || kind == .raw(.footnoteDefinition) || kind == .frontMatter
     }
 
     /// Whether `leaf` shows rendered rather than as its source, when it isn't being edited: HTML as what it renders to,
-    /// a footnote as its notes (`shownNotes(of:in:)`).
+    /// a footnote as its notes (`shownNotes(of:in:)`), front matter as the header the list draws over it
+    /// (`frontMatterHeader`).
     static func rendersSource(_ leaf: Leaf, in document: MarkdownDocument) -> Bool {
         switch leaf.kind {
         case .htmlBlock:
             HTMLDisplay(html: rawText(of: leaf, in: document)) != nil
         case .raw(.footnoteDefinition):
             shownNotes(of: leaf, in: document) != nil
+        case .frontMatter:
+            document.leaves.first?.id == leaf.id && document.frontMatterFields() != nil
         default:
             false
         }
     }
 
-    /// What `leaf` shows rendered (`rendersSource(_:in:)`), or `nil` where it shows its source.
+    /// What front matter shown as the header shows in its own view: nothing.
+    static func frontMatterHeader(theme: EditorTheme) -> RenderedBlock {
+        let text = NSAttributedString(string: emptyLine, attributes: [.font: theme.bodyFont])
+        return RenderedBlock(text: text, appearance: .frontMatterHeader, topPadding: 0, bottomPadding: 0, sidePadding: 0)
+    }
+
+    /// What `leaf` shows rendered (`rendersSource(_:in:)`), or `nil` where it shows its source; front matter's header is
+    /// the list's, and a copy takes its YAML.
     private static func renderedSource(
         of leaf: Leaf,
         in document: MarkdownDocument,

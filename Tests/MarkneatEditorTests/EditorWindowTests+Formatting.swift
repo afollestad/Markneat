@@ -253,7 +253,9 @@ extension EditorWindowTests {
         for (item, block) in list.mounted {
             let leafIndex = list.index.leaf(ofItem: item)
             let leaf = editing.document.leaves[leafIndex]
-            let rendered = BlockRenderer.render(leaf, segment: 0, segments: 1, in: editing.document, theme: list.theme)
+            let rendered = list.showsFrontMatterHeader(leaf)
+                ? BlockRenderer.frontMatterHeader(theme: list.theme)
+                : BlockRenderer.render(leaf, segment: 0, segments: 1, in: editing.document, theme: list.theme)
             #expect(block.view.string == rendered.text.string, "leaf \(leafIndex)", sourceLocation: sourceLocation)
             #expect(block.containers == leaf.containers, "leaf \(leafIndex)", sourceLocation: sourceLocation)
         }

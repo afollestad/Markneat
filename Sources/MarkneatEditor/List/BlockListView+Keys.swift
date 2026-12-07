@@ -330,8 +330,7 @@ extension BlockListView {
         let step = end ? -1 : 1
         var leafIndex = end ? document.leaves.count - 1 : 0
         while leafIndex >= 0, leafIndex < document.leaves.count {
-            let leaf = document.leaves[leafIndex]
-            if Self.isEditable(leaf.kind), segmented[leaf.id] == nil {
+            if takesCaret(leafIndex) {
                 placeCaret(at: DocumentPosition(index: leafIndex, offset: end ? Int.max : 0))
                 break
             }
