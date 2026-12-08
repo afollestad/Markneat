@@ -312,6 +312,10 @@ extension BlockListView {
             }
             return
         }
+        // A pending header that closed its input stayed hidden, keeping the input and what was typed in it.
+        if !(input == .newTag ? header.addsTag : header.addsField) {
+            header.host.field(for: input)?.stringValue = ""
+        }
         if input == .newTag {
             header.addsTag = true
         } else {

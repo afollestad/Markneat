@@ -146,6 +146,20 @@ extension EditorWindowTests {
         #expect(editing.caret?.index == 3 && selected.location == 0 && selected.length > 0)
     }
 
+    @Test(arguments: [InsertCommand.tags, .frontMatter])
+    func aPendingInputReopensEmptyAfterEsc(command: InsertCommand) throws {
+        let editing = Editing(Self.plain)
+        defer { editing.close() }
+        let input: FrontMatterInput = command == .tags ? .newTag : .newField
+        editing.list.insertBlock(command)
+        try Self.type("travel", into: input, editing)
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        editing.list.insertBlock(command)
+        #expect(try Self.host(editing).field(for: input)?.stringValue == "")
+        try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
+        #expect(editing.markdown == Self.plain)
+    }
+
     /// The field's row takes the place of its input's, so the text clicked stays under the pointer.
     @Test
     func clickingAwayFromAPendingFieldAddsItBelowTheClick() async throws {

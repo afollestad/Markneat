@@ -75,6 +75,9 @@ public enum EditorMetrics {
     public static let frontMatterNewTagLeastWidth: CGFloat = 3.5
     /// The width of the input a new field is named in, and the least of the names' column, in em.
     public static let frontMatterNewFieldWidth: CGFloat = 5
+    /// How far an input's box reaches past its field on each side, and its corners' radius, in em: outside its frame, so
+    /// the rows stay put as the box comes and goes.
+    public static let frontMatterInputOutset = CGSize(width: 0.3, height: 0.12)
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.
     public static func gap(after previous: BlockSpacingKind, before next: BlockSpacingKind) -> CGFloat {

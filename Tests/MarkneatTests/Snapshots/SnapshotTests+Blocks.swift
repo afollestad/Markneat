@@ -16,6 +16,7 @@ extension SnapshotTests {
     tags: [release, swift, mac]
     draft: false
     authors: {lead: Ana}
+    subtitle:
     ---
 
     <h2 align="center">Markneat <em>1.0</em></h2>

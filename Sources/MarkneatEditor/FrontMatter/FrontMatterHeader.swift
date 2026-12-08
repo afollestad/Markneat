@@ -202,7 +202,7 @@ struct FrontMatterHeader: View {
                         .foregroundStyle(row.isFixed ? HierarchicalShapeStyle.secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    input(.value(row.id), text: row.value, placeholder: "", label: row.id.key)
+                    input(.value(row.id), text: row.value, placeholder: "Value", label: row.id.key)
                 }
             }
             .onHover(perform: hover)
@@ -246,8 +246,9 @@ struct FrontMatterHeader: View {
         .accessibilityLabel(Text(label))
     }
 
+    @ViewBuilder
     private func input(_ input: FrontMatterInput, text: String, placeholder: String, label: String, width: CGFloat? = nil) -> some View {
-        FrontMatterTextField(
+        let field = FrontMatterTextField(
             input: input,
             text: text,
             placeholder: placeholder,
@@ -258,6 +259,40 @@ struct FrontMatterHeader: View {
             onChange: actions.inputChanged,
             onEnd: actions.inputEnded
         )
+        if input == .newTag {
+            // Its pill shows where it is.
+            field
+        } else {
+            FrontMatterInputBox(field: field, theme: content.theme)
+        }
+    }
+}
+
+/// An input in its box while it's empty or edits, so a blank one shows where to type and a filled one reads as the
+/// value it holds.
+private struct FrontMatterInputBox: View {
+    let field: FrontMatterTextField
+    let theme: EditorTheme
+    @State private var isEditing = false
+
+    var body: some View {
+        let outset = EditorMetrics.frontMatterInputOutset
+        let across = (theme.pointsPerEm * outset.width).rounded()
+        var field = field
+        field.onEditing = { isEditing = $0 }
+        return field
+            .overlay {
+                if isEditing || field.text.isEmpty {
+                    RoundedRectangle(cornerRadius: across)
+                        .strokeBorder(
+                            isEditing ? Color(nsColor: theme.accent) : Color(nsColor: .tertiaryLabelColor),
+                            lineWidth: isEditing ? 1.5 : 1
+                        )
+                        .padding(.horizontal, -across)
+                        .padding(.vertical, -(theme.pointsPerEm * outset.height).rounded())
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 

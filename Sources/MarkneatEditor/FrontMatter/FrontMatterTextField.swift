@@ -31,6 +31,7 @@ struct FrontMatterTextField: NSViewRepresentable {
     let onKeyboard: () -> Void
     let onChange: (FrontMatterInput, String) -> Void
     let onEnd: (FrontMatterInput, String, FrontMatterInputEnd) -> Void
+    var onEditing: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -40,7 +41,7 @@ struct FrontMatterTextField: NSViewRepresentable {
         let field = FrontMatterInputField()
         field.isBordered = false
         field.drawsBackground = false
-        // The caret, and the new tag's pill, show where typing goes: a ring would box in a row's whole width.
+        // The header draws its own box (`FrontMatterInputBox`).
         field.focusRingType = .none
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
@@ -69,6 +70,7 @@ struct FrontMatterTextField: NSViewRepresentable {
         field.input = input
         field.onKeyboard = onKeyboard
         field.onChange = onChange
+        field.onEditing = onEditing
         if field.font != font {
             field.font = font
         }
@@ -76,8 +78,9 @@ struct FrontMatterTextField: NSViewRepresentable {
             field.placeholderString = placeholder
         }
         field.setAccessibilityLabel(label)
-        // What's typed stays until it ends: this field's value may be the one being changed.
-        if field.currentEditor() == nil, field.stringValue != text {
+        // What's typed stays until it ends: this field's value may be the one being changed. A new tag's or field's input
+        // holds only what's typed, which its commit reads once it has ended (`commitLeft`), after a redraw.
+        if case .value = input, field.currentEditor() == nil, field.stringValue != text {
             field.stringValue = text
         }
     }
@@ -120,11 +123,13 @@ struct FrontMatterTextField: NSViewRepresentable {
     }
 }
 
-/// The header's input field: says which input it is, when it takes the keyboard, and what it holds as that changes.
+/// The header's input field: says which input it is, when it takes the keyboard, whether it edits, and what it holds as
+/// that changes.
 final class FrontMatterInputField: NSTextField {
     var input: FrontMatterInput?
     var onKeyboard: (() -> Void)?
     var onChange: ((FrontMatterInput, String) -> Void)?
+    var onEditing: ((Bool) -> Void)?
     /// The field editor's text, followed while this field edits: undo and an input method's marked text change it without
     /// `controlTextDidChange`.
     private var editing: NSTextStorage?
@@ -148,6 +153,7 @@ final class FrontMatterInputField: NSTextField {
         let took = super.becomeFirstResponder()
         if took {
             follow((currentEditor() as? NSTextView)?.textStorage)
+            onEditing?(true)
             onKeyboard?()
         }
         return took
@@ -157,12 +163,14 @@ final class FrontMatterInputField: NSTextField {
     // they'd replay this one's ranges over that one's text.
     override func textDidEndEditing(_ notification: Notification) {
         follow(nil)
+        onEditing?(false)
         super.textDidEndEditing(notification)
         undoManager?.removeAllActions()
     }
 
     override func abortEditing() -> Bool {
         follow(nil)
+        onEditing?(false)
         let aborted = super.abortEditing()
         undoManager?.removeAllActions()
         return aborted
