@@ -110,6 +110,51 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func autoNamingWaitsWhileTheFileIsAskedToGoToTheTrash() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.newFile()
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        document.editor.load("# Trip Plans\n")
+        document.editor.onTextChange?()
+        window.autoNameTimer?.cancel()
+        window.confirmMoveToTrash("Untitled.md")
+        await window.autoName()
+        #expect(window.openFile == "Untitled.md")
+        await window.moveToTrash("Untitled.md")
+        #expect(window.openFile == nil)
+        #expect(window.error == nil)
+        await window.deactivate()
+    }
+
+    @Test
+    func autoNamingPicksUpOnceTheTrashIsCancelled() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.newFile()
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        document.editor.load("# Trip Plans\n")
+        document.editor.onTextChange?()
+        window.autoNameTimer?.cancel()
+        window.confirmMoveToTrash("Untitled.md")
+        await window.autoName()
+        window.cancelConfirmation()
+        // Bounded, so a pause never set fails the wait below.
+        for _ in 0..<100 where window.openFile != "Trip Plans.md" {
+            app.clock.advance(by: .seconds(1))
+            await Task.yield()
+        }
+        try await waitUntil { window.openFile == "Trip Plans.md" }
+        await window.deactivate()
+    }
+
+    @Test
     func aFileOpenElsewhereOpensHereOnceLetGo() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
@@ -286,8 +331,8 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
-    /// ⌘⌫ on the open file whose edits won't save asks to discard them; discarding goes on to move it to the Trash, as
-    /// asked, rather than only closing it.
+    /// Moving the open file to the Trash while its edits won't save asks to discard them; discarding goes on to move it
+    /// to the Trash, as asked, rather than only closing it.
     @Test
     func discardingTheOpenFilesEditsToTrashItTrashesIt() async throws {
         let app = TestApp()

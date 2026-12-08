@@ -2,9 +2,9 @@ import AppKit
 import MarkneatEditor
 import SwiftUI
 
-/// What the selected sidebar row's keys ask for: Return renames it and ⌘⌫ moves it to the Trash, as in Finder, and →
-/// and ← open and close folders, which the native table can't, since they're rows of their own rather than outline
-/// items (`SidebarNodeRow`).
+/// What the selected sidebar row's keys ask for: Return renames it, ⌫ or ⌘⌫ moves it to the Trash, and → and ← open
+/// and close folders, which the native table can't, since they're rows of their own rather than outline items
+/// (`SidebarNodeRow`).
 enum SidebarRowKey {
     case rename
     case expand
@@ -13,8 +13,8 @@ enum SidebarRowKey {
 }
 
 /// The selected sidebar row's keys. Mounted behind that row's name only, it acts while the `NSTableView` holding the
-/// row is first responder: the editor, a sheet, and the rename field itself keep their keys, so ⌘⌫ in text still
-/// deletes to the start of the line.
+/// row is first responder: the editor, a sheet, and the rename field itself keep their keys, so ⌫ and ⌘⌫ in text
+/// still delete.
 ///
 /// A local key monitor rather than `.onKeyPress` on the `List`, because the monitor sees the key before the native
 /// table does. Scoping it to the selected row makes the focus check exact (this row's own table, by identity) and means
@@ -112,8 +112,8 @@ final class SidebarRowKeyMonitorView: NSView {
             return nil
         }
         let modifiers = event.modifierFlags.intersection(Self.shortcutModifiers)
-        // ⌘⌫ alone; every other key without modifiers.
-        guard key == .trash ? modifiers == .command : modifiers.isEmpty,
+        // ⌫ alone or with ⌘; every other key without modifiers.
+        guard key == .trash ? modifiers.isSubset(of: .command) : modifiers.isEmpty,
               let window, event.window === window, window.isKeyWindow,
               window.attachedSheet == nil, NSApp.modalWindow == nil,
               !isHiddenOrHasHiddenAncestor,

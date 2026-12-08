@@ -59,8 +59,8 @@ enum WelcomeTemplate {
     ⌘; goes to the next, and Edit ▸ Spelling and Grammar turns checking off, or grammar on
     - Under each note's name, the sidebar shows its tags and a line Apple Intelligence writes about it on this Mac, or its \
     first sentence
-    - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash; there, ⌘Z undoes a rename, a move, \
-    a copy, or a trip to the Trash
+    - Return renames what's selected in the sidebar, and ⌫ moves it to the Trash after asking; in the sidebar, ⌘Z \
+    undoes a rename, a move, a copy, or a trip to the Trash
     - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \
     send them to another workspace too. A moved note takes its images along, its links keep working, and links to it \
     from your other notes follow it, through renames too, Obsidian `[[wiki links]]` included

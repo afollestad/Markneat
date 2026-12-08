@@ -142,7 +142,7 @@ enum MenuCommand: CaseIterable {
         case .save: "Save"
         case .rename: "Rename…"
         case .revealInFinder: "Reveal in Finder"
-        case .moveToTrash: "Move to Trash"
+        case .moveToTrash: "Move to Trash…"
         case .importFolder: "Import Folder into iCloud Workspace…"
         case .exportWorkspace: "Export Workspace…"
         case .exportHTML: "Export as HTML…"
@@ -250,7 +250,7 @@ enum MenuCommand: CaseIterable {
     /// A key a view handles itself, named in the item's help since the menu can't show it as a key equivalent.
     var viewHandledKey: String? {
         switch self {
-        case .moveToTrash: "⌘⌫ in the sidebar"
+        case .moveToTrash: "⌫ or ⌘⌫ in the sidebar"
         case .rename: "Return in the sidebar"
         case .selectBlock: "Escape in the document"
         default: nil

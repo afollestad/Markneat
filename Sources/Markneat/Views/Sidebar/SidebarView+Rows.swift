@@ -147,7 +147,7 @@ private struct SidebarItemMenu: View {
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)
         SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
         Divider()
-        Button(MenuCommand.moveToTrash.title) { Task { await model.moveToTrash(node.relativePath) } }
+        Button(MenuCommand.moveToTrash.title) { model.confirmMoveToTrash(node.relativePath) }
     }
 }
 

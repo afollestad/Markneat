@@ -119,6 +119,8 @@ struct WorkspaceWindow: View {
             "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
         case .discardUnsavedEdits(let file, _, _):
             "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
+        case .moveToTrash(let path):
+            "Move “\((path as NSString).lastPathComponent)” to the Trash?"
         case .openLink(let url):
             "Open “\(url.absoluteString)”?"
         case nil:
@@ -132,6 +134,13 @@ struct WorkspaceWindow: View {
             "Its folder and every file in it move to the Trash."
         case .discardUnsavedEdits:
             model.unsavedReason
+        case .moveToTrash(let path):
+            // Trashing a link to a folder takes only the link.
+            if let node = model.node(at: path), node.kind == .folder, !node.isSymbolicLink {
+                "It and everything in it move to the Trash. You can undo this."
+            } else {
+                "You can undo this."
+            }
         case .openLink:
             "This link opens another app."
         }
@@ -150,10 +159,12 @@ private struct WorkspaceConfirmationActions: View {
             Button("Discard Changes", role: .destructive) {
                 Task { await model.discardUnsavedEdits(then: next, trashing: trashing) }
             }
+        case .moveToTrash(let path):
+            Button("Move to Trash", role: .destructive) { Task { await model.moveToTrash(path) } }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
         }
-        Button("Cancel", role: .cancel) {}
+        Button("Cancel", role: .cancel) { model.cancelConfirmation() }
     }
 }
 

@@ -23,11 +23,15 @@ enum WorkspaceConfirmation: Identifiable, Equatable {
     /// The open file has edits that couldn't be saved; switching to `then` (or closing, for `nil`) would lose them, as
     /// would moving `trashing` (it or a folder holding it) to the Trash, which discarding then goes on to do.
     case discardUnsavedEdits(file: String, then: String?, trashing: String?)
+    /// A sidebar item, sent to the Trash once confirmed.
+    case moveToTrash(String)
     /// A link whose scheme could open any app, ⌘-clicked.
     case openLink(URL)
 
     var id: String {
         switch self {
+        case .moveToTrash(let path):
+            "trash-\(path)"
         case .openLink(let url):
             "link-\(url.absoluteString)"
         case .deleteICloudWorkspace(let id):

@@ -163,7 +163,7 @@ private struct FileCommands: View {
         .disabled(window?.selectedPath == nil && window?.openFile == nil)
         Button(MenuCommand.moveToTrash.title) {
             if let path = window?.selectedPath {
-                Task { await window?.moveToTrash(path) }
+                window?.confirmMoveToTrash(path)
             }
         }
         .disabled(window?.selectedPath == nil)

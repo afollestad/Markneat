@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A sidebar row's name, renamed in place: while the model renames the row, a field stands in for the label. Return or
 /// clicking away saves, and Escape cancels. On the selected row, Return starts a rename, → and ← open and close
-/// folders, and ⌘⌫ moves the item to the Trash.
+/// folders, and ⌫ or ⌘⌫ asks to move the item to the Trash.
 struct SidebarRowName: View {
     let node: FileTreeNode
     let model: WorkspaceWindowModel
@@ -63,7 +63,7 @@ struct SidebarRowName: View {
             model.select(parent)
             return true
         case .trash:
-            Task { await model.moveToTrash(path) }
+            model.confirmMoveToTrash(path)
             return true
         }
     }

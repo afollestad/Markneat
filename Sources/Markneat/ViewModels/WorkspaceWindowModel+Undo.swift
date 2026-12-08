@@ -256,12 +256,9 @@ extension WorkspaceWindowModel {
         guard identity?.isSame(as: FileIdentity(of: url)) != false else {
             throw FileUndoError.gone(url)
         }
-        func holdsOpenFile() -> Bool {
-            openFile.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
-        }
-        if holdsOpenFile() {
+        if holdsOpenFile(path) {
             await closeOpenFile(trashing: path)
-            guard !holdsOpenFile() else {
+            guard !holdsOpenFile(path) else {
                 return nil
             }
         }

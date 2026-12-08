@@ -103,6 +103,20 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Asks whether to move `path` to the Trash; confirming calls `moveToTrash(_:)`. Naming the open file waits for the
+    /// answer when it would go too: a pause between confirming and the trash would rename it out from under the trash.
+    func confirmMoveToTrash(_ path: String) {
+        if holdsOpenFile(path) {
+            autoNameTimer?.cancel()
+        }
+        confirmation = .moveToTrash(path)
+    }
+
+    /// Whether `path` is the open file or a folder holding it.
+    func holdsOpenFile(_ path: String) -> Bool {
+        openFile.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
+    }
+
     /// Moves `path` to the Trash, letting go of the open file first when it's inside.
     func moveToTrash(_ path: String) async {
         await undoably("Move to Trash") { [self] in
@@ -173,8 +187,24 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand or dragged out
-    /// of the sidebar (`holdsNaming`), and the line suggests another name.
+    /// Puts away the question the window asked, unanswered, and resumes the naming `confirmMoveToTrash(_:)` held. Only
+    /// here: once the trash is confirmed, the file goes.
+    func cancelConfirmation() {
+        confirmation = nil
+        documentTextChanged()
+    }
+
+    private var asksToTrashOpenFile: Bool {
+        if case .moveToTrash(let path) = confirmation {
+            holdsOpenFile(path)
+        } else {
+            false
+        }
+    }
+
+    /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand, asked to go to
+    /// the Trash (`confirmMoveToTrash(_:)`), or dragged out of the sidebar (`holdsNaming`), and the line suggests another
+    /// name.
     func autoName() async {
         // An input method's composition keeps its text until the person picks a candidate; committing it now would
         // write the unconverted text. Naming waits for the next pause.
@@ -183,8 +213,8 @@ extension WorkspaceWindowModel {
         }
         // The model, which both modes commit to; source mode's last keystrokes may still be on their way.
         await document?.commitPendingText()
-        guard renaming == nil, !holdsNaming, let openFile, let url = openFileURL, services.workspaceState.isAutoNamed(openFile, in: workspace),
-              let model = document?.session?.document else {
+        guard renaming == nil, !asksToTrashOpenFile, !holdsNaming, let openFile, let url = openFileURL,
+              services.workspaceState.isAutoNamed(openFile, in: workspace), let model = document?.session?.document else {
             return
         }
         // Its links are being followed from its last name, whose listing would miss both names: it's named once that's
@@ -198,7 +228,7 @@ extension WorkspaceWindowModel {
         }
         // Saved first: the renamed row reads its line at once, which would otherwise be of the last save.
         await document?.session?.flush()
-        guard renaming == nil, !holdsNaming, self.openFile == openFile else {
+        guard renaming == nil, !asksToTrashOpenFile, !holdsNaming, self.openFile == openFile else {
             return
         }
         let new: URL
