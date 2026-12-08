@@ -31,6 +31,14 @@ extension SnapshotTests {
     func renderedLists() {
         assertBothAppearances(ListDocument(markdown: Self.listDocument, hoveredLeaf: 1, dropSlot: 6), size: CGSize(width: 620, height: 420))
     }
+
+    @Test
+    @MainActor
+    func handleBesideAWrappedParagraph() {
+        let paragraph = String(repeating: "Pitch the tent on high ground, away from the river and under no dead branches. ", count: 3)
+        let markdown = "\(paragraph)\n\nCheck the forecast.\n\nPack the stove.\n"
+        assertBothAppearances(ListDocument(markdown: markdown, hoveredLeaf: 0, dropSlot: 2), size: CGSize(width: 620, height: 260))
+    }
 }
 
 /// A rendered document with the handle of leaf `hoveredLeaf` showing, as the pointer on it shows it, and the drop line a

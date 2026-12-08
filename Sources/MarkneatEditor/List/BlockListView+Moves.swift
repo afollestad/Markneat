@@ -89,9 +89,9 @@ extension BlockListView {
 
     // MARK: - Handles
 
-    /// Shows the handle of the block under `point` (in the canvas), or none. It looks only at what's on screen, so the
-    /// handle follows the pointer, and a scroll under it, without walking a long list or table: what the handle moves is
-    /// worked out once it's pressed (`trackHandle`).
+    /// Shows the handle of the block under `point` (in the canvas), or none. The handle follows the pointer, and a scroll
+    /// under it, without walking a long list or table: what the handle moves is worked out once it's pressed
+    /// (`trackHandle`).
     func updateHandle(at point: NSPoint?) {
         guard let point, isEditable, canvas.draggedUnit == nil, let document, index.count > 0 else {
             canvas.handle = nil
@@ -99,35 +99,27 @@ extension BlockListView {
         }
         let geometry = columnGeometry()
         let offsetY = Double(point.y - geometry.top)
-        guard offsetY >= 0, offsetY < index.totalHeight else {
+        // The find bar lies over the canvas's top: a pointer on it is over no block.
+        guard offsetY >= 0, offsetY < index.totalHeight, point.y >= visibleTop else {
             canvas.handle = nil
             return
         }
-        guard let anchor = handleAnchor(forLeaf: index.leaf(ofItem: index.item(at: offsetY)), in: document),
-              let rect = handleRect(at: anchor.leaf, outside: anchor.outer, geometry) else {
+        // Front matter can't move, nor can the header that stands in for it before it's written (`pendingGap`).
+        let header = frontMatterHeader.map(\.host).flatMap { $0.isHidden ? nil : $0.frame }
+        let anchor = handleAnchor(forLeaf: index.leaf(ofItem: index.item(at: offsetY)), in: document)
+        guard header.map({ point.y >= $0.maxY }) ?? true, document.leaves[anchor.leaves.lowerBound].kind != .frontMatter else {
             canvas.handle = nil
             return
         }
-        canvas.handle = BlockHandle(rect: rect, leaf: anchor.leaf, isHot: rect.insetBy(dx: -2, dy: -2).contains(point))
+        let rect = handleRect(beside: anchor.leaves, outside: anchor.outer, geometry)
+        canvas.handle = BlockHandle(rect: rect, leaf: anchor.leaves.lowerBound, isHot: rect.insetBy(dx: -2, dy: -2).contains(point))
     }
 
-    /// The leaf whose first line shows the handle for `leaf`'s block, which a press moves from (`moveUnit(at:)`): a
-    /// table's first row, or `leaf`; and the list items outside the block, past whose edge the handle sits. `nil` for a
-    /// table whose first row is off screen.
-    private func handleAnchor(forLeaf leaf: Int, in document: MarkdownDocument) -> (leaf: Int, outer: [ContainerFrame])? {
-        var first = leaf
-        func sameTable(_ above: Int) -> Bool {
-            guard case .tableRow(let row) = document.leaves[first].kind, case .tableRow(let other) = document.leaves[above].kind else {
-                return false
-            }
-            return row.table === other.table
-        }
-        while first > 0, sameTable(first - 1) {
-            guard mounted[index.firstItem(ofLeaf: first - 1)] != nil else {
-                return nil
-            }
-            first -= 1
-        }
+    /// The leaves `leaf`'s block starts and ends at, a table's first and last rows or `leaf`, a press moving from the first
+    /// (`moveUnit(at:)`); and the list items outside it, past whose edge the handle sits.
+    private func handleAnchor(forLeaf leaf: Int, in document: MarkdownDocument) -> (leaves: ClosedRange<Int>, outer: [ContainerFrame]) {
+        let rows = document.tableRows(around: leaf)
+        let first = rows?.lowerBound ?? leaf
         let frames = document.leaves[first].containers.frames
         let previous = first > 0 ? document.leaves[first - 1].containers.frames : []
         // The outermost item the leaf starts moves with it, everything in that item along.
@@ -139,21 +131,23 @@ extension BlockListView {
         while let last = outer.last, last.listItem == nil {
             outer.removeLast()
         }
-        return (first, outer)
+        return (first...(rows.map { $0.upperBound - 1 } ?? leaf), outer)
     }
 
-    /// The handle on leaf `leaf`'s first line, left of the edge of the containers `outer` (and so of a list item's
-    /// marker).
-    private func handleRect(at leaf: Int, outside outer: [ContainerFrame], _ geometry: ColumnGeometry) -> NSRect? {
-        guard let view = mounted[index.firstItem(ofLeaf: leaf)]?.view else {
-            return nil
-        }
+    /// The handle beside the block of `leaves`, left of the edge of the containers `outer` (and so of a list item's
+    /// marker), centered on the block, but kept on screen beside a block taller than the view. The block's own ends win
+    /// over the screen's: past them, the pointer going to it would be over a neighbouring block and show that one's instead.
+    private func handleRect(beside leaves: ClosedRange<Int>, outside outer: [ContainerFrame], _ geometry: ColumnGeometry) -> NSRect {
         let edge = geometry.leading + indent(of: ContainerPath(outer))
         let width = (theme.pointsPerEm * EditorMetrics.handleWidth).rounded()
         let height = (theme.pointsPerEm * 1.25).rounded()
-        let lineMiddle = view.frameInList.minY + view.firstBaseline - theme.bodyFont.xHeight / 2
+        let top = blockTop(ofLeaf: leaves.lowerBound, geometry)
+        let bottom = blockBottom(ofLeaf: leaves.upperBound, geometry)
+        let middle = (top + bottom) / 2
+        let shown = min(max(middle, visibleTop + height / 2), contentView.bounds.maxY - height / 2)
+        let placed = min(max(shown, min(top + height / 2, middle)), max(bottom - height / 2, middle))
         let gap = (theme.pointsPerEm * EditorMetrics.handleGap).rounded()
-        return NSRect(x: edge - gap - width, y: (lineMiddle - height / 2).rounded(), width: width, height: height)
+        return NSRect(x: edge - gap - width, y: (placed - height / 2).rounded(), width: width, height: height)
     }
 
     /// Follows a press on the handle of leaf `leaf`'s block until the button comes up: a click selects the block; a drag
@@ -317,8 +311,8 @@ extension BlockListView {
     }
 }
 
-/// A block's drag handle, shown beside it while the pointer is over it, on leaf `leaf`'s first line: `isHot` while the
-/// pointer is on the handle.
+/// A block's drag handle, shown beside it while the pointer is over it, for the block leaf `leaf` starts: `isHot` while
+/// the pointer is on the handle.
 struct BlockHandle: Equatable {
     var rect: NSRect
     var leaf: Int
