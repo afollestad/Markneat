@@ -16,18 +16,26 @@ extension MarkdownReferences {
         }
     }
 
-    fileprivate static func readsAsRewrite(of old: MarkdownDocument, _ new: MarkdownDocument, check: RewriteCheck) -> Bool {
-        guard old.leaves.count == new.leaves.count, check.definitionsMatch(old.references, new.references) else {
-            return false
-        }
-        for (oldLeaf, newLeaf) in zip(old.leaves, new.leaves) {
-            guard sameKind(oldLeaf.kind, newLeaf.kind) else {
+    /// A loop over the notes the leaves hold, for the reason `forEachReading` is one, each pair read as it comes off.
+    private static func readsAsRewrite(of old: MarkdownDocument, _ new: MarkdownDocument, check: RewriteCheck) -> Bool {
+        var notes: [RewriteCheck.Notes] = []
+        var next: (old: MarkdownDocument, new: MarkdownDocument)? = (old, new)
+        while let (old, new) = next {
+            guard old.leaves.count == new.leaves.count, check.definitionsMatch(old.references, new.references) else {
                 return false
             }
-            let before = LeafContentReader.content(of: oldLeaf, in: old)
-            let after = LeafContentReader.content(of: newLeaf, in: new)
-            guard check.contentMatches(before, after, kind: oldLeaf.kind) else {
-                return false
+            for (oldLeaf, newLeaf) in zip(old.leaves, new.leaves) {
+                guard sameKind(oldLeaf.kind, newLeaf.kind) else {
+                    return false
+                }
+                let before = LeafContentReader.content(of: oldLeaf, in: old)
+                let after = LeafContentReader.content(of: newLeaf, in: new)
+                guard check.contentMatches(before, after, kind: oldLeaf.kind, notes: &notes) else {
+                    return false
+                }
+            }
+            next = notes.popLast().map {
+                ($0.old.blocksAsWritten(references: check.oldReferences), $0.new.blocksAsWritten(references: check.newReferences))
             }
         }
         return true
@@ -105,28 +113,32 @@ extension MarkdownReferences {
     /// Calls `body` with `document`, then with each note its footnote definitions hold, read as blocks, a document of
     /// its own (`FootnoteDefinition.blocksAsWritten`), `isNote` set, and so on into a definition a note holds: every
     /// document whose leaves say what `document` shows, so a link in a note's list or later paragraph is counted as a
-    /// link. What such a leaf says before its first note (`footnoteLead`) goes to `paragraph`.
+    /// link. What such a leaf says before its first note (`footnoteLead`) goes to `paragraph`. In no set order; a loop, not
+    /// recursion: notes opened in notes (`[^1]: [^2]: …`) nest without limit, past a task thread's stack.
     static func forEachReading(
         in document: MarkdownDocument,
-        isNote: Bool = false,
         _ body: (_ read: MarkdownDocument, _ isNote: Bool) -> Void,
         paragraph: (InlineContent) -> Void
     ) {
-        body(document, isNote)
-        document.leaves.forEach(holding: \.definitions) { _, leaf in
-            // A link definitions leaf's footnotes, after its definitions, are footnotes too.
-            guard leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition),
-                  case .text(let text) = LeafContentReader.content(of: leaf, in: document),
-                  let notes = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
-                return
+        // Each note read as it comes off, not when found, which would hold every note's parse at once.
+        var pending: [(note: FootnoteDefinition, references: ReferenceTable)] = []
+        var next: (document: MarkdownDocument, isNote: Bool)? = (document, false)
+        while let (document, isNote) = next {
+            body(document, isNote)
+            document.leaves.forEach(holding: \.definitions) { _, leaf in
+                // A link definitions leaf's footnotes, after its definitions, are footnotes too.
+                guard leaf.kind == .raw(.footnoteDefinition) || leaf.kind == .raw(.referenceDefinition),
+                      case .text(let text) = LeafContentReader.content(of: leaf, in: document),
+                      let notes = leaf.kind == .raw(.footnoteDefinition) ? text : footnotePart(of: text) else {
+                    return
+                }
+                let definitions = FootnoteReader.definitions(in: notes)
+                if let lead = footnoteLead(of: notes, before: definitions, references: document.references) {
+                    paragraph(lead)
+                }
+                pending += definitions.map { ($0, document.references) }
             }
-            let definitions = FootnoteReader.definitions(in: notes)
-            if let lead = footnoteLead(of: notes, before: definitions, references: document.references) {
-                paragraph(lead)
-            }
-            for definition in definitions {
-                forEachReading(in: definition.blocksAsWritten(references: document.references), isNote: true, body, paragraph: paragraph)
-            }
+            next = pending.popLast().map { ($0.note.blocksAsWritten(references: $0.references), true) }
         }
     }
 
@@ -141,6 +153,8 @@ extension MarkdownReferences {
 
 /// Compares the two readings of a rewrite.
 private struct RewriteCheck {
+    typealias Notes = (old: FootnoteDefinition, new: FootnoteDefinition)
+
     let transform: (String) -> String?
     let wiki: ((String) -> String?)?
     let oldReferences: ReferenceTable
@@ -162,7 +176,8 @@ private struct RewriteCheck {
         }
     }
 
-    func contentMatches(_ old: LeafContent, _ new: LeafContent, kind: LeafKind) -> Bool {
+    /// Whether the leaves read alike; the notes a definition leaf holds go to `notes`, for the caller to compare as documents.
+    func contentMatches(_ old: LeafContent, _ new: LeafContent, kind: LeafKind, notes: inout [RewriteCheck.Notes]) -> Bool {
         switch (old, new) {
         case (.inline(let before), .inline(let after)):
             return inlineMatches(before, after)
@@ -175,9 +190,9 @@ private struct RewriteCheck {
             case .raw(.referenceDefinition):
                 // What a definition says is compared through the reference table; around its destinations, a duplicate
                 // the table doesn't hold must read as it did too.
-                return definitionTextMatches(before, after)
+                return definitionTextMatches(before, after, notes: &notes)
             case .raw(.footnoteDefinition):
-                return footnotesMatch(before, after)
+                return footnotesMatch(before, after, notes: &notes)
             case .frontMatter where wiki != nil:
                 return wikiTextMatches(before, after)
             default:
@@ -218,7 +233,7 @@ private struct RewriteCheck {
 
     /// A link reference definition leaf's text around its destinations, as written; footnotes among the definitions
     /// in it (no blank line between) are compared as footnotes (`footnotesMatch`).
-    private func definitionTextMatches(_ old: String, _ new: String) -> Bool {
+    private func definitionTextMatches(_ old: String, _ new: String, notes: inout [RewriteCheck.Notes]) -> Bool {
         guard old != new else {
             return true
         }
@@ -230,13 +245,16 @@ private struct RewriteCheck {
         guard around(oldDefinitions) == around(newDefinitions), (oldFootnotes == nil) == (newFootnotes == nil) else {
             return false
         }
-        return oldFootnotes.map { footnotesMatch($0, newFootnotes ?? "") } ?? true
+        guard let oldFootnotes else {
+            return true
+        }
+        return footnotesMatch(oldFootnotes, newFootnotes ?? "", notes: &notes)
     }
 
     /// A footnote definition leaf: raw here, but its links are links where footnotes are shown. Each note in it keeps its
-    /// opening as written, and its blocks (`FootnoteDefinition.blocksAsWritten`) read as they did but for their
-    /// destinations (`readsAsRewrite`); so does what the leaf says before its first note (`footnoteLead`).
-    private func footnotesMatch(_ old: String, _ new: String) -> Bool {
+    /// opening as written and goes to `notes`, whose blocks (`FootnoteDefinition.blocksAsWritten`) must read as they did but
+    /// for their destinations (`readsAsRewrite`); what the leaf says before its first note (`footnoteLead`) must too.
+    private func footnotesMatch(_ old: String, _ new: String, notes: inout [RewriteCheck.Notes]) -> Bool {
         // Most leaves, which no edit touched: the links their notes take from definitions are compared with those.
         guard old != new else {
             return true
@@ -251,11 +269,11 @@ private struct RewriteCheck {
         if let oldLead, let newLead, !inlineMatches(oldLead, newLead) {
             return false
         }
-        return zip(oldNotes, newNotes).allSatisfy { before, after in
-            old[before.opening] == new[after.opening] && MarkdownReferences.readsAsRewrite(
-                of: before.blocksAsWritten(references: oldReferences), after.blocksAsWritten(references: newReferences), check: self
-            )
+        guard zip(oldNotes, newNotes).allSatisfy({ before, after in old[before.opening] == new[after.opening] }) else {
+            return false
         }
+        notes += zip(oldNotes, newNotes).map { ($0, $1) }
+        return true
     }
 
     private func inlineMatches(_ old: InlineContent, _ new: InlineContent) -> Bool {

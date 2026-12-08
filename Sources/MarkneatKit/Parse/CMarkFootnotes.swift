@@ -59,22 +59,26 @@ struct CMarkFootnotes {
     }
 
     /// Whether two runs of nodes hold the same blocks; inlines are left out, the footnote references among them read
-    /// only where footnotes are on.
+    /// only where footnotes are on. A loop, not recursion: a note's containers nest without limit, past a task thread's stack.
     private static func sameBlocks(_ lhs: [CMarkNode], _ rhs: [CMarkNode]) -> Bool {
-        let (lhs, rhs) = (lhs.filter(\.isBlock), rhs.filter(\.isBlock))
-        guard lhs.count == rhs.count else {
-            return false
-        }
-        return zip(lhs, rhs).allSatisfy { left, right in
-            guard left.typeName == right.typeName, left.startLine == right.startLine else {
+        var pending = [(lhs, rhs)]
+        while let (lhs, rhs) = pending.popLast() {
+            let (lhs, rhs) = (lhs.filter(\.isBlock), rhs.filter(\.isBlock))
+            guard lhs.count == rhs.count else {
                 return false
             }
-            // A fence the note leaves open takes in the blank line put before the references.
-            if left.isCodeBlock, Self.lineEndsTrimmed(left.literal) != Self.lineEndsTrimmed(right.literal) {
-                return false
+            for (left, right) in zip(lhs, rhs) {
+                guard left.typeName == right.typeName, left.startLine == right.startLine else {
+                    return false
+                }
+                // A fence the note leaves open takes in the blank line put before the references.
+                if left.isCodeBlock, Self.lineEndsTrimmed(left.literal) != Self.lineEndsTrimmed(right.literal) {
+                    return false
+                }
+                pending.append((left.children, right.children))
             }
-            return sameBlocks(left.children, right.children)
         }
+        return true
     }
 
     private static func lineEndsTrimmed(_ literal: String) -> Substring {

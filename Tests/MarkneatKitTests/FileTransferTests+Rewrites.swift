@@ -82,6 +82,18 @@ extension FileTransferTests {
             + "<img src=\"../a.png\">\n</picture>\n\nInline <img srcset='../b.png 640w, ../a.png,' alt=\"x\">\n")
     }
 
+    @Test
+    func readsALinkInNotesNestedHundredsDeep() {
+        let chain = (1...500).map { "[^\($0)]: " }.joined()
+        let markdown = "See[^1].\n\n" + chain + "![x](a.png)\n"
+        let document = MarkdownParser.parse(SourceBuffer(markdown))
+        #expect(MarkdownReferences.destinationCounts(in: document) == ["a.png": 1])
+        #expect(MarkdownReferences.shownSources(in: document) == ["a.png"])
+        let result = rewritten(markdown, ["a.png": "b/a.png"])
+        #expect(String(utf8: result.bytes) == "See[^1].\n\n" + chain + "![x](b/a.png)\n")
+        #expect(result.skipped.isEmpty)
+    }
+
     /// An inline `<img>` tag's `srcset` is read and checked as one in a block is: a change beyond its URLs fails.
     @Test
     func checksAnInlineImageTagsSrcset() {

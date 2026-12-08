@@ -75,6 +75,16 @@ struct FootnoteReaderTests {
         #expect(blocks.leaves.map(\.kind.name) == ["thematicBreak", "heading"])
     }
 
+    @Test
+    func aNoteOfQuotesNestedThousandsDeepReadsItsBlocks() throws {
+        let text = "[^1]: A.\n\n    " + String(repeating: "> ", count: 5_000) + "x"
+        let note = try #require(FootnoteReader.definitions(in: text).first)
+        let blocks = try #require(note.blocks(references: ReferenceTable()))
+        #expect(blocks.leaves.map(\.kind) == [.paragraph, .raw(.unsupported)])
+        let document = MarkdownParser.parse(SourceBuffer("See[^1].\n\n" + text))
+        #expect(HTMLRenderer.html(of: document).contains("<pre>&gt; &gt; "))
+    }
+
     /// Where cmark reads a note otherwise than its blocks read alone, there are none: a lazy line after an opening with
     /// nothing after it is no note's, and only cmark reads a definition nested in one.
     @Test(arguments: ["[^1]:\nlazy", "[^1]: A.\n\n    [^2]: B."])
