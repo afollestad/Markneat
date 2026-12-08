@@ -1,0 +1,74 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+import MarkneatTestSupport
+
+/// Tags across launches (`TagIndexStore`).
+extension WorkspaceTagIndexTests {
+    @Test
+    func aRelaunchReadsOnlyChangedFilesAndKeepsEvictedOnesTags() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let store = TagIndexStore(url: folder.url.appendingPathComponent("tags.json"))
+        let paths = ["A.md", "B.md", "C.md"]
+        paths.forEach { reader.set($0, [String($0.prefix(1))]) }
+        await indexed(paths, store: store).flush()
+
+        reader.set("B.md", ["b2"])
+        reader.setUnreadable("C.md")
+        let index = makeIndex(store: store)
+        await index.load()
+        #expect(index.tags(for: "B.md").tags == ["B"])
+        index.reconcile(with: files(paths))
+        await index.settled()
+        #expect(reader.contentReads == 4)
+        #expect(paths.map { index.tags(for: $0).tags } == [["A"], ["b2"], ["C"]])
+    }
+
+    @Test
+    func tagsReadByAnotherVersionAreReadAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appendingPathComponent("tags.json")
+        let store = TagIndexStore(url: url)
+        reader.set("A.md", ["a"])
+        await indexed(["A.md"], store: store).flush()
+        #expect(store.load().count == 1)
+
+        let older = try String(contentsOf: url, encoding: .utf8)
+            .replacingOccurrences(of: "\"reader\":\(FrontMatterFields.version)", with: "\"reader\":0")
+        try Data(older.utf8).write(to: url)
+        #expect(store.load().isEmpty)
+    }
+
+    @Test
+    func cachesUnusedForMonthsArePruned() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let used = TagIndexStore(url: folder.url.appendingPathComponent("used.json"))
+        let unused = TagIndexStore(url: folder.url.appendingPathComponent("unused.json"))
+        for store in [used, unused] {
+            store.save([TagIndexStore.Kept(path: "A.md", stamp: SummaryStamp(size: 0, modified: 0, modifiedNanoseconds: 0, inode: 1), tags: ["a"])])
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: store.url.path)
+        }
+        // Loading marks a cache used.
+        _ = used.load(now: now.addingTimeInterval(-TagIndexStore.unusedLifetime + 60))
+
+        TagIndexStore.prune(folder.url, now: now)
+        #expect(FileManager.default.fileExists(atPath: used.url.path))
+        #expect(!FileManager.default.fileExists(atPath: unused.url.path))
+    }
+
+    @Test
+    func eachWorkspaceKeepsItsOwnTags() {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let notes = profile.tagIndexURL(for: .internal(WorkspaceID(rawValue: "notes")))
+        let folder = profile.tagIndexURL(for: .folder(FolderLocation(path: "/Users/me/Notes", bookmark: Data())))
+        #expect(notes != folder)
+        #expect(notes.deletingLastPathComponent() == profile.tagIndexesDirectory)
+        #expect(!folder.path.contains("Notes"))
+    }
+}

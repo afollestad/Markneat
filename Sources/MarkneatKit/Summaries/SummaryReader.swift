@@ -9,6 +9,17 @@ struct SummaryStamp: Codable, Equatable, Sendable {
     let inode: UInt64
 }
 
+extension SummaryStamp {
+    init(_ info: stat) {
+        self.init(
+            size: Int64(info.st_size),
+            modified: Int64(info.st_mtimespec.tv_sec),
+            modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec),
+            inode: UInt64(info.st_ino)
+        )
+    }
+}
+
 /// What checking a file for its summary found.
 enum SummaryRead: Sendable, Equatable {
     /// Its stamp is the one asked about.
@@ -32,12 +43,7 @@ enum SummaryReader {
         guard stat(path, &info) == 0 else {
             return .gone
         }
-        let stamp = SummaryStamp(
-            size: Int64(info.st_size),
-            modified: Int64(info.st_mtimespec.tv_sec),
-            modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec),
-            inode: UInt64(info.st_ino)
-        )
+        let stamp = SummaryStamp(info)
         // Before the gate: an evicted file's text is as it was when its summary was read.
         if stamp == known {
             return .unchanged

@@ -110,6 +110,16 @@ public struct AppStorageProfile: @unchecked Sendable {
         applicationSupportDirectory.appendingPathComponent("summaries.json")
     }
 
+    /// Each workspace's tags (`WorkspaceTagIndex`), a file per workspace.
+    public var tagIndexesDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent("Tags", isDirectory: true)
+    }
+
+    /// `workspace`'s file in `tagIndexesDirectory`, named by a digest of its key, so the folder names no path.
+    public func tagIndexURL(for workspace: WorkspaceRef) -> URL {
+        tagIndexesDirectory.appendingPathComponent(SummaryInput.digest(of: WorkspaceStateStore.key(for: workspace)) + ".json")
+    }
+
     /// Staged updates, their metadata, and the install helper's scripts and logs (`DefaultAppUpdateStager`). The dev
     /// build's Application Support folder is its own, so its updates never mix with the release build's.
     public var updatesDirectory: URL {

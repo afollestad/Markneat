@@ -1,0 +1,399 @@
+import Foundation
+import Observation
+
+/// One Markdown file's tags, which its row observes alone (`WorkspaceTagIndex.tags(for:)`).
+@MainActor
+@Observable
+public final class FileTags {
+    public internal(set) var tags: [String]
+
+    init(tags: [String]) {
+        self.tags = tags
+    }
+}
+
+/// A tag the workspace's files carry.
+public struct TagCount: Sendable, Hashable, Identifiable {
+    /// `FrontMatterFields.tagKey(_:)`.
+    public let key: String
+    /// As the first file in Finder's order spells it.
+    public let name: String
+    public let count: Int
+
+    public var id: String { key }
+}
+
+/// A workspace's tags, from each Markdown file's front matter: read once in the background (`WorkspaceTagIndex+Scan.swift`),
+/// kept across launches (`TagIndexStore`), and read again only for files `stat` says changed. Files are named by their
+/// paths from the workspace's root, as `WorkspaceFileIndex` lists them, not real paths.
+@MainActor
+@Observable
+public final class WorkspaceTagIndex {
+    /// The longest results wait for the main actor while a scan runs.
+    static let batchDelay = Duration.milliseconds(100)
+    /// How long a change waits for others to write with it.
+    static let saveDelay = Duration.seconds(5)
+
+    struct Entry: Equatable {
+        /// `nil` when the tags came from an editor: its release reads the disk again.
+        var stamp: SummaryStamp?
+        var tags: [String]
+        /// `tags`' keys.
+        var keys: Set<String>
+
+        init(stamp: SummaryStamp?, tags: [String]) {
+            self.stamp = stamp
+            self.tags = tags
+            keys = Set(tags.map(FrontMatterFields.tagKey))
+        }
+    }
+
+    /// Every tag, by name.
+    public private(set) var catalog: [TagCount] = []
+    /// Bumped whenever a file's tags change.
+    public private(set) var revision = 0
+    /// Whether every file has been checked since the first `reconcile(with:)`.
+    public private(set) var isComplete = false
+
+    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored private let store: TagIndexStore?
+    @ObservationIgnored let scan: TagScan
+    /// Apart from the scan's queue, so a write never waits behind a read stuck on a slow volume.
+    @ObservationIgnored private let saving = DispatchQueue(label: "com.afollestad.markneat.tags.saving", qos: .utility)
+    /// By path from the root.
+    @ObservationIgnored var entries: [String: Entry] = [:]
+    /// The workspace's Markdown files in Finder's order, as the last `reconcile(with:)` or the store listed them.
+    @ObservationIgnored private var files: [String] = []
+    @ObservationIgnored private var listed: Set<String> = []
+    /// Files whose tags an editor reports (`setLiveTags(_:for:)`), which reads of the disk leave alone.
+    @ObservationIgnored private var liveFiles: Set<String> = []
+    @ObservationIgnored private var hasReconciled = false
+    @ObservationIgnored private var hasLoaded = false
+    @ObservationIgnored private var live: [String: WeakTags] = [:]
+    @ObservationIgnored private var sweepsLiveAt = 64
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var needsSave = false
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Indexes the workspace at `root`, keeping its tags at `storeURL` (`AppStorageProfile.tagIndexURL(for:)`).
+    public convenience init(root: URL, storeURL: URL, clock: any Clock<Duration>) {
+        self.init(root: root, store: TagIndexStore(url: storeURL), clock: clock, reading: FrontMatterHead.read)
+    }
+
+    init(root: URL, store: TagIndexStore?, clock: any Clock<Duration>, reading read: @escaping TagScan.Reader) {
+        self.clock = clock
+        self.store = store
+        scan = TagScan(root: root, reading: read)
+    }
+
+    deinit {
+        // The scan's queue holds it, and would read every waiting file for no one.
+        scan.stop()
+    }
+
+    /// Deletes the tag caches in `directory` (`AppStorageProfile.tagIndexesDirectory`) no window has opened for months.
+    public nonisolated static func pruneCaches(in directory: URL) {
+        TagIndexStore.prune(directory)
+    }
+
+    // MARK: - Reading
+
+    /// `path`'s tags, checked sooner while they're waiting to be.
+    public func tags(for path: String) -> FileTags {
+        if let tags = live[path]?.tags {
+            return tags
+        }
+        let tags = FileTags(tags: entries[path]?.tags ?? [])
+        live[path] = WeakTags(tags: tags)
+        if live.count >= sweepsLiveAt {
+            live = live.filter { $0.value.tags != nil }
+            sweepsLiveAt = max(64, live.count * 2)
+        }
+        scan.prioritize([path])
+        return tags
+    }
+
+    /// Those of `files` that carry every tag in `keys` (`FrontMatterFields.tagKey(_:)`), in their order.
+    public func matchingFiles(_ keys: Set<String>, in files: [String]) -> [String] {
+        files.filter { path in
+            keys.isSubset(of: entries[path]?.keys ?? [])
+        }
+    }
+
+    // MARK: - Keeping current
+
+    /// Reads what the last launch kept, so rows show tags at once and the first `reconcile(with:)` reads only files
+    /// that changed since. Call it first.
+    public func load() async {
+        guard !hasLoaded, let store else {
+            return
+        }
+        hasLoaded = true
+        let kept = await withCheckedContinuation { continuation in
+            saving.async {
+                continuation.resume(returning: store.load())
+            }
+        }
+        guard !hasReconciled else {
+            return
+        }
+        files = kept.map(\.path)
+        listed = Set(files)
+        for file in kept {
+            entries[file.path] = Entry(stamp: file.stamp, tags: file.tags)
+        }
+        tagsChanged(kept.filter { !$0.tags.isEmpty }.map(\.path))
+    }
+
+    /// Takes `index`'s files as the workspace's: checks every file the first time, then only those it newly lists, and
+    /// forgets those it no longer does.
+    public func reconcile(with index: WorkspaceFileIndex) {
+        let isFirst = !hasReconciled
+        hasReconciled = true
+        let added = index.files.filter { isFirst || !listed.contains($0) }
+        files = index.files
+        listed = Set(files)
+        let gone = entries.keys.filter { !listed.contains($0) }
+        let tagged = gone.filter { entries[$0]?.tags.isEmpty == false }
+        for path in gone {
+            entries[path] = nil
+        }
+        liveFiles.formIntersection(listed)
+        if !gone.isEmpty {
+            keptChanged()
+        }
+        tagsChanged(tagged)
+        check(added)
+        if isFirst, added.isEmpty {
+            isComplete = true
+        }
+    }
+
+    /// A window's FSEvents batch: checks the listed files it names, or that are in folders it names.
+    public func filesChanged(_ events: [WorkspaceFileEvent], in index: WorkspaceFileIndex) {
+        guard hasReconciled else {
+            return
+        }
+        if events.contains(where: { !$0.flags.isDisjoint(with: [.mustRescan, .rootChanged]) }) {
+            check(files)
+            return
+        }
+        let changed = Set(events.compactMap { index.relativePath(of: $0.path) }.filter { !$0.isEmpty })
+        guard !changed.isEmpty else {
+            return
+        }
+        // Matched by each file's folders: a checkout's thousands of events times every file would hold the main thread.
+        check(files.filter { path in
+            var current = Substring(path)
+            while !current.isEmpty {
+                if changed.contains(String(current)) {
+                    return true
+                }
+                current = current[..<(current.lastIndex(of: "/") ?? current.startIndex)]
+            }
+            return false
+        })
+    }
+
+    /// Carries the tags of `old`, a file or folder, to `new`, as Markneat moves or renames it. A file not yet read is left
+    /// to the move's FSEvents (`filesChanged(_:in:)`), which every batch must reach.
+    public func itemMoved(from old: String, to new: String) {
+        let moves = { (path: String) -> String? in
+            path == old ? new : path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : nil
+        }
+        files = files.map { moves($0) ?? $0 }
+        listed = Set(files)
+        // Ahead of the return below: a file an editor holds may have no entry yet.
+        liveFiles = Set(liveFiles.map { moves($0) ?? $0 })
+        let moved = entries.keys.compactMap { path in moves(path).map { (from: path, to: $0) } }
+        guard !moved.isEmpty else {
+            return
+        }
+        let carried = moved.map { (move: $0, entry: entries.removeValue(forKey: $0.from)) }
+        for (move, entry) in carried {
+            entries[move.to] = entry
+        }
+        keptChanged()
+        // Both ends: a row may still show the old path.
+        tagsChanged(carried.filter { $0.entry?.tags.isEmpty == false }.flatMap { [$0.move.from, $0.move.to] })
+    }
+
+    /// `tags` from `path`'s editor as they change. The disk lags the editor, so its reads of `path` are ignored until the
+    /// editor passes nil, once its last save is done; any call with tags holds the file until then.
+    public func setLiveTags(_ tags: [String]?, for path: String) {
+        guard let tags else {
+            if liveFiles.remove(path) != nil {
+                check([path])
+            }
+            return
+        }
+        guard listed.contains(path) else {
+            return
+        }
+        liveFiles.insert(path)
+        guard entries[path]?.tags ?? [] != tags else {
+            return
+        }
+        entries[path] = Entry(stamp: nil, tags: tags)
+        tagsChanged([path])
+    }
+
+    /// Stops the scan, keeping what it read so far for `flush()`.
+    public func stop() {
+        scan.stop()
+        drain()
+        ticker?.cancel()
+        ticker = nil
+        resumeIdleWaiters()
+    }
+
+    /// Writes what's changed now, returning once it and any write before it are on disk.
+    public func flush() async {
+        saveTask?.cancel()
+        saveTask = nil
+        await withCheckedContinuation { continuation in
+            if needsSave {
+                save { continuation.resume() }
+            } else {
+                saving.async { continuation.resume() }
+            }
+        }
+    }
+
+    /// Returns once no check is waiting or under way.
+    func settled() async {
+        drain()
+        guard ticker != nil else {
+            return
+        }
+        await withCheckedContinuation { idleWaiters.append($0) }
+    }
+
+    // MARK: - Checks
+
+    private func check(_ paths: [String]) {
+        guard !paths.isEmpty else {
+            return
+        }
+        // Rows on show first: `prioritize(_:)` misses those shown before their files were waiting.
+        let shown = live.compactMap { $0.value.tags == nil ? nil : $0.key }
+        scan.check(paths.map { ($0, entries[$0]?.stamp) }, first: shown) { [weak self] in
+            Task { @MainActor in self?.drain() }
+        }
+        guard ticker == nil else {
+            return
+        }
+        ticker = Task { [weak self, clock] in
+            while (try? await clock.sleep(for: Self.batchDelay)) != nil {
+                guard let self, !Task.isCancelled else {
+                    return
+                }
+                drain()
+            }
+        }
+    }
+
+    /// Takes the scan's results.
+    private func drain() {
+        let (results, isIdle) = scan.drain()
+        var changed: [String] = []
+        for (path, read) in results where !liveFiles.contains(path) {
+            switch read {
+            case .unchanged, .unreadable:
+                continue
+            case .gone:
+                guard let old = entries.removeValue(forKey: path) else {
+                    continue
+                }
+                if !old.tags.isEmpty {
+                    changed.append(path)
+                }
+            case .read(let stamp, let tags):
+                let old = entries.updateValue(Entry(stamp: stamp, tags: tags), forKey: path)
+                if old?.tags ?? [] != tags {
+                    changed.append(path)
+                }
+            }
+            keptChanged()
+        }
+        tagsChanged(changed)
+        guard isIdle, ticker != nil else {
+            return
+        }
+        ticker?.cancel()
+        ticker = nil
+        if hasReconciled {
+            isComplete = true
+        }
+        resumeIdleWaiters()
+    }
+
+    private func resumeIdleWaiters() {
+        let waiters = idleWaiters
+        idleWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Shows the tags of `paths` as they now are.
+    private func tagsChanged(_ paths: [String]) {
+        guard !paths.isEmpty else {
+            return
+        }
+        for path in paths {
+            let tags = entries[path]?.tags ?? []
+            if let shown = live[path]?.tags, shown.tags != tags {
+                shown.tags = tags
+            }
+        }
+        revision += 1
+        var counts: [String: (name: String, count: Int)] = [:]
+        for path in files {
+            for tag in entries[path]?.tags ?? [] {
+                counts[FrontMatterFields.tagKey(tag), default: (tag, 0)].count += 1
+            }
+        }
+        let catalog = counts.map { TagCount(key: $0.key, name: $0.value.name, count: $0.value.count) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if catalog != self.catalog {
+            self.catalog = catalog
+        }
+    }
+
+    // MARK: - Saving
+
+    /// Something kept changed: writes it soon.
+    private func keptChanged() {
+        needsSave = true
+        guard store != nil, saveTask == nil else {
+            return
+        }
+        saveTask = Task { [weak self, clock] in
+            guard (try? await clock.sleep(for: Self.saveDelay)) != nil, let self, !Task.isCancelled else {
+                return
+            }
+            saveTask = nil
+            save()
+        }
+    }
+
+    private func save(then done: (@Sendable () -> Void)? = nil) {
+        needsSave = false
+        guard let store else {
+            done?()
+            return
+        }
+        // Files whose tags came from an editor are left to read again.
+        let kept = files.compactMap { path in
+            entries[path].flatMap { entry in entry.stamp.map { TagIndexStore.Kept(path: path, stamp: $0, tags: entry.tags) } }
+        }
+        saving.async {
+            store.save(kept)
+            done?()
+        }
+    }
+}
+
+private struct WeakTags {
+    weak var tags: FileTags?
+}

@@ -84,4 +84,6 @@ public nonisolated final class HeldReads: NSObject, NSFilePresenter, @unchecked 
 public final class HoldState {
     public var holding = 0
     public var gaveUp = 0
+
+    public init() {}
 }

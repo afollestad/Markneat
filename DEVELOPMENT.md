@@ -29,7 +29,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries, moving files with their links, HTML export, settings, open documents, iCloud sync, and the updater |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync, and the updater |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |

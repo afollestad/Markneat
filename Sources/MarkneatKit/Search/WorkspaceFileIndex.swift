@@ -96,7 +96,8 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
         relativePath.split(separator: "/").contains { $0.hasPrefix(".") || $0 == "node_modules" }
     }
 
-    private func relativePath(of realPath: String) -> String? {
+    /// `realPath`, as FSEvents reports it, from the root; `""` for the root, nil outside it.
+    func relativePath(of realPath: String) -> String? {
         if realPath == rootRealPath {
             return ""
         }
