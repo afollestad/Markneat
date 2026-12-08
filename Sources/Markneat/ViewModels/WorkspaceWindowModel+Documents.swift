@@ -205,6 +205,9 @@ extension WorkspaceWindowModel {
         document.renderedEditor.onImportingImages = { [weak self] progress in self?.importingImages(progress) }
         #if DEBUG
         document.renderedEditor.showsImageHandle = DemoMode.current?.scene == .editing
+        // A capture's toolbar draws its formatting enabled only while the editor has the keyboard. Only locked: an open
+        // demo's sidebar would lose the keyboard on every file it opens.
+        let focusingEditor = focusingEditor || DemoMode.current?.isLocked == true
         #endif
         document.renderedEditor.contextMenuItems = { EditorContextMenu.items() }
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }

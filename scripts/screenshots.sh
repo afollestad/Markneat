@@ -13,9 +13,10 @@ corners and no shadow. -b builds the debug app first.
 
 Each launch runs "Markneat Demo", the copy of the debug app that run.sh --demo also uses (and stops), locked: nothing
 is clicked or typed, its window ignores the pointer so no hover effect shows, and keys typed while it's in front are
-thrown away. It takes focus once per scene and theme so its window draws as active, and when another app takes focus
-before the capture, it's brought back, up to 3 times. Set the system accent color to Multicolor, or controls show it
-instead of Markneat's crimson. Needs a Retina display and Screen Recording access for the terminal.
+thrown away. It takes focus once per scene and theme so its window draws as active, with the editor holding the keyboard
+but drawing no caret, and when another app takes focus before the capture, it's brought back, up to 3 times. "Allow
+wallpaper tinting in windows" is turned off for the run and restored after. Set the system accent color to Multicolor,
+or controls show it instead of Markneat's crimson. Needs a Retina display and Screen Recording access for the terminal.
 USAGE
 }
 
@@ -67,10 +68,6 @@ fi
 if defaults read -g AppleAccentColor >/dev/null 2>&1; then
   echo "warning: the system accent color isn't Multicolor, so controls show it instead of Markneat's crimson" >&2
 fi
-# On by default: the sidebar then takes on the wallpaper's color, so captures differ from one Mac to the next.
-if [ "$(defaults read -g AppleReduceDesktopTinting 2>/dev/null || echo 0)" != 1 ]; then
-  echo "warning: windows take on the wallpaper's tint; turn off \"Allow wallpaper tinting in windows\" in System Settings > Appearance" >&2
-fi
 
 app=$(app_path debug)
 if [ "$build_first" = true ]; then
@@ -82,12 +79,42 @@ fi
 
 work_dir="$repo_root/.build/screenshot-work"
 
+# Without the notification, apps already running keep the old setting until they relaunch.
+notify_tinting_changed() {
+  osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("AppleReduceDesktopTintingChanged", $(), $(), true)' >/dev/null
+}
+
+# Turns "Allow wallpaper tinting in windows" back on as the run found it: the key deleted when it was never set, or
+# false, since only a value other than 1 is ever changed.
+restore_tinting() {
+  [ "$tinting_changed" = true ] || return 0
+  tinting_changed=false
+  if [ -z "$original_tinting" ]; then
+    defaults delete -g AppleReduceDesktopTinting 2>/dev/null || true
+  elif ! defaults write -g AppleReduceDesktopTinting -bool false; then
+    echo "warning: couldn't restore \"Allow wallpaper tinting in windows\" (System Settings > Appearance)" >&2
+    return 0
+  fi
+  notify_tinting_changed || true
+}
+
 cleanup() {
+  restore_tinting
   stop_demo_app
   forget_demo_preferences
   rm -rf "$demo_storage" "$work_dir/frames"
 }
+tinting_changed=false
 trap cleanup EXIT
+
+# On by default: the sidebar then takes on the wallpaper's color, so captures differ from one Mac to the next. Turned
+# off for the run, and restored as it ends.
+original_tinting=$(defaults read -g AppleReduceDesktopTinting 2>/dev/null || true)
+if [ "$original_tinting" != 1 ]; then
+  defaults write -g AppleReduceDesktopTinting -bool true
+  tinting_changed=true
+  notify_tinting_changed
+fi
 
 rm -rf "$work_dir"
 mkdir -p "$work_dir/frames" "$output_dir"

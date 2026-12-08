@@ -33,6 +33,12 @@ final class SourceTextView: NSTextView {
         history
     }
 
+    #if DEBUG
+    override var shouldDrawInsertionPoint: Bool {
+        !LocalEventMonitors.isLocked && super.shouldDrawInsertionPoint
+    }
+    #endif
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         followSpellingNotices()

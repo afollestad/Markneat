@@ -118,6 +118,12 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         fatalError("init(coder:) has not been implemented")
     }
 
+    #if DEBUG
+    override var shouldDrawInsertionPoint: Bool {
+        !LocalEventMonitors.isLocked && super.shouldDrawInsertionPoint
+    }
+    #endif
+
     /// The block's text starts here: inside its panel's padding, when it has one.
     override var textContainerOrigin: NSPoint {
         guard let rendered else {
