@@ -65,6 +65,14 @@ extension SnapshotTests {
         assertBothAppearances(BlockDocument(markdown: markdown, opensTag: true), size: CGSize(width: 620, height: 220))
     }
 
+    /// Front matter with fields but no tags: the tags' row holds only the Add Tag pill.
+    @Test
+    @MainActor
+    func frontMatterWithoutTags() {
+        let markdown = "---\ntitle: Trip\n---\n\nNotes from the trip.\n"
+        assertBothAppearances(BlockDocument(markdown: markdown), size: CGSize(width: 620, height: 200))
+    }
+
     /// Footnote markers, each its label raised and smaller in the accent, in a heading, a paragraph, italic and bold
     /// text, and a table's cell, no line taller for one; a label no note defines shows as typed. The notes show rendered
     /// in place, each hanging past its label's marker with a link back, one holding a list and one a marker of its own.

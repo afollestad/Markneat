@@ -83,25 +83,29 @@ struct FrontMatterHeader: View {
     }
 
     private var detailFont: NSFont {
-        Self.detailFont(content.theme)
+        content.theme.bodyFont.withSize((size * EditorMetrics.frontMatterDetailScale).rounded())
+    }
+
+    private var tagFont: NSFont {
+        Self.tagFont(content.theme)
     }
 
     /// How wide the new tag's input stands holding `text`: from its least width, as wide as `text` and the caret after it.
     static func newTagWidth(for text: String, theme: EditorTheme) -> CGFloat {
         let least = (theme.pointsPerEm * EditorMetrics.frontMatterNewTagLeastWidth).rounded()
-        let typed = (text as NSString).size(withAttributes: [.font: detailFont(theme)]).width
+        let typed = (text as NSString).size(withAttributes: [.font: tagFont(theme)]).width
         // The field's cell insets its text by a few points each side.
         return max(least, (typed + 8).rounded(.up))
     }
 
-    private static func detailFont(_ theme: EditorTheme) -> NSFont {
-        theme.bodyFont.withSize((theme.pointsPerEm * EditorMetrics.frontMatterDetailScale).rounded())
+    private static func tagFont(_ theme: EditorTheme) -> NSFont {
+        theme.bodyFont.withSize((theme.pointsPerEm * EditorMetrics.frontMatterTagScale).rounded())
     }
 
     var body: some View {
         let rowGap = (size * EditorMetrics.frontMatterRowGap).rounded()
         VStack(alignment: .leading, spacing: rowGap) {
-            if !content.tags.isEmpty || content.addsTag {
+            if !content.tags.isEmpty || content.isEditable {
                 // Only above rows or buttons: the divider keeps its own gap.
                 let below = !content.rows.isEmpty || content.isEditable
                 tags
@@ -141,25 +145,39 @@ struct FrontMatterHeader: View {
     private var tags: some View {
         FlowLayout(spacing: (size * EditorMetrics.frontMatterTagGap).rounded()) {
             ForEach(content.tags, id: \.self) { tag in
-                TagPill(theme: content.theme, font: detailFont) {
+                TagPill(theme: content.theme, font: tagFont) {
                     Text(tag)
                         .lineLimit(1)
                     if content.isEditable {
-                        removeButton(help: "Remove this tag", label: "Remove tag \(tag)") {
+                        Button {
                             actions.removeTag(tag)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: (tagFont.pointSize * 0.7).rounded(), weight: .semibold))
+                                // AppKit hits a borderless button by its frame, never a wider `contentShape`: pad the
+                                // label, and take the padding back outside, to click past the small glyph.
+                                .padding((size * EditorMetrics.frontMatterTagSpacing).rounded())
                         }
+                        .padding(-(size * EditorMetrics.frontMatterTagSpacing).rounded())
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(Color(nsColor: content.theme.accent).opacity(0.7))
+                        .help(Text("Remove this tag"))
+                        .accessibilityLabel(Text("Remove tag \(tag)"))
                     }
                 }
             }
             if content.addsTag {
-                TagPill(theme: content.theme, font: detailFont) {
+                TagPill(theme: content.theme, font: tagFont) {
                     input(.newTag, text: "", placeholder: "Tag", label: "New tag", width: content.newTagWidth)
                 }
             } else if content.isEditable {
                 Button(action: actions.addTag) {
-                    // A pill's room around it, as the pills beside it have.
-                    TagPill(theme: content.theme, font: detailFont, filled: false) {
+                    TagPill(theme: content.theme, font: tagFont, isAdding: true, isRound: !content.tags.isEmpty) {
                         Image(systemName: "plus")
+                            .font(.system(size: (tagFont.pointSize * 0.8).rounded(), weight: .medium))
+                        if content.tags.isEmpty {
+                            Text("Add Tag")
+                        }
                     }
                 }
                 .buttonStyle(.borderless)
@@ -217,10 +235,6 @@ struct FrontMatterHeader: View {
         HStack(spacing: (size * EditorMetrics.frontMatterColumnGap).rounded()) {
             Button("Add Field", action: actions.addField)
                 .help(Text("Add a field to the front matter"))
-            if content.tags.isEmpty, !content.addsTag {
-                Button("Add Tag", action: actions.addTag)
-                    .help(Text("Add a tag"))
-            }
             Spacer()
             if !content.isPending {
                 Button("Edit YAML", action: actions.editYAML)
@@ -250,7 +264,7 @@ struct FrontMatterHeader: View {
             text: text,
             placeholder: placeholder,
             label: label,
-            font: input == .newTag ? detailFont : content.theme.bodyFont,
+            font: input == .newTag ? tagFont : content.theme.bodyFont,
             width: width,
             onKeyboard: actions.inputTookKeyboard,
             onChange: actions.inputChanged,
@@ -293,21 +307,37 @@ private struct FrontMatterInputBox: View {
     }
 }
 
+/// A tag, or the new tag's input, on a wash of the accent; or, `isAdding`, the button that opens that input, outlined.
 private struct TagPill<Label: View>: View {
     let theme: EditorTheme
     let font: NSFont
-    var filled = true
+    var isAdding = false
+    /// A circle around its label rather than a capsule inset beside it.
+    var isRound = false
     @ViewBuilder let label: Label
 
     var body: some View {
         let size = theme.pointsPerEm
-        let inset = EditorMetrics.frontMatterTagInset
-        HStack(spacing: (size * inset.height).rounded()) {
+        let height = (size * EditorMetrics.frontMatterTagHeight).rounded()
+        let content = HStack(spacing: (size * EditorMetrics.frontMatterTagSpacing).rounded()) {
             label
         }
         .font(Font(font))
-        .padding(.horizontal, (size * inset.width).rounded())
-        .padding(.vertical, (size * inset.height).rounded())
-        .background(Capsule().fill(Color(nsColor: theme.accent).opacity(filled ? 0.16 : 0)))
+        // Centered on its line, lowercase text sits low: lift it to between its caps' and its lowercase's centers.
+        .offset(y: -((font.ascender + font.descender) / 2 - (font.capHeight + font.xHeight) / 4).rounded())
+        .padding(.horizontal, isRound ? 0 : (size * EditorMetrics.frontMatterTagInset).rounded())
+        .frame(width: isRound ? height : nil, height: height)
+        if isAdding {
+            // `strokeBorder` on a capsule draws flat ends at some widths.
+            content.background(
+                Capsule()
+                    .stroke(Color(nsColor: .tertiaryLabelColor).opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    .padding(0.5)
+            )
+        } else {
+            content
+                .foregroundStyle(Color(nsColor: theme.accent))
+                .background(Capsule().fill(Color(nsColor: theme.accent).opacity(0.12)))
+        }
     }
 }

@@ -30,6 +30,27 @@ extension EditorWindowTests {
     }
 
     @Test
+    func aTagsRemoveButtonTakesAClickBesideItsGlyph() throws {
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        let host = try Self.header(editing).host
+        host.layoutSubtreeIfNeeded()
+        // The leading button in the tags' row: the first tag's ✕.
+        let button = try #require(Self.buttons(in: host).filter { host.convert($0.bounds, from: $0).midY < editing.list.theme.pointsPerEm }.min {
+            host.convert($0.bounds, from: $0).minX < host.convert($1.bounds, from: $1).minX
+        })
+        // Past the ✕'s glyph, about half an em tall, but within its padding.
+        let frame = host.convert(button.bounds, from: button)
+        let beside = NSPoint(x: frame.midX, y: frame.midY - 0.4 * editing.list.theme.pointsPerEm)
+        let hit = try #require(host.hitTest(host.convert(beside, to: host.superview)))
+        #expect(hit === button || hit.isDescendant(of: button))
+    }
+
+    private static func buttons(in view: NSView) -> [NSView] {
+        (String(describing: Swift.type(of: view)).contains("Button") ? [view] : []) + view.subviews.flatMap(buttons(in:))
+    }
+
+    @Test
     func theSlotFollowsWhatTheHeaderShows() throws {
         let editing = Editing("---\ntitle: Trip\n---\n\nBody text.\n")
         defer { editing.close() }
@@ -162,7 +183,7 @@ extension EditorWindowTests {
 
     @Test
     func escInTallYAMLShowsTheHeader() throws {
-        let tags = (0..<80).map { "  - tag\($0)" }.joined(separator: "\n")
+        let tags = (0..<160).map { "  - tag\($0)" }.joined(separator: "\n")
         let body = (0..<80).map { "Paragraph \($0)." }.joined(separator: "\n\n")
         let editing = Editing("---\ntitle: Trip\ntags:\n\(tags)\n---\n\n\(body)\n")
         defer { editing.close() }

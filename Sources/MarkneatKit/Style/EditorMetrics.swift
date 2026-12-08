@@ -67,10 +67,13 @@ public enum EditorMetrics {
     public static let frontMatterRowGap: CGFloat = 0.45
     public static let frontMatterColumnGap: CGFloat = 1.2
     public static let frontMatterDividerGap: CGFloat = 0.6
-    /// The text size of the header's tag pills and its buttons, in em, and the space inside a pill beside and above its
-    /// text.
+    /// The text size of the header's buttons, then of its tag pills, in em.
     public static let frontMatterDetailScale: CGFloat = 0.88
-    public static let frontMatterTagInset = CGSize(width: 0.7, height: 0.2)
+    public static let frontMatterTagScale: CGFloat = 0.82
+    /// A tag pill's height, the space inside it beside its text, and between its text and its ✕, in em.
+    public static let frontMatterTagHeight: CGFloat = 1.5
+    public static let frontMatterTagInset: CGFloat = 0.6
+    public static let frontMatterTagSpacing: CGFloat = 0.25
     /// The least width of the input a new tag is typed in, in em: it grows with what's typed.
     public static let frontMatterNewTagLeastWidth: CGFloat = 3.5
     /// The width of the input a new field is named in, and the least of the names' column, in em.
