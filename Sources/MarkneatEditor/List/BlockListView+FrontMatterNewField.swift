@@ -56,6 +56,6 @@ extension BlockListView {
 
     /// What the new field's `input` holds: read from the field, which no redraw sets (`FrontMatterTextField`).
     func newFieldText(_ input: FrontMatterInput) -> String {
-        Self.singleLine(frontMatterHeader?.host.field(for: input)?.stringValue ?? "")
+        Self.entered(frontMatterHeader?.host.field(for: input)?.stringValue ?? "", in: input)
     }
 }

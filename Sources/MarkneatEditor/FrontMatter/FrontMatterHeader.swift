@@ -19,6 +19,8 @@ struct FrontMatterHeaderContent: Equatable {
     var addsField = false
     /// The new tag's input's width (`FrontMatterHeader.newTagWidth(for:theme:)`).
     var newTagWidth: CGFloat = 0
+    /// `BlockListView.FrontMatterHeaderSession.inputResizes`.
+    var inputResizes = 0
     /// Shown with no front matter yet (`BlockListView.FrontMatterHeaderSession.isPending`): no YAML to edit, and as tall
     /// as the header its input's commit makes, so the text below stays put.
     var isPending = false
@@ -60,6 +62,7 @@ struct FrontMatterHeaderActions {
     var removeField: (FrontMatterFields.FieldID) -> Void = { _ in }
     var inputTookKeyboard: () -> Void = {}
     var inputChanged: (FrontMatterInput, String) -> Void = { _, _ in }
+    var inputSelected: () -> Void = {}
     var inputEnded: (FrontMatterInput, String, FrontMatterInputEnd) -> Void = { _, _, _ in }
 }
 
@@ -268,6 +271,7 @@ struct FrontMatterHeader: View {
             width: width,
             onKeyboard: actions.inputTookKeyboard,
             onChange: actions.inputChanged,
+            onSelect: actions.inputSelected,
             onEnd: actions.inputEnded
         )
         if input == .newTag {

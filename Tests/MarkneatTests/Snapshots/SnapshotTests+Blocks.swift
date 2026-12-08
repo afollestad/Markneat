@@ -73,6 +73,26 @@ extension SnapshotTests {
         assertBothAppearances(BlockDocument(markdown: markdown), size: CGSize(width: 620, height: 200))
     }
 
+    /// Values too long for a line wrap in their inputs, and a `|` block shows its lines; each name stays beside its
+    /// value's first line.
+    @Test
+    @MainActor
+    func frontMatterOverManyLines() {
+        let markdown = """
+        ---
+        title: A long weekend in Lisbon, from the tram up to the castle to the pastries in Belém
+        notes: |
+          Pack light.
+          Book the tram early.
+        city: Lisbon
+        ---
+
+        Notes from the trip.
+
+        """
+        assertBothAppearances(BlockDocument(markdown: markdown), size: CGSize(width: 520, height: 300))
+    }
+
     /// Footnote markers, each its label raised and smaller in the accent, in a heading, a paragraph, italic and bold
     /// text, and a table's cell, no line taller for one; a label no note defines shows as typed. The notes show rendered
     /// in place, each hanging past its label's marker with a link back, one holding a list and one a marker of its own.

@@ -18,7 +18,7 @@ extension EditorWindowTests {
 
     /// A click as AppKit sends it, at leaf `leaf`'s `offset` where the click found it: the pressed block's view takes the
     /// keyboard first, ending an input's editing, then gets the press.
-    private static func click(_ editing: Editing, _ leaf: Int, _ offset: Int, slip: CGFloat = 0) throws {
+    static func click(_ editing: Editing, _ leaf: Int, _ offset: Int, slip: CGFloat = 0) throws {
         let point = try editing.point(leaf, offset)
         let view = try #require(Self.view(editing, leaf: leaf))
         editing.window.makeFirstResponder(view)

@@ -111,7 +111,7 @@ extension EditorWindowTests {
         #expect(handle.rect.minY >= list.visibleTop && handle.rect.maxY <= list.contentView.bounds.maxY)
     }
 
-    private static func scroll(to offsetY: CGFloat, _ editing: Editing) {
+    static func scroll(to offsetY: CGFloat, _ editing: Editing) {
         editing.list.contentView.scroll(to: NSPoint(x: 0, y: offsetY))
         editing.list.reflectScrolledClipView(editing.list.contentView)
     }

@@ -12,6 +12,16 @@ enum FrontMatterInput: Hashable {
     var isNewField: Bool {
         self == .newField || self == .newFieldValue
     }
+
+    /// Also takes line breaks.
+    var wraps: Bool {
+        switch self {
+        case .value, .newFieldValue:
+            true
+        case .newTag, .newField:
+            false
+        }
+    }
 }
 
 /// How an input's editing ended: by Return, Tab, Shift-Tab or Esc, or by the keyboard going elsewhere.
@@ -23,8 +33,8 @@ enum FrontMatterInputEnd {
     case left
 }
 
-/// A single-line input in the header, an AppKit field so the list can give it the keyboard (`makeFirstResponder`) and
-/// take Return, Tab and Esc from it before SwiftUI's key equivalents would (`Sources/MarkneatEditor/AGENTS.md`).
+/// An input in the header, an AppKit field so the list can give it the keyboard (`makeFirstResponder`) and take Return,
+/// Tab and Esc from it before SwiftUI's key equivalents would (`Sources/MarkneatEditor/AGENTS.md`).
 struct FrontMatterTextField: NSViewRepresentable {
     let input: FrontMatterInput
     let text: String
@@ -35,6 +45,7 @@ struct FrontMatterTextField: NSViewRepresentable {
     var width: CGFloat?
     let onKeyboard: () -> Void
     let onChange: (FrontMatterInput, String) -> Void
+    let onSelect: () -> Void
     let onEnd: (FrontMatterInput, String, FrontMatterInputEnd) -> Void
     var onEditing: (Bool) -> Void = { _ in }
 
@@ -48,10 +59,10 @@ struct FrontMatterTextField: NSViewRepresentable {
         field.drawsBackground = false
         // The header draws its own box (`FrontMatterInputBox`).
         field.focusRingType = .none
-        field.usesSingleLineMode = true
-        field.lineBreakMode = .byTruncatingTail
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
+        field.usesSingleLineMode = !input.wraps
+        field.lineBreakMode = input.wraps ? .byWordWrapping : .byTruncatingTail
+        field.cell?.isScrollable = !input.wraps
+        field.cell?.wraps = input.wraps
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -64,10 +75,12 @@ struct FrontMatterTextField: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView field: FrontMatterInputField, context: Context) -> CGSize? {
-        let height = field.intrinsicContentSize.height
         // No wider than offered: a flow's row is narrower than a long tag.
         let fixed = width.map { min($0, proposal.width ?? $0) }
-        return CGSize(width: fixed ?? proposal.width ?? field.intrinsicContentSize.width, height: height)
+        // A wrapping field has no intrinsic width.
+        let width = fixed ?? proposal.width ?? max(field.intrinsicContentSize.width, 0)
+        let height = input.wraps ? field.fittingHeight(width: width) : field.intrinsicContentSize.height
+        return CGSize(width: width, height: height)
     }
 
     private func update(_ field: FrontMatterInputField, coordinator: Coordinator) {
@@ -75,6 +88,7 @@ struct FrontMatterTextField: NSViewRepresentable {
         field.input = input
         field.onKeyboard = onKeyboard
         field.onChange = onChange
+        field.onSelect = onSelect
         field.onEditing = onEditing
         if field.font != font {
             field.font = font
@@ -102,6 +116,12 @@ struct FrontMatterTextField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             let end: FrontMatterInputEnd
             switch selector {
+            case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), #selector(NSResponder.insertLineBreak(_:)):
+                breakLine(in: textView)
+                return true
+            case #selector(NSResponder.insertNewline(_:)) where parent.input.wraps && (control as? FrontMatterInputField)?.isShiftKey == true:
+                breakLine(in: textView)
+                return true
             case #selector(NSResponder.insertNewline(_:)):
                 end = .returned
             case #selector(NSResponder.insertTab(_:)):
@@ -119,6 +139,13 @@ struct FrontMatterTextField: NSViewRepresentable {
             return true
         }
 
+        /// A line break in a value, as `\n` whichever key typed it: `insertLineBreak:` would type U+2028.
+        private func breakLine(in textView: NSTextView) {
+            if parent.input.wraps {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+            }
+        }
+
         func controlTextDidEndEditing(_ notification: Notification) {
             guard !ending, let field = notification.object as? NSTextField else {
                 return
@@ -128,16 +155,30 @@ struct FrontMatterTextField: NSViewRepresentable {
     }
 }
 
-/// The header's input field: says which input it is, when it takes the keyboard, whether it edits, and what it holds as
-/// that changes.
+/// The header's input field: says which input it is, when it takes the keyboard, whether it edits, and when its text or
+/// selection changes.
 final class FrontMatterInputField: NSTextField {
     var input: FrontMatterInput?
     var onKeyboard: (() -> Void)?
     var onChange: ((FrontMatterInput, String) -> Void)?
+    var onSelect: (() -> Void)?
     var onEditing: ((Bool) -> Void)?
-    /// The field editor's text, followed while this field edits: undo and an input method's marked text change it without
-    /// `controlTextDidChange`.
-    private var editing: NSTextStorage?
+    /// Tests stand in for `NSApp.currentEvent`, which only an event the app received sets.
+    var currentEvent: () -> NSEvent? = { NSApp.currentEvent }
+
+    var isShiftKey: Bool {
+        currentEvent()?.modifierFlags.contains(.shift) == true
+    }
+
+    /// The field editor while this field edits, followed: undo and an input method's marked text change its text without
+    /// `controlTextDidChange`, and the field's delegate is never told its selection changed (`NSTextField` implements
+    /// `textViewDidChangeSelection:` itself).
+    private var editor: NSTextView?
+
+    /// Where the document keeps the field editor's selection in view; nil holds the view still. Not seeded on a press:
+    /// the field editor places its caret without telling until the press ends, and a follow queued now would scroll the
+    /// text under it.
+    private(set) var followedLocation: Int?
 
     /// The header's (`FrontMatterHeaderHost`), not the hosting view's own, which SwiftUI keeps for its views.
     override var undoManager: UndoManager? {
@@ -154,10 +195,26 @@ final class FrontMatterInputField: NSTextField {
         undoManager
     }
 
+    /// How tall the field stands `width` points wide holding what it shows: while it edits, the field editor's text,
+    /// which its cell holds only once the editing ends.
+    func fittingHeight(width: CGFloat) -> CGFloat {
+        guard let cell = cell?.copy() as? NSCell else {
+            return intrinsicContentSize.height
+        }
+        if let editor = currentEditor() {
+            cell.stringValue = editor.string
+        }
+        return cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height.rounded(.up)
+    }
+
+    var wrappedSize: CGSize {
+        CGSize(width: bounds.width, height: fittingHeight(width: bounds.width))
+    }
+
     override func becomeFirstResponder() -> Bool {
         let took = super.becomeFirstResponder()
         if took {
-            follow((currentEditor() as? NSTextView)?.textStorage)
+            follow(currentEditor() as? NSTextView)
             onEditing?(true)
             onKeyboard?()
         }
@@ -181,20 +238,48 @@ final class FrontMatterInputField: NSTextField {
         return aborted
     }
 
-    private func follow(_ storage: NSTextStorage?) {
-        if let editing {
-            NotificationCenter.default.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: editing)
+    private func follow(_ editor: NSTextView?) {
+        if let followed = self.editor {
+            NotificationCenter.default.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: followed.textStorage)
+            NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: followed)
         }
-        editing = storage
-        if let storage {
+        self.editor = editor
+        let pressed = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(currentEvent()?.type)
+        followedLocation = pressed ? nil : editor?.selectedRange().location
+        if let editor, let storage = editor.textStorage {
             NotificationCenter.default.addObserver(
                 self, selector: #selector(editingDidChange), name: NSTextStorage.didProcessEditingNotification, object: storage
+            )
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(selectionDidChange), name: NSTextView.didChangeSelectionNotification, object: editor
             )
         }
     }
 
+    @objc private func selectionDidChange(_ notification: Notification) {
+        guard let editor else {
+            return
+        }
+        let new = editor.selectedRange()
+        let old = (notification.userInfo?["NSOldSelectedCharacterRange"] as? NSValue)?.rangeValue
+        if new.length > 0, new.length == (editor.string as NSString).length {
+            followedLocation = nil
+        } else if old == new {
+            // AppKit also tells when nothing moved, as on a second click: what was followed still is.
+        } else if new.length == 0 {
+            followedLocation = new.location
+        } else if old?.location == new.location {
+            followedLocation = new.upperBound
+        } else if old?.upperBound == new.upperBound {
+            followedLocation = new.location
+        } else {
+            followedLocation = nil
+        }
+        onSelect?()
+    }
+
     @objc private func editingDidChange(_ notification: Notification) {
-        guard let input, let storage = editing, storage.editedMask.contains(.editedCharacters) else {
+        guard let input, let storage = editor?.textStorage, storage.editedMask.contains(.editedCharacters) else {
             return
         }
         onChange?(input, storage.string)

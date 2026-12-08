@@ -20,6 +20,11 @@ extension BlockListView {
         var addsField = false
         /// What's typed in the new tag's input, which its width follows (`FrontMatterHeaderContent.newTagWidth`).
         var newTag = ""
+        /// The input being edited and the size its text asked for as the header was last measured with it
+        /// (`fitFrontMatterInput`).
+        var inputFit: (input: FrontMatterInput, size: CGSize)?
+        /// Bumped to have the header measured again: shown, a new count makes the header's content differ.
+        var inputResizes = 0
         /// `BlockListView.frontMatterHoldsValue`.
         var holdsValue = false
         /// The caret a command that opened an input came from, to go back to as the header lets the keyboard go.
@@ -65,6 +70,7 @@ extension BlockListView {
                 content.newTagWidth = FrontMatterHeader.newTagWidth(for: header.newTag, theme: theme)
             }
             content.addsField = isEditable && header.addsField
+            content.inputResizes = header.inputResizes
             if header.host.show(content) {
                 header.measured = nil
             }
@@ -202,6 +208,7 @@ extension BlockListView {
             removeField: { [weak self] id in self?.removeFrontMatter(.removeField(id), named: "Remove Field") },
             inputTookKeyboard: { [weak self] in self?.frontMatterInputTookKeyboard() },
             inputChanged: { [weak self] input, text in self?.frontMatterInputChanged(input, text: text) },
+            inputSelected: { [weak self] in self?.fitFrontMatterInputSoon() },
             inputEnded: { [weak self] input, text, end in self?.frontMatterInputEnded(input, text: text, end: end) }
         )
         let host = FrontMatterHeaderHost(actions: actions, canvas: canvas) { [weak self] in

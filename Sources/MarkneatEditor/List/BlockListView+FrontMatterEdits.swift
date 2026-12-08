@@ -55,7 +55,7 @@ extension BlockListView {
               let row = frontMatterHeader?.host.content.rows.first(where: { $0.id == id }) else {
             return
         }
-        let text = Self.singleLine(editor.string)
+        let text = Self.entered(editor.string, in: .value(id), holding: row.value)
         if text != row.value {
             commitFrontMatter(.setValue(id, value: text), named: "Change Field")
         }
@@ -75,16 +75,17 @@ extension BlockListView {
             // The pill grows with the tag, the header shown afresh only as its width changes.
             let width = { FrontMatterHeader.newTagWidth(for: $0, theme: self.theme) }
             let before = width(header.newTag)
-            header.newTag = Self.singleLine(text)
+            header.newTag = Self.entered(text, in: input)
             if width(header.newTag) != before {
                 refreshFrontMatterHeader()
             }
             return
         }
+        fitFrontMatterInputSoon()
         guard case .value(let id) = input, let row = frontMatterHeader?.host.content.rows.first(where: { $0.id == id }) else {
             return
         }
-        setFrontMatterValueHeld(Self.singleLine(text) != row.value)
+        setFrontMatterValueHeld(Self.entered(text, in: input, holding: row.value) != row.value)
     }
 
     /// Ends the header's editing as it hides or shows other front matter: what's typed in an input commits, unless
@@ -138,13 +139,18 @@ extension BlockListView {
         concealSource(unlessShowing: nil)
         selection = nil
         blockSelection = nil
+        // Holding what the header was measured with: nothing's typed yet.
+        let field = frontMatterHeader?.host.editingField
+        frontMatterHeader?.inputFit = field.flatMap { field in
+            field.input.map { ($0, field.wrappedSize) }
+        }
+        fitFrontMatterInputSoon()
     }
 
     func frontMatterInputEnded(_ input: FrontMatterInput, text: String, end: FrontMatterInputEnd) {
         guard let header = frontMatterHeader else {
             return
         }
-        let text = Self.singleLine(text)
         switch input {
         case .value(let id):
             defer {
@@ -160,19 +166,23 @@ extension BlockListView {
                 leaveFrontMatterHeader()
                 return
             }
-            guard text == row.value || commitFrontMatter(.setValue(id, value: text), named: "Change Field") else {
+            let value = Self.entered(text, in: input, holding: row.value)
+            guard value == row.value || commitFrontMatter(.setValue(id, value: value), named: "Change Field") else {
                 NSSound.beep()
                 return
             }
             move(from: input, end)
+            if text != value {
+                afterPressEnds { [weak self] in
+                    self?.showFrontMatterValue(id)
+                }
+            }
         case .newTag where end == .left, .newField where end == .left, .newFieldValue where end == .left:
-            // Once the press that took the keyboard ends: what it commits, and its input going, change the header's
-            // height, which would move the text the press is placing the caret in, or selecting from.
             afterPressEnds { [weak self] in
                 self?.commitLeft(input == .newTag ? .newTag : .newField)
             }
         case .newTag:
-            guard commitNewTag(text.trimmingCharacters(in: .whitespaces), end: end) else {
+            guard commitNewTag(Self.entered(text, in: input).trimmingCharacters(in: .whitespaces), end: end) else {
                 return
             }
             if end == .returned {
@@ -182,7 +192,7 @@ extension BlockListView {
                 closeAdding(.newTag, leaving: end)
             }
         case .newField, .newFieldValue:
-            newFieldEnded(input, text: text, end: end)
+            newFieldEnded(input, text: Self.entered(text, in: input), end: end)
         }
     }
 
@@ -193,7 +203,7 @@ extension BlockListView {
         guard let header = frontMatterHeader, input == .newTag ? header.addsTag : header.addsField, !hasKeyboard(input, in: header) else {
             return
         }
-        let text = Self.singleLine(header.host.field(for: input)?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+        let text = Self.entered(header.host.field(for: input)?.stringValue ?? "", in: input).trimmingCharacters(in: .whitespaces)
         let value = input == .newField ? newFieldText(.newFieldValue) : ""
         if input == .newTag {
             header.addsTag = false
@@ -222,7 +232,8 @@ extension BlockListView {
         }
     }
 
-    /// Runs `work` on the main queue's next turn, or, while a press is followed then, once it ends.
+    /// Runs `work` on the main queue's next turn, or, while a press is followed then, once it ends: work that changes
+    /// the header's height would move the text the press that took the keyboard is placing the caret in, or selecting from.
     private func afterPressEnds(_ work: @escaping () -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let self else {
@@ -272,6 +283,7 @@ extension BlockListView {
             field.stringValue = ""
         }
         setFrontMatterValueHeld(false)
+        fitFrontMatterInput(field)
     }
 
     private func setFrontMatterValueHeld(_ held: Bool) {
@@ -422,20 +434,13 @@ extension BlockListView {
     }
 
     /// Shows the header afresh, measured again, keeping the place: its inputs changed.
-    private func refreshFrontMatterHeader() {
+    func refreshFrontMatterHeader() {
         guard let header = frontMatterHeader else {
             return
         }
         header.shown = nil
         mounted[0]?.generation = -1
         tileBlocks(keeping: captureAnchor(columnGeometry()))
-    }
-}
-
-extension BlockListView {
-    /// `text` on one line: a paste can bring line breaks into a single-line field.
-    static func singleLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 }
 
