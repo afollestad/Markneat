@@ -87,6 +87,26 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// The toolbar's New File is outside the click that closes Quick Open.
+    @Test
+    @MainActor
+    func newFileFromQuickOpenClosesItAndKeepsTheKeyboard() async throws {
+        let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n"], open: "A.md")
+        defer { hosted.close() }
+        let list = try await hosted.list()
+        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        hosted.window.showQuickOpen()
+        #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
+
+        await hosted.window.newFile()
+        #expect(!hosted.window.showsQuickOpen)
+        let opened = try await hosted.list()
+        _ = await hosted.settle { false }
+        #expect((hosted.host.firstResponder as? NSView)?.isDescendant(of: opened.canvas) == true)
+        #expect(hosted.window.openFile == "Untitled.md")
+        await hosted.window.deactivate()
+    }
+
     /// A pick that opens nothing (its file went meanwhile) gives the keyboard back to the file still open.
     @Test
     @MainActor

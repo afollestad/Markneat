@@ -24,6 +24,7 @@ extension WorkspaceWindowModel {
         guard let root else {
             return
         }
+        closeQuickOpen()
         let folder = folder ?? targetFolder
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
@@ -46,6 +47,7 @@ extension WorkspaceWindowModel {
         guard let root else {
             return
         }
+        closeQuickOpen()
         let folder = folder ?? targetFolder
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)

@@ -51,7 +51,7 @@ extension WorkspaceWindowModel {
         rankQuickOpen()
     }
 
-    /// Escape, a click outside, or Find in Workspace…: nothing Return asked for before its results came opens now.
+    /// Nothing Return asked for before its results came opens now.
     func closeQuickOpen() {
         showsQuickOpen = false
         quickOpenSubmitted = nil

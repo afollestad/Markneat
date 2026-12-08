@@ -21,6 +21,7 @@ struct WorkspaceWindow: View {
             NavigationSplitView(columnVisibility: $model.columnVisibility) {
                 SidebarView(model: model)
                     .navigationSplitViewColumnWidth(min: 180, ideal: 240, max: 420)
+                    .toolbar { NewFileToolbarButton(model: model) }
             } detail: {
                 DocumentPane(model: model)
                     .inspector(isPresented: $model.showsOutline) {
@@ -153,6 +154,24 @@ private struct WorkspaceConfirmationActions: View {
             Button("Open") { model.confirmOpenLink(url) }
         }
         Button("Cancel", role: .cancel) {}
+    }
+}
+
+/// New File, ahead of the sidebar's toggle and hiding with the sidebar; `.navigation` would put it in the detail pane.
+private struct NewFileToolbarButton: ToolbarContent {
+    let model: WorkspaceWindowModel
+
+    var body: some ToolbarContent {
+        ToolbarItem {
+            Button {
+                Task { await model.newFile() }
+            } label: {
+                Label(MenuCommand.newFile.title, systemImage: "plus")
+            }
+            .help(MenuCommand.newFile.title)
+            .accessibilityLabel(MenuCommand.newFile.title)
+            .disabled(model.root == nil)
+        }
     }
 }
 
