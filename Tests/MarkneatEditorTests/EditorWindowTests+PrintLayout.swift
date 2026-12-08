@@ -131,6 +131,25 @@ extension EditorWindowTests {
         }
     }
 
+    @Test
+    func aParagraphShownInSegmentsFillsEachPage() async throws {
+        let long = String(repeating: "word ", count: BlockRenderer.paragraphSegmentThreshold / 5 + 100) + "end.\n"
+        let info = Self.paper()
+        let view = DocumentPrintView(
+            document: MarkdownParser.parse(SourceBuffer(long)),
+            title: "Long.md",
+            theme: EditorTheme(textSize: 10, accent: Self.accent),
+            imageDirectory: nil,
+            allowsRemoteImages: false,
+            printInfo: info
+        )
+        try await view.prepare()
+        let height = DocumentPrintView.pageSize(of: info).height
+        #expect((0..<view.list.index.count).contains { view.list.index.height(ofItem: $0) < height }, "no segment fits a page")
+        let short = view.pages.dropLast().filter { $0.upperBound - $0.lowerBound < height - 20 }
+        #expect(view.pages.count > 2 && short.isEmpty, "\(short.count) of \(view.pages.count) pages end short")
+    }
+
     /// Print loads a document's web images several at a time, sharing a download the screen already started rather than
     /// fetching it again, and holds them until its pages are drawn, whatever the image cache lets go of meanwhile.
     @Test

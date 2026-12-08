@@ -168,18 +168,24 @@ extension BlockListView {
                 keepsWithNext = if case .heading = leaf.kind { true } else { leaf.id == rule }
             }
             let height = index.height(of: entry.treeSummary)
+            // An item that doesn't start its leaf is a segment after the leaf's first.
+            if !entry.startsLeaf, !items.isEmpty {
+                items[items.count - 1].isSegment = true
+            }
             items.append(PrintPagination.Item(
                 top: CGFloat(top + entry.gap * index.pointsPerEm),
                 bottom: CGFloat(top + height),
-                keepsWithNext: keepsWithNext
+                keepsWithNext: keepsWithNext,
+                isSegment: !entry.startsLeaf
             ))
             top += height
         }
         return items
     }
 
-    /// Where each line of each of `items` ends, down from its block's top: where a page may cut a block taller than a
-    /// page. Rendered and laid out off the main actor a run at a time; throws `CancellationError` when cancelled.
+    /// Where each line of each of `items` ends, down from its block's top: where a page may cut a block
+    /// (`PrintPagination.breaksBetweenLines`). Rendered and laid out off the main actor a run at a time; throws
+    /// `CancellationError` when cancelled.
     func lineBottoms(ofItems items: [Int]) async throws -> [Int: [CGFloat]] {
         guard let document else {
             return [:]

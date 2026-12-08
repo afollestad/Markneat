@@ -1,7 +1,8 @@
 import CoreGraphics
 
 /// Where a document laid out for print breaks into pages: between blocks wherever it can, keeping each block whole, and
-/// a heading on the page of what follows it; a block taller than a page breaks between its lines.
+/// a heading on the page of what follows it; a block taller than a page, or shown in segments, breaks between its
+/// lines.
 nonisolated enum PrintPagination {
     /// One block as laid out: where it starts (below the gap above it, so no page starts with that space) and ends, and
     /// whether it goes to the next page with the block after it, as a heading does.
@@ -9,10 +10,17 @@ nonisolated enum PrintPagination {
         let top: CGFloat
         let bottom: CGFloat
         let keepsWithNext: Bool
+        /// One of the segments a long block shows in: kept whole, a short one would leave a page's end blank mid-block.
+        var isSegment = false
+    }
+
+    /// Whether `item` breaks between its lines where a page ends, rather than going to the next page whole.
+    static func breaksBetweenLines(_ item: Item, pageHeight: CGFloat) -> Bool {
+        item.isSegment || item.bottom - item.top > pageHeight
     }
 
     /// The pages, as ranges of the layout's y. `lineBottoms` gives where each line of item `index` ends, down from its
-    /// top, and is asked only of items taller than a page.
+    /// top, and is asked only of items that `breaksBetweenLines`.
     static func pages(count: Int, item: (Int) -> Item, pageHeight: CGFloat, lineBottoms: (Int) -> [CGFloat]) -> [Range<CGFloat>] {
         guard count > 0, pageHeight > 0 else {
             return []
@@ -26,7 +34,7 @@ nonisolated enum PrintPagination {
                 index += 1
                 continue
             }
-            if current.bottom - current.top <= pageHeight {
+            if !breaksBetweenLines(current, pageHeight: pageHeight) {
                 // It goes to the next page whole, and the headings just above it with it.
                 var cut = pageEnd(before: index, pageTop: pageTop, item: item)
                 if cut <= pageTop {
@@ -70,8 +78,8 @@ nonisolated enum PrintPagination {
         return cut
     }
 
-    /// Where the page starting at `pageTop` ends inside item `index`, taller than a page: after the last of its `lines`
-    /// that fits. Always below `pageTop`, so every page holds something.
+    /// Where the page starting at `pageTop` ends inside item `index`, which `breaksBetweenLines`: after the last of its
+    /// `lines` that fits. Always below `pageTop`, so every page holds something.
     private static func pageEnd(within index: Int, lines: [CGFloat], pageTop: CGFloat, pageHeight: CGFloat, item: (Int) -> Item) -> CGFloat {
         let limit = pageTop + pageHeight
         if let line = lines.last(where: { $0 > pageTop && $0 <= limit }) {

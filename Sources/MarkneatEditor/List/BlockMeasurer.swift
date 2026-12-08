@@ -66,8 +66,8 @@ nonisolated enum BlockMeasurer {
     }
 
     /// Where each of `block`'s lines ends, down from the block's top (its top padding included), laid out as `measure`
-    /// lays it out: the places a page may cut a block taller than a page (`PrintPagination`). A table row's cells' lines
-    /// sit side by side and needn't line up, so only where a line ends inside no other cell's line.
+    /// lays it out: the places a page may cut a block (`PrintPagination.breaksBetweenLines`). A table row's cells'
+    /// lines sit side by side and needn't line up, so only where a line ends inside no other cell's line.
     static func lineBottoms(of block: RenderedBlock, width: CGFloat) -> [CGFloat] {
         guard block.appearance != .tableDelimiter else {
             return []

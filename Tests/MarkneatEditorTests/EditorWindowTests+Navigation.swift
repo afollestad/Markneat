@@ -122,7 +122,8 @@ extension EditorWindowTests {
     }
 }
 
-/// Where pages break: between blocks, a heading with what follows it, and a block taller than a page between its lines.
+/// Where pages break: between blocks, a heading with what follows it, and a block taller than a page or shown in
+/// segments between its lines.
 struct PrintPaginationTests {
     private typealias Item = PrintPagination.Item
 
@@ -166,5 +167,17 @@ struct PrintPaginationTests {
         // A single line taller than a page is cut where the page ends.
         let tall = [Item(top: 0, bottom: 250, keepsWithNext: false)]
         #expect(Self.pages(tall, height: 100, lines: [0: [250]]) == [0..<100, 100..<200, 200..<250])
+    }
+
+    @Test
+    func segmentsBreakBetweenTheirLinesThoughEachFitsAPage() {
+        let items = [
+            Item(top: 0, bottom: 50, keepsWithNext: false),
+            Item(top: 60, bottom: 160, keepsWithNext: false, isSegment: true),
+            Item(top: 160, bottom: 260, keepsWithNext: false, isSegment: true)
+        ]
+        let segmentLines = stride(from: 25, through: 100, by: 25).map { CGFloat($0) }
+        let lines = [1: segmentLines, 2: segmentLines]
+        #expect(Self.pages(items, height: 120, lines: lines) == [0..<110, 110..<210, 210..<260])
     }
 }

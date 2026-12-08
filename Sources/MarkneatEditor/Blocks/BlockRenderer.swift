@@ -63,7 +63,9 @@ nonisolated enum BlockRenderer {
     /// Paragraphs and headings this large, in source bytes, show as plain text split into segments of about
     /// `paragraphSegmentLength` UTF-8 bytes: laid out whole, one would take seconds per change of width.
     static let paragraphSegmentThreshold = MarkdownParser.largeParagraphBytes
-    static let paragraphSegmentLength = 16 * 1024
+    /// A 16 KB segment took about 10 ms to lay out as it scrolled in, putting a steady-scroll frame over 16.7 ms; 8 KB
+    /// put scrolling back up (`scrollBackUp`) at its 8.3 ms p99 gate on battery.
+    static let paragraphSegmentLength = 4 * 1024
     /// What an empty block shows: a zero-width space, so its one line takes the block's font everywhere it's laid out.
     /// Without text there are no attributes, and each layout falls back to its own default font.
     static let emptyLine = "\u{200B}"

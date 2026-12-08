@@ -125,8 +125,8 @@ public final class DocumentPrintView: NSView {
         let height = laidOutPage.height
         let items = await BlockListView.printItems(of: list.index, in: document, keepingWithNext: notesRule)
         try Task.checkCancellation()
-        let tall = items.indices.filter { items[$0].bottom - items[$0].top > height }
-        let lines = try await list.lineBottoms(ofItems: tall)
+        let breaking = items.indices.filter { PrintPagination.breaksBetweenLines(items[$0], pageHeight: height) }
+        let lines = try await list.lineBottoms(ofItems: breaking)
         pages = await Self.paginate(items, pageHeight: height, lineBottoms: lines)
         try Task.checkCancellation()
         setFrameSize(NSSize(width: frame.width, height: pages.last?.upperBound ?? frame.height))
@@ -160,8 +160,8 @@ public final class DocumentPrintView: NSView {
             return
         }
         let items = BlockListView.printItemsNow(of: list.index, in: document, keepingWithNext: notesRule)
-        let tall = items.indices.filter { items[$0].bottom - items[$0].top > page.height }
-        let lines = list.lineBottomsNow(ofItems: tall)
+        let breaking = items.indices.filter { PrintPagination.breaksBetweenLines(items[$0], pageHeight: page.height) }
+        let lines = list.lineBottomsNow(ofItems: breaking)
         pages = PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: page.height, lineBottoms: { lines[$0] ?? [] })
         setFrameSize(NSSize(width: page.width, height: pages.last?.upperBound ?? page.height))
     }
