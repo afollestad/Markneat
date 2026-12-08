@@ -38,7 +38,7 @@ struct FormattingToolbar: ToolbarContent {
             Menu {
                 CommandMenuButtons(model: model, commands: EditorContextMenu.insertCommands)
             } label: {
-                Label("Insert", systemImage: "plus")
+                Label("Insert", systemImage: "text.badge.plus")
             }
             .help("Insert")
             .accessibilityLabel("Insert")
