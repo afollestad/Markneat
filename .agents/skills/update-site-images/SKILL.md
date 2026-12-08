@@ -15,15 +15,14 @@ Before capturing or exporting, check that the system accent is Multicolor (`defa
 
 ## Window screenshots
 
-1. Ask the user to turn off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), or the window takes the wallpaper's color. If `screenshots.sh` still warns about it, ask again before encoding: capture again once it's off, or go on if they confirm it already was.
-2. Tell the user before capturing: the script brings the demo to the front once per scene and theme. On `main`, `./scripts/screenshots.sh -b showcase source editing` writes 2560x1600 Display P3 PNGs to `.build/screenshots/<scene>-<theme>.png`; the site doesn't show `tables`.
-3. For each scene and theme, convert to sRGB (`cwebp` drops the profile), downscale by three quarters, and encode:
+1. Tell the user before capturing: the script brings the demo to the front once per scene and theme. On `main`, `./scripts/screenshots.sh -b showcase source editing` writes 2560x1600 Display P3 PNGs to `.build/screenshots/<scene>-<theme>.png`; the site doesn't show `tables`.
+2. For each scene and theme, convert to sRGB (`cwebp` drops the profile), downscale by three quarters, and encode:
    ```sh
    sips -m "/System/Library/ColorSync/Profiles/sRGB Profile.icc" <scene>-<theme>.png --out <srgb>.png >/dev/null
    sips -z 1200 1920 <srgb>.png --out <small>.png >/dev/null
    cwebp -quiet -lossless -z 9 -alpha_q 100 <small>.png -o images/<scene>-<theme>.webp
    ```
-4. Crop each theme's sidebar from the full-size sRGB `showcase` capture, kept at 2x. Use `cwebp`, since `sips` crops from the center:
+3. Crop each theme's sidebar from the full-size sRGB `showcase` capture, kept at 2x. Use `cwebp`, since `sips` crops from the center:
    ```sh
    cwebp -quiet -lossless -z 9 -alpha_q 100 -crop 0 0 900 860 <showcase-srgb>.png -o images/sidebar-<theme>.webp
    ```
