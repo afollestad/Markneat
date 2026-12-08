@@ -1,8 +1,9 @@
 import MarkneatKit
 import SwiftUI
 
-/// A workspace window: the sidebar of its files, and the open file beside it. Titled with the open file's name, with
-/// the workspace's as subtitle, and the file as the window's represented URL, which gives the title its proxy icon.
+/// A workspace window: the sidebar of its files, and the open file beside it. Titled with the open file's front matter
+/// title or its name, with the workspace's as subtitle, and the file as the window's represented URL, which gives the
+/// title its proxy icon.
 struct WorkspaceWindow: View {
     @State private var model: WorkspaceWindowModel
 

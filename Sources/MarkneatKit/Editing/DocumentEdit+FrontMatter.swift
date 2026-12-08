@@ -5,10 +5,15 @@ extension MarkdownDocument {
     /// The front matter the header shows, or nil when the document has none or it shows as its YAML (`fitsHeader(_:)`,
     /// `FrontMatterFields(reading:)`).
     public func frontMatterFields() -> FrontMatterFields? {
+        frontMatterText().flatMap(FrontMatterFields.init(reading:))
+    }
+
+    /// The front matter's text, fences included, when it's small enough to show as the header (`fitsHeader(_:)`).
+    public func frontMatterText() -> String? {
         guard let leaf = leaves.first, leaf.kind == .frontMatter, Self.fitsHeader(leaf.summary), case .text(let text) = content(at: 0) else {
             return nil
         }
-        return FrontMatterFields(reading: text)
+        return text
     }
 
     /// Applies `edit` to the front matter, making it when the document has none (a tag or field added). Front matter left

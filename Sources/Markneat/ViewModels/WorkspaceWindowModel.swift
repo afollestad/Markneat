@@ -206,7 +206,7 @@ final class WorkspaceWindowModel {
     }
 
     var title: String {
-        openFile.map { ($0 as NSString).lastPathComponent } ?? name
+        document?.frontMatterTitle ?? openFile.map { ($0 as NSString).lastPathComponent } ?? name
     }
 
     var openFileURL: URL? {

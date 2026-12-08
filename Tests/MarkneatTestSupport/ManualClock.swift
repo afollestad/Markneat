@@ -28,10 +28,10 @@ public final class ManualClock: Clock, Sendable {
         let continuation: CheckedContinuation<Void, any Error>
     }
 
-    /// One waiting in `waitForSleepers` for `count` sleeps.
+    /// One waiting for the pending sleeps' deadlines to satisfy `ready`.
     private struct Waiter {
         let id: Int
-        let count: Int
+        let ready: @Sendable ([Instant]) -> Bool
         let continuation: CheckedContinuation<Void, Never>
     }
 
@@ -77,9 +77,9 @@ public final class ManualClock: Clock, Sendable {
                         return (.success(()), [])
                     }
                     state.sleepers.append(Sleeper(id: id, deadline: deadline, continuation: continuation))
-                    let count = state.sleepers.count
-                    let woken = state.waiters.filter { $0.count <= count }.map(\.continuation)
-                    state.waiters.removeAll { $0.count <= count }
+                    let deadlines = state.sleepers.map(\.deadline)
+                    let woken = state.waiters.filter { $0.ready(deadlines) }.map(\.continuation)
+                    state.waiters.removeAll { $0.ready(deadlines) }
                     return (nil, woken)
                 }
                 if let immediate {
@@ -114,6 +114,16 @@ public final class ManualClock: Clock, Sendable {
 
     /// Returns once at least `count` sleeps are pending, or once the task is cancelled, as by a test's time limit.
     public func waitForSleepers(_ count: Int) async {
+        await wait { $0.count >= count }
+    }
+
+    /// Returns once a sleep until `deadline` is pending, or once the task is cancelled: unlike a count, it tells one sleep
+    /// from others that come and go meanwhile.
+    public func waitForSleep(until deadline: Instant) async {
+        await wait { $0.contains(deadline) }
+    }
+
+    private func wait(until ready: @escaping @Sendable ([Instant]) -> Bool) async {
         let id = state.withLock { state in
             defer { state.nextWaiterID += 1 }
             return state.nextWaiterID
@@ -121,10 +131,10 @@ public final class ManualClock: Clock, Sendable {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let ready = state.withLock { state in
-                    guard state.cancelledWaiters.remove(id) == nil, state.sleepers.count < count else {
+                    guard state.cancelledWaiters.remove(id) == nil, !ready(state.sleepers.map(\.deadline)) else {
                         return true
                     }
-                    state.waiters.append(Waiter(id: id, count: count, continuation: continuation))
+                    state.waiters.append(Waiter(id: id, ready: ready, continuation: continuation))
                     return false
                 }
                 if ready {

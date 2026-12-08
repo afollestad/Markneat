@@ -41,6 +41,8 @@ final class OpenDocument {
     private(set) var headings: [OutlineHeading] = []
     /// Whether `headings` has been read yet, so the outline tells a file with none from one it hasn't read.
     private(set) var hasReadHeadings = false
+    /// The front matter's `title`, as `followFrontMatterTitle(in:clock:_:)` follows it.
+    private(set) var frontMatterTitle: String?
     /// The words in the rendered view's selection, while it has one, for the status bar.
     private(set) var selectedWords: Int?
     /// How long the outline waits after an edit before reading the headings again.
@@ -59,6 +61,7 @@ final class OpenDocument {
     @ObservationIgnored private let onTextChange: @MainActor () -> Void
     @ObservationIgnored private let onMove: @MainActor (URL) -> Void
     @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var frontMatterWatcher: Task<Void, Never>?
     @ObservationIgnored private var commitTimer: Task<Void, Never>?
     @ObservationIgnored private var inFlightCommit: Task<Bool, Never>?
     /// Numbers commits, so one clears `inFlightCommit` only while it's still the one in flight.
@@ -197,7 +200,8 @@ final class OpenDocument {
         }
     }
 
-    /// Loads the text once the session is ready and source mode needs it, and again on every reload; reports moves.
+    /// Loads the text once the session is ready and source mode needs it, and again on every reload; reports moves, and
+    /// follows the front matter's title.
     func start() {
         guard let session, watcher == nil else {
             return
@@ -226,14 +230,25 @@ final class OpenDocument {
                 }
             }
         }
+        frontMatterWatcher = Self.followFrontMatterTitle(in: session, clock: clock) { [weak self] title in
+            guard let self else {
+                return false
+            }
+            if title != frontMatterTitle {
+                frontMatterTitle = title
+            }
+            return true
+        }
     }
 
     func stop() {
         countingSelection?.cancel()
         countingSelection = nil
         watcher?.cancel()
+        frontMatterWatcher?.cancel()
         commitTimer?.cancel()
         watcher = nil
+        frontMatterWatcher = nil
         commitTimer = nil
     }
 
