@@ -153,11 +153,11 @@ extension MarkdownParserTests {
         #expect(items.leaves.count == 2_000)
         #expect(items.leaves.allSatisfy { $0.kind == .raw(.footnoteDefinition) })
         let code = (0..<500).map { "code \($0)\n" }
-        let nested = (0..<40).map { depth in
+        let nested = (0..<ContainerPath.maximumDepth).map { depth in
             let indent = String(repeating: " ", count: depth * 3)
             return indent + "2. [^\(depth)]: a\n\n" + code.map { indent + "       " + $0 }.joined()
         }
-        #expect(MarkdownParser.parse(SourceBuffer(nested.joined())).leaves.count == 40)
+        #expect(MarkdownParser.parse(SourceBuffer(nested.joined())).leaves.count == ContainerPath.maximumDepth)
         let unread = MarkdownParser.parse(SourceBuffer(String(repeating: "[^a b]: x\n\n    code\n", count: 2_000)))
         #expect(unread.leaves.count == 4_000)
     }

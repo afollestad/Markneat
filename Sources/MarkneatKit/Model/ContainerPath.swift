@@ -12,6 +12,9 @@ public final class ContainerPath: Sendable, Hashable, CustomStringConvertible {
     }
 
     public static let root = ContainerPath([])
+    /// The most containers a parsed leaf sits in: the walk recurses per container, and a task thread's 512 KB stack
+    /// runs out at about 75 in debug builds. Anything deeper is one raw leaf.
+    public static let maximumDepth = 32
 
     public var isEmpty: Bool { frames.isEmpty }
     public var depth: Int { frames.count }

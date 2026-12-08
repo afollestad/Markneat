@@ -62,7 +62,8 @@ extension MarkdownDocument {
     // MARK: Indenting
 
     /// Whether Tab can indent the item the leaf at `index` is in: it's not its list's first. Reads back only to the
-    /// item's first leaf, so asked there (as Format ▸ Indent's menu item asks), it reads two leaves.
+    /// item's first leaf, so asked there (as Format ▸ Indent's menu item asks), it reads two leaves; `indentItem(at:)` still
+    /// refuses an item holding a leaf at `ContainerPath.maximumDepth`, which only a read of the whole item finds.
     public func canIndentItem(at index: Int) -> Bool {
         guard let depth = itemDepth(at: index) else {
             return false
@@ -78,7 +79,8 @@ extension MarkdownDocument {
             return false
         }
         let range = extent(ofFrameAt: depth, around: index)
-        guard let parent = previousSibling(ofItemAt: depth, startingAt: range.lowerBound) else {
+        guard let parent = previousSibling(ofItemAt: depth, startingAt: range.lowerBound),
+              !range.contains(where: { leaves[$0].containers.depth >= ContainerPath.maximumDepth }) else {
             return false
         }
         // The list the item before ends with, past blocks that write nothing (an emptied paragraph after it).

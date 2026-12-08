@@ -30,6 +30,17 @@ extension DocumentEditTests {
         #expect(!document.canIndentItem(at: 0))
     }
 
+    @Test(arguments: [ContainerPath.maximumDepth - 1, ContainerPath.maximumDepth])
+    func indentingStopsAtTheParsesDepthCap(deepest: Int) {
+        // `b`, then items nested in it down to `deepest`.
+        let nested = (1..<deepest).map { String(repeating: " ", count: 2 * $0) + "- c\($0)\n" }
+        var document = MarkdownParser.parse(SourceBuffer("- a\n- b\n" + nested.joined()))
+        #expect(document.leaves.last?.containers.depth == deepest)
+        let indented = document.indentItem(at: 1)
+        #expect(indented == (deepest < ContainerPath.maximumDepth))
+        #expect(readsBack(document))
+    }
+
     @Test(arguments: [
         ("- a\n  - b\n- c\n", 1, "- a\n- b\n- c\n"),
         ("- a\n  - b\n  - c\n", 1, "- a\n- b\n  - c\n"),

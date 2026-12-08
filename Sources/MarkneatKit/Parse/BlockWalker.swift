@@ -168,7 +168,13 @@ struct BlockWalker {
             let start = starts[index]
             claimGap(next..<max(next, start), path: path, containerStart: lines.lowerBound)
             let limit = index + 1 < children.count ? min(lines.upperBound, starts[index + 1] - 1) : lines.upperBound
-            walk(child, path: path, start: start, lastLine: max(limit, start))
+            if path.depth >= ContainerPath.maximumDepth, child.type == CMARK_NODE_BLOCK_QUOTE || child.type == CMARK_NODE_LIST {
+                appendLeaf(.raw(.unsupported), node: child, path: path, span: (start, max(limit, start)), summary: .zero)
+                trimTrailingBlankLines()
+                measureTextLeaf()
+            } else {
+                walk(child, path: path, start: start, lastLine: max(limit, start))
+            }
             next = max(next, start, (leaves.last?.lines.upperBound ?? start) + 1)
         }
         claimGap(next..<max(next, lines.upperBound + 1), path: path, containerStart: lines.lowerBound)
