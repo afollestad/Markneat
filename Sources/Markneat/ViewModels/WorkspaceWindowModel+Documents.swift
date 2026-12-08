@@ -16,7 +16,7 @@ extension WorkspaceWindowModel {
     /// The sidebar selected `path`: a Markdown file opens, anything else only selects.
     func select(_ path: String?) {
         selectedPath = path
-        guard let path, node(at: path)?.kind == .markdown else {
+        guard let path, (node(at: path) ?? filteredFile(at: path))?.kind == .markdown else {
             return
         }
         Task { await open(path) }
@@ -389,7 +389,7 @@ extension WorkspaceWindowModel {
             Task { await closeOpenFile() }
             return
         }
-        openFile = path
+        moveOpenFile(to: path)
         if selectedPath == old {
             selectedPath = path
         }

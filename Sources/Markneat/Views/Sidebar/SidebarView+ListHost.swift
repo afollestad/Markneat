@@ -40,6 +40,15 @@ final class SidebarListHost {
         window.makeFirstResponder(table)
     }
 
+    /// Scrolls to the first row, below the search field the list runs under.
+    func scrollToTop() {
+        guard let scrollView else {
+            return
+        }
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     /// The list's scroll view. SwiftUI puts this view beside the list, not inside it, so it is found as the scroll view
     /// covering the most of this view's frame, the smaller of two that cover as much.
     private func overlappingScrollView() -> NSScrollView? {

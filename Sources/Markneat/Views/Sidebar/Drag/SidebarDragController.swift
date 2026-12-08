@@ -89,10 +89,11 @@ final class SidebarDragController {
         return isIdle
     }
 
-    /// Whether `path`'s gesture may start or continue a drag.
+    /// Whether `path`'s gesture may start or continue a drag. Off the tree it's left out, or it would take a click
+    /// whose pointer drifts and start nothing.
     func isSourceEnabled(_ path: String) -> Bool {
         switch state {
-        case .idle: true
+        case .idle: model.showsTree
         case .active(let session): session.source == path
         case .cancelledUntilMouseUp, .handedOff: false
         }
@@ -113,7 +114,7 @@ final class SidebarDragController {
     }
 
     private func canDrag(_ path: String) -> Bool {
-        model.renaming == nil && model.searchQuery.isEmpty && layout().row(path) != nil
+        model.renaming == nil && model.showsTree && layout().row(path) != nil
     }
 
     // MARK: - The row's gesture

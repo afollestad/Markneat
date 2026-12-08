@@ -23,6 +23,19 @@ public struct FileTreeNode: Hashable, Sendable, Identifiable {
     public var id: String { relativePath }
     public var name: String { url.lastPathComponent }
     public var isExpandable: Bool { kind == .folder && !isCycle }
+
+    /// A Markdown file named by its path from the root, as `WorkspaceFileIndex` lists them: one under no symlinked folder,
+    /// which the index never follows. A symlinked file keeps the link's path as its real one, which the tree resolves.
+    public static func markdownFile(_ relativePath: String, root: URL, rootRealPath: String) -> FileTreeNode {
+        FileTreeNode(
+            url: WorkspacePaths.url(of: relativePath, in: root),
+            relativePath: relativePath,
+            kind: .markdown,
+            isSymbolicLink: false,
+            isCycle: false,
+            realPath: (rootRealPath as NSString).appendingPathComponent(relativePath)
+        )
+    }
 }
 
 /// One folder's entries as listed from disk: everything but dotfiles, folders first, then by name as Finder sorts.

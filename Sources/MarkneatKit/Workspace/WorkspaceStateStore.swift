@@ -19,6 +19,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     public var showsOutline = false
     /// Files opened lately, the latest first, which Quick Open lists first (`fileOpened(_:in:)`).
     public var recentFiles: [String] = []
+    /// The tags the sidebar lists only notes carrying all of, as first picked.
+    public var tagFilters: [String] = []
 
     /// How many files `recentFiles` remembers.
     public static let recentFileLimit = 20
@@ -35,6 +37,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         showsSource = (try? container.decodeIfPresent(Bool.self, forKey: .showsSource)) ?? false
         showsOutline = (try? container.decodeIfPresent(Bool.self, forKey: .showsOutline)) ?? false
         recentFiles = (try? container.decodeIfPresent([String].self, forKey: .recentFiles)) ?? []
+        tagFilters = (try? container.decodeIfPresent([String].self, forKey: .tagFilters)) ?? []
     }
 
     var isDefault: Bool {
@@ -50,6 +53,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         case showsSource
         case showsOutline
         case recentFiles
+        case tagFilters
     }
 }
 

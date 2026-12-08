@@ -98,7 +98,7 @@ struct SettingsScreenCompactNavigation: View, Equatable {
                 HStack(spacing: 6) {
                     ForEach(SettingsPage.allCases) { page in
                         Button(page.title) { onSelect(page) }
-                            .buttonStyle(SettingsChipStyle(isSelected: page == selection))
+                            .buttonStyle(ChipStyle(isSelected: page == selection))
                             .id(page)
                             .accessibilityAddTraits(page == selection ? .isSelected : [])
                     }
@@ -116,21 +116,6 @@ struct SettingsScreenCompactNavigation: View, Equatable {
     /// Excludes `onSelect`, which only writes `SettingsModel.page`; `selection` covers everything rendered.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.selection == rhs.selection
-    }
-}
-
-private struct SettingsChipStyle: ButtonStyle {
-    let isSelected: Bool
-    @Environment(\.appAccent) private var accent
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(
-                isSelected ? Color(nsColor: accent).opacity(0.22) : Color.secondary.opacity(configuration.isPressed ? 0.2 : 0.1)
-            ))
-            .foregroundStyle(isSelected ? Color(nsColor: accent) : Color.primary)
     }
 }
 

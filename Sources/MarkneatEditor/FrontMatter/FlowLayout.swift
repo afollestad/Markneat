@@ -2,30 +2,34 @@ import SwiftUI
 
 /// Lays its subviews out in rows, left to right, starting a new row when the next wouldn't fit, with `spacing` between
 /// them across and down, each centered down its row. A subview wider than the row is proposed the row's width.
-struct FlowLayout: Layout {
-    var spacing: CGFloat
+public struct FlowLayout: Layout {
+    public var spacing: CGFloat
 
-    struct Cache {
+    public init(spacing: CGFloat) {
+        self.spacing = spacing
+    }
+
+    public struct Cache {
         /// Each subview's ideal size: measuring a SwiftUI subview isn't free, and every placement would repeat it.
         var sizes: [CGSize]?
     }
 
-    func makeCache(subviews: Subviews) -> Cache {
+    public func makeCache(subviews: Subviews) -> Cache {
         Cache()
     }
 
-    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+    public func updateCache(_ cache: inout Cache, subviews: Subviews) {
         cache.sizes = nil
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let frames = arrange(subviews, in: proposal.width ?? .infinity, cache: &cache)
         let widest = frames.map(\.maxX).max() ?? 0
         let width = proposal.width.map { $0.isFinite ? $0 : widest } ?? widest
         return CGSize(width: width, height: frames.map(\.maxY).max() ?? 0)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         let frames = arrange(subviews, in: bounds.width, cache: &cache)
         for (subview, frame) in zip(subviews, frames) {
             subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))

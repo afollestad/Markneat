@@ -68,17 +68,19 @@ private struct SidebarFolderRow: View, Equatable {
     }
 }
 
-private struct SidebarFileRow: View, Equatable {
+struct SidebarFileRow: View, Equatable {
     let node: FileTreeNode
     let indent: CGFloat
     let summary: FileSummary?
     let tags: FileTags?
+    /// Shown dimmed after the name, in a list of notes from all over the workspace; `nil` in the tree.
+    var folder: String?
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
         lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.summary === rhs.summary && lhs.tags === rhs.tags
-            && lhs.model === rhs.model
+            && lhs.folder == rhs.folder && lhs.model === rhs.model
     }
 
     var body: some View {
@@ -94,6 +96,13 @@ private struct SidebarFileRow: View, Equatable {
                 SidebarRowName(node: node, model: model)
                     // Shown only with Show All Files, and dimmed, since Markneat opens only Markdown.
                     .opacity(node.kind == .other ? 0.5 : 1)
+                if let folder, !folder.isEmpty {
+                    Text(folder)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .accessibilityLabel("in \(folder)")
+                }
                 Spacer(minLength: SidebarNodeRow.trailingGap)
             }
             if let summary {
@@ -110,7 +119,8 @@ private struct SidebarFileRow: View, Equatable {
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .contextMenu {
-            SidebarItemMenu(node: node, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
+            // A list of notes from all over the workspace has no folder to make new ones in.
+            SidebarItemMenu(node: node, folder: folder == nil ? WorkspacePaths.parent(of: node.relativePath) : nil, model: model)
         }
         .task(id: node) {
             if let summary {
@@ -122,13 +132,15 @@ private struct SidebarFileRow: View, Equatable {
 
 private struct SidebarItemMenu: View {
     let node: FileTreeNode
-    /// Where New File and New Folder put things: the folder itself, or a file's folder.
-    let folder: String
+    /// Where New File and New Folder put things: the folder itself, or a file's folder; `nil` offers neither.
+    let folder: String?
     let model: WorkspaceWindowModel
 
     var body: some View {
-        SidebarCreateMenu(folder: folder, model: model)
-        Divider()
+        if let folder {
+            SidebarCreateMenu(folder: folder, model: model)
+            Divider()
+        }
         Button(MenuCommand.rename.title) { model.beginRename(node.relativePath) }
         Button(MenuCommand.revealInFinder.title) { model.revealInFinder(node.relativePath) }
         Divider()

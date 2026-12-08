@@ -56,6 +56,24 @@ struct WorkspaceTagIndexTests {
         #expect(index.matchingFiles(["travel"], in: ["B.md", "A.md", "C.md"]) == ["B.md", "A.md"])
         #expect(index.matchingFiles(["travel", "japan"], in: ["A.md", "B.md", "C.md"]) == ["A.md"])
         #expect(index.matchingFiles([], in: ["A.md", "C.md"]) == ["A.md", "C.md"])
+        #expect(index.matchingFiles(["travel"]) == ["A.md", "B.md"])
+    }
+
+    @Test
+    func reorderedOrTrashedFilesBumpTheRevision() async throws {
+        reader.set("A.md", ["travel"])
+        reader.set("B.md", ["travel"])
+        let index = await indexed(["A.md", "B.md"])
+        let revision = index.revision
+
+        index.reconcile(with: files(["B.md", "A.md"]))
+        #expect(index.revision > revision)
+        #expect(index.matchingFiles(["travel"]) == ["B.md", "A.md"])
+        let reordered = index.revision
+        index.itemRemoved("B.md")
+        #expect(index.revision > reordered)
+        #expect(index.matchingFiles(["travel"]) == ["A.md"])
+        #expect(index.tags(for: "B.md").tags.isEmpty)
     }
 
     @Test

@@ -74,6 +74,10 @@ final class WorkspaceWindowModel {
             }
         }
     }
+    /// The tags the sidebar lists only notes carrying all of, in place of the files (`WorkspaceWindowModel+TagFilter.swift`).
+    var tagFilters: [String] = [] {
+        didSet { if tagFilters != oldValue { tagFiltersChanged() } }
+    }
     /// Each file's matches for `searchQuery`, as they stream in, and whether more may come.
     var searchResults: [WorkspaceSearchResult] = []
     var isSearching = false
@@ -195,6 +199,12 @@ final class WorkspaceWindowModel {
     /// Paths Markneat is renaming or moving itself right now, so the session's move notice, which can arrive first, isn't
     /// taken for a rename someone made in Finder, nor a path missing mid-move for a file gone (`checkMarkedFiles()`).
     @ObservationIgnored var renamingFrom: Set<String> = []
+    /// The notes the tag filters list, kept until what they're shaped from changes (`filteredFiles()`).
+    @ObservationIgnored var filteredFilesCache: FilteredFiles?
+    /// The open note, listed under the tag filters while its tags are edited away (`filteredFiles()`).
+    @ObservationIgnored var keptOpenFile: String?
+    /// The root's canonical path, which the files the tag filters list are named under.
+    @ObservationIgnored var rootRealPath: String?
     /// Each folder's visible rows, kept until the tree or Show All Files changes.
     @ObservationIgnored private var childrenCache: [String: CachedRows] = [:]
     @ObservationIgnored private var treeRevision = 0
@@ -290,6 +300,7 @@ final class WorkspaceWindowModel {
         columnVisibility = state.showsSidebar ? .all : .detailOnly
         showsSource = state.showsSource
         showsOutline = state.showsOutline
+        tagFilters = state.tagFilters
         let file = services.router.takePendingSelection(for: workspace) ?? state.selectedFile
         return startShowingRoot(selecting: file)
     }
@@ -361,6 +372,7 @@ final class WorkspaceWindowModel {
             searchQuery = ""
         }
         root = services.root(of: workspace)
+        rootRealPath = root.map(FileTreeLister.realPath(of:))
         let previousTags = replaceTagIndex()
         guard let root else {
             tree = nil
@@ -478,14 +490,6 @@ final class WorkspaceWindowModel {
             Task { await session.checkDisk() }
         }
     }
-}
-
-/// How the sidebar's list asks for the keyboard (`WorkspaceWindowModel.wantsListFocus`).
-enum SidebarListFocus: Equatable {
-    /// Only if nothing has it, as a Quick Open pick's file would take it.
-    case ifFree
-    /// From whatever has it but a rename's field or Quick Open, so Edit ▸ Undo reaches the step a drop registered.
-    case always
 }
 
 private struct CachedRows {

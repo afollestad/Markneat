@@ -313,7 +313,7 @@ struct FieldNotes {
     let folder: TemporaryFolder
     let window: WorkspaceWindowModel
 
-    /// With `summarizer`, the rows' summaries are left for the test to read. `tagged` tags two notes, one with more
+    /// With `summarizer`, the rows' summaries are left for the test to read. `tagged` tags three notes, one with more
     /// than fit beside each other.
     init(summarizer: (any DocumentSummarizer)? = nil, tagged: Bool = false) async throws {
         app = TestApp(summarizer: summarizer ?? UnavailableSummarizer())
@@ -323,7 +323,7 @@ struct FieldNotes {
         try folder.write(ideasTags + Self.ideas, to: "Field Notes/Ideas.md")
         try folder.write(Self.styles, to: "Field Notes/Styles.md")
         try folder.write((tagged ? "---\ntags: [books]\n---\n\n" : "") + "# Reading\n", to: "Field Notes/Reading List.md")
-        try folder.write("# 2026\n", to: "Field Notes/Journal/2026.md")
+        try folder.write((tagged ? "---\ntags: [travel]\n---\n\n" : "") + "# 2026\n", to: "Field Notes/Journal/2026.md")
         try folder.write("not Markdown", to: "Field Notes/cover.txt")
         app.services.settings.update { $0.checksSpelling = false }
         app.services.workspaceState.update(.folder(at: root)) { $0.expandedFolders = ["Journal"] }

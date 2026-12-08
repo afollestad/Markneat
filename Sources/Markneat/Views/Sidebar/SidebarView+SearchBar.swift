@@ -1,19 +1,27 @@
 import AppKit
 import SwiftUI
 
-/// The sidebar's search field, in a row of its own above the files: SwiftUI's `.searchable` field leaves no room beside
-/// it.
+/// The sidebar's search field and tag filter, in a row of their own above the files, then the tags filtered by:
+/// SwiftUI's `.searchable` field leaves no room beside it.
 struct SidebarSearchBar: View {
     @Bindable var model: WorkspaceWindowModel
     let focus: SidebarSearchFocus
 
     var body: some View {
-        HStack(spacing: 6) {
-            SidebarSearchField(text: $model.searchQuery, focus: focus)
-                .frame(height: 28)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                SidebarSearchField(text: $model.searchQuery, focus: focus)
+                    .frame(height: 28)
+                SidebarTagFilterButton(model: model)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            if !model.tagFilters.isEmpty {
+                SidebarFilterChips(model: model)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 9)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
     }
 }
 

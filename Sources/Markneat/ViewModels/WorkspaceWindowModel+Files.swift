@@ -34,6 +34,7 @@ extension WorkspaceWindowModel {
             services.workspaceState.setAutoNamed(true, path, in: workspace)
             await reveal(folder: folder)
             selectedPath = path
+            keepListed(path)
             await open(path, focusingEditor: true)
         } catch {
             self.error = WorkspaceError("Couldn't Create a File", error)
@@ -59,8 +60,12 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Starts renaming `path` in place. Auto-naming waits: it would rename the file out from under the field.
+    /// Starts renaming `path` in place. Auto-naming waits: it would rename the file out from under the field. The tag
+    /// filters go when they don't list it, which would leave the field nowhere to show.
     func beginRename(_ path: String) {
+        if searchQuery.isEmpty, !tagFilters.isEmpty, filteredFile(at: path) == nil {
+            clearTagFilters()
+        }
         autoNameTimer?.cancel()
         renameSession += 1
         renaming = path
@@ -140,7 +145,7 @@ extension WorkspaceWindowModel {
         selectedPath = selectedPath.map { Self.moved($0, from: path, to: newPath) }
         renaming = renaming.map { Self.moved($0, from: path, to: newPath) }
         if let openFile {
-            self.openFile = Self.moved(openFile, from: path, to: newPath)
+            moveOpenFile(to: Self.moved(openFile, from: path, to: newPath))
         }
         await load(WorkspacePaths.parent(of: path))
         // A renamed folder's open subfolders are listed under their new paths.

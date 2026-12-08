@@ -375,7 +375,7 @@ extension WorkspaceWindowModelTests {
         await source.deactivate()
     }
 
-    /// Nothing takes a drop of the workspace's own folder or one holding it, nor one while the list is searching.
+    /// Nothing takes a drop of the workspace's own folder or one holding it, nor one while the list is searching or filtered.
     @Test
     func dropsThatCantGoShowNothing() async throws {
         let app = TestApp()
@@ -397,6 +397,12 @@ extension WorkspaceWindowModelTests {
         #expect(Self.nativeDrag(drag, SidebarDropPayload(files: [note]), over: "Archive", allowing: Self.finderMask) == [])
         #expect(drag.candidate == nil)
         window.searchQuery = ""
+        window.setFiltering(true, by: "travel")
+        #expect(Self.nativeDrag(drag, SidebarDropPayload(files: [note]), over: "Archive", allowing: Self.finderMask) == [])
+        drag.sourceChanged("Welcome.md")
+        #expect(drag.isIdle, "Nor a drag out of a list of notes")
+        #expect(!drag.isSourceEnabled("Welcome.md"), "Whose gesture would take a click that drifts")
+        window.clearTagFilters()
         window.beginRename("Welcome.md")
         #expect(Self.nativeDrag(drag, SidebarDropPayload(files: [note]), over: "Archive", allowing: Self.finderMask) == [])
         #expect(drag.candidate == nil, "Not while a row is being renamed")

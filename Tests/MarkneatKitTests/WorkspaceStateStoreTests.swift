@@ -27,6 +27,20 @@ struct WorkspaceStateStoreTests {
     }
 
     @Test
+    func tagFiltersPersistAndAnUnreadableOneLosesNothingElse() throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let store = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
+        store.update(notes) { $0.tagFilters = ["travel", "Japan"] }
+        #expect(WorkspaceStateStore(fileURL: profile.workspaceStateURL).state(for: notes).tagFilters == ["travel", "Japan"])
+
+        let json = Data(#"{"selectedFile": "A.md", "tagFilters": "travel"}"#.utf8)
+        let state = try JSONDecoder().decode(WorkspaceViewState.self, from: json)
+        #expect(state.selectedFile == "A.md")
+        #expect(state.tagFilters.isEmpty)
+    }
+
+    @Test
     func movingAFolderCarriesItsMarksAlong() {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

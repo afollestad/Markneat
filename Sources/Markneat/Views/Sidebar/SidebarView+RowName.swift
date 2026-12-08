@@ -56,7 +56,8 @@ struct SidebarRowName: View {
                 return true
             }
             let parent = WorkspacePaths.parent(of: path)
-            guard !parent.isEmpty else {
+            // A list of notes, under the tag filters, doesn't list their folders.
+            guard !parent.isEmpty, model.showsTree else {
                 return false
             }
             model.select(parent)

@@ -303,7 +303,7 @@ extension WorkspaceWindowModel {
             persistExpandedFolders()
             selectedPath = selectedPath.map { Self.moved($0, from: path, to: landed) }
             if let openFile {
-                self.openFile = Self.moved(openFile, from: path, to: landed)
+                moveOpenFile(to: Self.moved(openFile, from: path, to: landed))
             }
             await load(WorkspacePaths.parent(of: path))
             await reopenIfLeftBehind()

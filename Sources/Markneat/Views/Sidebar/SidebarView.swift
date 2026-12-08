@@ -21,21 +21,32 @@ struct SidebarView: View {
         // One view, not a `Group`, which would give each branch bars of its own: the search field would lose the
         // keyboard as the results replace the files.
         ZStack {
-            if model.searchQuery.isEmpty {
+            if !model.searchQuery.isEmpty {
+                SidebarSearchResults(model: model)
+            } else {
+                // One list for the files and the notes the tag filters list, whose table keeps the keyboard as they swap.
                 dragHost(
                     List(selection: selection) {
-                        SidebarFolderContents(folder: "", depth: 0, model: model)
+                        if model.tagFilters.isEmpty {
+                            SidebarFolderContents(folder: "", depth: 0, model: model)
+                        } else {
+                            SidebarFilteredFiles(model: model)
+                        }
                     }
                     .listStyle(.sidebar)
                     .contextMenu {
-                        SidebarCreateMenu(folder: "", model: model)
+                        if model.tagFilters.isEmpty {
+                            SidebarCreateMenu(folder: "", model: model)
+                        }
                     }
                     .overlay {
-                        SidebarEmptyStates(model: model)
+                        if model.tagFilters.isEmpty {
+                            SidebarEmptyStates(model: model)
+                        } else {
+                            SidebarFilteredEmptyStates(model: model)
+                        }
                     }
                 )
-            } else {
-                SidebarSearchResults(model: model)
             }
         }
         // Edit ▸ Find ▸ Find in Workspace… (⇧⌘F) searches every Markdown file's text.
@@ -44,6 +55,8 @@ struct SidebarView: View {
         }
         .onChange(of: model.wantsSearchFocus, initial: true) { takeSearchFocus() }
         .onChange(of: model.wantsListFocus, initial: true) { takeListFocus() }
+        // The files and each set of notes the tag filters list share a table, which would keep the offset of the one before.
+        .onChange(of: model.tagFilterKeys) { drag.listHost.scrollToTop() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFooter(model: model)
         }
@@ -122,6 +135,14 @@ struct SidebarView: View {
     }
 }
 
+/// How the sidebar's list asks for the keyboard (`WorkspaceWindowModel.wantsListFocus`).
+enum SidebarListFocus: Equatable {
+    /// Only if nothing has it, as a Quick Open pick's file would take it.
+    case ifFree
+    /// From whatever has it but a rename's field or Quick Open, so Edit ▸ Undo reaches the step a drop registered.
+    case always
+}
+
 /// A folder's rows, each followed by its own children while it's open.
 struct SidebarFolderContents: View {
     let folder: String
@@ -146,7 +167,7 @@ struct SidebarCreateMenu: View {
     }
 }
 
-private struct SidebarEmptyStates: View {
+struct SidebarEmptyStates: View {
     let model: WorkspaceWindowModel
 
     var body: some View {

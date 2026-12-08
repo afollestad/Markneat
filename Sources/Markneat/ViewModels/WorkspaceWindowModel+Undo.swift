@@ -453,6 +453,7 @@ extension WorkspaceWindowModel {
     /// Forgets `path`, gone from this workspace: what this Mac remembered of it, and the sidebar's hold on it.
     func forgetItem(_ path: String) {
         services.workspaceState.itemRemoved(path, in: workspace)
+        tagIndex?.itemRemoved(path)
         expandedFolders = expandedFolders.filter { $0 != path && !$0.hasPrefix(path + "/") }
         persistExpandedFolders()
         if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
@@ -463,6 +464,8 @@ extension WorkspaceWindowModel {
     /// `path` came back into this workspace: what this Mac remembered of it comes back too, and the sidebar shows it.
     private func cameBack(_ path: String, marks: ItemMarks) async {
         services.workspaceState.restore(marks, in: workspace)
+        // A file index that never heard it go lists it still, and won't tell the tag index it's back.
+        tagIndex?.itemsCameBack(fileIndex?.files.filter { $0 == path || $0.hasPrefix(path + "/") } ?? [])
         expandedFolders.formUnion(marks.expanded)
         persistExpandedFolders()
         await reveal(folder: WorkspacePaths.parent(of: path))

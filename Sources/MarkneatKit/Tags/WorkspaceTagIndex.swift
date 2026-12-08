@@ -20,6 +20,12 @@ public struct TagCount: Sendable, Hashable, Identifiable {
     public let name: String
     public let count: Int
 
+    public init(key: String, name: String, count: Int) {
+        self.key = key
+        self.name = name
+        self.count = count
+    }
+
     public var id: String { key }
 }
 
@@ -50,7 +56,7 @@ public final class WorkspaceTagIndex {
 
     /// Every tag, by name.
     public private(set) var catalog: [TagCount] = []
-    /// Bumped whenever a file's tags change.
+    /// Bumped whenever a file's tags change, or the order of the files carrying any.
     public private(set) var revision = 0
     /// Whether every file has been checked since the first `reconcile(with:)`.
     public private(set) var isComplete = false
@@ -120,8 +126,13 @@ public final class WorkspaceTagIndex {
         return tags
     }
 
+    /// The workspace's files that carry every tag in `keys` (`FrontMatterFields.tagKey(_:)`), in the order they're listed.
+    public func matchingFiles(_ keys: Set<String>) -> [String] {
+        matchingFiles(keys, in: files)
+    }
+
     /// Those of `files` that carry every tag in `keys` (`FrontMatterFields.tagKey(_:)`), in their order.
-    public func matchingFiles(_ keys: Set<String>, in files: [String]) -> [String] {
+    func matchingFiles(_ keys: Set<String>, in files: [String]) -> [String] {
         files.filter { path in
             keys.isSubset(of: entries[path]?.keys ?? [])
         }
@@ -164,6 +175,8 @@ public final class WorkspaceTagIndex {
         }
         let isFirst = !hasReconciled
         hasReconciled = true
+        let taggedOrder = { [self] in files.filter { entries[$0]?.tags.isEmpty == false } }
+        let taggedBefore = taggedOrder()
         let added = index.files.filter { isFirst || !listed.contains($0) }
         files = index.files
         listed = Set(files)
@@ -177,6 +190,10 @@ public final class WorkspaceTagIndex {
             keptChanged()
         }
         tagsChanged(tagged)
+        // As a file Markneat renamed (`itemMoved(from:to:)`) takes its place in Finder's order.
+        if tagged.isEmpty, taggedOrder() != taggedBefore {
+            revision += 1
+        }
         check(added)
         if isFirst, added.isEmpty {
             isComplete = true
@@ -233,6 +250,37 @@ public final class WorkspaceTagIndex {
         keptChanged()
         // Both ends: a row may still show the old path.
         tagsChanged(carried.filter { $0.entry?.tags.isEmpty == false }.flatMap { [$0.move.from, $0.move.to] })
+    }
+
+    /// Forgets `path`, a file or folder, and what's inside it, as Markneat moves it out of the workspace, ahead of its
+    /// FSEvents.
+    public func itemRemoved(_ path: String) {
+        let isWithin = { (item: String) in item == path || item.hasPrefix(path + "/") }
+        files.removeAll(where: isWithin)
+        listed = Set(files)
+        liveFiles = liveFiles.filter { !isWithin($0) }
+        let gone = entries.keys.filter(isWithin)
+        guard !gone.isEmpty else {
+            return
+        }
+        let tagged = gone.filter { entries[$0]?.tags.isEmpty == false }
+        for path in gone {
+            entries[path] = nil
+        }
+        keptChanged()
+        tagsChanged(tagged)
+    }
+
+    /// Lists and checks `paths` again, files Markneat brought back after `itemRemoved(_:)`.
+    public func itemsCameBack(_ paths: [String]) {
+        let back = paths.filter { !listed.contains($0) }
+        guard !back.isEmpty else {
+            return
+        }
+        // As `WorkspaceFileIndex` sorts them.
+        files = (files + back).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        listed = Set(files)
+        check(back)
     }
 
     /// `tags` from `path`'s editor as they change. The disk lags the editor, so its reads of `path` are ignored until the
