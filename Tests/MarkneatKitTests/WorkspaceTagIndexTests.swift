@@ -294,6 +294,7 @@ struct WorkspaceTagIndexTests {
         paths.forEach { reader.set($0, ["t"]) }
         reader.hold("B.md")
         let index = makeIndex(store: store)
+        await index.load()
         index.reconcile(with: files(paths))
         try await waitUntil { reader.holds.holding == 1 }
 

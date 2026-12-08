@@ -48,7 +48,11 @@ final class WorkspaceWindowModel {
         didSet { services.workspaceState.update(workspace) { $0.showsOutline = showsOutline } }
     }
     /// The workspace's Markdown files and folders, crawled once the sidebar first lists (`loadFileIndex()`).
-    var fileIndex: WorkspaceFileIndex?
+    var fileIndex: WorkspaceFileIndex? {
+        didSet { if let fileIndex { tagIndex?.reconcile(with: fileIndex) } }
+    }
+    /// The tags of the workspace's files, for their rows (`WorkspaceWindowModel+Tags.swift`).
+    var tagIndex: WorkspaceTagIndex?
     var showsQuickOpen = false
     var quickOpenQuery = "" {
         didSet {
@@ -312,6 +316,8 @@ final class WorkspaceWindowModel {
         // window inactive and don't start.
         await transferring?.value
         forgetFileIndex()
+        tagIndex?.stop()
+        await tagIndex?.flush()
         services.restoreSet.windowClosed(workspace)
         services.windows.unregister(self)
         await switching?.value
@@ -356,9 +362,11 @@ final class WorkspaceWindowModel {
             searchQuery = ""
         }
         root = services.root(of: workspace)
+        let previousTags = replaceTagIndex()
         guard let root else {
             tree = nil
             treeRevision += 1
+            Task { await previousTags?.flush() }
             return nil
         }
         tree = FileTree(root: root)
@@ -372,7 +380,10 @@ final class WorkspaceWindowModel {
         if !searchQuery.isEmpty {
             searchQueryChanged()
         }
-        return Task {
+        return Task { [tags = tagIndex] in
+            // The index before keeps its tags in the same file; the rows show them from their first listing.
+            await previousTags?.flush()
+            await tags?.load()
             await loadTree()
             // After the sidebar's first listing, which the crawl would only slow.
             if isActive {
@@ -392,6 +403,7 @@ final class WorkspaceWindowModel {
         }
         let moved = WorkspaceRef.folder(resolved)
         services.workspaceState.workspaceMoved(from: workspace, to: moved)
+        moveTagCache(from: workspace, to: moved)
         services.restoreSet.workspaceMoved(from: workspace, to: moved)
         services.recents.remove(location)
         workspace = moved
@@ -449,6 +461,9 @@ final class WorkspaceWindowModel {
     }
 
     func filesChanged(_ events: [WorkspaceFileEvent]) {
+        if let fileIndex {
+            tagIndex?.filesChanged(events, in: fileIndex)
+        }
         updateFileIndex(for: events)
         services.summaries.filesChanged(events)
         if events.contains(where: { !$0.flags.isDisjoint(with: [.removed, .renamed, .mustRescan, .rootChanged]) }) {

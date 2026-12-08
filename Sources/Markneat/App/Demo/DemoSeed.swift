@@ -59,6 +59,10 @@ private enum DemoNotes {
         ("Travel/Kyoto.md", kyoto),
         ("Travel/Itinerary.md", itinerary),
         ("Travel/Lisbon.md", """
+        ---
+        tags: [travel, portugal]
+        ---
+
         # Lisbon long weekend
 
         - Tram 28 early, before the queues
@@ -67,18 +71,30 @@ private enum DemoNotes {
 
         """),
         ("Journal/2026-11-02.md", """
+        ---
+        tags: [journal]
+        ---
+
         # Sunday, November 2
 
         Repotted the fig and finally fixed the squeaky gate. Started *The Overstory* again.
 
         """),
         ("Journal/2026-11-09.md", """
+        ---
+        tags: [journal, cooking]
+        ---
+
         # Sunday, November 9
 
         Long walk along the river. Made miso soup from the new recipe; it needs more ginger.
 
         """),
         ("Recipes/Miso Soup.md", """
+        ---
+        tags: [recipes, japan]
+        ---
+
         # Miso soup
 
         1. Warm 4 cups of dashi without boiling it.
@@ -87,12 +103,20 @@ private enum DemoNotes {
 
         """),
         ("Recipes/Sourdough.md", """
+        ---
+        tags: [recipes, baking]
+        ---
+
         # Sourdough
 
         Feed the starter the night before. **Bake at 250 °C** for 20 minutes covered, then 25 uncovered.
 
         """),
         ("Reading List.md", """
+        ---
+        tags: [books]
+        ---
+
         # Reading list
 
         - [x] *The Overstory*, Richard Powers
@@ -103,6 +127,10 @@ private enum DemoNotes {
     ]
 
     static let itinerary = """
+    ---
+    tags: [travel, japan]
+    ---
+
     # Japan itinerary
 
     Two weeks, three cities, one rail pass. Times are local, and **bold** days need tickets booked ahead.

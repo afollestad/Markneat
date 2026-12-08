@@ -7,3 +7,4 @@
 - **Keep a path in `WorkspaceWindowModel.renamingFrom` from before Markneat moves or renames it on disk until `WorkspaceStateStore.itemMoved` carries its state** (`WorkspaceWindowModel+FileMarks.swift`), or the window takes it for deleted elsewhere and forgets its marks.
 - **Run each sidebar file operation through `undoably`** (`WorkspaceWindowModel+Undo.swift`), which runs them serially and registers each undo step in ⌘Z's order.
 - **Tell `DocumentSummaries` of every item Markneat creates, moves, trashes, or puts back** (`fileCreated`, `itemMoved`, `itemTrashed`, `itemPutBack`), or a trashed note's summary stays in `summaries.json` (`DocumentSummaries.itemTrashed(at:)` says why).
+- **Tell `WorkspaceTagIndex.itemMoved` of every item Markneat moves or renames, with its final path,** or its row shows no tags until the index reads it again, and an open note's unsaved tags until its next edit.

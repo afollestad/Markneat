@@ -68,7 +68,12 @@ public final class WorkspaceTagIndex {
     /// Files whose tags an editor reports (`setLiveTags(_:for:)`), which reads of the disk leave alone.
     @ObservationIgnored private var liveFiles: Set<String> = []
     @ObservationIgnored private var hasReconciled = false
+    /// Whether `load()` has begun.
     @ObservationIgnored private var hasLoaded = false
+    /// Whether `load()` has finished.
+    @ObservationIgnored private var isLoaded = false
+    /// The index a `reconcile(with:)` named before `load()` finished, which reconciles once it has.
+    @ObservationIgnored private var waitingIndex: WorkspaceFileIndex?
     @ObservationIgnored private var live: [String: WeakTags] = [:]
     @ObservationIgnored private var sweepsLiveAt = 64
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -92,9 +97,10 @@ public final class WorkspaceTagIndex {
         scan.stop()
     }
 
-    /// Deletes the tag caches in `directory` (`AppStorageProfile.tagIndexesDirectory`) no window has opened for months.
-    public nonisolated static func pruneCaches(in directory: URL) {
-        TagIndexStore.prune(directory)
+    /// Deletes the tag caches in `directory` (`AppStorageProfile.tagIndexesDirectory`) no window has opened for months,
+    /// but `keeping`'s, which a window may be about to.
+    public nonisolated static func pruneCaches(in directory: URL, keeping: [URL]) {
+        TagIndexStore.prune(directory, keeping: Set(keeping.map(\.lastPathComponent)))
     }
 
     // MARK: - Reading
@@ -123,32 +129,39 @@ public final class WorkspaceTagIndex {
 
     // MARK: - Keeping current
 
-    /// Reads what the last launch kept, so rows show tags at once and the first `reconcile(with:)` reads only files
-    /// that changed since. Call it first.
+    /// Reads what the last launch kept, so rows show tags at once and the first `reconcile(with:)`, which waits for it,
+    /// reads only files that changed since.
     public func load() async {
         guard !hasLoaded, let store else {
             return
         }
         hasLoaded = true
         let kept = await withCheckedContinuation { continuation in
-            saving.async {
+            // Ahead of the rows, which wait for it.
+            saving.async(qos: .userInitiated, flags: .enforceQoS) {
                 continuation.resume(returning: store.load())
             }
-        }
-        guard !hasReconciled else {
-            return
         }
         files = kept.map(\.path)
         listed = Set(files)
         for file in kept {
             entries[file.path] = Entry(stamp: file.stamp, tags: file.tags)
         }
+        isLoaded = true
         tagsChanged(kept.filter { !$0.tags.isEmpty }.map(\.path))
+        if let index = waitingIndex {
+            waitingIndex = nil
+            reconcile(with: index)
+        }
     }
 
     /// Takes `index`'s files as the workspace's: checks every file the first time, then only those it newly lists, and
     /// forgets those it no longer does.
     public func reconcile(with index: WorkspaceFileIndex) {
+        guard isLoaded || store == nil else {
+            waitingIndex = index
+            return
+        }
         let isFirst = !hasReconciled
         hasReconciled = true
         let added = index.files.filter { isFirst || !listed.contains($0) }
@@ -199,6 +212,9 @@ public final class WorkspaceTagIndex {
     /// Carries the tags of `old`, a file or folder, to `new`, as Markneat moves or renames it. A file not yet read is left
     /// to the move's FSEvents (`filesChanged(_:in:)`), which every batch must reach.
     public func itemMoved(from old: String, to new: String) {
+        guard old != new else {
+            return
+        }
         let moves = { (path: String) -> String? in
             path == old ? new : path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : nil
         }

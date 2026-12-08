@@ -19,8 +19,8 @@ extension WorkspaceWindowModelTests {
         return (window, session)
     }
 
-    /// Runs `change`, then advances past `pauses` of the title's waits for typing to pause.
-    private func settle(_ app: TestApp, pauses: Int = 1, _ change: () async -> Void) async {
+    /// Runs `change`, then advances past `pauses` of the front matter's waits for typing to pause.
+    func settle(_ app: TestApp, pauses: Int = 1, _ change: () async -> Void) async {
         let clock = app.clock
         await change()
         for _ in 0..<pauses {

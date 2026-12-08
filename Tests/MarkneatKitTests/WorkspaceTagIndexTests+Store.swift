@@ -27,6 +27,24 @@ extension WorkspaceTagIndexTests {
     }
 
     @Test
+    func aReconcileBeforeTheLoadWaitsForWhatWasKept() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let store = TagIndexStore(url: folder.url.appendingPathComponent("tags.json"))
+        let paths = ["A.md", "B.md"]
+        paths.forEach { reader.set($0, [String($0.prefix(1))]) }
+        await indexed(paths, store: store).flush()
+
+        reader.set("B.md", ["b2"])
+        let index = makeIndex(store: store)
+        index.reconcile(with: files(paths))
+        await index.load()
+        await index.settled()
+        #expect(reader.contentReads == 3)
+        #expect(paths.map { index.tags(for: $0).tags } == [["A"], ["b2"]])
+    }
+
+    @Test
     func tagsReadByAnotherVersionAreReadAgain() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -56,9 +74,15 @@ extension WorkspaceTagIndexTests {
         // Loading marks a cache used.
         _ = used.load(now: now.addingTimeInterval(-TagIndexStore.unusedLifetime + 60))
 
-        TagIndexStore.prune(folder.url, now: now)
+        let opening = TagIndexStore(url: folder.url.appendingPathComponent("opening.json"))
+        opening.save([])
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: opening.url.path)
+
+        TagIndexStore.prune(folder.url, keeping: ["opening.json"], now: now)
         #expect(FileManager.default.fileExists(atPath: used.url.path))
         #expect(!FileManager.default.fileExists(atPath: unused.url.path))
+        // A window opening now hasn't loaded its cache yet.
+        #expect(FileManager.default.fileExists(atPath: opening.url.path))
     }
 
     @Test

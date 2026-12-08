@@ -1,0 +1,62 @@
+import Foundation
+import MarkneatKit
+
+/// The tags of the workspace's notes (`WorkspaceTagIndex`), which their rows show.
+extension WorkspaceWindowModel {
+    /// A Markdown file's tags, for its row.
+    func tags(for node: FileTreeNode) -> FileTags? {
+        node.kind == .markdown ? tagIndex?.tags(for: node.relativePath) : nil
+    }
+
+    /// The open file's editor reports its tags as they're typed, which its file on disk lags.
+    func followTags(of document: OpenDocument) {
+        document.onTagsChange = { [weak self, weak document] tags in
+            guard let self, let document, self.document === document, let openFile else {
+                return
+            }
+            tagIndex?.setLiveTags(tags, for: openFile)
+        }
+    }
+
+    /// The open file's tags are read from disk again, once its editor has let go of it, saved.
+    func releaseOpenFileTags() {
+        if let openFile {
+            tagIndex?.setLiveTags(nil, for: openFile)
+        }
+    }
+
+    /// Indexes the tags under `root` afresh, or none without one. Returns the index it replaces, stopped, for the new one
+    /// to wait on its writing.
+    func replaceTagIndex() -> WorkspaceTagIndex? {
+        let previous = tagIndex
+        previous?.stop()
+        tagIndex = root.map { root in
+            WorkspaceTagIndex(root: root, storeURL: services.profile.tagIndexURL(for: workspace), clock: services.tagClock)
+        }
+        return previous
+    }
+
+    /// Stops indexing the workspace, which is gone, writing nothing more: its index lets go, and with it the write it had
+    /// waiting.
+    func dropTags() {
+        tagIndex?.stop()
+        tagIndex = nil
+    }
+
+    /// Writes the tags read so far, as the app quits.
+    func flushTags() async {
+        await tagIndex?.flush()
+    }
+
+    /// Carries a folder workspace's tag cache to where it's kept for the folder's new location.
+    func moveTagCache(from old: WorkspaceRef, to new: WorkspaceRef) {
+        let source = services.profile.tagIndexURL(for: old)
+        let destination = services.profile.tagIndexURL(for: new)
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            return
+        }
+        // One left from an earlier stay at the new location is older.
+        try? FileManager.default.removeItem(at: destination)
+        try? FileManager.default.moveItem(at: source, to: destination)
+    }
+}

@@ -2,15 +2,15 @@ import MarkneatKit
 import Observation
 
 extension OpenDocument {
-    /// How long the front matter stays as typed before its title is read again.
+    /// How long the front matter stays as typed before its fields are read again.
     static let frontMatterDelay = Duration.milliseconds(250)
 
-    /// Tells `changed` the front matter's `title` in `session`'s document as it loads, then again as it changes, until
+    /// Tells `changed` the front matter's fields in `session`'s document as it loads, then again as they change, until
     /// `changed` returns false. Kept apart from `start()`'s watch, which shouldn't wake for every keystroke.
-    static func followFrontMatterTitle(
+    static func followFrontMatter(
         in session: DocumentSession,
         clock: any Clock<Duration>,
-        _ changed: @escaping @MainActor (String?) -> Bool
+        _ changed: @escaping @MainActor (FrontMatterFields?) -> Bool
     ) -> Task<Void, Never> {
         Task { [session, clock] in
             // Outer nil until the document loads.
@@ -38,7 +38,8 @@ extension OpenDocument {
                     }
                 }
                 parsed = text
-                guard changed(text.flatMap { FrontMatterFields(reading: $0)?.title }) else {
+                // Woken as `stop()` cancelled it: the document is no longer the window's.
+                guard !Task.isCancelled, changed(text.flatMap(FrontMatterFields.init(reading:))) else {
                     return
                 }
             }

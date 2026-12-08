@@ -20,6 +20,7 @@ final class AppLifecycle {
             await model.transferring?.value
             model.document?.renderedEditor.finishFrontMatterInput()
             await model.document?.commitPendingText()
+            await model.flushTags()
         }
         await services.sessions.flushAll()
         await services.summaries.flush()

@@ -128,6 +128,7 @@ struct TestApp {
     let profile = AppStorageProfile.test()
     let system = FakeSystem()
     let clock = ManualClock()
+    let tagClock = ManualClock()
     let services: AppServices
     /// Every workspace the router asked SwiftUI to open a window for.
     let opened = OpenedWindows()
@@ -145,6 +146,7 @@ struct TestApp {
             profile: profile,
             system: system,
             clock: clock,
+            tagClock: tagClock,
             monitorFactory: { _, _ in nil },
             updates: updates,
             updateHelper: updateHelper,

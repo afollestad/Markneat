@@ -5,7 +5,7 @@ import Foundation
 struct TagIndexStore: Sendable {
     /// Bump when `File` changes shape, or `FrontMatterHead` reads tags differently: kept tags stand until a file changes.
     static let format = 1
-    /// Caches no window has opened for this long are deleted (`prune(_:now:)`).
+    /// Caches no window has opened for this long are deleted (`prune(_:keeping:now:)`).
     static let unusedLifetime: TimeInterval = 90 * 24 * 60 * 60
 
     struct Kept: Codable, Equatable, Sendable {
@@ -29,7 +29,7 @@ struct TagIndexStore: Sendable {
         guard let data = try? Data(contentsOf: url) else {
             return []
         }
-        // Marks it used, for `prune(_:now:)`.
+        // Marks it used, for `prune(_:keeping:now:)`.
         try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.format == Self.format,
               file.reader == FrontMatterFields.version else {
@@ -53,12 +53,12 @@ struct TagIndexStore: Sendable {
         try? url.setResourceValues(values)
     }
 
-    /// Deletes the caches in `directory` unused for `unusedLifetime`: those of folders since moved or forgotten outside
-    /// Markneat, which nothing else would.
-    static func prune(_ directory: URL, now: Date = Date()) {
+    /// Deletes the caches in `directory` unused for `unusedLifetime`, those of folders since moved or forgotten outside
+    /// Markneat, which nothing else would; never those named in `keeping`.
+    static func prune(_ directory: URL, keeping: Set<String> = [], now: Date = Date()) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey]
         let caches = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []
-        for cache in caches {
+        for cache in caches where !keeping.contains(cache.lastPathComponent) {
             guard let modified = try? cache.resourceValues(forKeys: keys).contentModificationDate,
                   now.timeIntervalSince(modified) > unusedLifetime else {
                 continue

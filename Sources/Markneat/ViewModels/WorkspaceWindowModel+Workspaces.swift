@@ -80,7 +80,7 @@ extension WorkspaceWindowModel {
         if let realPath {
             services.summaries.itemTrashed(at: realPath)
         }
-        services.workspaceState.forget(.internal(id))
+        services.forget(.internal(id))
         if let shown {
             services.router.openLastICloudWorkspace()
             services.windows.window(of: shown)?.close()

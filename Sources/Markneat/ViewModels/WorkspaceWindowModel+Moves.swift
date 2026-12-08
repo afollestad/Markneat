@@ -298,6 +298,7 @@ extension WorkspaceWindowModel {
             let from = (folder as NSString).appendingPathComponent(old.lastPathComponent)
             services.summaries.itemMoved(from: from, to: FileTreeLister.realPath(of: WorkspacePaths.url(of: landed, in: root)))
             services.workspaceState.itemMoved(from: path, to: landed, in: workspace)
+            tagIndex?.itemMoved(from: path, to: landed)
             expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: landed) })
             persistExpandedFolders()
             selectedPath = selectedPath.map { Self.moved($0, from: path, to: landed) }

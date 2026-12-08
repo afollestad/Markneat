@@ -24,7 +24,7 @@ final class AppSyncHost: WorkspaceSyncHost {
     }
 
     func workspaceRemoved(_ id: WorkspaceID) {
-        services.workspaceState.forget(.internal(id))
+        services.forget(.internal(id))
         if let shown = services.windows.model(for: .internal(id)) {
             services.router.openLastICloudWorkspace()
             services.windows.window(of: shown)?.close()

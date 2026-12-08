@@ -25,7 +25,7 @@ struct SidebarNodeRow: View, Equatable {
                 SidebarFolderContents(folder: node.relativePath, depth: depth + 1, model: model)
             }
         case .markdown, .other:
-            SidebarFileRow(node: node, indent: indent, summary: model.summary(for: node), model: model)
+            SidebarFileRow(node: node, indent: indent, summary: model.summary(for: node), tags: model.tags(for: node), model: model)
         }
     }
 
@@ -72,11 +72,13 @@ private struct SidebarFileRow: View, Equatable {
     let node: FileTreeNode
     let indent: CGFloat
     let summary: FileSummary?
+    let tags: FileTags?
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
-        lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.summary === rhs.summary && lhs.model === rhs.model
+        lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.summary === rhs.summary && lhs.tags === rhs.tags
+            && lhs.model === rhs.model
     }
 
     var body: some View {
@@ -96,6 +98,11 @@ private struct SidebarFileRow: View, Equatable {
             }
             if let summary {
                 SidebarRowSummary(summary: summary)
+                    .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
+            }
+            if let tags {
+                SidebarRowTags(tags: tags)
+                    .padding(.top, SidebarRowTags.gapAbove)
                     .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
             }
         }

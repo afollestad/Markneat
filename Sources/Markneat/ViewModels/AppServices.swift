@@ -25,6 +25,9 @@ final class AppServices {
     let profile: AppStorageProfile
     let system: any AppSystem
     let clock: any Clock<Duration>
+    /// The tag indexes' batching and writes (`WorkspaceTagIndex`), apart from `clock`: they sleep while a scan runs,
+    /// which a test stepping a window's debounces on `clock` would count.
+    let tagClock: any Clock<Duration>
     let monitorFactory: WorkspaceChangeMonitorFactory
     let workspaces: InternalWorkspaceRegistry
     let workspaceState: WorkspaceStateStore
@@ -72,6 +75,7 @@ final class AppServices {
         profile: AppStorageProfile,
         system: any AppSystem,
         clock: any Clock<Duration> = ContinuousClock(),
+        tagClock: any Clock<Duration> = ContinuousClock(),
         storage: any DocumentStorage = FileSystemDocumentStorage(),
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
         updates: AppUpdateManager? = nil,
@@ -85,6 +89,7 @@ final class AppServices {
         installedFonts = InstalledFonts(center: fontChanges)
         self.system = system
         self.clock = clock
+        self.tagClock = tagClock
         self.monitorFactory = monitorFactory
         workspaces = InternalWorkspaceRegistry(profile: profile)
         workspaceState = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
@@ -106,6 +111,14 @@ final class AppServices {
         case .folder(let location):
             location.resolved()?.url
         }
+    }
+
+    /// Forgets what this Mac keeps about a workspace that's gone: its window's state, and its tags, which the window
+    /// showing it stops writing at once.
+    func forget(_ workspace: WorkspaceRef) {
+        workspaceState.forget(workspace)
+        windows.model(for: workspace)?.dropTags()
+        try? FileManager.default.removeItem(at: profile.tagIndexURL(for: workspace))
     }
 
     /// The name a workspace goes by in titles and menus.

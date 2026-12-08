@@ -41,8 +41,10 @@ final class OpenDocument {
     private(set) var headings: [OutlineHeading] = []
     /// Whether `headings` has been read yet, so the outline tells a file with none from one it hasn't read.
     private(set) var hasReadHeadings = false
-    /// The front matter's `title`, as `followFrontMatterTitle(in:clock:_:)` follows it.
+    /// The front matter's `title`, as `followFrontMatter(in:clock:_:)` follows it.
     private(set) var frontMatterTitle: String?
+    /// Told the front matter's tags as the file loads, then as they change.
+    @ObservationIgnored var onTagsChange: (@MainActor ([String]) -> Void)?
     /// The words in the rendered view's selection, while it has one, for the status bar.
     private(set) var selectedWords: Int?
     /// How long the outline waits after an edit before reading the headings again.
@@ -201,7 +203,7 @@ final class OpenDocument {
     }
 
     /// Loads the text once the session is ready and source mode needs it, and again on every reload; reports moves, and
-    /// follows the front matter's title.
+    /// follows the front matter.
     func start() {
         guard let session, watcher == nil else {
             return
@@ -230,10 +232,12 @@ final class OpenDocument {
                 }
             }
         }
-        frontMatterWatcher = Self.followFrontMatterTitle(in: session, clock: clock) { [weak self] title in
+        frontMatterWatcher = Self.followFrontMatter(in: session, clock: clock) { [weak self] fields in
             guard let self else {
                 return false
             }
+            onTagsChange?(fields?.tags ?? [])
+            let title = fields?.title
             if title != frontMatterTitle {
                 frontMatterTitle = title
             }

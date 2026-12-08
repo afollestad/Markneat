@@ -66,6 +66,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.onOrphanedEdits = { [services] session in
             Task { await services.lifecycle.resolveOrphaned(session) }
         }
+        let tagCaches = services.profile.tagIndexesDirectory
+        // Any of these may open now, before its window loads its cache and marks it used.
+        let known = services.restoreSet.windows + services.recents.folders.map(WorkspaceRef.folder)
+            + services.workspaces.workspaces.map { .internal($0.id) }
+        let kept = known.map(services.profile.tagIndexURL(for:))
+        DispatchQueue.global(qos: .utility).async {
+            WorkspaceTagIndex.pruneCaches(in: tagCaches, keeping: kept)
+        }
         Task {
             await DefaultAppPrompt.runIfNeeded(services: services)
             // After the default-app question, so a launch never stacks two alerts.
