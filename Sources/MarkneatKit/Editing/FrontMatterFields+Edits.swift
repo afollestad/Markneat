@@ -21,22 +21,24 @@ extension FrontMatterFields {
         var lines = lines
         switch edit {
         case .setValue(let id, let value):
-            guard let field = field(id), case .scalar(let inline) = field.layout, case .text(let old) = field.value, old != value,
-                  !value.contains(where: \.isNewline) else {
+            guard let field = field(id), case .text(let old) = field.value, old != value,
+                  let written = Self.lines(of: field, holding: value, in: lines) else {
                 return nil
             }
-            let style = inline.raw.isEmpty ? YAMLScalar.Style.plain : inline.style
-            lines[field.lines.lowerBound] = Self.keyLine(inline, value: value.isEmpty ? "" : YAMLScalar.encode(value, style: style))
+            lines.replaceSubrange(field.lines, with: written)
+            Self.blankSpaces(in: &lines, from: field.lines.lowerBound + written.count)
         case .addField(let name, let value):
-            guard let line = newFieldLine(name: name, value: value) else {
+            guard let added = newFieldLines(name: name, value: value) else {
                 return nil
             }
-            lines.insert(line, at: insertionLine)
+            lines.insert(contentsOf: added, at: insertionLine)
+            Self.blankSpaces(in: &lines, from: insertionLine + added.count)
         case .removeField(let id):
             guard let field = field(id) else {
                 return nil
             }
             lines.removeSubrange(field.lines)
+            Self.blankSpaces(in: &lines, from: field.lines.lowerBound)
         case .addTag(let tag):
             guard let added = adding(tag.trimmingCharacters(in: .whitespaces), to: lines) else {
                 return nil
@@ -69,21 +71,24 @@ extension FrontMatterFields {
         fields.last?.lines.upperBound ?? lines.count - 1
     }
 
-    /// A new field's line, or nil when the field can't be added.
-    private func newFieldLine(name: String, value: String) -> String? {
+    /// A new field's lines, or nil when the field can't be added.
+    private func newFieldLines(name: String, value: String) -> [String]? {
         let name = name.trimmingCharacters(in: .whitespaces)
-        // A line break would make the value text the header can't edit on one line.
-        guard hasRoom, !name.isEmpty, !(name + value).contains(where: \.isNewline), !fields.contains(where: { $0.key == name }) else {
+        guard hasRoom, !name.isEmpty, !name.contains(where: \.isNewline), !fields.contains(where: { $0.key == name }) else {
             return nil
         }
         guard Self.isTagsKey(name) else {
-            return Self.writtenKey(name) + ":" + (value.isEmpty ? "" : " " + YAMLScalar.encode(value, style: .plain))
+            let key = Self.writtenKey(name) + ":"
+            if value.contains("\n"), let block = Self.literalLines(value, indent: "  ") {
+                return [key + " |"] + block
+            }
+            return [key + (value.isEmpty ? "" : " " + YAMLScalar.encode(value, style: .plain))]
         }
-        let tags = Self.bareTags(value)
+        let tags = Self.bareTags(value.split(whereSeparator: \.isNewline).joined(separator: " "))
         guard !tags.isEmpty, !fields.contains(where: { Self.isTagsKey($0.key) }) else {
             return nil
         }
-        return Self.writtenKey(name) + ": " + Self.flowList(tags)
+        return [Self.writtenKey(name) + ": " + Self.flowList(tags)]
     }
 
     /// `lines` with `tag` added, or nil when it can't be: a `tags` field the header can't edit gets no second beside it.
@@ -113,7 +118,7 @@ extension FrontMatterFields {
             }
         case .blockTags(let items, let prefix):
             lines.insert(prefix + YAMLScalar.encode(tag, style: .plain), at: (items.last?.place ?? field.lines.lowerBound) + 1)
-        case .scalar, .fixed:
+        case .scalar, .literal, .fixed:
             return nil
         }
         return lines
@@ -153,10 +158,56 @@ extension FrontMatterFields {
             for item in items.reversed() where !keeps(item.tag) {
                 lines.remove(at: item.place)
             }
-        case .scalar, .fixed:
+        case .scalar, .literal, .fixed:
             break
         }
         return lines
+    }
+
+    /// `field`'s lines holding `value`, written in kind; nil for a field the header doesn't edit.
+    private static func lines(of field: Field, holding value: String, in lines: [String]) -> [String]? {
+        switch field.layout {
+        case .scalar(let inline):
+            // Indented comments under the key stay; a block written above them would take them for its text.
+            let comments = lines[field.lines.dropFirst()]
+            if value.contains("\n"), inline.style != .double, comments.isEmpty, let block = literalLines(value, indent: "  ") {
+                return [keyLine(inline, value: "|")] + block
+            }
+            let style = inline.raw.isEmpty ? YAMLScalar.Style.plain : inline.style
+            return [keyLine(inline, value: value.isEmpty ? "" : YAMLScalar.encode(value, style: style))] + comments
+        case .literal(let inline, let indent):
+            if value.isEmpty {
+                return [keyLine(inline, value: "")]
+            }
+            guard let block = literalLines(value, indent: indent) else {
+                return [keyLine(inline, value: YAMLScalar.encode(value, style: .double))]
+            }
+            return [keyLine(inline, value: inline.raw)] + block
+        case .flowTags, .blockTags, .bareTags, .fixed:
+            return nil
+        }
+    }
+
+    /// `value` as a literal block's lines at `indent`, or nil for text that wouldn't read back as itself: a first non-empty
+    /// line starting with whitespace needs an indentation indicator, a last line of only whitespace falls outside the field,
+    /// and a block takes no control characters but tabs.
+    private static func literalLines(_ value: String, indent: String) -> [String]? {
+        let lines = value.split(separator: "\n", omittingEmptySubsequences: false)
+        let isEscaped = { (scalar: Unicode.Scalar) in scalar != "\n" && scalar != "\t" && YAMLScalar.isBreakOrControl(scalar) }
+        guard let first = lines.first(where: { !$0.isEmpty })?.first, !first.isWhitespace, let last = lines.last,
+              !last.allSatisfy(\.isWhitespace), !value.unicodeScalars.contains(where: isEscaped) else {
+            return nil
+        }
+        return lines.map { $0.isEmpty ? "" : indent + $0 }
+    }
+
+    /// Lines no field reads, which YAML would read as a block's text above them, or fail on a tab.
+    private static func blankSpaces(in lines: inout [String], from start: Int) {
+        var index = start
+        while index < lines.count, lines[index].allSatisfy({ $0 == " " || $0 == "\t" }) {
+            lines[index] = ""
+            index += 1
+        }
     }
 
     private static func keyLine(_ inline: Inline, value: String) -> String {

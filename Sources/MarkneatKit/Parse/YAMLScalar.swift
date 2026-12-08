@@ -1,7 +1,7 @@
 import Foundation
 
 /// The one-line YAML scalars front matter's header reads and writes (`FrontMatterFields`): plain, single-quoted, and
-/// double-quoted. Anything spanning lines, or tagged, anchored, or aliased, is left to the YAML as written.
+/// double-quoted. Block scalars are `FrontMatterFields`' to read and write; anything tagged, anchored, or aliased is left as written.
 enum YAMLScalar {
     enum Style: Sendable, Equatable {
         case plain
@@ -101,8 +101,14 @@ enum YAMLScalar {
         return !inFlow || !value.contains(where: flowIndicators.contains)
     }
 
+    /// YAML 1.1 readers (Jekyll's) take U+2028 and U+2029 for line breaks, so they count as control characters, which
+    /// only double quotes write.
+    static func isBreakOrControl(_ scalar: Unicode.Scalar) -> Bool {
+        [.control, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
+    }
+
     private static func hasControl(_ value: String) -> Bool {
-        value.unicodeScalars.contains { $0.properties.generalCategory == .control }
+        value.unicodeScalars.contains(where: isBreakOrControl)
     }
 
     private static func doubleQuoted(_ value: String) -> String {
@@ -119,6 +125,10 @@ enum YAMLScalar {
                 written += "\\t"
             case "\r":
                 written += "\\r"
+            case "\u{2028}":
+                written += "\\L"
+            case "\u{2029}":
+                written += "\\P"
             default:
                 if scalar.properties.generalCategory == .control {
                     written += String(format: "\\u%04X", scalar.value)

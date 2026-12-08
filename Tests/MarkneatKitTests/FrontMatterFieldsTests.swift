@@ -13,7 +13,6 @@ struct FrontMatterFieldsTests {
         ("title: \"Tab\\there \\u00e9\"", .text("Tab\there é")),
         ("title: \"q\" # c", .text("q")),
         ("title: -5", .text("-5")),
-        ("title: |", .fixed("|")),
         ("title: >-", .fixed(">-")),
         ("title: &a x", .fixed("&a x")),
         ("title: *a", .fixed("*a")),
@@ -21,13 +20,35 @@ struct FrontMatterFieldsTests {
         ("title: [a, b]", .fixed("[a, b]")),
         ("title: a: b", .fixed("a: b")),
         ("title: \"unclosed", .fixed("\"unclosed")),
-        ("title: \"a\\nb\"", .fixed("\"a\\nb\"")),
+        ("title: \"a\\nb\"", .text("a\nb")),
         ("title: ~", .text("")),
         ("title: null # unset", .text("")),
         ("\"quoted key\": v", .text("v"))
     ])
     func readsOneLineValues(line: String, value: FrontMatterFields.Value) throws {
         let fields = try #require(FrontMatterFields(reading: "---\n\(line)\n---"))
+        #expect(fields.fields.map(\.value) == [value])
+    }
+
+    @Test(arguments: [
+        ("about: |", FrontMatterFields.Value.text("")),
+        ("about: |\n  one\n  two", .text("one\ntwo")),
+        ("about: |\n  \n  one", .text("\none")),
+        ("about: |- # note\n    one\n\n    # not a comment\n      two\n  \n", .text("one\n\n# not a comment\n  two")),
+        ("about: |\n\n  one", .text("\none")),
+        ("about: |\n  one\n   \n  two", .text("one\n \ntwo")),
+        ("about: >\n  one\n  two", .fixed("> one two")),
+        ("about: |+\n  one", .fixed("|+ one")),
+        ("about: |2\n   one", .fixed("|2 one")),
+        ("about: |\n    one\n  two", .fixed("| one two")),
+        ("about: |\n    \n  one", .fixed("| one")),
+        ("about: |\n\tone", .fixed("| one")),
+        ("about: |\n  \tone", .fixed("| one")),
+        ("about: |\n  a\tb", .text("a\tb")),
+        ("tags: |\n  a", .fixed("| a"))
+    ])
+    func readsLiteralBlocks(yaml: String, value: FrontMatterFields.Value) throws {
+        let fields = try #require(FrontMatterFields(reading: "---\n\(yaml)\n---"))
         #expect(fields.fields.map(\.value) == [value])
     }
 
@@ -45,6 +66,7 @@ struct FrontMatterFieldsTests {
         ("tags: [rock 'n roll, b] # c", ["rock 'n roll", "b"]),
         ("tags: ['it''s #1', b] # c", ["it's #1", "b"]),
         ("tags: [\"say \\\" #hi\", b] # c", ["say \" #hi", "b"]),
+        ("tags: [\"a\\nb\", c]", ["c"]),
         ("tags: null", []),
         ("tags:", []),
         ("Tags:\n  - travel\n  - 'japan'  \n  # later\n  - food", ["travel", "japan", "food"]),
@@ -56,7 +78,9 @@ struct FrontMatterFieldsTests {
         #expect(fields.tagField != nil)
     }
 
-    @Test(arguments: ["tags: [a, [b]]", "tags:\n  - a\n  - b: c", "tags:\n  - a\n    - b", "tags: {a: b}", "tags: [a, b"])
+    @Test(arguments: [
+        "tags: \"a\\nb\"", "tags:\n  - \"a\\nb\"", "tags: [a, [b]]", "tags:\n  - a\n  - b: c", "tags:\n  - a\n    - b", "tags: {a: b}", "tags: [a, b"
+    ])
     func tagsItCantEditAreFixed(yaml: String) throws {
         let fields = try #require(FrontMatterFields(reading: "---\n\(yaml)\n---"))
         #expect(fields.tagField == nil)
@@ -65,11 +89,11 @@ struct FrontMatterFieldsTests {
     }
 
     @Test
-    func continuedValuesAreFixedAndOwnTheirLines() throws {
+    func continuedValuesOwnTheirLines() throws {
         let text = "---\n# lead\ntitle: A\nabout: |\n  one\n\n  # not a comment\n  two\nlinks:\n  - a\n  - b\n\n# end\n..."
         let fields = try #require(FrontMatterFields(reading: text))
         #expect(fields.fields.map(\.key) == ["title", "about", "links"])
-        #expect(fields.fields.map(\.value) == [.text("A"), .fixed("| one two"), .fixed("- a - b")])
+        #expect(fields.fields.map(\.value) == [.text("A"), .text("one\n\n# not a comment\ntwo"), .fixed("- a - b")])
         #expect(fields.fields.map(\.lines) == [2..<3, 3..<8, 8..<11])
         #expect(fields.title == "A")
     }
@@ -97,7 +121,8 @@ struct FrontMatterFieldsTests {
 
     @Test(arguments: [
         ("title: \"  \"", nil),
-        ("title: |\n  x", nil),
+        ("title: |\n  x", "x"),
+        ("title: |-\n  Kyoto\n\n  in November ", "Kyoto in November"),
         ("Title: Kyoto in November", "Kyoto in November"),
         ("name: x", nil)
     ] as [(String, String?)])

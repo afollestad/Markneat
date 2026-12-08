@@ -1,10 +1,11 @@
 import Foundation
 
-/// Front matter read as the rendered view's header shows it: its top-level fields, each value one line of text, the
-/// `tags` list, or YAML the header leaves as written (`Value.fixed`). Front matter that isn't a mapping of such fields
+/// Front matter read as the rendered view's header shows it: its top-level fields, each value text, the `tags` list, or
+/// YAML the header leaves as written (`Value.fixed`). Front matter that isn't a mapping of such fields
 /// reads as nil, and shows as its YAML.
 ///
-/// It keeps the text's lines, so an edit (`applying(_:)`) rewrites only the lines it changes and every other byte stays.
+/// It keeps the text's lines, so an edit (`applying(_:)`) rewrites only the lines it changes and every other byte stays,
+/// but for lines of only spaces and tabs just after them (`blankSpaces`).
 public struct FrontMatterFields: Sendable, Equatable {
     /// A field by its key and how many fields before it share that key: edits that add or remove lines above it leave
     /// it naming the same field.
@@ -17,7 +18,7 @@ public struct FrontMatterFields: Sendable, Equatable {
         case text(String)
         /// Each tag once, by `tagKey(_:)`, spelled as first written.
         case tags([String])
-        /// YAML the header shows but doesn't edit, on one line: a nested value, a list other than tags, text over many lines.
+        /// YAML the header shows but doesn't edit, on one line.
         case fixed(String)
     }
 
@@ -37,6 +38,8 @@ public struct FrontMatterFields: Sendable, Equatable {
     enum Layout: Sendable, Equatable {
         /// One scalar after the key, or none.
         case scalar(Inline)
+        /// A `|` or `|-` block (`Inline.raw`), its lines at `indent`.
+        case literal(Inline, indent: String)
         /// `tags: [a, b]`, keeping each item as written and the list's spacing.
         case flowTags(Inline, items: [TagItem<String>], separator: String, padding: String)
         /// `tags:` over `- a` lines.
@@ -129,8 +132,8 @@ public struct FrontMatterFields: Sendable, Equatable {
             guard case .text(let text) = field.value else {
                 return nil
             }
-            let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return title.isEmpty ? nil : title
+            let title = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return title.isEmpty ? nil : title.joined(separator: " ")
         }
         return nil
     }
@@ -267,11 +270,11 @@ public struct FrontMatterFields: Sendable, Equatable {
         return rest.endIndex
     }
 
-    /// The scalar `inline` holds, nil for one the header can't show on a line. A YAML null reads as nothing.
+    /// The scalar `inline` holds, nil for one the header can't show. A YAML null reads as nothing.
     static func scalar(_ inline: Inline) -> String? {
         switch inline.style {
         case .single, .double:
-            guard let quoted = YAMLScalar.readQuoted(Substring(inline.raw), from: inline.raw.startIndex), !quoted.value.contains("\n") else {
+            guard let quoted = YAMLScalar.readQuoted(Substring(inline.raw), from: inline.raw.startIndex) else {
                 return nil
             }
             return quoted.value
@@ -281,6 +284,11 @@ public struct FrontMatterFields: Sendable, Equatable {
             }
             return YAMLScalar.nulls.contains(inline.raw) ? "" : inline.raw
         }
+    }
+
+    /// The scalar `inline` holds as a tag: none holds a line break.
+    private static func tagScalar(_ inline: Inline) -> String? {
+        scalar(inline).flatMap { $0.contains("\n") ? nil : $0 }
     }
 
     private static func field(_ id: FieldID, inline: Inline, lines range: Range<Int>, in lines: [String]) -> Field {
@@ -293,6 +301,12 @@ public struct FrontMatterFields: Sendable, Equatable {
             return Field(id: id, value: .fixed(shown.joined(separator: " ")), lines: range, layout: .fixed)
         }
         let isTags = isTagsKey(id.key)
+        if !isTags, inline.style == .plain, inline.raw == "|" || inline.raw == "|-" {
+            guard let block = literalBlock(range.dropFirst().map { lines[$0] }) else {
+                return fixed()
+            }
+            return Field(id: id, value: .text(block.text), lines: range, layout: .literal(inline, indent: block.indent))
+        }
         if !continued.isEmpty {
             guard isTags, inline.raw.isEmpty, let block = blockTags(continued, in: lines) else {
                 return fixed()
@@ -307,13 +321,44 @@ public struct FrontMatterFields: Sendable, Equatable {
             let layout = Layout.flowTags(inline, items: flow.items, separator: flow.separator, padding: flow.padding)
             return Field(id: id, value: .tags(unique(flow.items.compactMap(\.tag))), lines: range, layout: layout)
         }
-        guard let value = scalar(inline) else {
+        guard let value = isTags ? tagScalar(inline) : scalar(inline) else {
             return fixed()
         }
         guard isTags else {
             return Field(id: id, value: .text(value), lines: range, layout: .scalar(inline))
         }
         return Field(id: id, value: .tags(unique(bareTags(value))), lines: range, layout: .bareTags(inline, separator: bareSeparator(value)))
+    }
+
+    /// A `|` block's text, without the line break that ends it, and its lines' indent (two spaces for none); nil for
+    /// lines YAML reads otherwise or not at all.
+    private static func literalBlock(_ lines: [String]) -> (text: String, indent: String)? {
+        let isBlank = { (line: String) in line.allSatisfy { $0 == " " } }
+        guard let first = lines.first(where: { !isBlank($0) }) else {
+            return ("", "  ")
+        }
+        let indent = String(first.prefix { $0 == " " })
+        // libyaml (Jekyll's) rejects a tab after the first line's indent.
+        guard !indent.isEmpty, first.dropFirst(indent.count).first != "\t" else {
+            return nil
+        }
+        var text: [Substring] = []
+        var started = false
+        for line in lines {
+            if isBlank(line) {
+                // Before the block's first line, more spaces than its indent is an error in YAML.
+                guard started || line.count <= indent.count else {
+                    return nil
+                }
+            } else {
+                guard line.hasPrefix(indent) else {
+                    return nil
+                }
+                started = true
+            }
+            text.append(line.dropFirst(indent.count))
+        }
+        return (text.joined(separator: "\n"), indent)
     }
 
     /// A one-line `[…]`'s items, the text between the first two (`, `), and the space inside its brackets.
@@ -363,7 +408,7 @@ public struct FrontMatterFields: Sendable, Equatable {
         // `[]` and a trailing comma's empty item hold no tag.
         items.removeAll { $0.isEmpty }
         let tagged = items.map { item in
-            TagItem(place: item, tag: scalar(inline(head: "", rest: Substring(item))).flatMap { $0.isEmpty ? nil : $0 })
+            TagItem(place: item, tag: tagScalar(inline(head: "", rest: Substring(item))).flatMap { $0.isEmpty ? nil : $0 })
         }
         return FlowList(items: tagged, separator: separators.first ?? ", ", padding: padding)
     }
@@ -383,7 +428,7 @@ public struct FrontMatterFields: Sendable, Equatable {
             }
             dash = line[...indent.endIndex]
             let space = rest.dropFirst().prefix { $0 == " " }
-            guard let tag = scalar(inline(head: "", rest: line[space.endIndex...])) else {
+            guard let tag = tagScalar(inline(head: "", rest: line[space.endIndex...])) else {
                 return nil
             }
             if prefix == nil, !tag.isEmpty {
