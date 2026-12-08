@@ -40,7 +40,7 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     @objc func undo(_ sender: Any?) {
         if let undo = fieldsUndo(), undo.canUndo {
             undo.undo()
-        } else {
+        } else if !holdsNewField {
             documentStep { $0.undo(sender) }
         }
     }
@@ -50,9 +50,15 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     @objc func redo(_ sender: Any?) {
         if let undo = fieldsUndo(), undo.canRedo {
             undo.redo()
-        } else if fieldsUndo()?.canUndo != true {
+        } else if fieldsUndo()?.canUndo != true, !holdsNewField {
             documentStep { $0.redo(sender) }
         }
+    }
+
+    /// Whether the keyboard is in the new field's row with something typed there: a document step would close the row,
+    /// dropping it for a step it has nothing to do with.
+    private var holdsNewField: Bool {
+        editingField?.input?.isNewField == true && Self.fields(in: self).contains { $0.input?.isNewField == true && !$0.stringValue.isEmpty }
     }
 
     /// The input lets go first, holding nothing typed: left as the step puts its caret back, it would commit the text
@@ -76,6 +82,12 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
             (item as? NSMenuItem)?.title = undo?.redoMenuItemTitle ?? "Redo"
             return true
         case #selector(redo(_:)) where undo?.canUndo == true:
+            (item as? NSMenuItem)?.title = "Redo"
+            return false
+        case #selector(undo(_:)) where holdsNewField:
+            (item as? NSMenuItem)?.title = "Undo"
+            return false
+        case #selector(redo(_:)) where holdsNewField:
             (item as? NSMenuItem)?.title = "Redo"
             return false
         case #selector(undo(_:)), #selector(redo(_:)):
@@ -125,8 +137,10 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
         case .newTag:
             -1
         case .value(let id):
-            content.rows.firstIndex { $0.id == id } ?? Int.max - 1
+            content.rows.firstIndex { $0.id == id } ?? Int.max - 2
         case .newField:
+            Int.max - 1
+        case .newFieldValue:
             Int.max
         }
     }

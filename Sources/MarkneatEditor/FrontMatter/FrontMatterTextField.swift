@@ -2,11 +2,16 @@ import AppKit
 import MarkneatKit
 import SwiftUI
 
-/// One of the header's inputs: a field's value, the new tag's, or the new field's name.
+/// One of the header's inputs: a field's value, the new tag's, or the new field's name and value.
 enum FrontMatterInput: Hashable {
     case value(FrontMatterFields.FieldID)
     case newTag
     case newField
+    case newFieldValue
+
+    var isNewField: Bool {
+        self == .newField || self == .newFieldValue
+    }
 }
 
 /// How an input's editing ended: by Return, Tab, Shift-Tab or Esc, or by the keyboard going elsewhere.
@@ -78,8 +83,8 @@ struct FrontMatterTextField: NSViewRepresentable {
             field.placeholderString = placeholder
         }
         field.setAccessibilityLabel(label)
-        // What's typed stays until it ends: this field's value may be the one being changed. A new tag's or field's input
-        // holds only what's typed, which its commit reads once it has ended (`commitLeft`), after a redraw.
+        // What's typed stays until it ends: this field's value may be the one being changed. A new tag's or field's inputs
+        // hold only what's typed, which their commit reads after a redraw (`addNewField`, `commitLeft`).
         if case .value = input, field.currentEditor() == nil, field.stringValue != text {
             field.stringValue = text
         }

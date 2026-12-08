@@ -197,6 +197,7 @@ extension BlockListView {
             editYAML: { [weak self] in self?.editFrontMatterSource() },
             addTag: { [weak self] in self?.beginAddingFrontMatterTag() },
             addField: { [weak self] in self?.beginAddingFrontMatterField() },
+            discardField: { [weak self] in self?.discardNewFrontMatterField() },
             removeTag: { [weak self] tag in self?.removeFrontMatter(.removeTag(tag), named: "Remove Tag") },
             removeField: { [weak self] id in self?.removeFrontMatter(.removeField(id), named: "Remove Field") },
             inputTookKeyboard: { [weak self] in self?.frontMatterInputTookKeyboard() },

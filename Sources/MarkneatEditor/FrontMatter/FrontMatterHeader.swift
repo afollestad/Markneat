@@ -14,7 +14,7 @@ struct FrontMatterHeaderContent: Equatable {
     var rows: [Row] = []
     var isEditable = false
     var theme = EditorTheme()
-    /// The pill a new tag is typed in shows after the tags, and the row a new field is named in after the rows.
+    /// The pill a new tag is typed in shows after the tags, and the row a new field is typed in after the rows.
     var addsTag = false
     var addsField = false
     /// The new tag's input's width (`FrontMatterHeader.newTagWidth(for:theme:)`).
@@ -55,6 +55,7 @@ struct FrontMatterHeaderActions {
     var editYAML: () -> Void = {}
     var addTag: () -> Void = {}
     var addField: () -> Void = {}
+    var discardField: () -> Void = {}
     var removeTag: (String) -> Void = { _ in }
     var removeField: (FrontMatterFields.FieldID) -> Void = { _ in }
     var inputTookKeyboard: () -> Void = {}
@@ -67,7 +68,6 @@ struct FrontMatterHeaderActions {
 struct FrontMatterHeader: View {
     let content: FrontMatterHeaderContent
     let actions: FrontMatterHeaderActions
-    @State private var hoveredRow: FrontMatterFields.FieldID?
 
     private var size: CGFloat {
         content.theme.pointsPerEm
@@ -75,6 +75,11 @@ struct FrontMatterHeader: View {
 
     private var newFieldWidth: CGFloat {
         (size * EditorMetrics.frontMatterNewFieldWidth).rounded()
+    }
+
+    /// What a value keeps clear at its trailing end: room for its input's box, drawn outside the input.
+    private var valueInset: CGFloat {
+        (size * EditorMetrics.frontMatterInputOutset.width).rounded()
     }
 
     private var detailFont: NSFont {
@@ -115,6 +120,9 @@ struct FrontMatterHeader: View {
                         GridRow {
                             // Fixed, as a flexible input would take the width a Grid probes it with.
                             input(.newField, text: "", placeholder: "Name", label: "New field name", width: newFieldWidth)
+                            input(.newFieldValue, text: "", placeholder: "Value", label: "New field value")
+                                .padding(.trailing, valueInset)
+                            removeButton(help: "Discard this field", label: "Discard new field", action: actions.discardField)
                         }
                     }
                 }
@@ -166,20 +174,11 @@ struct FrontMatterHeader: View {
 
     @ViewBuilder
     private func fieldRow(_ row: FrontMatterHeaderContent.Row) -> some View {
-        let hovered = hoveredRow == row.id
-        let hover = { (inside: Bool) in
-            if inside {
-                hoveredRow = row.id
-            } else if hoveredRow == row.id {
-                hoveredRow = nil
-            }
-        }
         GridRow {
             Text(row.id.key)
                 .foregroundStyle(.secondary)
                 // As wide as the new field's input, so the values stay put as one opens, and as a name no wider lands.
                 .frame(minWidth: newFieldWidth, alignment: .leading)
-                .onHover(perform: hover)
                 .contextMenu {
                     if content.isEditable {
                         Button("Remove Field") {
@@ -205,13 +204,11 @@ struct FrontMatterHeader: View {
                     input(.value(row.id), text: row.value, placeholder: "Value", label: row.id.key)
                 }
             }
-            .onHover(perform: hover)
+            .padding(.trailing, valueInset)
             if content.isEditable {
                 removeButton(help: "Remove this field", label: "Remove field \(row.id.key)") {
                     actions.removeField(row.id)
                 }
-                .opacity(hovered ? 1 : 0)
-                .onHover(perform: hover)
             }
         }
     }
@@ -269,7 +266,7 @@ struct FrontMatterHeader: View {
 }
 
 /// An input in its box while it's empty or edits, so a blank one shows where to type and a filled one reads as the
-/// value it holds.
+/// value it holds. A new field's inputs hold nothing of the document, so they stay boxed until it's written.
 private struct FrontMatterInputBox: View {
     let field: FrontMatterTextField
     let theme: EditorTheme
@@ -285,7 +282,7 @@ private struct FrontMatterInputBox: View {
                 if isEditing || field.text.isEmpty {
                     RoundedRectangle(cornerRadius: across)
                         .strokeBorder(
-                            isEditing ? Color(nsColor: theme.accent) : Color(nsColor: .tertiaryLabelColor),
+                            isEditing ? Color(nsColor: theme.accent) : Color(nsColor: .tertiaryLabelColor).opacity(0.6),
                             lineWidth: isEditing ? 1.5 : 1
                         )
                         .padding(.horizontal, -across)

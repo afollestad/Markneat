@@ -10,7 +10,7 @@ public enum InsertCommand: String, Sendable, CaseIterable {
     case codeBlock
     case taskList
     case quote
-    /// A field added to the front matter, which the editor's header writes once it's named.
+    /// A field added to the front matter, which the editor's header writes once its row is left.
     case frontMatter
     /// A marker at the caret and its note, which the editor adds as two edits (`newFootnote(forMarkerIn:)`).
     case footnote

@@ -146,11 +146,11 @@ extension EditorWindowTests {
         #expect(editing.caret?.index == 3 && selected.location == 0 && selected.length > 0)
     }
 
-    @Test(arguments: [InsertCommand.tags, .frontMatter])
-    func aPendingInputReopensEmptyAfterEsc(command: InsertCommand) throws {
+    @Test(arguments: [FrontMatterInput.newTag, .newField, .newFieldValue])
+    func aPendingInputReopensEmptyAfterEsc(input: FrontMatterInput) throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        let input: FrontMatterInput = command == .tags ? .newTag : .newField
+        let command: InsertCommand = input == .newTag ? .tags : .frontMatter
         editing.list.insertBlock(command)
         try Self.type("travel", into: input, editing)
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
@@ -365,9 +365,11 @@ extension EditorWindowTests {
         #expect(editing.markdown == Self.plain)
         try Self.type("date", into: .newField, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
-        #expect(editing.markdown == "---\ndate:\n---\n\n" + Self.plain)
-        #expect(try Self.editingInput(editing) == Self.valueInput(editing, "date"))
+        #expect(editing.markdown == Self.plain)
+        #expect(try Self.editingInput(editing) == .newFieldValue)
+        try Self.type("today", into: .newFieldValue, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
+        #expect(editing.markdown == "---\ndate: today\n---\n\n" + Self.plain)
         #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
     }
 

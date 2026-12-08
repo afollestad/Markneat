@@ -313,7 +313,7 @@ extension DocumentEditTests {
         #expect(document.leaves.count > 2)
     }
 
-    /// The header writes a field or tag once it's named (`editFrontMatter`), and a link is edited in its card.
+    /// The header writes a field or tag once it's entered (`editFrontMatter`), and a link is edited in its card.
     @Test
     func theEditorInsertsItsOwnFieldsTagsAndLinks() {
         var document = MarkdownParser.parse(SourceBuffer("Body\n"))

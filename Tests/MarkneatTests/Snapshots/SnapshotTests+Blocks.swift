@@ -50,7 +50,7 @@ extension SnapshotTests {
         assertBothAppearances(BlockDocument(markdown: Self.blockDocument, revealsFrontMatter: true), size: CGSize(width: 620, height: 600))
     }
 
-    /// The header's inputs for a new tag, after the pills, and a new field's name, under the rows.
+    /// The header's inputs for a new tag, after the pills, and a new field's name and value, under the rows.
     @Test
     @MainActor
     func addingToFrontMatter() {

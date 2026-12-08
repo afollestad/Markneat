@@ -165,15 +165,14 @@ extension BlockListView {
                 return
             }
             move(from: input, end)
-        case .newTag where end == .left, .newField where end == .left:
+        case .newTag where end == .left, .newField where end == .left, .newFieldValue where end == .left:
             // Once the press that took the keyboard ends: what it commits, and its input going, change the header's
             // height, which would move the text the press is placing the caret in, or selecting from.
             afterPressEnds { [weak self] in
-                self?.commitLeft(input)
+                self?.commitLeft(input == .newTag ? .newTag : .newField)
             }
         case .newTag:
-            let tag = text.trimmingCharacters(in: .whitespaces)
-            guard commitAdding(.newTag, end: end, isEmpty: tag.isEmpty, edit: .addTag(tag), named: "Add Tag") else {
+            guard commitNewTag(text.trimmingCharacters(in: .whitespaces), end: end) else {
                 return
             }
             if end == .returned {
@@ -182,32 +181,20 @@ extension BlockListView {
             } else {
                 closeAdding(.newTag, leaving: end)
             }
-        case .newField:
-            newFieldEnded(named: text.trimmingCharacters(in: .whitespaces), end: end, in: header)
+        case .newField, .newFieldValue:
+            newFieldEnded(input, text: text, end: end)
         }
     }
 
-    private func newFieldEnded(named name: String, end: FrontMatterInputEnd, in header: FrontMatterHeaderSession) {
-        guard commitAdding(.newField, end: end, isEmpty: name.isEmpty, edit: .addField(name: name, value: ""), named: "Add Field") else {
-            return
-        }
-        // The new field's value takes the keyboard before the name's input goes.
-        if let added = header.host.content.rows.last(where: { $0.id.key == name }), let field = header.host.field(for: .value(added.id)) {
-            window?.makeFirstResponder(field)
-        } else {
-            leaveFrontMatterHeader()
-        }
-        closeAdding(.newField, leaving: .left)
-    }
-
-    /// Commits what the new tag's or field's input holds once the keyboard left it, its input going first, so the
+    /// Commits what the new tag's input or field's row holds once the keyboard left it, its input going first, so the
     /// header changes height once: read now, as it may have been left more than once.
     private func commitLeft(_ input: FrontMatterInput) {
         // One that took the keyboard back meanwhile stays, and commits as it ends again.
-        guard let header = frontMatterHeader, input == .newTag ? header.addsTag : header.addsField, header.host.editingField?.input != input else {
+        guard let header = frontMatterHeader, input == .newTag ? header.addsTag : header.addsField, !hasKeyboard(input, in: header) else {
             return
         }
         let text = Self.singleLine(header.host.field(for: input)?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+        let value = input == .newField ? newFieldText(.newFieldValue) : ""
         if input == .newTag {
             header.addsTag = false
         } else {
@@ -215,12 +202,12 @@ extension BlockListView {
         }
         header.shown = nil
         mounted[0]?.generation = -1
-        let edit: FrontMatterEdit = input == .newTag ? .addTag(text) : .addField(name: text, value: "")
+        let edit: FrontMatterEdit = input == .newTag ? .addTag(text) : .addField(name: text, value: value)
         // What the press selected across blocks, or whole, stays, past the front matter the commit can make.
         let (selected, blocks) = (selection, blockSelection)
         let count = document?.leaves.count ?? 0
         if text.isEmpty || !commitFrontMatter(edit, named: input == .newTag ? "Add Tag" : "Add Field") {
-            if !text.isEmpty {
+            if !text.isEmpty || !value.isEmpty {
                 NSSound.beep()
             }
             refreshFrontMatterHeader()
@@ -249,14 +236,14 @@ extension BlockListView {
         }
     }
 
-    /// Commits what the new tag's or field's input holds as Return or Tab ends its editing. Returns false when it's done
-    /// with: Esc, or Return or Tab in an empty input, closes it, and an edit refused beeps.
-    private func commitAdding(_ input: FrontMatterInput, end: FrontMatterInputEnd, isEmpty: Bool, edit: FrontMatterEdit, named name: String) -> Bool {
-        if end == .escaped || isEmpty {
-            closeAdding(input, leaving: end)
+    /// Commits the new tag as a key ends its input's editing. Returns false when it's done with: Esc, or a key in an empty
+    /// input, closes it, and an edit refused beeps.
+    private func commitNewTag(_ tag: String, end: FrontMatterInputEnd) -> Bool {
+        if end == .escaped || tag.isEmpty {
+            closeAdding(.newTag, leaving: end)
             return false
         }
-        guard commitFrontMatter(edit, named: name) else {
+        guard commitFrontMatter(.addTag(tag), named: "Add Tag") else {
             NSSound.beep()
             return false
         }
@@ -277,7 +264,7 @@ extension BlockListView {
 
     /// Ends `field`'s editing, dropping what's typed: it shows what the file holds again, which a save may have
     /// committed from it as it was typed in, and the header's content not changing since, no new root view would put back.
-    private func abortEditing(_ field: FrontMatterInputField) {
+    func abortEditing(_ field: FrontMatterInputField) {
         _ = field.abortEditing()
         if case .value(let id)? = field.input {
             field.stringValue = frontMatterHeader?.host.content.rows.first { $0.id == id }?.value ?? field.stringValue
@@ -306,7 +293,7 @@ extension BlockListView {
             return
         }
         // Not given the keyboard again when it has it: that would end its editing, as leaving it.
-        if header.host.editingField?.input == input {
+        if hasKeyboard(input, in: header) {
             if scrolling {
                 scroll(to: nil)
             }
@@ -314,7 +301,9 @@ extension BlockListView {
         }
         // A pending header that closed its input stayed hidden, keeping the input and what was typed in it.
         if !(input == .newTag ? header.addsTag : header.addsField) {
-            header.host.field(for: input)?.stringValue = ""
+            for each in input == .newTag ? [input] : [.newField, .newFieldValue] {
+                header.host.field(for: each)?.stringValue = ""
+            }
         }
         if input == .newTag {
             header.addsTag = true
@@ -337,27 +326,24 @@ extension BlockListView {
         }
     }
 
-    /// Takes the new tag's or field's input away, the keyboard going on as `end` says first: an input removed while it
-    /// has it would drop it to the window. Once the keyboard has left, it goes on the next turn of the run loop, as the
-    /// field still finishes its editing.
-    private func closeAdding(_ input: FrontMatterInput, leaving end: FrontMatterInputEnd) {
+    /// Takes the new tag's or field's input away, the keyboard going on as the key that ended it says first: an input
+    /// removed while it has it would drop it to the window.
+    func closeAdding(_ input: FrontMatterInput, leaving end: FrontMatterInputEnd) {
         switch end {
-        case .left:
-            DispatchQueue.main.async { [weak self] in
-                self?.removeAddingInput(input)
-            }
-            return
         case .tabbed, .backtabbed:
             move(from: input, end, closing: true)
         case .returned, .escaped:
             leaveFrontMatterHeader()
+        case .left:
+            // `frontMatterInputEnded` hands a `.left` end to `commitLeft` instead.
+            return
         }
         removeAddingInput(input)
     }
 
-    private func removeAddingInput(_ input: FrontMatterInput) {
+    func removeAddingInput(_ input: FrontMatterInput) {
         // One that took the keyboard back meanwhile stays: removed, it would drop the keyboard to the window.
-        guard let header = frontMatterHeader, input == .newTag ? header.addsTag : header.addsField, header.host.editingField?.input != input else {
+        guard let header = frontMatterHeader, input == .newTag ? header.addsTag : header.addsField, !hasKeyboard(input, in: header) else {
             return
         }
         if input == .newTag {
@@ -372,33 +358,57 @@ extension BlockListView {
     /// or previous input, and past the last, or by Esc, back to the note. Shift-Tab from the first stays, unless the
     /// input is `closing`.
     private func move(from input: FrontMatterInput, _ end: FrontMatterInputEnd, closing: Bool = false) {
-        guard let host = frontMatterHeader?.host, end != .left else {
+        guard end != .left else {
             return
         }
-        let inputs = end == .returned ? host.inputs().filter(\.isValue) : host.inputs()
+        let next = self.input(after: input, end)
+        if next == nil, end == .backtabbed, !closing {
+            return
+        }
+        focus(next)
+    }
+
+    /// The input `end` moves the keyboard on to from `input`, nil past the first or last. The new field's row is left
+    /// whole, as it goes once left.
+    func input(after input: FrontMatterInput, _ end: FrontMatterInputEnd) -> FrontMatterInput? {
+        guard let host = frontMatterHeader?.host else {
+            return nil
+        }
+        var inputs = host.inputs().filter { $0 == input || !($0.isNewField && input.isNewField) }
+        if end == .returned {
+            inputs = inputs.filter { $0 == input || $0.isValue }
+        }
         let position = inputs.firstIndex(of: input)
-        var next: FrontMatterInput?
         switch end {
         case .returned, .tabbed:
-            next = position.flatMap { $0 + 1 < inputs.count ? inputs[$0 + 1] : nil }
+            return position.flatMap { $0 + 1 < inputs.count ? inputs[$0 + 1] : nil }
         case .backtabbed:
-            next = position.flatMap { $0 > 0 ? inputs[$0 - 1] : nil }
-            if next == nil, !closing {
-                return
-            }
+            return position.flatMap { $0 > 0 ? inputs[$0 - 1] : nil }
         case .escaped, .left:
-            next = nil
+            return nil
         }
-        if let next, let field = host.field(for: next) {
+    }
+
+    /// Gives `input` the keyboard, or with none, the note.
+    func focus(_ input: FrontMatterInput?) {
+        if let input, let field = frontMatterHeader?.host.field(for: input) {
             window?.makeFirstResponder(field)
         } else {
             leaveFrontMatterHeader()
         }
     }
 
+    /// Whether `input` has the keyboard, or for the new field's, either of its row's.
+    func hasKeyboard(_ input: FrontMatterInput, in header: FrontMatterHeaderSession) -> Bool {
+        guard let editing = header.host.editingField?.input else {
+            return false
+        }
+        return editing == input || (editing.isNewField && input.isNewField)
+    }
+
     /// The keyboard goes back to the note: where a command opened the header from, else below the header; with nothing
     /// there, to the canvas.
-    private func leaveFrontMatterHeader() {
+    func leaveFrontMatterHeader() {
         if let back = frontMatterReturnPosition() {
             placeCaretOrTakeKeyboard(at: back)
             return
@@ -422,7 +432,7 @@ extension BlockListView {
     }
 }
 
-private extension BlockListView {
+extension BlockListView {
     /// `text` on one line: a paste can bring line breaks into a single-line field.
     static func singleLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).joined(separator: " ")

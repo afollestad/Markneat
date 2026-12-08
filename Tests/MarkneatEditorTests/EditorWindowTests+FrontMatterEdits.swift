@@ -264,21 +264,101 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
     }
 
-    @Test
-    func aNewFieldsNameGoesOnToItsValue() throws {
+    @Test(arguments: [#selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:))])
+    func aNewFieldsNameGoesOnToItsValueAndBothWriteOnce(key: Selector) throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
         editing.list.beginAddingFrontMatterField()
         #expect(try Self.editingInput(editing) == .newField)
         try Self.type("date", into: .newField, editing)
-        try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
-        #expect(editing.markdown.contains("city: Lisbon\ndate:\n---"))
-        let date = try Self.valueInput(editing, "date")
-        #expect(try Self.editingInput(editing) == date)
-        try Self.type("2026-12-07", into: date, editing)
-        try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
+        try Self.press(key, editing)
+        #expect(editing.markdown == Self.fielded)
+        #expect(try Self.editingInput(editing) == .newFieldValue)
+        try Self.press(#selector(NSResponder.insertBacktab(_:)), editing)
+        #expect(try Self.editingInput(editing) == .newField)
+        try Self.press(key, editing)
+        try Self.type("2026-12-07", into: .newFieldValue, editing)
+        try Self.press(key, editing)
         #expect(editing.markdown.contains("city: Lisbon\ndate: 2026-12-07\n---"))
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
+        #expect(try !Self.host(editing).content.addsField)
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == Self.fielded)
+    }
+
+    /// Nothing of the row's own to undo yet: the document's last step stays, and so does the row.
+    @Test
+    func undoInANewFieldsRowKeepsIt() throws {
+        let editing = Editing(Self.fielded)
+        defer { editing.close() }
+        editing.list.removeFrontMatter(.removeTag("food"), named: "Remove Tag")
+        let removed = editing.markdown
+        editing.list.beginAddingFrontMatterField()
+        try Self.type("date", into: .newField, editing)
+        try Self.press(#selector(NSResponder.insertTab(_:)), editing)
+        let host = try Self.host(editing)
+        let item = NSMenuItem(title: "Undo Remove Tag", action: #selector(FrontMatterHeaderHost.undo(_:)), keyEquivalent: "")
+        #expect(!host.validateUserInterfaceItem(item) && item.title == "Undo")
+        host.undo(nil)
+        #expect(editing.markdown == removed)
+        #expect(try Self.editingInput(editing) == .newFieldValue)
+        #expect(try Self.host(editing).field(for: .newField)?.stringValue == "date")
+    }
+
+    @Test
+    func shiftTabFromANewFieldsNameAddsItAndGoesToTheRowAbove() throws {
+        let editing = Editing(Self.fielded)
+        defer { editing.close() }
+        editing.list.beginAddingFrontMatterField()
+        try Self.type("date", into: .newField, editing)
+        try Self.press(#selector(NSResponder.insertBacktab(_:)), editing)
+        #expect(editing.markdown.contains("city: Lisbon\ndate:\n---"))
+        #expect(try Self.editingInput(editing) == Self.valueInput(editing, "city"))
+    }
+
+    @Test(arguments: [false, true])
+    func discardingANewFieldWritesNothing(pending: Bool) async throws {
+        let markdown = pending ? "Body text.\n" : Self.fielded
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        editing.place(pending ? 0 : 1, 2)
+        editing.list.insertBlock(.frontMatter)
+        try Self.type("date", into: .newField, editing)
+        try Self.type("today", into: .newFieldValue, editing)
+        editing.list.discardNewFrontMatterField()
+        await Self.settle()
+        #expect(editing.markdown == markdown)
+        #expect(editing.list.frontMatterHeader?.addsField == false)
+        #expect(editing.caret == DocumentPosition(index: pending ? 0 : 1, offset: 2))
+    }
+
+    @Test
+    func escInANewFieldsValueWritesNothing() throws {
+        let editing = Editing(Self.fielded)
+        defer { editing.close() }
+        editing.list.beginAddingFrontMatterField()
+        try Self.type("date", into: .newField, editing)
+        try Self.type("today", into: .newFieldValue, editing)
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        #expect(editing.markdown == Self.fielded)
+        #expect(try !Self.host(editing).content.addsField)
+    }
+
+    /// Clicking from the name into the value keeps the row; leaving the row adds both.
+    @Test
+    func leavingANewFieldsRowAddsItWithItsValue() async throws {
+        let editing = Editing(Self.fielded)
+        defer { editing.close() }
+        editing.list.beginAddingFrontMatterField()
+        try Self.type("date", into: .newField, editing)
+        try Self.type("today", into: .newFieldValue, editing)
+        await Self.settle()
+        #expect(editing.markdown == Self.fielded)
+        #expect(try Self.host(editing).content.addsField)
+        editing.place(1, 0)
+        await Self.settle()
+        #expect(editing.markdown.contains("city: Lisbon\ndate: today\n---"))
+        #expect(try !Self.host(editing).content.addsField)
     }
 
     /// A match found in the text before a value typed in the header commits would select the wrong text after it.
@@ -350,16 +430,15 @@ extension EditorWindowTests {
         #expect(editing.controller.keyboardReturn(for: field) === editing.list.canvas)
     }
 
-    /// Add Field again, its name's input still open, leaves the keyboard there.
-    @Test(arguments: ["", "date"])
-    func addFieldAgainKeepsTheNamesInput(name: String) async throws {
+    @Test(arguments: [FrontMatterInput.newField, .newFieldValue], ["", "date"])
+    func addFieldAgainKeepsTheRowsInput(input: FrontMatterInput, text: String) async throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
         editing.list.beginAddingFrontMatterField()
-        try Self.type(name, into: .newField, editing)
+        try Self.type(text, into: input, editing)
         editing.list.beginAddingFrontMatterField()
         await Self.settle()
-        #expect(try Self.editingInput(editing) == .newField)
+        #expect(try Self.editingInput(editing) == input)
         #expect(editing.markdown == Self.fielded)
     }
 
@@ -370,6 +449,9 @@ extension EditorWindowTests {
         editing.list.beginAddingFrontMatterField()
         try Self.type(name, into: .newField, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
+        if !name.isEmpty {
+            try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
+        }
         #expect(editing.markdown == Self.fielded)
         #expect(try Self.editingInput(editing) == (name.isEmpty ? nil : .newField))
     }
