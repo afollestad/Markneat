@@ -39,7 +39,8 @@ if [ "$#" -eq 0 ]; then
   set -- "MarkneatTests.SnapshotTests"
 fi
 
-export SNAPSHOT_ARTIFACTS="$repo_root/.build/snapshot-failures"
+# Its own folder: wiping `test.sh`'s `.build/snapshot-failures` would erase a full run's failures before they're read.
+export SNAPSHOT_ARTIFACTS="$repo_root/.build/snapshot-verify-failures"
 rm -rf "$SNAPSHOT_ARTIFACTS"
 
 if [ "$mode" = record ]; then
