@@ -7,7 +7,7 @@ import SwiftUI
 struct SidebarView: View {
     @Bindable var model: WorkspaceWindowModel
     @State private var drag: SidebarDragController
-    @FocusState private var isSearchFocused: Bool
+    @State private var searchFocus = SidebarSearchFocus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `drag` is for tests, which drive the drag and clicks through it: synthesized mouse events never reach a `List`
@@ -18,7 +18,9 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        Group {
+        // One view, not a `Group`, which would give each branch bars of its own: the search field would lose the
+        // keyboard as the results replace the files.
+        ZStack {
             if model.searchQuery.isEmpty {
                 dragHost(
                     List(selection: selection) {
@@ -37,8 +39,9 @@ struct SidebarView: View {
             }
         }
         // Edit ▸ Find ▸ Find in Workspace… (⇧⌘F) searches every Markdown file's text.
-        .searchable(text: $model.searchQuery, placement: .sidebar, prompt: "Search Workspace")
-        .searchFocused($isSearchFocused)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            SidebarSearchBar(model: model, focus: searchFocus)
+        }
         .onChange(of: model.wantsSearchFocus, initial: true) { takeSearchFocus() }
         .onChange(of: model.wantsListFocus, initial: true) { takeListFocus() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -88,18 +91,15 @@ struct SidebarView: View {
             .onDisappear { drag.teardown() }
     }
 
-    /// Puts the keyboard in the search field for Find in Workspace…, once the field is in the window. The editor's text
-    /// views hold it outside SwiftUI's focus, so the window takes it from them first: typing meant for the field must
-    /// never go into the document.
+    /// Puts the keyboard in the search field for Find in Workspace…, once the field shows. The window takes it from
+    /// the editor first: typing meant for the field must never go into the document meanwhile.
     private func takeSearchFocus() {
         guard model.wantsSearchFocus else {
             return
         }
+        model.wantsSearchFocus = false
         model.hostWindow?.makeFirstResponder(nil)
-        Task {
-            isSearchFocused = true
-            model.wantsSearchFocus = false
-        }
+        searchFocus.ask()
     }
 
     /// Gives the list the keyboard as `wantsListFocus` asks, unless the list isn't showing (the sidebar hidden, search

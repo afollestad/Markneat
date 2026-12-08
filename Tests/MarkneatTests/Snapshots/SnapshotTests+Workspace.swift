@@ -77,7 +77,7 @@ extension SnapshotTests {
         let system = SidebarDragSystem(sleep: { _ in }, isEscapePressed: { false }, isPointerDown: { true }, isOptionPressed: { false })
         // One drag per appearance: the sidebar tears its drag down as it goes, when the light capture's window closes.
         func drag() -> SidebarDragController {
-            let drag = SidebarDragController(model: notes.window, system: system, initialDrag: ("Reading List.md", CGPoint(x: 130, y: 30)))
+            let drag = SidebarDragController(model: notes.window, system: system, initialDrag: ("Reading List.md", CGPoint(x: 130, y: 74)))
             drag.reducesMotion = true
             return drag
         }

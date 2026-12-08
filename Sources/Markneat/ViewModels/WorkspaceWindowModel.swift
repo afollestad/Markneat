@@ -77,8 +77,7 @@ final class WorkspaceWindowModel {
     /// Each file's matches for `searchQuery`, as they stream in, and whether more may come.
     var searchResults: [WorkspaceSearchResult] = []
     var isSearching = false
-    /// Set by Find in Workspace… until the sidebar's search field takes the keyboard, which the sidebar may show only
-    /// later (it was hidden).
+    /// Asks the sidebar's search field for the keyboard, once: the sidebar clears it as it answers.
     var wantsSearchFocus = false
     /// Asks the sidebar's list for the keyboard, once: the sidebar clears it as it answers, giving the list the keyboard
     /// only where `SidebarListFocus` and the list showing allow.
