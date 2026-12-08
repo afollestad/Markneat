@@ -133,6 +133,24 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    @Test
+    func aControlClickSelectsNothing() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try Self.notes(in: app, files: ["Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        let selected = window.selectedPath
+        let drag = Self.drag(window, control: true)
+
+        drag.click("Archive")
+        #expect(window.selectedPath == selected)
+        Self.start(drag, "Archive")
+        drag.sourceEnded("Archive")
+        #expect(drag.isIdle)
+        #expect(window.selectedPath == selected)
+        await window.deactivate()
+    }
+
     /// A sidebar hidden mid-drag drops nothing where its border last showed.
     @Test
     func hidingTheSidebarMidDragDropsNothing() async throws {
@@ -391,12 +409,13 @@ extension WorkspaceWindowModelTests {
         return url
     }
 
-    static func drag(_ window: WorkspaceWindowModel, option: Bool = false) -> SidebarDragController {
+    static func drag(_ window: WorkspaceWindowModel, option: Bool = false, control: Bool = false) -> SidebarDragController {
         SidebarDragController(model: window, system: SidebarDragSystem(
             sleep: { _ in },
             isEscapePressed: { false },
             isPointerDown: { true },
-            isOptionPressed: { option }
+            isOptionPressed: { option },
+            isControlPressed: { control }
         ))
     }
 

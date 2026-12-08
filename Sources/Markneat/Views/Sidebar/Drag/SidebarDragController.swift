@@ -102,7 +102,7 @@ final class SidebarDragController {
     /// A row's click: selects it, and gives the list's table the keyboard, as the table's own click did. Rows take the
     /// click themselves (`sidebarRowClick`), and Control-click is the context menu's.
     func click(_ path: String) {
-        guard isIdle, !NSEvent.modifierFlags.contains(.control) else {
+        guard isIdle, !system.isControlPressed() else {
             return
         }
         model.select(path)

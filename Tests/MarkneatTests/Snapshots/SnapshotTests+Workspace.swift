@@ -74,7 +74,9 @@ extension SnapshotTests {
     func sidebarDraggingIntoAFolder() async throws {
         let notes = try await FieldNotes()
         defer { notes.cleanUp() }
-        let system = SidebarDragSystem(sleep: { _ in }, isEscapePressed: { false }, isPointerDown: { true }, isOptionPressed: { false })
+        let system = SidebarDragSystem(
+            sleep: { _ in }, isEscapePressed: { false }, isPointerDown: { true }, isOptionPressed: { false }, isControlPressed: { false }
+        )
         // One drag per appearance: the sidebar tears its drag down as it goes, when the light capture's window closes.
         func drag() -> SidebarDragController {
             let drag = SidebarDragController(model: notes.window, system: system, initialDrag: ("Reading List.md", CGPoint(x: 130, y: 74)))
