@@ -46,6 +46,7 @@ enum WelcomeTemplate {
     row (or adds one at the end), and Format ▸ Table adds, removes, and aligns rows and columns
     - Copies paste as Markdown into plain text and as formatted text everywhere else
     - ⌘F finds in the open file, and ⌥⌘F replaces; ⇧⌘F searches every file in the workspace
+    - Filter by Tags, beside the sidebar's search, lists only the notes carrying every tag you pick, and searches only them
     - ⇧⌘O opens a file by typing part of its name, the files you opened last listed first
     - ⌥⌘I shows the outline, whose headings take you to their sections; the bar under the file counts its words, and \
     those you've selected
@@ -56,7 +57,8 @@ enum WelcomeTemplate {
     undoes it all at once
     - Misspelled words are underlined as you type, outside code and links; Control-click one for suggestions, \
     ⌘; goes to the next, and Edit ▸ Spelling and Grammar turns checking off, or grammar on
-    - Under each note's name, the sidebar shows a line Apple Intelligence writes about it on this Mac, or its first sentence
+    - Under each note's name, the sidebar shows its tags and a line Apple Intelligence writes about it on this Mac, or its \
+    first sentence
     - Return renames what's selected in the sidebar, and ⌘⌫ moves it to the Trash; there, ⌘Z undoes a rename, a move, \
     a copy, or a trip to the Trash
     - Drag files and folders in the sidebar to move them, or hold Option to copy; Move To and Copy To in their menu \

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatTestSupport
 import SwiftUI
 import Testing
 
@@ -40,6 +41,39 @@ extension SnapshotTests {
 
         assertBothAppearances(SidebarView(model: notes.window), size: CGSize(width: 260, height: 340))
         await notes.window.deactivate()
+    }
+
+    @Test
+    @MainActor
+    func sidebarSearchFilteredWithNoResults() async throws {
+        let notes = try await FieldNotes(tagged: true)
+        defer { notes.cleanUp() }
+        let window = notes.window
+        window.setFiltering(true, by: "travel")
+        window.searchQuery = "struck"
+        await notes.app.clock.waitForSleepers(1)
+        notes.app.clock.advance(by: WorkspaceWindowModel.searchDelay)
+        try await waitUntil { !window.isSearching }
+        #expect(window.searchResults.isEmpty)
+
+        assertBothAppearances(SidebarView(model: window), size: CGSize(width: 260, height: 340))
+        await window.deactivate()
+    }
+
+    /// The filtered state's twin, which offers nothing to clear.
+    @Test
+    @MainActor
+    func sidebarSearchWithNoResults() async throws {
+        let notes = try await FieldNotes(tagged: true)
+        defer { notes.cleanUp() }
+        let window = notes.window
+        window.searchQuery = "nowhere to be found"
+        await notes.app.clock.waitForSleepers(1)
+        notes.app.clock.advance(by: WorkspaceWindowModel.searchDelay)
+        try await waitUntil { !window.isSearching }
+
+        assertBothAppearances(SidebarSearchResults(model: window), size: CGSize(width: 260, height: 220))
+        await window.deactivate()
     }
 
     @Test

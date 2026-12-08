@@ -236,6 +236,72 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func searchFindsOnlyWhatTheFilterListsAndFollowsItsChanges() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = try await taggedWindow(app)
+        window.setFiltering(true, by: "japan")
+        window.searchQuery = "#"
+        try await settleSearch(window, app: app)
+        #expect(window.searchResults.map(\.path) == ["Recipes/Miso.md", "Trips/Kyoto.md"])
+
+        window.setFiltering(true, by: "travel")
+        #expect(window.isSearching)
+        try await settleSearch(window, app: app)
+        #expect(window.searchResults.map(\.path) == ["Trips/Kyoto.md"])
+
+        // A note ⌘N made is listed, so searched too.
+        await window.newFile(in: "")
+        let made = try #require(window.openFile)
+        // Naming it after its line would sleep on the clock the search's pause does.
+        app.services.workspaceState.setAutoNamed(false, made, in: window.workspace)
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# Ramen\n".utf8).write(to: notes.appendingPathComponent(made))
+        window.searchQuery = "# "
+        try await settleSearch(window, app: app)
+        #expect(window.searchResults.map(\.path) == ["Trips/Kyoto.md", made])
+
+        window.clearTagFilters()
+        #expect(window.isSearching)
+        try await settleSearch(window, app: app)
+        let all = ["Lisbon.md", "Plain.md", "Recipes/Miso.md", "Trips/Kyoto.md", "Welcome.md"]
+        #expect(window.searchResults.map(\.path).filter { $0 != made } == all)
+        await window.deactivate()
+    }
+
+    @Test
+    func aFilteredSearchWaitsForEveryNotesTags() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = try await taggedWindow(app)
+        let root = try #require(window.root)
+        window.searchQuery = "#"
+        try await settleSearch(window, app: app)
+        #expect(window.searchResults.count == 5)
+
+        window.tagIndex?.stop()
+        let index = WorkspaceTagIndex(root: root, storeURL: app.services.profile.tagIndexURL(for: window.workspace), clock: app.tagClock)
+        window.tagIndex = index
+        window.setFiltering(true, by: "japan")
+        await app.clock.waitForSleepers(1)
+        app.clock.advance(by: WorkspaceWindowModel.searchDelay)
+        try await waitUntil { window.searchResults.isEmpty }
+        #expect(window.isSearching)
+
+        index.reconcile(with: try #require(window.fileIndex))
+        await index.load()
+        try await waitUntil { !window.isSearching }
+        #expect(window.searchResults.map(\.path) == ["Recipes/Miso.md", "Trips/Kyoto.md"])
+        await window.deactivate()
+    }
+
+    private func settleSearch(_ window: WorkspaceWindowModel, app: TestApp) async throws {
+        await app.clock.waitForSleepers(1)
+        app.clock.advance(by: WorkspaceWindowModel.searchDelay)
+        try await waitUntil { !window.isSearching }
+    }
+
+    @Test
     func theOpenNoteEditedAwayLeavesOnceAnotherOpens() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

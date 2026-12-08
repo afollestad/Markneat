@@ -34,13 +34,24 @@ struct SidebarSearchResults: View {
                 if model.isSearching {
                     ProgressView()
                         .controlSize(.small)
-                } else {
+                        .accessibilityLabel("Searching")
+                } else if model.tagFilters.isEmpty {
                     CompactEmptyState(
                         systemImage: "magnifyingglass",
                         title: "No Results",
                         message: "No Markdown file in this workspace holds that text."
                     ) {
                         EmptyView()
+                    }
+                } else {
+                    CompactEmptyState(
+                        systemImage: "magnifyingglass",
+                        title: "No Results",
+                        message: model.tagFilters.count == 1
+                            ? "No note tagged “\(model.tagFilters[0])” holds that text."
+                            : "No note carrying all of these tags holds that text."
+                    ) {
+                        Button("Clear Filters") { model.clearTagFilters() }
                     }
                 }
             }

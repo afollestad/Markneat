@@ -54,6 +54,9 @@ extension WorkspaceWindowModel {
     func tagFiltersChanged() {
         keptOpenFile = nil
         services.workspaceState.update(workspace) { $0.tagFilters = tagFilters }
+        if !searchQuery.isEmpty {
+            searchQueryChanged()
+        }
     }
 
     /// The notes carrying every tag filtered by, in Finder's order. The open note stays while its tags are edited away,

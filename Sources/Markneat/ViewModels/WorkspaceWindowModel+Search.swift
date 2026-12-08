@@ -120,9 +120,18 @@ extension WorkspaceWindowModel {
                 self?.isSearching = false
                 return
             }
+            let files = await self?.searchedFiles(in: index)
+            guard !Task.isCancelled else {
+                return
+            }
+            guard let files else {
+                self?.searchResults = []
+                self?.isSearching = false
+                return
+            }
             self?.searchResults = []
             var results: [WorkspaceSearchResult] = []
-            for await result in WorkspaceSearcher.search(query, in: index.files, root: index.root) {
+            for await result in WorkspaceSearcher.search(query, in: files, root: index.root) {
                 guard !Task.isCancelled else {
                     return
                 }
@@ -134,6 +143,28 @@ extension WorkspaceWindowModel {
             }
             self?.isSearching = false
         }
+    }
+
+    /// `index`'s files, or with tags filtered by, the notes `filteredFiles()` lists, once the tag index has read every
+    /// file: searching all to drop the rest after would spend `WorkspaceSearcher.maxMatches` on them. `nil` once the
+    /// tag index is dropped.
+    private func searchedFiles(in index: WorkspaceFileIndex) async -> [String]? {
+        guard !tagFilters.isEmpty else {
+            return index.files
+        }
+        // The last search's, maybe of files the filter now leaves out, would show meanwhile with no spinner.
+        if tagIndex?.isComplete == false {
+            searchResults = []
+        }
+        for await isComplete in Observations({ [weak self] in self?.tagIndex?.isComplete }) {
+            guard let isComplete, !Task.isCancelled else {
+                return nil
+            }
+            if isComplete {
+                return filteredFiles().map(\.relativePath)
+            }
+        }
+        return nil
     }
 
     /// Opens `result`'s file and selects `match` in it, in whichever mode shows it, once the file has loaded: where its
