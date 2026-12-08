@@ -172,7 +172,7 @@ struct SidebarEmptyStates: View {
 
     var body: some View {
         if model.root == nil {
-            CompactEmptyState(
+            EmptyState(
                 systemImage: "questionmark.folder",
                 title: "Folder Not Found",
                 message: "This workspace's folder was moved or deleted."
@@ -180,15 +180,13 @@ struct SidebarEmptyStates: View {
                 Button(MenuCommand.open.title) { Task { await model.chooseAndOpen() } }
             }
         } else if model.rootUnreadable {
-            CompactEmptyState(
+            EmptyState(
                 systemImage: "lock.trianglebadge.exclamationmark",
                 title: "Can't Read This Folder",
                 message: "Markneat may need permission to open it. Check Privacy & Security in System Settings."
-            ) {
-                EmptyView()
-            }
+            )
         } else if model.tree?.isLoaded("") == true, model.children(of: "").isEmpty {
-            CompactEmptyState(
+            EmptyState(
                 systemImage: "doc.text",
                 title: "No Markdown Files",
                 message: "Markdown files and folders in this workspace show here."

@@ -27,7 +27,7 @@ struct SidebarFilteredEmptyStates: View {
             SidebarEmptyStates(model: model)
         } else if model.filteredFiles().isEmpty {
             if model.tagIndex?.isComplete == true {
-                CompactEmptyState(
+                EmptyState(
                     systemImage: "tag",
                     title: "No Matching Notes",
                     message: model.tagFilters.count == 1

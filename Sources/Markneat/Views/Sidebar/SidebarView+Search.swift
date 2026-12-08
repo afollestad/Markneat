@@ -36,15 +36,13 @@ struct SidebarSearchResults: View {
                         .controlSize(.small)
                         .accessibilityLabel("Searching")
                 } else if model.tagFilters.isEmpty {
-                    CompactEmptyState(
+                    EmptyState(
                         systemImage: "magnifyingglass",
                         title: "No Results",
                         message: "No Markdown file in this workspace holds that text."
-                    ) {
-                        EmptyView()
-                    }
+                    )
                 } else {
-                    CompactEmptyState(
+                    EmptyState(
                         systemImage: "magnifyingglass",
                         title: "No Results",
                         message: model.tagFilters.count == 1

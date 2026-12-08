@@ -19,39 +19,3 @@ struct BadgeTint: ShapeStyle {
         environment.backgroundProminence == .increased ? Color(nsColor: .alternateSelectedControlTextColor) : color
     }
 }
-
-/// An icon, a title, a sentence, and actions, sized for a sidebar or a small pane.
-struct CompactEmptyState<Actions: View>: View {
-    let systemImage: String
-    let title: String
-    let message: String
-    private let actions: Actions
-
-    init(systemImage: String, title: String, message: String, @ViewBuilder actions: () -> Actions) {
-        self.systemImage = systemImage
-        self.title = title
-        self.message = message
-        self.actions = actions()
-    }
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.system(size: 26))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.headline)
-            Text(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 6) {
-                actions
-            }
-            .controlSize(.small)
-        }
-        .padding(AppMetrics.paneInset)
-        .frame(maxWidth: 300)
-    }
-}

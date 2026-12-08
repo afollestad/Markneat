@@ -12,10 +12,11 @@ struct DocumentPane: View {
             switch document.content {
             case .elsewhere:
                 PlaceholderPane {
-                    CompactEmptyState(
+                    EmptyState(
                         systemImage: "macwindow.on.rectangle",
                         title: "Open in Another Window",
-                        message: "Another window is showing this file."
+                        message: "Another window is showing this file.",
+                        size: .pane
                     ) {
                         Button("Show") { model.showOwningWindow() }
                     }
@@ -25,7 +26,7 @@ struct DocumentPane: View {
             }
         } else {
             PlaceholderPane {
-                CompactEmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file in the sidebar, or make a new one.") {
+                EmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file in the sidebar, or make a new one.", size: .pane) {
                     Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
                         .disabled(model.root == nil)
                 }
@@ -43,9 +44,7 @@ private struct SessionPane: View {
     var body: some View {
         if case .failed(let failure) = session.phase {
             PlaceholderPane {
-                CompactEmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure)) {
-                    EmptyView()
-                }
+                EmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure), size: .pane)
             }
         } else if session.phase == .ready || (session.phase == .loading && session.preview != nil) {
             // One branch for a large file's start while the rest parses and for the whole file, so the rendered view

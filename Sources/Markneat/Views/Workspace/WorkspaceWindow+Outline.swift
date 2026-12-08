@@ -14,15 +14,11 @@ struct OutlinePane: View {
                 .id(ObjectIdentifier(document))
         } else if model.document?.session?.phase == .loading {
             // A large file's start may already show; its headings come with the whole file.
-            CompactEmptyState(systemImage: "list.bullet.indent", title: "Opening…", message: "The headings show once the file has opened.") {
-                EmptyView()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyState(systemImage: "list.bullet.indent", title: "Opening…", message: "The headings show once the file has opened.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            CompactEmptyState(systemImage: "list.bullet.indent", title: "No Outline", message: "Open a file to see its headings.") {
-                EmptyView()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyState(systemImage: "list.bullet.indent", title: "No Outline", message: "Open a file to see its headings.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -42,9 +38,7 @@ private struct OutlineList: View {
         }
         .overlay {
             if headings.isEmpty, document.hasReadHeadings {
-                CompactEmptyState(systemImage: "list.bullet.indent", title: "No Headings", message: "Headings in this file show here.") {
-                    EmptyView()
-                }
+                EmptyState(systemImage: "list.bullet.indent", title: "No Headings", message: "Headings in this file show here.")
             }
         }
         // Through `document`, which is observed: `contentGeneration` alone isn't, and an edit would never run this body.
