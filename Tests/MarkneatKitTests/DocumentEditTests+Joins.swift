@@ -69,6 +69,18 @@ extension DocumentEditTests {
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(expected))))
     }
 
+    @Test(arguments: [
+        ("-\nIntro\n| a | b |\n| - | - |\n", "- Intro\n\n| a | b |\n| - | - |\n"),
+        (">\nIntro\n| a | b |\n| - | - |\n", "> Intro\n\n| a | b |\n| - | - |\n"),
+        (">\nIntro\n> q\n", "> Intro\n\n> q\n")
+    ])
+    func aParagraphJoiningAnEmptyContainerKeepsTheBlockBelowApart(source: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(source))
+        #expect(document.mergeWithPrevious(at: 1) == DocumentPosition(index: 0, offset: 0))
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+    }
+
     /// Backspace joins no table row to the block before, as the editor's doesn't: the row would lose its cells, and
     /// the rows after a header their header.
     @Test

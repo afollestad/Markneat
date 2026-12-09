@@ -146,6 +146,8 @@ extension MarkdownDocument {
             )
         }
         setContainers(at: index, containers.appending(.listItem(item)))
+        // A table written tight under the item would read as lazy lines of its text.
+        predecessorChanged(at: index + 1)
         if item.marker.isOrdered {
             restructuredLists.insert(item.listID)
         }

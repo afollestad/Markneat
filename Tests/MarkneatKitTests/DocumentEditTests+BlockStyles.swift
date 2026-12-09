@@ -82,7 +82,9 @@ extension DocumentEditTests {
         ("1. a\n\nx\n", .taskList, 1..<2, "1. a\n2. [ ] x\n"),
         ("3) a\n\nx\n", .taskList, 1..<2, "3) a\n4) [ ] x\n"),
         // An item and a paragraph: the paragraph joins the item's list.
-        ("- a\n\nx\n", .bulletedList, 0..<2, "- a\n- x\n")
+        ("- a\n\nx\n", .bulletedList, 0..<2, "- a\n- x\n"),
+        ("Intro\n| a | b |\n| - | - |\n", .bulletedList, 0..<1, "- Intro\n\n| a | b |\n| - | - |\n"),
+        ("> Intro\n> | a | b |\n> | - | - |\n", .bulletedList, 0..<1, "> - Intro\n>\n> | a | b |\n> | - | - |\n")
     ])
     func listStylesMakeOrRestyleItems(markdown: String, style: BlockStyle, range: Range<Int>, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))

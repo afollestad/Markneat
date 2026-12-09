@@ -136,8 +136,7 @@ extension MarkdownDocument {
             removeLeaves((index - 1)..<index)
             return DocumentPosition(index: index - 1, offset: 0)
         case .empty:
-            setContainers(at: index, previous.containers)
-            removeLeaves((index - 1)..<index)
+            joinIntoEmptyBlock(at: index)
             return DocumentPosition(index: index - 1, offset: 0)
         case .paragraph where content(at: index - 1).length == 0:
             // An empty paragraph before (the one Return at a block's start leaves, or the item Return at an item's end
@@ -168,6 +167,13 @@ extension MarkdownDocument {
             }
             return DocumentPosition(index: index - 1, offset: joinedLength)
         }
+    }
+
+    private mutating func joinIntoEmptyBlock(at index: Int) {
+        setContainers(at: index, leaves[index - 1].containers)
+        removeLeaves((index - 1)..<index)
+        // A table or quote written tight under it would read as more of its text.
+        predecessorChanged(at: index)
     }
 
     /// The index of the block the last split pushed down (Return at its start), while nothing has changed since: joining
