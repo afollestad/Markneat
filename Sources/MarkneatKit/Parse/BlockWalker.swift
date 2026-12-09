@@ -82,19 +82,16 @@ struct BlockWalker {
                 appendLeaf(.raw(.footnoteDefinition), node: node, path: path, span: span, summary: .zero)
                 measureTextLeaf()
             } else {
-                appendInlineLeaf(.paragraph, node: node, path: path, span: span)
+                let measured = appendInlineLeaf(.paragraph, node: node, path: path, span: span)
                 if !foldParagraphIntoFootnote() {
                     splitLeadingDefinitions()
                 }
+                if !measured {
+                    readLastAsSource(ifStill: .paragraph)
+                }
             }
         case CMARK_NODE_HEADING:
-            let style: HeadingStyle = node.isSetextHeading ? .setext : .atx(closed: headingIsClosed(node))
-            appendInlineLeaf(.heading(level: node.headingLevel, style: style), node: node, path: path, span: span)
-            if style == .setext {
-                trimTrailingBlankLines()
-                trimLinePastUnderline()
-                splitLeadingDefinitions()
-            }
+            walkHeading(node, path: path, span: span)
         case CMARK_NODE_CODE_BLOCK:
             let style = codeStyle(node)
             appendLeaf(.code(style), node: node, path: path, span: span, summary: .zero)
@@ -137,12 +134,27 @@ struct BlockWalker {
         leaves.append(last)
     }
 
+    private mutating func walkHeading(_ node: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) {
+        let style: HeadingStyle = node.isSetextHeading ? .setext : .atx(closed: headingIsClosed(node))
+        let kind = LeafKind.heading(level: node.headingLevel, style: style)
+        let measured = appendInlineLeaf(kind, node: node, path: path, span: span)
+        if style == .setext {
+            trimTrailingBlankLines()
+            trimLinePastUnderline()
+            splitLeadingDefinitions()
+        }
+        if !measured {
+            readLastAsSource(ifStill: kind)
+        }
+    }
+
     /// Appends a paragraph or heading measured from `node`'s inlines. One of `minimumTextBytes` or more is read as its display
     /// text instead, which the leaf keeps (`MarkdownDocument.parsedText(of:)`) rather than the editor parsing it again.
-    private mutating func appendInlineLeaf(_ kind: LeafKind, node: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) {
+    /// `false`, the leaf unmeasured, where the inlines nest past `InlineParser.maximumDepth`.
+    private mutating func appendInlineLeaf(_ kind: LeafKind, node: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) -> Bool {
         appendLeaf(kind, node: node, path: path, span: span, summary: .zero)
-        guard var last = leaves.popLast() else {
-            return
+        guard !node.nestsDeeper(than: InlineParser.maximumDepth), var last = leaves.popLast() else {
+            return false
         }
         defer { leaves.append(last) }
         // Not a paragraph a table split off (no position, `startLine(of:at:)`): cmark-gfm read its `\|`s as `|`s.
@@ -153,10 +165,20 @@ struct BlockWalker {
             if !builder.needsSource {
                 last.summary = InlineMeasure.measureText(builder.text, wordText: PlainTextProjection.blanking(builder.rawRanges, in: builder.text))
                 texts[last.lines.lowerBound] = builder.text
-                return
+                return true
             }
         }
         last.summary = measure(node)
+        return true
+    }
+
+    /// Makes the last leaf one raw leaf of its source, unless a fold or split already changed its kind.
+    private mutating func readLastAsSource(ifStill kind: LeafKind) {
+        guard leaves.last?.kind == kind else {
+            return
+        }
+        leaves[leaves.count - 1].kind = .raw(.unsupported)
+        measureTextLeaf()
     }
 
     /// Walks the children of a container spanning `lines`, each limited to end before the next one starts, and claims
@@ -269,6 +291,13 @@ struct BlockWalker {
     }
 
     private mutating func walkTable(_ table: CMarkNode, path: ContainerPath, span: (start: Int, last: Int)) {
+        // A row, then its cells, then their inlines.
+        guard !table.nestsDeeper(than: InlineParser.maximumDepth + 2) else {
+            appendLeaf(.raw(.unsupported), node: table, path: path, span: span, summary: .zero)
+            trimTrailingBlankLines()
+            measureTextLeaf()
+            return
+        }
         let shape = TableShape(id: identifiers.make(), alignments: table.tableAlignments)
         for row in table.children {
             guard row.isTableHeaderRow else {

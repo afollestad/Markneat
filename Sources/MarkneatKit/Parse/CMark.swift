@@ -144,10 +144,38 @@ struct CMarkNode {
         return result
     }
 
+    /// Whether more than `limit` nodes nest one inside another below this one (`*x*` in a paragraph is one), read in a
+    /// loop: what it guards reads the tree recursively.
+    func nestsDeeper(than limit: Int) -> Bool {
+        var depth = 0
+        var node = firstChild
+        while let current = node {
+            if let child = current.firstChild {
+                depth += 1
+                guard depth <= limit else {
+                    return true
+                }
+                node = child
+                continue
+            }
+            var climbing = current
+            while climbing.next == nil {
+                guard depth > 0, let parent = climbing.parent else {
+                    return false
+                }
+                depth -= 1
+                climbing = parent
+            }
+            node = climbing.next
+        }
+        return false
+    }
+
     /// Nodes sit wherever the allocator put them, so reading each costs a cache miss: reading a 10 MB paragraph's
     /// hundreds of thousands all again takes milliseconds each time, so walks read them once where they can.
     var firstChild: CMarkNode? { cmark_node_first_child(pointer).map(CMarkNode.init) }
     var next: CMarkNode? { cmark_node_next(pointer).map(CMarkNode.init) }
+    var parent: CMarkNode? { cmark_node_parent(pointer).map(CMarkNode.init) }
     /// A code span's opening backticks, which its reported start comes after.
     var backtickCount: Int { Int(cmark_node_get_backtick_count(pointer)) }
 

@@ -7,6 +7,10 @@ import Foundation
 /// builds inline structures for blocks nobody looks at. Reference links still resolve against the definitions the block
 /// refers to.
 public enum InlineParser {
+    /// Inline nodes nested deeper read as their source: building and measuring recurse once a level, and a word in
+    /// hundreds of `*`s overflows a task thread's stack.
+    static let maximumDepth = 32
+
     public static func parse(_ content: [UInt8], references: ReferenceTable) -> InlineContent {
         guard !content.isEmpty else {
             return .empty
@@ -27,6 +31,9 @@ public enum InlineParser {
         let tree = inlineTree(input, references: references, footnotes: footnotes)
         // Nodes point into the tree, so it must stay alive while the builder reads them.
         return withExtendedLifetime(tree) {
+            guard !tree.root.nestsDeeper(than: maximumDepth) else {
+                return asWritten(input)
+            }
             let layout = lineLayout(of: tree.root, in: input.bytes)
             var builder = InlineBuilder(
                 content: input.bytes,
@@ -86,18 +93,25 @@ public enum InlineParser {
             return ("", [])
         }
         let input = CMarkInput(content)
-        var read = textOnly(input, references: references, footnotes: namesFootnote(in: input.bytes, references: references))
-        if read.misplacesFootnoteReference {
-            read = textOnly(input, references: references, footnotes: false)
+        let footnotes = namesFootnote(in: input.bytes, references: references)
+        guard var read = textOnly(input, references: references, footnotes: footnotes) else {
+            let text = asWritten(input).text
+            return (text, [0..<text.utf16.count])
+        }
+        if read.misplacesFootnoteReference, let unplaced = textOnly(input, references: references, footnotes: false) {
+            read = unplaced
         }
         return read.needsSource ? nil : (read.text, read.rawRanges)
     }
 
     /// A text-only build of `input`; with `footnotes`, given the line layout that places their references, a walk of
-    /// the tree's breaks far cheaper than the whole build.
-    private static func textOnly(_ input: CMarkInput, references: ReferenceTable, footnotes: Bool) -> InlineBuilder {
+    /// the tree's breaks far cheaper than the whole build. `nil` past `maximumDepth`.
+    private static func textOnly(_ input: CMarkInput, references: ReferenceTable, footnotes: Bool) -> InlineBuilder? {
         let tree = inlineTree(input, references: references, textOnly: true, footnotes: footnotes)
         return withExtendedLifetime(tree) {
+            guard !tree.root.nestsDeeper(than: maximumDepth) else {
+                return nil
+            }
             var builder = InlineBuilder(textOf: input.bytes)
             if footnotes {
                 let layout = lineLayout(of: tree.root, in: input.bytes)
@@ -106,6 +120,13 @@ public enum InlineParser {
             builder.build(tree.root)
             return builder
         }
+    }
+
+    /// `input` as written, one raw span.
+    private static func asWritten(_ input: CMarkInput) -> InlineContent {
+        let text = String(utf8: input.bytes)
+        let range = 0..<text.utf16.count
+        return InlineContent(text: text, spans: [InlineSpan(range, .raw)], origins: [InlineOrigin(displayRange: range, source: text)])
     }
 
     /// `input` parsed by cmark's inline parser into a paragraph node; `textOnly`, only as far as its text, and with
