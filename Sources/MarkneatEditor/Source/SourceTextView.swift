@@ -37,6 +37,37 @@ final class SourceTextView: NSTextView {
         history
     }
 
+    /// Edit ▸ Undo and Redo stop here: past the view, the window answers them from its own manager, which holds the
+    /// sidebar's file steps and never this view's. A composition lands first, as in `BlockListView.undo()`.
+    @objc func undo(_ sender: Any?) {
+        guard isEditable else {
+            return
+        }
+        commitComposition()
+        history.undo()
+    }
+
+    @objc func redo(_ sender: Any?) {
+        guard isEditable else {
+            return
+        }
+        history.redo()
+    }
+
+    /// Whether Edit ▸ Undo or Redo can run, titled for the step it would take; `nil` for any other item.
+    func validateUndo(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
+        switch item.action {
+        case #selector(undo(_:)):
+            (item as? NSMenuItem)?.title = history.undoMenuItemTitle
+            return isEditable && history.canUndo
+        case #selector(redo(_:)):
+            (item as? NSMenuItem)?.title = history.redoMenuItemTitle
+            return isEditable && history.canRedo
+        default:
+            return nil
+        }
+    }
+
     #if DEBUG
     override var shouldDrawInsertionPoint: Bool {
         !LocalEventMonitors.isLocked && super.shouldDrawInsertionPoint

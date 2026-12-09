@@ -41,6 +41,32 @@ extension EditorWindowTests {
     }
 
     @Test
+    func sourceUndoMenuReachesTheViewsOwnHistory() throws {
+        let controller = SourceEditorController()
+        controller.load("word\n")
+        let host = Self.host(controller)
+        defer { host.close() }
+        let view = try #require(controller.textView)
+        let undo = try #require(view.undoManager)
+        undo.groupsByEvent = false
+        let undoItem = Self.item(0, action: #selector(SourceTextView.undo(_:)))
+        let redoItem = Self.item(0, action: #selector(SourceTextView.redo(_:)))
+        #expect(!view.validateUserInterfaceItem(undoItem))
+        view.setSelectedRange(NSRange(location: 0, length: 4))
+        undo.beginUndoGrouping()
+        view.formatInline(Self.item(EditorCommandTag.of(.bold)))
+        undo.endUndoGrouping()
+        #expect(view.validateUserInterfaceItem(undoItem))
+        #expect(undoItem.title == "Undo Bold")
+        view.undo(undoItem)
+        #expect(view.string == "word\n")
+        #expect(view.validateUserInterfaceItem(redoItem))
+        #expect(redoItem.title == "Redo Bold")
+        view.redo(redoItem)
+        #expect(view.string == "**word**\n")
+    }
+
+    @Test
     func sourceCommandsLandACompositionFirst() throws {
         let controller = SourceEditorController()
         controller.load("word \n")

@@ -32,7 +32,7 @@ extension SourceTextView {
     /// in a file that can change, and never as Hide Spelling and Grammar, AppKit's title for the item while the panel shows.
     /// Format and Insert items are `validateFormattingItem(_:)`'s.
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if let valid = validateFormattingItem(item) {
+        if let valid = validateFormattingItem(item) ?? validateUndo(item) {
             return valid
         }
         switch item.action {
