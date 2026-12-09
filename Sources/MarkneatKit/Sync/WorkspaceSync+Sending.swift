@@ -93,6 +93,9 @@ extension WorkspaceSync {
             transport.enqueue([.save(id)])
         case .tooLarge:
             break
+        case .permissionDenied:
+            // Never delivered: only the shared database's results carry it (`CloudKitSendResults.permissionDenied`).
+            break
         case .failed(let id, let message, let offline):
             // The engine retries it once the network is back, perhaps before fetching, so Welcome waits for a fetch first
             // (`mayGoOut`).

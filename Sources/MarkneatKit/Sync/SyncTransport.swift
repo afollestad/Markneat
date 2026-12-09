@@ -45,6 +45,8 @@ enum SyncSendResult: Sendable {
     /// The server no longer has the record this save expected.
     case missingOnServer(SyncRecordID)
     case tooLarge(SyncRecordID)
+    /// Refused because this account may no longer change another person's note, as when they made its share view only.
+    case permissionDenied(SyncRecordID)
     /// Worth trying again later: the network (`offline`), a quota, a busy server.
     case failed(SyncRecordID?, String, offline: Bool = false)
 
@@ -52,7 +54,7 @@ enum SyncSendResult: Sendable {
     var recordID: SyncRecordID? {
         switch self {
         case .saved(let record): record.id
-        case .deleted(let id), .conflict(let id, _), .zoneMissing(let id), .missingOnServer(let id), .tooLarge(let id): id
+        case .deleted(let id), .conflict(let id, _), .zoneMissing(let id), .missingOnServer(let id), .tooLarge(let id), .permissionDenied(let id): id
         case .failed(let id, _, _): id
         case .zoneSaved, .zoneDeleted, .zoneSaveFailed: nil
         }

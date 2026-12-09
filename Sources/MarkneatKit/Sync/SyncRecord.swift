@@ -188,6 +188,10 @@ struct SyncRecord: Equatable, Sendable {
     /// When the server first saved the record, the same for each of its versions: one made again, as a workspace's
     /// record in a zone deleted and made again under its name, has a later one.
     var serverCreatedAt: Date?
+    /// The record name of the note whose share holds this one, a file it embeds (`CKRecord.parent`), in the same zone.
+    var parent: String?
+    /// The record name of a shared note's share (`CKRecord.share`), which only saving the share sets.
+    var shareName: String?
 
     init(
         id: SyncRecordID,
@@ -199,7 +203,9 @@ struct SyncRecord: Equatable, Sendable {
         systemFields: Data? = nil,
         serverModifiedAt: Date? = nil,
         changeTag: String? = nil,
-        serverCreatedAt: Date? = nil
+        serverCreatedAt: Date? = nil,
+        parent: String? = nil,
+        shareName: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -211,6 +217,8 @@ struct SyncRecord: Equatable, Sendable {
         self.serverModifiedAt = serverModifiedAt
         self.changeTag = changeTag
         self.serverCreatedAt = serverCreatedAt
+        self.parent = parent
+        self.shareName = shareName
     }
 
     /// When the edit happened, as far as a merge may trust it.

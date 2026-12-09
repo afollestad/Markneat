@@ -30,6 +30,24 @@ extension WorkspaceSyncTests {
         try await waitUntil { macB.read("Asked.md") == "from A\n" }
     }
 
+    /// A file a shared note embeds stays in its share when this Mac edits it, which sends it from the server's last version.
+    @Test
+    func anEditKeepsAFileInItsShare() async throws {
+        try macA.write("image\n", "Image.md")
+        await macA.sync()
+        let id = try #require(cloud.records.values.first { String(bytes: $0.payload, encoding: .utf8)?.contains("Image.md") == true }?.id)
+        var shared = try #require(cloud.record(id))
+        shared.parent = "file-note"
+        cloud.plant(shared)
+        await macA.sync()
+
+        try macA.write("edited\n", "Image.md")
+        await macA.sync()
+
+        #expect(cloud.files(in: .notes)["Image.md"] == "edited\n")
+        #expect(cloud.record(id)?.parent == "file-note")
+    }
+
     @Test
     func aRenameThatChangesOnlyCaseSettles() async throws {
         try macA.write("text\n", "note.md")

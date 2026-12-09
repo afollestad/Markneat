@@ -25,12 +25,17 @@ extension SyncBaseStore {
         /// When the server first saved a workspace's record (`SyncRecord.serverCreatedAt`), which tells the zone this Mac
         /// agreed from one deleted and made again under its name (`WorkspaceSync.isMadeAgain`); kept for that record alone.
         var createdAt: Date?
+        /// `SyncRecord.parent` and `shareName` as the server's version holds them.
+        var parent: String?
+        var shareName: String?
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {
             var base = self
             base.systemFields = record.systemFields
             base.changeTag = record.changeTag
+            base.parent = record.parent
+            base.shareName = record.shareName
             if record.type == .workspace {
                 base.createdAt = record.serverCreatedAt
             }

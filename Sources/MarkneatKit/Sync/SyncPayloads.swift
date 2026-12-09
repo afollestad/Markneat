@@ -8,6 +8,9 @@ import Foundation
 /// (`SyncBaseStore.State.deferred`) instead of writing it back without the field, or with the value's default.
 enum SyncPayloads {
     static let schemaVersion = 2
+    /// What a record in a share is written at, so a Mac that can't keep its share's parent holds back only the
+    /// workspaces holding one, rather than sending its files again outside the share.
+    static let sharedSchemaVersion = 3
 
     struct Workspace: Codable, Equatable {
         var name: String

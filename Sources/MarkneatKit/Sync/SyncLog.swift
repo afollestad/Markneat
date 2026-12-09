@@ -39,6 +39,7 @@ extension SyncSendResult {
         case .zoneMissing: "zone missing"
         case .missingOnServer: "missing on server"
         case .tooLarge: "too large"
+        case .permissionDenied: "permission denied"
         case .failed: "failed"
         }
     }

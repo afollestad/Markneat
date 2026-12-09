@@ -8,7 +8,7 @@ import MarkneatTestSupport
 /// Records as CloudKit holds them, and what each send failure tells sync to do. No container is touched, so these run
 /// without iCloud.
 struct CloudKitRecordsTests {
-    private let zone = SyncZone.workspace(.notes)
+    let zone = SyncZone.workspace(.notes)
 
     @Test
     func aSmallFileTravelsInItsEncryptedFields() throws {
@@ -120,14 +120,6 @@ struct CloudKitRecordsTests {
         #expect(CloudKitRecords.zoneDeletion(shared, reason: .purged, scope: .shared)?.1 == .deleted)
         #expect(CloudKitRecords.zoneDeletion(shared, reason: .encryptedDataReset, scope: .shared)?.1 == .deleted)
         #expect(CloudKitRecords.zoneDeletion(own, reason: .purged, scope: .private)?.1 == .purged)
-    }
-
-    @Test
-    func aShareIsNoneOfSyncsRecords() {
-        let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-1")))
-
-        #expect(CloudKitRecords.syncRecord(CKShare(rootRecord: root), scope: .private, staging: nil) == nil)
-        #expect(CloudKitRecords.syncRecord(root, scope: .private, staging: nil) != nil)
     }
 
     @Test

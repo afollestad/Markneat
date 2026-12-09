@@ -89,6 +89,11 @@ enum CloudKitRecords {
         }
         values[schemaVersionField] = record.schemaVersion
         values[editedAtField] = record.editedAt
+        let parent = record.parent.map { CKRecord.Reference(recordID: CKRecord.ID(recordName: $0, zoneID: ckRecord.recordID.zoneID), action: .none) }
+        // Set only when it changes, so a record outside any share saves as it always has.
+        if ckRecord.parent?.recordID != parent?.recordID {
+            ckRecord.parent = parent
+        }
         return ckRecord
     }
 
@@ -126,8 +131,40 @@ enum CloudKitRecords {
             systemFields: archive(ckRecord),
             serverModifiedAt: ckRecord.modificationDate,
             changeTag: ckRecord.recordChangeTag,
-            serverCreatedAt: ckRecord.creationDate
+            serverCreatedAt: ckRecord.creationDate,
+            parent: ckRecord.parent?.recordID.recordName,
+            shareName: ckRecord.share?.recordID.recordName
         )
+    }
+
+    /// `share` as sync reads it, or `nil` for one in a zone Markneat never writes.
+    static func shareInfo(_ share: CKShare, scope: CKDatabase.Scope) -> SyncShareInfo? {
+        guard let id = syncID(share.recordID, scope: scope) else {
+            return nil
+        }
+        return SyncShareInfo(
+            id: id,
+            access: access(of: share.currentUserParticipant),
+            participantCount: share.participants.filter { $0.role != .owner && $0.acceptanceStatus != .removed }.count,
+            byLink: share.publicPermission != .none,
+            title: share[CKShare.SystemFieldKey.title] as? String,
+            ownerName: ownerName(of: share)
+        )
+    }
+
+    static func access(of participant: CKShare.Participant?) -> SyncShareInfo.Access {
+        let isOwner = participant?.role == .owner
+        return SyncShareInfo.Access(
+            isOwner: isOwner,
+            permission: isOwner || participant?.permission == .readWrite ? .readWrite : .readOnly,
+            canInvite: isOwner || participant?.role == .administrator
+        )
+    }
+
+    /// `nil` when CloudKit gives no name: a participant's copy of a share can carry empty parts, which read as a blank one.
+    private static func ownerName(of share: CKShare) -> String? {
+        let name = share.owner.userIdentity.nameComponents.map { PersonNameComponentsFormatter().string(from: $0) }
+        return name?.isEmpty == false ? name : nil
     }
 
     private static func stage(_ url: URL, in folder: URL) -> URL? {
@@ -221,8 +258,13 @@ enum CloudKitSendResults {
             }
             // Already gone, with its zone or alone, is as good as deleted.
             let isGone = [.unknownItem, .zoneNotFound, .userDeletedZone].contains(error.code)
-            let offline = CloudKitRecords.isNetworkFailure(error)
-            results.append(isGone ? .deleted(id) : .failed(id, CloudKitRecords.describe(error), offline: offline))
+            if isGone {
+                results.append(.deleted(id))
+            } else if let refused = permissionDenied(id, error, scope: scope) {
+                results.append(refused)
+            } else {
+                results.append(.failed(id, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error)))
+            }
         }
         return results
     }
@@ -278,8 +320,14 @@ enum CloudKitSendResults {
         case .limitExceeded where alone || CloudKitRecords.estimatedSize(record) > CloudKitRecords.recordByteLimit:
             return .tooLarge(id)
         default:
-            return .failed(id, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
+            return permissionDenied(id, error, scope: scope)
+                ?? .failed(id, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
         }
+    }
+
+    /// Only another person's zone refuses this account a change; in its own, the refusal is a failure like any other.
+    private static func permissionDenied(_ id: SyncRecordID, _ error: CKError, scope: CKDatabase.Scope) -> SyncSendResult? {
+        error.code == .permissionFailure && scope == .shared ? .permissionDenied(id) : nil
     }
 
     static func reason(_ reason: CKDatabase.DatabaseChange.Deletion.Reason) -> SyncZoneDeletionReason {

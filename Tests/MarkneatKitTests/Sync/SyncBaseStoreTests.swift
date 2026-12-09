@@ -91,6 +91,23 @@ struct SyncBaseStoreTests {
         #expect(reopened.syncedZones == [notes.zone, aidan.zone, blair.zone])
     }
 
+    @Test
+    func aBaseKeepsItsShareWithItsServerVersion() {
+        defer { folder.cleanUp() }
+        let store = open()
+        let record = SyncRecord(id: notes, type: .file, payload: Data(), systemFields: Data([1]), parent: "file-root", shareName: "Share-1")
+        store.setBase(notes, SyncBaseStore.Base(path: "Note.md").agreeing(with: record))
+        store.setBase(notes, SyncBaseStore.Base(path: "Renamed.md"))
+        store.save()
+
+        let reopened = open()
+        #expect(reopened.base(notes)?.parent == "file-root")
+        #expect(reopened.base(notes)?.shareName == "Share-1")
+        reopened.forgetServerVersion(of: notes)
+        #expect(reopened.base(notes)?.parent == "file-root", "Sent again in its share")
+        #expect(reopened.base(notes)?.shareName == nil, "Gone with the server's record")
+    }
+
     /// What a forgotten zone's files held stays with that zone, so a workspace kept apart doesn't make every save rewrite
     /// a digest per file.
     @Test

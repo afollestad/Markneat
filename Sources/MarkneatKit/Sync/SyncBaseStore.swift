@@ -136,6 +136,8 @@ final class SyncBaseStore {
         if base.systemFields == nil {
             base.systemFields = earlier?.systemFields
             base.changeTag = earlier?.changeTag
+            base.parent = earlier?.parent
+            base.shareName = earlier?.shareName
         }
         changeRecords(in: id.zone) { records in
             records.bases[id.name] = base
@@ -228,6 +230,8 @@ final class SyncBaseStore {
         changeRecords(in: id.zone) { records in
             records.bases[id.name]?.systemFields = nil
             records.bases[id.name]?.changeTag = nil
+            // A share goes with its note's record; a parent is this Mac's to send again.
+            records.bases[id.name]?.shareName = nil
         }
     }
 

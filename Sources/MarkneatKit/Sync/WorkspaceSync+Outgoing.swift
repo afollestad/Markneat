@@ -340,6 +340,7 @@ extension WorkspaceSync {
         let edited = store.pending(id)?.editedAt ?? now()
         record.editedAt = edited.addingTimeInterval(-clockSkew)
         record.systemFields = base?.systemFields
+        record.parent = base?.parent
         sent[id] = outgoing
         return record
     }
