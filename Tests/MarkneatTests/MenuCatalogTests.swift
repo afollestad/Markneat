@@ -1,3 +1,5 @@
+import MarkneatEditor
+import ObjectiveC
 import SwiftUI
 import Testing
 
@@ -27,6 +29,20 @@ struct MenuCatalogTests {
         #expect(MenuCommand.allCases.allSatisfy { $0.shortcut.map { !viewKeys.contains($0) } ?? true })
         #expect(MenuCommand.moveToTrash.shortcut == nil)
         #expect(MenuCommand.moveToTrash.viewHandledKey != nil)
+    }
+
+    /// Source mode answers only `MarkdownFormattingActions`; a command it's said to reach must be declared there.
+    @Test
+    func commandsReachSourceModeExactlyWhereItAnswersThem() {
+        for command in MenuCommand.allCases {
+            guard let action = command.editorAction else {
+                continue
+            }
+            let declared = protocol_getMethodDescription(MarkdownFormattingActions.self, action.selector, true, true).name != nil
+            #expect(command.reachesSource == declared, "\(command)")
+        }
+        #expect(!MenuCommand.selectBlock.reachesSource)
+        #expect(!MenuCommand.duplicate.reachesSource)
     }
 
     @Test

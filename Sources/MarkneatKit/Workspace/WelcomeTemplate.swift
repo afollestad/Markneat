@@ -72,7 +72,8 @@ enum WelcomeTemplate {
     - Settings ▸ iCloud chooses whether workspaces and settings sync, and its Sync Again puts a workspace this Mac \
     kept out of sync back in sync. A note changed on two Macs at once merges, or keeps the other Mac's version beside \
     it as a conflict copy
-    - ⌘/ switches between the rendered view and the Markdown source
+    - ⌘/ switches between the rendered view and the Markdown source, where the toolbar, the Format and Insert menus, \
+    and their shortcuts work too, apart from Format ▸ Table and Exit Code Block
     - View ▸ Show All Files lists a folder's other files too
     - A very large file shows its start the moment it opens, and the rest once it's loaded: "Opening…" under it until then
     - ⌘, opens Settings, for the theme, fonts, line spacing, and column width; ⌘+ and ⌘− change the text size, and ⌘0 \

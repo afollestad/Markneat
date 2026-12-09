@@ -213,7 +213,8 @@ private struct SpellingCommands: View {
 
 /// The Edit items SwiftUI's menu lacks: Paste and Match Style, the rendered view's block commands, and Find. Each goes
 /// down the responder chain as AppKit's own items do, so whichever editor has the keyboard answers it; the rendered
-/// view's are on only while it has the keyboard, and Find's while an editor or its find bar does.
+/// view's are on only while it has the keyboard (`WorkspaceWindowModel.takes(_:)`), and Find's while an editor or its
+/// find bar does.
 private struct EditCommands: View {
     let window: WorkspaceWindowModel?
     /// Whether a menu is open, when the items the rendered view validates ask it. Read here, not by the menu bar's
@@ -222,7 +223,6 @@ private struct EditCommands: View {
 
     var body: some View {
         let hasDocument = window?.document?.session != nil
-        let takesEditorCommands = window?.takesEditorCommands == true
         let validatingIn = menus.isTracking ? window?.hostWindow : nil
         let selectBlock = #selector(MarkdownEditorActions.selectBlock(_:))
         Button(MenuCommand.pasteAndMatchStyle.title) {
@@ -234,13 +234,13 @@ private struct EditCommands: View {
         Button(MenuCommand.selectBlock.title) {
             NSApp.sendAction(selectBlock, to: nil, from: nil)
         }
-        .disabled(!takesEditorCommands || validatingIn?.validates(selectBlock, tag: 0) == false)
+        .disabled(window?.takes(.selectBlock) != true || validatingIn?.validates(selectBlock, tag: 0) == false)
         .help(MenuCommand.selectBlock.viewHandledKey ?? "")
         Button(MenuCommand.duplicate.title) {
             NSApp.sendAction(#selector(MarkdownEditorActions.duplicate(_:)), to: nil, from: nil)
         }
         .menuShortcut(.duplicate)
-        .disabled(!takesEditorCommands || window?.document?.hasBlockSelection != true)
+        .disabled(window?.takes(.duplicate) != true || window?.document?.hasBlockSelection != true)
         Divider()
         Menu("Find") {
             ForEach([MenuCommand.find, .findAndReplace, .findNext, .findPrevious, .useSelectionForFind], id: \.self) { command in
@@ -291,28 +291,29 @@ private struct PrintCommands: View {
 }
 
 /// The Format menu: inline styles, block styles and lists, list items in and out a level, blocks moved past their
-/// neighbors, the caret out of a code block, and a table's rows, columns, and alignment. Each goes to the rendered view
-/// (`MenuCommand.sendToEditor`), on while it has the keyboard; as the menu opens, only those it would act on.
+/// neighbors, the caret out of a code block, and a table's rows, columns, and alignment. Each goes to the editor with
+/// the keyboard (`MenuCommand.sendToEditor`), on while it takes the command (`WorkspaceWindowModel.takes(_:)`); as the
+/// menu opens, only those it would act on.
 private struct FormatCommands: View {
     let window: WorkspaceWindowModel?
-    /// Whether a menu is open, when the items ask the rendered view whether they'd act (as `EditCommands`'s do).
+    /// Whether a menu is open, when the items ask the editor whether they'd act (as `EditCommands`'s do).
     let menus: MenuTracking
 
     var body: some View {
         let validatingIn = menus.isTracking ? window?.hostWindow : nil
         Group {
-            EditorCommandButtons(commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], validatingIn: validatingIn)
+            EditorCommandButtons(window: window, commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], validatingIn: validatingIn)
             Divider()
             Menu("Block Style") {
-                EditorCommandButtons(commands: EditorContextMenu.blockStyleCommands, validatingIn: validatingIn)
+                EditorCommandButtons(window: window, commands: EditorContextMenu.blockStyleCommands, validatingIn: validatingIn)
             }
-            EditorCommandButtons(commands: EditorContextMenu.listCommands, validatingIn: validatingIn)
+            EditorCommandButtons(window: window, commands: EditorContextMenu.listCommands, validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.indent, .outdent], validatingIn: validatingIn)
+            EditorCommandButtons(window: window, commands: [.indent, .outdent], validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.moveBlockUp, .moveBlockDown], validatingIn: validatingIn)
+            EditorCommandButtons(window: window, commands: [.moveBlockUp, .moveBlockDown], validatingIn: validatingIn)
             Divider()
-            EditorCommandButtons(commands: [.exitCodeBlock], validatingIn: validatingIn)
+            EditorCommandButtons(window: window, commands: [.exitCodeBlock], validatingIn: validatingIn)
             Menu("Table") {
                 ForEach(EditorContextMenu.tableCommands.indices, id: \.self) { group in
                     if group > 0 {
@@ -326,12 +327,13 @@ private struct FormatCommands: View {
                     }
                 }
             }
+            .disabled(window?.takesRenderedCommands != true)
         }
         .disabled(window?.takesEditorCommands != true)
     }
 }
 
-/// The Insert menu: links and the blocks the rendered view makes at the caret, enabled as Format's items are.
+/// The Insert menu: links and the blocks the editors make at the caret, enabled as Format's items are.
 private struct InsertCommands: View {
     let window: WorkspaceWindowModel?
     let menus: MenuTracking
@@ -339,9 +341,10 @@ private struct InsertCommands: View {
     var body: some View {
         let validatingIn = menus.isTracking ? window?.hostWindow : nil
         Group {
-            EditorCommandButtons(commands: [.link, .insertImage], validatingIn: validatingIn)
+            EditorCommandButtons(window: window, commands: [.link, .insertImage], validatingIn: validatingIn)
             Divider()
             EditorCommandButtons(
+                window: window,
                 commands: [
                     .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter, .insertTags, .insertFootnote
                 ],
@@ -353,8 +356,9 @@ private struct InsertCommands: View {
 }
 
 private struct EditorCommandButtons: View {
+    let window: WorkspaceWindowModel?
     let commands: [MenuCommand]
-    /// The window whose rendered view says which commands would act, while a menu opens; `nil` leaves them all on.
+    /// The window whose editor says which commands would act, while a menu opens; `nil` leaves them all on.
     let validatingIn: NSWindow?
 
     var body: some View {
@@ -363,7 +367,7 @@ private struct EditorCommandButtons: View {
                 command.sendToEditor()
             }
             .menuShortcut(command)
-            .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
+            .disabled(window?.takes(command) != true || validatingIn.map { !command.isValid(in: $0) } ?? false)
         }
     }
 }

@@ -49,9 +49,9 @@ extension SnapshotTests {
         await window.deactivate()
     }
 
-    /// Format, Insert, and Find follow the keyboard as the window's first responder moves: on while the file's rendered
-    /// text has it (Find in source mode and the find bar too), off while anything else does, where their shortcuts would
-    /// do nothing.
+    /// Format, Insert, and Find follow the keyboard as the window's first responder moves: on while the file's text has
+    /// it in either mode (Find in the find bar too), off while anything else does, where their shortcuts would do nothing.
+    /// Source mode leaves the rendered view's own commands off.
     @Test
     @MainActor
     func editorCommandsFollowTheKeyboard() async throws {
@@ -64,6 +64,8 @@ extension SnapshotTests {
         list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         try await waitUntil { window.keyboard == .rendered }
         #expect(window.takesEditorCommands)
+        #expect(window.takesRenderedCommands)
+        #expect(window.takes(.exitCodeBlock))
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
         host.contentView?.addSubview(field)
@@ -83,7 +85,19 @@ extension SnapshotTests {
         let source = try await Self.sourceView(of: window, in: host)
         #expect(host.makeFirstResponder(source))
         try await waitUntil { window.keyboard == .source }
-        #expect(!window.takesEditorCommands)
+        #expect(window.takesEditorCommands)
+        #expect(window.takesFormatting)
+        #expect(!window.takesRenderedCommands)
+        #expect(window.takes(.bold))
+        for command in [MenuCommand.selectBlock, .duplicate, .exitCodeBlock] {
+            #expect(!window.takes(command), "\(command)")
+        }
+        #expect(MenuCommand.bold.isValid(in: host))
+        #expect(!MenuCommand.exitCodeBlock.isValid(in: host))
+        #expect(!TableCommand.addRowBelow.isValid(in: host))
+        let editor = try #require(window.document?.editor)
+        #expect(editor.contextMenuItems?().first?.title == MenuCommand.bold.title)
+        #expect(editor.chooseImages != nil && editor.onImportingImages != nil)
         await window.deactivate()
     }
 

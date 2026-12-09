@@ -240,12 +240,6 @@ final class WorkspaceWindowModel {
         case findBar
     }
 
-    /// Whether the rendered view has the keyboard, so its commands (`MarkdownEditorActions`) reach it. Off anywhere else,
-    /// where their shortcuts belong to what has the keyboard, or beep, rather than doing nothing.
-    var takesEditorCommands: Bool {
-        keyboard == .rendered && !showsSource
-    }
-
     /// The window `keyboard` follows, as it's recorded (`attach(_:)`).
     func followKeyboard(in window: NSWindow) {
         guard keyboardWindow !== window else {

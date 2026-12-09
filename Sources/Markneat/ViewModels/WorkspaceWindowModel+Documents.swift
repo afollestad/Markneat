@@ -4,13 +4,6 @@ import MarkneatKit
 
 /// Opening, switching, and closing the window's file, and what can be done about its state on disk.
 extension WorkspaceWindowModel {
-    /// Whether the toolbar's formatting reaches the open file: the rendered view has the keyboard
-    /// (`takesEditorCommands`), over a file it can change. The menus ask the view which of their items would act as they
-    /// open (`MenuTracking`); the toolbar's buttons never open, so over a read-only file they're off here.
-    var takesFormatting: Bool {
-        takesEditorCommands && document?.session?.isEditable == true
-    }
-
     // MARK: - Selection
 
     /// The sidebar selected `path`: a Markdown file opens, anything else only selects.
@@ -200,16 +193,13 @@ extension WorkspaceWindowModel {
         document.renderedEditor.onOpenLink = { [weak self] destination in self?.openLink(destination) }
         document.allowsRemoteImages = services.workspaceState.allowsRemoteImages(path, in: workspace)
         document.renderedEditor.onBlockedRemoteImages = { [weak document] in document?.noteBlockedRemoteImages() }
-        let system = services.system
-        document.renderedEditor.chooseImages = { await system.chooseImages() }
-        document.renderedEditor.onImportingImages = { [weak self] progress in self?.importingImages(progress) }
+        connectEditorCommands(of: document)
         #if DEBUG
         document.renderedEditor.showsImageHandle = DemoMode.current?.scene == .editing
         // A capture's toolbar draws its formatting enabled only while the editor has the keyboard. Only locked: an open
         // demo's sidebar would lose the keyboard on every file it opens.
         let focusingEditor = focusingEditor || DemoMode.current?.isLocked == true
         #endif
-        document.renderedEditor.contextMenuItems = { EditorContextMenu.items() }
         document.editor.onSpellingChange = { value in settings.update { $0.checksSpelling = value } }
         document.editor.onGrammarChange = { value in settings.update { $0.checksGrammar = value } }
         document.renderedEditor.onSpellingChange = document.editor.onSpellingChange

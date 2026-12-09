@@ -48,7 +48,7 @@ struct FormattingToolbar: ToolbarContent {
 }
 
 /// A toolbar menu's items. While a menu is open (`MenuTracking`, read here so only the menus update), each asks the
-/// window's rendered view whether it would act.
+/// editor with the keyboard whether it would act.
 private struct CommandMenuButtons: View {
     let model: WorkspaceWindowModel
     let commands: [MenuCommand]

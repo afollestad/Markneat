@@ -1,8 +1,8 @@
 import AppKit
 
 /// Where an editor has its window's keyboard: in its text, or in its find bar. The app's Format and Insert commands go
-/// down the responder chain, so they act only from the rendered view's text, and Find only from an editor's text or find
-/// bar; elsewhere (the sidebar, a link's card) they'd do nothing, and their shortcuts belong to whatever has the keyboard.
+/// down the responder chain, so they act only from an editor's text, and Find only from an editor's text or find bar;
+/// elsewhere (the sidebar, a link's card) they'd do nothing, and their shortcuts belong to whatever has the keyboard.
 public enum EditorKeyboard: Equatable, Sendable {
     case text
     case findBar

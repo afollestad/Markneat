@@ -3,13 +3,13 @@ import MarkneatEditor
 import MarkneatKit
 import SwiftUI
 
-/// The Format and Insert commands as the rendered view takes them: each an action down the responder chain, to
-/// whichever of the view's parts has the keyboard, with a tag naming the style or block (`EditorCommandTag`).
+/// The Format and Insert commands as the editors take them: each an action down the responder chain, to whichever
+/// editor, or part of the rendered view, has the keyboard, with a tag naming the style or block (`EditorCommandTag`).
 extension MenuCommand {
     var editorAction: (selector: Selector, tag: Int)? {
-        let format = #selector(MarkdownEditorActions.formatInline(_:))
-        let style = #selector(MarkdownEditorActions.applyBlockStyle(_:))
-        let insert = #selector(MarkdownEditorActions.insertBlock(_:))
+        let format = #selector(MarkdownFormattingActions.formatInline(_:))
+        let style = #selector(MarkdownFormattingActions.applyBlockStyle(_:))
+        let insert = #selector(MarkdownFormattingActions.insertBlock(_:))
         switch self {
         case .bold: return (format, EditorCommandTag.of(InlineFormat.bold))
         case .italic: return (format, EditorCommandTag.of(InlineFormat.italic))
@@ -24,7 +24,7 @@ extension MenuCommand {
         case .numberedList: return (style, EditorCommandTag.of(BlockStyle.numberedList))
         case .taskList: return (style, EditorCommandTag.of(BlockStyle.taskList))
         case .quote: return (style, EditorCommandTag.of(BlockStyle.quote))
-        case .link: return (#selector(MarkdownEditorActions.editLink(_:)), 0)
+        case .link: return (#selector(MarkdownFormattingActions.editLink(_:)), 0)
         case .insertImage: return (insert, EditorCommandTag.of(InsertCommand.image))
         case .insertTable: return (insert, EditorCommandTag.of(InsertCommand.table))
         case .insertDivider: return (insert, EditorCommandTag.of(InsertCommand.divider))
@@ -34,16 +34,24 @@ extension MenuCommand {
         case .insertFrontMatter: return (insert, EditorCommandTag.of(InsertCommand.frontMatter))
         case .insertTags: return (insert, EditorCommandTag.of(InsertCommand.tags))
         case .insertFootnote: return (insert, EditorCommandTag.of(InsertCommand.footnote))
-        case .indent: return (#selector(MarkdownEditorActions.indentListItem(_:)), 0)
-        case .outdent: return (#selector(MarkdownEditorActions.outdentListItem(_:)), 0)
-        case .moveBlockUp: return (#selector(MarkdownEditorActions.moveBlockUp(_:)), 0)
-        case .moveBlockDown: return (#selector(MarkdownEditorActions.moveBlockDown(_:)), 0)
+        case .indent: return (#selector(MarkdownFormattingActions.indentListItem(_:)), 0)
+        case .outdent: return (#selector(MarkdownFormattingActions.outdentListItem(_:)), 0)
+        case .moveBlockUp: return (#selector(MarkdownFormattingActions.moveBlockUp(_:)), 0)
+        case .moveBlockDown: return (#selector(MarkdownFormattingActions.moveBlockDown(_:)), 0)
         case .exitCodeBlock: return (#selector(MarkdownEditorActions.exitCodeBlock(_:)), 0)
         default: return nil
         }
     }
 
-    /// Sends the command to the rendered view; it does nothing (a beep) where it can't act.
+    /// Whether source mode answers the command too, as against only the rendered view (`MarkdownEditorActions`).
+    var reachesSource: Bool {
+        switch self {
+        case .selectBlock, .duplicate, .exitCodeBlock: false
+        default: true
+        }
+    }
+
+    /// Sends the command to the editor with the keyboard; it does nothing (a beep) where it can't act.
     @MainActor
     func sendToEditor() {
         guard let action = editorAction else {
@@ -52,8 +60,8 @@ extension MenuCommand {
         NSApp.sendAction(action.selector, to: nil, from: CommandSender(action: action.selector, tag: action.tag))
     }
 
-    /// Whether the rendered view in `window` would act on the command now, as AppKit asks of a menu item before it
-    /// shows: what the menus show as they open (`MenuTracking`). True for a command that isn't the view's.
+    /// Whether the editor with the keyboard in `window` would act on the command now, as AppKit asks of a menu item
+    /// before it shows: what the menus show as they open (`MenuTracking`). True for a command that isn't an editor's.
     @MainActor
     func isValid(in window: NSWindow) -> Bool {
         guard let action = editorAction else {
@@ -125,8 +133,7 @@ extension NSWindow {
     }
 }
 
-/// The sender of a command from a SwiftUI menu or the toolbar: the rendered view reads its tag as it would a menu
-/// item's.
+/// The sender of a command from a SwiftUI menu or the toolbar: the editors read its tag as they would a menu item's.
 final class CommandSender: NSObject, NSValidatedUserInterfaceItem {
     let action: Selector?
     let tag: Int
@@ -137,8 +144,7 @@ final class CommandSender: NSObject, NSValidatedUserInterfaceItem {
     }
 }
 
-/// The Format and Insert items leading the rendered view's context menus, with the menu bar's titles and key
-/// equivalents.
+/// The Format and Insert items leading both editors' context menus, with the menu bar's titles and key equivalents.
 enum EditorContextMenu {
     static let inlineCommands: [MenuCommand] = [.bold, .italic, .underline, .strikethrough, .inlineCode, .link]
     static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]

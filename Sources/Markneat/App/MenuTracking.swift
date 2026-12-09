@@ -2,12 +2,12 @@ import AppKit
 import Observation
 
 /// Whether a menu is open. While one is, the Format and Insert menus, Edit ▸ Select Block, and the toolbar's menus ask
-/// the rendered view which of their items would act (`MenuCommand.isValid(in:)`), as AppKit asks a context menu's.
+/// the editor which of their items would act (`MenuCommand.isValid(in:)`), as AppKit asks a context menu's.
 ///
 /// Asked whenever the selection moved, they'd read the selected blocks on every keystroke; asked as a menu opens, they
 /// cost nothing while typing, and SwiftUI updates a menu's items before it shows. A shortcut opens no menu, so its item
-/// is on wherever the view has the keyboard (`WorkspaceWindowModel.takesEditorCommands`), and the view beeps where it
-/// can't act, as for a key it has no use for.
+/// is on wherever the editor has the keyboard (`WorkspaceWindowModel.takes(_:)`), and the editor beeps where it can't
+/// act, as for a key it has no use for.
 @MainActor
 @Observable
 final class MenuTracking: NSObject {
