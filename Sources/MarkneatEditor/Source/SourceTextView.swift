@@ -10,6 +10,10 @@ final class SourceTextView: NSTextView {
         }
     }
     var highlighter: SourceHighlighter?
+    /// The file's folder, which images inserted are brought beside (`SourceTextView+Images.swift`).
+    var imageDirectory: URL?
+    /// The images last inserted, which the next wait for (`insertImages(_:)`).
+    var imageImport: Task<Bool, Never>?
     private let history = UndoManager()
     /// Whether an input method's composition was open as last told (`SourceEditorController.onComposingChange`).
     private var reportedComposing = false
@@ -55,12 +59,18 @@ final class SourceTextView: NSTextView {
     /// flush. Unmarking first is safe while nothing makes `super` refuse: the delegate implements no
     /// `textShouldEndEditing(_:)`.
     override func resignFirstResponder() -> Bool {
-        if hasMarkedText() {
-            unmarkText()
-            // The input method lets go of it too, or it would send it again with the next key.
-            inputContext?.discardMarkedText()
-        }
+        commitComposition()
         return super.resignFirstResponder()
+    }
+
+    /// Lands a composition as typed, reported as a change.
+    func commitComposition() {
+        guard hasMarkedText() else {
+            return
+        }
+        unmarkText()
+        // The input method lets go of it too, or it would send it again with the next key.
+        inputContext?.discardMarkedText()
     }
 
     /// AppKit reports no change for marked text, as a composition begins, changes, or is emptied, though an emptied one

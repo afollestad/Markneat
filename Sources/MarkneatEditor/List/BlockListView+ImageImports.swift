@@ -1,5 +1,4 @@
 import AppKit
-import ImageIO
 import MarkneatKit
 import UniformTypeIdentifiers
 
@@ -7,18 +6,6 @@ import UniformTypeIdentifiers
 /// in its folder is pointed at, anything else copied into `assets`), then goes in as Markdown, `![name](source)`, where
 /// a paste of that text would.
 extension BlockListView {
-    /// An image to bring in: a file, or image data with no file (a screenshot, an image copied in Preview).
-    enum ImageImport: Equatable, Sendable {
-        case file(URL)
-        case data(Data, pathExtension: String)
-        /// TIFF, which AppKit puts on the pasteboard, saved as PNG: saved as it is, it would be large, and few
-        /// renderers show it.
-        case tiff(Data)
-        /// A dropped file, copied as `file` is, with a clone of it to copy instead if it's gone by then
-        /// (`held(_:outside:)`).
-        case held(URL, clone: URL)
-    }
-
     /// Whether `pasteboard` holds images rather than text, as `images(on:)` finds, without reading its image data,
     /// for a drag passing over: reading that would make the app it came from produce it again.
     static func holdsImages(_ pasteboard: NSPasteboard) -> Bool {
@@ -161,7 +148,7 @@ extension BlockListView {
     /// once they're copied, over the selection only if it's still the one they were brought in over, unless the view
     /// shows another file by then. `nil` when they can't go in from the start; the task tells whether they did.
     ///
-    /// `held`, a folder of clones `held(_:outside:)` made for them, goes once they've gone in, or not.
+    /// `held`, a folder of clones `ImageIntake.held(_:outside:)` made for them, goes once they've gone in, or not.
     @discardableResult
     func insert(_ images: [ImageImport], held: URL? = nil) -> Task<Bool, Never>? {
         let letGo = { held.map { try? FileManager.default.removeItem(at: $0) } }
@@ -185,7 +172,7 @@ extension BlockListView {
             guard !progress.copy.isCancelled, let self, shows(controller), imageDirectory == directory else {
                 return false
             }
-            let brought = await Self.bringIn(images, into: directory, progress: progress.copy)
+            let brought = await ImageIntake.bringIn(images, into: directory, progress: progress.copy)
             guard let brought else {
                 if !progress.copy.isCancelled {
                     NSSound.beep()
@@ -264,142 +251,13 @@ extension BlockListView {
             NSSound.beep()
             return nil
         }
-        let (held, folder) = Self.held(images, outside: directory)
+        let (held, folder) = ImageIntake.held(images, outside: directory)
         return insert(held, held: folder)
-    }
-
-    /// `images` with each file that needs copying, and is on the temporary folder's volume and downloaded, given a
-    /// clone in a folder of its own (`clonefile`: at once, sharing the file's storage) to copy if the file is gone by
-    /// then; and that folder, when one was made. The file itself is still what's copied when it's there: its coordinated
-    /// read has an app holding it save first (Preview's markup), as a clone's wouldn't. Any other file stays as it is: one a cloud
-    /// provider evicted would download to clone, one on another volume can't be cloned, a locked one's clone would be
-    /// locked past removing, and none is cloned into a document's own folder, which would point at the clone.
-    static func held(_ images: [ImageImport], outside directory: URL) -> (images: [ImageImport], folder: URL?) {
-        let temporary = FileManager.default.temporaryDirectory
-        var temporaryInfo = stat()
-        guard stat(temporary.path, &temporaryInfo) == 0 else {
-            return (images, nil)
-        }
-        var folder: URL?
-        let held = images.enumerated().map { index, image -> ImageImport in
-            guard case .file(let url) = image, AssetImporter.relativePath(of: url, from: directory) == nil else {
-                return image
-            }
-            let original = url.resolvingSymlinksInPath()
-            var info = stat()
-            let locked = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND)
-            guard lstat(original.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_dev == temporaryInfo.st_dev,
-                  info.st_flags & (UInt32(SF_DATALESS) | locked) == 0,
-                  let into = folder ?? (try? FileManager.default.url(
-                      for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: temporary, create: true
-                  )) else {
-                return image
-            }
-            folder = into
-            guard AssetImporter.relativePath(of: into, from: directory) == nil else {
-                return image
-            }
-            // A link's own name may have no extension where the file it points at does (`AssetImporter.importFile`).
-            let name = url.pathExtension.isEmpty && !original.pathExtension.isEmpty
-                ? url.appendingPathExtension(original.pathExtension).lastPathComponent
-                : url.lastPathComponent
-            let slot = into.appendingPathComponent("\(index)", isDirectory: true)
-            let clone = slot.appendingPathComponent(name)
-            guard (try? FileManager.default.createDirectory(at: slot, withIntermediateDirectories: false)) != nil,
-                  clonefile(original.path, clone.path, 0) == 0 else {
-                return image
-            }
-            return .held(url, clone: clone)
-        }
-        return (held, folder)
     }
 
     /// Whether the view shows the file of `controller`.
     private func shows(_ controller: EditorController) -> Bool {
         self.controller === controller && controller.listView === self
-    }
-
-    /// An image brought beside the document: what to write for it, and what bringing it there made.
-    private struct BroughtImage: Sendable {
-        let spec: ImageSpec
-        let imported: AssetImporter.Imported
-    }
-
-    /// `images` brought beside the document in `directory`, or `nil` with nothing left behind when one can't be, or
-    /// `progress` is cancelled. On a Dispatch thread: a copy can block for as long as a volume takes to answer or a
-    /// cloud provider to download, which would hold one of Swift's shared threads.
-    private static func bringIn(_ images: [ImageImport], into directory: URL, progress: CopyProgress) async -> [BroughtImage]? {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: bringInNow(images, into: directory, progress: progress))
-            }
-        }
-    }
-
-    private nonisolated static func bringInNow(_ images: [ImageImport], into directory: URL, progress: CopyProgress) -> [BroughtImage]? {
-        progress.expect(images.reduce(0) { total, image in
-            switch image {
-            case .file(let url), .held(_, clone: let url):
-                total + AssetImporter.byteCount(of: url, into: directory)
-            case .data(let data, _), .tiff(let data):
-                total + Int64(data.count)
-            }
-        })
-        var brought: [BroughtImage] = []
-        for image in images {
-            do {
-                guard !progress.isCancelled else {
-                    throw CocoaError(.userCancelled)
-                }
-                brought.append(try bringIn(image, into: directory, progress: progress))
-            } catch {
-                AssetImporter.discard(brought.map(\.imported))
-                return nil
-            }
-        }
-        return brought
-    }
-
-    /// The image `image` becomes once it's beside the document (its source there, and its name as the description).
-    private nonisolated static func bringIn(_ image: ImageImport, into directory: URL, progress: CopyProgress) throws -> BroughtImage {
-        switch image {
-        case let .held(url, clone):
-            // Gone already (a link's target too: `copyfile` would copy the dead link itself), or as it copies.
-            guard FileManager.default.fileExists(atPath: url.path) else {
-                return try bringIn(.file(clone), into: directory, progress: progress)
-            }
-            do {
-                return try bringIn(.file(url), into: directory, progress: progress)
-            } catch where !progress.isCancelled && !FileManager.default.fileExists(atPath: url.path) {
-                return try bringIn(.file(clone), into: directory, progress: progress)
-            }
-        case .file(let url):
-            let imported = try AssetImporter.importFile(url, into: directory, progress: progress)
-            return BroughtImage(spec: ImageSpec(source: imported.source, alt: url.deletingPathExtension().lastPathComponent), imported: imported)
-        case let .data(data, pathExtension):
-            let imported = try AssetImporter.importData(data, named: "image", pathExtension: pathExtension, into: directory, progress: progress)
-            return BroughtImage(spec: ImageSpec(source: imported.source, alt: ""), imported: imported)
-        case .tiff(let tiff):
-            guard let png = png(fromTIFF: tiff) else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            let imported = try AssetImporter.importData(png, named: "image", pathExtension: "png", into: directory)
-            progress.advance(by: Int64(tiff.count))
-            return BroughtImage(spec: ImageSpec(source: imported.source, alt: ""), imported: imported)
-        }
-    }
-
-    /// `tiff`'s first image as PNG, keeping its color space and resolution.
-    nonisolated static func png(fromTIFF tiff: Data) -> Data? {
-        guard let source = CGImageSourceCreateWithData(tiff as CFData, nil), CGImageSourceGetCount(source) > 0 else {
-            return nil
-        }
-        let png = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else {
-            return nil
-        }
-        CGImageDestinationAddImageFromSource(destination, source, 0, nil)
-        return CGImageDestinationFinalize(destination) ? png as Data : nil
     }
 }
 

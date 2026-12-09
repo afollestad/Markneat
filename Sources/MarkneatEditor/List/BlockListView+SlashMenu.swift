@@ -226,7 +226,7 @@ enum SlashItem: Equatable {
     var title: String {
         switch self {
         case .style(let style):
-            BlockListView.title(of: style)
+            style.title
         case .insert(.link):
             "Link"
         case .insert(.image):

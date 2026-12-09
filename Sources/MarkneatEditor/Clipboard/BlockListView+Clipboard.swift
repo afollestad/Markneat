@@ -359,35 +359,6 @@ extension BlockListView {
     }
 }
 
-/// Edit and Format menu actions the rendered view answers through the responder chain, beside AppKit's own (Copy,
-/// Paste).
-@objc public protocol MarkdownEditorActions {
-    /// Edit ▸ Select Block: the blocks the caret or selection is in, selected whole (Esc does the same).
-    func selectBlock(_ sender: Any?)
-    /// Edit ▸ Duplicate: copies of the selected blocks below them.
-    func duplicate(_ sender: Any?)
-    /// Format ▸ Indent and Outdent: the list items the caret or selection is in, a level in or out (Tab and ⇧Tab in an
-    /// item do the same).
-    func indentListItem(_ sender: Any?)
-    func outdentListItem(_ sender: Any?)
-    /// Format ▸ Move Block Up and Down: the caret's block or the selected ones, past the block beside them.
-    func moveBlockUp(_ sender: Any?)
-    func moveBlockDown(_ sender: Any?)
-    /// Format ▸ Exit Code Block: the caret leaves its code block for the paragraph after it (↓ on the last line of the
-    /// last block does the same).
-    func exitCodeBlock(_ sender: Any?)
-    /// Format ▸ Bold and the other inline styles: the sender's tag names the style (`EditorCommandTag`).
-    func formatInline(_ sender: Any?)
-    /// Format ▸ Block Style, the lists, and Quote: the sender's tag names the style (`EditorCommandTag`).
-    func applyBlockStyle(_ sender: Any?)
-    /// Insert ▸'s blocks: the sender's tag names the block (`EditorCommandTag`).
-    func insertBlock(_ sender: Any?)
-    /// Insert ▸ Link… (⌘K): the link at the caret or selection, or a new one, in its card.
-    func editLink(_ sender: Any?)
-    /// Format ▸ Table's commands, on the table the caret is in: the sender's tag names the command (`EditorCommandTag`).
-    func tableCommand(_ sender: Any?)
-}
-
 extension BlockListView {
     /// The Format and Insert actions' tag, from a menu item or the app's own sender.
     static func commandTag(of sender: Any?) -> Int? {

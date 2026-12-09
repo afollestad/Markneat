@@ -10,7 +10,7 @@ extension SourceCommands {
         var builder = SourceEditBuilder()
         var movedThrough = -1
         var refused = false
-        var written: [Int: String] = [:]
+        var written: [Int: (marker: String, column: Int)] = [:]
         var lastOutdented: (item: Item, textColumn: Int)?
         lines.forEachLine(covering: selection) { line in
             guard !refused, line.start > movedThrough, line.kind == .prose, let marker = line.prefixes.markers.first else {
@@ -92,21 +92,17 @@ extension SourceCommands {
         init(line: SourceLine, marker: SourceLinePrefixes.Marker, in lines: SourceLines) {
             self.line = line
             self.marker = marker
-            quoteDepth = line.prefixes.quotes.count
+            quoteDepth = marker.quoteDepth
             var children: [SourceLine] = []
             var pending: [SourceLine] = []
             var current = line
             while let next = lines.next(after: current), children.count + pending.count < SourceCommands.itemLineLimit {
                 current = next
-                let prefixes = next.prefixes
-                guard next.kind != .frontMatter, prefixes.quotes.count >= quoteDepth || next.kind == .code else {
-                    break
-                }
-                if next.kind == .prose, next.isBlank, prefixes.quotes.count == quoteDepth {
+                guard let holds = SourceCommands.item(marker, quoteDepth: quoteDepth, holds: next) else {
                     pending.append(next)
                     continue
                 }
-                guard SourceCommands.indentation(of: next, quoteDepth: quoteDepth) > marker.column else {
+                guard holds else {
                     break
                 }
                 children += pending + [next]
@@ -114,6 +110,158 @@ extension SourceCommands {
             }
             self.children = children
         }
+    }
+
+    /// Whether the item marked `marker` in `quoteDepth` quotes goes on through `line`, a line after it; nil for a blank
+    /// line in its quotes, which is the item's only if it goes on after it.
+    static func item(_ marker: SourceLinePrefixes.Marker, quoteDepth: Int, holds line: SourceLine) -> Bool? {
+        let prefixes = line.prefixes
+        guard line.kind != .frontMatter, prefixes.quotes.count >= quoteDepth || line.kind == .code else {
+            return false
+        }
+        // A blank line in a fence is pending as one outside it is.
+        if line.isBlank, line.kind == .code || prefixes.quotes.count == quoteDepth {
+            return nil
+        }
+        let indent = indentation(of: line, quoteDepth: quoteDepth)
+        // A new item goes in it only from its text column: left of that, it's in a list beside it.
+        if line.kind == .prose, let first = prefixes.markers.first(where: { $0.quoteDepth == quoteDepth }), first.column == indent {
+            return indent >= marker.contentColumn
+        }
+        return indent > marker.column
+    }
+
+    /// An item whose text moves `columns` right, or left when negative, as its marker changes.
+    struct ItemShift {
+        let line: SourceLine
+        let marker: SourceLinePrefixes.Marker
+        let columns: Int
+    }
+
+    /// Moves the lines under each of `items`, in order, by its shift: in one pass, each line by the sum of the shifts
+    /// of the items it's under, so a nested item's lines don't move twice in the same place. `moved` hears how far, by
+    /// quote depth, the items above each of `items` move its line; `ended` of each item with lines under it, by its
+    /// index, as the line after them comes.
+    static func shiftLines(
+        under items: [ItemShift], in lines: SourceLines, into builder: inout SourceEditBuilder,
+        moved: (ItemShift, [Int: Int]) -> Void = { _, _ in }, ended: (Int, SourceLine) -> Void = { _, _ in }
+    ) {
+        guard var current = items.first?.line else {
+            return
+        }
+        var open: [OpenItem] = []
+        var next = 0
+        var past = 0
+        while true {
+            while let top = open.last, item(top.item.marker, quoteDepth: top.item.marker.quoteDepth, holds: current) == false {
+                open.removeLast()
+                if top.holds {
+                    ended(top.index, current)
+                }
+            }
+            let shifts = shift(current, under: &open, into: &builder)
+            if next < items.count, items[next].line.start == current.start {
+                moved(items[next], shifts)
+                open.append(OpenItem(item: items[next], index: next))
+                next += 1
+            }
+            if open.isEmpty, next < items.count {
+                current = items[next].line
+                continue
+            }
+            if next == items.count {
+                past += 1
+            }
+            guard !open.isEmpty, past <= itemLineLimit, let following = lines.next(after: current) else {
+                return
+            }
+            current = following
+        }
+    }
+
+    /// Moves `line` by the shifts of the items in `open` it's in, each in its item's quotes.
+    @discardableResult
+    private static func shift(
+        _ line: SourceLine, under open: inout [OpenItem], into builder: inout SourceEditBuilder
+    ) -> [Int: Int] {
+        var shifts: [Int: Int] = [:]
+        for index in open.indices {
+            let entry = open[index].item
+            let quoteDepth = entry.marker.quoteDepth
+            if item(entry.marker, quoteDepth: quoteDepth, holds: line) == true {
+                open[index].holds = true
+                shifts[quoteDepth, default: 0] += entry.columns
+            }
+        }
+        for (quoteDepth, columns) in shifts.sorted(by: { $0.key < $1.key }) {
+            if columns > 0 {
+                builder.insert(String(repeating: " ", count: columns), at: line.start + base(of: line, quoteDepth: quoteDepth))
+            } else if columns < 0 {
+                removeSpaces(-columns, from: line, quoteDepth: quoteDepth, into: &builder)
+            }
+        }
+        return shifts
+    }
+
+    /// An item `shiftLines` is in, `index` in its items: `holds` once a line under it comes.
+    private struct OpenItem {
+        let item: ItemShift
+        let index: Int
+        var holds = false
+    }
+
+    /// The quotes outside `item`'s marker, as a blank line in them repeats them, once moved by `shifts`, columns by
+    /// quote depth: a quote its text starts with is the item's own.
+    static func quotePrefix(of item: ItemShift, shiftedBy shifts: [Int: Int]) -> String {
+        let line = item.line
+        let depth = item.marker.quoteDepth
+        var units = Array(line.prefixes.quotePrefix(in: line.units).utf16.prefix(base(of: line, quoteDepth: depth)))
+        // The deepest first, so each place is still where it was.
+        for (quoteDepth, columns) in shifts.sorted(by: { $0.key > $1.key }) where quoteDepth <= depth {
+            let place = min(base(of: line, quoteDepth: quoteDepth), units.count)
+            if columns > 0 {
+                units.insert(contentsOf: repeatElement(0x20, count: columns), at: place)
+            } else {
+                var end = place
+                while end < units.count, end - place < -columns, units[end] == 0x20 {
+                    end += 1
+                }
+                units.removeSubrange(place..<end)
+            }
+        }
+        return String(utf16CodeUnits: units, count: units.count)
+    }
+
+    /// The lines after `run`, a run of lines, that the items open at its end go on through.
+    static func linesUnderItems(endingIn run: [SourceLine], in lines: SourceLines) -> [SourceLine] {
+        var open: [(marker: SourceLinePrefixes.Marker, quoteDepth: Int)] = []
+        for line in run {
+            while let top = open.last, item(top.marker, quoteDepth: top.quoteDepth, holds: line) == false {
+                open.removeLast()
+            }
+            if line.kind == .prose, let marker = line.prefixes.markers.first {
+                open.append((marker, marker.quoteDepth))
+            }
+        }
+        // The outermost holds the rest.
+        guard let outer = open.first, var current = run.last else {
+            return []
+        }
+        var after: [SourceLine] = []
+        var pending: [SourceLine] = []
+        while let next = lines.next(after: current), after.count + pending.count < itemLineLimit {
+            current = next
+            guard let holds = item(outer.marker, quoteDepth: outer.quoteDepth, holds: next) else {
+                pending.append(next)
+                continue
+            }
+            guard holds else {
+                break
+            }
+            after += pending + [next]
+            pending = []
+        }
+        return after
     }
 
     /// The most lines under an item a command moves with it.
@@ -150,32 +298,74 @@ extension SourceCommands {
     }
 
     /// Indents `item` under the item before it at its column. Returns false when it can't go deeper. `written` holds the
-    /// markers items indented before it in the same command were given, by their lines' starts.
+    /// markers and columns items indented before it in the same command were given, by their lines' starts.
     private static func indent(
-        _ item: Item, in lines: SourceLines, written: inout [Int: String], into builder: inout SourceEditBuilder
+        _ item: Item, in lines: SourceLines, written: inout [Int: (marker: String, column: Int)], into builder: inout SourceEditBuilder
     ) -> Bool {
         let own = markerText(item.marker, of: item.line)
         // An item after one of another kind starts a list of its own, with no item before it to go under.
-        guard let sibling = neighbor(of: item, in: lines, where: { $0.column == item.marker.column }),
+        guard let sibling = neighbor(of: item, in: lines, closedByText: true, where: { $0.column == item.marker.column }),
               isSameKind(markerText(sibling.marker, of: sibling.line), own) else {
             return true
         }
-        let column = sibling.marker.contentColumn
+        // It joins the list under the item before, taking that list's marker and column, or opens one, which an ordered
+        // list does only from 1: one starting later can't interrupt the item's text, which would take it in. An item
+        // before it indented by the same command has already moved its own lines under it.
+        let sublist = sublistColumn(in: sibling, before: item, in: lines)
+        let nested = sublist.flatMap { sub in
+            neighbor(of: item, in: lines, closedByText: true) { $0.column == item.marker.column || $0.column == sub }
+        }.flatMap { found in
+            found.marker.column == sublist && !isClosed(after: found.line, at: found.marker.contentColumn, before: item, in: lines)
+                ? (markerText(found.marker, of: found.line), found.marker.column) : nil
+        }
+        let joined = written[sibling.line.start] ?? nested
+        let column = joined?.column ?? sibling.marker.contentColumn
         let shift = column - item.marker.column
         guard shift > 0, depth(of: item, in: lines) <= ContainerPath.maximumDepth else {
             return shift <= 0
         }
         let line = item.line
         builder.insert(String(repeating: " ", count: shift), at: line.start + base(of: line, quoteDepth: item.quoteDepth))
-        // It joins the list under the item before, taking that list's marker, or opens one, which an ordered list does
-        // only from 1: one starting later can't interrupt the item's text, which would take it in. An item before it
-        // indented by the same command has already moved its own lines under it.
-        let nested = neighbor(of: item, in: lines) { $0.column == item.marker.column || $0.column == column }
-        let joined = written[sibling.line.start] ?? nested.flatMap { $0.marker.column == column ? markerText($0.marker, of: $0.line) : nil }
-        let marker = joined.map(nextMarker(after:)) ?? (item.marker.number == nil ? own : "1" + own.drop { $0.isNumber })
-        written[line.start] = marker
+        let marker = joined.map { nextMarker(after: $0.marker) } ?? (item.marker.number == nil ? own : "1" + own.drop { $0.isNumber })
+        written[line.start] = (marker, column)
         rewrite(item, marker: marker, replacing: own, shiftingChildrenBy: shift, into: &builder)
         return true
+    }
+
+    /// The column of the list in `sibling`, the item before `item`: its first marker past the sibling's, which may sit
+    /// up to 3 columns past its text's, or on its own line.
+    private static func sublistColumn(
+        in sibling: (marker: SourceLinePrefixes.Marker, line: SourceLine), before item: Item, in lines: SourceLines
+    ) -> Int? {
+        let column = sibling.marker.contentColumn
+        var current = sibling.line
+        var markers = sibling.line.prefixes.markers.filter { $0.quoteDepth == item.quoteDepth && $0.column > sibling.marker.column }
+        while markers.isEmpty, let next = lines.next(after: current), next.start < item.line.start {
+            current = next
+            if next.kind == .prose {
+                markers = next.prefixes.markers.filter { $0.quoteDepth == item.quoteDepth && $0.column > item.marker.column }
+            }
+        }
+        return markers.first.flatMap { (column..<(column + 4)).contains($0.column) ? $0.column : nil }
+    }
+
+    /// Whether a block between `last`, an item of a list whose text is at `column`, and `item` ends that list: one left
+    /// of that text that can't go on its paragraph lazily (a fence, quote, heading, or break), or any after a blank line.
+    private static func isClosed(after last: SourceLine, at column: Int, before item: Item, in lines: SourceLines) -> Bool {
+        var current = last
+        var afterBlank = false
+        while let next = lines.next(after: current), next.start < item.line.start {
+            current = next
+            let prefixes = next.prefixes
+            let startsBlock = afterBlank || next.kind == .code || prefixes.heading != nil || prefixes.isThematicBreak
+                || prefixes.quotes.count > item.quoteDepth
+            if !next.isBlank, startsBlock, !prefixes.markers.contains(where: { $0.quoteDepth == item.quoteDepth }),
+               indentation(of: next, quoteDepth: item.quoteDepth) < column {
+                return true
+            }
+            afterBlank = next.isBlank
+        }
+        return false
     }
 
     /// Writes `marker` in place of `own`, and moves the lines under the item by `shift`, and by the difference in the
@@ -198,33 +388,12 @@ extension SourceCommands {
         }
     }
 
-    /// Whether items marked `one` and `other` go in the same list: the same bullet, or numbers with the same delimiter.
-    private static func isSameKind(_ one: String, _ other: String) -> Bool {
-        let ordered = one.first?.isNumber == true
-        guard ordered == (other.first?.isNumber == true) else {
-            return false
-        }
-        return ordered ? one.last == other.last : one == other
-    }
-
-    /// A marker as written, without the spaces after it (`2.`, `-`).
-    private static func markerText(_ marker: SourceLinePrefixes.Marker, of line: SourceLine) -> String {
-        line.text(marker.range).trimmingCharacters(in: .whitespaces)
-    }
-
-    /// The marker of the item after one marked `marker`: the next number, or the same bullet.
-    private static func nextMarker(after marker: String) -> String {
-        let digits = marker.prefix { $0.isASCII && $0.isNumber }
-        guard let number = Int(digits) else {
-            return marker
-        }
-        return String(number + 1) + marker.dropFirst(digits.count)
-    }
-
     /// Outdents `item`, returning its text's new column when it stays in a list.
     private static func outdent(_ item: Item, commandEnd: Int, in lines: SourceLines, into builder: inout SourceEditBuilder) -> Int? {
         // At column 0 there's no parent to look for, and the look would go up the whole list for each item (⌘A).
-        if item.marker.column > 0, let parent = neighbor(of: item, in: lines, where: { $0.column < item.marker.column }) {
+        // A marker left of the item's but whose text starts past it is a list beside it, not its parent.
+        if item.marker.column > 0,
+           let parent = neighbor(of: item, in: lines, where: { $0.column < item.marker.column && $0.contentColumn <= item.marker.column }) {
             let width = item.marker.column - parent.marker.column
             // It goes on the parent's list, in that list's kind of marker.
             let own = markerText(item.marker, of: item.line)
@@ -236,9 +405,11 @@ extension SourceCommands {
         }
         // Out of the list: the marker goes, and the lines under it come back by its width.
         let prefixes = item.line.prefixes
-        builder.delete((item.line.start + item.marker.range.lowerBound)..<(item.line.start + prefixes.contentStart))
-        separate(item.line, through: item.children.last ?? item.line, commandEnd: commandEnd, in: lines, into: &builder)
-        let width = prefixes.contentStart - item.marker.range.lowerBound
+        let end = prefixes.end(of: item.marker)
+        builder.delete((item.line.start + item.marker.range.lowerBound)..<(item.line.start + end))
+        let removed = ItemShift(line: item.line, marker: item.marker, columns: 0)
+        separate(removed, through: item.children.last ?? item.line, commandEnd: commandEnd, in: lines, into: &builder)
+        let width = end - item.marker.range.lowerBound
         for line in item.children {
             removeSpaces(width, from: line, quoteDepth: item.quoteDepth, into: &builder)
         }
@@ -258,17 +429,28 @@ extension SourceCommands {
 
     /// The nearest marker above `item`, in the same quotes, that `matches`: going up past blank lines and deeper lines,
     /// and stopping at a line less indented than the marker that doesn't match.
+    /// `closedByText`: a fence or a block no deeper than the item's marker ends the item's list there (a lazy line,
+    /// which goes on a paragraph above it, is an item's).
     private static func neighbor(
-        of item: Item, in lines: SourceLines, where matches: (SourceLinePrefixes.Marker) -> Bool
+        of item: Item, in lines: SourceLines, closedByText: Bool = false, where matches: (SourceLinePrefixes.Marker) -> Bool
     ) -> (marker: SourceLinePrefixes.Marker, line: SourceLine)? {
         var current = item.line
+        // The leftmost marker passed: an item whose text starts right of it was closed by that marker's list.
+        var lowest = Int.max
         for _ in 0..<listScanLimit {
             guard let previous = lines.previous(before: current), previous.kind != .frontMatter else {
                 return nil
             }
             current = previous
             let prefixes = previous.prefixes
-            if previous.kind == .code || (previous.kind == .prose && previous.isBlank) {
+            // An item's first line can open a fence: its marker is read as any other.
+            let isCode = previous.kind == .code && prefixes.markers.isEmpty
+            if closedByText, isCode, previous.state == .normal || previous.next == .normal,
+               indentation(of: previous, quoteDepth: item.quoteDepth) <= item.marker.column {
+                // A fence no deeper than the marker is outside any item before it.
+                return nil
+            }
+            if isCode || (previous.kind == .prose && previous.isBlank) {
                 continue
             }
             guard prefixes.quotes.count >= item.quoteDepth else {
@@ -277,9 +459,17 @@ extension SourceCommands {
             // Markers inside a quote deeper than the item's are in another list.
             let deeper = prefixes.quotes.count > item.quoteDepth ? prefixes.quotes[item.quoteDepth].lowerBound : Int.max
             if let marker = prefixes.markers.last(where: { $0.range.lowerBound < deeper && matches($0) }) {
-                return (marker, previous)
+                return marker.contentColumn <= lowest ? (marker, previous) : nil
             }
-            if indentation(of: previous, quoteDepth: item.quoteDepth) < item.marker.column {
+            if let first = prefixes.markers.first(where: { $0.range.lowerBound < deeper }) {
+                lowest = min(lowest, first.column)
+                // A list beside the item, left of it but with its text right of it, is in what holds the item.
+                if !closedByText, first.column < item.marker.column, first.contentColumn > item.marker.column {
+                    continue
+                }
+            }
+            let indentation = indentation(of: previous, quoteDepth: item.quoteDepth)
+            if indentation < item.marker.column || closedByText && indentation == item.marker.column && !continues(previous, in: lines) {
                 return nil
             }
         }

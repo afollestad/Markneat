@@ -15,6 +15,13 @@ public final class SourceEditorController {
     /// Called when the context menu (Spelling and Grammar) turns spell or grammar checking on or off in this editor.
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
+    /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
+    public var chooseImages: (() async -> [URL])?
+    /// Told as images inserted start coming in, which the app shows once they take a while.
+    public var onImportingImages: ((ImageImportProgress) -> Void)?
+    /// The Format and Insert items the view's context menu leads with, made afresh for each menu: the app's, so their
+    /// titles and key equivalents are the menu bar's.
+    public var contextMenuItems: (() -> [NSMenuItem])?
     /// The words Ignore Spelling ignored in the file, which the view checks by and adds to (`SourceTextView`): the
     /// rendered view's too, when the app hands both controllers the same.
     public var ignoredWords = IgnoredWords() {
@@ -30,7 +37,7 @@ public final class SourceEditorController {
     weak var textView: SourceTextView? {
         didSet {
             if let oldValue, oldValue !== textView {
-                finish(oldValue)
+                oldValue.commitComposition()
                 if pendingText == nil {
                     pendingText = oldValue.string
                 }
@@ -68,18 +75,8 @@ public final class SourceEditorController {
     /// of (`onTextChange`) until it's committed. Only where the text must land now: a pause in typing waits for it.
     public func finishComposition() {
         if let textView {
-            finish(textView)
+            textView.commitComposition()
         }
-    }
-
-    /// Lands `view`'s composition as typed, reported as a change.
-    private func finish(_ view: SourceTextView) {
-        guard view.hasMarkedText() else {
-            return
-        }
-        view.unmarkText()
-        // The input method lets go of it too, or it would send it again with the next key.
-        view.inputContext?.discardMarkedText()
     }
 
     /// Takes the keyboard from the editor, landing a composition, as it's about to go (⌘/): a key handled before SwiftUI

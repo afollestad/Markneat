@@ -22,7 +22,7 @@ extension SourceCommands {
                 return nil
             }
         case .quote:
-            guard quote(over: selection, in: lines, into: &builder) else {
+            guard !cutsTable(selection, in: lines, reading: .max), quote(over: selection, in: lines, into: &builder) else {
                 return nil
             }
         }
@@ -45,15 +45,18 @@ extension SourceCommands {
             guard isOneLine else {
                 return true
             }
-            return takesBlockStyle(first) && prefixes.heading?.count(of: first.units) != level
+            return takesBlockStyle(first) && prefixes.innermost?.box == nil && prefixes.heading?.count(of: first.units) != level
         case .codeBlock:
             return first.kind == .code || takesBlockStyle(first) || !isOneLine
         case .bulletedList, .numberedList, .taskList:
-            guard takesBlockStyle(first) || !isOneLine else {
+            guard !isOneLine || takesBlockStyle(first) && !takesInTable(below: first, in: lines, reading: 1) else {
                 return false
             }
             return style != .taskList || prefixes.quotes.isEmpty || has(style, first)
         case .quote:
+            guard !cutsTable(selection.location..<NSMaxRange(selection), in: lines, reading: 1) else {
+                return false
+            }
             return first.kind != .frontMatter && (first.kind != .prose || prefixes.markers.allSatisfy { $0.box == nil } || isQuoted(first))
         }
     }
@@ -86,7 +89,8 @@ extension SourceCommands {
         let marker = String(repeating: "#", count: level) + " "
         let single = lines.lastLine(of: selection).start == lines.lineStart(at: selection.lowerBound)
         lines.forEachLine(covering: selection) { line in
-            guard takesBlockStyle(line), single || !line.isBlank else {
+            // A task's box reads only with text after it, never a heading.
+            guard takesBlockStyle(line), single || !line.isBlank, line.prefixes.innermost?.box == nil else {
                 return
             }
             let prefixes = line.prefixes
@@ -98,6 +102,22 @@ extension SourceCommands {
                 builder.insert(marker, at: line.start + prefixes.contentStart)
             }
         }
+    }
+
+    /// Whether `selection` starts or ends inside a table, whose rows quoted apart from the rest would leave it, or ends
+    /// in a paragraph right above an unquoted one, which a quote put on it would take in as lazy lines.
+    private static func cutsTable(_ selection: Range<Int>, in lines: SourceLines, reading limit: Int) -> Bool {
+        let isRow = { (line: SourceLine?) in line.map { $0.kind == .prose && isTableRow($0) } ?? false }
+        let first = lines.line(at: selection.lowerBound)
+        let last = lines.lastLine(of: selection)
+        if isRow(first) && isRow(lines.previous(before: first)) || isRow(last) && isRow(lines.next(after: last)) {
+            return true
+        }
+        guard last.kind == .prose, last.prefixes.quotes.isEmpty, let below = tableRow(under: last, in: lines, reading: limit) else {
+            return false
+        }
+        // An item's table goes with it, as the lines under it do.
+        return !last.prefixes.markers.contains { item($0, quoteDepth: 0, holds: below) == true }
     }
 
     /// Prose a heading or list style can go on: not a break, nor a table's row.
@@ -266,14 +286,17 @@ extension SourceCommands {
                 continue
             }
             let above = previous.prefixes
-            // A quote inside the item is passed; one the line is inside of, or out of, ends the look.
-            if above.quotes.count > prefixes.quotes.count, above.quotes[prefixes.quotes.count].lowerBound - prefixes.quoteEnd >= indentation {
+            let depth = prefixes.quotes.count
+            // An item can start with a quote: its marker is before it.
+            let holders = above.markers.filter { $0.quoteDepth == depth }
+            // An indented quote is in an item and passed; one the line is inside of, or out of, ends the look.
+            if above.quotes.count > depth, holders.isEmpty, above.quotes[depth].lowerBound > (depth > 0 ? above.quotes[depth - 1].upperBound : 0) {
                 continue
             }
-            guard above.quotes.count == prefixes.quotes.count else {
+            guard above.quotes.count == depth || !holders.isEmpty else {
                 return nil
             }
-            if let marker = above.markers.last(where: { $0.contentColumn <= indentation }) {
+            if let marker = holders.last(where: { $0.contentColumn <= indentation }) {
                 return marker.contentColumn
             }
             if above.markers.isEmpty, above.contentStart == above.quoteEnd {
@@ -286,20 +309,42 @@ extension SourceCommands {
     /// Blank lines around text that was `first` to `last` of a list item and is now a paragraph: without, it would run on
     /// into the text above (a lazy continuation), or take in the ordered list after it, which can't interrupt it. An item
     /// after it that the same command makes a paragraph, before `commandEnd`, puts the blank line in itself.
+    /// `item`: the line and the marker taken off it. `shifts`: how far, by quote depth, the same command moves its line.
+    /// Returns where the blank line after goes.
+    @discardableResult
     static func separate(
-        _ first: SourceLine, through last: SourceLine, commandEnd: Int, in lines: SourceLines, into builder: inout SourceEditBuilder
-    ) {
-        let blank = blankLine(continuing: first.prefixes.quotePrefix(in: first.units))
+        _ item: ItemShift, through last: SourceLine, shiftedBy shifts: [Int: Int] = [:], commandEnd: Int, in lines: SourceLines,
+        into builder: inout SourceEditBuilder
+    ) -> Int? {
+        let first = item.line
+        let blank = blankLine(continuing: quotePrefix(of: item, shiftedBy: shifts))
+        // A marker left before it still starts an item.
         if let previous = lines.previous(before: first), previous.kind == .prose, !previous.isBlank,
-           previous.prefixes.heading == nil, !previous.prefixes.isThematicBreak {
+           previous.prefixes.heading == nil, !previous.prefixes.isThematicBreak,
+           !first.prefixes.markers.contains(where: { $0.range.lowerBound < item.marker.range.lowerBound }) {
             builder.insert(blank + previous.ending, at: first.start)
         }
         guard last.start == first.start || last.prefixes.markers.isEmpty, let next = lines.next(after: last), next.start >= commandEnd,
               next.kind == .prose, let marker = next.prefixes.markers.first, let number = marker.number, number != 1,
-              marker.column <= first.prefixes.markers.first?.column ?? 0 else {
-            return
+              marker.column <= item.marker.column else {
+            return nil
         }
         builder.insert(blank + last.ending, at: next.start)
+        return next.start
+    }
+
+    /// A blank line before `next`, the line after the lines under `item`, a list item now a paragraph: an ordered list
+    /// there can't interrupt the last of them, so would run on into it. The caller skips a line another blank line
+    /// already goes before.
+    static func separate(
+        _ item: ItemShift, lastUnder next: SourceLine, shiftedBy shifts: [Int: Int], in lines: SourceLines, into builder: inout SourceEditBuilder
+    ) {
+        // After an item's line, the ordered list doesn't reach the paragraph, so it can start there.
+        guard next.kind == .prose, let marker = next.prefixes.markers.first, let number = marker.number, number != 1,
+              marker.column <= item.marker.column, let last = lines.previous(before: next), !last.isBlank, last.prefixes.markers.isEmpty else {
+            return
+        }
+        builder.insert(blankLine(continuing: quotePrefix(of: item, shiftedBy: shifts)) + last.ending, at: next.start)
     }
 
     /// The last line of the text `line` starts: down past the lines that run on from it, not past a blank line, a marker,
@@ -322,65 +367,6 @@ extension SourceCommands {
             return line.ending
         }
         return lines.previous(before: line).map(\.ending).flatMap { $0.isEmpty ? nil : $0 } ?? "\n"
-    }
-
-    // MARK: Quotes
-
-    private static func isQuoted(_ line: SourceLine) -> Bool {
-        if case .fencedCode(let open) = line.state {
-            return open.quoteDepth > 0
-        }
-        return !line.prefixes.quotes.isEmpty
-    }
-
-    private static func quote(over selection: Range<Int>, in lines: SourceLines, into builder: inout SourceEditBuilder) -> Bool {
-        // A fence the selection starts or ends in is quoted whole, or its lines would leave it.
-        var start = lines.line(at: selection.lowerBound)
-        var last = lines.lastLine(of: selection)
-        if start.kind == .code, let fence = fence(holding: start, in: lines) {
-            start = fence.opener
-        }
-        if last.kind == .code, let closer = fence(holding: last, in: lines)?.closer {
-            last = closer
-        }
-        var quoted: [SourceLine] = []
-        lines.forEachLine(covering: start.start..<last.contentEnd) { line in
-            if line.kind != .frontMatter {
-                quoted.append(line)
-            }
-        }
-        let filled = quoted.filter { !$0.isBlank || isQuoted($0) }
-        guard !filled.isEmpty else {
-            if selection.isEmpty, let line = quoted.first {
-                builder.insert("> ", at: line.start)
-                return true
-            }
-            return false
-        }
-        if filled.allSatisfy(isQuoted) {
-            for line in quoted {
-                if let marker = quoteMarker(of: line) {
-                    builder.delete((line.start + marker.lowerBound)..<(line.start + marker.upperBound))
-                }
-            }
-            return true
-        }
-        // A quote's `>` before a task item would make its box text.
-        guard !quoted.contains(where: { $0.kind == .prose && $0.prefixes.markers.contains { $0.box != nil } }) else {
-            return false
-        }
-        for line in quoted {
-            builder.insert(line.units.isEmpty ? ">" : "> ", at: line.start)
-        }
-        return true
-    }
-
-    /// A line's outermost `>` and the space after it: in a fence, where the fence's quotes put it.
-    private static func quoteMarker(of line: SourceLine) -> Range<Int>? {
-        if case .fencedCode(let open) = line.state, open.quoteDepth == 0 {
-            return nil
-        }
-        return line.prefixes.quotes.first
     }
 }
 

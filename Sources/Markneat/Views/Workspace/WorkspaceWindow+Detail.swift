@@ -58,6 +58,7 @@ private struct SessionPane: View {
                         SourceEditorView(
                             controller: document.editor,
                             isEditable: session.isEditable,
+                            imageDirectory: session.url.deletingLastPathComponent(),
                             fontSize: settings.textSize,
                             checksSpelling: settings.checksSpelling,
                             checksGrammar: settings.checksGrammar,

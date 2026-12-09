@@ -102,14 +102,14 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
 
-        let (held, clones) = BlockListView.held([.file(shot)], outside: folder.url)
+        let (held, clones) = ImageIntake.held([.file(shot)], outside: folder.url)
         let into = try #require(clones)
         #expect(held != [.file(shot)] && FileManager.default.fileExists(atPath: into.path))
         editing.place(0, 7)
         #expect(await editing.list.insert(held, held: into)?.value == true)
         #expect(!FileManager.default.fileExists(atPath: into.path))
 
-        let (refused, refusedClones) = BlockListView.held([.file(shot)], outside: folder.url)
+        let (refused, refusedClones) = ImageIntake.held([.file(shot)], outside: folder.url)
         let refusedInto = try #require(refusedClones)
         editing.place(1, 1)
         #expect(editing.list.insert(refused, held: refusedInto) == nil)
@@ -117,7 +117,7 @@ extension EditorWindowTests {
 
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: shot.path)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: shot.path) }
-        let (lockedHeld, lockedClones) = BlockListView.held([.file(shot)], outside: folder.url)
+        let (lockedHeld, lockedClones) = ImageIntake.held([.file(shot)], outside: folder.url)
         #expect(lockedHeld == [.file(shot)] && lockedClones == nil)
     }
 
@@ -290,7 +290,7 @@ private final class EditCount {
 
 extension EditorWindowTests {
     /// Whether `images` went in, as `BlockListView.insert(_:)` tells once they're copied; `nil` when refused at once.
-    static func wentIn(_ images: [BlockListView.ImageImport], in editing: Editing) async -> Bool? {
+    static func wentIn(_ images: [ImageImport], in editing: Editing) async -> Bool? {
         await editing.list.insert(images)?.value
     }
 }

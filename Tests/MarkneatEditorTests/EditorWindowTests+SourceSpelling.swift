@@ -209,7 +209,7 @@ extension EditorWindowTests {
     }
 
     /// A right-click just inside the right edge of character `index` of `view`'s text.
-    private static func rightClick(atRightOf index: Int, in view: NSTextView) throws -> NSEvent {
+    static func rightClick(atRightOf index: Int, in view: NSTextView) throws -> NSEvent {
         let layoutManager = try #require(view.layoutManager)
         let container = try #require(view.textContainer)
         let glyph = layoutManager.glyphIndexForCharacter(at: index)

@@ -12,14 +12,25 @@ extension SourceCommandsTests {
         ("> quo‸te", .quote, "> quote\n>\n> > ‸"),
         ("‸", .taskList, "- [ ] ‸"),
         ("- ‸", .taskList, "- [ ] ‸"),
+        ("- one\n- two‸\n- three", .taskList, "- one\n- two\n  - [ ] ‸\n- three"),
+        ("Roses,\\‸\nViolets", .link, "Roses,[‸]()\\\nViolets"),
+        ("## Heading two ⟨##⟩", .link, "## Heading two[‸]() ##"),
+        ("| x |\n| - |\n| c |‸", .link, "| x |\n| - |\n| c [‸]()|"),
         ("‸", .table, "| ‸ |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"),
         ("‸", .link, "[‸]()"),
         ("a ⟨site⟩ b", .link, "a [site](‸) b"),
         ("a ⟨https://x.y⟩ b", .link, "a [‸](https://x.y) b"),
         ("a [site](ht‸tp://x) b", .link, "a [site](⟨http://x⟩) b"),
         ("[a](ht‸tp://x \"t\")", .link, "[a](⟨http://x⟩ \"t\")"),
+        ("⟨Hello world\n⟩Next", .link, "[Hello world](‸)\nNext"),
+        ("⟨- item\n⟩- two", .link, "- [item](‸)\n- two"),
+        ("‸> quoted", .link, "> [‸]()quoted"),
+        ("A\n⟨\n⟩B", .link, "A\n[‸]()\nB"),
         ("- first\n  sec‸ond", .codeBlock, "- first\n  second\n\n  ```\n  ‸\n  ```"),
         ("- a\n- ‸", .divider, "- a\n- ***\n  ‸"),
+        ("- > Quote\n\n  Note‸", .divider, "- > Quote\n\n  Note\n\n  ---\n  ‸"),
+        ("- a\n  > q\n\n    Note‸", .divider, "- a\n  > q\n\n    Note\n\n  ---\n  ‸"),
+        ("1. > Tip: x\n\n   Then run it‸", .codeBlock, "1. > Tip: x\n\n   Then run it\n\n   ```\n   ‸\n   ```"),
         ("```\nco‸de\n```", .divider, "```\ncode\n```\n\n---\n‸"),
         ("```\nco‸de\n```", .taskList, "```\ncode\n```\n\n- [ ] ‸"),
         ("Para\n\n    co‸de", .divider, "Para\n\n    code\n\n---\n‸"),
@@ -42,6 +53,7 @@ extension SourceCommandsTests {
         #expect(Self.run("> quo‸te", Self.insert(.taskList)) == nil)
         #expect(Self.run("- [ ] ‸", Self.insert(.taskList)) == nil)
         #expect(Self.run("⟨one\ntwo⟩", Self.insert(.link)) == nil)
+        #expect(Self.run("Hello\r⟨\n⟩World", Self.insert(.link)) == nil)
     }
 
     /// Each block source mode inserts reads back as the kind the rendered view's insert makes.
@@ -93,7 +105,10 @@ extension SourceCommandsTests {
         ("A ‸note", "A [^2]note\n\n[^2]: ‸"),
         ("A ‸note\n", "A [^2]note\n\n[^2]: ‸"),
         ("Last‸", "Last[^2]\n\n[^2]: ‸"),
-        ("⟨Sentence.\n⟩Next", "Sentence.[^2]\nNext\n\n[^2]: ‸")
+        ("⟨Sentence.\n⟩Next", "Sentence.[^2]\nNext\n\n[^2]: ‸"),
+        ("Hello\n‸", "Hello\n[^2]\n\n[^2]: ‸"),
+        ("Hello\n\n‸", "Hello\n\n[^2]\n\n[^2]: ‸"),
+        ("Hello\n‸\n", "Hello\n[^2]\n\n[^2]: ‸")
     ])
     func footnoteAddsAMarkerAndItsNote(marked: String, expected: String) {
         let command: Command = { SourceCommands.footnote(label: "2", in: $0, selection: $1, states: $2) }
@@ -104,6 +119,7 @@ extension SourceCommandsTests {
     func footnoteMarkersStayOutOfCode() {
         let command: Command = { SourceCommands.footnote(label: "1", in: $0, selection: $1, states: $2) }
         #expect(Self.run("a `co‸de` b", command) == nil)
+        #expect(!Self.can("a `co‸de` b", { SourceCommands.canInsert(.footnote, in: $0, selection: $1, states: $2) }))
     }
 
     @Test
@@ -111,6 +127,26 @@ extension SourceCommandsTests {
         let command: Command = { SourceCommands.images(["![a](a.png)", "![b](b.png)"], in: $0, selection: $1, states: $2) }
         #expect(Self.run("‸", command) == "![a](a.png)\n\n![b](b.png)‸")
         #expect(Self.run("> ‸", command) == "> ![a](a.png)\n>\n> ![b](b.png)‸")
+        #expect(Self.run("⟨- item\n⟩Next", command) == "- ![a](a.png)\n\n  ![b](b.png)‸\nNext")
+        #expect(Self.run("⟨one\ntwo⟩", command) == "![a](a.png)\n\n![b](b.png)‸")
+        #expect(Self.run("⟨one\ntwo\n⟩three", command) == "![a](a.png)\n\n![b](b.png)‸\nthree")
+        #expect(Self.run("⟨- a\n- b⟩", command) == "- ![a](a.png)\n\n  ![b](b.png)‸")
+        #expect(Self.run("Roses,\\‸\nViolets", command) == "Roses,![a](a.png)\n\n![b](b.png)‸\\\nViolets")
+        #expect(Self.run("| x | y |\n| - | - |\n| a ‸| b |", command) == "| x | y |\n| - | - |\n| a ![a](a.png) ![b](b.png)‸| b |")
+        #expect(Self.run("Intro ⟨text\n\n| x |\n| - |\n| a |⟩\n\nAfter", command) == "Intro ![a](a.png)\n\n![b](b.png)‸\n\nAfter")
+        #expect(Self.run("⟨| x |\n| - |\n| a |⟩", command) == "![a](a.png)\n\n![b](b.png)‸")
+        #expect(Self.run("|⟨x|\n|-|\n|a⟩|", command) == "![a](a.png)\n\n![b](b.png)‸")
+        #expect(Self.run("| x |\n| - |\n| a |⟨\n\nAfter⟩", command) == nil)
+        #expect(Self.run("| x |\n| - |\n⟨| a |\n\nAfter⟩", command) == nil)
+        #expect(Self.run("| ⟨x |\n| - |\n| a⟩ |", command) == "![a](a.png)\n\n![b](b.png)‸")
+        #expect(Self.run("Intro\n\n⟨| x |\n| - |\n| a |\n\n⟩After", command) == "Intro\n\n![a](a.png)\n\n![b](b.png)‸\n\nAfter")
+        #expect(Self.run("Intro\n⟨\none⟩", command) == "Intro\n\n![a](a.png)\n\n![b](b.png)‸")
+        #expect(Self.run("Intro\n‸\nAfter", command) == "Intro\n\n![a](a.png)\n\n![b](b.png)‸\n\nAfter")
+        #expect(Self.run("Intro\n\n⟨\n\n⟩After", command) == "Intro\n\n![a](a.png)\n\n![b](b.png)‸\n\nAfter")
+        #expect(Self.run("> Intro\n> ‸", command) == "> Intro\n>\n> ![a](a.png)\n>\n> ![b](b.png)‸")
+        let can = { (marked: String) in Self.can(marked) { SourceCommands.canInsert(.image, in: $0, selection: $1, states: $2) } }
+        #expect(!can("| x |\n| - |\n⟨| a |\n\nAfter⟩"))
+        #expect(can("| ⟨x |\n| - |\n| a⟩ |"))
     }
 
     @Test(arguments: [

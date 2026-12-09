@@ -42,7 +42,7 @@ extension BlockListView {
         }
         let selection = selection
         let blocks = blockSelection
-        let name = Self.undoName(of: format.style)
+        let name = format.style.undoName
         // Set by the change, and read once it's made (`changing` is an autoclosure).
         var changed: [Int]?
         let committed = commitStructural(touching: range.start.index, named: name, selection: selection, blocks: blocks, changing: changed ?? []) {
@@ -147,7 +147,7 @@ extension BlockListView {
         guard let match = InputRules.match(text.content, caret: caret - text.start, untouched: untouched, references: document.references) else {
             return
         }
-        let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: match.style)) { document in
+        let committed = commitStructural(touching: leafIndex, named: match.style.undoName) { document in
             document.replaceInlineText(text, at: leafIndex, with: match.content)
         }
         guard committed else {
@@ -188,29 +188,6 @@ extension BlockListView {
         }
     }
 
-    static func undoName(of style: InlineStyle) -> String {
-        switch style {
-        case .strong:
-            "Bold"
-        case .emphasis:
-            "Italic"
-        case .underline:
-            "Underline"
-        case .strikethrough:
-            "Strikethrough"
-        case .code:
-            "Code"
-        case .link:
-            "Link"
-        case .image:
-            "Image"
-        case .footnoteReference:
-            "Footnote"
-        default:
-            "Typing"
-        }
-    }
-
     // MARK: - Pasted links
 
     /// A web or mail address pasted over text selected in one paragraph or heading, or one table cell, links the text to
@@ -239,5 +216,31 @@ extension BlockListView {
             select(anchor: range.start, focus: range.end)
         }
         return true
+    }
+}
+
+extension InlineStyle {
+    /// The name Undo gives a command that adds or takes off the style.
+    var undoName: String {
+        switch self {
+        case .strong:
+            "Bold"
+        case .emphasis:
+            "Italic"
+        case .underline:
+            "Underline"
+        case .strikethrough:
+            "Strikethrough"
+        case .code:
+            "Code"
+        case .link:
+            "Link"
+        case .image:
+            "Image"
+        case .footnoteReference:
+            "Footnote"
+        default:
+            "Typing"
+        }
     }
 }

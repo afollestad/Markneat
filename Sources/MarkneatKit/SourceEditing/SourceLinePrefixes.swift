@@ -11,6 +11,8 @@ struct SourceLinePrefixes {
         let box: Range<Int>?
         /// Where the quote markers before it end: its column counts from there.
         let base: Int
+        /// How many quotes it's in: a quote after it is its item's.
+        let quoteDepth: Int
         /// Where its item's text starts: past up to four spaces after the marker, or one when more make it code.
         let textStart: Int
         /// An ordered marker's number.
@@ -72,7 +74,9 @@ struct SourceLinePrefixes {
             if end == units.count, !MarkdownLineLexer.isSpace(units[end - 1]) {
                 textStart += 1
             }
-            markers.append(Marker(range: start..<end, box: box, base: quotes.last?.upperBound ?? 0, textStart: textStart, number: number))
+            markers.append(Marker(
+                range: start..<end, box: box, base: quotes.last?.upperBound ?? 0, quoteDepth: quotes.count, textStart: textStart, number: number
+            ))
             index = box?.upperBound ?? end
             if box != nil {
                 break
@@ -106,10 +110,61 @@ struct SourceLinePrefixes {
         }
     }
 
-    /// Where the text the line's inline styles go on starts and ends: past a heading's markers.
+    /// Where the text the line's inline styles go on starts and ends: past a heading's markers or a footnote's label
+    /// (`[^1]: `), inside a table row's outer pipes (text outside them is in no cell), and short of a hard break's
+    /// backslash, which would escape a delimiter put after it.
     func inlineRange(in units: [UInt16]) -> Range<Int> {
-        let start = heading?.upperBound ?? contentStart
-        return start..<max(start, headingClose?.lowerBound ?? units.count)
+        var start = heading?.upperBound ?? Self.footnoteLabelEnd(from: contentStart, in: units) ?? contentStart
+        if heading == nil, contentStart < units.count, units[contentStart] == 0x7C {
+            if let cells = Self.rowCells(from: contentStart, in: units) {
+                return cells
+            }
+            start += 1
+        }
+        var end = headingClose?.lowerBound ?? units.count
+        var backslashes = 0
+        while end - backslashes > start, units[end - backslashes - 1] == 0x5C {
+            backslashes += 1
+        }
+        if backslashes % 2 == 1 {
+            end -= 1
+        }
+        return start..<max(start, end)
+    }
+
+    /// Between the outer pipes of a table row starting at `start`; nil when it has no closing one.
+    private static func rowCells(from start: Int, in units: [UInt16]) -> Range<Int>? {
+        var end = units.count
+        while end > start + 1, MarkdownLineLexer.isSpace(units[end - 1]) {
+            end -= 1
+        }
+        var backslashes = 0
+        while end - 1 - backslashes > start, units[end - 2 - backslashes] == 0x5C {
+            backslashes += 1
+        }
+        guard end > start + 1, units[end - 1] == 0x7C, backslashes % 2 == 0 else {
+            return nil
+        }
+        return (start + 1)..<(end - 1)
+    }
+
+    /// Where the text after a footnote definition's label starting at `start` begins: past `[^label]:` and its spaces.
+    private static func footnoteLabelEnd(from start: Int, in units: [UInt16]) -> Int? {
+        guard start + 2 < units.count, units[start] == 0x5B, units[start + 1] == 0x5E else {
+            return nil
+        }
+        var index = start + 2
+        while index < units.count, units[index] != 0x5D, !MarkdownLineLexer.isSpace(units[index]) {
+            index += 1
+        }
+        guard index > start + 2, index + 1 < units.count, units[index] == 0x5D, units[index + 1] == 0x3A else {
+            return nil
+        }
+        index += 2
+        while index < units.count, MarkdownLineLexer.isSpace(units[index]) {
+            index += 1
+        }
+        return index
     }
 
     /// Where the quote markers end: what a line inside the same quotes repeats.
@@ -119,6 +174,11 @@ struct SourceLinePrefixes {
 
     var innermost: Marker? {
         markers.last
+    }
+
+    /// Where `marker`'s prefix ends: at the quote its item's text starts with, or where the text starts.
+    func end(of marker: Marker) -> Int {
+        quotes.first { $0.lowerBound >= marker.range.upperBound }?.lowerBound ?? contentStart
     }
 
     /// Whether the text is a table's delimiter row (`| --- | :-: |`).

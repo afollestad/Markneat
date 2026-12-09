@@ -7,6 +7,8 @@ import SwiftUI
 public struct SourceEditorView: NSViewRepresentable {
     let controller: SourceEditorController
     let isEditable: Bool
+    /// The file's folder, which images inserted are brought beside; none for a file that has none yet.
+    let imageDirectory: URL?
     let fontSize: CGFloat
     let checksSpelling: Bool
     let checksGrammar: Bool
@@ -15,6 +17,7 @@ public struct SourceEditorView: NSViewRepresentable {
     public init(
         controller: SourceEditorController,
         isEditable: Bool,
+        imageDirectory: URL?,
         fontSize: CGFloat,
         checksSpelling: Bool,
         checksGrammar: Bool,
@@ -22,6 +25,7 @@ public struct SourceEditorView: NSViewRepresentable {
     ) {
         self.controller = controller
         self.isEditable = isEditable
+        self.imageDirectory = imageDirectory
         self.fontSize = fontSize
         self.checksSpelling = checksSpelling
         self.checksGrammar = checksGrammar
@@ -108,6 +112,7 @@ public struct SourceEditorView: NSViewRepresentable {
     private func apply(to textView: SourceTextView, coordinator: Coordinator) {
         coordinator.controller = controller
         textView.isEditable = isEditable
+        textView.imageDirectory = imageDirectory
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if textView.font != font {
             textView.font = font

@@ -197,7 +197,7 @@ extension BlockListView {
 
     /// Whether Format ▸ Indent (or, `outward`, Outdent) can act now: Outdent takes any item a selected block is in
     /// (`itemStarts(in:)`), Indent one that isn't its list's first. Asked as any menu opens (`validateEditItem`), it reads
-    /// the selected blocks, `validatedBlocks` at most, and back from them to their items' first leaves, as many again at
+    /// the selected blocks, `EditorLimits.validatedBlocks` at most, and back from them to their items' first leaves, as many again at
     /// most, never a whole item or list; past either, it says yes. It also says yes for an item nested in another the
     /// selection takes, which Indent leaves to the outer one. Either way the command beeps if no item takes it.
     func canShiftSelectedItems(outward: Bool) -> Bool {
@@ -205,10 +205,10 @@ extension BlockListView {
             return false
         }
         let selected = range.clamped(to: 0..<document.leaves.count)
-        guard selected.count <= Self.validatedBlocks else {
+        guard selected.count <= EditorLimits.validatedBlocks else {
             return true
         }
-        var budget = Self.validatedBlocks
+        var budget = EditorLimits.validatedBlocks
         var previous: (depth: Int, id: UInt64)?
         for leaf in selected {
             guard let depth = document.itemDepth(at: leaf) else {

@@ -245,10 +245,11 @@ struct EditorWindowTests {
     }
 
     /// Hosts the editor in an off-screen window, laid out and drawn once.
-    static func host(_ controller: SourceEditorController) -> NSWindow {
+    static func host(_ controller: SourceEditorController, imageDirectory: URL? = nil) -> NSWindow {
         let view = SourceEditorView(
             controller: controller,
             isEditable: true,
+            imageDirectory: imageDirectory,
             fontSize: 13,
             checksSpelling: false,
             checksGrammar: false,

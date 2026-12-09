@@ -28,7 +28,7 @@ extension BlockListView {
         }
         let blocks = blockSelection
         var styled: Range<Int>?
-        let name = Self.title(of: style)
+        let name = style.title
         let committed = commitStructural(touching: leaves.lowerBound, named: name, selection: selection, blocks: blocks, diffing: true) {
             // The offsets are the views'.
             reconcile(leaves, in: &$0)
@@ -60,17 +60,11 @@ extension BlockListView {
             return false
         }
         // The menu doesn't read thousands of blocks to say so (⌘A in a large file): the command beeps if none take it.
-        return leaves.count > Self.validatedBlocks || document.canApply(style, to: leaves)
+        return leaves.count > EditorLimits.validatedBlocks || document.canApply(style, to: leaves)
     }
 
-    /// The most blocks a menu reads to tell whether a block command would act on them.
-    static let validatedBlocks = 1_000
-    /// The longest block, in UTF-16 units shown or bytes written, whose content a menu reads to tell whether a command
-    /// would act on it (`isTooLongToValidate(_:)`).
-    static let validatedLength = 65_536
-
     /// Whether reading leaf `index`'s content, a parse of its source for a block the file holds as written, costs more
-    /// than a menu should spend as it opens: it shows or is written past `validatedLength` (a large file's one paragraph,
+    /// than a menu should spend as it opens: it shows or is written past `EditorLimits.validatedLength` (a large file's one paragraph,
     /// or an image embedded as data, which shows little but is all parsed). The menu then says the command would act,
     /// and it beeps if it can't.
     func isTooLongToValidate(_ index: Int) -> Bool {
@@ -79,13 +73,13 @@ extension BlockListView {
         }
         switch leaf.body {
         case .source(let range), .moved(let range, prefixedFor: _):
-            if range.count > Self.validatedLength {
+            if range.count > EditorLimits.validatedLength {
                 return true
             }
         case .edited:
             break
         }
-        return leaf.summary.displayLength > Self.validatedLength
+        return leaf.summary.displayLength > EditorLimits.validatedLength
     }
 
     /// Insert ▸ and the slash menu: the block `command` makes at the caret's block (an empty paragraph becomes it), the
@@ -143,17 +137,5 @@ extension BlockListView {
             return true
         }
         return document.canInsert(command, at: leaves.upperBound - 1)
-    }
-
-    static func title(of style: BlockStyle) -> String {
-        switch style {
-        case .paragraph: "Paragraph"
-        case .heading(let level): "Heading \(level)"
-        case .codeBlock: "Code Block"
-        case .bulletedList: "Bulleted List"
-        case .numberedList: "Numbered List"
-        case .taskList: "Task List"
-        case .quote: "Quote"
-        }
     }
 }

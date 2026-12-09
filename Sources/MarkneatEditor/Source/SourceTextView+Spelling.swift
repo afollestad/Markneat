@@ -30,7 +30,11 @@ extension SourceTextView {
     /// Correct Spelling Automatically stays off, as in the rendered view: it would correct code and links, which aren't
     /// checked. Check Document Now and Show Spelling and Grammar act as the view's own (`SourceTextView+CheckDocument.swift`):
     /// in a file that can change, and never as Hide Spelling and Grammar, AppKit's title for the item while the panel shows.
+    /// Format and Insert items are `validateFormattingItem(_:)`'s.
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if let valid = validateFormattingItem(item) {
+            return valid
+        }
         switch item.action {
         case #selector(NSTextView.toggleAutomaticSpellingCorrection(_:)):
             (item as? NSMenuItem)?.state = .off

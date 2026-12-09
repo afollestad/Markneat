@@ -25,32 +25,41 @@ extension SourceCommands {
             }
             let inlines = LineInlines(line.units, in: line.prefixes.inlineRange(in: line.units))
             for range in segments(of: line, inlines: inlines, format: format, selection: selection) {
-                parts.append(Part(line: line, inlines: inlines, range: range))
+                parts.append(Part(line: line, inlines: inlines, range: range, pieces: apart(range, of: line, inlines: inlines, format: format)))
             }
         }
         guard !parts.isEmpty else {
             return nil
         }
         var builder = SourceEditBuilder()
-        let removing = parts.allSatisfy { has(format, $0.range, in: $0.inlines) }
+        // Over another style's delimiter, the format sits on each side apart, so it comes off each side's run.
+        let removing = parts.allSatisfy { part in
+            has(format, part.range, in: part.inlines) || part.pieces.allSatisfy { has(format, $0, in: part.inlines) }
+        }
         for part in parts {
             if removing {
-                takeOff(format, from: part.range, of: part.line, inlines: part.inlines, into: &builder)
-            } else if !has(format, part.range, in: part.inlines) {
-                putOn(format, over: part.range, of: part.line, inlines: part.inlines, into: &builder)
+                let ranges = has(format, part.range, in: part.inlines) ? [part.range] : runs(of: format, holding: part.pieces, in: part.inlines)
+                for range in ranges {
+                    takeOff(format, from: range, of: part.line, inlines: part.inlines, into: &builder)
+                }
+            } else {
+                for piece in part.pieces where !has(format, piece, in: part.inlines) {
+                    putOn(format, over: piece, of: part.line, inlines: part.inlines, into: &builder)
+                }
             }
         }
         return builder.edit(in: text, selecting: selection)
     }
 
-    /// Whether `toggle` can act: on a line that takes styles, or over a selection reaching past the first line.
+    /// Whether `toggle` can act: on a line that takes styles, or over a selection reaching into a later line.
     public static func canToggle(_ format: InlineFormat, in text: NSString, selection: NSRange, states: @escaping SourceLineStates) -> Bool {
         let lines = SourceLines(text: text, states: states)
         let first = lines.line(at: selection.location)
         if selection.length == 0, emptyPair(format, at: selection.location, on: first) != nil {
             return true
         }
-        return first.takesInlines || (selection.length > 0 && NSMaxRange(selection) > first.contentEnd)
+        // A selection reaching the next line's start alone (a triple-click's) ends on this one.
+        return first.takesInlines || lines.lastLine(of: selection.location..<NSMaxRange(selection)).start != first.start
     }
 
     /// The empty pair of `format` around the caret, in `line`'s offsets: one a caret format typed, in text, or alone on
@@ -83,6 +92,8 @@ extension SourceCommands {
         let line: SourceLine
         let inlines: LineInlines
         let range: Range<Int>
+        /// Its runs between the delimiters of other styles it crosses.
+        let pieces: [Range<Int>]
     }
 
     // MARK: Caret
@@ -112,14 +123,16 @@ extension SourceCommands {
         guard let delimiters = InlineSerializer.delimiters(of: format) else {
             return nil
         }
-        let open = delimiters.open.utf16.count
         if inlines.codeSpan(containing: offset) == nil, let pair = inlines.innermost(format, holding: offset..<offset) {
             builder.delete((line.start + pair.open.lowerBound)..<(line.start + pair.open.upperBound))
             builder.delete((line.start + pair.close.lowerBound)..<(line.start + pair.close.upperBound))
             return builder.edit(in: lines.text, selecting: place..<place)
         }
-        builder.insert(delimiters.open + delimiters.close, at: place)
-        return builder.edit(in: lines.text, selection: (place + open)..<(place + open))
+        let touches = [true, false].contains { joinsStars(at: offset, opening: $0, in: line.units, inlines: inlines) }
+        let pair = touches ? starlessTags(of: format) ?? delimiters : delimiters
+        builder.insert(pair.open + pair.close, at: place)
+        let inside = place + pair.open.utf16.count
+        return builder.edit(in: lines.text, selection: inside..<inside)
     }
 
     /// Whether `open` ends at `offset` and `close` starts there, with no more of a delimiter's character on either side:
@@ -175,7 +188,7 @@ extension SourceCommands {
     }
 
     /// A row of a table: a line starting with `|`, as Markneat and most tools write them.
-    private static func isTableRow(_ line: SourceLine) -> Bool {
+    static func isTableRow(_ line: SourceLine) -> Bool {
         let start = line.prefixes.contentStart
         return start < line.units.count && line.units[start] == 0x7C
     }
@@ -198,6 +211,45 @@ extension SourceCommands {
             upper -= 1
         }
         return lower..<upper
+    }
+
+    /// `range` cut apart at the delimiters of other styles it crosses, so a pair around each piece stays inside or
+    /// outside them: one around both sides would break that style (`**a ⟨b** c⟩` gets Italic as `**a *b*** *c*`).
+    private static func apart(_ range: Range<Int>, of line: SourceLine, inlines: LineInlines, format: InlineFormat) -> [Range<Int>] {
+        let cuts = inlines.pairs.compactMap { pair -> Range<Int>? in
+            guard pair.format != format else {
+                return nil
+            }
+            if pair.open.upperBound <= range.lowerBound, range.lowerBound < pair.close.upperBound, pair.close.upperBound <= range.upperBound {
+                return pair.close
+            }
+            if range.lowerBound <= pair.open.lowerBound, pair.open.lowerBound < range.upperBound, range.upperBound <= pair.close.lowerBound {
+                return pair.open
+            }
+            return nil
+        }
+        var pieces: [Range<Int>] = []
+        var start = range.lowerBound
+        for cut in cuts.sorted(by: { $0.lowerBound < $1.lowerBound }) + [range.upperBound..<range.upperBound] where cut.lowerBound >= start {
+            pieces.append(trimmed(start..<cut.lowerBound, in: line.units))
+            start = cut.upperBound
+        }
+        return pieces.filter { !$0.isEmpty }
+    }
+
+    /// The ranges `pieces` cover in each run of `format` that holds one, so a run holding several comes off once.
+    private static func runs(of format: InlineFormat, holding pieces: [Range<Int>], in inlines: LineInlines) -> [Range<Int>] {
+        var ranges: [Int: Range<Int>] = [:]
+        for piece in pieces {
+            let run = format == .code
+                ? inlines.codeSpan(covering: piece)?.whole.lowerBound
+                : inlines.innermost(format, holding: inlines.inside(piece))?.open.lowerBound
+            guard let run else {
+                continue
+            }
+            ranges[run] = ranges[run].map { $0.lowerBound..<piece.upperBound } ?? piece
+        }
+        return ranges.values.sorted { $0.lowerBound < $1.lowerBound }
     }
 
     private static func has(_ format: InlineFormat, _ range: Range<Int>, in inlines: LineInlines) -> Bool {
@@ -252,6 +304,32 @@ extension SourceCommands {
             }
             builder.insert(line.text(pair.open) + cut.map { line.text($0.open) }.joined(), at: base + textStart)
         }
+        if textEnd == pair.content.lowerBound || textStart == pair.content.upperBound {
+            let ends = (opening: textEnd == pair.content.lowerBound, closing: textStart == pair.content.upperBound)
+            keepApart(inner, of: pair, losing: ends, of: line, into: &builder)
+        }
+    }
+
+    /// Writes with tags the runs of `inner` right inside `pair`'s delimiters as they come off whose `*`s would then touch
+    /// another run's outside it (`**a**<em>**b**</em>` losing Italic).
+    private static func keepApart(
+        _ inner: [LineInlines.Pair], of pair: LineInlines.Pair, losing ends: (opening: Bool, closing: Bool), of line: SourceLine,
+        into builder: inout SourceEditBuilder
+    ) {
+        let units = line.units
+        let inlines = LineInlines(units, in: line.prefixes.inlineRange(in: units))
+        let first = ends.opening && joinsStars(at: pair.open.lowerBound, opening: true, in: units, inlines: inlines)
+            ? inner.first { $0.open.lowerBound == pair.content.lowerBound && units[$0.open.lowerBound] == 0x2A } : nil
+        let last = ends.closing && joinsStars(at: pair.close.upperBound, opening: false, in: units, inlines: inlines)
+            ? inner.first { $0.close.upperBound == pair.content.upperBound && units[$0.close.lowerBound] == 0x2A } : nil
+        let runs = [first, last].compactMap(\.self)
+        for (index, run) in runs.enumerated() where index == 0 || run.open != runs[0].open {
+            guard let tags = starlessTags(of: run.format) else {
+                continue
+            }
+            builder.replace((line.start + run.open.lowerBound)..<(line.start + run.open.upperBound), with: tags.open)
+            builder.replace((line.start + run.close.lowerBound)..<(line.start + run.close.upperBound), with: tags.close)
+        }
     }
 
     private static func putOn(
@@ -274,23 +352,49 @@ extension SourceCommands {
             run.open.lowerBound == range.upperBound
                 || range.lowerBound <= run.open.lowerBound && run.content.lowerBound <= range.upperBound && range.upperBound <= run.content.upperBound
         }
+        let units = line.units
+        let tags = joinsBefore == nil && joinsStars(at: range.lowerBound, opening: true, in: units, inlines: inlines)
+            || joinsAfter == nil && joinsStars(at: range.upperBound, opening: false, in: units, inlines: inlines) ? starlessTags(of: format) : nil
         if let joinsBefore {
             builder.delete((base + joinsBefore.close.lowerBound)..<(base + joinsBefore.close.upperBound))
+            if let tags {
+                builder.replace((base + joinsBefore.open.lowerBound)..<(base + joinsBefore.open.upperBound), with: tags.open)
+            }
         } else {
-            builder.insert(joinsAfter.map { line.text($0.open) } ?? delimiters.open, at: base + range.lowerBound)
+            builder.insert(tags?.open ?? joinsAfter.map { line.text($0.open) } ?? delimiters.open, at: base + range.lowerBound)
         }
         if let joinsAfter {
             builder.delete((base + joinsAfter.open.lowerBound)..<(base + joinsAfter.open.upperBound))
-            if let joinsBefore, line.text(joinsBefore.close) != line.text(joinsAfter.close) {
-                builder.replace((base + joinsAfter.close.lowerBound)..<(base + joinsAfter.close.upperBound), with: line.text(joinsBefore.close))
+            let close = tags?.close ?? joinsBefore.map { line.text($0.close) }
+            if let close, close != line.text(joinsAfter.close) {
+                builder.replace((base + joinsAfter.close.lowerBound)..<(base + joinsAfter.close.upperBound), with: close)
             }
         } else {
-            builder.insert(joinsBefore.map { line.text($0.close) } ?? delimiters.close, at: base + range.upperBound)
+            builder.insert(tags?.close ?? joinsBefore.map { line.text($0.close) } ?? delimiters.close, at: base + range.upperBound)
         }
         for run in runs where run.open.lowerBound >= range.lowerBound && run.close.upperBound <= range.upperBound
             && run.open != joinsBefore?.open && run.open != joinsAfter?.open {
             builder.delete((base + run.open.lowerBound)..<(base + run.open.upperBound))
             builder.delete((base + run.close.lowerBound)..<(base + run.close.upperBound))
+        }
+    }
+
+    /// Whether a `*` put at `offset` would touch another run's `*`s or `~`s, which cmark then reads it with, or as text
+    /// before punctuation: one closing right before it when `opening`, else one opening right after it (`**a**‸, b`).
+    private static func joinsStars(at offset: Int, opening: Bool, in units: [UInt16], inlines: LineInlines) -> Bool {
+        let delimiters: Set<UInt16> = [0x2A, 0x7E]
+        if opening {
+            return offset > 0 && delimiters.contains(units[offset - 1]) && inlines.pairs.contains { $0.close.upperBound == offset }
+        }
+        return offset < units.count && delimiters.contains(units[offset]) && inlines.pairs.contains { $0.open.lowerBound == offset }
+    }
+
+    /// The tags the serializer writes Bold and Italic with where `*`s would join another run's; nil for the others.
+    private static func starlessTags(of format: InlineFormat) -> (open: String, close: String)? {
+        switch format {
+        case .bold: ("<strong>", "</strong>")
+        case .italic: ("<em>", "</em>")
+        default: nil
         }
     }
 

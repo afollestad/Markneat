@@ -56,7 +56,7 @@ extension EditorWindowTests {
     /// neither way, and its first blocks can move down but not up.
     @Test
     func moveBlockReadsTheSelectionsEdges() {
-        let blocks = BlockListView.validatedBlocks + 1
+        let blocks = EditorLimits.validatedBlocks + 1
         let editing = Editing(String(repeating: "Para.\n\n", count: blocks))
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: blocks - 1, offset: 5))

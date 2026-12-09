@@ -12,6 +12,19 @@ public enum BlockStyle: Sendable, Hashable {
     case taskList
     case quote
 
+    /// The command's name, as Undo and the slash menu give it.
+    public var title: String {
+        switch self {
+        case .paragraph: "Paragraph"
+        case .heading(let level): "Heading \(level)"
+        case .codeBlock: "Code Block"
+        case .bulletedList: "Bulleted List"
+        case .numberedList: "Numbered List"
+        case .taskList: "Task List"
+        case .quote: "Quote"
+        }
+    }
+
     /// Whether applying the style to blocks that all have it takes it off again.
     var toggles: Bool {
         switch self {

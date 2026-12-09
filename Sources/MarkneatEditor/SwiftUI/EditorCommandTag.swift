@@ -1,6 +1,6 @@
 import MarkneatKit
 
-/// The tags the rendered view's Format and Insert actions (`MarkdownEditorActions`) read from their sender: which
+/// The tags the Format and Insert actions (`MarkdownFormattingActions`) read from their sender: which
 /// style or block each item stands for. The app builds its menus, toolbar, and context menus with them.
 public enum EditorCommandTag {
     public static func of(_ format: InlineFormat) -> Int {

@@ -95,6 +95,7 @@ enum SourceBenchmark {
         window.contentView = NSHostingView(rootView: SourceEditorView(
             controller: controller,
             isEditable: true,
+            imageDirectory: nil,
             fontSize: 13,
             checksSpelling: false,
             checksGrammar: false,

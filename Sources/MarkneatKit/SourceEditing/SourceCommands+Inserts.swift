@@ -21,7 +21,8 @@ extension SourceCommands {
         }
     }
 
-    /// Whether `insert`, `images`, or `footnote` can act, from the caret's line alone.
+    /// Whether `insert`, `images`, or `footnote` can act, from the selection's last line (for images, its first too
+    /// and the lines either side) or the front matter.
     public static func canInsert(_ command: InsertCommand, in text: NSString, selection: NSRange, states: @escaping SourceLineStates) -> Bool {
         let lines = SourceLines(text: text, states: states)
         let line = lines.lastLine(of: selection.location..<NSMaxRange(selection))
@@ -36,9 +37,14 @@ extension SourceCommands {
             let prefixes = line.prefixes
             return line.kind != .frontMatter && prefixes.quotes.isEmpty && !(line.isBlank && prefixes.innermost?.box != nil)
         case .link:
-            return line.takesInlines && NSMaxRange(selection) <= line.contentEnd && selection.location >= line.start
-        case .image, .footnote:
-            return line.takesInlines
+            return line.takesInlines && selection.location >= line.start
+                && linkSelection(selection.location..<NSMaxRange(selection), on: line) != nil
+        case .image:
+            // Past `imageLines`' blank ends, which a menu can't walk: `images` beeps if they cut a table.
+            let first = lines.line(at: selection.location)
+            return first.takesInlines && line.takesInlines && (first.start == line.start || takesTablesWhole(from: first, to: line, in: lines))
+        case .footnote:
+            return footnotePlace(on: line, after: NSMaxRange(selection)) != nil
         case .divider, .codeBlock, .table, .quote:
             return line.kind != .frontMatter
         }
@@ -103,6 +109,8 @@ extension SourceCommands {
         // `- ---` would be a break, not an item holding one.
         // An empty task's line keeps its box, which is its text: the block goes under it.
         let replacesLine = line.isBlank && prefixes.innermost?.box == nil
+        // A task in an item goes in its list tight, as the rendered view adds one; a blank line would loosen it.
+        let tight = command == .taskList && !replacesLine && !continuation.isEmpty
         let dashed = replacesLine && prefixes.innermost.map { line.text($0.range).hasPrefix("-") } == true
         let snippet = command == .divider && dashed ? Snippet(lines: ["***", ""], caretLine: 1) : snippet(command)
         var written: [String] = []
@@ -121,8 +129,7 @@ extension SourceCommands {
             let last = line.kind == .code ? line : paragraphEnd(from: line, in: lines)
             replaced = last.contentEnd..<last.contentEnd
             lead = continuation
-            written.append("")
-            written.append(blank)
+            written += tight ? [""] : ["", blank]
         }
         let firstLine = written.count
         for (index, text) in snippet.lines.enumerated() {
@@ -130,7 +137,7 @@ extension SourceCommands {
             written.append(text.isEmpty ? (index == snippet.caretLine ? continuation : blank) : prefix + text)
         }
         let after = lines.next(after: lines.line(at: replaced.upperBound))
-        if prefixes.markers.isEmpty || !replacesLine, let after, !after.isBlank || after.kind != .prose {
+        if prefixes.markers.isEmpty || !replacesLine, !tight, let after, !after.isBlank || after.kind != .prose {
             written.append(blank)
         }
         let joined = written.joined(separator: ending)
@@ -184,7 +191,7 @@ extension SourceCommands {
     /// has its address selected; at a caret elsewhere, an empty link to type into.
     private static func link(over selection: Range<Int>, in lines: SourceLines) -> SourceEdit? {
         let line = lines.line(at: selection.lowerBound)
-        guard line.takesInlines, selection.upperBound <= line.contentEnd else {
+        guard line.takesInlines, let selection = linkSelection(selection, on: line) else {
             return nil
         }
         let start = selection.lowerBound - line.start
@@ -221,26 +228,91 @@ extension SourceCommands {
         String(continuation.reversed().drop { $0 == " " }.reversed())
     }
 
+    /// `selection`, starting on `line`, kept to the line's text (`inlineRange`) short of its ending. Nil when it runs on
+    /// past the line, or ends before that text starts.
+    static func inlineSelection(_ selection: Range<Int>, on line: SourceLine) -> Range<Int>? {
+        let inline = line.prefixes.inlineRange(in: line.units)
+        let textEnd = line.start + inline.upperBound
+        let start = max(selection.lowerBound, line.start + inline.lowerBound)
+        if selection.isEmpty {
+            return min(start, textEnd)..<min(start, textEnd)
+        }
+        let end = selection.upperBound == line.range.upperBound ? min(selection.upperBound, line.contentEnd) : selection.upperBound
+        guard start <= end, end <= line.contentEnd else {
+            return nil
+        }
+        return min(start, textEnd)..<min(max(start, end), textEnd)
+    }
+
+    /// `inlineSelection`, but nil over a table's `|`: brackets around one would split their text between cells.
+    private static func linkSelection(_ selection: Range<Int>, on line: SourceLine) -> Range<Int>? {
+        guard let selection = inlineSelection(selection, on: line) else {
+            return nil
+        }
+        let pipes = isTableRow(line) ? LineInlines(line.units, in: line.prefixes.inlineRange(in: line.units)).pipes : []
+        return pipes.contains { (selection.lowerBound - line.start..<selection.upperBound - line.start).contains($0) } ? nil : selection
+    }
+
     /// Whether `text` reads as a web address, which goes in a link's parentheses rather than its brackets.
     private static func isAddress(_ text: String) -> Bool {
         !text.contains(where: \.isWhitespace) && (text.hasPrefix("https://") || text.hasPrefix("http://") || text.hasPrefix("mailto:"))
     }
 
-    /// Images' Markdown (`MarkdownSerializer.markdown(of:)`), over the selection, each a paragraph of its own.
+    /// Images' Markdown (`MarkdownSerializer.markdown(of:)`), over the selection, each a paragraph of its own, or in a
+    /// table's cell side by side, since a line break would end its row.
     public static func images(_ markdown: [String], in text: NSString, selection: NSRange, states: @escaping SourceLineStates) -> SourceEdit? {
         let lines = SourceLines(text: text, states: states)
-        let line = lines.line(at: selection.location)
-        guard !markdown.isEmpty, line.takesInlines else {
+        let selected = selection.location..<NSMaxRange(selection)
+        // Over lines, they replace them all, from past the first's markers to short of the last's ending, a row whole.
+        let (line, last) = imageLines(over: selected, in: lines)
+        let several = last.start != line.start
+        guard !markdown.isEmpty, line.takesInlines, last.takesInlines, !several || takesTablesWhole(from: line, to: last, in: lines) else {
             return nil
         }
+        let inline = line.prefixes.inlineRange(in: line.units)
+        let start = several && isTableRow(line)
+            ? line.start + line.prefixes.contentStart
+            : min(max(selected.lowerBound, line.start + inline.lowerBound), line.start + inline.upperBound)
+        let lastEnd = last.start + last.prefixes.inlineRange(in: last.units).upperBound
+        let end = several && isTableRow(last) ? last.contentEnd : selected.isEmpty ? start : min(selected.upperBound, lastEnd)
+        let range = start..<max(start, end)
         let ending = lineEnding(near: line, in: lines)
         let continuation = continuation(of: line, in: lines)
         let blank = blankLine(continuing: continuation)
-        let joined = markdown.joined(separator: ending + blank + ending + continuation)
+        let joined = markdown.joined(separator: isTableRow(line) && !several ? " " : ending + blank + ending + continuation)
+        // On a blank line, they keep apart from text either side, as `insertBlock`'s blocks do.
+        let alone = line.isBlank && !several && line.prefixes.markers.isEmpty
+        let before = alone && lines.previous(before: line).map { !$0.isBlank || $0.kind != .prose } == true ? blank + ending + continuation : ""
+        let after = alone && lines.next(after: line).map { !$0.isBlank || $0.kind != .prose } == true ? ending + blank : ""
+        let replaced = before.isEmpty ? range : line.start..<range.upperBound
         var builder = SourceEditBuilder()
-        let range = selection.location..<NSMaxRange(selection)
-        builder.replace(range, with: joined)
-        let caret = range.lowerBound + joined.utf16.count
+        builder.replace(replaced, with: before + joined + after)
+        let caret = replaced.lowerBound + (before + joined).utf16.count
         return builder.edit(in: text, selection: caret..<caret)
+    }
+
+    /// The first and last lines `selected` covers, past blank ones at either end: images put over those would join the
+    /// paragraphs beyond them. Over only blank lines, the first.
+    private static func imageLines(over selected: Range<Int>, in lines: SourceLines) -> (first: SourceLine, last: SourceLine) {
+        let top = lines.line(at: selected.lowerBound)
+        var first = top
+        var last = lines.lastLine(of: selected)
+        while first.isBlank, first.start < last.start, let next = lines.next(after: first) {
+            first = next
+        }
+        if first.isBlank {
+            return (top, top)
+        }
+        while last.isBlank, last.start > first.start, let previous = lines.previous(before: last) {
+            last = previous
+        }
+        return (first, last)
+    }
+
+    /// Whether lines from `first` to `last` take in whole any table either is a row of: images put over part of one
+    /// would be read as its rows. Reads the line before `first` and the one after `last`.
+    private static func takesTablesWhole(from first: SourceLine, to last: SourceLine, in lines: SourceLines) -> Bool {
+        let isRow = { (line: SourceLine?) in line.map { $0.kind == .prose && isTableRow($0) } ?? false }
+        return !(isRow(first) && isRow(lines.previous(before: first))) && !(isRow(last) && isRow(lines.next(after: last)))
     }
 }

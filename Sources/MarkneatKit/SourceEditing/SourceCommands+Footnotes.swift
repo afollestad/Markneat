@@ -36,23 +36,19 @@ extension SourceCommands {
         let lines = SourceLines(text: text, states: states)
         // A selection reaching the start of a line (a triple-click's) ends on the line before.
         let line = lines.lastLine(of: selection.location..<NSMaxRange(selection))
-        guard line.takesInlines else {
-            return nil
-        }
-        let inline = line.prefixes.inlineRange(in: line.units)
-        let place = line.start + min(max(NSMaxRange(selection) - line.start, inline.lowerBound), inline.upperBound)
-        // Code can hold no marker.
-        if LineInlines(line.units, in: line.prefixes.inlineRange(in: line.units)).codeSpan(containing: place - line.start) != nil {
+        guard let place = footnotePlace(on: line, after: NSMaxRange(selection)) else {
             return nil
         }
         let marker = "[^\(label)]"
         let end = text.length
         let last = lines.line(at: end)
         let ending = lineEnding(near: last, in: lines)
+        // The marker fills the line it goes on, which may be blank until it does.
+        let markerLine = lines.lineStart(at: place)
         let separator: String
-        if !last.units.isEmpty {
+        if !last.units.isEmpty || markerLine == last.start {
             separator = ending + ending
-        } else if let previous = lines.previous(before: last), !previous.isBlank {
+        } else if let previous = lines.previous(before: last), !previous.isBlank || markerLine == previous.start {
             separator = last.start == end && end > 0 ? ending : ""
         } else {
             separator = ""
@@ -67,5 +63,16 @@ extension SourceCommands {
         }
         let caret = end + marker.utf16.count + note.utf16.count
         return builder.edit(in: text, selection: caret..<caret)
+    }
+
+    /// Where a note's marker goes for a selection ending at `end` on `line`: there, kept to the line's text. Nil on a line
+    /// that takes no inlines, or in code, which can hold no marker.
+    static func footnotePlace(on line: SourceLine, after end: Int) -> Int? {
+        guard line.takesInlines else {
+            return nil
+        }
+        let inline = line.prefixes.inlineRange(in: line.units)
+        let offset = min(max(end - line.start, inline.lowerBound), inline.upperBound)
+        return LineInlines(line.units, in: inline).codeSpan(containing: offset) == nil ? line.start + offset : nil
     }
 }

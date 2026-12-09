@@ -142,10 +142,48 @@ struct SourceCommandsTests {
         ("a <b>⟨word⟩</b> c", .bold, "a ⟨word⟩ c"),
         ("a <em>⟨word⟩</em> c", .italic, "a ⟨word⟩ c"),
         ("<b>ab</b>⟨cd⟩", .bold, "<b>ab⟨cd⟩</b>"),
-        ("see <https://x.y/*a*> ⟨b⟩", .italic, "see <https://x.y/*a*> *⟨b⟩*")
+        ("see <https://x.y/*a*> ⟨b⟩", .italic, "see <https://x.y/*a*> *⟨b⟩*"),
+        ("**bold ⟨text** more⟩", .italic, "**bold *⟨text*** *more⟩*"),
+        ("*a ⟨b* c⟩", .bold, "*a **⟨b*** **c⟩**"),
+        ("⟨some **bold⟩ text**", .strikethrough, "~~⟨some~~ **~~bold⟩~~ text**"),
+        ("**bold ⟨text** more⟩", .code, "**bold ⟨`text`** `more`⟩"),
+        ("**bold ⟨text**, more⟩", .italic, "**bold *⟨text***<em>, more⟩</em>"),
+        ("Read *the ⟨docs*, then **run⟩ it**", .bold, "Read *the **⟨docs***<strong>, then run⟩ it</strong>"),
+        ("Read *the ⟨docs* (**run⟩ it**)", .italic, "Read <em>the ⟨docs (</em>***run⟩* it**)"),
+        ("⟨Roses are red,\\\n⟩Violets", .bold, "**⟨Roses are red,**\\\n⟩Violets"),
+        ("⟨**Roses are red,**\\\n⟩Violets", .bold, "⟨Roses are red,\\\n⟩Violets"),
+        ("Text[^1]\n\n⟨[^1]: The note.\n⟩", .italic, "Text[^1]\n\n⟨[^1]: *The note.*\n⟩"),
+        ("~~a~~⟨, b⟩", .italic, "~~a~~<em>⟨, b⟩</em>"),
+        ("⟨see (**bold⟩ text**)", .italic, "<em>⟨see (</em>***bold⟩* text**)")
     ])
     func formatsSelections(marked: String, format: InlineFormat, expected: String) {
         #expect(Self.run(marked, Self.toggle(format)) == expected)
+    }
+
+    @Test(arguments: [
+        ("**bold ⟨text** more⟩", InlineFormat.italic),
+        ("**bold ⟨text**, more⟩", .italic),
+        ("*a ⟨b* c⟩", .bold),
+        ("⟨some **bold⟩ text**", .strikethrough),
+        ("**bold ⟨text** more⟩", .code),
+        ("**a ⟨b** c **d⟩ e**", .italic),
+        ("**a ⟨b**, set _id here⟩", .italic),
+        ("**Note**⟨: read this⟩", .italic),
+        ("⟨see (⟩**bold**", .italic)
+    ])
+    func formatsAcrossStylesAndBack(marked: String, format: InlineFormat) throws {
+        let styled = try #require(Self.run(marked, Self.toggle(format)))
+        #expect(Self.run(styled, Self.toggle(format)) == marked)
+    }
+
+    @Test(arguments: [
+        ("**a**⟨, b⟩", [InlineFormat.italic, .bold, .italic], "**a**<strong>⟨, b⟩</strong>"),
+        ("**bold ⟨text**, more⟩", [.strikethrough, .italic, .strikethrough], "**bold *⟨text***<em>, more⟩</em>"),
+        ("⟨x⟩**b**, c", [.italic, .bold, .italic], "<strong>⟨x⟩</strong>**b**, c")
+    ])
+    func keepsNeighboursApartAsStylesComeOff(marked: String, formats: [InlineFormat], expected: String) {
+        let result = formats.reduce(Optional(marked)) { text, format in text.flatMap { Self.run($0, Self.toggle(format)) } }
+        #expect(result == expected)
     }
 
     @Test(arguments: [
@@ -159,6 +197,9 @@ struct SourceCommandsTests {
     @Test(arguments: [
         ("a ‸ b", InlineFormat.bold, "a **‸** b"),
         ("a **‸** b", .bold, "a ‸ b"),
+        ("| x |\n| - |\n| c |‸", .bold, "| x |\n| - |\n| c **‸**|"),
+        ("| x |\n| - |\n‸| c |", .bold, "| x |\n| - |\n|**‸** c |"),
+        ("|x| is abs\\‸\nnext", .bold, "|x| is abs**‸**\\\nnext"),
         ("a *‸* b", .italic, "a ‸ b"),
         ("a **wo‸rd** b", .bold, "a wo‸rd b"),
         ("a ***wo‸rd*** b", .bold, "a *wo‸rd* b"),
@@ -168,7 +209,9 @@ struct SourceCommandsTests {
         ("a <u>‸</u> b", .underline, "a ‸ b"),
         ("if a < b then **c‸** -> d", .bold, "if a < b then c‸ -> d"),
         ("**‸**", .bold, "‸"),
-        ("- ~~‸~~", .strikethrough, "- ‸")
+        ("- ~~‸~~", .strikethrough, "- ‸"),
+        ("**a**‸, b", .italic, "**a**<em>‸</em>, b"),
+        ("**a**<em>‸</em>, b", .italic, "**a**‸, b")
     ])
     func formatsAtTheCaret(marked: String, format: InlineFormat, expected: String) {
         #expect(Self.run(marked, Self.toggle(format)) == expected)
@@ -196,6 +239,8 @@ struct SourceCommandsTests {
         #expect(Self.run("---\n⟨title: x⟩\n---", Self.toggle(.italic)) == nil)
         #expect(!Self.can("```\nco‸de\n```", { SourceCommands.canToggle(.bold, in: $0, selection: $1, states: $2) }))
         #expect(Self.can("pro‸se", { SourceCommands.canToggle(.bold, in: $0, selection: $1, states: $2) }))
+        // A triple-click takes in the line's ending.
+        #expect(!Self.can("```\n⟨code\n⟩```", { SourceCommands.canToggle(.bold, in: $0, selection: $1, states: $2) }))
     }
 
     @Test
