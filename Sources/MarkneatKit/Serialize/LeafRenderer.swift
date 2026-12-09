@@ -34,7 +34,7 @@ enum LeafRenderer {
             return ["---"]
         case (.tableRow, .cells(let cells)):
             let written = cells.map { InlineSerializer(content: $0, context: .tableCell, safe: safe, references: references).markdown() }
-            return ["| " + written.joined(separator: " | ") + " |"]
+            return [tableRow(written)]
         case let (.tableRow(row), _) where row.role == .delimiter:
             return [delimiterRow(row.table.alignments)]
         case (_, .text(let text)):
@@ -59,12 +59,17 @@ enum LeafRenderer {
                 "--:"
             }
         }
-        return "| " + cells.joined(separator: " | ") + " |"
+        return tableRow(cells)
+    }
+
+    /// A table row of cells already written.
+    static func tableRow(_ cells: [String]) -> String {
+        "| " + cells.joined(separator: " | ") + " |"
     }
 
     /// A fence at least as long as the original and longer than any run of its character opening a body line, which
     /// would close it early.
-    private static func fenceLength(_ character: UInt8, _ length: Int, body: [String]) -> Int {
+    static func fenceLength(_ character: UInt8, _ length: Int, body: [String]) -> Int {
         let fenceCharacter = Character(UnicodeScalar(character))
         let longest = body.map { line in
             line.drop { $0 == " " }.prefix { $0 == fenceCharacter }.count

@@ -156,15 +156,20 @@ extension MarkdownDocument {
     /// for a marker in leaf `index`: after all the file holds and that leaf, before the empty paragraphs the editor
     /// keeps at the end. Those still inside a quote or item stay before it: after a note they'd open one of their own.
     public func newFootnote(forMarkerIn index: Int) -> (label: String, index: Int) {
-        let highest = references.footnotes.compactMap { key -> Int? in
-            let digits = key.dropFirst()
-            return digits.utf8.allSatisfy { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") } ? Int(digits) : nil
-        }.max() ?? 0
         var place = max(unwrittenStart, index + 1)
         while place < leaves.count, leaves[place].containers.depth > 0 {
             place += 1
         }
-        return (String(min(highest, Int.max - 1) + 1), place)
+        return (Self.footnoteLabel(after: references.footnotes), place)
+    }
+
+    /// A new note's label: the number after the highest a footnote's key (`ReferenceTable.footnoteKey(for:)`) names.
+    static func footnoteLabel(after keys: some Sequence<String>) -> String {
+        let highest = keys.compactMap { key -> Int? in
+            let digits = key.dropFirst()
+            return digits.utf8.allSatisfy { $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") } ? Int(digits) : nil
+        }.max() ?? 0
+        return String(min(highest, Int.max - 1) + 1)
     }
 
     /// Adds an empty note labelled `label` at `index`, a block of its own outside every quote and list. Returns the

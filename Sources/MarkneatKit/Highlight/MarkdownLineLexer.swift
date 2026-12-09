@@ -206,7 +206,7 @@ public enum MarkdownLineLexer {
 }
 
 /// One normal line's scan, from container prefixes to inline spans.
-private struct Lexer {
+struct Lexer {
     let units: [UInt16]
     var tokens: [MarkdownLineToken] = []
 
@@ -280,7 +280,7 @@ private struct Lexer {
     }
 
     /// `-`, `*`, or `+`, or one to nine digits and `.` or `)`, then a space or the line's end.
-    private func listMarkerEnd(from start: Int) -> Int? {
+    func listMarkerEnd(from start: Int) -> Int? {
         var end = start
         let unit = units[start]
         if unit == 0x2D || unit == 0x2A || unit == 0x2B {
@@ -304,7 +304,7 @@ private struct Lexer {
         return end < units.count ? end + 1 : end
     }
 
-    private func taskBoxEnd(from start: Int) -> Int? {
+    func taskBoxEnd(from start: Int) -> Int? {
         guard start + 2 < units.count, units[start] == 0x5B, units[start + 2] == 0x5D,
               units[start + 1] == 0x20 || units[start + 1] == 0x78 || units[start + 1] == 0x58 else {
             return nil
@@ -312,7 +312,7 @@ private struct Lexer {
         return start + 3
     }
 
-    private func isThematicBreak(from start: Int) -> Bool {
+    func isThematicBreak(from start: Int) -> Bool {
         guard start < units.count, [0x2D, 0x2A, 0x5F].contains(units[start]) else {
             return false
         }
@@ -328,7 +328,7 @@ private struct Lexer {
         return count >= 3
     }
 
-    private func headingMarkerEnd(from start: Int) -> Int? {
+    func headingMarkerEnd(from start: Int) -> Int? {
         var end = start
         while end < units.count, units[end] == 0x23 {
             end += 1

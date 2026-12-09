@@ -100,6 +100,23 @@ extension InlineSerializer {
         return "![" + alt + "](" + destination(image.source) + title(image.title) + ")"
     }
 
+    /// The delimiters a new span of `format` is written between (`InlineFormat.style`), as source mode types them; nil for
+    /// code, whose backticks depend on its text (`code(_:backticks:)`).
+    static func delimiters(of format: InlineFormat) -> (open: String, close: String)? {
+        switch format.style {
+        case .strong(let delimiter):
+            delimiter == .underscore ? ("__", "__") : ("**", "**")
+        case .emphasis(let delimiter):
+            delimiter == .underscore ? ("_", "_") : ("*", "*")
+        case .strikethrough(let delimiter):
+            delimiter == .tilde(count: 1) ? ("~", "~") : ("~~", "~~")
+        case .underline(let tag):
+            htmlTags(tag)
+        default:
+            nil
+        }
+    }
+
     /// A code span: backticks one longer than any run inside, padded when the text starts or ends with a backtick, or
     /// with a space on both ends (which CommonMark would strip). An HTML `<code>` tag's is `htmlCode(_:text:inLinkText:)`.
     static func code(_ text: String, backticks: Int) -> String {

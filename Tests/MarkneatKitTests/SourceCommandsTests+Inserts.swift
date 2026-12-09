@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+extension SourceCommandsTests {
+    @Test(arguments: [
+        ("‸", InsertCommand.divider, "---\n‸"),
+        ("Para‸graph\nmore\n\nNext", .divider, "Paragraph\nmore\n\n---\n‸\n\nNext"),
+        ("Text\n‸\nNext", .codeBlock, "Text\n\n```\n‸\n```\n\nNext"),
+        ("- it‸em", .codeBlock, "- item\n\n  ```\n  ‸\n  ```"),
+        ("> quo‸te", .quote, "> quote\n>\n> > ‸"),
+        ("‸", .taskList, "- [ ] ‸"),
+        ("- ‸", .taskList, "- [ ] ‸"),
+        ("‸", .table, "| ‸ |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"),
+        ("‸", .link, "[‸]()"),
+        ("a ⟨site⟩ b", .link, "a [site](‸) b"),
+        ("a ⟨https://x.y⟩ b", .link, "a [‸](https://x.y) b"),
+        ("a [site](ht‸tp://x) b", .link, "a [site](⟨http://x⟩) b"),
+        ("[a](ht‸tp://x \"t\")", .link, "[a](⟨http://x⟩ \"t\")"),
+        ("- first\n  sec‸ond", .codeBlock, "- first\n  second\n\n  ```\n  ‸\n  ```"),
+        ("- a\n- ‸", .divider, "- a\n- ***\n  ‸"),
+        ("```\nco‸de\n```", .divider, "```\ncode\n```\n\n---\n‸"),
+        ("```\nco‸de\n```", .taskList, "```\ncode\n```\n\n- [ ] ‸"),
+        ("Para\n\n    co‸de", .divider, "Para\n\n    code\n\n---\n‸"),
+        ("- a\n\n  mo‸re", .quote, "- a\n\n  more\n\n  > ‸"),
+        ("- a\n\n  ```\n  co‸de\n  ```", .divider, "- a\n\n  ```\n  code\n  ```\n\n  ---\n  ‸"),
+        ("- a\n\n  > q\n\n  mo‸re", .divider, "- a\n\n  > q\n\n  more\n\n  ---\n  ‸"),
+        ("- a\n\n  > q‸uoted", .divider, "- a\n\n  > quoted\n  >\n  > ---\n  > ‸"),
+        ("- [ ] ‸", .divider, "- [ ] \n\n  ---\n  ‸"),
+        ("- [ ] ta‸sk", .divider, "- [ ] task\n\n  ---\n  ‸"),
+        ("- > q‸uote", .divider, "- > quote\n  >\n  > ---\n  > ‸"),
+        ("1.  Step\n\n    mo‸re", .divider, "1.  Step\n\n    more\n\n    ---\n    ‸")
+    ])
+    func insertsBlocksAndLinks(marked: String, command: InsertCommand, expected: String) {
+        #expect(Self.run(marked, Self.insert(command)) == expected)
+    }
+
+    @Test
+    func insertsRefuseInCodeAndQuotedTasks() {
+        #expect(Self.run("```\nco‸de", Self.insert(.divider)) == nil)
+        #expect(Self.run("> quo‸te", Self.insert(.taskList)) == nil)
+        #expect(Self.run("- [ ] ‸", Self.insert(.taskList)) == nil)
+        #expect(Self.run("⟨one\ntwo⟩", Self.insert(.link)) == nil)
+    }
+
+    /// Each block source mode inserts reads back as the kind the rendered view's insert makes.
+    @Test(arguments: [InsertCommand.divider, .codeBlock, .table, .taskList, .quote])
+    func insertedBlocksReadAsTheRenderedInsert(command: InsertCommand) throws {
+        let source = try #require(Self.run("Text‸", Self.insert(command)))
+        let (text, _) = Self.unmarked(source)
+        var rendered = MarkdownParser.parse(SourceBuffer("Text"))
+        rendered.insert(command, at: 0)
+        let written = MarkdownParser.parse(SourceBuffer(text))
+        // The empty paragraph the rendered view keeps after a divider writes nothing.
+        #expect(written.leaves.map(\.kind.signature) == (0..<rendered.unwrittenStart).map { rendered.leaves[$0].kind.signature })
+    }
+
+    @Test
+    func frontMatterGetsALineToTypeOn() {
+        #expect(Self.run("Bo‸dy", Self.insert(.frontMatter)) == "---\n‸\n---\n\nBody")
+        #expect(Self.run("---\ntitle: x\n---\nBo‸dy", Self.insert(.frontMatter)) == "---\ntitle: x\n‸\n---\nBody")
+    }
+
+    @Test(arguments: [
+        ("Bo‸dy", "---\ntags: [‸]\n---\n\nBody"),
+        ("---\ntags: [a]\n---\nBo‸dy", "---\ntags: [a, ‸]\n---\nBody"),
+        ("---\ntags:\n  - a\n---\nBo‸dy", "---\ntags:\n  - a\n  - ‸\n---\nBody"),
+        ("---\r\ntitle: x\r\n---\r\nBo‸dy", "---\r\ntitle: x\r\ntags: [‸]\r\n---\r\nBody")
+    ])
+    func tagsGoThroughTheHeadersWriter(marked: String, expected: String) {
+        #expect(Self.run(marked, Self.insert(.tags)) == expected)
+    }
+
+    @Test
+    func tagsMatchTheHeadersEdit() throws {
+        var document = MarkdownParser.parse(SourceBuffer("---\ntags: [a]\n---\nBody\n"))
+        document.editFrontMatter(.addTag("b"))
+        let source = try #require(Self.run("---\ntags: [a]\n---\nBo‸dy\n", Self.insert(.tags)))
+        #expect(source.replacingOccurrences(of: "‸", with: "b") == String(utf8: MarkdownSerializer.serialize(document).bytes))
+    }
+
+    @Test
+    func footnotesNumberAfterTheFilesNotes() {
+        let text = "One[^1] two[^7]\n\n[^1]: a\n> [^7]: b\n    [^9]: code\n\n```\n[^12]: fenced\n```\n" as NSString
+        let label = SourceCommands.footnoteLabel(in: text, states: Self.states(of: text))
+        #expect(label == "8")
+        #expect(MarkdownParser.parse(SourceBuffer(text as String)).newFootnote(forMarkerIn: 0).label == label)
+        #expect(SourceCommands.footnoteLabel(in: "No notes" as NSString, states: Self.states(of: "No notes")) == "1")
+    }
+
+    @Test(arguments: [
+        ("A ‸note", "A [^2]note\n\n[^2]: ‸"),
+        ("A ‸note\n", "A [^2]note\n\n[^2]: ‸"),
+        ("Last‸", "Last[^2]\n\n[^2]: ‸"),
+        ("⟨Sentence.\n⟩Next", "Sentence.[^2]\nNext\n\n[^2]: ‸")
+    ])
+    func footnoteAddsAMarkerAndItsNote(marked: String, expected: String) {
+        let command: Command = { SourceCommands.footnote(label: "2", in: $0, selection: $1, states: $2) }
+        #expect(Self.run(marked, command) == expected)
+    }
+
+    @Test
+    func footnoteMarkersStayOutOfCode() {
+        let command: Command = { SourceCommands.footnote(label: "1", in: $0, selection: $1, states: $2) }
+        #expect(Self.run("a `co‸de` b", command) == nil)
+    }
+
+    @Test
+    func imagesGoInAsParagraphs() {
+        let command: Command = { SourceCommands.images(["![a](a.png)", "![b](b.png)"], in: $0, selection: $1, states: $2) }
+        #expect(Self.run("‸", command) == "![a](a.png)\n\n![b](b.png)‸")
+        #expect(Self.run("> ‸", command) == "> ![a](a.png)\n>\n> ![b](b.png)‸")
+    }
+
+    @Test(arguments: [
+        ("a\nb‸\nc", false, "b‸\na\nc"),
+        ("a\nb‸\nc", true, "a\nc\nb‸"),
+        ("a‸\nb", true, "b\na‸"),
+        ("a\nb‸", false, "b‸\na"),
+        ("a\r\n⟨b\r\nc⟩\r\nd", false, "⟨b\r\nc⟩\r\na\r\nd"),
+        ("a‸", true, nil),
+        ("‸a\nb", false, nil),
+        ("---\nt: x\n---\na‸", false, nil)
+    ])
+    func movesLines(marked: String, down: Bool, expected: String?) {
+        #expect(Self.run(marked, Self.move(down: down)) == expected)
+    }
+}
+
+extension LeafKind {
+    /// The kind without its identities, to compare two parses.
+    fileprivate var signature: String {
+        switch self {
+        case .tableRow(let row):
+            "tableRow(\(row.role))"
+        case .code:
+            "code"
+        default:
+            "\(self)"
+        }
+    }
+}

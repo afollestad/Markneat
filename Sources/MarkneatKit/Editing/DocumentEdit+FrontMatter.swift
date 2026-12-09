@@ -38,6 +38,9 @@ extension MarkdownDocument {
     /// Whether front matter this size shows as the header: fewer lines than the editor splits a block at
     /// (`BlockRenderer.segmentLines`), so never a segmented one, and cheap to read.
     static func fitsHeader(_ summary: LeafSummary) -> Bool {
-        summary.displayLength <= 16 * 1024 && summary.breaks < 400
+        summary.displayLength <= headerLengthLimit && summary.breaks < headerBreakLimit
     }
+
+    static let headerLengthLimit = 16 * 1024
+    static let headerBreakLimit = 400
 }
