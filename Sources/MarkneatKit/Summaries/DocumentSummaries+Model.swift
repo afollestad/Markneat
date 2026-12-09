@@ -5,7 +5,7 @@ extension DocumentSummaries {
     /// The entry a read of `input` makes: a digest already summarized takes its line without a run; a new one queues a
     /// run, keeping the line for the text before on show meanwhile. Call `runNext()` once it's stored.
     func modelEntry(for input: SummaryInput, replacing old: Entry?, stamp: SummaryStamp, lastUsed: Int) -> Entry {
-        var entry = Entry(stamp: stamp, excerpt: input.excerpt, digest: input.digest, lastUsed: lastUsed)
+        var entry = Entry(stamp: stamp, excerpt: input.excerpt, digest: input.digest, tasks: input.tasks, lastUsed: lastUsed)
         guard let digest = input.digest, let text = input.modelText else {
             return entry
         }

@@ -12,6 +12,8 @@ struct SummaryStore: Sendable {
         /// The model's line, or a declined file's excerpt.
         var line: String?
         var isDeclined: Bool
+        /// `nil` in a file written before tasks were counted.
+        var tasks: TaskProgress?
         var lastUsed: Int
     }
 

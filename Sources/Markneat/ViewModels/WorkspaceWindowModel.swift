@@ -343,6 +343,8 @@ final class WorkspaceWindowModel {
             services.sessions.transfer(session, from: owner, to: services.appOwner)
             services.onOrphanedEdits?(session)
         }
+        // The summaries outlive the window.
+        releaseOpenFileTasks()
     }
 
     /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place, where the
@@ -353,7 +355,9 @@ final class WorkspaceWindowModel {
         }
         startShowingRoot(selecting: nil, keepingSearch: true)
         if let url = document?.session?.url {
+            let oldRealPath = openFileRealPath
             openFileRealPath = FileTreeLister.realPath(of: url)
+            openFileTasksMoved(from: oldRealPath)
         }
     }
 

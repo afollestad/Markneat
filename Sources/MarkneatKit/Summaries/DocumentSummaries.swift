@@ -24,6 +24,7 @@ public final class DocumentSummaries {
         var model = ModelState.none
         /// The model's line for `digest`, or while `.pending`, the line shown meanwhile.
         var summary: String?
+        var tasks = TaskProgress.none
         var lastUsed: Int
         /// Trashes not yet put back, a note's and then its folder's, say: kept in memory only, for Put Back, until a
         /// check finds the file again.
@@ -66,6 +67,8 @@ public final class DocumentSummaries {
     var live: [String: WeakSummary] = [:]
     private var sweepsLiveAt = 64
     var watchers: [String: Int] = [:]
+    /// What open editors count, by real path, which reads of the disk leave alone (`DocumentSummaries+Live.swift`).
+    var liveTasks: [String: TaskProgress] = [:]
     /// Files to check, most recently asked for last.
     private var requests: [String] = []
     private var isReading = false
@@ -114,7 +117,7 @@ public final class DocumentSummaries {
         if let summary = live[path]?.summary {
             return summary
         }
-        let summary = FileSummary(path: path, state: entries[path].map { Self.state(of: $0) } ?? .pending)
+        let summary = FileSummary(path: path, state: entries[path].map { Self.state(of: $0) } ?? .pending, tasks: shownTasks(at: path))
         live[path] = WeakSummary(summary: summary)
         if live.count >= sweepsLiveAt {
             live = live.filter { $0.value.summary != nil }
@@ -224,6 +227,7 @@ public final class DocumentSummaries {
     /// there show them at once, and a check confirms them.
     public func itemMoved(from: String, to destination: String) {
         adopt(from)
+        moveLiveTasks(from: from, to: destination)
         let prefix = from + "/"
         let renamed = (from as NSString).lastPathComponent != (destination as NSString).lastPathComponent
         for (path, entry) in entries where path == from || path.hasPrefix(prefix) {
@@ -343,13 +347,13 @@ public final class DocumentSummaries {
             if entries.removeValue(forKey: path) != nil {
                 keptChanged()
             }
-            live[path]?.summary?.state = .empty
+            showEntry(at: path)
         case .unreadable:
             // Checked afresh each time: a download leaves its stamp as it was.
             useCount += 1
             entries[path] = Entry(lastUsed: useCount)
             evictIfFull()
-            live[path]?.summary?.state = .empty
+            showEntry(at: path)
         case .read(let stamp, let input):
             useCount += 1
             entries[path] = modelEntry(for: input, replacing: entries[path], stamp: stamp, lastUsed: useCount)
@@ -361,8 +365,15 @@ public final class DocumentSummaries {
     }
 
     func showEntry(at path: String) {
-        if let summary = live[path]?.summary, summary.state != Self.state(of: entries[path]) {
+        guard let summary = live[path]?.summary else {
+            return
+        }
+        if summary.state != Self.state(of: entries[path]) {
             summary.state = Self.state(of: entries[path])
+        }
+        let tasks = shownTasks(at: path)
+        if summary.tasks != tasks {
+            summary.tasks = tasks
         }
     }
 

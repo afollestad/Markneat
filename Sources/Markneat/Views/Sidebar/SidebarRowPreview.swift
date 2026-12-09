@@ -36,6 +36,9 @@ struct SidebarRowPreview: View {
                         .font(SidebarRowSummary.font(for: content.rowSize))
                         .foregroundStyle(.secondary)
                 }
+                if let tasks = content.summary?.tasks, tasks.total > 0 {
+                    SidebarTasksLabel(tasks: tasks, font: SidebarRowSummary.font(for: content.rowSize))
+                }
                 if let names = content.tags?.tags, !names.isEmpty {
                     SidebarTagFlowLayout(spacing: SidebarRowTags.spacing) {
                         ForEach(names.indices, id: \.self) { index in

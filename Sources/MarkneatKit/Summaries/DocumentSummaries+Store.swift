@@ -63,7 +63,8 @@ extension DocumentSummaries {
 
 extension DocumentSummaries.Entry {
     init(_ kept: SummaryStore.Kept) {
-        self.init(stamp: kept.stamp, digest: kept.digest, lastUsed: kept.lastUsed)
+        // Without a count, read again: its digest is unchanged, so the model's line stays without a run.
+        self.init(stamp: kept.tasks == nil ? nil : kept.stamp, digest: kept.digest, tasks: kept.tasks ?? .none, lastUsed: kept.lastUsed)
         if kept.isDeclined {
             model = .declined
             excerpt = kept.line
@@ -80,12 +81,12 @@ extension DocumentSummaries.Entry {
         }
         return switch model {
         case .done:
-            SummaryStore.Kept(stamp: stamp, digest: digest, line: summary, isDeclined: false, lastUsed: lastUsed)
+            SummaryStore.Kept(stamp: stamp, digest: digest, line: summary, isDeclined: false, tasks: tasks, lastUsed: lastUsed)
         case .declined:
-            SummaryStore.Kept(stamp: stamp, digest: digest, line: excerpt, isDeclined: true, lastUsed: lastUsed)
+            SummaryStore.Kept(stamp: stamp, digest: digest, line: excerpt, isDeclined: true, tasks: tasks, lastUsed: lastUsed)
         case .pending where modelLine != nil:
             // The line for the text before, without that text's digest: read again, and on show until its run ends.
-            SummaryStore.Kept(stamp: nil, digest: nil, line: summary, isDeclined: false, lastUsed: lastUsed)
+            SummaryStore.Kept(stamp: nil, digest: nil, line: summary, isDeclined: false, tasks: tasks, lastUsed: lastUsed)
         case .none, .pending, .provisional:
             nil
         }

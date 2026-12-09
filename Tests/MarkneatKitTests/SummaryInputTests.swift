@@ -106,6 +106,13 @@ struct SummaryInputTests {
     }
 
     @Test
+    func tasksAreCountedOnlyInAWholeFile() {
+        let document = MarkdownParser.parse(SourceBuffer(bytes: Array("Plan. More.\n\n- [x] One\n- [ ] Two\n".utf8)))
+        #expect(SummaryInput(document: document, isCut: false, name: "Note").tasks == TaskProgress(done: 1, total: 2))
+        #expect(SummaryInput(document: document, isCut: true, name: "Note").tasks == .none)
+    }
+
+    @Test
     func anUnchangedFileIsNotReadAgain() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

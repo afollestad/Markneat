@@ -45,6 +45,8 @@ final class OpenDocument {
     private(set) var frontMatterTitle: String?
     /// Told the front matter's tags as the file loads, then as they change.
     @ObservationIgnored var onTagsChange: (@MainActor ([String]) -> Void)?
+    /// Told the file's task count as it loads, then as it changes (`OpenDocument+Tasks.swift`).
+    @ObservationIgnored var onTasksChange: (@MainActor (TaskProgress) -> Void)?
     /// The words in the rendered view's selection, while it has one, for the status bar.
     private(set) var selectedWords: Int?
     /// How long the outline waits after an edit before reading the headings again.
@@ -62,8 +64,7 @@ final class OpenDocument {
     /// Called after each keystroke, and when the session follows its file to a new URL.
     @ObservationIgnored private let onTextChange: @MainActor () -> Void
     @ObservationIgnored private let onMove: @MainActor (URL) -> Void
-    @ObservationIgnored private var watcher: Task<Void, Never>?
-    @ObservationIgnored private var frontMatterWatcher: Task<Void, Never>?
+    @ObservationIgnored private var followers: [Task<Void, Never>] = []
     @ObservationIgnored private var commitTimer: Task<Void, Never>?
     @ObservationIgnored private var inFlightCommit: Task<Bool, Never>?
     /// Numbers commits, so one clears `inFlightCommit` only while it's still the one in flight.
@@ -203,12 +204,12 @@ final class OpenDocument {
     }
 
     /// Loads the text once the session is ready and source mode needs it, and again on every reload; reports moves, and
-    /// follows the front matter.
+    /// follows the front matter and the task count.
     func start() {
-        guard let session, watcher == nil else {
+        guard let session, followers.isEmpty else {
             return
         }
-        watcher = Task { [weak self, session] in
+        followers.append(Task { [weak self, session] in
             let changes = Observations { [session] in (session.phase, session.reloadCount, session.url) }
             var lastURL = session.url
             for await (phase, reloadCount, url) in changes {
@@ -231,8 +232,8 @@ final class OpenDocument {
                     onMove(url)
                 }
             }
-        }
-        frontMatterWatcher = Self.followFrontMatter(in: session, clock: clock) { [weak self] fields in
+        })
+        followers.append(Self.followFrontMatter(in: session, clock: clock) { [weak self] fields in
             guard let self else {
                 return false
             }
@@ -242,17 +243,16 @@ final class OpenDocument {
                 frontMatterTitle = title
             }
             return true
-        }
+        })
+        followers.append(Self.followTasks(in: session, clock: clock) { [weak self] in self?.onTasksChange?($0) })
     }
 
     func stop() {
         countingSelection?.cancel()
         countingSelection = nil
-        watcher?.cancel()
-        frontMatterWatcher?.cancel()
+        followers.forEach { $0.cancel() }
         commitTimer?.cancel()
-        watcher = nil
-        frontMatterWatcher = nil
+        followers = []
         commitTimer = nil
     }
 

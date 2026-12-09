@@ -36,6 +36,87 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// The open note's row counts its tasks once edits pause, ahead of its file, and from the file once it closes.
+    @Test
+    func theOpenNotesRowCountsItsTasksAsBoxesAreChecked() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("Plan. More.\n\n- [ ] One\n- [ ] Two\n".utf8).write(to: notes.appendingPathComponent("A.md"))
+        let window = await app.window(.internal(.notes), sourceMode: false)
+        let node = try #require(window.children(of: "").first { $0.name == "A.md" })
+        let summary = try #require(window.summary(for: node))
+        await window.open("A.md")
+        let session = try #require(window.document?.session)
+        // Unwatched, the row reads nothing from disk: the count is the editor's first.
+        try await waitUntil { session.phase == .ready && summary.tasks == TaskProgress(done: 0, total: 2) }
+
+        let paused = app.clock.now.advanced(by: OpenDocument.outlineDelay)
+        session.edit { $0.setTask(true, ofItemAt: 0, around: 1) }
+        await app.clock.waitForSleep(until: paused)
+        #expect(summary.tasks == TaskProgress(done: 0, total: 2))
+        app.clock.advance(by: OpenDocument.outlineDelay)
+        try await waitUntil { summary.tasks == TaskProgress(done: 1, total: 2) }
+        let watch = app.services.summaries.beginWatching(summary)
+
+        await window.closeOpenFile()
+        await app.services.summaries.settled()
+        #expect(summary.tasks == TaskProgress(done: 1, total: 2))
+        let saved = try String(contentsOf: notes.appendingPathComponent("A.md"), encoding: .utf8)
+        #expect(saved.contains("- [x] One"))
+        try await changeOnDisk("- [x] One\n- [x] Two\n", in: app, until: { summary.tasks == TaskProgress(done: 2, total: 2) })
+
+        // Closing the window lets go of the editor's count too.
+        await window.open("A.md")
+        try await waitUntil { window.document?.session?.phase == .ready }
+        await window.deactivate()
+        try await changeOnDisk("- [ ] One\n- [ ] Two\n", in: app, until: { summary.tasks == TaskProgress(done: 0, total: 2) })
+        watch.end()
+    }
+
+    @Test
+    func aWindowShowingTheNoteOpenElsewhereKeepsTheOwnersCount() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("Plan. More.\n\n- [ ] One\n- [ ] Two\n".utf8).write(to: notes.appendingPathComponent("A.md"))
+        let first = await app.window(.internal(.notes), sourceMode: false)
+        let node = try #require(first.children(of: "").first { $0.name == "A.md" })
+        let summary = try #require(first.summary(for: node))
+        await first.open("A.md")
+        let session = try #require(first.document?.session)
+        try await waitUntil { session.phase == .ready && summary.tasks == TaskProgress(done: 0, total: 2) }
+        let paused = app.clock.now.advanced(by: OpenDocument.outlineDelay)
+        session.edit { $0.setTask(true, ofItemAt: 0, around: 1) }
+        await app.clock.waitForSleep(until: paused)
+        app.clock.advance(by: OpenDocument.outlineDelay)
+        try await waitUntil { summary.tasks == TaskProgress(done: 1, total: 2) }
+        let watch = app.services.summaries.beginWatching(summary)
+
+        let second = await app.window(.folder(at: notes))
+        await second.open("A.md")
+        guard case .elsewhere = second.document?.content else {
+            Issue.record("Expected the file to be open elsewhere")
+            return
+        }
+        await second.closeOpenFile()
+        await app.services.summaries.settled()
+        #expect(summary.tasks == TaskProgress(done: 1, total: 2))
+        watch.end()
+        await second.deactivate()
+        await first.deactivate()
+    }
+
+    private func changeOnDisk(_ tasks: String, in app: TestApp, until shown: @escaping @MainActor @Sendable () -> Bool) async throws {
+        let file = try #require(app.services.workspaces.directory(for: .notes)).appendingPathComponent("A.md")
+        try Data(("Plan. More.\n\n" + tasks).utf8).write(to: file)
+        let sleepers = app.clock.pendingSleepers
+        app.services.summaries.filesChanged([WorkspaceFileEvent(path: FileTreeLister.realPath(of: file), flags: [.modified])])
+        await app.clock.waitForSleepers(sleepers + 1)
+        app.clock.advance(by: .seconds(10))
+        try await waitUntil(shown)
+    }
+
     /// A row Markneat makes, renames, or moves shows its line at once, rather than holding one for a read or blanking it.
     @Test
     func newAndRenamedRowsShowTheirLinesAtOnce() async throws {

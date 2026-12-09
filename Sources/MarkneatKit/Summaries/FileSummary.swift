@@ -16,12 +16,14 @@ public final class FileSummary {
     }
 
     public internal(set) var state: State
+    public internal(set) var tasks: TaskProgress
     /// The file's real path, which the summary is kept by.
     @ObservationIgnored let path: String
 
-    init(path: String, state: State) {
+    init(path: String, state: State, tasks: TaskProgress = .none) {
         self.path = path
         self.state = state
+        self.tasks = tasks
     }
 }
 

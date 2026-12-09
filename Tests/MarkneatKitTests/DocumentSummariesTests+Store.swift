@@ -25,7 +25,7 @@ extension DocumentSummariesTests {
 
     /// Runs the model on A's text and keeps its line.
     private func keepLine(in folder: TemporaryFolder) async throws {
-        reader.set("/w/A.md", text: "Excerpt.", model: "Body")
+        reader.set("/w/A.md", text: "Excerpt.", model: "Body", tasks: TaskProgress(done: 1, total: 2))
         let summaries = makeSummaries(in: folder)
         let (summary, watch) = try shown(summaries, "A.md")
         await summaries.settled()
@@ -46,9 +46,34 @@ extension DocumentSummariesTests {
         let summaries = makeSummaries(in: folder)
         let (summary, watch) = try shown(summaries, "A.md")
         #expect(summary.state == .text("Line for Body"))
+        #expect(summary.tasks == TaskProgress(done: 1, total: 2))
         await summaries.settled()
         #expect(model.runs == ["Body"])
         #expect(reader.contentReads == 1)
+        watch.end()
+    }
+
+    /// Its count is read again, its line kept without a run.
+    @Test
+    func aLineKeptBeforeTasksWereCountedReadsItsFileAgain() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let store = SummaryStore(url: storeURL(in: folder), version: 1, system: "27.2")
+        store.save(store.load().mapValues { kept in
+            var kept = kept
+            kept.tasks = nil
+            return kept
+        })
+
+        let summaries = makeSummaries(in: folder)
+        let (summary, watch) = try shown(summaries, "A.md")
+        #expect(summary.state == .text("Line for Body"))
+        await summaries.settled()
+        #expect(reader.contentReads == 2)
+        #expect(model.runs == ["Body"])
+        #expect(summary.state == .text("Line for Body"))
+        #expect(summary.tasks == TaskProgress(done: 1, total: 2))
         watch.end()
     }
 

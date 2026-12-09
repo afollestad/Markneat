@@ -206,6 +206,7 @@ extension WorkspaceWindowModel {
         document.renderedEditor.onGrammarChange = document.editor.onGrammarChange
         self.document = document
         followTags(of: document)
+        followTasks(of: document)
         document.needsText = showsSource
         document.start()
         if focusingEditor {
@@ -329,6 +330,10 @@ extension WorkspaceWindowModel {
         cancelImageImport()
         self.document = nil
         releaseOpenFileTags()
+        // A file open in another window keeps that editor's count.
+        if document.session != nil {
+            releaseOpenFileTasks()
+        }
         openFile = nil
         openFileRealPath = nil
         // Its marks were its session's to carry, and it may have gone meanwhile (`checkMarkedFiles()`).
@@ -386,10 +391,12 @@ extension WorkspaceWindowModel {
         if selectedPath == old {
             selectedPath = path
         }
+        let oldRealPath = openFileRealPath
         openFileRealPath = FileTreeLister.realPath(of: url)
         services.workspaceState.itemMoved(from: old, to: path, in: workspace)
-        // Moved by another app too: its editor's tags follow it.
+        // Moved by another app too: its editor's tags and task count follow it.
         tagIndex?.itemMoved(from: old, to: path)
+        openFileTasksMoved(from: oldRealPath)
         let isOwnRename = ([old] + WorkspacePaths.ancestors(of: old)).contains(where: renamingFrom.contains)
         if !isOwnRename, (old as NSString).lastPathComponent != url.lastPathComponent {
             services.workspaceState.setAutoNamed(false, path, in: workspace)

@@ -321,6 +321,7 @@ final class FakeSummaryReader: Sendable {
         let stamp: SummaryStamp
         let text: String?
         let model: String?
+        var tasks = TaskProgress.none
     }
 
     private struct State {
@@ -343,11 +344,11 @@ final class FakeSummaryReader: Sendable {
     }
 
     /// `model` is the file's model text.
-    func set(_ path: String, text: String?, model: String? = nil) {
+    func set(_ path: String, text: String?, model: String? = nil, tasks: TaskProgress = .none) {
         state.withLock { state in
             state.nextInode += 1
             state.files[path] = File(
-                stamp: SummaryStamp(size: 0, modified: 0, modifiedNanoseconds: 0, inode: state.nextInode), text: text, model: model
+                stamp: SummaryStamp(size: 0, modified: 0, modifiedNanoseconds: 0, inode: state.nextInode), text: text, model: model, tasks: tasks
             )
             state.unreadable.remove(path)
         }
@@ -366,7 +367,7 @@ final class FakeSummaryReader: Sendable {
             guard let file = state.files.removeValue(forKey: path) else {
                 return
             }
-            state.files[destination] = File(stamp: file.stamp, text: text, model: file.model)
+            state.files[destination] = File(stamp: file.stamp, text: text, model: file.model, tasks: file.tasks)
         }
     }
 
@@ -387,7 +388,7 @@ final class FakeSummaryReader: Sendable {
                 return .unchanged
             }
             state.contentReads += 1
-            return .read(file.stamp, SummaryInput(excerpt: file.text, modelText: file.model))
+            return .read(file.stamp, SummaryInput(excerpt: file.text, modelText: file.model, tasks: file.tasks))
         }
     }
 }

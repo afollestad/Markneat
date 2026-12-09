@@ -13,10 +13,14 @@ struct SummaryInput: Sendable, Equatable {
     let modelText: String?
     /// Names `modelText`, so a copy, a rename, or an edit the outline leaves alone never runs the model again.
     let digest: String?
+    /// `none` for a file read only in part, whose count could be short. Left out of `digest`: a checked box never runs
+    /// the model again.
+    let tasks: TaskProgress
 
-    init(excerpt: String?, modelText: String? = nil) {
+    init(excerpt: String?, modelText: String? = nil, tasks: TaskProgress = .none) {
         self.excerpt = excerpt
         self.modelText = modelText
+        self.tasks = tasks
         digest = modelText.map(Self.digest(of:))
     }
 
@@ -33,7 +37,8 @@ struct SummaryInput: Sendable, Equatable {
         let end = isCut && !Self.endsInBlankLine(document.source.bytes) ? max(document.leaves.count - 1, 0) : document.leaves.count
         self.init(
             excerpt: Self.excerpt(of: document, upTo: end, name: name),
-            modelText: Self.modelText(of: document, upTo: end, budget: budget)
+            modelText: Self.modelText(of: document, upTo: end, budget: budget),
+            tasks: isCut ? .none : TaskProgress(counting: document)
         )
     }
 

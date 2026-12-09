@@ -111,6 +111,8 @@ struct SidebarFileRow: View, Equatable {
             if let summary {
                 SidebarRowSummary(summary: summary)
                     .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
+                SidebarRowTasks(summary: summary)
+                    .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
             }
             if let tags {
                 SidebarRowTags(tags: tags)
