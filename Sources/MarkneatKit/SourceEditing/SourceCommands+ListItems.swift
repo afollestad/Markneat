@@ -269,7 +269,7 @@ extension SourceCommands {
 
     /// Where a line's text, first marker, or a quote deeper than `quoteDepth` starts, past `quoteDepth` quotes: a quote
     /// in an item is the item's, like its text.
-    private static func indentation(of line: SourceLine, quoteDepth: Int) -> Int {
+    static func indentation(of line: SourceLine, quoteDepth: Int) -> Int {
         let prefixes = line.prefixes
         guard prefixes.quotes.count > quoteDepth else {
             return indentation(of: line)
