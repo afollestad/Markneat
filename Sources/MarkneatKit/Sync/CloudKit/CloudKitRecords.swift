@@ -76,12 +76,19 @@ enum CloudKitRecords {
         return ckRecord
     }
 
-    /// The record as sync reads it, or `nil` for one in a zone Markneat never writes. One whose type this version doesn't
-    /// know arrives as from a newer version, so its zone is held back rather than half understood. An asset is copied
-    /// into `staging` (the engine removes its own copy), unless `staging` is `nil`, as for a record this Mac just saved,
-    /// whose asset is its own.
+    /// Whether `recordType` is CloudKit's share record, which a shared note's zone holds beside Markneat's own. It says
+    /// who sees the note, not what the workspace holds: read as one of its records, its unknown type would hold the
+    /// workspace back on every Mac, as from a newer version, and no update would bring it in.
+    static func isShare(_ recordType: CKRecord.RecordType) -> Bool {
+        recordType == CKRecord.SystemType.share
+    }
+
+    /// The record as sync reads it, or `nil` for one in a zone Markneat never writes, or a share (`isShare`). One whose
+    /// type this version doesn't know arrives as from a newer version, so its zone is held back rather than half
+    /// understood. An asset is copied into `staging` (the engine removes its own copy), unless `staging` is `nil`, as for
+    /// a record this Mac just saved, whose asset is its own.
     static func syncRecord(_ ckRecord: CKRecord, staging: URL?) -> SyncRecord? {
-        guard let id = syncID(ckRecord.recordID) else {
+        guard !isShare(ckRecord.recordType), let id = syncID(ckRecord.recordID) else {
             return nil
         }
         let values = ckRecord.encryptedValues

@@ -69,15 +69,15 @@ struct CloudKitServerCheckTests {
         let other = SyncZone.workspace(.make())
         let unfinished = SyncZone.workspace(.make())
         let collector = CloudKitZoneCollector(zones: [notes, other, unfinished])
-        collector.changed(ckID("a"), .success("1"))
-        collector.changed(ckID("a"), .success("2"))
-        collector.changed(ckID("b"), .success("1"))
-        collector.deleted(ckID("b"))
-        collector.deleted(ckID("b"))
-        collector.deleted(ckID("c"))
-        collector.changed(ckID("c"), .success("3"))
+        collector.changed(ckID("a"), .success(("File", "1")))
+        collector.changed(ckID("a"), .success(("File", "2")))
+        collector.changed(ckID("b"), .success(("File", "1")))
+        collector.deleted(ckID("b"), type: "File")
+        collector.deleted(ckID("b"), type: "File")
+        collector.deleted(ckID("c"), type: "File")
+        collector.changed(ckID("c"), .success(("File", "3")))
         collector.changed(ckID("x", in: other), .failure(CKError(.serverRejectedRequest)))
-        collector.changed(CKRecord.ID(recordName: "y", zoneID: CKRecordZone.ID(zoneName: "elsewhere")), .success("1"))
+        collector.changed(CKRecord.ID(recordName: "y", zoneID: CKRecordZone.ID(zoneName: "elsewhere")), .success(("File", "1")))
         collector.finished(CloudKitRecords.zoneID(notes), .success(Data([7])))
         collector.finished(CloudKitRecords.zoneID(other), .success(Data([8])))
 
@@ -89,6 +89,20 @@ struct CloudKitServerCheckTests {
         #expect(results[0].versions.token == Data([7]))
         #expect((results[1].error as? CKError)?.code == .serverRejectedRequest)
         #expect((results[2].error as? CKError)?.code == .partialFailure)
+    }
+
+    @Test
+    func aShareRecordIsLeftOutOfAZonesVersions() {
+        let collector = CloudKitZoneCollector(zones: [notes])
+        collector.changed(ckID("a"), .success(("File", "1")))
+        collector.changed(ckID("share-1"), .success((CKRecord.SystemType.share, "1")))
+        collector.deleted(ckID("share-2"), type: CKRecord.SystemType.share)
+        collector.finished(CloudKitRecords.zoneID(notes), .success(Data([7])))
+
+        let results = collector.results()
+        #expect(results[0].error == nil)
+        #expect(results[0].versions.changed == [version("a", "1")])
+        #expect(results[0].versions.deleted.isEmpty)
     }
 
     /// CloudKit can end on a zone gone without reporting the zone itself, so the operation's own error goes to the one

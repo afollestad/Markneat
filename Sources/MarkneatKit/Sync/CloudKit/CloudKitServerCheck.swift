@@ -348,10 +348,10 @@ enum CloudKitServerCheck {
         operation.fetchAllChanges = true
         operation.configuration = configuration
         operation.recordWasChangedBlock = { id, result in
-            collector.changed(id, result.map(\.recordChangeTag))
+            collector.changed(id, result.map { ($0.recordType, $0.recordChangeTag) })
         }
-        operation.recordWithIDWasDeletedBlock = { id, _ in
-            collector.deleted(id)
+        operation.recordWithIDWasDeletedBlock = { id, type in
+            collector.deleted(id, type: type)
         }
         operation.recordZoneFetchResultBlock = { zoneID, result in
             // Every change was asked for, so a zone ends read through; one that says more is coming is read again.

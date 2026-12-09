@@ -89,6 +89,14 @@ struct CloudKitRecordsTests {
     }
 
     @Test
+    func aShareIsNoneOfSyncsRecords() {
+        let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-1")))
+
+        #expect(CloudKitRecords.syncRecord(CKShare(rootRecord: root), staging: nil) == nil)
+        #expect(CloudKitRecords.syncRecord(root, staging: nil) != nil)
+    }
+
+    @Test
     func saveFailuresMapToWhatSyncDoesNext() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

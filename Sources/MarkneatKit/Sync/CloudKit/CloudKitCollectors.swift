@@ -17,15 +17,18 @@ final class CloudKitZoneCollector: @unchecked Sendable {
         }
     }
 
-    /// The latest word on each record wins.
-    func changed(_ id: CKRecord.ID, _ changeTag: Result<String?, any Error>) {
+    /// The latest word on each record wins. A share is left out (`CloudKitRecords.isShare`), so the check never fetches one.
+    func changed(_ id: CKRecord.ID, _ read: Result<(type: CKRecord.RecordType, changeTag: String?), any Error>) {
         guard let syncID = CloudKitRecords.syncID(id) else {
             return
         }
+        if case .success(let version) = read, CloudKitRecords.isShare(version.type) {
+            return
+        }
         lock.withLock {
-            switch changeTag {
-            case .success(let tag):
-                words[syncID.zone]?.change(syncID, to: CloudKitServerCheck.Version(id: syncID, changeTag: tag))
+            switch read {
+            case .success(let version):
+                words[syncID.zone]?.change(syncID, to: CloudKitServerCheck.Version(id: syncID, changeTag: version.changeTag))
             case .failure(let error):
                 // A record that couldn't be read fails its zone, whose token then stays where it was.
                 errors[syncID.zone] = errors[syncID.zone] ?? error
@@ -33,8 +36,8 @@ final class CloudKitZoneCollector: @unchecked Sendable {
         }
     }
 
-    func deleted(_ id: CKRecord.ID) {
-        guard let syncID = CloudKitRecords.syncID(id) else {
+    func deleted(_ id: CKRecord.ID, type: CKRecord.RecordType) {
+        guard !CloudKitRecords.isShare(type), let syncID = CloudKitRecords.syncID(id) else {
             return
         }
         lock.withLock {

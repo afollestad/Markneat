@@ -54,7 +54,9 @@ extension CloudKitSyncTransport {
         for record in records {
             fetch?.changed(record)
         }
-        for id in changes.deletions.compactMap({ CloudKitRecords.syncID($0.recordID) }) {
+        // A share's deletion stays out as the share itself does (`CloudKitRecords.syncRecord`).
+        let deletions = changes.deletions.filter { !CloudKitRecords.isShare($0.recordType) }
+        for id in deletions.compactMap({ CloudKitRecords.syncID($0.recordID) }) {
             fetch?.deleted(id)
         }
     }
