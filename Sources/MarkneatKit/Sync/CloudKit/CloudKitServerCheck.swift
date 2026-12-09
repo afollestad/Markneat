@@ -87,7 +87,7 @@ enum CloudKitServerCheck {
         let listed = try await databaseChanges(in: database, since: nil)
         var state = CloudKitTransportState()
         for zone in try await zoneVersions(in: database, zones: listed.zonesToRead.map { ($0, nil) }) where zone.error == nil {
-            state.zones[zone.versions.zone.name] = zone.versions.token
+            state.zones[zone.versions.zone.storageKey] = zone.versions.token
         }
         state.database = listed.token.flatMap(CloudKitTransportState.archive)
         return state
@@ -101,7 +101,7 @@ enum CloudKitServerCheck {
         let listed = try await databaseChanges(in: database, since: CloudKitTransportState.token(state.database))
         let toRead = listed.zones(holding: state.heldZones)
         var read = Read(deletedZones: listed.deleted, remade: toRead.held)
-        let zones = toRead.read.map { ($0, state.zones[$0.name]) }
+        let zones = toRead.read.map { ($0, state.zones[$0.storageKey]) }
         for zone in try await zoneVersions(in: database, zones: zones) {
             if let error = zone.error {
                 if !isGone(error) {
@@ -109,7 +109,7 @@ enum CloudKitServerCheck {
                 }
             } else {
                 var versions = zone.versions
-                versions.isFromStart = state.zones[versions.zone.name] == nil
+                versions.isFromStart = state.zones[versions.zone.storageKey] == nil
                 read.zones.append(versions)
             }
         }
@@ -302,11 +302,10 @@ enum CloudKitServerCheck {
             let page = try await database.configuredWith(configuration: configuration) { database in
                 try await database.databaseChanges(since: token)
             }
+            let scope = database.databaseScope
             listing.add(
-                changed: page.modifications.compactMap { SyncZone(name: $0.zoneID.zoneName) },
-                deleted: page.deletions.compactMap { deletion in
-                    SyncZone(name: deletion.zoneID.zoneName).map { ($0, CloudKitSendResults.reason(deletion.reason)) }
-                }
+                changed: page.modifications.compactMap { CloudKitRecords.zone($0.zoneID, scope: scope) },
+                deleted: page.deletions.compactMap { CloudKitRecords.zoneDeletion($0.zoneID, reason: $0.reason, scope: scope) }
             )
             listing.token = page.changeToken
             moreComing = page.moreComing
@@ -333,7 +332,7 @@ enum CloudKitServerCheck {
     /// `zoneVersions` for the zones one operation takes.
     private static func zoneVersionBatch(in database: CKDatabase, zones: [(SyncZone, Data?)]) async throws -> [ZoneResult] {
         try Task.checkCancellation()
-        let collector = CloudKitZoneCollector(zones: zones.map(\.0))
+        let collector = CloudKitZoneCollector(zones: zones.map(\.0), scope: database.databaseScope)
         var configurations: [CKRecordZone.ID: CKFetchRecordZoneChangesOperation.ZoneConfiguration] = [:]
         for (zone, token) in zones {
             configurations[CloudKitRecords.zoneID(zone)] = CKFetchRecordZoneChangesOperation.ZoneConfiguration(
@@ -383,12 +382,13 @@ enum CloudKitServerCheck {
         staging: URL
     ) async throws -> [SyncRecordID: Result<SyncRecord, any Error>] {
         try Task.checkCancellation()
-        let collector = CloudKitRecordCollector(ids: ids)
+        let scope = database.databaseScope
+        let collector = CloudKitRecordCollector(ids: ids, scope: scope)
         let operation = CKFetchRecordsOperation(recordIDs: ids.map(CloudKitRecords.recordID))
         operation.configuration = configuration
         operation.perRecordResultBlock = { id, result in
             // The asset is copied now: the operation removes its own copy once it ends.
-            collector.fetched(id, result.map { CloudKitRecords.syncRecord($0, staging: staging) })
+            collector.fetched(id, result.map { CloudKitRecords.syncRecord($0, scope: scope, staging: staging) })
         }
         let ended: Result<Void, any Error> = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in

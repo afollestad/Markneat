@@ -11,16 +11,16 @@ struct CloudKitTransportState: Codable, Equatable {
     var engine: Data?
     /// The check's database change token, archived; `nil` until it first looks.
     var database: Data?
-    /// The check's change token for each zone, archived, by zone name.
+    /// The check's change token for each zone, archived, by `SyncZone.storageKey`.
     var zones: [String: Data] = [:]
-    /// Zones found deleted and made again since a fetch last looked, by name: no fetch delivers one but a whole fetch,
-    /// which settles what this Mac knew of the old zone against the new one; any other read of it, after a relaunch too,
-    /// would apply the new zone's records over the old one's.
+    /// Zones found deleted and made again since a fetch last looked, by `SyncZone.storageKey`: no fetch delivers one but
+    /// a whole fetch, which settles what this Mac knew of the old zone against the new one; any other read of it, after a
+    /// relaunch too, would apply the new zone's records over the old one's.
     var remade: Set<String> = []
 
     /// `remade` as zones.
     var heldZones: Set<SyncZone> {
-        Set(remade.compactMap(SyncZone.init(name:)))
+        Set(remade.compactMap(SyncZone.init(storageKey:)))
     }
 
     init(engine: Data? = nil) {

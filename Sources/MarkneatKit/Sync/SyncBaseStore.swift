@@ -270,7 +270,7 @@ final class SyncBaseStore {
         zones[zone] = kept.isEmpty ? nil : kept
         agreedFolders[zone] = nil
         dirtyZones.insert(zone)
-        try? FileManager.default.removeItem(at: basesDirectory.appendingPathComponent(zone.name, isDirectory: true))
+        try? FileManager.default.removeItem(at: basesDirectory.appendingPathComponent(zone.storageKey, isDirectory: true))
     }
 
     /// What the file at `path` in `zone` held when last agreed before this Mac forgot the zone, if it kept that.
@@ -319,7 +319,7 @@ final class SyncBaseStore {
     }
 
     private func baseContentURL(_ id: SyncRecordID) -> URL {
-        basesDirectory.appendingPathComponent(id.zone.name, isDirectory: true).appendingPathComponent(id.name)
+        basesDirectory.appendingPathComponent(id.zone.storageKey, isDirectory: true).appendingPathComponent(id.name)
     }
 
     /// The agreed content of a text file, for merging; `nil` when none was kept.
@@ -364,13 +364,13 @@ final class SyncBaseStore {
             }
             for zone in dirtyZones {
                 guard let records = zones[zone], !records.isEmpty else {
-                    files[zone.name] = nil
+                    files[zone.storageKey] = nil
                     continue
                 }
                 // A file a failed save left at that number is named by nothing, so it's written over.
-                let generation = (files[zone.name] ?? 0) + 1
-                try write(JSONEncoder().encode(records), to: zoneFileURL(zone.name, generation))
-                files[zone.name] = generation
+                let generation = (files[zone.storageKey] ?? 0) + 1
+                try write(JSONEncoder().encode(records), to: zoneFileURL(zone.storageKey, generation))
+                files[zone.storageKey] = generation
             }
             var saved = state
             saved.zoneFiles = files
@@ -406,7 +406,7 @@ final class SyncBaseStore {
     /// since without bases it can't tell what the zone already holds.
     private func loadZones() {
         for (name, generation) in state.zoneFiles {
-            guard let zone = SyncZone(name: name) else {
+            guard let zone = SyncZone(storageKey: name) else {
                 state.zoneFiles[name] = nil
                 continue
             }

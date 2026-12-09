@@ -68,6 +68,29 @@ struct SyncBaseStoreTests {
         #expect(open().base(notes)?.digest == "2")
     }
 
+    /// Two people's Notes zones, shared with this account, keep apart from each other and from its own.
+    @Test
+    func sharedZonesKeepTheirRecordsByOwner() {
+        defer { folder.cleanUp() }
+        let store = open()
+        let aidan = SyncRecordID(zone: .shared(owner: "_aidan", workspace: .notes), name: "file-a")
+        let blair = SyncRecordID(zone: .shared(owner: "_blair", workspace: .notes), name: "file-a")
+        store.setBase(notes, .init(path: "Mine.md", digest: "1"))
+        store.setBase(aidan, .init(path: "Plan.md", digest: "2"))
+        store.setBase(blair, .init(path: "Trip.md", digest: "3"))
+        store.setBaseContent(Data("plan".utf8), for: aidan)
+        store.setBaseContent(Data("trip".utf8), for: blair)
+        store.save()
+
+        let reopened = open()
+        #expect(reopened.base(notes)?.path == "Mine.md")
+        #expect(reopened.base(aidan)?.path == "Plan.md")
+        #expect(reopened.base(blair)?.path == "Trip.md")
+        #expect(reopened.baseContent(aidan) == Data("plan".utf8))
+        #expect(reopened.baseContent(blair) == Data("trip".utf8))
+        #expect(reopened.syncedZones == [notes.zone, aidan.zone, blair.zone])
+    }
+
     /// What a forgotten zone's files held stays with that zone, so a workspace kept apart doesn't make every save rewrite
     /// a digest per file.
     @Test

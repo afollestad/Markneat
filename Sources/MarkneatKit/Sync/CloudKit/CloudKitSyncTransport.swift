@@ -1,8 +1,9 @@
 import CloudKit
 import Foundation
 
-/// Sync's iCloud side: the private database through `CKSyncEngine`, which keeps change tokens and the send queue in
-/// its state, retries what the network drops, and fetches when another Mac's change is pushed.
+/// Sync's iCloud side: the private database, or the shared one for notes other people share with this account, through
+/// `CKSyncEngine`, which keeps change tokens and the send queue in its state, retries what the network drops, and
+/// fetches when another Mac's change is pushed.
 ///
 /// The engine runs on its own schedule, so this holds it to `SyncTransport`'s terms:
 /// - Each record change goes out only as `shouldSend` allows when the engine asks for a batch; zone saves and
@@ -23,6 +24,8 @@ final class CloudKitSyncTransport: SyncTransport {
     }
 
     let container: CKContainer
+    /// `.private` for this account's own zones, `.shared` for the ones other people share with it.
+    let scope: CKDatabase.Scope
     private(set) var engine: CKSyncEngine?
     /// The engine holds its delegate weakly, so this keeps it alive for as long as the engine runs.
     private var engineDelegate: CloudKitEngineDelegate?
@@ -37,7 +40,7 @@ final class CloudKitSyncTransport: SyncTransport {
     private(set) var generation = 0
     /// Whether the engine started from no state and hasn't fetched since: its next fetch is whole.
     var startsFresh = false
-    /// The account `accountID()` last read, so the engine announcing it as it starts fresh isn't taken for a change.
+    /// The account sync started this engine for, so the engine announcing it as it starts fresh isn't taken for a change.
     private var account: String?
     /// Zone saves and deletions not yet handed to the engine, in the order queued.
     private var heldZoneChanges: [SyncPendingChange] = []
@@ -90,9 +93,14 @@ final class CloudKitSyncTransport: SyncTransport {
     /// Where a fetched asset is copied as it arrives, since the engine removes its own copy once the event is handled.
     let incomingStaging: URL
 
-    init(containerIdentifier: String = SyncAvailability.containerIdentifier, stagingDirectory: URL) {
+    init(containerIdentifier: String = SyncAvailability.containerIdentifier, stagingDirectory: URL, scope: CKDatabase.Scope = .private) {
         container = CKContainer(identifier: containerIdentifier)
+        self.scope = scope
         incomingStaging = stagingDirectory.appendingPathComponent("Incoming", isDirectory: true)
+        guard scope == .private else {
+            // The private database's transport tells sync of account changes for both.
+            return
+        }
         // A running engine reports account changes itself; this covers signing in while none runs, as when signed out.
         accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: nil) { [weak self] _ in
             Task { @MainActor in
@@ -113,11 +121,8 @@ final class CloudKitSyncTransport: SyncTransport {
             SyncLog.logger.notice("Account: \(status.logKind, privacy: .public)")
             switch status {
             case .available:
-                let id = try await container.userRecordID().recordName
-                account = id
-                return id
+                return try await container.userRecordID().recordName
             case .noAccount, .restricted:
-                account = nil
                 return nil
             default:
                 throw CKError(.accountTemporarilyUnavailable)
@@ -131,8 +136,9 @@ final class CloudKitSyncTransport: SyncTransport {
     /// A fresh engine fetches as it starts, so the server check takes its starting point first: anything changed between
     /// the two is fetched twice rather than never. The engine's state from before the check, which can't say where the
     /// check starts, starts over the same way.
-    func start(with state: Data?) async {
+    func start(with state: Data?, account: String) async {
         stopEngine()
+        self.account = account
         heldZoneChanges = []
         saved = CloudKitTransportState(stored: state)
         if !saved.hasChecked {
@@ -204,6 +210,10 @@ final class CloudKitSyncTransport: SyncTransport {
 
     // MARK: - Engines
 
+    var database: CKDatabase {
+        container.database(with: scope)
+    }
+
     func replaceEngine(
         from serialization: CKSyncEngine.State.Serialization?,
         carrying pending: ([CKSyncEngine.PendingRecordZoneChange], [CKSyncEngine.PendingDatabaseChange])?
@@ -213,7 +223,7 @@ final class CloudKitSyncTransport: SyncTransport {
         SyncLog.logger.notice("Engine started \(serialization == nil ? "fresh" : "from saved state", privacy: .public)")
         let delegate = CloudKitEngineDelegate(transport: self, generation: generation)
         var configuration = CKSyncEngine.Configuration(
-            database: container.privateCloudDatabase,
+            database: database,
             stateSerialization: serialization,
             delegate: delegate
         )
@@ -321,7 +331,7 @@ final class CloudKitSyncTransport: SyncTransport {
             waiting?.discard()
             return
         }
-        let converted = waiting ?? CloudKitConvertedEvent(event, staging: incomingStaging)
+        let converted = waiting ?? CloudKitConvertedEvent(event, scope: scope, staging: incomingStaging)
         guard unconfirmed == nil else {
             waitingEvents.append(converted)
             return
@@ -342,7 +352,7 @@ final class CloudKitSyncTransport: SyncTransport {
             let reported = Set(sent.savedZones.map(\.zoneID) + sent.failedZoneSaves.map(\.zone.zoneID)
                 + sent.deletedZoneIDs + Array(sent.failedZoneDeletes.keys))
             handedOverZones.removeAll { reported.contains($0.zoneID) }
-            reportSent(CloudKitSendResults.results(sent))
+            reportSent(CloudKitSendResults.results(sent, scope: scope))
         case .sentRecordZoneChanges(let sent):
             sentRecordZoneChanges(sent, results: converted.sent)
         case .willFetchChanges(let will):

@@ -18,7 +18,8 @@ enum SyncPendingChange: Hashable, Sendable {
 
 /// Why a zone disappeared from the server.
 enum SyncZoneDeletionReason: Hashable, Sendable {
-    /// Markneat deleted it, on some Mac.
+    /// Markneat deleted it, on some Mac; or, for another person's zone, it left the shared database
+    /// (`CloudKitRecords.zoneDeletion`).
     case deleted
     /// The account's owner deleted Markneat's data in System Settings.
     case purged
@@ -80,11 +81,11 @@ protocol SyncTransport: AnyObject {
     var delegate: (any SyncTransportDelegate)? { get set }
     /// The signed-in account's stable identifier, or `nil` when no account is signed in; throws when it can't be read.
     func accountID() async throws -> String?
-    /// Begins syncing the signed-in account from `state`, what `transport(didUpdateState:)` last reported, replacing
-    /// whatever ran for a previous account, whose results are never reported after. It may read the server before it
-    /// returns; a stop meanwhile leaves nothing running.
-    func start(with state: Data?) async
-    /// Ends whatever runs, its queue included, so nothing syncs for an account until `start(with:)` is called again.
+    /// Begins syncing `account`, as `accountID()` read it, from `state`, what `transport(didUpdateState:)` last reported,
+    /// replacing whatever ran for a previous account, whose results are never reported after. It may read the server
+    /// before it returns; a stop meanwhile leaves nothing running.
+    func start(with state: Data?, account: String) async
+    /// Ends whatever runs, its queue included, so nothing syncs for an account until `start` is called again.
     func stop()
     /// Queues `changes`, sending each zone's in the order queued, across batches too. Saving a record cancels a queued
     /// deletion of it, and the reverse.

@@ -42,16 +42,32 @@ enum CloudKitRecords {
     }
 
     static func zoneID(_ zone: SyncZone) -> CKRecordZone.ID {
-        CKRecordZone.ID(zoneName: zone.name, ownerName: CKCurrentUserDefaultName)
+        CKRecordZone.ID(zoneName: zone.name, ownerName: zone.owner ?? CKCurrentUserDefaultName)
     }
 
     static func recordID(_ id: SyncRecordID) -> CKRecord.ID {
         CKRecord.ID(recordName: id.name, zoneID: zoneID(id.zone))
     }
 
-    /// `nil` for a zone Markneat never writes, which is ignored rather than acted on.
-    static func syncID(_ id: CKRecord.ID) -> SyncRecordID? {
-        SyncZone(name: id.zoneID.zoneName).map { SyncRecordID(zone: $0, name: id.recordName) }
+    /// The zone `id` names in the database of `scope`, or `nil` for one Markneat never writes, which is ignored rather than
+    /// acted on. Only the shared database's zones are told apart by owner: the private database's are all this account's,
+    /// whatever owner a zone ID names.
+    static func zone(_ id: CKRecordZone.ID, scope: CKDatabase.Scope) -> SyncZone? {
+        scope == .shared ? SyncZone(name: id.zoneName, sharedBy: id.ownerName) : SyncZone(name: id.zoneName)
+    }
+
+    static func syncID(_ id: CKRecord.ID, scope: CKDatabase.Scope) -> SyncRecordID? {
+        zone(id.zoneID, scope: scope).map { SyncRecordID(zone: $0, name: id.recordName) }
+    }
+
+    /// A zone's deletion as sync reads it. Only this account's own data can be purged or reset: another person doing so
+    /// to theirs ends what they shared, as deleting the zone does.
+    static func zoneDeletion(
+        _ id: CKRecordZone.ID,
+        reason: CKDatabase.DatabaseChange.Deletion.Reason,
+        scope: CKDatabase.Scope
+    ) -> (SyncZone, SyncZoneDeletionReason)? {
+        zone(id, scope: scope).map { ($0, scope == .shared ? .deleted : CloudKitSendResults.reason(reason)) }
     }
 
     /// The record to save: the server's last version when this Mac knows it (`systemFields`), so the save is checked
@@ -87,8 +103,8 @@ enum CloudKitRecords {
     /// type this version doesn't know arrives as from a newer version, so its zone is held back rather than half
     /// understood. An asset is copied into `staging` (the engine removes its own copy), unless `staging` is `nil`, as for
     /// a record this Mac just saved, whose asset is its own.
-    static func syncRecord(_ ckRecord: CKRecord, staging: URL?) -> SyncRecord? {
-        guard !isShare(ckRecord.recordType), let id = syncID(ckRecord.recordID) else {
+    static func syncRecord(_ ckRecord: CKRecord, scope: CKDatabase.Scope, staging: URL?) -> SyncRecord? {
+        guard !isShare(ckRecord.recordType), let id = syncID(ckRecord.recordID, scope: scope) else {
             return nil
         }
         let values = ckRecord.encryptedValues
@@ -186,16 +202,21 @@ enum CloudKitSendResults {
 
     /// `alone` when one record was all that was sent, so a refusal as too large is its own. A conflict's server record
     /// copies its asset into `staging` to apply it.
-    static func results(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, alone: Bool = false, staging: URL) -> [SyncSendResult] {
-        var results = sent.savedRecords.compactMap { CloudKitRecords.syncRecord($0, staging: nil).map(SyncSendResult.saved) }
+    static func results(
+        _ sent: CKSyncEngine.Event.SentRecordZoneChanges,
+        alone: Bool = false,
+        scope: CKDatabase.Scope,
+        staging: URL
+    ) -> [SyncSendResult] {
+        var results = sent.savedRecords.compactMap { CloudKitRecords.syncRecord($0, scope: scope, staging: nil).map(SyncSendResult.saved) }
         for failure in sent.failedRecordSaves {
-            if let id = CloudKitRecords.syncID(failure.record.recordID) {
-                results.append(saveFailure(of: id, failure.record, failure.error, alone: alone, staging: staging))
+            if let id = CloudKitRecords.syncID(failure.record.recordID, scope: scope) {
+                results.append(saveFailure(of: id, failure.record, failure.error, alone: alone, scope: scope, staging: staging))
             }
         }
-        results += sent.deletedRecordIDs.compactMap { CloudKitRecords.syncID($0).map(SyncSendResult.deleted) }
+        results += sent.deletedRecordIDs.compactMap { CloudKitRecords.syncID($0, scope: scope).map(SyncSendResult.deleted) }
         for (recordID, error) in sent.failedRecordDeletes {
-            guard let id = CloudKitRecords.syncID(recordID) else {
+            guard let id = CloudKitRecords.syncID(recordID, scope: scope) else {
                 continue
             }
             // Already gone, with its zone or alone, is as good as deleted.
@@ -214,14 +235,14 @@ enum CloudKitSendResults {
             ? nil : .failed(nil, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
     }
 
-    static func results(_ sent: CKSyncEngine.Event.SentDatabaseChanges) -> [SyncSendResult] {
-        var results = sent.savedZones.compactMap { SyncZone(name: $0.zoneID.zoneName).map(SyncSendResult.zoneSaved) }
+    static func results(_ sent: CKSyncEngine.Event.SentDatabaseChanges, scope: CKDatabase.Scope) -> [SyncSendResult] {
+        var results = sent.savedZones.compactMap { CloudKitRecords.zone($0.zoneID, scope: scope).map(SyncSendResult.zoneSaved) }
         results += sent.failedZoneSaves.compactMap { failure in
-            SyncZone(name: failure.zone.zoneID.zoneName).map { .zoneSaveFailed($0, CloudKitRecords.describe(failure.error)) }
+            CloudKitRecords.zone(failure.zone.zoneID, scope: scope).map { .zoneSaveFailed($0, CloudKitRecords.describe(failure.error)) }
         }
-        results += sent.deletedZoneIDs.compactMap { SyncZone(name: $0.zoneName).map(SyncSendResult.zoneDeleted) }
+        results += sent.deletedZoneIDs.compactMap { CloudKitRecords.zone($0, scope: scope).map(SyncSendResult.zoneDeleted) }
         for (zoneID, error) in sent.failedZoneDeletes {
-            guard let zone = SyncZone(name: zoneID.zoneName) else {
+            guard let zone = CloudKitRecords.zone(zoneID, scope: scope) else {
                 continue
             }
             let isGone = [.zoneNotFound, .userDeletedZone].contains(error.code)
@@ -238,11 +259,12 @@ enum CloudKitSendResults {
         _ record: CKRecord,
         _ error: CKError,
         alone: Bool = false,
+        scope: CKDatabase.Scope,
         staging: URL
     ) -> SyncSendResult {
         switch error.code {
         case .serverRecordChanged:
-            guard let server = error.serverRecord.flatMap({ CloudKitRecords.syncRecord($0, staging: staging) }) else {
+            guard let server = error.serverRecord.flatMap({ CloudKitRecords.syncRecord($0, scope: scope, staging: staging) }) else {
                 return .failed(id, CloudKitRecords.describe(error))
             }
             return .conflict(id, server: server)

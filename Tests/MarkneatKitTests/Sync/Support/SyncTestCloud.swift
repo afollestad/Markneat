@@ -249,7 +249,7 @@ final class SyncTestTransport: SyncTransport {
     }
 
     /// As `CKSyncEngine` does, starts from the persisted state alone: a queue that wasn't persisted is gone.
-    func start(with state: Data?) {
+    func start(with state: Data?, account: String) {
         seen = state.flatMap { String(bytes: $0, encoding: .utf8) }.flatMap(Int.init) ?? 0
         pending = []
     }

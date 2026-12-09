@@ -157,8 +157,8 @@ extension SyncBaseStore {
         /// Workspaces whose zone's records a fetch skipped while they were deleted or asked about here, so withdrawing that
         /// deletion fetches everything again.
         var skipped: Set<WorkspaceID> = []
-        /// Each zone's records file (`Zones/<zone>.<generation>.json`), by zone name: a save writes a zone's records to a
-        /// new file before this names it, so the records and everything here change together.
+        /// Each zone's records file (`Zones/<zone>.<generation>.json`), by `SyncZone.storageKey`: a save writes a zone's
+        /// records to a new file before this names it, so the records and everything here change together.
         var zoneFiles: [String: Int] = [:]
 
         init() {}

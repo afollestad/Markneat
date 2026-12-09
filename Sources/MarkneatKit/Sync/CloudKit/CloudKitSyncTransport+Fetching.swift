@@ -27,10 +27,9 @@ extension CloudKitSyncTransport {
     func fetchedDatabaseChanges(_ changes: CKSyncEngine.Event.FetchedDatabaseChanges) {
         ensureFetch()
         fetchesBegun += 1
-        let deleted = changes.deletions.compactMap { deletion in
-            SyncZone(name: deletion.zoneID.zoneName).map { ($0, CloudKitSendResults.reason(deletion.reason)) }
-        }
-        let report = fetch?.databaseChanged(changed: changes.modifications.compactMap { SyncZone(name: $0.zoneID.zoneName) }, deleted: deleted)
+        let deleted = changes.deletions.compactMap { CloudKitRecords.zoneDeletion($0.zoneID, reason: $0.reason, scope: scope) }
+        let changed = changes.modifications.compactMap { CloudKitRecords.zone($0.zoneID, scope: scope) }
+        let report = fetch?.databaseChanged(changed: changed, deleted: deleted)
         if let remade = fetch?.remade, !remade.isSubset(of: saved.heldZones) {
             hold(remade)
         }
@@ -42,7 +41,7 @@ extension CloudKitSyncTransport {
     func beginZone(_ zoneID: CKRecordZone.ID) {
         ensureFetch()
         fetchesBegun += 1
-        if let zone = SyncZone(name: zoneID.zoneName) {
+        if let zone = CloudKitRecords.zone(zoneID, scope: scope) {
             fetch?.begin(zone)
         }
     }
@@ -56,7 +55,7 @@ extension CloudKitSyncTransport {
         }
         // A share's deletion stays out as the share itself does (`CloudKitRecords.syncRecord`).
         let deletions = changes.deletions.filter { !CloudKitRecords.isShare($0.recordType) }
-        for id in deletions.compactMap({ CloudKitRecords.syncID($0.recordID) }) {
+        for id in deletions.compactMap({ CloudKitRecords.syncID($0.recordID, scope: scope) }) {
             fetch?.deleted(id)
         }
     }
@@ -64,7 +63,7 @@ extension CloudKitSyncTransport {
     /// Delivers a zone whose fetch completed; one that failed is dropped, and the fetch falls short.
     func finishZone(_ zoneID: CKRecordZone.ID, error: (any Error)?) {
         let offline = error.map(CloudKitRecords.isNetworkFailure) ?? false
-        guard let zone = SyncZone(name: zoneID.zoneName), let fetched = fetch?.finish(zone, failed: error != nil, offline: offline) else {
+        guard let zone = CloudKitRecords.zone(zoneID, scope: scope), let fetched = fetch?.finish(zone, failed: error != nil, offline: offline) else {
             return
         }
         delegate?.transport(didFetch: fetched)

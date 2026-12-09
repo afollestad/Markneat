@@ -50,7 +50,7 @@ extension CloudKitSyncTransport {
         var bytes = 0
         var foreign: [CKSyncEngine.PendingRecordZoneChange] = []
         for change in engine.state.pendingRecordZoneChanges where context.options.scope.contains(change) {
-            guard let id = CloudKitRecords.syncID(change.recordID) else {
+            guard let id = CloudKitRecords.syncID(change.recordID, scope: scope) else {
                 foreign.append(change)
                 continue
             }
@@ -89,7 +89,7 @@ extension CloudKitSyncTransport {
 
     /// The record to save for `recordID`, built now; one this Mac no longer has drops its change.
     private func record(for recordID: CKRecord.ID) -> CKRecord? {
-        guard let delegate, let id = CloudKitRecords.syncID(recordID) else {
+        guard let delegate, let id = CloudKitRecords.syncID(recordID, scope: scope) else {
             return nil
         }
         guard let record = delegate.record(for: id) else {
@@ -118,7 +118,7 @@ extension CloudKitSyncTransport {
             engine.state.add(pendingRecordZoneChanges: requeued)
             handedOver += requeued
         }
-        let resent = Set(overflowed.compactMap(CloudKitRecords.syncID))
+        let resent = Set(overflowed.compactMap { CloudKitRecords.syncID($0, scope: scope) })
         reportSent(results.filter { result in
             guard case .failed(let id?, _, _) = result else {
                 return true

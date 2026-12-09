@@ -22,7 +22,7 @@ struct CloudKitRecordsTests {
         )
 
         let ckRecord = CloudKitRecords.ckRecord(record)
-        let read = try #require(CloudKitRecords.syncRecord(ckRecord, staging: nil))
+        let read = try #require(CloudKitRecords.syncRecord(ckRecord, scope: .private, staging: nil))
 
         #expect(ckRecord.recordType == "File")
         #expect(ckRecord.recordID.zoneID.zoneName == "workspace-notes")
@@ -46,7 +46,7 @@ struct CloudKitRecordsTests {
 
         let ckRecord = CloudKitRecords.ckRecord(record)
         let staging = folder.url.appendingPathComponent("Incoming")
-        let read = try #require(CloudKitRecords.syncRecord(ckRecord, staging: staging))
+        let read = try #require(CloudKitRecords.syncRecord(ckRecord, scope: .private, staging: staging))
 
         #expect(ckRecord.encryptedValues["content"] == nil)
         #expect((ckRecord["asset"] as? CKAsset)?.fileURL == file)
@@ -57,7 +57,7 @@ struct CloudKitRecordsTests {
         #expect(copy.deletingLastPathComponent().standardizedFileURL == staging.standardizedFileURL)
         let copied = try contents(of: copy)
         #expect(copied == "large")
-        #expect(CloudKitRecords.syncRecord(ckRecord, staging: nil)?.content == nil, "A record this Mac saved keeps its own asset")
+        #expect(CloudKitRecords.syncRecord(ckRecord, scope: .private, staging: nil)?.content == nil, "A record this Mac saved keeps its own asset")
     }
 
     @Test
@@ -82,18 +82,52 @@ struct CloudKitRecordsTests {
         unknown.encryptedValues["payload"] = "{}"
         unknown.encryptedValues["syncSchemaVersion"] = 1
 
-        let read = try #require(CloudKitRecords.syncRecord(unknown, staging: nil))
+        let read = try #require(CloudKitRecords.syncRecord(unknown, scope: .private, staging: nil))
         #expect(read.schemaVersion == .max)
         let foreign = CKRecord(recordType: "File", recordID: CKRecord.ID(recordName: "x", zoneID: CKRecordZone.ID(zoneName: "other")))
-        #expect(CloudKitRecords.syncRecord(foreign, staging: nil) == nil)
+        #expect(CloudKitRecords.syncRecord(foreign, scope: .private, staging: nil) == nil)
+    }
+
+    @Test
+    func sameNamedZonesFromTwoOwnersStayApart() throws {
+        let aidan = CKRecordZone.ID(zoneName: "workspace-notes", ownerName: "_aidan")
+        let blair = CKRecordZone.ID(zoneName: "workspace-notes", ownerName: "_blair")
+
+        let first = try #require(CloudKitRecords.zone(aidan, scope: .shared))
+        let second = try #require(CloudKitRecords.zone(blair, scope: .shared))
+        #expect(first == .shared(owner: "_aidan", workspace: .notes))
+        #expect(first != second)
+        #expect(first != zone)
+        #expect(CloudKitRecords.zoneID(first) == aidan)
+        #expect(CloudKitRecords.zoneID(zone).ownerName == CKCurrentUserDefaultName)
+    }
+
+    @Test
+    func anotherPersonsLibraryIsNoneOfSyncs() {
+        let library = CKRecordZone.ID(zoneName: "library", ownerName: "_aidan")
+
+        #expect(CloudKitRecords.zone(library, scope: .shared) == nil)
+        let unsafeOwner = CKRecordZone.ID(zoneName: "workspace-notes", ownerName: "_a/b")
+        #expect(CloudKitRecords.zone(unsafeOwner, scope: .shared) == nil)
+        #expect(CloudKitRecords.zone(library, scope: .private) == .library, "The private database's zones are all this account's")
+    }
+
+    @Test
+    func onlyThisAccountsOwnDataIsPurged() {
+        let shared = CKRecordZone.ID(zoneName: "workspace-notes", ownerName: "_aidan")
+        let own = CKRecordZone.ID(zoneName: "workspace-notes")
+
+        #expect(CloudKitRecords.zoneDeletion(shared, reason: .purged, scope: .shared)?.1 == .deleted)
+        #expect(CloudKitRecords.zoneDeletion(shared, reason: .encryptedDataReset, scope: .shared)?.1 == .deleted)
+        #expect(CloudKitRecords.zoneDeletion(own, reason: .purged, scope: .private)?.1 == .purged)
     }
 
     @Test
     func aShareIsNoneOfSyncsRecords() {
         let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-1")))
 
-        #expect(CloudKitRecords.syncRecord(CKShare(rootRecord: root), staging: nil) == nil)
-        #expect(CloudKitRecords.syncRecord(root, staging: nil) != nil)
+        #expect(CloudKitRecords.syncRecord(CKShare(rootRecord: root), scope: .private, staging: nil) == nil)
+        #expect(CloudKitRecords.syncRecord(root, scope: .private, staging: nil) != nil)
     }
 
     @Test
@@ -104,10 +138,11 @@ struct CloudKitRecordsTests {
         let sent = CloudKitRecords.ckRecord(SyncRecord(id: id, type: .workspace, payload: Data("{}".utf8)))
         let changed = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: sent])
         func result(_ code: CKError.Code) -> SyncSendResult {
-            CloudKitSendResults.saveFailure(of: id, sent, CKError(code), staging: folder.url)
+            CloudKitSendResults.saveFailure(of: id, sent, CKError(code), scope: .private, staging: folder.url)
         }
 
-        guard case .conflict(let conflicted, let server) = CloudKitSendResults.saveFailure(of: id, sent, changed, staging: folder.url) else {
+        let failure = CloudKitSendResults.saveFailure(of: id, sent, changed, scope: .private, staging: folder.url)
+        guard case .conflict(let conflicted, let server) = failure else {
             Issue.record("Expected a conflict")
             return
         }

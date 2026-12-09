@@ -20,6 +20,9 @@ extension WorkspaceSync {
             applyLibrary(fetched)
         case .workspace(let id):
             applyWorkspace(fetched, id)
+        case .shared:
+            // Never delivered: this sync's transport reads only the private database.
+            break
         }
     }
 

@@ -1,20 +1,37 @@
 import Foundation
 
 /// A record zone: one per iCloud workspace, holding its name, folders, and files, so deleting a workspace deletes all it
-/// held at once; and `library` for what workspaces share: settings, and the tombstones of deleted workspaces. Names are
-/// the only zone identity CloudKit sees, so parsing them is strict.
+/// held at once; and `library` for what workspaces share: settings, and the tombstones of deleted workspaces. `shared` is
+/// another person's workspace zone, told apart from same-named ones by its owner. Parsing names is strict.
 enum SyncZone: Hashable, Sendable {
     case library
     case workspace(WorkspaceID)
+    case shared(owner: String, workspace: WorkspaceID)
 
     static let libraryName = "library"
     static let workspacePrefix = "workspace-"
+    /// Between a shared zone's owner and its name in `storageKey`; no owner or zone name holds it.
+    private static let ownerSeparator: Character = "+"
 
+    /// The zone's name in its owner's database.
     var name: String {
         switch self {
         case .library: Self.libraryName
-        case .workspace(let id): Self.workspacePrefix + id.rawValue
+        case .workspace(let id), .shared(_, let id): Self.workspacePrefix + id.rawValue
         }
+    }
+
+    /// Who owns the zone, as CloudKit names them: `nil` for this account.
+    var owner: String? {
+        if case .shared(let owner, _) = self {
+            return owner
+        }
+        return nil
+    }
+
+    /// What names the zone in what sync keeps, as a file name too: its name, after its owner's for a shared zone.
+    var storageKey: String {
+        owner.map { "\($0)\(Self.ownerSeparator)\(name)" } ?? name
     }
 
     /// `nil` for any name Markneat never writes, which a fetch ignores rather than acting on.
@@ -28,6 +45,25 @@ enum SyncZone: Hashable, Sendable {
         }
     }
 
+    /// `owner`'s zone `name` as the shared database names it; `nil` for anything but a workspace's zone, so no one can
+    /// share a zone that would read as this account's library.
+    init?(name: String, sharedBy owner: String) {
+        guard case .workspace(let id) = SyncZone(name: name), SyncZone.isValidOwner(owner) else {
+            return nil
+        }
+        self = .shared(owner: owner, workspace: id)
+    }
+
+    /// The zone `storageKey` names, or `nil` for a key it never makes.
+    init?(storageKey key: String) {
+        if let separator = key.firstIndex(of: Self.ownerSeparator) {
+            self.init(name: String(key[key.index(after: separator)...]), sharedBy: String(key[..<separator]))
+        } else {
+            self.init(name: key)
+        }
+    }
+
+    /// This account's workspace the zone holds; `nil` for the library and for another person's zone.
     var workspace: WorkspaceID? {
         if case .workspace(let id) = self {
             return id
@@ -42,6 +78,13 @@ enum SyncZone: Hashable, Sendable {
             return nil
         }
         return WorkspaceID(rawValue: text)
+    }
+
+    /// An owner as CloudKit names users (`_` and hex), loosely: nothing that could leave a file name, or split its key
+    /// or a zone file's name (`SyncBaseStore`).
+    private static func isValidOwner(_ text: String) -> Bool {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+        return !text.isEmpty && text.count <= 255 && text.allSatisfy { allowed.contains($0) }
     }
 }
 
@@ -58,6 +101,8 @@ enum SyncRecordType: String, Hashable, Sendable, CaseIterable {
         switch (self, zone) {
         case (.settings, .library), (.tombstone, .library): true
         case (.workspace, .workspace), (.folder, .workspace), (.file, .workspace): true
+        // A note and the media it embeds are all a share holds.
+        case (.file, .shared): true
         default: false
         }
     }
@@ -68,7 +113,7 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
     let name: String
 
     var description: String {
-        "\(zone.name)/\(name)"
+        "\(zone.storageKey)/\(name)"
     }
 
     static func < (lhs: SyncRecordID, rhs: SyncRecordID) -> Bool {

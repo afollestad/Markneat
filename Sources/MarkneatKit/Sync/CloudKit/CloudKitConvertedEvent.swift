@@ -12,15 +12,15 @@ struct CloudKitConvertedEvent {
     /// A send's results (`sentRecordZoneChanges`), empty for any other event.
     let sent: [SyncSendResult]
 
-    init(_ event: CKSyncEngine.Event, staging: URL) {
+    init(_ event: CKSyncEngine.Event, scope: CKDatabase.Scope, staging: URL) {
         self.event = event
         switch event {
         case .fetchedRecordZoneChanges(let changes):
-            fetched = changes.modifications.compactMap { CloudKitRecords.syncRecord($0.record, staging: staging) }
+            fetched = changes.modifications.compactMap { CloudKitRecords.syncRecord($0.record, scope: scope, staging: staging) }
             sent = []
         case .sentRecordZoneChanges(let sent):
             fetched = []
-            self.sent = CloudKitSendResults.results(sent, alone: CloudKitSendResults.isAlone(sent), staging: staging)
+            self.sent = CloudKitSendResults.results(sent, alone: CloudKitSendResults.isAlone(sent), scope: scope, staging: staging)
         default:
             fetched = []
             sent = []

@@ -26,6 +26,9 @@ extension WorkspaceSync {
         case .deleteZone(.workspace(let id)):
             // Owed since before this connection, it waits for a fetch, which shows whether the deletion was withdrawn.
             return store.state.outgoingZoneDeletions.contains(id) && lastFetchStarted > .distantPast
+        case .saveZone(.shared), .deleteZone(.shared):
+            // Only its owner makes or deletes a zone; a participant writes nothing but its records.
+            return false
         case .save(let recordID), .delete(let recordID):
             if let workspace = recordID.tombstonedWorkspace {
                 // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it

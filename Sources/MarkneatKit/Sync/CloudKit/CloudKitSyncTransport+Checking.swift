@@ -90,7 +90,7 @@ extension CloudKitSyncTransport {
 
     /// Reads the check's starting point (`CloudKitServerCheck.baseline`). Throws when the server couldn't be read.
     func readBaseline() async throws -> CloudKitTransportState {
-        let database = container.privateCloudDatabase
+        let database = self.database
         do {
             return try await readServer { try await CloudKitServerCheck.baseline(of: database) }
         } catch {
@@ -249,7 +249,7 @@ extension CloudKitSyncTransport {
         quietSince quiet: (fetches: Int, sends: Int),
         generation: Int
     ) async throws -> CloudKitServerCheck.Changes? {
-        let database = container.privateCloudDatabase
+        let database = self.database
         let staging = incomingStaging
         let state = saved
         let listed = try await readServer { try await CloudKitServerCheck.versions(in: database, since: state) }
@@ -305,7 +305,7 @@ extension CloudKitSyncTransport {
                     return
                 }
             }
-            saved.zones[zone.zone.name] = zone.token
+            saved.zones[zone.zone.storageKey] = zone.token
         }
         settleDeletions(changes)
         SyncLog.logger.info("""
@@ -334,7 +334,7 @@ extension CloudKitSyncTransport {
         }
         // A zone made again too: its token is the deleted zone's.
         for (zone, _) in changes.deletedZones {
-            saved.zones[zone.name] = nil
+            saved.zones[zone.storageKey] = nil
         }
         for (zone, reason) in changes.deletionsToReport {
             delegate?.transport(didDeleteZone: zone, reason: reason)
@@ -380,7 +380,7 @@ extension CloudKitSyncTransport {
 
     /// Holds back `zones`, found made again, from every fetch but a whole one (`CloudKitTransportState.remade`).
     func hold(_ zones: Set<SyncZone>) {
-        saved.remade.formUnion(zones.map(\.name))
+        saved.remade.formUnion(zones.map(\.storageKey))
         reportState()
     }
 

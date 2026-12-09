@@ -6,12 +6,14 @@ import Foundation
 final class CloudKitZoneCollector: @unchecked Sendable {
     private let lock = NSLock()
     private let order: [SyncZone]
+    private let scope: CKDatabase.Scope
     private var words: [SyncZone: CloudKitLatestWords<CloudKitServerCheck.Version>] = [:]
     private var tokens: [SyncZone: Data?] = [:]
     private var errors: [SyncZone: any Error] = [:]
 
-    init(zones: [SyncZone]) {
+    init(zones: [SyncZone], scope: CKDatabase.Scope) {
         order = zones
+        self.scope = scope
         for zone in zones {
             words[zone] = CloudKitLatestWords()
         }
@@ -19,7 +21,7 @@ final class CloudKitZoneCollector: @unchecked Sendable {
 
     /// The latest word on each record wins. A share is left out (`CloudKitRecords.isShare`), so the check never fetches one.
     func changed(_ id: CKRecord.ID, _ read: Result<(type: CKRecord.RecordType, changeTag: String?), any Error>) {
-        guard let syncID = CloudKitRecords.syncID(id) else {
+        guard let syncID = CloudKitRecords.syncID(id, scope: scope) else {
             return
         }
         if case .success(let version) = read, CloudKitRecords.isShare(version.type) {
@@ -37,7 +39,7 @@ final class CloudKitZoneCollector: @unchecked Sendable {
     }
 
     func deleted(_ id: CKRecord.ID, type: CKRecord.RecordType) {
-        guard !CloudKitRecords.isShare(type), let syncID = CloudKitRecords.syncID(id) else {
+        guard !CloudKitRecords.isShare(type), let syncID = CloudKitRecords.syncID(id, scope: scope) else {
             return
         }
         lock.withLock {
@@ -46,7 +48,7 @@ final class CloudKitZoneCollector: @unchecked Sendable {
     }
 
     func finished(_ zoneID: CKRecordZone.ID, _ result: Result<Data?, any Error>) {
-        guard let zone = SyncZone(name: zoneID.zoneName) else {
+        guard let zone = CloudKitRecords.zone(zoneID, scope: scope) else {
             return
         }
         lock.withLock {
@@ -89,15 +91,17 @@ final class CloudKitZoneCollector: @unchecked Sendable {
 final class CloudKitRecordCollector: @unchecked Sendable {
     private let lock = NSLock()
     private let ids: [SyncRecordID]
+    private let scope: CKDatabase.Scope
     private var fetched: [SyncRecordID: Result<SyncRecord, any Error>] = [:]
 
-    init(ids: [SyncRecordID]) {
+    init(ids: [SyncRecordID], scope: CKDatabase.Scope) {
         self.ids = ids
+        self.scope = scope
     }
 
     /// `nil` for a record in a zone Markneat never writes, which it never asks for.
     func fetched(_ id: CKRecord.ID, _ result: Result<SyncRecord?, any Error>) {
-        guard let syncID = CloudKitRecords.syncID(id) else {
+        guard let syncID = CloudKitRecords.syncID(id, scope: scope) else {
             return
         }
         lock.withLock {

@@ -14,6 +14,7 @@ extension SyncZone {
         switch self {
         case .library: "library"
         case .workspace: "workspace"
+        case .shared: "shared"
         }
     }
 }

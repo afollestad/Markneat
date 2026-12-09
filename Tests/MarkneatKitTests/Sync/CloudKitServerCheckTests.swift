@@ -68,7 +68,7 @@ struct CloudKitServerCheckTests {
     func aZoneCountsOnlyOnceItsFetchCompletes() {
         let other = SyncZone.workspace(.make())
         let unfinished = SyncZone.workspace(.make())
-        let collector = CloudKitZoneCollector(zones: [notes, other, unfinished])
+        let collector = CloudKitZoneCollector(zones: [notes, other, unfinished], scope: .private)
         collector.changed(ckID("a"), .success(("File", "1")))
         collector.changed(ckID("a"), .success(("File", "2")))
         collector.changed(ckID("b"), .success(("File", "1")))
@@ -93,7 +93,7 @@ struct CloudKitServerCheckTests {
 
     @Test
     func aShareRecordIsLeftOutOfAZonesVersions() {
-        let collector = CloudKitZoneCollector(zones: [notes])
+        let collector = CloudKitZoneCollector(zones: [notes], scope: .private)
         collector.changed(ckID("a"), .success(("File", "1")))
         collector.changed(ckID("share-1"), .success((CKRecord.SystemType.share, "1")))
         collector.deleted(ckID("share-2"), type: CKRecord.SystemType.share)
@@ -111,17 +111,17 @@ struct CloudKitServerCheckTests {
     @Test
     func anOperationsErrorGoesToAZoneOnlyWhenNoOtherCouldBeTheOne() {
         let other = SyncZone.workspace(.make())
-        let alone = CloudKitZoneCollector(zones: [notes, other])
+        let alone = CloudKitZoneCollector(zones: [notes, other], scope: .private)
         alone.finished(CloudKitRecords.zoneID(notes), .success(Data([7])))
         let gone = alone.results(ending: .failure(CKError(.zoneNotFound)))
         #expect(gone[0].error == nil)
         #expect((gone[1].error as? CKError)?.code == .zoneNotFound)
 
-        let several = CloudKitZoneCollector(zones: [notes, .library])
+        let several = CloudKitZoneCollector(zones: [notes, .library], scope: .private)
         let unread = several.results(ending: .failure(CKError(.zoneNotFound)))
         #expect(unread.allSatisfy { ($0.error as? CKError)?.code == .partialFailure })
 
-        let failing = CloudKitZoneCollector(zones: [notes, other])
+        let failing = CloudKitZoneCollector(zones: [notes, other], scope: .private)
         failing.finished(CloudKitRecords.zoneID(notes), .failure(CKError(.zoneNotFound)))
         let ended = failing.results(ending: .failure(CKError(.zoneNotFound)))
         #expect((ended[0].error as? CKError)?.code == .zoneNotFound)
@@ -238,7 +238,7 @@ struct CloudKitServerCheckTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let replaced = try folder.write("old", to: "a-old")
-        let collector = CloudKitRecordCollector(ids: [id("a"), id("b"), id("c"), id("d")])
+        let collector = CloudKitRecordCollector(ids: [id("a"), id("b"), id("c"), id("d")], scope: .private)
         collector.fetched(ckID("a"), .success(SyncRecord(id: id("a"), type: .file, payload: Data(), content: .file(replaced))))
         collector.fetched(ckID("a"), .success(record("a", tag: "2")))
         collector.fetched(ckID("b"), .failure(CKError(.unknownItem)))
@@ -266,26 +266,26 @@ struct CloudKitServerCheckTests {
         let ids = [id("a"), id("b", in: other)]
         let ending = Result<Void, any Error>.failure(CKError(.zoneNotFound))
 
-        let spanning = CloudKitRecordCollector(ids: ids)
+        let spanning = CloudKitRecordCollector(ids: ids, scope: .private)
         #expect(spanning.results(ending: ending).values.allSatisfy { code($0) == .partialFailure })
 
-        let alone = CloudKitRecordCollector(ids: ids)
+        let alone = CloudKitRecordCollector(ids: ids, scope: .private)
         alone.fetched(ckID("b", in: other), .success(SyncRecord(id: id("b", in: other), type: .file, payload: Data(), changeTag: "1")))
         #expect(code(alone.results(ending: ending)[id("a")]) == .zoneNotFound)
 
         for failure in [CKError(.zoneNotFound), CKError(.networkFailure)] {
-            let failing = CloudKitRecordCollector(ids: ids)
+            let failing = CloudKitRecordCollector(ids: ids, scope: .private)
             failing.fetched(ckID("b", in: other), .failure(failure))
             let results = failing.results(ending: ending)
             #expect(code(results[id("a")]) == .partialFailure, "The operation's error may be the other zone's")
             #expect(code(results[id("b", in: other)]) == failure.code)
         }
 
-        let unknown = CloudKitRecordCollector(ids: ids)
+        let unknown = CloudKitRecordCollector(ids: ids, scope: .private)
         unknown.fetched(ckID("b", in: other), .failure(CKError(.unknownItem)))
         #expect(code(unknown.results(ending: ending)[id("a")]) == .zoneNotFound, "A record unknown to its zone shows the zone is there")
 
-        let together = CloudKitRecordCollector(ids: [id("a"), id("c")])
+        let together = CloudKitRecordCollector(ids: [id("a"), id("c")], scope: .private)
         together.fetched(ckID("c"), .failure(CKError(.zoneNotFound)))
         #expect(code(together.results(ending: ending)[id("a")]) == .zoneNotFound, "The one zone that failed is the one gone")
     }

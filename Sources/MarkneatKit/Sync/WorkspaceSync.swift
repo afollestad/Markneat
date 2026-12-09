@@ -295,13 +295,13 @@ public final class WorkspaceSync {
         // Only now: a quit before the choice is carried out (a backup, setting workspaces aside) asks it again.
         rememberAccountFolder(folder)
         publishChoices()
-        await begin(store, attempt: attempt)
+        await begin(store, account: account, attempt: attempt)
     }
 
-    /// Starts the transport from what `store` kept, picks up where it left off, and syncs, unless another connection
-    /// replaces `attempt` meanwhile.
-    private func begin(_ store: SyncBaseStore, attempt: Int) async {
-        await transport.start(with: store.state.transportState)
+    /// Starts the transport for `account` from what `store` kept, picks up where it left off, and syncs, unless another
+    /// connection replaces `attempt` meanwhile.
+    private func begin(_ store: SyncBaseStore, account: String, attempt: Int) async {
+        await transport.start(with: store.state.transportState, account: account)
         guard attempt == connection else {
             return
         }
