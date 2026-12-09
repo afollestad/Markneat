@@ -8,13 +8,30 @@ struct SidebarView: View {
     @Bindable var model: WorkspaceWindowModel
     @State private var drag: SidebarDragController
     @State private var searchFocus = SidebarSearchFocus()
+    @State private var preview: SidebarRowPreviewController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appAccent) private var accent
 
     /// `drag` is for tests, which drive the drag and clicks through it: synthesized mouse events never reach a `List`
     /// row.
     init(model: WorkspaceWindowModel, drag: SidebarDragController? = nil) {
         self.model = model
-        _drag = State(initialValue: drag ?? SidebarDragController(model: model, system: .live))
+        let drag = drag ?? SidebarDragController(model: model, system: .live)
+        _drag = State(initialValue: drag)
+        _preview = State(
+            initialValue: SidebarRowPreviewController(
+                clock: model.services.clock,
+                presenter: SidebarRowPopover(drag: drag)
+            ) { [weak drag, weak model] in
+                // Hover reaches rows under a drag, a sheet, Quick Open, the tag picker, or another app; the popover would cover
+                // a rename's field.
+                guard let drag, let model, let window = drag.listHost.view?.window else {
+                    return false
+                }
+                return window.isKeyWindow && window.attachedSheet == nil && NSApp.modalWindow == nil && !model.showsQuickOpen
+                    && !model.showsTagPicker && drag.isIdle && model.renaming == nil && NSEvent.pressedMouseButtons == 0
+            }
+        )
     }
 
     var body: some View {
@@ -87,6 +104,8 @@ struct SidebarView: View {
             // inset by the safe area, the monitor's points would sit the search field's height above the rows' frames.
             .overlay { SidebarDragOverlay(drag: drag).ignoresSafeArea() }
             .environment(drag)
+            .environment(\.sidebarRowPreview, preview)
+            .onChange(of: accent, initial: true) { preview.accent = accent }
             .onPreferenceChange(SidebarDragGeometryKey.self) { [drag] geometry in
                 // Preference changes arrive on the main thread.
                 MainActor.assumeIsolated {
@@ -96,12 +115,16 @@ struct SidebarView: View {
             .onChange(of: model.renaming) { _, path in
                 if path != nil {
                     drag.teardown()
+                    preview.dismiss()
                 }
             }
             .onChange(of: reduceMotion, initial: true) { _, reduceMotion in
                 drag.reducesMotion = reduceMotion
             }
-            .onDisappear { drag.teardown() }
+            .onDisappear {
+                drag.teardown()
+                preview.teardown()
+            }
     }
 
     /// Puts the keyboard in the search field for Find in Workspace…, once the field shows. The window takes it from

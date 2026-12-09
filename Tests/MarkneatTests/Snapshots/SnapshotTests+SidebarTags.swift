@@ -19,6 +19,22 @@ extension SnapshotTests {
         await notes.window.deactivate()
     }
 
+    /// The whole summary wraps, and every tag shows, on as many lines as it takes.
+    @Test
+    @MainActor
+    func sidebarRowPreview() {
+        let content = SidebarRowPreviewContent(
+            name: "Ideas",
+            summary: FileSummary(
+                path: "Ideas.md",
+                state: .text("Plans for a slow summer: a bread to learn, a coast to walk, and the books to bring along.")
+            ),
+            tags: FileTags(tags: ["ideas", "someday", "baking", "travel", "reading", "a-much-longer-tag", "summer"])
+        )
+
+        assertBothAppearances(SidebarRowPreview(content: content, accent: SnapshotAccent.color), size: CGSize(width: 300, height: 150))
+    }
+
     /// The notes carrying the tag, from every folder, under the tags filtered by.
     @Test
     @MainActor

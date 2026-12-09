@@ -12,15 +12,15 @@ struct SidebarRowSummary: View {
         switch summary.state {
         case .pending:
             Text(verbatim: " ")
-                .font(font)
+                .font(Self.font(for: rowSize))
                 .accessibilityHidden(true)
         case .loading:
-            SummarySkeleton(font: font, pulses: pulses && !reduceMotion)
+            SummarySkeleton(font: Self.font(for: rowSize), pulses: pulses && !reduceMotion)
         case .empty:
             EmptyView()
         case .text(let text):
             Text(verbatim: text)
-                .font(font)
+                .font(Self.font(for: rowSize))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -29,7 +29,7 @@ struct SidebarRowSummary: View {
     }
 
     /// One size below the name's, which System Settings ▸ Appearance ▸ Sidebar icon size scales.
-    private var font: Font {
+    static func font(for rowSize: SidebarRowSize) -> Font {
         switch rowSize {
         case .small:
             .caption

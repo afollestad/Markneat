@@ -28,7 +28,7 @@ struct SidebarRowTags: View {
                     }
                 }
             }
-            .font(font)
+            .font(Self.font(for: rowSize))
             .clipped()
             .padding(.trailing, SidebarNodeRow.trailingGap)
             .accessibilityElement(children: .ignore)
@@ -38,12 +38,12 @@ struct SidebarRowTags: View {
 
     /// One size below the summary's (`SidebarRowSummary`), except at small, whose summary is already the smallest size:
     /// `.caption2` is only bolder.
-    private var font: Font {
+    static func font(for rowSize: SidebarRowSize) -> Font {
         rowSize == .large ? .callout : .caption
     }
 }
 
-private struct SidebarTagPill: View {
+struct SidebarTagPill: View {
     let text: String
     let accent: Color
 

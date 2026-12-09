@@ -5,14 +5,13 @@ import SwiftUI
 /// Picks the tags the sidebar lists only notes carrying all of, in a popover that stays open between picks, as a menu
 /// wouldn't.
 struct SidebarTagFilterButton: View {
-    let model: WorkspaceWindowModel
-    @State private var showsPicker = false
+    @Bindable var model: WorkspaceWindowModel
     @Environment(\.appAccent) private var accent
 
     var body: some View {
         let isFiltering = !model.tagFilters.isEmpty
         Button {
-            showsPicker.toggle()
+            model.showsTagPicker.toggle()
         } label: {
             Image(systemName: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 .font(.system(size: 16))
@@ -24,7 +23,7 @@ struct SidebarTagFilterButton: View {
         .help("Filter by Tags")
         .accessibilityLabel("Filter by Tags")
         .accessibilityValue(isFiltering ? model.tagFilters.joined(separator: ", ") : "Off")
-        .popover(isPresented: $showsPicker, arrowEdge: .bottom) {
+        .popover(isPresented: $model.showsTagPicker, arrowEdge: .bottom) {
             SidebarTagPicker(model: model)
         }
     }

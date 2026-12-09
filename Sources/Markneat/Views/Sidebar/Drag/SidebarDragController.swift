@@ -242,6 +242,11 @@ final class SidebarDragController {
         updateCandidate(reason: .geometry)
     }
 
+    /// A mounted row's frame, in `.global`.
+    func frame(of path: String) -> CGRect? {
+        frames[path]
+    }
+
     /// `location`, in the monitor's coordinates, which start at the list's top-left corner, in the window's.
     func global(_ location: CGPoint) -> CGPoint {
         CGPoint(x: location.x + listOrigin.x, y: location.y + listOrigin.y)

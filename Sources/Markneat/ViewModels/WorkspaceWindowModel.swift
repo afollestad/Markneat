@@ -54,6 +54,8 @@ final class WorkspaceWindowModel {
     /// The tags of the workspace's files, for their rows (`WorkspaceWindowModel+Tags.swift`).
     var tagIndex: WorkspaceTagIndex?
     var showsQuickOpen = false
+    /// Here rather than in its button, for the sidebar's hover popover, which mustn't open beside it.
+    var showsTagPicker = false
     var quickOpenQuery = "" {
         didSet {
             if quickOpenQuery != oldValue {

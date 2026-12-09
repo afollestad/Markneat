@@ -24,3 +24,4 @@
 - **Never bring back native click selection, `.onDrag`, `.draggable`, or `.dropDestination` on sidebar rows:** after one drag, the table takes the next as a selection change.
 - **Gate drags, drops, and folder keys on `WorkspaceWindowModel.showsTree`, never `searchQuery.isEmpty`:** the tag filter's flat list has no folders to drop into or select.
 - **Step every row action and key handler aside while the list's own drag is under way** (`SidebarDragController.isIdle`), or the release that ends a drag acts on the row beneath it.
+- **Call `sidebarRowPreview?.dismiss()` before any sidebar monitor consumes a press, scroll, or key:** local monitors run in no set order, so the hover popover's own may never see it.

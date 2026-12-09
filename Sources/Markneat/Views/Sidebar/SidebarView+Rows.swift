@@ -78,6 +78,8 @@ struct SidebarFileRow: View, Equatable {
     var folder: String?
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
+    @Environment(\.sidebarRowPreview) private var preview
+    @Environment(\.sidebarRowSize) private var rowSize
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
         lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.summary === rhs.summary && lhs.tags === rhs.tags
@@ -129,6 +131,17 @@ struct SidebarFileRow: View, Equatable {
             }
         }
         .sidebarRowFill(node.relativePath, depth: depth)
+        .onHover { hover($0) }
+        // A row renamed or moved away while the pointer is on it gets no exit.
+        .onDisappear { hover(false) }
+    }
+
+    private func hover(_ inside: Bool) {
+        guard node.kind == .markdown, let preview else {
+            return
+        }
+        let content = SidebarRowPreviewContent(name: node.name, summary: summary, tags: tags, rowSize: rowSize)
+        preview.hover(node.relativePath, content: content, inside: inside)
     }
 }
 

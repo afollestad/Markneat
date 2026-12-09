@@ -9,6 +9,7 @@ struct SidebarRowName: View {
     let node: FileTreeNode
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
+    @Environment(\.sidebarRowPreview) private var preview
 
     var body: some View {
         if model.renaming == node.relativePath {
@@ -39,6 +40,7 @@ struct SidebarRowName: View {
         guard drag.isIdle else {
             return false
         }
+        preview?.dismiss()
         let path = node.relativePath
         switch key {
         case .rename:
