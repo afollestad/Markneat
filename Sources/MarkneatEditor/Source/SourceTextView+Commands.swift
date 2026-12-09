@@ -113,11 +113,19 @@ extension SourceTextView: MarkdownFormattingActions {
         breakUndoCoalescing()
     }
 
+    /// Revealing a long selection lays all of it out, seconds over a large file: one the screen still overlaps after
+    /// the edit stays put, and another shows its start.
     private func select(_ range: Range<Int>) {
         let selection = NSRange(location: range.lowerBound, length: range.count)
         setSelectedRange(selection)
-        scrollRangeToVisible(selection)
+        if selection.length <= Self.revealedLength {
+            scrollRangeToVisible(selection)
+        } else if NSIntersectionRange(shownCharacters(), selection).length == 0 {
+            scrollRangeToVisible(NSRange(location: selection.location, length: 0))
+        }
     }
+
+    private static let revealedLength = 16_384
 
     /// Whether a Format or Insert item can act now; `nil` for items this doesn't decide. Reads the lines
     /// `can` bounds, and says yes past one too long: the command beeps if it can't act.

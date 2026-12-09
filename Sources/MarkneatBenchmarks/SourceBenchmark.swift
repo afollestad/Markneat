@@ -5,7 +5,8 @@ import SwiftUI
 
 /// Source mode on a large document: how long switching to it takes (its text decoded from the file's bytes, loaded, and
 /// shown), a jump to the end, a steady scroll, keystrokes in the middle of it, and a jump to the end again after a
-/// keystroke at its top, past every line whose state the keystroke could have changed.
+/// keystroke at its top, past every line whose state the keystroke could have changed, then Format commands
+/// (`commands(in:window:)`).
 @MainActor
 enum SourceBenchmark {
     struct Report: Codable {
@@ -20,8 +21,10 @@ enum SourceBenchmark {
         var jumpToEndAfterEditMilliseconds: Double
         var scrollFrameMilliseconds: Percentiles
         var keystrokeMilliseconds: Percentiles
+        var commands: Commands
         /// The process's footprint with the document's bytes held but source mode not yet shown, once idle after the
-        /// run, and at its highest: source mode's own memory, on top of the bytes the open file's session holds anyway.
+        /// typing, and at its highest by then (`commands`, after, keep text for Undo): source mode's own memory, on top
+        /// of the bytes the open file's session holds anyway.
         var memoryBeforeLoadMB: Double
         var memorySettledMB: Double
         var memoryPeakMB: Double
@@ -61,6 +64,7 @@ enum SourceBenchmark {
         let keystrokes = type(into: textView, in: window)
         let jumpAfterEdit = jumpToEndAfterEditingTop(textView, in: window)
         ScrollBenchmark.pump(until: DispatchTime.now().uptimeNanoseconds + 3_000_000_000)
+        let settled = (memory: ScrollBenchmark.memoryFootprint(), peak: ScrollBenchmark.memoryFootprint(peak: true), live: ScrollBenchmark.liveHeap())
         var report = Report(
             megabytes: megabytes,
             fileMegabytes: Percentiles.round(Double(source.bytes.count) / 1_000_000),
@@ -71,11 +75,12 @@ enum SourceBenchmark {
             jumpToEndAfterEditMilliseconds: Percentiles.round(jumpAfterEdit),
             scrollFrameMilliseconds: Percentiles(scrolling),
             keystrokeMilliseconds: Percentiles(keystrokes),
+            commands: commands(in: textView, window: window),
             memoryBeforeLoadMB: memoryBeforeLoad,
-            memorySettledMB: ScrollBenchmark.memoryFootprint(),
-            memoryPeakMB: ScrollBenchmark.memoryFootprint(peak: true),
+            memorySettledMB: settled.memory,
+            memoryPeakMB: settled.peak,
             liveHeapBeforeLoadMB: liveBeforeLoad,
-            liveHeapSettledMB: ScrollBenchmark.liveHeap(),
+            liveHeapSettledMB: settled.live,
             conditions: conditions.merged(with: .now())
         )
         report.gates = Gates.source(report)
@@ -150,7 +155,7 @@ enum SourceBenchmark {
     }
 
     /// Times `work` through Core Animation's commit, so drawing counts.
-    private static func timed(_ work: () -> Void) -> Double {
+    static func timed(_ work: () -> Void) -> Double {
         let start = DispatchTime.now()
         autoreleasepool {
             work()

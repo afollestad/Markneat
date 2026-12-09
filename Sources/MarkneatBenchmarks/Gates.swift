@@ -69,8 +69,20 @@ enum Gates {
             GateResult("sourceKeystrokeP99", report.keystrokeMilliseconds.p99, below: 8),
             GateResult("sourceToggle", report.toggleMilliseconds, below: 1_000, inclusive: true),
             GateResult("sourceJumpToEnd", report.jumpToEndMilliseconds, below: 150, inclusive: true),
-            GateResult("sourceJumpToEndAfterEdit", report.jumpToEndAfterEditMilliseconds, below: 150, inclusive: true)
+            GateResult("sourceJumpToEndAfterEdit", report.jumpToEndAfterEditMilliseconds, below: 150, inclusive: true),
+            GateResult("sourceCaretValidation", report.commands.caretValidationMilliseconds, below: 8),
+            GateResult("sourceSelectAllValidation", report.commands.selectAllValidationMilliseconds, below: 8)
         ]
+        // As the rendered view's commands over the whole document (`edit(_:)`).
+        let commandLimit = 1_000 * max(1, report.fileMegabytes / 10)
+        let commands = [
+            ("sourceSelectAllBold", report.commands.selectAllBoldMilliseconds),
+            ("sourceUndoBold", report.commands.undoBoldMilliseconds),
+            ("sourceSelectAllParagraph", report.commands.selectAllParagraphMilliseconds)
+        ]
+        for (name, time) in commands {
+            gates.append(GateResult(name, time, below: commandLimit, inclusive: true))
+        }
         if report.fileMegabytes >= memoryGateMinimumMB {
             let kept = report.liveHeapSettledMB - report.liveHeapBeforeLoadMB
             gates.append(GateResult("sourceMemory", kept, below: 3 * mebibytes(megabytes: report.fileMegabytes), inclusive: true))

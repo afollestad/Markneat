@@ -91,6 +91,8 @@ The website, [markneat.af.codes](https://markneat.af.codes), is this repository'
 | Writing out the rich fixture after one edit, also opened on a divider (`dividerSave`) | under 30 ms to 10 MB, 3 ms a megabyte beyond |
 | Memory kept once idle, for documents of 50 MB or more | 3× the file |
 | Source mode: a keystroke (p99), switching to it, ⌘↓ (also after a keystroke at the top), memory kept on top of the file's bytes | under 8 ms, 1 s, 150 ms, 3× the file |
+| Source mode: asking every Format and Insert item whether it can act, with a caret and after ⌘A | under 8 ms |
+| Source mode: Bold, its Undo, or Paragraph over the whole document (after ⌘A) | 1 s to 10 MB, 100 ms a megabyte beyond |
 | Edit: a keystroke in the long lists, a link definition, a footnote, or a table's widest cell, or a step of a block's drag (p99) | under 8 ms |
 | Edit: a keystroke in the 250 KB paragraph (p99), which TextKit lays out again whole (~38 ms) | under 50 ms |
 | Edit: a key cutting a 40,000-item list in two or joining it again (p99), which moves the 20,000 items past the cut to another list | under 16.7 ms |

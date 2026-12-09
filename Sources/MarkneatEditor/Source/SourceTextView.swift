@@ -123,6 +123,15 @@ final class SourceTextView: NSTextView {
         history.removeAllActions()
     }
 
+    /// The characters on screen; reading them lays out only what's shown.
+    func shownCharacters() -> NSRange {
+        guard let layoutManager, let textContainer else {
+            return NSRange(location: 0, length: 0)
+        }
+        let rect = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        return layoutManager.characterRange(forGlyphRange: layoutManager.glyphRange(forBoundingRect: rect, in: textContainer), actualGlyphRange: nil)
+    }
+
     /// Escape would open the completion list; Markdown has nothing to complete.
     override func complete(_ sender: Any?) {}
 

@@ -28,7 +28,8 @@ frame as a PNG, and each scenario as a GIF, and skips the memory target, which t
 against.
 
 source switches the document to source mode, jumps to its end, scrolls, types, and jumps to its end again after a
-keystroke at the top.
+keystroke at the top, then asks every Format and Insert item whether it can act, with a caret and after ⌘A, and times
+⌘A then Bold, its Undo, and ⌘A then Paragraph.
 
 edit times keystrokes and commands whose cost grows with a block or the document, each on a document made for it:
 Return in a 40,000-item numbered list and in an outline under one bullet, cutting a numbered and a bulleted list in
