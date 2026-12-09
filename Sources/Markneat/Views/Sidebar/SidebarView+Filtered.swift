@@ -9,7 +9,7 @@ struct SidebarFilteredFiles: View {
         ForEach(model.filteredFiles()) { node in
             SidebarFileRow(
                 node: node,
-                indent: 0,
+                depth: 0,
                 summary: model.summary(for: node),
                 tags: model.tags(for: node),
                 folder: WorkspacePaths.parent(of: node.relativePath),

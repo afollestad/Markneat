@@ -33,7 +33,7 @@ struct SidebarFolderTile<Content: View>: View {
         let tint = isOpen ? Color(nsColor: accent) : .primary
         SidebarPill(tint: tint, fillOpacity: isPressed ? 0.32 : isHovered ? 0.24 : 0.16) {
             content
-                .frame(width: 13, height: 10)
+                .frame(width: 12, height: 9)
                 .foregroundStyle(BadgeTint(color: isOpen ? tint : tint.opacity(0.7)))
         }
         .contentShape(Rectangle())

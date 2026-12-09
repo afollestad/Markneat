@@ -7,7 +7,7 @@ import SwiftUI
 /// beside it. So rows indent themselves by `depth`, the pill opens and closes the folder, and → and ← stand in for the
 /// outline's (`SidebarRowName`).
 struct SidebarNodeRow: View, Equatable {
-    static let indentPerLevel: CGFloat = 13
+    static let indentPerLevel: CGFloat = 20
     /// Between a row's pill and its name.
     static let pillSpacing: CGFloat = 8
     static let trailingGap: CGFloat = 4
@@ -20,17 +20,17 @@ struct SidebarNodeRow: View, Equatable {
         switch node.kind {
         case .folder:
             let isExpanded = node.isExpandable && model.isExpanded(node.relativePath)
-            SidebarFolderRow(node: node, indent: indent, isExpanded: isExpanded, model: model)
+            SidebarFolderRow(node: node, depth: depth, isExpanded: isExpanded, model: model)
             if isExpanded {
                 SidebarFolderContents(folder: node.relativePath, depth: depth + 1, model: model)
             }
         case .markdown, .other:
-            SidebarFileRow(node: node, indent: indent, summary: model.summary(for: node), tags: model.tags(for: node), model: model)
+            SidebarFileRow(node: node, depth: depth, summary: model.summary(for: node), tags: model.tags(for: node), model: model)
         }
     }
 
-    private var indent: CGFloat {
-        CGFloat(depth) * Self.indentPerLevel
+    static func indent(atDepth depth: Int) -> CGFloat {
+        CGFloat(depth) * indentPerLevel
     }
 
     static func == (lhs: SidebarNodeRow, rhs: SidebarNodeRow) -> Bool {
@@ -40,13 +40,13 @@ struct SidebarNodeRow: View, Equatable {
 
 private struct SidebarFolderRow: View, Equatable {
     let node: FileTreeNode
-    let indent: CGFloat
+    let depth: Int
     let isExpanded: Bool
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFolderRow, rhs: SidebarFolderRow) -> Bool {
-        lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.isExpanded == rhs.isExpanded && lhs.model === rhs.model
+        lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.isExpanded == rhs.isExpanded && lhs.model === rhs.model
     }
 
     var body: some View {
@@ -58,19 +58,20 @@ private struct SidebarFolderRow: View, Equatable {
             SidebarRowName(node: node, model: model)
             Spacer(minLength: SidebarNodeRow.trailingGap)
         }
-        .padding(.leading, indent)
+        .padding(.leading, SidebarNodeRow.indent(atDepth: depth))
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .help(node.isCycle ? "This folder leads back to a folder above it" : node.name)
         .contextMenu {
             SidebarItemMenu(node: node, folder: node.relativePath, model: model)
         }
+        .sidebarRowFill(node.relativePath, depth: depth)
     }
 }
 
 struct SidebarFileRow: View, Equatable {
     let node: FileTreeNode
-    let indent: CGFloat
+    let depth: Int
     let summary: FileSummary?
     let tags: FileTags?
     /// Shown dimmed after the name, in a list of notes from all over the workspace; `nil` in the tree.
@@ -79,7 +80,7 @@ struct SidebarFileRow: View, Equatable {
     @Environment(SidebarDragController.self) private var drag
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
-        lhs.node == rhs.node && lhs.indent == rhs.indent && lhs.summary === rhs.summary && lhs.tags === rhs.tags
+        lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.summary === rhs.summary && lhs.tags === rhs.tags
             && lhs.folder == rhs.folder && lhs.model === rhs.model
     }
 
@@ -89,7 +90,7 @@ struct SidebarFileRow: View, Equatable {
             HStack(spacing: SidebarNodeRow.pillSpacing) {
                 SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
                     Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
                 }
                 .accessibilityHidden(true)
@@ -115,7 +116,7 @@ struct SidebarFileRow: View, Equatable {
                     .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
             }
         }
-        .padding(.leading, indent)
+        .padding(.leading, SidebarNodeRow.indent(atDepth: depth))
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .contextMenu {
@@ -127,6 +128,7 @@ struct SidebarFileRow: View, Equatable {
                 await model.watch(summary)
             }
         }
+        .sidebarRowFill(node.relativePath, depth: depth)
     }
 }
 
@@ -187,10 +189,10 @@ private struct SidebarTransferMenu: View {
 }
 
 extension View {
-    /// A row's click and drag, in the order the drag needs (`sidebarDragSource`).
+    /// A row's click and drag, in the order the drag needs (`sidebarDragSource`). Its frame is measured outside the
+    /// row's padding (`sidebarRowFill`).
     func sidebarDrag(_ path: String, drag: SidebarDragController, isEnabled: Bool) -> some View {
         sidebarRowClick(isEnabled: drag.isIdle) { drag.click(path) }
-            .sidebarDragGeometry(path)
             .sidebarDragFade(path, drag: drag)
             .sidebarDragSource(path, drag: drag, isEnabled: isEnabled)
     }
@@ -213,5 +215,5 @@ struct SidebarPill<Content: View>: View {
 }
 
 enum SidebarPillMetrics {
-    static let width: CGFloat = 26
+    static let width: CGFloat = 20
 }
