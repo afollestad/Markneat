@@ -428,7 +428,7 @@ final class SyncTestTransport: SyncTransport {
 
     /// The record as a fetch delivers it: content too large to travel inline comes as a file of its own.
     private func staged(_ record: SyncRecord) -> SyncRecord {
-        guard case .inline(let data) = record.content, data.count > WorkspaceSync.inlineLimit else {
+        guard case .inline(let data) = record.content, data.count > SyncFileReader.inlineLimit else {
             return record
         }
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)

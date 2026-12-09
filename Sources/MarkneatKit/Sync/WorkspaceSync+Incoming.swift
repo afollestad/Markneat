@@ -1,16 +1,10 @@
 import Foundation
 
-/// Another Mac's changes as they arrive: each zone applied once its fetch completes, into the workspace's folder through
-/// coordinated writes, so an open document reloads.
-///
-/// A file this Mac changed too merges by lines over the content both last agreed on (`LineMerge`); when the edits
-/// overlap, or the file isn't text, this Mac's version keeps the name and the other is saved beside it as
-/// "Name (Conflict from Mac)"; one unchanged here since this Mac forgot the zone takes theirs when that supersedes it, and
-/// otherwise goes beside it (`setAside`). A file open with edits not yet saved waits for them (`held`). A deletion moves
-/// the file to the Trash, unless it changed here since, which wins over the deletion.
+/// Another Mac's changes as they arrive: each zone applied once its fetch completes, into the workspace's folder
+/// (`SyncFileWriter`), a file this Mac changed too as `SyncFileMerge.resolve` decides.
 extension WorkspaceSync {
     func apply(_ fetched: SyncFetchedZone) {
-        defer { discardStaged(fetched.changed) }
+        defer { held.discardStaged(fetched.changed) }
         guard store != nil else {
             return
         }
@@ -282,7 +276,7 @@ extension WorkspaceSync {
             refetchAfterFailure()
             return
         }
-        guard Self.isValidPath(payload.path) else {
+        guard SyncFileWriter.isValidPath(payload.path) else {
             report("A file from another Mac has a name Markneat can't use here, so it was skipped.")
             return
         }
@@ -291,22 +285,23 @@ extension WorkspaceSync {
         let open = [entry.map { root.appendingPathComponent($0.path) }, root.appendingPathComponent(placement.target)].compactMap { $0 }
         if open.contains(where: { host?.hasUnsavedEdits(at: $0) == true }) {
             SyncLog.logger.info("Held a file's change until its unsaved edits are saved")
-            hold(record)
+            held.hold(record)
             return
         }
         guard let incoming = content.data() else {
-            dropHeld(id)
+            held.drop(id)
             refetchAfterFailure()
             return
         }
         let agreed = SyncBaseStore.Base(
             path: placement.agreed, digest: SyncDigest.of(incoming), origin: payload.origin, movedFrom: placement.movedFrom
         ).agreeing(with: record)
+        let files = files(store, in: root)
         var place = FilePlacement(
-            id: id, root: root, target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
+            id: id, files: files, target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
             editedOn: payload.editedOn, basedOn: payload.basedOn
         )
-        let applied = if let entry, let local = currentDigest(of: entry, id: id, root: root) {
+        let applied = if let entry, let local = files.currentDigest(of: entry, id: id) {
             applyOverLocal(&place, entry: entry, localDigest: local)
         } else {
             placeNew(&place)
@@ -314,22 +309,22 @@ extension WorkspaceSync {
         // Not written, as for a locked file or a full disk: nothing is agreed, or this Mac's stale copy would go out over
         // the other's. It's tried again with the next sync.
         guard applied else {
-            hold(record)
+            held.hold(record)
             return
         }
-        dropHeld(id, keeping: content)
+        held.drop(id, keeping: content)
         if case .file(let staged) = content {
             try? FileManager.default.removeItem(at: staged)
         }
         store.setBase(id, agreed)
-        store.setBaseContent(Self.mergeableText(incoming), for: id)
+        store.setBaseContent(SyncFileReader.mergeableText(incoming), for: id)
         queueIfDiffering(id)
     }
 
     /// What applying one file needs, passed between its steps.
     struct FilePlacement {
         let id: SyncRecordID
-        let root: URL
+        let files: SyncFileWriter
         /// Where the file goes here, which can differ from where it's agreed (`placement`).
         let target: String
         /// The zone's folders, which say whether a file moved here or only with its folder.
@@ -341,12 +336,10 @@ extension WorkspaceSync {
         let basedOn: String?
     }
 
-    /// The record's file is here: written over, moved, merged, kept beside a conflict copy of theirs, or, unchanged here
-    /// but not known to come before theirs, set beside it (`setAside`). `false` when a write or move it needed failed.
+    /// The record's file is here: moved where theirs puts it, then resolved (`SyncFileMerge.resolve`). `false` when a
+    /// write or move it needed failed.
     private func applyOverLocal(_ place: inout FilePlacement, entry: SyncBaseStore.Entry, localDigest: String) -> Bool {
-        guard let store else {
-            return false
-        }
+        let store = place.files.store
         let path = place.target
         let base = store.base(place.id)
         // Nothing agreed since this Mac forgot the zone: the file as last agreed before says whether it changed here.
@@ -355,91 +348,87 @@ extension WorkspaceSync {
         let movedHere = base != nil && entry.path != base?.path && !place.folders.carried(base?.path, to: entry.path)
         var finalPath = entry.path
         if !movedHere, entry.path != path {
-            guard makeRoom(at: path, for: place.id, root: place.root), let moved = move(entry.path, to: path, root: place.root) else {
+            guard makeRoom(at: path, for: place.id, files: place.files), let moved = place.files.move(entry.path, to: path) else {
                 return false
             }
             finalPath = moved
-            setEntry(place.id, path: finalPath, root: place.root)
+            place.files.setEntry(place.id, path: finalPath)
         }
-        let changedHere = agreedHere == nil || localDigest != agreedHere
-        if localDigest == place.agreed.digest || (changedHere && agreedHere == place.agreed.digest) {
-            // Already the same, or only moved there: the edit here stays and goes out.
+        let resolution = SyncFileMerge.resolve(.init(
+            ours: localDigest, agreed: agreedHere, theirs: place.agreed.digest, hasBase: base != nil, basedOn: place.basedOn,
+            origin: place.agreed.origin, isWelcome: place.id.name == SyncRecordID.welcomeName
+        ))
+        return carryOut(resolution, place, at: finalPath, localDigest: localDigest)
+    }
+
+    /// `false` when a write failed.
+    private func carryOut(_ resolution: SyncFileMerge.Resolution, _ place: FilePlacement, at path: String, localDigest: String) -> Bool {
+        switch resolution {
+        case .keepOurs:
             return true
-        }
-        let supersedes = base != nil || place.basedOn == agreedHere || place.agreed.origin == agreedHere
-        if !changedHere, let taken = takeTheirs(place, at: finalPath, localDigest: localDigest, supersedingOurs: supersedes) {
-            return taken
-        }
-        let url = place.root.appendingPathComponent(finalPath)
-        let baseText = store.baseContent(place.id)
-        // With nothing agreed (before its first sync here, or once this Mac forgot the record), a Welcome note merges over
-        // the templates releases wrote.
-        let overTemplate = base == nil && place.id.name == SyncRecordID.welcomeName
-        if baseText != nil || overTemplate,
-           let ours = Self.mergeableText(try? Data(contentsOf: url)).flatMap({ String(bytes: $0, encoding: .utf8) }),
-           let theirs = Self.mergeableText(place.incoming).flatMap({ String(bytes: $0, encoding: .utf8) }),
-           let merged = overTemplate
-               ? mergedWelcome(ours: ours, theirs: theirs)
-               : baseText.flatMap({ String(bytes: $0, encoding: .utf8) }).flatMap({ LineMerge.merge(base: $0, ours: ours, theirs: theirs) }) {
-            let written = write(Data(merged.utf8), at: finalPath, id: place.id, root: place.root)
+        case .takeTheirs:
+            return place.files.write(place.incoming, at: path, id: place.id)
+        case .setAside:
+            return setAside(place, at: path, localDigest: localDigest)
+        case .keepTheirsBeside:
+            let kept = writeConflictCopy(place.incoming, beside: path, from: place.editedOn, files: place.files, zone: place.id.zone)
+            if kept {
+                SyncLog.logger.notice("Kept another Mac's version of a file as a conflict copy")
+            }
+            return kept
+        case .merge(let overTemplates, let orElse):
+            guard let merged = merged(place, at: path, overWelcomeTemplates: overTemplates) else {
+                return carryOut(orElse, place, at: path, localDigest: localDigest)
+            }
+            let written = place.files.write(Data(merged.utf8), at: path, id: place.id)
             if written {
                 SyncLog.logger.notice("Merged another Mac's version of a file with this Mac's")
             }
             return written
         }
-        // A Welcome note unchanged here whose merge failed goes beside theirs, as any note would have.
-        if !changedHere {
-            return setAside(place, at: finalPath, localDigest: localDigest)
-        }
-        let kept = writeConflictCopy(place.incoming, beside: finalPath, from: place.editedOn, root: place.root, zone: place.id.zone)
-        if kept {
-            SyncLog.logger.notice("Kept another Mac's version of a file as a conflict copy")
-        }
-        return kept
     }
 
-    /// Theirs over a file unchanged here, which is newer; without a base, that's sure only when it supersedes what this Mac
-    /// had (`supersedingOurs`: changed from it, or sent again from it, `SyncPayloads.File.origin`). Otherwise it may be
-    /// older, as when a Mac that missed an edit made the zone again (`setAside`). `nil` for a Welcome note, which merges
-    /// over its templates first. `false` when a write failed.
-    private func takeTheirs(_ place: FilePlacement, at path: String, localDigest: String, supersedingOurs: Bool) -> Bool? {
-        if supersedingOurs {
-            return write(place.incoming, at: path, id: place.id, root: place.root)
-        }
-        guard place.id.name != SyncRecordID.welcomeName else {
+    /// `nil` when there's no agreed text, either side isn't text a merge can take, or the edits overlap.
+    private func merged(_ place: FilePlacement, at path: String, overWelcomeTemplates: Bool) -> String? {
+        let baseText = overWelcomeTemplates ? nil : place.files.store.baseContent(place.id)
+        guard overWelcomeTemplates || baseText != nil,
+              let ours = SyncFileReader.mergeableText(try? Data(contentsOf: place.files.root.appendingPathComponent(path)))
+                  .flatMap({ String(bytes: $0, encoding: .utf8) }),
+              let theirs = SyncFileReader.mergeableText(place.incoming).flatMap({ String(bytes: $0, encoding: .utf8) }) else {
             return nil
         }
-        return setAside(place, at: path, localDigest: localDigest)
+        if overWelcomeTemplates {
+            return mergedWelcome(ours: ours, theirs: theirs)
+        }
+        return baseText.flatMap { String(bytes: $0, encoding: .utf8) }.flatMap { LineMerge.merge(base: $0, ours: ours, theirs: theirs) }
     }
 
-    /// Theirs at the name, as the other Macs agree, and this Mac's unchanged copy beside it as "Name (Conflict from this
-    /// Mac)", since which came first isn't known; a copy kept already, as by an attempt whose second write failed, isn't
-    /// kept again. `false` when a write failed.
+    /// Theirs at the name, and this Mac's unchanged copy beside it as "Name (Conflict from this Mac)"; a copy kept
+    /// already, as by an attempt whose second write failed, isn't kept again. `false` when a write failed.
     private func setAside(_ place: FilePlacement, at path: String, localDigest: String) -> Bool {
-        if !hasConflictCopy(of: localDigest, beside: path, root: place.root) {
-            guard let ours = try? Data(contentsOf: place.root.appendingPathComponent(path)),
-                  writeConflictCopy(ours, beside: path, from: macName, root: place.root, zone: place.id.zone) else {
+        if !place.files.hasConflictCopy(of: localDigest, beside: path, from: macName) {
+            guard let ours = try? Data(contentsOf: place.files.root.appendingPathComponent(path)),
+                  writeConflictCopy(ours, beside: path, from: macName, files: place.files, zone: place.id.zone) else {
                 return false
             }
             SyncLog.logger.notice("Kept this Mac's version of a file beside another Mac's")
         }
-        return write(place.incoming, at: path, id: place.id, root: place.root)
+        return place.files.write(place.incoming, at: path, id: place.id)
     }
 
     /// Moves a synced file with a greater ID out of the way of the record moving to `path`, as every Mac decides alike:
     /// otherwise two Macs that each moved a different file there keep moving the other's aside. One with a lesser ID, or
     /// one never synced, stays, and the record moving goes beside it. `false` when the move failed.
-    private func makeRoom(at path: String, for id: SyncRecordID, root: URL) -> Bool {
-        guard let store,
-              let occupant = store.entries(in: id.zone)
+    private func makeRoom(at path: String, for id: SyncRecordID, files: SyncFileWriter) -> Bool {
+        guard let occupant = files.store.entries(in: id.zone)
                   .first(where: { $0.key != id && !$0.value.isFolder && $0.value.path.lowercased() == path.lowercased() })?.key,
-              store.base(occupant) != nil, id < occupant else {
+              files.store.base(occupant) != nil, id < occupant else {
             return true
         }
-        guard let moved = move(path, to: freePath(beside: path, root: root), root: root) else {
+        guard let moved = files.move(path, to: files.freePath(beside: path)) else {
             return false
         }
-        setEntry(occupant, path: moved, root: root)
+        files.setEntry(occupant, path: moved)
         queueIfDiffering(occupant)
         return true
     }
@@ -449,19 +438,18 @@ extension WorkspaceSync {
     /// version here, the other kept as a conflict copy; and of two synced records claiming one path, the lesser ID keeps
     /// it, as every Mac decides alike, and the other moves to a free name. `false` when a write or move it needed failed.
     private func placeNew(_ place: inout FilePlacement) -> Bool {
-        guard let store else {
-            return false
-        }
+        let files = place.files
+        let store = files.store
         let path = place.target
-        let target = place.root.appendingPathComponent(path)
+        let target = files.root.appendingPathComponent(path)
         guard let occupant = WorkspaceScanner.item(at: target, path: path) else {
-            return write(place.incoming, at: path, id: place.id, root: place.root)
+            return files.write(place.incoming, at: path, id: place.id)
         }
         let occupantID = store.entries(in: place.id.zone)
             .first { $0.key != place.id && $0.value.path.lowercased() == path.lowercased() }?.key
         let synced = occupantID.map { store.base($0) != nil } ?? false
         guard !occupant.isFolder else {
-            return write(place.incoming, at: freePath(beside: path, root: place.root), id: place.id, root: place.root)
+            return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
         }
         if !synced {
             // This Mac's own, never synced: it's this record's version here.
@@ -472,7 +460,7 @@ extension WorkspaceSync {
                 store.setEntry(occupantID, nil)
                 store.clearPending(occupantID)
             }
-            setEntry(place.id, path: path, root: place.root, digest: digest)
+            files.setEntry(place.id, path: path, digest: digest)
             guard digest != place.agreed.digest, let entry = store.entry(place.id) else {
                 return true
             }
@@ -482,13 +470,13 @@ extension WorkspaceSync {
             return false
         }
         guard place.id < occupantID else {
-            return write(place.incoming, at: freePath(beside: path, root: place.root), id: place.id, root: place.root)
+            return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
         }
-        guard let moved = move(path, to: freePath(beside: path, root: place.root), root: place.root) else {
+        guard let moved = files.move(path, to: files.freePath(beside: path)) else {
             return false
         }
-        setEntry(occupantID, path: moved, root: place.root)
+        files.setEntry(occupantID, path: moved)
         queueIfDiffering(occupantID)
-        return write(place.incoming, at: path, id: place.id, root: place.root)
+        return files.write(place.incoming, at: path, id: place.id)
     }
 }

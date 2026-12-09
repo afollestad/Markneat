@@ -229,7 +229,7 @@ extension WorkspaceSync {
                 SyncLog.logger.notice("A workspace's zone was gone when merging after another Mac withdrew its deletion")
                 // What it queued while it merged, held until now (`mayGoOut`), never goes.
                 transport.cancelPending(in: .workspace(id))
-                dropHeld(in: .workspace(id))
+                held.drop(in: .workspace(id))
                 store.forget(.workspace(id), keepingPriorDigests: true)
                 if store.state.tombstones.contains(id) {
                     // Deleted again on purpose meanwhile: asked about, as any deletion is.
@@ -294,7 +294,7 @@ extension WorkspaceSync {
             return
         }
         transport.cancelPending(in: zone)
-        dropHeld(in: zone)
+        held.drop(in: zone)
         if state.tombstones.contains(id) {
             if !state.awaitingConfirmation.contains(id) {
                 store.update { $0.awaitingConfirmation.append(id) }

@@ -398,12 +398,12 @@ extension WorkspaceSyncTests {
 
     @Test
     func theConflictStemKeepsItsSuffixAndFits() {
-        let stem = WorkspaceSync.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
-        let emoji = WorkspaceSync.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")
+        let stem = SyncFileWriter.conflictStem(String(repeating: "x", count: 300), from: "Al's Mac/Studio: 2", pathExtension: "md")
+        let emoji = SyncFileWriter.conflictStem("Note", from: String(repeating: "👩‍👩‍👧‍👦", count: 40), pathExtension: "md")
 
         #expect(stem.hasSuffix(" (Conflict from Al's Mac-Studio- 2)"))
         #expect(stem.utf8.count + ".md".utf8.count + 4 <= 255)
         #expect(emoji.utf8.count + ".md".utf8.count + 4 <= 255)
-        #expect(WorkspaceSync.conflictStem("Note", from: " ", pathExtension: "md") == "Note (Conflict from Another Mac)")
+        #expect(SyncFileWriter.conflictStem("Note", from: " ", pathExtension: "md") == "Note (Conflict from Another Mac)")
     }
 }

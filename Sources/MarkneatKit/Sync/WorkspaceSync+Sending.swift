@@ -186,7 +186,7 @@ extension WorkspaceSync {
            store.base(.tombstone(workspace)) == nil, let name = registry.workspace(workspace)?.name {
             SyncLog.logger.notice("A workspace's zone deletion went after its deletion was withdrawn; keeping it apart")
             transport.cancelPending(in: zone)
-            dropHeld(in: zone)
+            held.drop(in: zone)
             store.forget(zone, keepingPriorDigests: true)
             keepApart(workspace, saying: "“\(name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
             return

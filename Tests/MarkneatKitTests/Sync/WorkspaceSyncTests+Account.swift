@@ -357,7 +357,7 @@ extension WorkspaceSyncTests {
     func aSkippedChangeLeavesNoDownloadedCopy() async throws {
         await syncBoth()
         macB.sync.store?.update { $0.detached.insert(.notes) }
-        try macA.write(String(repeating: "x", count: WorkspaceSync.inlineLimit + 1), "Large.md")
+        try macA.write(String(repeating: "x", count: SyncFileReader.inlineLimit + 1), "Large.md")
         await macA.sync()
         await macB.sync()
 

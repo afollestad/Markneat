@@ -4,11 +4,6 @@ import Foundation
 /// so a change made while Markneat was closed, or sync was off, goes out on the next reconcile just as one made a moment
 /// ago does.
 extension WorkspaceSync {
-    /// Files at or under this size travel inside their record; larger ones as an asset.
-    static let inlineLimit = 500 * 1_024
-    /// Text files at or under this size keep their agreed content for merging; larger ones conflict instead.
-    static let mergeLimit = 5 * 1_024 * 1_024
-
     func registryChanged(_ change: WorkspaceRegistryChange) {
         guard store != nil else {
             // Connecting compares everything, deletions included (`reconcileEverything`).
@@ -110,7 +105,7 @@ extension WorkspaceSync {
             return
         }
         let zone = SyncZone.workspace(id)
-        dropHeld(in: zone)
+        held.drop(in: zone)
         transport.cancelPending(in: zone)
         // A withdrawal still owed is moot: the tombstone that follows stands.
         store.update { state in
@@ -387,7 +382,8 @@ extension WorkspaceSync {
             let payload = SyncPayloads.encode(SyncPayloads.Folder(path: entry.path))
             return (SyncRecord(id: id, type: .folder, payload: payload), SentRecord(base: .init(path: entry.path)))
         }
-        guard let size = current.size, size <= WorkspaceScanner.maximumBytes, let read = read(url, size: size, entry: entry, current: current) else {
+        guard let size = current.size, size <= WorkspaceScanner.maximumBytes,
+              let read = outgoingReader.read(url, size: size, entry: entry, current: current) else {
             return nil
         }
         if entry.digest != read.digest || entry.size != size || entry.modified != current.modified {
@@ -412,43 +408,5 @@ extension WorkspaceSync {
             SyncRecord(id: id, type: .file, payload: SyncPayloads.encode(file), content: read.content),
             SentRecord(base: .init(path: entry.path, digest: read.digest, origin: file.origin), baseContent: read.text, staged: read.staged)
         )
-    }
-
-    /// A file's content as it goes out: read inline when small, otherwise a staged copy, whose digest is computed
-    /// again only when the file changed since its entry was made.
-    private func read(_ url: URL, size: Int, entry: SyncBaseStore.Entry, current: ScannedItem) -> FileRead? {
-        if size <= Self.inlineLimit {
-            guard let data = try? Data(contentsOf: url) else {
-                return nil
-            }
-            return FileRead(content: .inline(data), digest: SyncDigest.of(data), text: Self.mergeableText(data))
-        }
-        guard let copy = stage(url) else {
-            return nil
-        }
-        let unchanged = current.size == entry.size && current.modified == entry.modified
-        guard let digest = (unchanged ? entry.digest : nil) ?? SyncDigest.ofFile(copy) else {
-            try? FileManager.default.removeItem(at: copy)
-            return nil
-        }
-        let text = size <= Self.mergeLimit ? Self.mergeableText(try? Data(contentsOf: copy)) : nil
-        return FileRead(content: .file(copy), digest: digest, text: text, staged: copy)
-    }
-
-    /// A file read to send.
-    private struct FileRead {
-        let content: SyncContent
-        let digest: String
-        /// The content as text a merge can use.
-        let text: Data?
-        var staged: URL?
-    }
-
-    /// `data` when it's text a line merge can take: UTF-8, and no larger than `mergeLimit`.
-    static func mergeableText(_ data: Data?) -> Data? {
-        guard let data, data.count <= mergeLimit, String(data: data, encoding: .utf8) != nil else {
-            return nil
-        }
-        return data
     }
 }

@@ -37,7 +37,7 @@ extension WorkspaceSync {
         guard let store else {
             return false
         }
-        guard Self.isValidPath(payload.path) else {
+        guard SyncFileWriter.isValidPath(payload.path) else {
             report("A folder from another Mac has a name Markneat can't use here, so it was skipped.")
             return false
         }
@@ -94,10 +94,10 @@ extension WorkspaceSync {
     /// fetch; at a name no folder arriving (lowercased) takes either. Its new name goes out (`queueIfDiffering`), and its
     /// old one stays known once that's agreed (`noteMove`), for what's still to come there.
     private func besideAFile(_ path: String, root: URL, arriving: Set<String>) -> String {
-        guard let occupant = WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path), !occupant.isFolder else {
+        guard let store, let occupant = WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path), !occupant.isFolder else {
             return path
         }
-        return freePath(beside: path, root: root, avoiding: arriving)
+        return files(store, in: root).freePath(beside: path, avoiding: arriving)
     }
 
     /// Settles which record holds the folder at `path` when another here claims it too, as when two Macs each made it

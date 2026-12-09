@@ -58,7 +58,7 @@ extension WorkspaceSync {
         }
         store.forget(.workspace(id), keepingPriorDigests: true)
         // What waited for unsaved edits names the forgotten records; the whole fetch brings the zone's own versions again.
-        dropHeld(in: .workspace(id))
+        held.drop(in: .workspace(id))
         // A file deleted since says nothing of one made at its path later, which would claim to follow it.
         let prior = store.priorDigests(in: .workspace(id))
         if !prior.isEmpty, let root = registry.intactDirectory(for: id), let present = Self.lowercasedPaths(under: root) {

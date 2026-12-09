@@ -145,17 +145,8 @@ extension WorkspaceSync {
         directory.appendingPathComponent("Staging", isDirectory: true)
     }
 
-    /// A copy of `url` to send as an asset, which can't change under the upload; on APFS a clone.
-    func stage(_ url: URL) -> URL? {
-        let folder = stagingDirectory.appendingPathComponent("Outgoing", isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let copy = folder.appendingPathComponent(UUID().uuidString)
-        do {
-            try FileManager.default.copyItem(at: url, to: copy)
-            return copy
-        } catch {
-            return nil
-        }
+    var outgoingReader: SyncFileReader {
+        SyncFileReader(staging: stagingDirectory.appendingPathComponent("Outgoing", isDirectory: true))
     }
 
     /// Removes the staged copy `id` went out with.

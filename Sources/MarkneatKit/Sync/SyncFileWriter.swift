@@ -1,0 +1,155 @@
+import Foundation
+
+/// Reads and writes the files a sync store's records hold under one folder, every write and move coordinated so an open
+/// document follows; a write records its record's entry, so the next compare finds nothing new.
+@MainActor
+struct SyncFileWriter {
+    let store: SyncBaseStore
+    let root: URL
+    let trash: any FileTrashing
+    /// Says what went wrong, for Settings.
+    let report: (String) -> Void
+
+    /// The digest of the file `entry` names as it is now, computed again only when it changed since it was last read,
+    /// or `nil` when it's gone.
+    func currentDigest(of entry: SyncBaseStore.Entry, id: SyncRecordID) -> String? {
+        let url = root.appendingPathComponent(entry.path)
+        guard let item = WorkspaceScanner.item(at: url, path: entry.path), !item.isFolder else {
+            return nil
+        }
+        if item.size == entry.size, item.modified == entry.modified, item.fileID == entry.fileID, let digest = entry.digest {
+            return digest
+        }
+        guard let digest = SyncDigest.ofFile(url) else {
+            return nil
+        }
+        store.setEntry(id, .init(path: entry.path, isFolder: false, digest: digest, size: item.size, modified: item.modified, fileID: item.fileID))
+        return digest
+    }
+
+    /// `false` when `data` couldn't be written, as for a locked file or a full disk.
+    func write(_ data: Data, at path: String, id: SyncRecordID) -> Bool {
+        let url = root.appendingPathComponent(path)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CoordinatedFiles.write(data, to: url)
+        } catch {
+            report("Markneat couldn't save “\(url.lastPathComponent)” from another Mac. It tries again with the next sync.")
+            return false
+        }
+        setEntry(id, path: path, digest: SyncDigest.of(data))
+        return true
+    }
+
+    /// Saves `data`, `mac`'s version of the file at `path`, beside it as "Name (Conflict from Mac)", returning the copy's
+    /// path, which has no record yet; `nil` when it couldn't be written.
+    func writeConflictCopy(_ data: Data, beside path: String, from mac: String?) -> String? {
+        let url = root.appendingPathComponent(path)
+        let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: mac, pathExtension: url.pathExtension)
+        let copy = FileNames.unique(stem: stem, pathExtension: url.pathExtension, in: url.deletingLastPathComponent())
+        do {
+            try CoordinatedFiles.write(data, to: copy)
+        } catch {
+            report("Markneat couldn't save a conflict copy of “\(url.lastPathComponent)”. It tries again with the next sync.")
+            return nil
+        }
+        return ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
+    }
+
+    /// Whether a conflict copy from `mac` holding `digest` is beside `path` already (`writeConflictCopy`).
+    func hasConflictCopy(of digest: String, beside path: String, from mac: String?) -> Bool {
+        let url = root.appendingPathComponent(path)
+        let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: mac, pathExtension: url.pathExtension)
+        let siblings = (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        return siblings.contains { sibling in
+            sibling.pathExtension == url.pathExtension && FileNames.isVariant(sibling.deletingPathExtension().lastPathComponent, of: stem)
+                && SyncDigest.ofFile(sibling) == digest
+        }
+    }
+
+    /// "Stem (Conflict from Mac)", shortened to leave a name the file system takes (255 bytes) with its extension and a
+    /// " N" to make it unique; a Mac's name can hold `/` or `:`, which a file name can't.
+    static func conflictStem(_ stem: String, from mac: String?, pathExtension: String) -> String {
+        var name = (mac ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            name = "Another Mac"
+        }
+        while name.utf8.count > 60 {
+            name.removeLast()
+        }
+        let suffix = " (Conflict from \(name))"
+        let room = 255 - (pathExtension.isEmpty ? 0 : pathExtension.utf8.count + 1) - 4 - suffix.utf8.count
+        var shortened = stem
+        while shortened.utf8.count > room, !shortened.isEmpty {
+            shortened.removeLast()
+        }
+        return shortened + suffix
+    }
+
+    /// Moves the item at `old` to `new`, or a free name beside it when something else holds `new` (a rename that changes
+    /// only case keeps it), returning where it went; `nil` when it couldn't be moved.
+    func move(_ old: String, to new: String) -> String? {
+        let source = root.appendingPathComponent(old)
+        let isTaken = FileNames.isTaken(root.appendingPathComponent(new), excluding: source)
+        let destination = isTaken ? freePath(beside: new, excluding: source) : new
+        let target = root.appendingPathComponent(destination)
+        do {
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CoordinatedFiles.move(source, to: target)
+            return destination
+        } catch {
+            report("Markneat couldn't move “\(source.lastPathComponent)” as another Mac did. It tries again with the next sync.")
+            return nil
+        }
+    }
+
+    /// `path`, or the first `name N` beside it that holds nothing but `excluding`, and that no path in `avoiding`
+    /// (lowercased, as items arriving) names.
+    func freePath(beside path: String, excluding: URL? = nil, avoiding: Set<String> = []) -> String {
+        let url = root.appendingPathComponent(path)
+        let parent = (path as NSString).deletingLastPathComponent
+        let inParent = { (name: String) in parent.isEmpty ? name : parent + "/" + name }
+        let free = FileNames.unique(
+            stem: url.deletingPathExtension().lastPathComponent,
+            pathExtension: url.pathExtension,
+            in: url.deletingLastPathComponent(),
+            excluding: excluding
+        ) { avoiding.contains(inParent($0.lastPathComponent).lowercased()) }
+        return inParent(free.lastPathComponent)
+    }
+
+    /// Records the file at `path` as `id`'s entry, as it is on disk now.
+    func setEntry(_ id: SyncRecordID, path: String, digest: String? = nil) {
+        let url = root.appendingPathComponent(path)
+        let item = WorkspaceScanner.item(at: url, path: path)
+        let known = digest ?? store.entry(id)?.digest ?? SyncDigest.ofFile(url)
+        store.setEntry(id, .init(path: path, isFolder: false, digest: known, size: item?.size, modified: item?.modified, fileID: item?.fileID))
+    }
+
+    /// Another device's deletion of `id`'s file, which `entry` holds here: it goes to the Trash, and its entry with it,
+    /// unless it's open with unsaved edits or changed since `agreed`, which wins over the deletion. `false` when it stays.
+    func trashUnchanged(_ id: SyncRecordID, entry: SyncBaseStore.Entry, agreed: SyncBaseStore.Base?, hasUnsavedEdits: (URL) -> Bool) -> Bool {
+        guard let local = currentDigest(of: entry, id: id) else {
+            store.setEntry(id, nil)
+            return true
+        }
+        let url = root.appendingPathComponent(entry.path)
+        guard let agreed, local == agreed.digest, entry.path == agreed.path, !hasUnsavedEdits(url), (try? trash.trash(url)) != nil else {
+            return false
+        }
+        store.setEntry(id, nil)
+        return true
+    }
+
+    /// Whether a path from another device stays inside its folder and names something sync would list: relative, with
+    /// no empty, `.`, `..`, or hidden component.
+    static func isValidPath(_ path: String) -> Bool {
+        guard !path.isEmpty, path.utf8.count <= 1_024, !path.hasPrefix("/"), !path.contains("\0") else {
+            return false
+        }
+        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { component in
+            !component.isEmpty && !component.hasPrefix(".") && component.utf8.count <= 255
+        }
+    }
+}

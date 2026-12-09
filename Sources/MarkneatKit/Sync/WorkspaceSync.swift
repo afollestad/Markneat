@@ -100,8 +100,7 @@ public final class WorkspaceSync {
     /// How many refetches in a row the network cut short: a second, as on a link that keeps dropping, waits for Sync Now
     /// rather than fetching everything again at each return.
     @ObservationIgnored var refetchesCutShort = 0
-    /// Another Mac's changes to files open with unsaved edits, applied once those are saved.
-    @ObservationIgnored var held: [SyncRecordID: SyncRecord] = [:]
+    @ObservationIgnored var held = HeldRecords()
     /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
     /// meanwhile is made again (`reconcile(_:)`).
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
@@ -352,7 +351,7 @@ public final class WorkspaceSync {
         lastFetchReached = .distantPast
         lastCutOff = .distantPast
         welcomeResyncAskedFor = nil
-        held = [:]
+        held = HeldRecords()
         needsReconnect = false
         failedSends = []
         failingZones = [:]
@@ -418,7 +417,7 @@ public final class WorkspaceSync {
         if !held.isEmpty {
             store?.update { state in
                 state.needsRefetch = true
-                state.rejoining.formUnion(held.keys.compactMap(\.zone.workspace))
+                state.rejoining.formUnion(held.records.keys.compactMap(\.zone.workspace))
             }
         }
         store?.save()
