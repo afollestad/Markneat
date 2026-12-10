@@ -13,6 +13,7 @@ struct SharingScenarioTests {
 
 extension SharingScenario {
     static let ownerMacs = [Mac(name: "Mac A", account: "owner"), Mac(name: "Mac B", account: "owner")]
+    static let withParticipant = ownerMacs + [Mac(name: "Mac P", account: "participant")]
 
     static let catalog: [SharingScenario] = [
         SharingScenario(name: "The owner's Macs edit a shared note at once", macs: ownerMacs, steps: [
@@ -148,6 +149,23 @@ extension SharingScenario {
                 #expect(world.owner.shares.isEmpty)
             })
         ]),
+        SharingScenario(name: "A participant who may only read follows a note and its image", macs: withParticipant, steps: [
+            .write("![Map](Media/map.png)\n", "Trip/Plan.md", on: "Mac A"),
+            .write("map", "Trip/Media/map.png", on: "Mac A"),
+            .share("Trip/Plan.md", permission: .readOnly),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                let macP = try world.mac("Mac P")
+                #expect(macP.claimedPaths() == ["Plan.md", "Media/map.png"])
+                #expect(macP.read("Media/map.png") == "map")
+            }),
+            .write("![Map](Media/map.png) and more\n", "Trip/Plan.md", on: "Mac B"),
+            .write("new map", "Trip/Media/map.png", on: "Mac A"),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                let macP = try world.mac("Mac P")
+                #expect(macP.read("Plan.md") == "![Map](Media/map.png) and more\n")
+                #expect(macP.read("Media/map.png") == "new map")
+            })
+        ]),
         SharingScenario(name: "The owner moves a shared note to another workspace", macs: ownerMacs, steps: [
             .write("# Plan\n", "Plan.md", on: "Mac A"),
             Step(name: "A makes Work") { world in
@@ -216,11 +234,11 @@ extension SharingScenario.Step {
     }
 
     /// The owner shares the note at `path` with `participant`, who accepts.
-    static func share(_ path: String) -> Self {
+    static func share(_ path: String, permission: SyncTestCloud.Permission = .readWrite) -> Self {
         Self(name: "Share \(path)") { world in
             let root = try #require(world.owner.fileID(path))
             let share = try #require(world.owner.share(root))
-            world.owner.invite("participant", to: share)
+            world.owner.invite("participant", to: share, permission: permission)
             world.owner.accept(share, by: "participant")
         }
     }

@@ -258,3 +258,23 @@ extension WorkspaceSync {
         requestRefetch()
     }
 }
+
+/// A trash's answer to whether the shared notes it held may stop sharing (`WorkspaceSync.letTrashStopSharing`), for an
+/// Undo to take back and a Redo to give again.
+public struct StopSharingAnswer: Sendable {
+    let id: Int
+    let workspace: WorkspaceID
+    /// The path trashed, lowercased.
+    let path: String
+    let notes: Set<SyncRecordID>
+}
+
+/// What's left of a `StopSharingAnswer`.
+struct TrashAnswer: Equatable {
+    let workspace: WorkspaceID
+    let path: String
+    /// Those a compare is yet to find gone.
+    var waiting: Set<SyncRecordID>
+    /// Those whose deletions it let go, until they go or are dropped, for an Undo to take back.
+    var taken: Set<SyncRecordID> = []
+}

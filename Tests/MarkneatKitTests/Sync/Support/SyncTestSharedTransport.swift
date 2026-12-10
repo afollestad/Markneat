@@ -28,6 +28,8 @@ final class SyncTestSharedTransport: SyncTransport {
     var lossArrives = Loss.both
     /// Whether a fetch delivers a zone's other records before the notes that root its shares, as `CKSyncEngine` may.
     var deliversChildrenFirst = true
+    /// Runs after each zone is delivered, as a compare may between deliveries.
+    var afterDelivering: (() -> Void)?
     /// Attempts only an owner may make, or that Markneat never should: none is ever expected.
     private(set) var zoneWrites = 0
     private(set) var unparentedSaves = 0
@@ -111,6 +113,7 @@ final class SyncTestSharedTransport: SyncTransport {
                 deleted: (deleted[zone] ?? []).sorted(),
                 isWhole: before == nil
             ))
+            afterDelivering?()
         }
         delivered = now.mapValues { $0.changeTag ?? "" }
         delegate?.transport(didUpdateState: Self.encode(delivered ?? [:]))

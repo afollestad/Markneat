@@ -14,13 +14,15 @@ final class SyncTestMac {
     let host = TestSyncHost()
     let cloud: SyncTestCloud
     private(set) var transport: SyncTestTransport
+    /// The shared database, on a Mac of a `SyncTestServer`'s.
+    private(set) var sharedTransport: SyncTestSharedTransport?
     private(set) var sync: WorkspaceSync!
     /// How far this Mac's clock runs ahead of the true time, the server's.
     var clockOffset: TimeInterval = 0
     /// The Welcome templates releases wrote, as this Mac's build knows them.
     let welcomeTemplates: [String]
 
-    init(cloud: SyncTestCloud, name: String, welcomeTemplates: [String] = WelcomeTemplate.versions) {
+    init(cloud: SyncTestCloud, name: String, server: SyncTestServer? = nil, welcomeTemplates: [String] = WelcomeTemplate.versions) {
         self.name = name
         self.cloud = cloud
         self.welcomeTemplates = welcomeTemplates
@@ -28,6 +30,8 @@ final class SyncTestMac {
         registry = InternalWorkspaceRegistry(profile: profile)
         settings = SettingsStore(preferences: profile.preferences)
         transport = SyncTestTransport(cloud: cloud, staging: profile.syncDirectory.appendingPathComponent("Staging/Incoming", isDirectory: true))
+        let sharedStaging = profile.syncDirectory.appendingPathComponent("Staging/Shared", isDirectory: true)
+        sharedTransport = server.map { SyncTestSharedTransport(server: $0, home: cloud, staging: sharedStaging) }
         sync = makeSync()
         host.registry = registry
     }
@@ -44,7 +48,8 @@ final class SyncTestMac {
             monitorFactory: nil,
             now: { [unowned self] in cloud.now().addingTimeInterval(clockOffset) },
             sleep: { _ in throw CancellationError() },
-            welcomeTemplates: welcomeTemplates
+            welcomeTemplates: welcomeTemplates,
+            sharedTransport: sharedTransport
         )
     }
 
@@ -61,13 +66,15 @@ final class SyncTestMac {
     }
 
     /// Quits Markneat and opens it again: what sync and the registry saved survives, and its transport's queue doesn't.
-    /// `configuring` sets up the new transport before it starts, as to fail its first fetch.
-    func restart(configuring: (SyncTestTransport) -> Void = { _ in }) async {
+    /// `configuring` and `configuringShared` set up the new transports before they start, as to fail a first fetch.
+    func restart(configuring: (SyncTestTransport) -> Void = { _ in }, configuringShared: (SyncTestSharedTransport) -> Void = { _ in }) async {
         sync.stop()
         registry = InternalWorkspaceRegistry(profile: profile)
         host.registry = registry
         transport = SyncTestTransport(cloud: cloud, staging: transport.staging)
+        sharedTransport = sharedTransport.map { SyncTestSharedTransport(server: $0.server, home: cloud, staging: $0.staging) }
         configuring(transport)
+        sharedTransport.map(configuringShared)
         sync = makeSync()
         await sync.start()
     }
@@ -75,6 +82,19 @@ final class SyncTestMac {
     func cleanUp() {
         sync.stop()
         profile.cleanUp()
+    }
+
+    /// Accepts the note `root` names in its owner's database, `owner`'s, putting it in `workspace`.
+    func accept(_ root: SyncRecordID, of owner: SyncTestCloud, into workspace: WorkspaceID) {
+        guard case .workspace(let zone) = root.zone else {
+            return
+        }
+        sync.shared?.place(SyncRecordID(zone: .shared(owner: owner.ownerName, workspace: zone), name: root.name), in: workspace)
+    }
+
+    /// The paths of the shared notes' files in `workspace`.
+    func claimedPaths(in workspace: WorkspaceID = .notes) -> Set<String> {
+        Set((sync.shared?.claims(in: workspace) ?? [:]).values.map(\.path))
     }
 
     func folder(_ workspace: WorkspaceID = .notes) -> URL {

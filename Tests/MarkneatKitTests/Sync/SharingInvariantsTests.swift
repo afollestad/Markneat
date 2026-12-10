@@ -81,6 +81,30 @@ final class SharingInvariantsTests {
     }
 
     @Test
+    func aParticipantsCopyThatDiffersIsSentAsItsOwnOrIsMissing() async throws {
+        let macP = await world.addMac("Mac P", account: "participant")
+        let (root, _) = try await sharePlan()
+        let shared = try #require(macP.sync.shared?.store)
+        let id = SyncRecordID(zone: .shared(owner: owner.ownerName, workspace: .notes), name: root.name)
+        #expect(macP.claimedPaths() == ["Plan.md"])
+
+        try macP.write("# Other\n", "Plan.md")
+        #expect(SharingInvariants.sharedNotesMatchTheirOwners(world).count == 1)
+        try macP.write("# Plan\n", "Plan.md")
+
+        let own = SyncPayloads.File(path: "Plan.md", digest: "", size: 7)
+        macP.cloud.plant(SyncRecord(
+            id: SyncRecordID.make(.file, in: .workspace(.notes)), type: .file, payload: SyncPayloads.encode(own),
+            content: .inline(Data("# Plan\n".utf8))
+        ))
+        #expect(SharingInvariants.sharedNotesMatchTheirOwners(world).count == 1)
+        #expect(SharingInvariants.macsMatchTheServer(world).count == 1, "A claimed path the account's zone holds too")
+
+        shared.setEntry(id, nil)
+        #expect(SharingInvariants.sharedNotesMatchTheirOwners(world).contains { $0.contains("doesn't hold") })
+    }
+
+    @Test
     func aParticipantWritingAZone() async throws {
         _ = try await sharePlan()
         let home = world.server.cloud(for: "participant")

@@ -107,6 +107,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var held = HeldRecords()
     /// Set before `start`: a compare without it takes claimed files for this Mac's own, which then never become claimed.
     @ObservationIgnored var claimSource: (any SyncClaimSource)?
+    /// The notes other people share with this account, synced through their own transport.
+    @ObservationIgnored var shared: SharedNotesSync?
     /// What each shared note showed when last read, and the share each medium it shows joins, by zone and record name
     /// (`WorkspaceSync+Sharing.swift`).
     @ObservationIgnored var sharedMedia: [SyncRecordID: SharedMedia] = [:]
@@ -163,7 +165,8 @@ public final class WorkspaceSync {
         monitorFactory: WorkspaceChangeMonitorFactory?,
         now: @escaping () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        welcomeTemplates: [String] = WelcomeTemplate.versions
+        welcomeTemplates: [String] = WelcomeTemplate.versions,
+        sharedTransport: (any SyncTransport)? = nil
     ) {
         self.registry = registry
         self.settings = settings
@@ -176,6 +179,11 @@ public final class WorkspaceSync {
         self.now = now
         self.sleep = sleep
         self.welcomeTemplates = welcomeTemplates
+        if let sharedTransport {
+            let shared = SharedNotesSync(sync: self, transport: sharedTransport)
+            self.shared = shared
+            claimSource = shared
+        }
     }
 
     var syncsWorkspaces: Bool {
@@ -239,6 +247,7 @@ public final class WorkspaceSync {
         scheduledSync = nil
         transport.delegate = nil
         flush()
+        shared?.close()
         store = nil
         // Nothing can act on these until sync runs again, which finds them anew.
         issues = []
@@ -300,6 +309,8 @@ public final class WorkspaceSync {
             return
         }
         let store = SyncBaseStore(directory: directory, account: account)
+        // Before anything compares: its claims keep shared notes out of this sync.
+        shared?.open(account: account)
         if choice != nil {
             // Coming back to an account this Mac synced before, what it knew of it is stale: whatever was set aside since
             // would go out as deleted. Forgotten, this syncs as a first sync, backing up and merging by content.
@@ -321,6 +332,10 @@ public final class WorkspaceSync {
     /// connection replaces `attempt` meanwhile.
     private func begin(_ store: SyncBaseStore, account: String, attempt: Int) async {
         await transport.start(with: store.state.transportState, account: account)
+        guard attempt == connection else {
+            return
+        }
+        await shared?.start(account: account)
         guard attempt == connection else {
             return
         }
@@ -354,6 +369,7 @@ public final class WorkspaceSync {
     /// one is made.
     private func dropConnection() {
         flush()
+        shared?.close()
         store = nil
         transport.stop()
         isTransportStarted = false
@@ -441,6 +457,7 @@ public final class WorkspaceSync {
     /// again next time, since they're kept only in memory, and until then their workspaces send nothing that never
     /// synced, which may be the same items (`isClaimedByHeld`).
     public func flush() {
+        shared?.flush()
         if !held.isEmpty {
             store?.update { state in
                 state.needsRefetch = true
@@ -465,24 +482,4 @@ struct SentRecord {
     var baseContent: Data?
     /// The copy an asset was sent from, removed once the send ends.
     var staged: URL?
-}
-
-/// A trash's answer to whether the shared notes it held may stop sharing (`WorkspaceSync.letTrashStopSharing`), for an
-/// Undo to take back and a Redo to give again.
-public struct StopSharingAnswer: Sendable {
-    let id: Int
-    let workspace: WorkspaceID
-    /// The path trashed, lowercased.
-    let path: String
-    let notes: Set<SyncRecordID>
-}
-
-/// What's left of a `StopSharingAnswer`.
-struct TrashAnswer: Equatable {
-    let workspace: WorkspaceID
-    let path: String
-    /// Those a compare is yet to find gone.
-    var waiting: Set<SyncRecordID>
-    /// Those whose deletions it let go, until they go or are dropped, for an Undo to take back.
-    var taken: Set<SyncRecordID> = []
 }

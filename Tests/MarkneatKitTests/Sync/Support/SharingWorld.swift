@@ -12,20 +12,25 @@ final class SharingWorld {
     var expectedTrash: [String: [String]] = [:]
     /// The workspaces each Mac's steps hold back for a newer version.
     var expectedDeferrals: [String: Set<WorkspaceID>] = [:]
-    /// The shared databases the Macs reach, whose attempts the invariants judge.
-    private(set) var sharedTransports: [SyncTestSharedTransport] = []
+    /// Shared databases a test reaches apart from its Macs'.
+    private var addedTransports: [SyncTestSharedTransport] = []
+    /// The shared databases the Macs reach, as each runs now, whose attempts the invariants judge.
+    var sharedTransports: [SyncTestSharedTransport] {
+        macs.compactMap(\.sharedTransport) + addedTransports
+    }
 
-    /// Starts a Mac signed in to `account`.
+    /// Starts a Mac signed in to `account`, `configuring` it first.
     @discardableResult
-    func addMac(_ name: String, account: String) async -> SyncTestMac {
-        let mac = SyncTestMac(cloud: server.cloud(for: account), name: name)
+    func addMac(_ name: String, account: String, configuring: (SyncTestMac) -> Void = { _ in }) async -> SyncTestMac {
+        let mac = SyncTestMac(cloud: server.cloud(for: account), name: name, server: server)
+        configuring(mac)
         macs.append(mac)
         await mac.start()
         return mac
     }
 
     func add(_ transport: SyncTestSharedTransport) {
-        sharedTransports.append(transport)
+        addedTransports.append(transport)
     }
 
     func mac(_ name: String) throws -> SyncTestMac {

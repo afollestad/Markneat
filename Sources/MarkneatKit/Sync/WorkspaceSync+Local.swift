@@ -42,12 +42,12 @@ extension WorkspaceSync {
     /// or something waits on one, as a change held for unsaved edits (the save may be what changed), a deletion that
     /// needs a fetch first, a workspace deleted elsewhere this Mac never synced (`settleTombstonedHere`), or a whole
     /// fetch asked for, as by a folder back from outside Markneat (`reconcile`), unless one fell short and waits for
-    /// Sync Now.
+    /// Sync Now; and the same of shared notes (`SharedNotesSync.waits`).
     var needsLocalSync: Bool {
         guard let store else {
             return true
         }
-        return localChangesQueued || !held.isEmpty || owesADeletion
+        return localChangesQueued || !held.isEmpty || owesADeletion || shared?.waits == true
             || store.state.tombstones.contains(where: waitsToSettle) || store.state.needsRefetch && !wholeFetchFellShort
     }
 

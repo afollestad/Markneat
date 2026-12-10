@@ -53,6 +53,7 @@ final class SyncBaseStore {
             } else {
                 UndecodableFileBackup.preserve(url)
                 state = choices?.choices ?? State()
+                state.recordsLost = true
                 isDirty = true
             }
         } else {
@@ -182,6 +183,11 @@ final class SyncBaseStore {
             // A share goes with its note's record; a parent is this Mac's to send again.
             records.bases[id.name]?.shareName = nil
         }
+    }
+
+    /// Drops the tag of `id`'s agreed version, so a fetch from the start brings that version again.
+    func forgetChangeTag(of id: SyncRecordID) {
+        changeRecords(in: id.zone) { $0.bases[id.name]?.changeTag = nil }
     }
 
     func setShare(_ id: SyncRecordID, _ share: Share?) {
@@ -388,6 +394,7 @@ final class SyncBaseStore {
             }
             state.zoneFiles[name] = nil
             state.needsRefetch = true
+            state.recordsLost = true
             if let workspace = zone.workspace {
                 state.rejoining.insert(workspace)
             }
@@ -411,6 +418,7 @@ final class SyncBaseStore {
             SyncLog.logger.error("Some sync records couldn't be read; fetching everything again")
             state.needsRefetch = true
             state.wholeFetchApplied = false
+            state.recordsLost = true
             isDirty = true
         }
     }

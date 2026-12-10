@@ -27,6 +27,12 @@ extension WorkspaceSync {
         scheduleLocalSync()
     }
 
+    /// Whether this sync holds an item at `path` in `workspace`, ignoring case as the volume does.
+    func holdsItem(at path: String, in workspace: WorkspaceID) -> Bool {
+        let path = path.lowercased()
+        return store?.entries(in: .workspace(workspace)).values.contains { $0.path.lowercased() == path } ?? false
+    }
+
     /// `zone`'s claimed files, empty without a claim source; `nil` while they can't be known (`SyncClaimSource.claims`).
     func claims(in zone: SyncZone) -> [SyncRecordID: SyncBaseStore.Entry]? {
         guard case .workspace(let id) = zone, let claimSource else {

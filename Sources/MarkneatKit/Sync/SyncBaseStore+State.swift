@@ -189,6 +189,12 @@ extension SyncBaseStore {
         var userName: String?
         /// Where the notes others share with this account sit, by their placement's record name (`WorkspaceSync+Placements.swift`).
         var placements: [String: SyncPayloads.Placement] = [:]
+        /// In the shared database's store, where each note's files are on this Mac, by its placement's record name: apart
+        /// from `placements`, which another Mac can change before this one moves them (`SharedNotesSync`).
+        var placed: [String: SyncPayloads.Placement] = [:]
+        /// In the shared database's store, whether a damaged file lost records since a whole fetch last applied, so what
+        /// they held here can't be known (`SharedNotesSync.claims`); unused in the private one.
+        var recordsLost = false
 
         init() {}
 
@@ -220,6 +226,8 @@ extension SyncBaseStore {
             zoneFiles = field(.zoneFiles, [:])
             userName = field(.userName, nil)
             placements = field(.placements, [:])
+            placed = field(.placed, [:])
+            recordsLost = field(.recordsLost, false)
         }
 
         /// The person's choices and promises still to keep, without anything a damaged file invalidates.

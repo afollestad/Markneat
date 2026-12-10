@@ -8,6 +8,7 @@ enum SharingInvariants {
     static func check(_ world: SharingWorld) -> [String] {
         participantsReachOnlyNotes(world)
             + macsMatchTheServer(world)
+            + sharedNotesMatchTheirOwners(world)
             + trashTracesToAStep(world)
             + participantsWriteOnlyNotes(world)
             + sharesHoldTheirMedia(world)
@@ -36,7 +37,8 @@ enum SharingInvariants {
         return violations
     }
 
-    /// Once settled, each Mac's workspaces hold what its account's zones do, apart from files open with unsaved edits.
+    /// Once settled, each Mac's workspaces hold what its account's zones do, apart from files open with unsaved edits and
+    /// the shared notes it holds for other accounts.
     static func macsMatchTheServer(_ world: SharingWorld) -> [String] {
         var violations: [String] = []
         for mac in world.macs {
@@ -48,10 +50,43 @@ enum SharingInvariants {
                 let unsaved = { (path: String) in
                     mac.host.unsaved.contains(mac.folder(workspace).appendingPathComponent(path).standardizedFileURL.path)
                 }
-                let here = mac.files(in: workspace).filter { !unsaved($0.key) }
+                let claimed = mac.claimedPaths(in: workspace)
+                let here = mac.files(in: workspace).filter { !unsaved($0.key) && !claimed.contains($0.key) }
                 let there = mac.cloud.files(in: workspace).filter { !unsaved($0.key) }
                 for path in Set(here.keys).union(there.keys).sorted() where here[path] != there[path] {
                     violations.append("match: \(mac.name)'s \(path) in \(workspace.rawValue) differs from the server's")
+                }
+            }
+        }
+        return violations
+    }
+
+    /// Once settled, each Mac holds every file shared with its account as the owner's zone does, and none of them in its
+    /// account's own zones.
+    static func sharedNotesMatchTheirOwners(_ world: SharingWorld) -> [String] {
+        var violations: [String] = []
+        for mac in world.macs {
+            guard let shared = mac.sync.shared, let account = mac.cloud.account else {
+                continue
+            }
+            for owner in world.server.clouds.values.sorted(by: { $0.ownerName < $1.ownerName }) where owner !== mac.cloud {
+                for (id, record) in owner.records(sharedWith: account).sorted(by: { $0.key < $1.key }) {
+                    guard case .workspace(let zone) = id.zone else {
+                        continue
+                    }
+                    let sharedID = SyncRecordID(zone: .shared(owner: owner.ownerName, workspace: zone), name: id.name)
+                    let workspace = shared.root(of: sharedID).flatMap(shared.placed)?.workspace
+                    guard let entry = shared.store?.entry(sharedID), let workspace else {
+                        violations.append("shared: \(mac.name) doesn't hold \(id)")
+                        continue
+                    }
+                    let url = mac.folder(workspace).appendingPathComponent(entry.path)
+                    if !mac.host.unsaved.contains(url.standardizedFileURL.path), (try? Data(contentsOf: url)) != record.content?.data() {
+                        violations.append("shared: \(mac.name)'s \(entry.path) differs from \(id)")
+                    }
+                    if mac.cloud.fileID(entry.path, in: workspace) != nil {
+                        violations.append("shared: \(mac.name) sent \(entry.path) as its account's own")
+                    }
                 }
             }
         }
