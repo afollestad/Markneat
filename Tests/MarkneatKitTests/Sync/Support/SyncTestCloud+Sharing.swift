@@ -1,0 +1,175 @@
+import Foundation
+
+@testable import MarkneatKit
+
+/// Notes shared as CloudKit shares a record hierarchy: a share names its root note (`SyncRecord.shareName`), and a
+/// record belongs to the share its `parent` chain reaches. Every operation here is one a person does in the sharing UI,
+/// or the owner's Markneat does through the share service, so it changes the server directly. Each moves the timeline on,
+/// as saving the share's record does, so a round of sync that changed one isn't taken as settled.
+extension SyncTestCloud {
+    typealias Permission = SyncShareInfo.Permission
+
+    enum Role {
+        case privateUser
+        /// Joined through the link, so the link's permission is theirs.
+        case publicUser
+    }
+
+    enum ParticipantState {
+        case pending
+        case accepted
+        case left
+    }
+
+    struct Participant {
+        var permission: Permission
+        var role: Role
+        var state: ParticipantState
+    }
+
+    struct Share {
+        let name: String
+        let root: SyncRecordID
+        /// What anyone with the link may do; `nil` when the link is off.
+        var publicPermission: Permission?
+        /// By account.
+        var participants: [String: Participant] = [:]
+    }
+
+    /// The file at `path` in `workspace`.
+    func fileID(_ path: String, in workspace: WorkspaceID = .notes) -> SyncRecordID? {
+        records.first { id, record in
+            id.zone == .workspace(workspace) && record.type == .file
+                && SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)?.path == path
+        }?.key
+    }
+
+    /// The share's record ID in this database.
+    func shareID(_ name: String) -> SyncRecordID? {
+        shares[name].map { SyncRecordID(zone: $0.root.zone, name: name) }
+    }
+
+    /// Shares `root` as the share service does, saving the share with the root, whose new version names it; `nil` when
+    /// it's gone or already shared.
+    func share(_ root: SyncRecordID) -> String? {
+        guard let record = records[root], record.shareName == nil else {
+            return nil
+        }
+        let name = "share-" + UUID().uuidString.lowercased()
+        shares[name] = Share(name: name, root: root)
+        issuedShares.insert(SyncRecordID(zone: root.zone, name: name))
+        restamp(root) { $0.shareName = name }
+        return name
+    }
+
+    /// Invites `account` to `share`; they take part once they accept.
+    func invite(_ account: String, to share: String, permission: Permission = .readWrite) {
+        change(share) { $0.participants[account] = Participant(permission: permission, role: .privateUser, state: .pending) }
+    }
+
+    /// `account` opens the invitation; `false` when there's none.
+    @discardableResult
+    func accept(_ share: String, by account: String) -> Bool {
+        guard shares[share]?.participants[account]?.state == .pending else {
+            return false
+        }
+        change(share) { $0.participants[account]?.state = .accepted }
+        return true
+    }
+
+    /// `account` opens the share's link, keeping the part it was invited to if it was; `false` when the link is off.
+    @discardableResult
+    func acceptByLink(_ share: String, by account: String) -> Bool {
+        guard let permission = shares[share]?.publicPermission else {
+            return false
+        }
+        change(share) { share in
+            if share.participants[account]?.role == .privateUser {
+                share.participants[account]?.state = .accepted
+            } else {
+                share.participants[account] = Participant(permission: permission, role: .publicUser, state: .accepted)
+            }
+        }
+        return true
+    }
+
+    func setPermission(_ permission: Permission, of account: String, in share: String) {
+        change(share) { $0.participants[account]?.permission = permission }
+    }
+
+    /// Turns the link on with `permission`, or off, which removes everyone who joined through it.
+    func setLink(_ permission: Permission?, of share: String) {
+        change(share) { share in
+            share.publicPermission = permission
+            if permission == nil {
+                share.participants = share.participants.filter { $0.value.role != .publicUser }
+            }
+        }
+    }
+
+    func remove(_ account: String, from share: String) {
+        change(share) { $0.participants[account] = nil }
+    }
+
+    func leave(_ share: String, by account: String) {
+        change(share) { $0.participants[account]?.state = .left }
+    }
+
+    /// Stops sharing: the share is deleted, and the root's new version names none.
+    func stopSharing(_ share: String) {
+        guard let root = shares.removeValue(forKey: share)?.root else {
+            return
+        }
+        restamp(root) { $0.shareName = nil }
+    }
+
+    /// Sets the share parent of the file at `id`, or clears it, as the owner's sync does.
+    func setParent(of id: SyncRecordID, to parent: SyncRecordID?) {
+        restamp(id) { $0.parent = parent?.name }
+    }
+
+    /// The live share `id` belongs to: its own as a root, otherwise the one its parent chain reaches.
+    func shareHolding(_ id: SyncRecordID) -> Share? {
+        var current = id
+        var visited: Set<SyncRecordID> = []
+        while let record = records[current], visited.insert(current).inserted {
+            if let name = record.shareName {
+                return shares[name]
+            }
+            guard let parent = record.parent else {
+                return nil
+            }
+            current = SyncRecordID(zone: id.zone, name: parent)
+        }
+        return nil
+    }
+
+    /// What `account` may do with `share`'s records: `nil` until it accepts, and once it leaves or is removed.
+    func permission(of account: String, in share: Share) -> Permission? {
+        guard let participant = share.participants[account], participant.state == .accepted else {
+            return nil
+        }
+        return participant.role == .publicUser ? share.publicPermission : participant.permission
+    }
+
+    /// The records `account` reaches in its shared database, by their ID here.
+    func records(sharedWith account: String) -> [SyncRecordID: SyncRecord] {
+        records.filter { id, _ in
+            shareHolding(id).flatMap { permission(of: account, in: $0) } != nil
+        }
+    }
+
+    /// The accounts any share of this database reaches.
+    var participants: Set<String> {
+        Set(shares.values.flatMap { $0.participants.filter { $0.value.state == .accepted }.keys })
+    }
+
+    private func change(_ share: String, _ change: (inout Share) -> Void) {
+        guard var changed = shares[share] else {
+            return
+        }
+        change(&changed)
+        shares[share] = changed
+        nextSequence()
+    }
+}

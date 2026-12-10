@@ -1,0 +1,102 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+/// The accounts and Macs one sharing scenario runs on, and what its steps so far say should have happened.
+@MainActor
+final class SharingWorld {
+    let server = SyncTestServer()
+    private(set) var macs: [SyncTestMac] = []
+    /// What each Mac's steps moved to its Trash, by Mac and item name.
+    var expectedTrash: [String: [String]] = [:]
+    /// The workspaces each Mac's steps hold back for a newer version.
+    var expectedDeferrals: [String: Set<WorkspaceID>] = [:]
+    /// The shared databases the Macs reach, whose attempts the invariants judge.
+    private(set) var sharedTransports: [SyncTestSharedTransport] = []
+
+    /// Starts a Mac signed in to `account`.
+    @discardableResult
+    func addMac(_ name: String, account: String) async -> SyncTestMac {
+        let mac = SyncTestMac(cloud: server.cloud(for: account), name: name)
+        macs.append(mac)
+        await mac.start()
+        return mac
+    }
+
+    func add(_ transport: SyncTestSharedTransport) {
+        sharedTransports.append(transport)
+    }
+
+    func mac(_ name: String) throws -> SyncTestMac {
+        try #require(macs.first { $0.name == name })
+    }
+
+    /// The account every scenario shares from.
+    var owner: SyncTestCloud {
+        server.cloud(for: "owner")
+    }
+
+    /// Syncs every Mac in turn until a whole round changes nothing on the server, so each has fetched all there is;
+    /// `false` when that takes more than `rounds`.
+    func settle(rounds: Int = 8) async -> Bool {
+        for _ in 0..<rounds {
+            let before = server.timeline.sequence
+            for mac in macs {
+                await mac.sync()
+            }
+            if server.timeline.sequence == before {
+                return true
+            }
+        }
+        return false
+    }
+
+    func cleanUp() {
+        for mac in macs {
+            mac.cleanUp()
+        }
+    }
+}
+
+/// A scenario as steps, each run, settled (`SharingWorld.settle`), then checked against `SharingInvariants` and its
+/// own expectations.
+struct SharingScenario: Sendable, CustomTestStringConvertible {
+    struct Mac: Sendable {
+        let name: String
+        let account: String
+    }
+
+    struct Step: Sendable {
+        let name: String
+        let action: @MainActor @Sendable (SharingWorld) async throws -> Void
+        var expect: @MainActor @Sendable (SharingWorld) throws -> Void = { _ in }
+    }
+
+    let name: String
+    let macs: [Mac]
+    let steps: [Step]
+
+    var testDescription: String {
+        name
+    }
+
+    @MainActor
+    func run() async throws {
+        let world = SharingWorld()
+        defer { world.cleanUp() }
+        for mac in macs {
+            await world.addMac(mac.name, account: mac.account)
+        }
+        let started = await world.settle()
+        #expect(started, "Sync never settled")
+        for step in steps {
+            try await step.action(world)
+            let settled = await world.settle()
+            #expect(settled, "\(step.name): sync never settled")
+            let violations = SharingInvariants.check(world)
+            #expect(violations.isEmpty, "\(step.name): \(violations)")
+            try step.expect(world)
+        }
+    }
+}

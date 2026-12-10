@@ -1,0 +1,142 @@
+import Foundation
+import Testing
+
+@testable import MarkneatKit
+
+/// Each invariant catches the state it forbids, so a scenario that passes means something.
+@MainActor
+final class SharingInvariantsTests {
+    let world = SharingWorld()
+    var owner: SyncTestCloud {
+        world.owner
+    }
+
+    isolated deinit {
+        world.cleanUp()
+    }
+
+    /// One owner Mac, settled, with the note at `path` shared with `participant`, who accepted.
+    func sharePlan(_ text: String = "# Plan\n", at path: String = "Plan.md") async throws -> (root: SyncRecordID, share: String) {
+        let mac = await world.addMac("Mac A", account: "owner")
+        try mac.write(text, path)
+        #expect(await world.settle())
+        let root = try #require(owner.fileID(path))
+        let share = try #require(owner.share(root))
+        owner.invite("participant", to: share)
+        owner.accept(share, by: "participant")
+        #expect(await world.settle())
+        #expect(SharingInvariants.check(world).isEmpty)
+        return (root, share)
+    }
+
+    func plant(
+        _ type: SyncRecordType,
+        _ payload: some Encodable,
+        parent: SyncRecordID? = nil,
+        schemaVersion: Int = SyncPayloads.schemaVersion
+    ) -> SyncRecordID {
+        let id = SyncRecordID.make(type, in: .workspace(.notes))
+        owner.plant(SyncRecord(id: id, type: type, payload: SyncPayloads.encode(payload), schemaVersion: schemaVersion, parent: parent?.name))
+        return id
+    }
+
+    @Test
+    func aParticipantReachingAFolderOrAMacsName() async throws {
+        let (root, _) = try await sharePlan()
+        _ = plant(.folder, SyncPayloads.Folder(path: "Inside"), parent: root)
+        let file = SyncPayloads.File(path: "Copy.md", digest: "", size: 0, editedOn: "Mac A")
+        _ = plant(.file, file, parent: root, schemaVersion: SyncPayloads.sharedSchemaVersion)
+
+        let violations = SharingInvariants.participantsReachOnlyNotes(world)
+
+        #expect(violations.count == 2)
+    }
+
+    @Test
+    func aMacThatDiffersFromTheServer() async throws {
+        _ = try await sharePlan()
+        try world.mac("Mac A").write("# Changed\n", "Plan.md")
+
+        #expect(SharingInvariants.macsMatchTheServer(world).count == 1)
+
+        let mac = try world.mac("Mac A")
+        mac.host.unsaved.insert(mac.folder().appendingPathComponent("Plan.md").standardizedFileURL.path)
+        #expect(SharingInvariants.macsMatchTheServer(world).isEmpty, "Unless it has unsaved edits")
+    }
+
+    @Test
+    func trashNoStepExpected() async throws {
+        _ = try await sharePlan()
+        let mac = try world.mac("Mac A")
+        try mac.profile.trash.trash(mac.folder().appendingPathComponent("Plan.md"))
+
+        #expect(SharingInvariants.trashTracesToAStep(world).count == 1)
+
+        world.expectedTrash["Mac A"] = ["Plan.md"]
+        #expect(SharingInvariants.trashTracesToAStep(world).isEmpty)
+    }
+
+    @Test
+    func aParticipantWritingAZone() async throws {
+        _ = try await sharePlan()
+        let home = world.server.cloud(for: "participant")
+        let transport = SyncTestSharedTransport(server: world.server, home: home, staging: URL(fileURLWithPath: "/dev/null"))
+        let delegate = RecordingSyncDelegate()
+        transport.delegate = delegate
+        world.add(transport)
+        let zone = SyncZone.shared(owner: owner.ownerName, workspace: .notes)
+        let loose = SyncRecord(id: SyncRecordID.make(.file, in: zone), type: .file, payload: Data())
+        delegate.records[loose.id] = loose
+        transport.enqueue([.saveZone(zone), .save(loose.id), .delete(SyncRecordID.make(.file, in: zone))])
+
+        await transport.sendChanges()
+
+        #expect(SharingInvariants.participantsWriteOnlyNotes(world).count == 3)
+    }
+
+    @Test
+    func aSharedNotesImageOutsideTheShare() async throws {
+        let text = "![Map](Media/map.png) ![Web](https://example.com/a.png) ![Up](../up.png)\n"
+        let (root, _) = try await sharePlan(text, at: "Trip/Plan.md")
+        let image = plant(.file, SyncPayloads.File(path: "Trip/Media/map.png", digest: "", size: 0))
+        for decoy in ["Media/map.png", "up.png"] {
+            _ = plant(.file, SyncPayloads.File(path: decoy, digest: "", size: 0))
+        }
+
+        #expect(SharingInvariants.sharesHoldTheirMedia(world).count == 1, "Only the image beside the note")
+
+        owner.setParent(of: image, to: root)
+        #expect(SharingInvariants.sharesHoldTheirMedia(world).isEmpty)
+
+        let nested = plant(.file, SyncPayloads.File(path: "Trip/Media/nested.png", digest: "", size: 0), parent: image)
+        #expect(SharingInvariants.sharesHoldTheirMedia(world).count == 1, "\(nested) hangs below a medium")
+    }
+
+    @Test
+    func anImageAnotherShareHoldsOrANoteInsideAnotherShare() async throws {
+        let (root, _) = try await sharePlan("![Map](map.png) ![Up](../up.png)\n")
+        let image = plant(.file, SyncPayloads.File(path: "map.png", digest: "", size: 0))
+        _ = plant(.file, SyncPayloads.File(path: "up.png", digest: "", size: 0))
+        let other = plant(.file, SyncPayloads.File(path: "Other.md", digest: "", size: 0))
+        _ = try #require(owner.share(other))
+        owner.setParent(of: image, to: other)
+
+        #expect(SharingInvariants.sharesHoldTheirMedia(world).isEmpty, "The other share keeps it, and `..` leaves the workspace")
+
+        owner.setParent(of: other, to: root)
+        let violations = SharingInvariants.sharesHoldTheirMedia(world)
+        #expect(violations.contains { $0.contains("inside another share") })
+    }
+
+    @Test
+    func aWorkspaceHeldBackUnexpectedly() async throws {
+        _ = try await sharePlan()
+        _ = plant(.file, SyncPayloads.File(path: "New.md", digest: "", size: 0), schemaVersion: 99)
+        #expect(await world.settle())
+
+        #expect(SharingInvariants.nothingIsHeldBackUnexpectedly(world).count == 1)
+
+        world.expectedDeferrals["Mac A"] = [.notes]
+        #expect(SharingInvariants.nothingIsHeldBackUnexpectedly(world).isEmpty)
+    }
+}

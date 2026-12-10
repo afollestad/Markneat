@@ -4,9 +4,11 @@ import Foundation
 
 /// An in-memory iCloud private database shared by the test Macs: records carry change tags, saves that expected an
 /// older tag conflict, a save into a missing zone fails, and every change gets a sequence number fetches read from.
+/// Its notes can be shared with other accounts on the same `SyncTestServer` (`SyncTestCloud+Sharing.swift`).
 @MainActor
 final class SyncTestCloud {
-    var account: String? = "account-a"
+    var account: String?
+    let timeline: SyncTestTimeline
     /// What reading the account throws, as when iCloud can't be reached.
     var accountFailure: (any Error)?
     private(set) var zones: Set<SyncZone> = []
@@ -21,10 +23,6 @@ final class SyncTestCloud {
     /// Each record change by sequence, and each zone deletion with its reason.
     private(set) var recordLog: [(sequence: Int, id: SyncRecordID)] = []
     private(set) var zoneLog: [ZoneDeletion] = []
-    private(set) var sequence = 0
-    /// The server's clock, which is also the true time each test Mac's clock is offset from. Reading it moves it on a
-    /// little, as time passes between any two steps.
-    private var time = Date(timeIntervalSince1970: 1_000_000)
     /// The largest content a save accepts, in bytes; larger ones are refused as too large.
     var contentLimit: Int?
     /// Why zone saves are refused, as with iCloud storage full; `nil` takes them.
@@ -33,14 +31,36 @@ final class SyncTestCloud {
     /// in a zone made again can carry the tag the old one had; otherwise every change takes the next of one sequence.
     var tagsCountPerRecord = false
     private var versions: [SyncRecordID: Int] = [:]
+    /// The notes this account shares, by their share's record name.
+    var shares: [String: Share] = [:]
+    /// Every share's record ID, ended ones too, so deleting one's record reads as leaving it however it ended.
+    var issuedShares: Set<SyncRecordID> = []
 
+    init(account: String? = "account-a", timeline: SyncTestTimeline = SyncTestTimeline()) {
+        self.account = account
+        self.timeline = timeline
+    }
+
+    var sequence: Int {
+        timeline.sequence
+    }
+
+    /// The true time, which each test Mac's clock is offset from. Reading it moves it on a little, as time passes between
+    /// any two steps.
     func now() -> Date {
-        time += 0.001
-        return time
+        timeline.time += 0.001
+        return timeline.time
     }
 
     func tick(_ seconds: TimeInterval = 1) {
-        time += seconds
+        timeline.time += seconds
+    }
+
+    /// The sequence number of a change made now.
+    @discardableResult
+    func nextSequence() -> Int {
+        timeline.sequence += 1
+        return timeline.sequence
     }
 
     func record(_ id: SyncRecordID) -> SyncRecord? {
@@ -50,7 +70,7 @@ final class SyncTestCloud {
     /// Stores a record as another Mac with any Markneat might have, bypassing every check.
     func plant(_ record: SyncRecord) {
         zones.insert(record.id.zone)
-        sequence += 1
+        let sequence = nextSequence()
         var stored = record
         let tag = nextTag(for: record.id)
         stored.systemFields = Data(tag.utf8)
@@ -59,6 +79,21 @@ final class SyncTestCloud {
         stored.serverCreatedAt = records[record.id]?.serverCreatedAt ?? stored.serverModifiedAt
         records[record.id] = stored
         recordLog.append((sequence, record.id))
+    }
+
+    /// Changes the record at `id` on the server directly, giving it a new version.
+    func restamp(_ id: SyncRecordID, _ change: (inout SyncRecord) -> Void) {
+        guard var record = records[id] else {
+            return
+        }
+        change(&record)
+        let sequence = nextSequence()
+        let tag = nextTag(for: id)
+        record.systemFields = Data(tag.utf8)
+        record.changeTag = tag
+        record.serverModifiedAt = now()
+        records[id] = record
+        recordLog.append((sequence, id))
     }
 
     func save(_ record: SyncRecord) -> SyncSendResult {
@@ -80,9 +115,12 @@ final class SyncTestCloud {
         } else if record.systemFields != nil {
             return .missingOnServer(record.id)
         }
-        sequence += 1
+        let sequence = nextSequence()
         var saved = record
-        saved.content = content
+        // As CloudKit keeps a field a save doesn't send.
+        saved.content = content ?? records[record.id]?.content
+        // Only saving a share sets the record's.
+        saved.shareName = records[record.id]?.shareName
         let tag = nextTag(for: record.id)
         saved.systemFields = Data(tag.utf8)
         saved.changeTag = tag
@@ -104,9 +142,11 @@ final class SyncTestCloud {
     }
 
     func delete(_ id: SyncRecordID) -> SyncSendResult {
+        if let share = records[id]?.shareName {
+            shares[share] = nil
+        }
         records[id] = nil
-        sequence += 1
-        recordLog.append((sequence, id))
+        recordLog.append((nextSequence(), id))
         return .deleted(id)
     }
 
@@ -121,8 +161,8 @@ final class SyncTestCloud {
     func deleteZone(_ zone: SyncZone, reason: SyncZoneDeletionReason = .deleted) -> SyncSendResult {
         zones.remove(zone)
         records = records.filter { $0.key.zone != zone }
-        sequence += 1
-        zoneLog.append(ZoneDeletion(sequence: sequence, zone: zone, reason: reason))
+        shares = shares.filter { $0.value.root.zone != zone }
+        zoneLog.append(ZoneDeletion(sequence: nextSequence(), zone: zone, reason: reason))
         return .zoneDeleted(zone)
     }
 
@@ -134,10 +174,11 @@ final class SyncTestCloud {
         let recordLog: [(sequence: Int, id: SyncRecordID)]
         let zoneLog: [ZoneDeletion]
         let versions: [SyncRecordID: Int]
+        let shares: [String: Share]
     }
 
     func snapshot() -> Snapshot {
-        Snapshot(account: account, zones: zones, records: records, recordLog: recordLog, zoneLog: zoneLog, versions: versions)
+        Snapshot(account: account, zones: zones, records: records, recordLog: recordLog, zoneLog: zoneLog, versions: versions, shares: shares)
     }
 
     /// Signs back in to the account `snapshot` was taken of, as it was then.
@@ -148,6 +189,7 @@ final class SyncTestCloud {
         recordLog = snapshot.recordLog
         zoneLog = snapshot.zoneLog
         versions = snapshot.versions
+        shares = snapshot.shares
     }
 
     /// Signs in as another account, whose database is empty: nothing of the last one's is visible, deleted or not.
@@ -157,6 +199,7 @@ final class SyncTestCloud {
         records = [:]
         recordLog = []
         zoneLog = []
+        shares = [:]
     }
 
     /// What deleting Markneat's data in System Settings, or resetting encrypted data, does.
@@ -369,7 +412,7 @@ final class SyncTestTransport: SyncTransport {
         let rank = { (zone: SyncZone) in self.deliversLibraryLast && zone == .library ? 1 : 0 }
         for (zone, ids) in changedRecords(isWhole: isWhole).sorted(by: { (rank($0.key), $0.key.name) < (rank($1.key), $1.key.name) }) {
             let sorted = ids.sorted()
-            let changed = sorted.compactMap { cloud.record($0).map(staged) }
+            let changed = sorted.compactMap { cloud.record($0)?.staged(in: staging) }
             delegate?.transport(didFetch: SyncFetchedZone(
                 zone: zone,
                 changed: ordersDelivery?(changed) ?? changed,
@@ -425,24 +468,11 @@ final class SyncTestTransport: SyncTransport {
         }
         return changed
     }
-
-    /// The record as a fetch delivers it: content too large to travel inline comes as a file of its own.
-    private func staged(_ record: SyncRecord) -> SyncRecord {
-        guard case .inline(let data) = record.content, data.count > SyncFileReader.inlineLimit else {
-            return record
-        }
-        try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-        let file = staging.appendingPathComponent(UUID().uuidString)
-        try? data.write(to: file)
-        var copy = record
-        copy.content = .file(file)
-        return copy
-    }
 }
 
-private extension SyncPendingChange {
+extension SyncPendingChange {
     /// Zones exist before their records are saved, and go only after.
-    var sendOrder: Int {
+    fileprivate var sendOrder: Int {
         switch self {
         case .saveZone: 0
         case .save, .delete: 1
