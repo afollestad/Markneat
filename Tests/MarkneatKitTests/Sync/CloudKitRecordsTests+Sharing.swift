@@ -51,6 +51,7 @@ extension CloudKitRecordsTests {
         #expect(owned.title == "Plan")
         #expect(!owned.byLink)
         #expect(owned.ownerName == nil, "A blank name reads as none")
+        #expect(owned.userName == nil)
 
         share.publicPermission = .readOnly
         #expect(CloudKitRecords.shareInfo(share, scope: .private)?.byLink == true)

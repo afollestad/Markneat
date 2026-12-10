@@ -68,13 +68,46 @@ extension SharingScenario {
         SharingScenario(name: "A shared note's image stays in its share as it changes", macs: ownerMacs, steps: [
             .write("![Map](Media/map.png)\n", "Trip/Plan.md", on: "Mac A"),
             .write("map", "Trip/Media/map.png", on: "Mac A"),
-            .share("Trip/Plan.md", media: ["Trip/Media/map.png"]),
+            .share("Trip/Plan.md"),
             .write("new map", "Trip/Media/map.png", on: "Mac B"),
             Step(name: "Check", action: { _ in }, expect: { world in
-                let root = try #require(world.owner.fileID("Trip/Plan.md"))
-                #expect(world.owner.fileID("Trip/Media/map.png").flatMap { world.owner.record($0)?.parent } == root.name)
+                try expectParent(of: "Trip/Media/map.png", is: "Trip/Plan.md", in: world)
                 let text = try world.mac("Mac A").read("Trip/Media/map.png")
                 #expect(text == "new map")
+            })
+        ]),
+        SharingScenario(name: "An image added to a shared note joins its share", macs: ownerMacs, steps: [
+            .write("# Plan\n", "Plan.md", on: "Mac A"),
+            .share("Plan.md"),
+            Step(name: "B adds an image", action: { world in
+                let macB = try world.mac("Mac B")
+                try macB.write("map", "map.png")
+                try macB.write("# Plan\n\n<img src=\"map.png\">\n", "Plan.md")
+            }, expect: { world in
+                try expectParent(of: "map.png", is: "Plan.md", in: world)
+            }),
+            .write("# Plan\n", "Plan.md", on: "Mac A"),
+            .write("new map", "map.png", on: "Mac A"),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                try expectParent(of: "map.png", is: "Plan.md", in: world, "Membership only grows")
+            })
+        ]),
+        SharingScenario(name: "An image above a shared note's folder stays out of its share", macs: ownerMacs, steps: [
+            .write("map", "map.png", on: "Mac A"),
+            .write("![Map](../map.png)\n", "Trip/Plan.md", on: "Mac A"),
+            .share("Trip/Plan.md"),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                #expect(world.owner.fileID("map.png").flatMap { world.owner.record($0)?.parent } == nil)
+            })
+        ]),
+        SharingScenario(name: "An image another shared note holds stays in that one's share", macs: ownerMacs, steps: [
+            .write("map", "map.png", on: "Mac A"),
+            .write("![Map](map.png)\n", "Plan.md", on: "Mac A"),
+            .write("![Map](map.png)\n", "Trip.md", on: "Mac A"),
+            .share("Plan.md"),
+            .share("Trip.md"),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                try expectParent(of: "map.png", is: "Plan.md", in: world)
             })
         ]),
         SharingScenario(name: "A shared note too large to travel inline", macs: ownerMacs, steps: [
@@ -88,7 +121,7 @@ extension SharingScenario {
         SharingScenario(name: "The owner stops sharing", macs: ownerMacs, steps: [
             .write("![Map](map.png)\n", "Plan.md", on: "Mac A"),
             .write("map", "map.png", on: "Mac A"),
-            .share("Plan.md", media: ["map.png"]),
+            .share("Plan.md"),
             Step(name: "Stop", action: { world in
                 let root = try #require(world.owner.fileID("Plan.md"))
                 try world.owner.stopSharing(#require(world.owner.record(root)?.shareName))
@@ -96,8 +129,7 @@ extension SharingScenario {
             .write("# Plan\n", "Plan.md", on: "Mac B"),
             .write("new map", "map.png", on: "Mac B"),
             Step(name: "Check", action: { _ in }, expect: { world in
-                let root = try #require(world.owner.fileID("Plan.md"))
-                #expect(world.owner.fileID("map.png").flatMap { world.owner.record($0)?.parent } == root.name, "Parents stay")
+                try expectParent(of: "map.png", is: "Plan.md", in: world, "Parents stay")
             })
         ])
     ]
@@ -108,6 +140,13 @@ extension SharingScenario {
         let root = try #require(world.owner.fileID(path))
         #expect(world.owner.record(root)?.shareName != nil)
     }
+
+    @MainActor
+    static func expectParent(of path: String, is note: String, in world: SharingWorld, _ comment: Comment? = nil) throws {
+        let root = try #require(world.owner.fileID(note))
+        let parent = world.owner.fileID(path).flatMap { world.owner.record($0)?.parent }
+        #expect(parent == root.name, comment)
+    }
 }
 
 extension SharingScenario.Step {
@@ -117,14 +156,11 @@ extension SharingScenario.Step {
         }
     }
 
-    /// The owner shares the note at `path` with `participant`, who accepts, and puts its `media` in the share.
-    static func share(_ path: String, media: [String] = []) -> Self {
+    /// The owner shares the note at `path` with `participant`, who accepts.
+    static func share(_ path: String) -> Self {
         Self(name: "Share \(path)") { world in
             let root = try #require(world.owner.fileID(path))
             let share = try #require(world.owner.share(root))
-            for medium in media {
-                world.owner.setParent(of: try #require(world.owner.fileID(medium)), to: root)
-            }
             world.owner.invite("participant", to: share)
             world.owner.accept(share, by: "participant")
         }

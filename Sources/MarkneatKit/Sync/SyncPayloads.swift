@@ -7,6 +7,7 @@ import Foundation
 /// gains or renames a key, or a synced setting gains a value, so an older Mac holds the zone or the settings back
 /// (`SyncBaseStore.State.deferred`) instead of writing it back without the field, or with the value's default.
 enum SyncPayloads {
+    /// Bump it past `sharedSchemaVersion`, and `SyncBaseStore.version` with it: a Mac that reads shares takes 3.
     static let schemaVersion = 2
     /// What a record in a share is written at, so a Mac that can't keep its share's parent holds back only the
     /// workspaces holding one, rather than sending its files again outside the share.

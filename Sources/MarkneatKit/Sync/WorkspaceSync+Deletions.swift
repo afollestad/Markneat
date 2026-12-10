@@ -391,6 +391,7 @@ extension WorkspaceSync: SyncTransportDelegate {
         SyncLog.logger.info("Fetched \(zone.logSummary, privacy: .public)")
         deliveredZones.insert(zone.zone)
         apply(zone)
+        keepShares(of: zone)
     }
 
     func transport(didDeleteZone zone: SyncZone, reason: SyncZoneDeletionReason) {

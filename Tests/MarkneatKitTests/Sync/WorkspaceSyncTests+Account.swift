@@ -172,7 +172,7 @@ extension WorkspaceSyncTests {
         await syncBoth()
         let record = try #require(cloud.records.values.first { $0.type == .file && $0.id.zone == .workspace(work.id) })
         var newer = record
-        newer.schemaVersion = SyncPayloads.schemaVersion + 1
+        newer.schemaVersion = SyncBaseStore.version + 1
         cloud.plant(newer)
         await macB.sync()
         try macB.write("new\n", "New.md", in: work.id)
@@ -235,7 +235,7 @@ extension WorkspaceSyncTests {
         await syncBoth()
         let record = try #require(cloud.records.values.first { $0.type == .file && $0.id.name != SyncRecordID.welcomeName })
         var newer = record
-        newer.schemaVersion = SyncPayloads.schemaVersion + 1
+        newer.schemaVersion = SyncBaseStore.version + 1
         newer.content = .inline(Data("v2\n".utf8))
         cloud.plant(newer)
 

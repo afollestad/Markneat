@@ -66,6 +66,9 @@ struct SyncFetchedZone: Equatable, Sendable {
     let zone: SyncZone
     var changed: [SyncRecord]
     var deleted: [SyncRecordID]
+    /// The shares of the zone's notes that changed, by their record's ID, or ended (`nil`); a whole fetch brings every
+    /// one, and none ended.
+    var shares: [SyncRecordID: SyncShareInfo?] = [:]
     /// Whether this came from a fetch from the start, so `changed` is every record the zone holds and `deleted` is empty:
     /// such a fetch reports no deletions, so whatever this Mac synced that's missing from it was deleted. A whole fetch
     /// delivers each zone that exists once, with all its records, from a snapshot no older than any save already

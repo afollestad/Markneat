@@ -101,6 +101,10 @@ public final class WorkspaceSync {
     /// rather than fetching everything again at each return.
     @ObservationIgnored var refetchesCutShort = 0
     @ObservationIgnored var held = HeldRecords()
+    /// What each shared note showed when last read, and the share each medium it shows joins, by zone and record name
+    /// (`WorkspaceSync+Sharing.swift`).
+    @ObservationIgnored var sharedMedia: [SyncRecordID: SharedMedia] = [:]
+    @ObservationIgnored var shareParents: [SyncZone: [String: String]] = [:]
     /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
     /// meanwhile is made again (`reconcile(_:)`).
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
@@ -352,6 +356,8 @@ public final class WorkspaceSync {
         lastCutOff = .distantPast
         welcomeResyncAskedFor = nil
         held = HeldRecords()
+        sharedMedia = [:]
+        shareParents = [:]
         needsReconnect = false
         failedSends = []
         failingZones = [:]

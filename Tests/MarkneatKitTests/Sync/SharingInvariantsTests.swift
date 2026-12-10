@@ -41,15 +41,19 @@ final class SharingInvariantsTests {
     }
 
     @Test
-    func aParticipantReachingAFolderOrAMacsName() async throws {
+    func aParticipantReachingAFolderAnOlderVersionOrAMacsName() async throws {
         let (root, _) = try await sharePlan()
-        _ = plant(.folder, SyncPayloads.Folder(path: "Inside"), parent: root)
+        _ = plant(.folder, SyncPayloads.Folder(path: "Inside"), parent: root, schemaVersion: SyncPayloads.sharedSchemaVersion)
+        _ = plant(.file, SyncPayloads.File(path: "Old.md", digest: "", size: 0), parent: root)
         let file = SyncPayloads.File(path: "Copy.md", digest: "", size: 0, editedOn: "Mac A")
         _ = plant(.file, file, parent: root, schemaVersion: SyncPayloads.sharedSchemaVersion)
 
         let violations = SharingInvariants.participantsReachOnlyNotes(world)
 
-        #expect(violations.count == 2)
+        #expect(violations.count == 3)
+        #expect(violations.contains { $0.contains("reaches folder") })
+        #expect(violations.contains { $0.contains("version 2") })
+        #expect(violations.contains { $0.contains("names Mac") })
     }
 
     @Test

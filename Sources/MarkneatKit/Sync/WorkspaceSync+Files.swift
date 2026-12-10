@@ -78,9 +78,9 @@ extension WorkspaceSync {
             return
         }
         let base = store.base(id)
-        let differs = base == nil || base?.path != entry.path || (!entry.isFolder && base?.digest != entry.digest)
+        let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || joinsShare(id)))
         if differs {
-            store.notePending(id, fingerprint: entry.path + "|" + (entry.digest ?? ""), at: now())
+            store.notePending(id, fingerprint: fingerprint(of: id, entry), at: now())
             transport.enqueue([.save(id)])
         } else {
             if store.pending(id)?.isDeletion == true {

@@ -66,6 +66,13 @@ extension SyncBaseStore {
         }
     }
 
+    /// A share of one of a zone's notes as the last fetch of it said, which only its owner's Macs keep.
+    struct Share: Codable, Equatable {
+        var participantCount: Int
+        var byLink: Bool
+        var title: String?
+    }
+
     /// One zone's records as this Mac keeps them, by record name (`SyncRecordID.name`), saved as a file of their own.
     struct Records: Codable, Equatable {
         var bases: [String: Base] = [:]
@@ -86,6 +93,8 @@ extension SyncBaseStore {
         /// nothing of it was queued, so its changes wait for that compare, or for the listing before a fetch applies over
         /// it (`followMovesSinceCompare`); kept with the entries it describes, so a relaunch before the compare keeps it.
         var followedMoves = false
+        /// The shares of the zone's notes, by their record's name (`SyncRecord.shareName`).
+        var shares: [String: Share] = [:]
 
         init() {}
 
@@ -100,11 +109,12 @@ extension SyncBaseStore {
             priorDigests = try container.decodeIfPresent([String: String].self, forKey: .priorDigests) ?? [:]
             earlierFolders = try container.decodeIfPresent([String: String].self, forKey: .earlierFolders) ?? [:]
             followedMoves = try container.decodeIfPresent(Bool.self, forKey: .followedMoves) ?? false
+            shares = try container.decodeIfPresent([String: Share].self, forKey: .shares) ?? [:]
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
-                && !followedMoves
+                && !followedMoves && shares.isEmpty
         }
     }
 
@@ -165,6 +175,8 @@ extension SyncBaseStore {
         /// Each zone's records file (`Zones/<zone>.<generation>.json`), by `SyncZone.storageKey`: a save writes a zone's
         /// records to a new file before this names it, so the records and everything here change together.
         var zoneFiles: [String: Int] = [:]
+        /// The account's name as its Apple Account gives it, as the last share fetched said (`SyncShareInfo.userName`).
+        var userName: String?
 
         init() {}
 
@@ -193,6 +205,7 @@ extension SyncBaseStore {
             rejoining = field(.rejoining, [])
             skipped = field(.skipped, [])
             zoneFiles = field(.zoneFiles, [:])
+            userName = field(.userName, nil)
         }
 
         /// The person's choices and promises still to keep, without anything a damaged file invalidates.

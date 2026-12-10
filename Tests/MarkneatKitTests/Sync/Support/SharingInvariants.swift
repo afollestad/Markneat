@@ -14,7 +14,7 @@ enum SharingInvariants {
             + nothingIsHeldBackUnexpectedly(world)
     }
 
-    /// Participants reach only files, and none in a share at its schema version names a Mac as its editor.
+    /// Participants reach only files, each written at the shared schema version, and none names a Mac as its editor.
     static func participantsReachOnlyNotes(_ world: SharingWorld) -> [String] {
         let macNames = Set(world.macs.map(\.name))
         var violations: [String] = []
@@ -24,8 +24,10 @@ enum SharingInvariants {
                     if record.type != .file {
                         violations.append("reach: \(account) reaches \(record.type) \(id)")
                     }
-                    let file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)
-                    if record.schemaVersion >= SyncPayloads.sharedSchemaVersion, let editor = file?.editedOn, macNames.contains(editor) {
+                    if record.schemaVersion < SyncPayloads.sharedSchemaVersion {
+                        violations.append("reach: \(id) is written at version \(record.schemaVersion)")
+                    }
+                    if let editor = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)?.editedOn, macNames.contains(editor) {
                         violations.append("reach: \(id) names Mac \(editor) as its editor")
                     }
                 }

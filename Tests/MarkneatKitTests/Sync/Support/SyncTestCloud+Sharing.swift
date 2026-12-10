@@ -49,8 +49,8 @@ extension SyncTestCloud {
         shares[name].map { SyncRecordID(zone: $0.root.zone, name: name) }
     }
 
-    /// Shares `root` as the share service does, saving the share with the root, whose new version names it; `nil` when
-    /// it's gone or already shared.
+    /// Shares `root` as the share service does, saving the share with the root, whose new version names it, written at
+    /// the shared schema version and naming no Mac as its editor; `nil` when it's gone or already shared.
     func share(_ root: SyncRecordID) -> String? {
         guard let record = records[root], record.shareName == nil else {
             return nil
@@ -58,7 +58,15 @@ extension SyncTestCloud {
         let name = "share-" + UUID().uuidString.lowercased()
         shares[name] = Share(name: name, root: root)
         issuedShares.insert(SyncRecordID(zone: root.zone, name: name))
-        restamp(root) { $0.shareName = name }
+        restamp(root) { record in
+            record.shareName = name
+            record.schemaVersion = SyncPayloads.sharedSchemaVersion
+            if var file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload) {
+                file.editedOn = nil
+                record.payload = SyncPayloads.encode(file)
+            }
+        }
+        shareLog.append((sequence, SyncRecordID(zone: root.zone, name: name)))
         return name
     }
 
@@ -121,6 +129,7 @@ extension SyncTestCloud {
             return
         }
         restamp(root) { $0.shareName = nil }
+        shareLog.append((sequence, SyncRecordID(zone: root.zone, name: share)))
     }
 
     /// Sets the share parent of the file at `id`, or clears it, as the owner's sync does.
@@ -170,6 +179,21 @@ extension SyncTestCloud {
         }
         change(&changed)
         shares[share] = changed
-        nextSequence()
+        shareLog.append((nextSequence(), SyncRecordID(zone: changed.root.zone, name: share)))
+    }
+
+    /// The share as its owner's fetch reads it.
+    func shareInfo(_ name: String) -> SyncShareInfo? {
+        guard let share = shares[name], let id = shareID(name) else {
+            return nil
+        }
+        return SyncShareInfo(
+            id: id,
+            access: .init(isOwner: true, permission: .readWrite, canInvite: true),
+            participantCount: share.participants.values.filter { $0.state != .left }.count,
+            byLink: share.publicPermission != nil,
+            ownerName: userName,
+            userName: userName
+        )
     }
 }

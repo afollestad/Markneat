@@ -15,7 +15,7 @@ import Foundation
 @MainActor
 final class SyncBaseStore {
     /// This version's sync schema, which a record must not exceed to be applied.
-    static let version = SyncPayloads.schemaVersion
+    static let version = SyncPayloads.sharedSchemaVersion
     /// The folder in an account's that holds the copy made before its first sync (`WorkspaceSync.backUp`).
     static let backupFolderName = "Backup"
 
@@ -98,6 +98,11 @@ final class SyncBaseStore {
             found[SyncRecordID(zone: zone, name: name)] = entry
         }
         return found
+    }
+
+    /// The shares of `zone`'s notes as last fetched, by their record's name.
+    func shares(in zone: SyncZone) -> [String: Share] {
+        zones[zone]?.shares ?? [:]
     }
 
     func pendingIDs(in zone: SyncZone) -> [SyncRecordID] {
@@ -233,6 +238,10 @@ final class SyncBaseStore {
             // A share goes with its note's record; a parent is this Mac's to send again.
             records.bases[id.name]?.shareName = nil
         }
+    }
+
+    func setShare(_ id: SyncRecordID, _ share: Share?) {
+        changeRecords(in: id.zone) { $0.shares[id.name] = share }
     }
 
     func setEntry(_ id: SyncRecordID, _ entry: Entry?) {

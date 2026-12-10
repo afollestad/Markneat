@@ -254,6 +254,26 @@ struct CloudKitFetchAssemblyTests {
         #expect(unfinishedOutcome.lostChanges)
     }
 
+    @Test
+    func aZonesSharesArriveWithIt() {
+        let plan = SyncRecordID(zone: first, name: "share-plan")
+        let trip = SyncRecordID(zone: first, name: "share-trip")
+        let info = SyncShareInfo(id: plan, access: .init(isOwner: true, permission: .readWrite, canInvite: true), participantCount: 1)
+        var fetch = CloudKitFetchAssembly(isWhole: false)
+        fetch.shareChanged(plan, to: nil)
+        fetch.shareChanged(plan, to: info)
+        fetch.shareChanged(trip, to: nil)
+        var whole = CloudKitFetchAssembly(isWhole: true)
+        whole.name(first)
+        whole.shareChanged(plan, to: info)
+
+        let delivered = fetch.finish(first, failed: false)
+        _ = whole.finish(first, failed: false)
+
+        #expect(delivered?.shares == [plan: info, trip: nil], "The latest word on each, an end included")
+        #expect(whole.finish().zones.first?.shares == [plan: info])
+    }
+
     /// A fetch whose zones failed only for the network is lost but offline, so a refetch it cut short waits for the
     /// network; another failure among them (a zone failed otherwise, made again, delivered twice, or never begun unless it
     /// failed for the network), or a zone left unfinished, makes it not.

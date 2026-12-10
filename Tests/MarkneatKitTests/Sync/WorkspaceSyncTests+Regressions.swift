@@ -34,10 +34,12 @@ extension WorkspaceSyncTests {
     @Test
     func anEditKeepsAFileInItsShare() async throws {
         try macA.write("image\n", "Image.md")
+        try macA.write("# Note\n", "Note.md")
         await macA.sync()
-        let id = try #require(cloud.records.values.first { String(bytes: $0.payload, encoding: .utf8)?.contains("Image.md") == true }?.id)
+        let id = try #require(cloud.fileID("Image.md"))
+        let note = try #require(cloud.fileID("Note.md"))
         var shared = try #require(cloud.record(id))
-        shared.parent = "file-note"
+        shared.parent = note.name
         cloud.plant(shared)
         await macA.sync()
 
@@ -45,7 +47,7 @@ extension WorkspaceSyncTests {
         await macA.sync()
 
         #expect(cloud.files(in: .notes)["Image.md"] == "edited\n")
-        #expect(cloud.record(id)?.parent == "file-note")
+        #expect(cloud.record(id)?.parent == note.name)
     }
 
     @Test

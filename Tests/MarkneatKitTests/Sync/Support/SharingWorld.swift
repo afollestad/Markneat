@@ -37,15 +37,18 @@ final class SharingWorld {
         server.cloud(for: "owner")
     }
 
-    /// Syncs every Mac in turn until a whole round changes nothing on the server, so each has fetched all there is;
-    /// `false` when that takes more than `rounds`.
-    func settle(rounds: Int = 8) async -> Bool {
+    /// Syncs every Mac in turn until two rounds in a row change nothing on the server: each has fetched all there is,
+    /// then compared its folders once more, sending what that fetch left it to send, as a note's share's media. `false`
+    /// when that takes more than `rounds`.
+    func settle(rounds: Int = 10) async -> Bool {
+        var quiet = 0
         for _ in 0..<rounds {
             let before = server.timeline.sequence
             for mac in macs {
                 await mac.sync()
             }
-            if server.timeline.sequence == before {
+            quiet = server.timeline.sequence == before ? quiet + 1 : 0
+            if quiet == 2 {
                 return true
             }
         }

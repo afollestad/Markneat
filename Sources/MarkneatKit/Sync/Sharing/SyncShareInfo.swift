@@ -25,4 +25,7 @@ struct SyncShareInfo: Equatable, Sendable {
     var title: String?
     /// The owner's name as their Apple Account gives it.
     var ownerName: String?
+    /// This account's name likewise, which a shared note names as its editor in place of a Mac's
+    /// (`SyncPayloads.File.editedOn`).
+    var userName: String?
 }

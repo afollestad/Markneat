@@ -53,7 +53,17 @@ extension CloudKitSyncTransport {
         for record in records {
             fetch?.changed(record)
         }
-        // A share's deletion stays out as the share itself does (`CloudKitRecords.syncRecord`).
+        // A share is none of the zone's records (`CloudKitRecords.syncRecord`): what it says arrives beside them.
+        for case let share as CKShare in changes.modifications.map(\.record) {
+            if let info = CloudKitRecords.shareInfo(share, scope: scope) {
+                fetch?.shareChanged(info.id, to: info)
+            }
+        }
+        for deletion in changes.deletions where CloudKitRecords.isShare(deletion.recordType) {
+            if let id = CloudKitRecords.syncID(deletion.recordID, scope: scope) {
+                fetch?.shareChanged(id, to: nil)
+            }
+        }
         let deletions = changes.deletions.filter { !CloudKitRecords.isShare($0.recordType) }
         for id in deletions.compactMap({ CloudKitRecords.syncID($0.recordID, scope: scope) }) {
             fetch?.deleted(id)

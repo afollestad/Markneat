@@ -32,6 +32,7 @@ struct CloudKitFetchAssembly {
     let isWhole: Bool
     /// Each zone fetched but not yet complete.
     private var zones: [SyncZone: CloudKitLatestWords<SyncRecord>] = [:]
+    private var shares: [SyncZone: [SyncRecordID: SyncShareInfo?]] = [:]
     /// The zones the database's changes named, every one of which a whole fetch must deliver.
     private var named: Set<SyncZone> = []
     private var delivered: Set<SyncZone> = []
@@ -135,6 +136,14 @@ struct CloudKitFetchAssembly {
         }
     }
 
+    /// The latest word on each share wins, as on each record.
+    mutating func shareChanged(_ id: SyncRecordID, to share: SyncShareInfo?) {
+        begin(id.zone)
+        if zones[id.zone] != nil {
+            shares[id.zone, default: [:]].updateValue(share, forKey: id)
+        }
+    }
+
     mutating func deleted(_ id: SyncRecordID) {
         begin(id.zone)
         if let replaced = zones[id.zone]?.delete(id) {
@@ -147,6 +156,7 @@ struct CloudKitFetchAssembly {
     /// end instead (`Outcome.zones`).
     /// `offline` when the zone failed for the network.
     mutating func finish(_ zone: SyncZone, failed zoneFailed: Bool, offline: Bool = false) -> SyncFetchedZone? {
+        let shares = shares.removeValue(forKey: zone) ?? [:]
         guard let words = zones.removeValue(forKey: zone) else {
             failed = true
             if zoneFailed, offline {
@@ -170,7 +180,7 @@ struct CloudKitFetchAssembly {
             CloudKitServerCheck.discard(words.changed)
             return nil
         }
-        let fetched = SyncFetchedZone(zone: zone, changed: words.changed, deleted: words.deleted, isWhole: isWhole)
+        let fetched = SyncFetchedZone(zone: zone, changed: words.changed, deleted: words.deleted, shares: shares, isWhole: isWhole)
         delivered.insert(zone)
         guard !isWhole else {
             completed.append(fetched)

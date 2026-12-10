@@ -217,6 +217,7 @@ extension WorkspaceSync {
             store.setFollowedMoves(false, in: zone)
             uncompared.remove(id)
             offerWithdrawals()
+            await queueShareMembership(in: zone, root: root)
             return
         }
     }
@@ -291,7 +292,7 @@ extension WorkspaceSync {
                 continue
             }
             let base = store.base(id)
-            let differs = base == nil || base?.path != entry.path || (!entry.isFolder && base?.digest != entry.digest)
+            let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || joinsShare(id)))
             guard differs else {
                 store.clearPending(id)
                 continue
@@ -299,7 +300,7 @@ extension WorkspaceSync {
             if let refused = store.tooLarge(id), refused == entry.digest {
                 continue
             }
-            store.notePending(id, fingerprint: entry.path + "|" + (entry.digest ?? ""), at: edited)
+            store.notePending(id, fingerprint: fingerprint(of: id, entry), at: edited)
             changes.append(.save(id))
         }
         for id in store.baseIDs(in: zone).sorted() where id.name != SyncRecordID.workspaceName && entries[id] == nil {
@@ -323,8 +324,9 @@ extension WorkspaceSync {
             return nil
         }
         let base = store.base(id)
-        if let base, base.systemFields != nil, outgoing.base.path == base.path, outgoing.base.digest == base.digest,
-           outgoing.base.name == base.name, id.tombstonedWorkspace == nil {
+        let parent = shareParent(of: id)
+        let holdsTheServers = base?.systemFields != nil && outgoing.base.path == base?.path && outgoing.base.digest == base?.digest
+        if let base, holdsTheServers, outgoing.base.name == base.name, parent == base.parent, id.tombstonedWorkspace == nil {
             if let staged = outgoing.staged {
                 try? FileManager.default.removeItem(at: staged)
             }
@@ -335,7 +337,16 @@ extension WorkspaceSync {
         let edited = store.pending(id)?.editedAt ?? now()
         record.editedAt = edited.addingTimeInterval(-clockSkew)
         record.systemFields = base?.systemFields
-        record.parent = base?.parent
+        record.parent = parent
+        if record.type == .file {
+            if isShared(id) {
+                record.schemaVersion = SyncPayloads.sharedSchemaVersion
+            }
+            // Only its share changed: the server keeps the content a save leaves out (`CloudKitRecords.ckRecord`).
+            if holdsTheServers {
+                record.content = nil
+            }
+        }
         sent[id] = outgoing
         return record
     }
@@ -402,7 +413,8 @@ extension WorkspaceSync {
         let base = store.base(id)
         let prior = base == nil ? store.priorDigest(of: entry.path, in: id.zone) : nil
         let file = SyncPayloads.File(
-            path: entry.path, digest: read.digest, size: size, editedOn: macName, basedOn: base?.digest ?? prior, origin: base?.origin ?? prior
+            path: entry.path, digest: read.digest, size: size, editedOn: isShared(id) ? store.state.userName : macName,
+            basedOn: base?.digest ?? prior, origin: base?.origin ?? prior
         )
         return (
             SyncRecord(id: id, type: .file, payload: SyncPayloads.encode(file), content: read.content),
