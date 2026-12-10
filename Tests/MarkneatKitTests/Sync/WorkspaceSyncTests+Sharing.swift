@@ -151,4 +151,52 @@ extension WorkspaceSyncTests {
         #expect(cloud.files(in: .notes)["map.png"] == "new map")
         #expect(cloud.fileID("map.png").flatMap { cloud.record($0)?.parent } == nil)
     }
+
+    @Test
+    func onlyASyncedNoteNotOnItsWayOutCanBeShared() async throws {
+        try macA.write("# Plan\n", "Trips/Plan.md")
+        await syncBoth()
+        try macA.write("# Draft\n", "Draft.md")
+        await macA.sync.reconcile(.notes)
+
+        let note = try #require(macA.sync.shareableNote(at: "trips/plan.md", in: .notes))
+        #expect(note.root == cloud.fileID("Trips/Plan.md"))
+        #expect(note.title == "Plan")
+        #expect(note.share == nil)
+        #expect(macA.sync.shareableNote(at: "Draft.md", in: .notes) == nil, "Not synced yet")
+        #expect(macA.sync.shareableNote(at: "Trips", in: .notes) == nil)
+
+        let (_, share) = try await share("Trips/Plan.md")
+        #expect(macA.sync.shareableNote(at: "Trips/Plan.md", in: .notes)?.share?.name == share)
+        #expect(macA.sync.shareableNote(at: "Trips/Plan.md", in: .notes)?.editor == cloud.userName)
+        let server = try #require(cloud.record(note.root).flatMap { SyncPayloads.decode(SyncPayloads.File.self, from: $0.payload) })
+        #expect(note.digest == server.digest)
+        try macA.write("# Plan, rewritten\n", "Trips/Plan.md")
+        await macA.sync.reconcile(.notes)
+        #expect(macA.sync.shareableNote(at: "Trips/Plan.md", in: .notes)?.digest != server.digest, "Its changes not yet sent")
+
+        try FileManager.default.removeItem(at: macA.folder().appendingPathComponent("Trips/Plan.md"))
+        await macA.sync.reconcile(.notes)
+        #expect(macA.sync.shareableNote(at: "Trips/Plan.md", in: .notes) == nil)
+    }
+
+    @Test
+    func theFilesAnotherNotesShareHoldsAreKnownToANewOne() async throws {
+        try macA.write("![Map](map.png) ![Own](own.png)\n", "Plan.md")
+        try macA.write("![Map](map.png)\n", "Trip.md")
+        try macA.write("map", "map.png")
+        try macA.write("own", "own.png")
+        await syncBoth()
+        let (_, share) = try await share("Plan.md")
+        await macA.sync()
+        let plan = try #require(macA.sync.shareableNote(at: "Plan.md", in: .notes))
+        let trip = try #require(macA.sync.shareableNote(at: "Trip.md", in: .notes))
+
+        #expect(macA.sync.filesInOtherShares(than: trip) == ["map.png", "own.png"])
+        #expect(macA.sync.filesInOtherShares(than: plan).isEmpty)
+
+        cloud.stopSharing(share)
+        await macA.sync()
+        #expect(macA.sync.filesInOtherShares(than: trip).isEmpty)
+    }
 }

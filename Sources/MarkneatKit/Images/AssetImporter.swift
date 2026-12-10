@@ -23,6 +23,11 @@ public enum AssetImporter {
         if let path = relativePath(of: file, from: documentDirectory) {
             return Imported(source: path, copy: nil, madeFolder: false)
         }
+        return try copyFile(file, into: documentDirectory, progress: progress)
+    }
+
+    /// `importFile`'s copy, made even of a file already under `documentDirectory`.
+    static func copyFile(_ file: URL, into documentDirectory: URL, progress: CopyProgress? = nil) throws -> Imported {
         let original = file.resolvingSymlinksInPath()
         let stem = sanitizedStem(file.deletingPathExtension().lastPathComponent)
         // A link's own name may have no extension where the file it points at does.
@@ -31,7 +36,7 @@ public enum AssetImporter {
         try making(destination, madeFolder: madeFolder) {
             try CoordinatedFiles.copy(original, to: destination, progress: progress)
         }
-        progress?.advance(by: byteCount(of: file, into: documentDirectory))
+        progress?.advance(by: Int64((try? original.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
         return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
     }
 

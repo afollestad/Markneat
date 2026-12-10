@@ -36,6 +36,41 @@ extension WorkspaceSync {
         store?.base(id)?.shareName != nil || shareParent(of: id) != nil
     }
 
+    /// The note at `path`, relative to `workspace`'s folder, as sharing starts from it: one the server has, as this Mac
+    /// last compared it (`reconcile`); `nil` otherwise.
+    public func shareableNote(at path: String, in workspace: WorkspaceID) -> ShareableNote? {
+        guard let store, isSyncable(workspace) else {
+            return nil
+        }
+        let key = SharedMedia.key(path)
+        let found = store.entries(in: .workspace(workspace)).first { id, entry in
+            !entry.isFolder && SharedMedia.key(entry.path) == key && store.base(id) != nil
+        }
+        guard let (id, entry) = found, let digest = entry.digest else {
+            return nil
+        }
+        let share = store.base(id)?.shareName.map { SyncRecordID(zone: id.zone, name: $0) }
+        let title = ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
+        return ShareableNote(root: id, share: share, editor: store.state.userName, digest: digest, title: title)
+    }
+
+    /// The files of `note`'s workspace another of its notes' shares holds, relative to its folder, which
+    /// `AssetAwareMover.copyForSharing` copies rather than share twice.
+    public func filesInOtherShares(than note: ShareableNote) -> Set<String> {
+        guard let store else {
+            return []
+        }
+        var paths: Set<String> = []
+        for (id, entry) in store.entries(in: note.root.zone) where !entry.isFolder {
+            guard let parent = shareParent(of: id), parent != note.root.name,
+                  store.base(SyncRecordID(zone: id.zone, name: parent))?.shareName != nil else {
+                continue
+            }
+            paths.insert(entry.path)
+        }
+        return paths
+    }
+
     /// Whether `id` waits to join a share the server's version isn't in.
     func joinsShare(_ id: SyncRecordID) -> Bool {
         guard let chosen = shareParents[id.zone]?[id.name] else {

@@ -1,0 +1,89 @@
+import CryptoKit
+import Foundation
+
+/// A note made ready to share: a person it's shared with gets the note and the files it shows from its folder or below,
+/// and may change them (`WorkspaceSync.queueShareMembership`), so every file it shows that its share can't hold as it
+/// is gets a copy of its own beside the note.
+extension AssetAwareMover {
+    public struct SharingCopies: Sendable, Equatable {
+        /// How many files were copied into `assets` beside the note.
+        public let count: Int
+        /// Whether every link to a file copied leads to its copy: one the re-parse check refused still leads to the
+        /// original, which the share leaves out or lets others change.
+        public let isComplete: Bool
+    }
+
+    /// Copies into `assets` beside `note`, in the workspace at `root`, each file it shows that is above its folder, in
+    /// `otherShares`, or one anything else in the workspace may show (`unshared`, which takes every one to be while a
+    /// note in `unsavedNotes` is there), then points the note's links at the copies. Throws, with the copies taken back,
+    /// when the note can't be read or rewritten, as when it changed meanwhile. Blocks: call it off the main actor.
+    public static func copyForSharing(
+        _ note: URL,
+        in root: URL,
+        otherShares: Set<URL>,
+        unsavedNotes: [URL] = [],
+        rewrites: RewriteExpectations? = nil
+    ) throws -> SharingCopies {
+        guard let (document, contents) = TravellingDocument.read(note, landing: note) else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: note])
+        }
+        let folder = document.originDirectory
+        var shown: [FileNode: URL] = [:]
+        for source in document.shownSources.sorted() {
+            guard let file = localFile(source, in: folder), isCopyableShownFile(file), let node = FileNode(of: file), shown[node] == nil else {
+                continue
+            }
+            shown[node] = file
+        }
+        let shared = Set(otherShares.compactMap(FileNode.init(of:)))
+        let inside = Set(shown.values.filter { isReallyInside($0, folder) })
+        let mine = Set(unshared(inside, besides: note, in: root, unsaved: unsavedNotes).compactMap(FileNode.init(of:)))
+        let needed = shown.filter { node, file in !inside.contains(file) || shared.contains(node) || !mine.contains(node) }
+        guard !needed.isEmpty else {
+            return SharingCopies(count: 0, isComplete: true)
+        }
+        var copies: [FileNode: AssetImporter.Imported] = [:]
+        do {
+            for (node, file) in needed.sorted(by: { $0.value.path < $1.value.path }) {
+                copies[node] = try AssetImporter.copyFile(file, into: folder)
+            }
+            return try pointAtCopies(document, contents, copies, rewrites: rewrites)
+        } catch {
+            AssetImporter.discard(Array(copies.values))
+            throw error
+        }
+    }
+
+    /// Rewrites the note's links to the files in `copies` to lead to the copies, written over only what was read; the
+    /// copies no link leads to then go.
+    private static func pointAtCopies(
+        _ document: TravellingDocument,
+        _ contents: TravellingDocument.Contents,
+        _ copies: [FileNode: AssetImporter.Imported],
+        rewrites: RewriteExpectations?
+    ) throws -> SharingCopies {
+        let folder = document.originDirectory
+        var copyOf: [String: FileNode] = [:]
+        let rewrite = MarkdownReferences.rewrite(contents.bytes, parsed: contents.parsed) { destination in
+            guard let file = localFile(destination, in: folder), let node = FileNode(of: file), let copy = copies[node] else {
+                return nil
+            }
+            copyOf[destination] = node
+            return copy.source + splitPath(destination.trimmingCharacters(in: .whitespaces)).suffix
+        }
+        let skipped = Set(rewrite.skipped)
+        let used = Set(copyOf.filter { !skipped.contains($0.key) }.values)
+        guard rewrite.isChanged, !used.isEmpty else {
+            AssetImporter.discard(Array(copies.values))
+            return SharingCopies(count: 0, isComplete: false)
+        }
+        let current = try MarkdownFileStore.read(document.origin)
+        guard SHA256.hash(data: current.source.bytes) == document.digest else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: document.origin])
+        }
+        rewrites?.expect(rewriting: current.source.bytes, into: rewrite.bytes)
+        try MarkdownFileStore.write(rewrite.bytes, encoding: current.encoding, to: document.origin, expecting: LinkFollower.expectation(for: current))
+        AssetImporter.discard(copies.filter { !used.contains($0.key) }.map(\.value))
+        return SharingCopies(count: used.count, isComplete: used.count == copies.count && skipped.isEmpty)
+    }
+}

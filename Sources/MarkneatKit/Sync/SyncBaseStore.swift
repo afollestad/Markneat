@@ -15,7 +15,7 @@ import Foundation
 @MainActor
 final class SyncBaseStore {
     /// This version's sync schema, which a record must not exceed to be applied.
-    static let version = SyncPayloads.sharedSchemaVersion
+    nonisolated static let version = SyncPayloads.sharedSchemaVersion
     /// The folder in an account's that holds the copy made before its first sync (`WorkspaceSync.backUp`).
     static let backupFolderName = "Backup"
 
