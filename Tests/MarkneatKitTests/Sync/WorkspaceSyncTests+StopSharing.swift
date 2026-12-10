@@ -77,6 +77,32 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func answersTakenTogetherEachSettleTheirOwnNote() async throws {
+        try macA.write("# Plan\n", "Plan.md")
+        try macA.write("# Trip\n", "Trip.md")
+        await syncBoth()
+        let (plan, _) = try await share("Plan.md")
+        let (trip, _) = try await share("Trip.md")
+        await syncBoth()
+
+        try delete("Plan.md", on: macA)
+        try delete("Trip.md", on: macA)
+        await macA.sync()
+        await macA.sync()
+        let questions = macA.sync.stopSharingQuestions
+        let keep = try #require(questions.first { $0.subject == .note(path: "Plan.md", audience: ShareAudience(people: 0, byLink: false)) })
+        let stop = try #require(questions.first { $0.id != keep.id })
+        await macA.sync.answer([(keep, false), (stop, true)])
+        await macA.sync()
+
+        #expect(macA.sync.stopSharingQuestions.isEmpty)
+        #expect(macA.files()["Plan.md"] == "# Plan\n")
+        #expect(macA.files()["Trip.md"] == nil)
+        #expect(cloud.record(plan) != nil)
+        #expect(cloud.record(trip) == nil)
+    }
+
+    @Test
     func aFolderDeletedWithASharedNoteGoesOnlyWithIt() async throws {
         try macA.write("# Plan\n", "Trip/Days/Plan.md")
         try macA.write("Elsewhere\n", "Trip/Notes.md")

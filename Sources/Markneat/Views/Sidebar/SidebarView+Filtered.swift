@@ -12,6 +12,7 @@ struct SidebarFilteredFiles: View {
                 depth: 0,
                 summary: model.summary(for: node),
                 tags: model.tags(for: node),
+                audience: model.sharedAudience(for: node),
                 folder: WorkspacePaths.parent(of: node.relativePath),
                 model: model
             )

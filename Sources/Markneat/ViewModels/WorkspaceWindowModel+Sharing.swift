@@ -1,8 +1,13 @@
 import AppKit
 import MarkneatKit
 
-/// The toolbar's Share: the system's share sheet over the open note.
+/// The toolbar's Share, the system's share sheet over the open note, and the sidebar's marks on shared notes.
 extension WorkspaceWindowModel {
+    /// Whom the note at `node` is shared with, for its mark in the sidebar.
+    func sharedAudience(for node: FileTreeNode) -> ShareAudience? {
+        services.sharesNotes ? services.iCloud.sharedAudience(of: node.relativePath, in: workspace) : nil
+    }
+
     /// Shows the share sheet over the open note, saved first, at `anchor`.
     func shareOpenFile(anchor: SharingAnchor? = nil) async {
         guard !isPreparingShare, let path = openFile, let url = document?.session?.url else {

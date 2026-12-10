@@ -1,9 +1,9 @@
 import Foundation
-import MarkneatKit
 import MarkneatTestSupport
 import Testing
 
 @testable import Markneat
+@testable import MarkneatKit
 
 extension WorkspaceWindowModelTests {
     @Test
@@ -118,6 +118,61 @@ extension WorkspaceWindowModelTests {
         await window.shareOpenFile()
 
         #expect(app.system.sharingPickers.isEmpty)
+        await window.deactivate()
+    }
+
+    @Test
+    func aSharedNotesMarkFollowsItsMovesHereAtOnce() async throws {
+        let app = TestApp(sharesNotes: true)
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let services = app.services
+        services.iCloud = ICloudSyncModel(
+            sync: sync,
+            settings: services.settings,
+            registry: services.workspaces,
+            system: app.system,
+            profileExpiry: nil
+        )
+        let root = try #require(services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Trips/Archive"), withIntermediateDirectories: true)
+        try Data("# Plan\n".utf8).write(to: root.appendingPathComponent("Trips/Plan.md"))
+        try Data("# Plans\n".utf8).write(to: root.appendingPathComponent("Trips/Plans.md"))
+        let window = await app.window(.internal(.notes))
+        window.setExpanded(true, folder: "Trips")
+        await window.load("Trips")
+        let two = ShareAudience(people: 2, byLink: false)
+        sync.sharedNotes = [.notes: ["Trips/Plan.md": two]]
+        #expect(window.sharedAudience(for: try #require(window.node(at: "Trips/Plan.md"))) == two)
+        #expect(window.sharedAudience(for: try #require(window.node(at: "Trips/Plans.md"))) == nil)
+
+        try await window.rename("Trips/Plan.md", to: "Trip.md")
+        #expect(sync.sharedNotes == [.notes: ["Trips/Trip.md": two]])
+        await window.transfer("Trips/Trip.md", into: "Trips/Archive", copying: false)
+        #expect(sync.sharedNotes == [.notes: ["Trips/Archive/Trip.md": two]])
+        try await window.rename("Trips", to: "Travel")
+        #expect(sync.sharedNotes == [.notes: ["Travel/Archive/Trip.md": two]])
+        await window.deactivate()
+    }
+
+    @Test
+    func sharedMarksWaitForTheSwitch() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        app.services.iCloud = ICloudSyncModel(
+            sync: sync,
+            settings: app.services.settings,
+            registry: app.services.workspaces,
+            system: app.system,
+            profileExpiry: nil
+        )
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("# Plan\n".utf8).write(to: root.appendingPathComponent("Plan.md"))
+        let window = await app.window(.internal(.notes))
+        sync.sharedNotes = [.notes: ["Plan.md": ShareAudience(people: 2, byLink: false)]]
+
+        #expect(window.sharedAudience(for: try #require(window.node(at: "Plan.md"))) == nil)
         await window.deactivate()
     }
 }

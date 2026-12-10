@@ -37,6 +37,8 @@ protocol AppSystem: AnyObject {
     func confirmQuitLosingEdits(fileNames: [String]) -> Bool
     /// Asks whether to quit and install the downloaded Markneat `version` now.
     func askToRestartForUpdate(version: String) -> Bool
+    /// Asks whether a deletion made here may stop sharing: `true` stops it, `false` brings back what it deleted.
+    func askToStopSharing(_ message: String, detail: String) -> Bool
     /// The system's share sheet over `item` in `window`, at `anchor`, with `extras` after what macOS offers; `chose`
     /// hears which of those the person picked.
     func showSharingPicker(
@@ -259,6 +261,17 @@ final class LiveSystem: AppSystem {
         install.keyEquivalent = ""
         later.keyEquivalent = "\u{1b}"
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func askToStopSharing(_ message: String, detail: String) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.addButton(withTitle: "Cancel")
+        let stop = alert.addButton(withTitle: "Stop Sharing")
+        stop.hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     func showSharingPicker(

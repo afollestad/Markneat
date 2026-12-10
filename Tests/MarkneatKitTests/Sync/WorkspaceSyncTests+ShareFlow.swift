@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 /// Sharing a note from the share sheet, as its owner's Mac does it.
 extension WorkspaceSyncTests {
@@ -241,12 +242,17 @@ extension WorkspaceSyncTests {
         try FileManager.default.moveItem(at: macA.folder().appendingPathComponent("Plan.md"), to: macA.folder().appendingPathComponent("Plans.md"))
         await macA.sync.reconcile(.notes)
         #expect(macA.sync.sharedNotes == [.notes: ["Plans.md": ShareAudience(people: 1, byLink: true)]])
+        let sync: WorkspaceSync = macA.sync
+        let heard = sync.movesHeard
+        _ = try FileOperations(trash: macA.profile.trash).rename(macA.folder().appendingPathComponent("Plans.md"), to: "Plan")
+        try await waitUntil { sync.movesHeard > heard }
+        #expect(sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 1, byLink: true)]], "Followed as heard, before a compare")
 
         let work = try macA.registry.create(named: "Work")
         try macA.write("# Trip\n", "Trip.md", in: work.id)
         await macA.sync()
         await macA.sync.reconcile(work.id)
-        #expect(macA.sync.sharedNotes == [.notes: ["Plans.md": ShareAudience(people: 1, byLink: true)]], "Another workspace's compare keeps it")
+        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 1, byLink: true)]], "Another workspace's compare keeps it")
 
         cloud.stopSharing(share)
         await macA.sync()

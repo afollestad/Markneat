@@ -139,6 +139,20 @@ extension WorkspaceSync {
         try work()
     }
 
+    /// Carries the shared notes at or below `old` to `new` for a move Markneat made, before sync hears it (`itemMoved`).
+    public func sharedItemMoved(from old: String, to new: String, in workspace: WorkspaceID) {
+        guard var notes = sharedNotes[workspace] else {
+            return
+        }
+        for (path, audience) in notes where path == old || path.hasPrefix(old + "/") {
+            notes[path] = nil
+            notes[new + path.dropFirst(old.count)] = audience
+        }
+        if notes != sharedNotes[workspace] {
+            sharedNotes[workspace] = notes
+        }
+    }
+
     /// Mirrors which notes this person shares, by workspace and path, for the sidebar: `zone`'s alone when given.
     func publishSharedNotes(in zone: SyncZone? = nil) {
         var notes = zone == nil ? [:] : sharedNotes

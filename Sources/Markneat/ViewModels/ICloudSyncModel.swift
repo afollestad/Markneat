@@ -19,8 +19,8 @@ final class ICloudSyncModel {
     /// Where sync runs, the shares the share sheet makes and finds.
     @ObservationIgnored let shareService: CloudKitShareService?
     @ObservationIgnored private let settings: SettingsStore
-    @ObservationIgnored private let registry: InternalWorkspaceRegistry
-    @ObservationIgnored private let system: any AppSystem
+    @ObservationIgnored let registry: InternalWorkspaceRegistry
+    @ObservationIgnored let system: any AppSystem
     /// When this build's provisioning profile expires; `nil` when it has none, as a debug build signed ad hoc.
     @ObservationIgnored private let profileExpiry: Date?
     @ObservationIgnored private let now: () -> Date
@@ -79,7 +79,13 @@ final class ICloudSyncModel {
 
     /// Starts sync at launch, when Settings has it on.
     func start() {
-        guard let sync, isOn else {
+        guard let sync else {
+            return
+        }
+        Task {
+            await askStopSharingQuestions()
+        }
+        guard isOn else {
             return
         }
         Task {

@@ -156,6 +156,7 @@ extension WorkspaceWindowModel {
         }
         services.summaries.itemMoved(from: realPath, to: FileTreeLister.realPath(of: renamed))
         services.workspaceState.itemMoved(from: path, to: newPath, in: workspace)
+        services.iCloud.itemMoved(from: path, to: newPath, in: workspace)
         tagIndex?.itemMoved(from: path, to: newPath)
         expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: newPath) })
         selectedPath = selectedPath.map { Self.moved($0, from: path, to: newPath) }

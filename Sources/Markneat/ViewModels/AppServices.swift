@@ -51,8 +51,9 @@ final class AppServices {
     private(set) lazy var updates = UpdatesModel(manager: updateManager, helper: updateHelper, services: self)
     /// The Settings window's model, one for the app, so the toolbar gear and the menu can pick its page.
     private(set) lazy var settingsWindow = SettingsModel(services: self)
-    /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile.
-    private(set) lazy var iCloud: ICloudSyncModel = {
+    /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile, so a test swaps in
+    /// one over a stubbed sync.
+    lazy var iCloud: ICloudSyncModel = {
         let sync = WorkspaceSync.iCloud(
             profile: profile,
             registry: workspaces,

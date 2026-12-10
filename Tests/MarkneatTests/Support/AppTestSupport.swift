@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 import UniformTypeIdentifiers
 @testable import MarkneatKit
 import MarkneatTestSupport
@@ -120,6 +121,14 @@ final class FakeSystem: AppSystem {
         return answersRestartToUpdate
     }
 
+    let stopSharing = StopSharingAsked()
+
+    func askToStopSharing(_ message: String, detail: String) -> Bool {
+        stopSharing.questions.append(StopSharingAsked.Question(message: message, detail: detail))
+        stopSharing.whileAsking?()
+        return stopSharing.answer
+    }
+
     /// A share sheet shown, with what it offers beside macOS's own and how the person picks one.
     struct SharingPickerShown {
         let item: NSItemProvider
@@ -159,7 +168,8 @@ struct TestApp {
     init(
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
-        summarizer: any DocumentSummarizer = UnavailableSummarizer()
+        summarizer: any DocumentSummarizer = UnavailableSummarizer(),
+        sharesNotes: Bool = false
     ) {
         services = AppServices(
             profile: profile,
@@ -170,7 +180,8 @@ struct TestApp {
             updates: updates,
             updateHelper: updateHelper,
             fontChanges: fontChanges,
-            summarizer: summarizer
+            summarizer: summarizer,
+            sharesNotes: sharesNotes
         )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }
@@ -237,4 +248,19 @@ extension WorkspaceWindowModel {
         watch("")
         return watches
     }
+}
+
+/// The stop-sharing questions asked, observed so a test can wait for one, and the answer each gets.
+@MainActor
+@Observable
+final class StopSharingAsked {
+    struct Question: Equatable {
+        let message: String
+        let detail: String
+    }
+
+    var questions: [Question] = []
+    var answer = false
+    /// What happens while an alert is up, as a modal run loop goes on.
+    @ObservationIgnored var whileAsking: (() -> Void)?
 }

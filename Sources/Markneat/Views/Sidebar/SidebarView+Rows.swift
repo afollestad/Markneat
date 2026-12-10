@@ -25,7 +25,14 @@ struct SidebarNodeRow: View, Equatable {
                 SidebarFolderContents(folder: node.relativePath, depth: depth + 1, model: model)
             }
         case .markdown, .other:
-            SidebarFileRow(node: node, depth: depth, summary: model.summary(for: node), tags: model.tags(for: node), model: model)
+            SidebarFileRow(
+                node: node,
+                depth: depth,
+                summary: model.summary(for: node),
+                tags: model.tags(for: node),
+                audience: model.sharedAudience(for: node),
+                model: model
+            )
         }
     }
 
@@ -74,6 +81,7 @@ struct SidebarFileRow: View, Equatable {
     let depth: Int
     let summary: FileSummary?
     let tags: FileTags?
+    let audience: ShareAudience?
     /// Shown dimmed after the name, in a list of notes from all over the workspace; `nil` in the tree.
     var folder: String?
     let model: WorkspaceWindowModel
@@ -83,19 +91,23 @@ struct SidebarFileRow: View, Equatable {
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
         lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.summary === rhs.summary && lhs.tags === rhs.tags
-            && lhs.folder == rhs.folder && lhs.model === rhs.model
+            && lhs.audience == rhs.audience && lhs.folder == rhs.folder && lhs.model === rhs.model
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             // The pill centers on the name alone, in line with the folder toggles, never across both lines.
             HStack(spacing: SidebarNodeRow.pillSpacing) {
-                SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
-                    Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
+                if let audience {
+                    SidebarSharedPill(audience: audience)
+                } else {
+                    SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
+                        Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
+                    }
+                    .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
                 SidebarRowName(node: node, model: model)
                     // Shown only with Show All Files, and dimmed, since Markneat opens only Markdown.
                     .opacity(node.kind == .other ? 0.5 : 1)
@@ -226,6 +238,24 @@ struct SidebarPill<Content: View>: View {
                 RoundedRectangle(cornerRadius: AppMetrics.badgeCornerRadius, style: .continuous)
                     .fill(BadgeTint(color: tint).opacity(fillOpacity))
             )
+    }
+}
+
+private struct SidebarSharedPill: View {
+    let audience: ShareAudience
+    @Environment(\.appAccent) private var accent
+
+    var body: some View {
+        let tint = Color(nsColor: accent)
+        let words = audience.description.map { "Shared with \($0)" } ?? "Shared"
+        SidebarPill(tint: tint) {
+            Image(systemName: "person.2.fill")
+                .font(.system(size: 7, weight: .semibold))
+                .foregroundStyle(BadgeTint(color: tint))
+        }
+        .help(words)
+        .accessibilityElement()
+        .accessibilityLabel(words)
     }
 }
 

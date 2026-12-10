@@ -394,6 +394,7 @@ extension WorkspaceWindowModel {
         let oldRealPath = openFileRealPath
         openFileRealPath = FileTreeLister.realPath(of: url)
         services.workspaceState.itemMoved(from: old, to: path, in: workspace)
+        services.iCloud.itemMoved(from: old, to: path, in: workspace)
         // Moved by another app too: its editor's tags and task count follow it.
         tagIndex?.itemMoved(from: old, to: path)
         openFileTasksMoved(from: oldRealPath)

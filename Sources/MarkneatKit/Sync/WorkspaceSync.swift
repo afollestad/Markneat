@@ -17,7 +17,7 @@ public final class WorkspaceSync {
     public internal(set) var issues: [String] = []
     /// Workspaces another Mac deleted, waiting for the person to confirm here (`confirmDeletion(of:_:)`).
     public internal(set) var awaitingConfirmation: [WorkspaceID] = []
-    /// Deletions made here that would stop sharing, waiting for the person (`answer(_:stopSharing:)`).
+    /// Deletions made here that would stop sharing, waiting for the person (`answer(_:)`).
     public internal(set) var stopSharingQuestions: [StopSharingQuestion] = []
     /// Workspaces that stay on this Mac and no longer sync.
     public internal(set) var detachedWorkspaces: Set<WorkspaceID> = []
