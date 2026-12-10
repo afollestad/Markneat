@@ -78,16 +78,16 @@ final class SyncBaseStore {
     }
 
     /// Records `base` as what this Mac and the server now agree `id` holds, keeping the server's version when `base`
-    /// carries none.
+    /// carries none; one with neither is a record made here, never saved.
     func setBase(_ id: SyncRecordID, _ base: Base) {
         var base = base
         let earlier = self.base(id)
         noteAgreedFolder(id, at: base.path, from: earlier?.path)
-        if base.systemFields == nil {
-            base.systemFields = earlier?.systemFields
-            base.changeTag = earlier?.changeTag
-            base.parent = earlier?.parent
-            base.shareName = earlier?.shareName
+        if base.systemFields == nil, let earlier {
+            base.systemFields = earlier.systemFields
+            base.changeTag = earlier.changeTag
+            base.parent = earlier.parent
+            base.shareName = earlier.shareName
         }
         changeRecords(in: id.zone) { records in
             records.bases[id.name] = base

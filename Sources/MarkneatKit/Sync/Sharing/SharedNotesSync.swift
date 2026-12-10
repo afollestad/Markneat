@@ -39,6 +39,8 @@ final class SharedNotesSync {
     var failedSends: [SyncRecordID: String] = [:]
     /// Saves whose result never came, so their version may yet come back from the server as another's would.
     var unconfirmed: [SyncRecordID: [UnconfirmedSave]] = [:]
+    /// Images claimed for shared notes, kept while they're written (`takeImports`).
+    let imports = SharedImports()
 
     init(sync: WorkspaceSync, transport: any SyncTransport) {
         self.sync = sync
@@ -87,6 +89,7 @@ final class SharedNotesSync {
         refused = []
         failedSends = [:]
         unconfirmed = [:]
+        _ = imports.take()
     }
 
     /// Writes the store. Records held only in memory are fetched again whole next time.
@@ -287,6 +290,7 @@ extension SharedNotesSync: SyncClaimSource {
         guard let store else {
             return nil
         }
+        takeImports()
         if store.state.recordsLost, !lossAwaitsHeld || workspacesAwaitingHeld().contains(workspace) {
             return nil
         }
@@ -302,6 +306,13 @@ extension SharedNotesSync: SyncClaimSource {
         for (id, entry) in found {
             if let entry {
                 store.setEntry(id, entry)
+            } else if isNew(id) {
+                // Never sent: let go only once its file is gone, as a listing made before its write finished misses it.
+                let folder = sync.registry.intactDirectory(for: workspace)
+                if let path = store.entry(id)?.path, let folder, !FileManager.default.fileExists(atPath: folder.appendingPathComponent(path).path) {
+                    store.setEntry(id, nil)
+                    store.removeBase(id)
+                }
             } else if store.base(id)?.changeTag != nil {
                 // Asked once: one a whole fetch can't write again, as outside its note's folder now, would ask at every compare.
                 store.forgetChangeTag(of: id)

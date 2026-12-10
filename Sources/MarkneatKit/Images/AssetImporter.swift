@@ -2,7 +2,8 @@ import Foundation
 
 /// Brings a dropped, pasted, or chosen image into reach of the document it goes into, and says what to write as its
 /// source. A file already in the document's folder (or under it) is pointed at where it is; anything else is copied into
-/// an `assets` folder beside the document, under a name a Markdown destination holds without escaping.
+/// an `assets` folder beside the document, under a name a Markdown destination holds without escaping. A note shared
+/// with this account takes its copies into its share (`AssetClaim`).
 public enum AssetImporter {
     public static let folderName = "assets"
 
@@ -19,21 +20,25 @@ public enum AssetImporter {
     /// copied as the file it points at: a link's relative target would point nowhere from `assets`. Blocks while it
     /// copies, which for a large file, or one a cloud provider has to download first, can take long: `progress` counts
     /// its bytes (`byteCount(of:into:)`) and stops it.
-    public static func importFile(_ file: URL, into documentDirectory: URL, progress: CopyProgress? = nil) throws -> Imported {
-        if let path = relativePath(of: file, from: documentDirectory) {
+    public static func importFile(
+        _ file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil, progress: CopyProgress? = nil
+    ) throws -> Imported {
+        if let path = pointedAt(file, from: documentDirectory, claim: claim) {
             return Imported(source: path, copy: nil, madeFolder: false)
         }
-        return try copyFile(file, into: documentDirectory, progress: progress)
+        return try copyFile(file, into: documentDirectory, claim: claim, progress: progress)
     }
 
     /// `importFile`'s copy, made even of a file already under `documentDirectory`.
-    static func copyFile(_ file: URL, into documentDirectory: URL, progress: CopyProgress? = nil) throws -> Imported {
+    static func copyFile(
+        _ file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil, progress: CopyProgress? = nil
+    ) throws -> Imported {
         let original = file.resolvingSymlinksInPath()
         let stem = sanitizedStem(file.deletingPathExtension().lastPathComponent)
         // A link's own name may have no extension where the file it points at does.
         let pathExtension = (file.pathExtension.isEmpty ? original.pathExtension : file.pathExtension).lowercased()
-        let (destination, madeFolder) = try uniqueDestination(stem: stem, pathExtension: pathExtension, in: documentDirectory)
-        try making(destination, madeFolder: madeFolder) {
+        let (destination, madeFolder) = try uniqueDestination(stem: stem, pathExtension: pathExtension, claim: claim, in: documentDirectory)
+        try making(destination, madeFolder: madeFolder, claim: claim) {
             try CoordinatedFiles.copy(original, to: destination, progress: progress)
         }
         progress?.advance(by: Int64((try? original.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
@@ -42,8 +47,8 @@ public enum AssetImporter {
 
     /// The bytes importing `file` into `documentDirectory` copies (`importFile`): none for a file already under it.
     /// A file a cloud provider has evicted still has its size.
-    public static func byteCount(of file: URL, into documentDirectory: URL) -> Int64 {
-        guard relativePath(of: file, from: documentDirectory) == nil,
+    public static func byteCount(of file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil) -> Int64 {
+        guard pointedAt(file, from: documentDirectory, claim: claim) == nil,
               let size = try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]).fileSize else {
             return 0
         }
@@ -53,12 +58,13 @@ public enum AssetImporter {
     /// The source to write for image `data` (a pasted screenshot), saved as `name.pathExtension` in the document's
     /// `assets` folder; `progress` counts its bytes once it's written.
     public static func importData(
-        _ data: Data, named name: String, pathExtension: String, into documentDirectory: URL, progress: CopyProgress? = nil
+        _ data: Data, named name: String, pathExtension: String, into documentDirectory: URL, claim: (any AssetClaim)? = nil,
+        progress: CopyProgress? = nil
     ) throws -> Imported {
         let (destination, madeFolder) = try uniqueDestination(
-            stem: sanitizedStem(name), pathExtension: pathExtension.lowercased(), in: documentDirectory
+            stem: sanitizedStem(name), pathExtension: pathExtension.lowercased(), claim: claim, in: documentDirectory
         )
-        try making(destination, madeFolder: madeFolder) {
+        try making(destination, madeFolder: madeFolder, claim: claim) {
             try CoordinatedFiles.write(data, to: destination)
         }
         progress?.advance(by: Int64(data.count))
@@ -74,8 +80,16 @@ public enum AssetImporter {
         Set(images.filter(\.madeFolder).compactMap { $0.copy?.deletingLastPathComponent() }).forEach(removeIfEmpty)
     }
 
-    /// Runs `make`, which makes `destination`; if it fails, the `assets` folder made for it goes too, when empty.
-    private static func making(_ destination: URL, madeFolder: Bool, _ make: () throws -> Void) throws {
+    /// The source pointing at `file` where it is: under the document's folder, and in its share when it has one.
+    private static func pointedAt(_ file: URL, from documentDirectory: URL, claim: (any AssetClaim)?) -> String? {
+        relativePath(of: file, from: documentDirectory).flatMap { claim?.holds(file) == false ? nil : $0 }
+    }
+
+    /// Runs `make`, which makes `destination`, claimed for `claim` first; if it fails, the `assets` folder made for it
+    /// goes too, when empty.
+    private static func making(_ destination: URL, madeFolder: Bool, claim: (any AssetClaim)?, _ make: () throws -> Void) throws {
+        claim?.claim(destination)
+        defer { claim?.settle(destination) }
         do {
             try make()
         } catch {
@@ -128,7 +142,10 @@ public enum AssetImporter {
     }
 
     /// A name in the document's `assets` folder nothing has, and whether the folder had to be made for it.
-    private static func uniqueDestination(stem: String, pathExtension: String, in documentDirectory: URL) throws -> (URL, madeFolder: Bool) {
+    private static func uniqueDestination(
+        stem: String, pathExtension: String, claim: (any AssetClaim)?, in documentDirectory: URL
+    ) throws -> (URL, madeFolder: Bool) {
+        let stem = claim.map { "\(stem)-\($0.nameSuffix())" } ?? stem
         let folder = documentDirectory.appendingPathComponent(folderName, isDirectory: true)
         let madeFolder = !FileManager.default.fileExists(atPath: folder.path)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -142,4 +159,17 @@ public enum AssetImporter {
         }
         return (candidate, madeFolder)
     }
+}
+
+/// Takes the copies `AssetImporter` makes for a note shared with this account into its share (`WorkspaceSync.assetClaim`),
+/// so they go to its owner rather than into this account's own iCloud. Called from whatever thread imports.
+public protocol AssetClaim: Sendable {
+    /// Whether `file`, under the note's folder, is in the share already, so the note may point at it where it is.
+    func holds(_ file: URL) -> Bool
+    /// What each copy's name ends with, so it lands on nothing its owner keeps beside the note that this Mac never sees.
+    func nameSuffix() -> String
+    /// Claims `file`, named but not yet written, so sync never takes it for this account's own.
+    func claim(_ file: URL)
+    /// `file`'s write ended, written or not.
+    func settle(_ file: URL)
 }

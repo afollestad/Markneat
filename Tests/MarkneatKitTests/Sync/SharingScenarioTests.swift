@@ -185,6 +185,21 @@ extension SharingScenario {
                 #expect(text == "Zero\nOne P\nTwo B\n")
             })
         ]),
+        SharingScenario(name: "A participant pastes an image into a shared note", macs: withParticipant, steps: [
+            .write("# Plan\n", "Trip/Plan.md", on: "Mac A"),
+            .share("Trip/Plan.md"),
+            Step(name: "P pastes an image", action: { world in
+                let macP = try world.mac("Mac P")
+                let claim = try #require(macP.sync.assetClaim(for: macP.folder().appendingPathComponent("Plan.md")))
+                let source = try AssetImporter.importData(Data("png".utf8), named: "", pathExtension: "png", into: macP.folder(), claim: claim).source
+                try macP.write("# Plan\n\n![](\(source))\n", "Plan.md")
+            }, expect: { world in
+                let macB = try world.mac("Mac B")
+                let image = try #require(macB.files().keys.first { $0.hasPrefix("Trip/assets/image-") })
+                #expect(macB.read(image) == "png")
+                try expectParent(of: image, is: "Trip/Plan.md", in: world)
+            })
+        ]),
         SharingScenario(name: "A participant's edit after the share became view only", macs: withParticipant, steps: [
             .write("# Plan\n", "Plan.md", on: "Mac A"),
             .share("Plan.md"),

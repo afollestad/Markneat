@@ -228,6 +228,14 @@ extension SharedNotesSync {
     /// again with a whole fetch, and the file here goes beside it as the person's own (`applyOverLocal`).
     private func refuse(_ id: SyncRecordID) {
         SyncLog.logger.notice("A shared note refused a change from this account")
+        if isNew(id), let store {
+            // Nothing of it reaches the share, so it stays this account's own.
+            let workspace = root(of: id).flatMap(placed)?.workspace
+            store.setEntry(id, nil)
+            store.removeBase(id)
+            claimsChanged(in: workspace.map { [$0] } ?? [])
+            return
+        }
         refused.insert(id)
         store?.forgetChangeTag(of: id)
         requestRefetch()

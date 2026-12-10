@@ -1,0 +1,152 @@
+import Foundation
+import Synchronization
+
+extension WorkspaceSync {
+    /// What takes the images brought into the note at `document` into its share, when another person shares it with this
+    /// account; `nil` for any other note.
+    public func assetClaim(for document: URL) -> (any AssetClaim)? {
+        shared?.assetClaim(for: document)
+    }
+}
+
+/// Images brought into notes shared with this account: each joins its note's share as a new file, at the path it would
+/// have in its owner's workspace, and goes out as other changes here do (`send`).
+extension SharedNotesSync {
+    func assetClaim(for document: URL) -> (any AssetClaim)? {
+        guard let store, sync.syncsWorkspaces else {
+            return nil
+        }
+        for workspace in sync.registry.workspaces.map(\.id) where sync.isSyncable(workspace) {
+            guard let folder = sync.registry.intactDirectory(for: workspace),
+                  let path = SharedAssetClaim.path(of: document, in: folder)?.lowercased() else {
+                continue
+            }
+            let entries = entries(in: workspace)
+            guard let root = entries.first(where: { $0.value.path.lowercased() == path && store.base($0.key)?.shareName != nil })?.key else {
+                return nil
+            }
+            let members = entries.filter { self.root(of: $0.key) == root }.values.map { $0.path.lowercased() }
+            return SharedAssetClaim(imports: imports, root: root, workspace: workspace, folder: folder, members: Set(members)) { [weak self] in
+                Task { @MainActor in
+                    self?.takeImports()
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Takes the images claimed since into the store, as files never saved; one whose note is no longer placed where it
+    /// went stays this account's own.
+    func takeImports() {
+        guard let store else {
+            _ = imports.take()
+            return
+        }
+        var taken = false
+        for claimed in imports.take() where store.base(claimed.id) == nil {
+            guard placed(claimed.root)?.workspace == claimed.workspace, let note = store.base(claimed.root), note.shareName != nil,
+                  let notePath = note.path, let here = store.entry(claimed.root)?.path,
+                  let relative = Self.relative(claimed.path, to: (here as NSString).deletingLastPathComponent) else {
+                continue
+            }
+            let ownerFolder = (notePath as NSString).deletingLastPathComponent
+            var base = SyncBaseStore.Base()
+            base.path = ownerFolder.isEmpty ? relative : ownerFolder + "/" + relative
+            base.name = (claimed.path as NSString).lastPathComponent
+            base.parent = claimed.root.name
+            store.setBase(claimed.id, base)
+            store.setEntry(claimed.id, SyncBaseStore.Entry(path: claimed.path, isFolder: false))
+            taken = true
+        }
+        if taken {
+            // At once, as `transport(didFetch:)` saves.
+            store.save()
+        }
+    }
+
+    /// Whether `id` was made here and never saved, so the server has nothing of it.
+    func isNew(_ id: SyncRecordID) -> Bool {
+        store?.base(id).map { $0.systemFields == nil } ?? false
+    }
+}
+
+/// The images claimed for notes shared with this account, from whatever thread imports them until the main actor takes
+/// them into the store (`SharedNotesSync.takeImports`).
+final class SharedImports: Sendable {
+    struct Claimed: Sendable {
+        let id: SyncRecordID
+        let root: SyncRecordID
+        let workspace: WorkspaceID
+        /// Its path in the workspace here.
+        let path: String
+        /// Taken again at each compare while it's written, as one may find nothing there yet (`claimsFound`).
+        var writing = true
+    }
+
+    private let claimed = Mutex<[Claimed]>([])
+
+    func claim(_ claim: Claimed) {
+        claimed.withLock { $0.append(claim) }
+    }
+
+    func settle(_ path: String, in workspace: WorkspaceID) {
+        claimed.withLock { claimed in
+            for index in claimed.indices where claimed[index].workspace == workspace && claimed[index].path == path {
+                claimed[index].writing = false
+            }
+        }
+    }
+
+    /// Every claim made; those written are forgotten here, the store holding them from now.
+    func take() -> [Claimed] {
+        claimed.withLock { claimed in
+            defer { claimed.removeAll { !$0.writing } }
+            return claimed
+        }
+    }
+}
+
+/// `AssetClaim` for one note shared with this account.
+private struct SharedAssetClaim: AssetClaim {
+    let imports: SharedImports
+    let root: SyncRecordID
+    let workspace: WorkspaceID
+    /// The workspace's folder.
+    let folder: URL
+    /// The share's files here, lowercased paths in the workspace.
+    let members: Set<String>
+    /// Has the store take what's claimed.
+    let taken: @Sendable () -> Void
+
+    func holds(_ file: URL) -> Bool {
+        Self.path(of: file, in: folder).map { members.contains($0.lowercased()) } ?? false
+    }
+
+    func nameSuffix() -> String {
+        String(UUID().uuidString.lowercased().prefix(8))
+    }
+
+    func claim(_ file: URL) {
+        if let path = Self.path(of: file, in: folder) {
+            imports.claim(SharedImports.Claimed(id: .make(.file, in: root.zone), root: root, workspace: workspace, path: path))
+        }
+    }
+
+    func settle(_ file: URL) {
+        if let path = Self.path(of: file, in: folder) {
+            imports.settle(path, in: workspace)
+        }
+        taken()
+    }
+
+    /// `file`'s path in `folder`, when it's inside it. Its own folder is resolved rather than itself, which resolves no
+    /// link (`/var`) while it isn't written yet.
+    static func path(of file: URL, in folder: URL) -> String? {
+        let file = file.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.pathComponents + [file.lastPathComponent]
+        let folder = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        guard file.count > folder.count, Array(file.prefix(folder.count)) == folder else {
+            return nil
+        }
+        return file.dropFirst(folder.count).joined(separator: "/")
+    }
+}

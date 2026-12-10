@@ -24,7 +24,7 @@ extension SharedNotesSync {
         var deleted = Set(fetched.deleted)
         if fetched.isWhole {
             let present = Set(fetched.changed.map(\.id))
-            deleted.formUnion(store.baseIDs(in: fetched.zone).filter { !present.contains($0) })
+            deleted.formUnion(store.baseIDs(in: fetched.zone).filter { !present.contains($0) && !isNew($0) })
             let skipped = Array(held.records.keys) + newer.keys
             deleted.formUnion(skipped.filter { $0.zone == fetched.zone && !present.contains($0) })
         }
@@ -454,7 +454,7 @@ extension SharedNotesSync {
     }
 
     /// `path` relative to `folder`, or `nil` outside it.
-    private static func relative(_ path: String, to folder: String) -> String? {
+    static func relative(_ path: String, to folder: String) -> String? {
         guard !folder.isEmpty else {
             return path
         }

@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatTestSupport
+import Synchronization
 import Testing
 
 @testable import MarkneatKit
@@ -257,6 +258,25 @@ struct ImageTests {
         #expect(try AssetImporter.importFile(bare, into: documents).source == "assets/photo.png")
     }
 
+    @Test
+    func aClaimedCopyIsClaimedBeforeItsWrittenAndNamedApart() throws {
+        let root = try TemporaryFolder()
+        defer { root.cleanUp() }
+        let documents = root.url.appendingPathComponent("Notes", isDirectory: true)
+        let member = try root.write("m", to: "Notes/map.png")
+        let other = try root.write("o", to: "Notes/photo.png")
+        let claim = RecordingClaim(members: [member.lastPathComponent])
+
+        #expect(try AssetImporter.importFile(member, into: documents, claim: claim).source == "map.png")
+        let copied = try AssetImporter.importFile(other, into: documents, claim: claim)
+        #expect(copied.source == "assets/photo-x1.png", "Copied, as not in the share")
+        let pasted = try AssetImporter.importData(Data([5]), named: "", pathExtension: "png", into: documents, claim: claim)
+        #expect(pasted.source == "assets/image-x1.png")
+        #expect(claim.events == [
+            "claim photo-x1.png (absent)", "settle photo-x1.png (present)", "claim image-x1.png (absent)", "settle image-x1.png (present)"
+        ])
+    }
+
     /// A file beside the document whose name holds `#` or `?` is pointed at with them encoded, and resolves back to it.
     @Test
     func specialCharactersInALocalNameSurvive() throws {
@@ -319,5 +339,40 @@ struct ImageTests {
         #expect(resized)
         #expect(String(utf8: saved.bytes) == "<img src=\"a.png\" alt=\"a\" title=\"multi&#10;line title\" width=\"20\" height=\"10\">\n")
         #expect(!saved.isReparsed && saved.unverified.isEmpty)
+    }
+}
+
+/// Records what `AssetImporter` asks of a claim, and whether the file was there then.
+private final class RecordingClaim: AssetClaim {
+    let members: Set<String>
+    private let recorded = Mutex<[String]>([])
+
+    init(members: Set<String>) {
+        self.members = members
+    }
+
+    var events: [String] {
+        recorded.withLock(\.self)
+    }
+
+    func holds(_ file: URL) -> Bool {
+        members.contains(file.lastPathComponent)
+    }
+
+    func nameSuffix() -> String {
+        "x1"
+    }
+
+    func claim(_ file: URL) {
+        record("claim", file)
+    }
+
+    func settle(_ file: URL) {
+        record("settle", file)
+    }
+
+    private func record(_ event: String, _ file: URL) {
+        let state = FileManager.default.fileExists(atPath: file.path) ? "present" : "absent"
+        recorded.withLock { $0.append("\(event) \(file.lastPathComponent) (\(state))") }
     }
 }

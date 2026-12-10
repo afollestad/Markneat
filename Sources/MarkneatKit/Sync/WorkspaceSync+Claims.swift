@@ -113,7 +113,8 @@ extension WorkspaceSync {
         }
         let claimed = Set(matched.values.map { $0.path.lowercased() })
         let rest = items.filter { $0.isFolder || !claimed.contains($0.path.lowercased()) }
-        let onlyClaims = Self.foldersHoldingOnly(claimed, among: rest, own: ownPaths, ownFileIDs: ownFileIDs)
+        // A claim not found yet counts too: an image's folder is made before its copy, which may take long.
+        let onlyClaims = Self.foldersHoldingOnly(claimed.union(claimPaths), among: rest, own: ownPaths, ownFileIDs: ownFileIDs)
         return rest.filter { !($0.isFolder && onlyClaims.contains($0.path.lowercased())) }
     }
 
