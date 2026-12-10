@@ -78,6 +78,7 @@ extension WorkspaceSync {
             resendFailures()
         }
         await transport.sendChanges()
+        await shared?.send(retryingFailures: retryingFailures)
         guard attempt == connection else {
             return
         }

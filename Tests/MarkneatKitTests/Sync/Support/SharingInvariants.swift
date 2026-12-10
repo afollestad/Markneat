@@ -11,6 +11,7 @@ enum SharingInvariants {
             + sharedNotesMatchTheirOwners(world)
             + trashTracesToAStep(world)
             + participantsWriteOnlyNotes(world)
+            + refusedEditsStayWithTheirAccount(world)
             + sharesHoldTheirMedia(world)
             + nothingIsHeldBackUnexpectedly(world)
     }
@@ -119,6 +120,37 @@ enum SharingInvariants {
                 transport.deletions > 0 ? "writes: \(account) deleted \(transport.deletions) records" : nil
             ].compactMap(\.self)
         }
+    }
+
+    /// The last content each share refused of a file is in a file of the account's own on one of its Macs, or a copy of
+    /// that file is, as when the person changed it again before it went beside the owner's version.
+    static func refusedEditsStayWithTheirAccount(_ world: SharingWorld) -> [String] {
+        var violations: [String] = []
+        for transport in world.sharedTransports {
+            let account = transport.home.account
+            var last: [SyncRecordID: SyncRecord] = [:]
+            for record in transport.refused where record.content != nil {
+                last[record.id] = record
+            }
+            let macs = world.macs.filter { $0.cloud.account == account }
+            for (id, record) in last.sorted(by: { $0.key < $1.key }) {
+                let text = record.content?.data().flatMap { String(bytes: $0, encoding: .utf8) }
+                let path = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)?.path ?? ""
+                let copy = ((path as NSString).lastPathComponent as NSString).deletingPathExtension + " (Your Changes)"
+                let kept = macs.contains { mac in
+                    mac.registry.workspaces.contains { workspace in
+                        let claimed = mac.claimedPaths(in: workspace.id)
+                        return mac.files(in: workspace.id).contains { file in
+                            !claimed.contains(file.key) && (file.value == text || (file.key as NSString).lastPathComponent.hasPrefix(copy))
+                        }
+                    }
+                }
+                if !kept {
+                    violations.append("refused: \(account ?? "") lost its refused change to \(id)")
+                }
+            }
+        }
+        return violations
     }
 
     /// A share holds one level, a note and its media, and each medium a shared note shows from its folder or below is

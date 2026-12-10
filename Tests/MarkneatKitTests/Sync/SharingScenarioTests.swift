@@ -166,6 +166,38 @@ extension SharingScenario {
                 #expect(macP.read("Media/map.png") == "new map")
             })
         ]),
+        SharingScenario(name: "A participant edits and renames a shared note", macs: withParticipant, steps: [
+            .write("One\nTwo\n", "Trip/Plan.md", on: "Mac A"),
+            .share("Trip/Plan.md"),
+            .write("One P\nTwo\n", "Plan.md", on: "Mac P"),
+            Step(name: "Edits at once", action: { world in
+                try world.mac("Mac B").write("One P\nTwo B\n", "Trip/Plan.md")
+                try world.mac("Mac P").write("Zero\nOne P\nTwo\n", "Plan.md")
+            }, expect: { world in
+                let text = try world.mac("Mac A").read("Trip/Plan.md")
+                #expect(text == "Zero\nOne P\nTwo B\n")
+            }),
+            Step(name: "P renames it", action: { world in
+                try world.mac("Mac P").move("Plan.md", to: "Roadmap.md")
+            }, expect: { world in
+                try expectShared("Trip/Roadmap.md", in: world)
+                let text = try world.mac("Mac B").read("Trip/Roadmap.md")
+                #expect(text == "Zero\nOne P\nTwo B\n")
+            })
+        ]),
+        SharingScenario(name: "A participant's edit after the share became view only", macs: withParticipant, steps: [
+            .write("# Plan\n", "Plan.md", on: "Mac A"),
+            .share("Plan.md"),
+            Step(name: "View only, then P edits", action: { world in
+                let root = try #require(world.owner.fileID("Plan.md"))
+                try world.owner.setPermission(.readOnly, of: "participant", in: #require(world.owner.record(root)?.shareName))
+                try world.mac("Mac P").write("# Mine\n", "Plan.md")
+            }, expect: { world in
+                let macP = try world.mac("Mac P")
+                #expect(macP.read("Plan.md") == "# Plan\n")
+                #expect(macP.read("Plan (Your Changes).md") == "# Mine\n")
+            })
+        ]),
         SharingScenario(name: "The owner moves a shared note to another workspace", macs: ownerMacs, steps: [
             .write("# Plan\n", "Plan.md", on: "Mac A"),
             Step(name: "A makes Work") { world in

@@ -14,9 +14,9 @@ final class SharingWorld {
     var expectedDeferrals: [String: Set<WorkspaceID>] = [:]
     /// Shared databases a test reaches apart from its Macs'.
     private var addedTransports: [SyncTestSharedTransport] = []
-    /// The shared databases the Macs reach, as each runs now, whose attempts the invariants judge.
+    /// The shared databases the Macs reached, across restarts too, whose attempts the invariants judge.
     var sharedTransports: [SyncTestSharedTransport] {
-        macs.compactMap(\.sharedTransport) + addedTransports
+        macs.flatMap { $0.earlierSharedTransports + ($0.sharedTransport.map { [$0] } ?? []) } + addedTransports
     }
 
     /// Starts a Mac signed in to `account`, `configuring` it first.
@@ -42,22 +42,27 @@ final class SharingWorld {
         server.cloud(for: "owner")
     }
 
-    /// Syncs every Mac in turn until two rounds in a row change nothing on the server: each has fetched all there is,
-    /// then compared its folders once more, sending what that fetch left it to send, as a note's share's media. `false`
-    /// when that takes more than `rounds`.
+    /// Syncs every Mac in turn until two rounds in a row change nothing on the server and try no save there that it
+    /// refuses: each has fetched all there is, then compared its folders once more, sending what that fetch left it to
+    /// send, as a note's share's media. `false` when that takes more than `rounds`.
     func settle(rounds: Int = 10) async -> Bool {
         var quiet = 0
         for _ in 0..<rounds {
-            let before = server.timeline.sequence
+            let before = activity
             for mac in macs {
                 await mac.sync()
             }
-            quiet = server.timeline.sequence == before ? quiet + 1 : 0
+            quiet = activity == before ? quiet + 1 : 0
             if quiet == 2 {
                 return true
             }
         }
         return false
+    }
+
+    /// What the server did, and what participants tried there.
+    private var activity: [Int] {
+        [server.timeline.sequence] + sharedTransports.map(\.saves)
     }
 
     func cleanUp() {

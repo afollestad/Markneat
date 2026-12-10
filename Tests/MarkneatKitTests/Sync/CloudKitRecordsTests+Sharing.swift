@@ -93,4 +93,21 @@ extension CloudKitRecordsTests {
             return
         }
     }
+
+    @Test
+    func aFullQuotaInTheSharedDatabaseIsTheOwners() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let id = SyncRecordID(zone: zone, name: "file-1")
+        let sent = CloudKitRecords.ckRecord(SyncRecord(id: id, type: .file, payload: Data("{}".utf8)))
+        let error = CKError(.quotaExceeded)
+
+        guard case .failed(id, let shared, _) = CloudKitSendResults.saveFailure(of: id, sent, error, scope: .shared, staging: folder.url),
+              case .failed(id, let own, _) = CloudKitSendResults.saveFailure(of: id, sent, error, scope: .private, staging: folder.url) else {
+            Issue.record("Expected failures")
+            return
+        }
+        #expect(shared.contains("someone who shared a note with you"))
+        #expect(own.hasPrefix("Your iCloud storage is full"))
+    }
 }

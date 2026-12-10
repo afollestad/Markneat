@@ -44,13 +44,19 @@ struct SyncFileWriter {
     /// Saves `data`, `mac`'s version of the file at `path`, beside it as "Name (Conflict from Mac)", returning the copy's
     /// path, which has no record yet; `nil` when it couldn't be written.
     func writeConflictCopy(_ data: Data, beside path: String, from mac: String?) -> String? {
+        writeCopy(data, beside: path, labeled: Self.conflictLabel(from: mac))
+    }
+
+    /// Saves `data` beside the file at `path` as "Name (label)", returning the copy's path; `nil` when it couldn't be
+    /// written.
+    func writeCopy(_ data: Data, beside path: String, labeled label: String) -> String? {
         let url = root.appendingPathComponent(path)
-        let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: mac, pathExtension: url.pathExtension)
+        let stem = Self.copyStem(url.deletingPathExtension().lastPathComponent, labeled: label, pathExtension: url.pathExtension)
         let copy = FileNames.unique(stem: stem, pathExtension: url.pathExtension, in: url.deletingLastPathComponent())
         do {
             try CoordinatedFiles.write(data, to: copy)
         } catch {
-            report("Markneat couldn't save a conflict copy of “\(url.lastPathComponent)”. It tries again with the next sync.")
+            report("Markneat couldn't save a copy of “\(url.lastPathComponent)”. It tries again with the next sync.")
             return nil
         }
         return ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
@@ -58,8 +64,13 @@ struct SyncFileWriter {
 
     /// Whether a conflict copy from `mac` holding `digest` is beside `path` already (`writeConflictCopy`).
     func hasConflictCopy(of digest: String, beside path: String, from mac: String?) -> Bool {
+        hasCopy(of: digest, beside: path, labeled: Self.conflictLabel(from: mac))
+    }
+
+    /// Whether a copy labeled `label` holding `digest` is beside `path` already (`writeCopy`).
+    func hasCopy(of digest: String, beside path: String, labeled label: String) -> Bool {
         let url = root.appendingPathComponent(path)
-        let stem = Self.conflictStem(url.deletingPathExtension().lastPathComponent, from: mac, pathExtension: url.pathExtension)
+        let stem = Self.copyStem(url.deletingPathExtension().lastPathComponent, labeled: label, pathExtension: url.pathExtension)
         let siblings = (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
         return siblings.contains { sibling in
             sibling.pathExtension == url.pathExtension && FileNames.isVariant(sibling.deletingPathExtension().lastPathComponent, of: stem)
@@ -67,9 +78,8 @@ struct SyncFileWriter {
         }
     }
 
-    /// "Stem (Conflict from Mac)", shortened to leave a name the file system takes (255 bytes) with its extension and a
-    /// " N" to make it unique; a Mac's name can hold `/` or `:`, which a file name can't.
-    static func conflictStem(_ stem: String, from mac: String?, pathExtension: String) -> String {
+    /// "Conflict from Mac", the name shortened; a Mac's name can hold `/` or `:`, which a file name can't.
+    static func conflictLabel(from mac: String?) -> String {
         var name = (mac ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty {
@@ -78,7 +88,13 @@ struct SyncFileWriter {
         while name.utf8.count > 60 {
             name.removeLast()
         }
-        let suffix = " (Conflict from \(name))"
+        return "Conflict from \(name)"
+    }
+
+    /// "Stem (label)", shortened to leave a name the file system takes (255 bytes) with its extension and a " N" to make
+    /// it unique.
+    static func copyStem(_ stem: String, labeled label: String, pathExtension: String) -> String {
+        let suffix = " (\(label))"
         let room = 255 - (pathExtension.isEmpty ? 0 : pathExtension.utf8.count + 1) - 4 - suffix.utf8.count
         var shortened = stem
         while shortened.utf8.count > room, !shortened.isEmpty {

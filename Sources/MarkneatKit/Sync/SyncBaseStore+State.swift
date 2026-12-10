@@ -9,7 +9,7 @@ extension SyncBaseStore {
         var path: String?
         /// A file's content digest, or the digest of the settings payload.
         var digest: String?
-        /// A workspace's name.
+        /// A workspace's name; or a shared file's name here as sync last placed it, which differs once the person renamed it.
         var name: String?
         /// The server's version, opaque.
         var systemFields: Data?
@@ -28,6 +28,9 @@ extension SyncBaseStore {
         /// `SyncRecord.parent` and `shareName` as the server's version holds them.
         var parent: String?
         var shareName: String?
+        /// When a shared file took its path: its version's `SyncPayloads.File.placedAt`, else that version's own time, so
+        /// every Mac reads it alike (`WorkspaceSync.yields`).
+        var placedAt: Date?
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {
@@ -36,6 +39,11 @@ extension SyncBaseStore {
             base.changeTag = record.changeTag
             base.parent = record.parent
             base.shareName = record.shareName
+            if record.parent == nil, record.shareName == nil {
+                base.placedAt = nil
+            } else if let file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload) {
+                base.placedAt = file.placedAt ?? record.trustedEditedAt
+            }
             if record.type == .workspace {
                 base.createdAt = record.serverCreatedAt
             }

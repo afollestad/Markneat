@@ -31,6 +31,14 @@ final class SharedNotesSync {
     var refetchAsked = false
     /// The workspaces the person picked for notes they accepted here, until each note arrives (`place`).
     var chosen: [SyncRecordID: WorkspaceID] = [:]
+    /// What each save under way carries, until its result.
+    var sent: [SyncRecordID: SharedSend] = [:]
+    /// Files whose change the share refused, whose owner's version comes again over them (`refuse`).
+    var refused: Set<SyncRecordID> = []
+    /// The digests whose save failed, sent again once the file changes or on Sync Now.
+    var failedSends: [SyncRecordID: String] = [:]
+    /// Saves whose result never came, so their version may yet come back from the server as another's would.
+    var unconfirmed: [SyncRecordID: [UnconfirmedSave]] = [:]
 
     init(sync: WorkspaceSync, transport: any SyncTransport) {
         self.sync = sync
@@ -75,6 +83,10 @@ final class SharedNotesSync {
         deliveredZones = []
         lossAwaitsHeld = false
         refetchFellShort = false
+        removeAllStaged()
+        refused = []
+        failedSends = [:]
+        unconfirmed = [:]
     }
 
     /// Writes the store. Records held only in memory are fetched again whole next time.
@@ -107,14 +119,14 @@ final class SharedNotesSync {
         store.save()
     }
 
-    /// Whether a sync would bring something here: a change held for a note placed here, as for unsaved edits, or a whole
-    /// fetch asked for, as by a file a compare didn't find, unless the last fell short of what asked for it.
+    /// Whether a sync would bring something here or send something; a whole fetch asked for counts only until one falls
+    /// short of what asked for it.
     var waits: Bool {
         guard sync.syncsWorkspaces else {
             return false
         }
         let heldHere = held.records.values.contains { placed(heldRoot(of: $0)) != nil }
-        return heldHere || store?.state.needsRefetch == true && !refetchFellShort
+        return heldHere || store?.state.needsRefetch == true && !refetchFellShort || !owed().isEmpty
     }
 
     /// The note whose share holds `record`, as the record names it.
@@ -184,13 +196,16 @@ final class SharedNotesSync {
 }
 
 extension SharedNotesSync: SyncTransportDelegate {
-    /// Nothing goes out from here yet: participants' edits aren't sent.
     func record(for id: SyncRecordID) -> SyncRecord? {
-        nil
+        outgoingRecord(for: id)
     }
 
+    /// Only saves of files: a participant never writes a zone.
     func shouldSend(_ change: SyncPendingChange) -> Bool {
-        false
+        guard case .save = change else {
+            return false
+        }
+        return store != nil && sync.syncsWorkspaces
     }
 
     func agreedChangeTag(for id: SyncRecordID) -> String? {
@@ -240,7 +255,9 @@ extension SharedNotesSync: SyncTransportDelegate {
         return store != nil
     }
 
-    func transport(didSend results: [SyncSendResult]) {}
+    func transport(didSend results: [SyncSendResult]) {
+        handleSent(results)
+    }
 
     func transportFetchFailed(_ message: String, lostChanges: Bool, offline: Bool) {
         SyncLog.logger.error("Shared fetch failed: \(message, privacy: .public)")

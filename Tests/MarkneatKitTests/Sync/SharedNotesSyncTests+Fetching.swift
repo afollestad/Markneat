@@ -60,23 +60,21 @@ extension SharedNotesSyncTests {
     }
 
     @Test
-    func aChangeThatCantBeWrittenKeepsOneCopyOfTheParticipantsOwn() async throws {
+    func aRefusedChangeThatCantBeWrittenOverKeepsOneCopyOfIt() async throws {
         try await share()
         let macP = try world.mac("Mac P")
         let url = try macP.write("# Mine\n", "Plan.md")
-        #expect(await world.settle())
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path) }
 
-        try world.mac("Mac A").write("# Plan 2\n", "Plan.md")
         _ = await world.settle(rounds: 4)
         #expect(macP.read("Plan.md") == "# Mine\n")
 
         try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path)
         #expect(await world.settle())
 
-        #expect(macP.read("Plan.md") == "# Plan 2\n")
-        #expect(Set(macP.files().keys) == ["Welcome.md", "Plan.md", "Plan (Conflict from Mac P).md"])
+        #expect(macP.read("Plan.md") == "# Plan\n")
+        #expect(Set(macP.files().keys) == ["Welcome.md", "Plan.md", "Plan (Your Changes).md"])
         expectNoViolations()
     }
 }

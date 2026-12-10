@@ -349,7 +349,8 @@ extension WorkspaceSync {
         let movedHere = base != nil && entry.path != base?.path && !place.folders.carried(base?.path, to: entry.path)
         var finalPath = entry.path
         if !movedHere, entry.path != path {
-            guard makeRoom(at: path, for: place.id, files: place.files), let moved = place.files.move(entry.path, to: path) else {
+            guard makeRoom(at: path, for: place.id, agreed: place.agreed, files: place.files),
+                  let moved = place.files.move(entry.path, to: path) else {
                 return false
             }
             finalPath = moved
@@ -417,13 +418,11 @@ extension WorkspaceSync {
         return place.files.write(place.incoming, at: path, id: place.id)
     }
 
-    /// Moves a synced file with a greater ID out of the way of the record moving to `path`, as every Mac decides alike:
-    /// otherwise two Macs that each moved a different file there keep moving the other's aside. One with a lesser ID, or
-    /// one never synced, stays, and the record moving goes beside it. `false` when the move failed.
-    private func makeRoom(at path: String, for id: SyncRecordID, files: SyncFileWriter) -> Bool {
+    /// Moves a synced file out of the way of the record moving to `path` (`yields`). `false` when the move failed.
+    private func makeRoom(at path: String, for id: SyncRecordID, agreed: SyncBaseStore.Base, files: SyncFileWriter) -> Bool {
         guard let occupant = files.store.entries(in: id.zone)
                   .first(where: { $0.key != id && !$0.value.isFolder && $0.value.path.lowercased() == path.lowercased() })?.key,
-              files.store.base(occupant) != nil, id < occupant else {
+              let held = files.store.base(occupant), Self.yields(occupant, held, to: id, agreed) else {
             return true
         }
         guard let moved = files.move(path, to: files.freePath(beside: path)) else {
@@ -437,8 +436,8 @@ extension WorkspaceSync {
     /// Nothing here holds the record's file: it's new, or was deleted here, which an edit from another Mac wins over. An
     /// item already at its path is the same file when it holds the same content; one never synced becomes this record's
     /// version here, the other kept as a conflict copy, unless it's claimed (`placeBesideClaim`); and of two synced records
-    /// claiming one path, the lesser ID keeps it, as every Mac decides alike, and the other moves to a free name. `false`
-    /// when a write or move it needed failed, or it waits (`placeBesideClaim`).
+    /// claiming one path, the one that `yields` moves to a free name. `false` when a write or move it needed failed, or it
+    /// waits (`placeBesideClaim`).
     private func placeNew(_ place: inout FilePlacement) -> Bool {
         let files = place.files
         let store = files.store
@@ -471,10 +470,10 @@ extension WorkspaceSync {
             }
             return applyOverLocal(&place, entry: entry, localDigest: digest)
         }
-        guard let occupantID else {
+        guard let occupantID, let held = store.base(occupantID) else {
             return false
         }
-        guard place.id < occupantID else {
+        guard Self.yields(occupantID, held, to: place.id, place.agreed) else {
             return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
         }
         guard let moved = files.move(path, to: files.freePath(beside: path)) else {
@@ -483,5 +482,18 @@ extension WorkspaceSync {
         files.setEntry(occupantID, path: moved)
         queueIfDiffering(occupantID)
         return files.write(place.incoming, at: path, id: place.id)
+    }
+
+    /// Whether the synced file `occupant` makes way for `id` moving onto its path, as every Mac decides alike: otherwise
+    /// two Macs that each moved a different file there keep moving the other's aside. A shared file yields to one outside
+    /// its share, which a participant who renamed it there never saw: of two shares' files the one placed later, so one
+    /// there before stays; else the greater ID.
+    private static func yields(
+        _ occupant: SyncRecordID, _ held: SyncBaseStore.Base, to id: SyncRecordID, _ agreed: SyncBaseStore.Base
+    ) -> Bool {
+        let shareRoot = { (name: String, base: SyncBaseStore.Base) in base.shareName != nil ? name : base.parent }
+        let (moving, staying) = (shareRoot(id.name, agreed), shareRoot(occupant.name, held))
+        let later = (held.placedAt ?? .distantPast, occupant.name) > (agreed.placedAt ?? .distantPast, id.name)
+        return moving == staying ? id < occupant : moving == nil || staying == nil ? staying != nil : later
     }
 }

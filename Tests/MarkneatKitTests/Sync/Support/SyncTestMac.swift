@@ -16,6 +16,8 @@ final class SyncTestMac {
     private(set) var transport: SyncTestTransport
     /// The shared database, on a Mac of a `SyncTestServer`'s.
     private(set) var sharedTransport: SyncTestSharedTransport?
+    /// The shared databases this Mac reached before it last restarted.
+    private(set) var earlierSharedTransports: [SyncTestSharedTransport] = []
     private(set) var sync: WorkspaceSync!
     /// How far this Mac's clock runs ahead of the true time, the server's.
     var clockOffset: TimeInterval = 0
@@ -72,6 +74,7 @@ final class SyncTestMac {
         registry = InternalWorkspaceRegistry(profile: profile)
         host.registry = registry
         transport = SyncTestTransport(cloud: cloud, staging: transport.staging)
+        earlierSharedTransports += sharedTransport.map { [$0] } ?? []
         sharedTransport = sharedTransport.map { SyncTestSharedTransport(server: $0.server, home: cloud, staging: $0.staging) }
         configuring(transport)
         sharedTransport.map(configuringShared)

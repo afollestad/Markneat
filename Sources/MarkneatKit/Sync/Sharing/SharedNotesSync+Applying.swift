@@ -8,6 +8,7 @@ extension SharedNotesSync {
         guard let store, case .shared = fetched.zone else {
             return
         }
+        noteUserName(from: fetched.shares)
         for record in fetched.changed {
             newer[record.id] = record.schemaVersion > SyncBaseStore.version ? heldRoot(of: record) : nil
         }
@@ -50,6 +51,13 @@ extension SharedNotesSync {
             touched.formUnion(applyShare(SyncRecordID(zone: fetched.zone, name: root), records))
         }
         claimsChanged(in: touched)
+    }
+
+    /// What this account's shared records name as their editor (`outgoingRecord`).
+    private func noteUserName(from shares: [SyncRecordID: SyncShareInfo?]) {
+        if let name = shares.values.lazy.compactMap({ $0?.userName }).first, sync.store?.state.userName != name {
+            sync.store?.update { $0.userName = name }
+        }
     }
 
     /// Ends a fetch: one whole tells which zones are gone, and makes what's claimed known again.
@@ -185,14 +193,20 @@ extension SharedNotesSync {
             return []
         }
         let noteFolder = (notePath as NSString).deletingLastPathComponent
+        let agreedFolder = base?.path.map { ($0 as NSString).deletingLastPathComponent }
+        // Beside the note as it sits here, which the person may have moved out of the placement's folder.
+        let here = store.entry(root).map { ($0.path as NSString).deletingLastPathComponent } ?? placement.folder
+        let local = { (path: String, folder: String) in
+            Self.relative(path, to: folder).map { here.isEmpty ? $0 : here + "/" + $0 }
+        }
         let files = sync.files(store, in: folder)
         var applied = false
         for record in records.sorted(by: { ($0.id == root ? 0 : 1, $0.id) < ($1.id == root ? 0 : 1, $1.id) }) {
-            guard let path = Self.path(of: record), let relative = Self.relative(path, to: noteFolder) else {
+            guard let path = Self.path(of: record), let target = local(path, noteFolder) else {
                 continue
             }
-            let local = placement.folder.isEmpty ? relative : placement.folder + "/" + relative
-            applied = applyFile(record, ownerPath: path, at: local, in: placement.workspace, files: files) || applied
+            let landing = Landing(path: target, agreed: store.base(record.id)?.path.flatMap { path in agreedFolder.flatMap { local(path, $0) } })
+            applied = applyFile(record, ownerPath: path, at: landing, in: placement.workspace, files: files) || applied
         }
         return applied ? [placement.workspace] : []
     }
@@ -244,9 +258,10 @@ extension SharedNotesSync {
         }
     }
 
-    /// Writes one record's file at `path`, or where it is here when only it moved here; whether what's claimed changed.
+    /// Writes one record's file at `landing`, or where it is here when only it moved here; whether what's claimed changed.
     /// Held while it's open with unsaved edits, or a write fails.
-    private func applyFile(_ record: SyncRecord, ownerPath: String, at path: String, in workspace: WorkspaceID, files: SyncFileWriter) -> Bool {
+    private func applyFile(_ record: SyncRecord, ownerPath: String, at landing: Landing, in workspace: WorkspaceID, files: SyncFileWriter) -> Bool {
+        let path = landing.path
         guard let store else {
             return false
         }
@@ -263,8 +278,14 @@ extension SharedNotesSync {
             requestRefetch()
             return false
         }
-        let arrival = Arrival(id: id, incoming: incoming, digest: SyncDigest.of(incoming), path: path, workspace: workspace, files: files)
-        let written = if let entry, let local = files.currentDigest(of: entry, id: id) {
+        let digest = SyncDigest.of(incoming)
+        let sent = refused.contains(id) ? [] : (unconfirmed[id] ?? []).filter { $0.digest == digest }
+        let arrival = Arrival(
+            id: id, incoming: incoming, digest: digest, ours: !sent.isEmpty, sentName: sent.last { $0.path == ownerPath }?.name, path: path,
+            agreedPath: landing.agreed, workspace: workspace, files: files
+        )
+        let local = entry.flatMap { files.currentDigest(of: $0, id: id) }
+        let written = if let entry, let local {
             applyOverLocal(arrival, entry: entry, local: local, moves: ownerPath != store.base(id)?.path)
         } else {
             placeNew(arrival)
@@ -275,12 +296,34 @@ extension SharedNotesSync {
             return store.entry(id) != entry
         }
         held.drop(id, keeping: content)
+        failedSends[id] = nil
+        unconfirmed[id] = nil
         if case .file(let staged) = content {
             try? FileManager.default.removeItem(at: staged)
         }
-        store.setBase(id, SyncBaseStore.Base(path: ownerPath, digest: arrival.digest).agreeing(with: record))
+        var base = WorkspaceSync.agreedBase(of: record)
+        base.path = ownerPath
+        base.digest = arrival.digest
+        base.name = local.flatMap { _ in arrival.sentName } ?? placedName(of: id, before: entry, theirs: (ownerPath as NSString).lastPathComponent)
+        store.setBase(id, base.agreeing(with: record))
         store.setBaseContent(SyncFileReader.mergeableText(incoming), for: id)
         return true
+    }
+
+    /// What `Base.name` becomes: the one before while a rename made here stays owed (`ownerPath`).
+    private func placedName(of id: SyncRecordID, before entry: SyncBaseStore.Entry?, theirs: String) -> String? {
+        let name = { (entry: SyncBaseStore.Entry?) in entry.map { ($0.path as NSString).lastPathComponent } }
+        let now = name(store?.entry(id))
+        guard let placed = store?.base(id)?.name, let before = name(entry), before != placed, now == before, now != theirs else {
+            return now
+        }
+        return placed
+    }
+
+    /// Where a record's file goes here, and where its agreed version did.
+    private struct Landing {
+        let path: String
+        let agreed: String?
     }
 
     /// One record's file arriving, and where it goes.
@@ -288,32 +331,86 @@ extension SharedNotesSync {
         let id: SyncRecordID
         let incoming: Data
         let digest: String
+        /// Its content is a save from here whose result never came, which what's here is as new as or newer than.
+        let ours: Bool
+        /// The name here that save had, when it holds the path too: what's here then isn't moved, and a later rename goes out.
+        let sentName: String?
         let path: String
+        let agreedPath: String?
         let workspace: WorkspaceID
         let files: SyncFileWriter
     }
 
     /// The file is here: moved to the arrival's path when its owner moved it (`moves`), so a move here stays otherwise,
-    /// then theirs, with a change made here kept beside it.
+    /// then theirs, merged by lines with a change made here, or with that change kept beside it when they can't merge or
+    /// the share refused it (`refuse`).
     private func applyOverLocal(_ arrival: Arrival, entry: SyncBaseStore.Entry, local: String, moves: Bool) -> Bool {
         let files = arrival.files
         var path = entry.path
-        if moves, arrival.path != path {
-            guard let moved = files.move(path, to: arrival.path) else {
+        if arrival.sentName == nil, let target = target(of: arrival, at: path, moves: moves), target != path {
+            guard let moved = files.move(path, to: target) else {
                 return false
             }
             path = moved
             files.setEntry(arrival.id, path: moved)
         }
-        guard local != arrival.digest else {
-            return true
+        let agreed = files.store.base(arrival.id)?.digest
+        let written: Bool
+        if local == arrival.digest {
+            written = true
+        } else if refused.contains(arrival.id) {
+            written = keepBeside(path, files: files, label: "Your Changes") && files.write(arrival.incoming, at: path, id: arrival.id)
+        } else if arrival.digest == agreed || arrival.ours {
+            // Only the copy here changed: it goes out.
+            written = true
+        } else if local == agreed {
+            written = files.write(arrival.incoming, at: path, id: arrival.id)
+        } else if let merged = merged(arrival, at: path) {
+            written = files.write(merged, at: path, id: arrival.id)
+        } else {
+            written = keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.macName))
+                && files.write(arrival.incoming, at: path, id: arrival.id)
         }
-        if local != files.store.base(arrival.id)?.digest {
-            guard keepBeside(path, files: files) else {
-                return false
-            }
+        if written {
+            refused.remove(arrival.id)
         }
-        return files.write(arrival.incoming, at: path, id: arrival.id)
+        return written
+    }
+
+    /// Where the file at `path` goes, if it moves: renamed as its owner renamed it, unless the person renamed it here
+    /// and the owner didn't, and into another folder only as the owner's move changed where it lands here, so a move here
+    /// stays; or back to the owner's name once the share refused the person's.
+    private func target(of arrival: Arrival, at path: String, moves: Bool) -> String? {
+        let base = arrival.files.store.base(arrival.id)
+        let name = (path as NSString).lastPathComponent
+        let theirs = (arrival.path as NSString).lastPathComponent
+        let renamedHere = base?.name.map { $0 != name } ?? false
+        let sibling = { (path: String, name: String) in
+            let folder = (path as NSString).deletingLastPathComponent
+            return folder.isEmpty ? name : folder + "/" + name
+        }
+        if refused.contains(arrival.id), renamedHere {
+            return sibling(path, theirs)
+        }
+        guard moves else {
+            return nil
+        }
+        let renamedThere = theirs != base?.path.map { ($0 as NSString).lastPathComponent }
+        let folder = { (path: String?) in path.map { ($0 as NSString).deletingLastPathComponent } }
+        let movedThere = folder(arrival.agreedPath).map { $0 != folder(arrival.path) } ?? true
+        return sibling(movedThere ? arrival.path : path, renamedHere && !renamedThere ? name : theirs)
+    }
+
+    /// Theirs merged by lines over the agreed text with the copy here; `nil` when either isn't text a merge takes, no text
+    /// was agreed, or the edits overlap.
+    private func merged(_ arrival: Arrival, at path: String) -> Data? {
+        let text = { (data: Data?) in SyncFileReader.mergeableText(data).flatMap { String(bytes: $0, encoding: .utf8) } }
+        guard let base = text(arrival.files.store.baseContent(arrival.id)),
+              let ours = text(try? Data(contentsOf: arrival.files.root.appendingPathComponent(path))), let theirs = text(arrival.incoming),
+              let merged = LineMerge.merge(base: base, ours: ours, theirs: theirs) else {
+            return nil
+        }
+        return Data(merged.utf8)
     }
 
     /// Nothing here holds the record's file. An item at `path` that a sync holds, or a folder, keeps its place, and the
@@ -336,19 +433,20 @@ extension SharedNotesSync {
             files.setEntry(id, path: path, digest: arrival.digest)
             return true
         }
-        return keepBeside(path, files: files) && files.write(arrival.incoming, at: path, id: id)
+        return keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.macName))
+            && files.write(arrival.incoming, at: path, id: id)
     }
 
-    /// Keeps the file at `path` beside it as a conflict copy from this Mac, unless one an attempt whose write then failed
-    /// kept is there already.
-    private func keepBeside(_ path: String, files: SyncFileWriter) -> Bool {
+    /// Keeps the file at `path` beside it as "Name (label)", unless one an attempt whose write then failed kept is there
+    /// already.
+    private func keepBeside(_ path: String, files: SyncFileWriter, label: String) -> Bool {
         guard let data = try? Data(contentsOf: files.root.appendingPathComponent(path)) else {
             return false
         }
-        if files.hasConflictCopy(of: SyncDigest.of(data), beside: path, from: sync.macName) {
+        if files.hasCopy(of: SyncDigest.of(data), beside: path, labeled: label) {
             return true
         }
-        return files.writeConflictCopy(data, beside: path, from: sync.macName) != nil
+        return files.writeCopy(data, beside: path, labeled: label) != nil
     }
 
     private static func path(of record: SyncRecord) -> String? {

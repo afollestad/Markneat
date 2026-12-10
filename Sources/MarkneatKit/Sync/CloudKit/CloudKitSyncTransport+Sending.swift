@@ -16,7 +16,7 @@ extension CloudKitSyncTransport {
             guard generation == self.generation else {
                 return
             }
-            if let failure = CloudKitSendResults.sendFailure(error) {
+            if let failure = CloudKitSendResults.sendFailure(error, scope: scope) {
                 SyncLog.logger.error("Sending failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
                 delegate?.transport(didSend: [failure])
             } else {

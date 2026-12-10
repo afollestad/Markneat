@@ -36,6 +36,13 @@ final class SyncTestSharedTransport: SyncTransport {
     private(set) var deletions = 0
     /// The saves refused because this account may only read, as they were sent.
     private(set) var refused: [SyncRecord] = []
+    /// Fails every fetch, as when the network is down.
+    var failsFetch = false
+    /// Fails every save with this message, as a full quota does.
+    var failsSaves: String?
+    /// Keeps every save but answers it as failed, as when the reply is lost on the way back.
+    var losesReplies = false
+    private(set) var saves = 0
 
     init(server: SyncTestServer, home: SyncTestCloud, staging: URL) {
         self.server = server
@@ -88,6 +95,10 @@ final class SyncTestSharedTransport: SyncTransport {
 
     /// As `CKSyncEngine` does, a fetch from no state is whole: what's reachable, and no deletion.
     func fetchChanges() async {
+        guard !failsFetch else {
+            delegate?.transportFetchFailed("Offline", lostChanges: false, offline: true)
+            return
+        }
         let now = reachable()
         let before = delivered
         let lostZones = Set((before ?? [:]).keys.map(\.zone)).subtracting(now.keys.map(\.zone))
@@ -111,6 +122,7 @@ final class SyncTestSharedTransport: SyncTransport {
                 zone: zone,
                 changed: ordered(changed[zone] ?? []).map { $0.staged(in: staging) },
                 deleted: (deleted[zone] ?? []).sorted(),
+                shares: shares(of: changed[zone] ?? []),
                 isWhole: before == nil
             ))
             afterDelivering?()
@@ -138,6 +150,27 @@ final class SyncTestSharedTransport: SyncTransport {
         return reached
     }
 
+    /// The shares of the notes among `records`, as this account takes part in each.
+    private func shares(of records: [SyncRecord]) -> [SyncRecordID: SyncShareInfo?] {
+        var shares: [SyncRecordID: SyncShareInfo?] = [:]
+        for record in records {
+            guard let name = record.shareName, let (owner, _) = owner(of: record.id), let share = owner.shares[name],
+                  let permission = owner.permission(of: account, in: share) else {
+                continue
+            }
+            let id = SyncRecordID(zone: record.id.zone, name: name)
+            shares[id] = SyncShareInfo(
+                id: id,
+                access: .init(isOwner: false, permission: permission, canInvite: false),
+                participantCount: share.participants.values.filter { $0.state != .left }.count,
+                byLink: share.publicPermission != nil,
+                ownerName: owner.userName,
+                userName: home.userName
+            )
+        }
+        return shares
+    }
+
     private func ordered(_ records: [SyncRecord]) -> [SyncRecord] {
         let sorted = records.sorted { $0.id < $1.id }
         let roots = sorted.filter { $0.shareName != nil }
@@ -158,7 +191,11 @@ final class SyncTestSharedTransport: SyncTransport {
             guard let record = delegate?.record(for: id) else {
                 return nil
             }
-            return save(record)
+            let result = save(record)
+            if losesReplies, case .saved = result {
+                return .failed(id, "Offline", offline: true)
+            }
+            return result
         case .delete(let id):
             guard let (owner, ownerID) = owner(of: id) else {
                 deletions += 1
@@ -181,6 +218,10 @@ final class SyncTestSharedTransport: SyncTransport {
 
     private func save(_ record: SyncRecord) -> SyncSendResult {
         let id = record.id
+        saves += 1
+        if let failsSaves {
+            return .failed(id, failsSaves)
+        }
         guard let (owner, ownerID) = owner(of: id) else {
             return .zoneMissing(id)
         }
@@ -203,7 +244,10 @@ final class SyncTestSharedTransport: SyncTransport {
             return .permissionDenied(id)
         }
         guard permission == .readWrite else {
-            refused.append(record)
+            var kept = record
+            // Its staged copy goes once the send ends.
+            kept.content = record.content?.data().map(SyncContent.inline)
+            refused.append(kept)
             return .permissionDenied(id)
         }
         return owner.save(record.moved(to: ownerID.zone)).moved(to: id.zone)

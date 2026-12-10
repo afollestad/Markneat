@@ -36,6 +36,9 @@ enum SyncPayloads {
         /// The digest a Mac last agreed before it forgot the zone and sent this record from that copy again, carried
         /// through every version since, so a Mac whose copy is that version and unchanged takes any of them.
         var origin: String?
+        /// When a shared file took its path, carried by each version after the one that moved it there, which leaves it
+        /// out (`SyncBaseStore.Base.placedAt`).
+        var placedAt: Date?
     }
 
     struct Tombstone: Codable, Equatable {

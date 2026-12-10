@@ -113,7 +113,7 @@ final class SharedNotesSyncTests {
 
     @Test
     func aChangeMadeHereSurvivesAWholeFetchOfTheSameVersion() async throws {
-        try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"])
+        try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"], permission: .readWrite)
         let macP = try world.mac("Mac P")
         try macP.write("# Mine\n", "Plan.md")
         // Deleting another shared file asks for everything again.

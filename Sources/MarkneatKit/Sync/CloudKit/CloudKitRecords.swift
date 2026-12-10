@@ -219,12 +219,16 @@ enum CloudKitRecords {
         (error as? CKError)?.code.rawValue ?? -1
     }
 
-    /// Fixed words for each error, never its `userInfo`, which can carry server records.
-    static func describe(_ error: any Error) -> String {
+    /// Fixed words for each error, never its `userInfo`, which can carry server records. In the shared database a full
+    /// quota is the owner's.
+    static func describe(_ error: any Error, scope: CKDatabase.Scope = .private) -> String {
         guard let error = error as? CKError else {
             return "Markneat couldn't sync with iCloud."
         }
         switch error.code {
+        case .quotaExceeded where scope == .shared:
+            return "The iCloud storage of someone who shared a note with you is full, so your changes stay on this Mac. "
+                + "Choose Sync Now once they make room."
         case .networkUnavailable, .networkFailure:
             return "Markneat couldn't reach iCloud. It tries again when it's back online."
         case .serviceUnavailable, .requestRateLimited, .zoneBusy:
@@ -285,9 +289,9 @@ enum CloudKitSendResults {
     /// What a send that threw tells sync beyond the engine's events: nothing for a partial failure, whose every refused
     /// change the engine reported first (`sentRecordZoneChanges`, `sentDatabaseChanges`) and sync handled, as a conflict
     /// merged; reported again, two Macs editing one note would read as a failed sync.
-    static func sendFailure(_ error: any Error) -> SyncSendResult? {
+    static func sendFailure(_ error: any Error, scope: CKDatabase.Scope) -> SyncSendResult? {
         (error as? CKError)?.code == .partialFailure
-            ? nil : .failed(nil, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
+            ? nil : .failed(nil, CloudKitRecords.describe(error, scope: scope), offline: CloudKitRecords.isNetworkFailure(error))
     }
 
     static func results(_ sent: CKSyncEngine.Event.SentDatabaseChanges, scope: CKDatabase.Scope) -> [SyncSendResult] {
@@ -334,7 +338,7 @@ enum CloudKitSendResults {
             return .tooLarge(id)
         default:
             return permissionDenied(id, error, scope: scope)
-                ?? .failed(id, CloudKitRecords.describe(error), offline: CloudKitRecords.isNetworkFailure(error))
+                ?? .failed(id, CloudKitRecords.describe(error, scope: scope), offline: CloudKitRecords.isNetworkFailure(error))
         }
     }
 
