@@ -111,7 +111,11 @@ extension WorkspaceSync {
         for (id, entry) in store.entries(in: zone) where !entry.isFolder && id.name != SyncRecordID.workspaceName {
             byPath[SharedMedia.key(entry.path)] = id
         }
-        let isLive = { (name: String) in store.base(SyncRecordID(zone: zone, name: name))?.shareName != nil }
+        // Owed a whole refetch, the bases may lack a note still shared, as one brought back (`answer`).
+        let isLive = { (name: String) in
+            let base = store.base(SyncRecordID(zone: zone, name: name))
+            return base?.shareName != nil || base == nil && store.state.needsRefetch
+        }
         var parents: [String: String] = [:]
         for note in notes {
             for path in sharedMedia[note.id]?.paths ?? [] {

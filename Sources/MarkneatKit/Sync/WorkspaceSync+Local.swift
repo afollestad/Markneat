@@ -47,7 +47,7 @@ extension WorkspaceSync {
         guard let store else {
             return true
         }
-        return localChangesQueued || !held.isEmpty || store.hasPendingDeletion
+        return localChangesQueued || !held.isEmpty || owesADeletion
             || store.state.tombstones.contains(where: waitsToSettle) || store.state.needsRefetch && !wholeFetchFellShort
     }
 

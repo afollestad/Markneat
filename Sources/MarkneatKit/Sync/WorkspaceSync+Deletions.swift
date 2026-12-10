@@ -7,8 +7,9 @@ extension WorkspaceSync {
     /// sync, a workspace's zone save only while it has none agreed and isn't merging (`rejoining`), nothing of a
     /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`), Notes' Welcome once
     /// agreed only after a fetch the network didn't cut has begun since its edit and the last cut (`lastFetchReached`),
-    /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), and never while
-    /// another Mac's version of the file waits here (`held`).
+    /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), never while
+    /// another Mac's version of the file waits here (`held`), and one that would stop sharing only once the person lets
+    /// it (`waitsToStopSharing`, `State.sharingDeletions`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -34,7 +35,7 @@ extension WorkspaceSync {
                 // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it
                 // merges; one no longer owed, as after the workspace was deleted again, never goes.
                 guard case .delete = change else {
-                    return true
+                    return store.state.sharingDeletions[workspace] == nil
                 }
                 return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
             }
@@ -60,7 +61,7 @@ extension WorkspaceSync {
             }
             if case .delete = change {
                 // Another Mac's newer version waiting here, as when its write failed, wins over the deletion once applied.
-                guard let pending = store.pending(recordID), pending.isDeletion, held[recordID] == nil else {
+                guard let pending = store.pending(recordID), pending.isDeletion, held[recordID] == nil, !waitsToStopSharing(recordID) else {
                     return false
                 }
                 return pending.editedAt < lastFetchStarted

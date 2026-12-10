@@ -140,6 +140,9 @@ extension WorkspaceSyncTests {
         _ = try await share("Plan.md")
         await syncBoth()
         try FileManager.default.removeItem(at: macA.folder().appendingPathComponent("Plan.md"))
+        await macA.sync()
+        let question = try #require(macA.sync.stopSharingQuestions.first)
+        await macA.sync.answer(question, stopSharing: true)
         await syncBoth()
 
         try macB.write("new map", "map.png")

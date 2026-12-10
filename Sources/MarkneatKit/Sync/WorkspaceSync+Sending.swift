@@ -207,6 +207,8 @@ extension WorkspaceSync {
         let tombstoned = store.base(.tombstone(workspace)) != nil
         store.update { state in
             state.outgoingZoneDeletions.remove(workspace)
+            // Gone with its shares, as when another Mac deleted it too: nothing is left to ask about.
+            state.sharingDeletions[workspace] = nil
             if tombstoned {
                 state.tombstones.insert(workspace)
             }

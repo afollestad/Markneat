@@ -129,8 +129,10 @@ extension WorkspaceSync {
         guard !state.outgoingTombstones.contains(id), !state.outgoingZoneDeletions.contains(id) else {
             return
         }
+        holdIfSharing(id, in: store)
         store.forget(zone)
         store.update { $0.outgoingTombstones.insert(id) }
+        publishStopSharingQuestions()
         var changes: [SyncPendingChange] = []
         if !store.hasBases(in: .library) {
             changes.append(.saveZone(.library))
@@ -218,6 +220,7 @@ extension WorkspaceSync {
             uncompared.remove(id)
             offerWithdrawals()
             await queueShareMembership(in: zone, root: root)
+            publishStopSharingQuestions()
             return
         }
     }
@@ -244,8 +247,9 @@ extension WorkspaceSync {
         let entries = store.entries(in: zone)
         let matcher = SyncItemMatcher(items: items, entries: entries)
         var matched = matcher.matched
+        let putBack = matcher.unmatched.isEmpty ? [:] : heldDeletions(in: zone)
         for item in matcher.unmatched where !movesOnly || item.isFolder {
-            matched[newID(for: item, in: zone, taken: entries)] = item
+            matched[newID(for: item, in: zone, taken: entries, putBack: putBack)] = item
         }
         for (id, item) in matched {
             store.setEntry(id, SyncBaseStore.Entry(
@@ -265,11 +269,16 @@ extension WorkspaceSync {
     /// A new record for an item found here: `Welcome.md` in Notes takes the name every Mac gives it, so the copies each
     /// Mac made at first launch meet as one. That fixed ID is why its agreed saves wait for a fetch
     /// (`welcomeWaitsForAFetch`); give no other item one without the same.
-    private func newID(for item: ScannedItem, in zone: SyncZone, taken: [SyncRecordID: SyncBaseStore.Entry]) -> SyncRecordID {
+    private func newID(
+        for item: ScannedItem, in zone: SyncZone, taken: [SyncRecordID: SyncBaseStore.Entry], putBack: [String: SyncRecordID]
+    ) -> SyncRecordID {
         let welcome = SyncRecordID.notesWelcome
         if zone == welcome.zone, !item.isFolder, item.path == WelcomeTemplate.fileName, taken[welcome] == nil,
            store?.entry(welcome) == nil, store?.base(welcome) == nil {
             return welcome
+        }
+        if !item.isFolder, let id = putBack[item.path.lowercased()] {
+            return id
         }
         return .make(item.isFolder ? .folder : .file, in: zone)
     }
@@ -303,7 +312,20 @@ extension WorkspaceSync {
             store.notePending(id, fingerprint: fingerprint(of: id, entry), at: edited)
             changes.append(.save(id))
         }
-        for id in store.baseIDs(in: zone).sorted() where id.name != SyncRecordID.workspaceName && entries[id] == nil {
+        let gone = store.baseIDs(in: zone).sorted().filter { $0.name != SyncRecordID.workspaceName && entries[$0] == nil }
+        let isFolder = { (id: SyncRecordID) in id.name.hasPrefix(SyncRecordID.folderPrefix) }
+        for id in gone where !isFolder(id) {
+            store.notePending(id, fingerprint: nil, at: edited)
+            changes.append(.delete(id))
+        }
+        // A folder holding a deletion that waits for the person (`waitsToStopSharing`) waits with it: gone first, it would
+        // reach another Mac still holding that file, which keeps the folder and saves it again.
+        let waiting = gone.contains(where: isFolder) ? Array(heldDeletions(in: zone).keys) : []
+        for id in gone where isFolder(id) {
+            if let folder = store.base(id)?.path?.lowercased(), waiting.contains(where: { $0.hasPrefix(folder + "/") }) {
+                store.clearPending(id)
+                continue
+            }
             store.notePending(id, fingerprint: nil, at: edited)
             changes.append(.delete(id))
         }

@@ -60,6 +60,8 @@ extension SyncBaseStore {
         var editedAt: Date
         /// What's queued, or `nil` for a deletion.
         var fingerprint: String?
+        /// Whether the person said a deletion of a shared note may stop its share (`WorkspaceSync.waitsToStopSharing`).
+        var stopsSharing: Bool?
 
         var isDeletion: Bool {
             fingerprint == nil
@@ -118,6 +120,11 @@ extension SyncBaseStore {
         }
     }
 
+    struct SharingDeletion: Codable, Equatable {
+        var name: String
+        var sharedNotes: Int
+    }
+
     /// Everything but the records, kept in `state.json`.
     struct State: Codable, Equatable {
         /// Workspaces that stay on this Mac and no longer sync: their zone vanished without a tombstone, or their
@@ -129,6 +136,9 @@ extension SyncBaseStore {
         var outgoingTombstones: Set<WorkspaceID> = []
         /// Workspaces whose tombstone is saved and whose zone still has to be deleted.
         var outgoingZoneDeletions: Set<WorkspaceID> = []
+        /// Workspaces deleted here holding shared notes, whose tombstone waits for the person to let their shares stop,
+        /// by the name and shared notes each had.
+        var sharingDeletions: [WorkspaceID: SharingDeletion] = [:]
         /// Workspaces another Mac deleted that sync here again, whose tombstone this Mac still has to delete, withdrawing
         /// the deletion, once what it holds of them is up (`WorkspaceSync.isUp`).
         var outgoingWithdrawals: Set<WorkspaceID> = []
@@ -190,6 +200,7 @@ extension SyncBaseStore {
             tombstones = field(.tombstones, [])
             outgoingTombstones = field(.outgoingTombstones, [])
             outgoingZoneDeletions = field(.outgoingZoneDeletions, [])
+            sharingDeletions = field(.sharingDeletions, [:])
             outgoingWithdrawals = field(.outgoingWithdrawals, [])
             withdrawn = field(.withdrawn, [])
             mergingWithdrawn = field(.mergingWithdrawn, [])
@@ -215,6 +226,7 @@ extension SyncBaseStore {
             kept.tombstones = tombstones
             kept.outgoingTombstones = outgoingTombstones
             kept.outgoingZoneDeletions = outgoingZoneDeletions
+            kept.sharingDeletions = sharingDeletions
             kept.outgoingWithdrawals = outgoingWithdrawals
             kept.withdrawn = withdrawn
             kept.awaitingConfirmation = awaitingConfirmation
@@ -226,6 +238,7 @@ extension SyncBaseStore {
             tombstones = choices.tombstones
             outgoingTombstones = choices.outgoingTombstones
             outgoingZoneDeletions = choices.outgoingZoneDeletions
+            sharingDeletions = choices.sharingDeletions
             outgoingWithdrawals = choices.outgoingWithdrawals
             withdrawn = choices.withdrawn
             awaitingConfirmation = choices.awaitingConfirmation

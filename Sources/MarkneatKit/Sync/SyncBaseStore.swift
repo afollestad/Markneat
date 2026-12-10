@@ -21,7 +21,6 @@ final class SyncBaseStore {
 
     let directory: URL
     private(set) var state: State
-    /// Each zone's records.
     private var zones: [SyncZone: Records] = [:]
     /// Whether `state` changed since it was saved.
     private var isDirty = false
@@ -93,11 +92,7 @@ final class SyncBaseStore {
 
     /// `zone`'s folders and files as this Mac last held them.
     func entries(in zone: SyncZone) -> [SyncRecordID: Entry] {
-        var found: [SyncRecordID: Entry] = [:]
-        for (name, entry) in zones[zone]?.entries ?? [:] {
-            found[SyncRecordID(zone: zone, name: name)] = entry
-        }
-        return found
+        Dictionary(uniqueKeysWithValues: (zones[zone]?.entries ?? [:]).map { (SyncRecordID(zone: zone, name: $0.key), $0.value) })
     }
 
     /// The shares of `zone`'s notes as last fetched, by their record's name.
@@ -254,6 +249,11 @@ final class SyncBaseStore {
             return
         }
         changeRecords(in: id.zone) { $0.pending[id.name] = Pending(editedAt: date, fingerprint: fingerprint) }
+    }
+
+    /// Notes that the person let `id`'s pending deletion stop its share (`Pending.stopsSharing`).
+    func letDeletionStopSharing(_ id: SyncRecordID) {
+        changeRecords(in: id.zone) { $0.pending[id.name]?.stopsSharing = true }
     }
 
     func clearPending(_ id: SyncRecordID) {

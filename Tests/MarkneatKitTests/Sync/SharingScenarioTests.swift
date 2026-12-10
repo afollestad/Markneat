@@ -131,8 +131,55 @@ extension SharingScenario {
             Step(name: "Check", action: { _ in }, expect: { world in
                 try expectParent(of: "map.png", is: "Plan.md", in: world, "Parents stay")
             })
+        ]),
+        SharingScenario(name: "The owner deletes a shared note in Finder, keeps sharing, then stops", macs: ownerMacs, steps: [
+            .write("![Map](map.png)\n", "Plan.md", on: "Mac A"),
+            .write("map", "map.png", on: "Mac A"),
+            .share("Plan.md"),
+            .delete("Plan.md", on: "Mac B", stopSharing: false),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                try expectShared("Plan.md", in: world)
+                let text = try world.mac("Mac B").read("Plan.md")
+                #expect(text == "![Map](map.png)\n")
+            }),
+            .delete("Plan.md", on: "Mac A", stopSharing: true),
+            Step(name: "Check", action: { _ in }, expect: { world in
+                #expect(world.owner.fileID("Plan.md") == nil)
+                #expect(world.owner.shares.isEmpty)
+            })
+        ]),
+        SharingScenario(name: "The owner moves a shared note to another workspace", macs: ownerMacs, steps: [
+            .write("# Plan\n", "Plan.md", on: "Mac A"),
+            Step(name: "A makes Work") { world in
+                _ = try world.mac("Mac A").registry.create(named: "Work")
+            },
+            .share("Plan.md"),
+            Step(name: "A moves it to Work and stops sharing", action: { world in
+                let macA = try world.mac("Mac A")
+                let work = try #require(macA.registry.workspaces.first { $0.name == "Work" })
+                try FileManager.default.moveItem(
+                    at: macA.folder().appendingPathComponent("Plan.md"), to: macA.folder(work.id).appendingPathComponent("Plan.md")
+                )
+                try await answer(on: macA, stopSharing: true, in: world)
+                world.expectedTrash["Mac B", default: []].append("Plan.md")
+            }, expect: { world in
+                let work = try #require(world.mac("Mac B").registry.workspaces.first { $0.name == "Work" })
+                #expect(world.owner.fileID("Plan.md") == nil)
+                let moved = try #require(world.owner.fileID("Plan.md", in: work.id))
+                #expect(world.owner.record(moved)?.shareName == nil)
+                let text = try world.mac("Mac B").read("Plan.md", in: work.id)
+                #expect(text == "# Plan\n")
+            })
         ])
     ]
+
+    /// Lets sync find the deletion `mac` made, then answers its question.
+    @MainActor
+    static func answer(on mac: SyncTestMac, stopSharing: Bool, in world: SharingWorld) async throws {
+        _ = await world.settle()
+        let question = try #require(mac.sync.stopSharingQuestions.first)
+        await mac.sync.answer(question, stopSharing: stopSharing)
+    }
 
     /// The note at `path` is the record that was shared, not one made again in its place.
     @MainActor
@@ -153,6 +200,18 @@ extension SharingScenario.Step {
     static func write(_ text: String, _ path: String, on mac: String) -> Self {
         Self(name: "\(mac) writes \(path)") { world in
             try world.mac(mac).write(text, path)
+        }
+    }
+
+    /// `mac` deletes the shared note at `path` as Finder would, and answers whether that stops its share.
+    static func delete(_ path: String, on mac: String, stopSharing: Bool) -> Self {
+        Self(name: "\(mac) deletes \(path)") { world in
+            let deleting = try world.mac(mac)
+            try FileManager.default.removeItem(at: deleting.folder().appendingPathComponent(path))
+            try await SharingScenario.answer(on: deleting, stopSharing: stopSharing, in: world)
+            for other in world.macs where other !== deleting && stopSharing {
+                world.expectedTrash[other.name, default: []].append((path as NSString).lastPathComponent)
+            }
         }
     }
 
