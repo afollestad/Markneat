@@ -3,8 +3,8 @@ import Foundation
 /// A deletion made here that would stop sharing, waiting for the person (`WorkspaceSync.answer(_:stopSharing:)`).
 public struct StopSharingQuestion: Hashable, Sendable, Identifiable {
     public enum Subject: Hashable, Sendable {
-        /// A shared note, by its file's name, and how many people take part in or are invited to its share.
-        case note(String, people: Int)
+        /// A shared note, by its path relative to its workspace's folder, and whom its share reaches.
+        case note(path: String, audience: ShareAudience)
         /// A workspace, and how many of its notes are shared.
         case workspace(String, sharedNotes: Int)
     }
@@ -68,7 +68,13 @@ extension WorkspaceSync {
         store.update { $0.sharingDeletions[id] = SyncBaseStore.SharingDeletion(name: name, sharedNotes: shared) }
     }
 
-    func publishStopSharingQuestions() {
+    /// Mirrors what sharing shows: the questions waiting, and the notes shared, in `zone` alone when given.
+    func publishSharing(in zone: SyncZone? = nil) {
+        publishStopSharingQuestions()
+        publishSharedNotes(in: zone)
+    }
+
+    private func publishStopSharingQuestions() {
         var questions: [StopSharingQuestion] = []
         if let store {
             for zone in store.syncedZones.sorted(by: { $0.storageKey < $1.storageKey }) {
@@ -81,9 +87,9 @@ extension WorkspaceSync {
                     guard let base = store.base(id), let share = base.shareName, waitsToStopSharing(id) else {
                         continue
                     }
-                    let name = ((base.path ?? "") as NSString).lastPathComponent
-                    let people = shares[share]?.participantCount ?? 0
-                    questions.append(StopSharingQuestion(id: id.description, workspace: workspace, subject: .note(name, people: people), note: id))
+                    let audience = ShareAudience(people: shares[share]?.participantCount ?? 0, byLink: shares[share]?.byLink ?? false)
+                    let subject = StopSharingQuestion.Subject.note(path: base.path ?? "", audience: audience)
+                    questions.append(StopSharingQuestion(id: id.description, workspace: workspace, subject: subject, note: id))
                 }
             }
             for (workspace, deletion) in store.state.sharingDeletions.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
@@ -128,7 +134,7 @@ extension WorkspaceSync {
             }
         }
         store.save()
-        publishStopSharingQuestions()
+        publishSharing()
         if question.note != nil, stopSharing {
             // The folders that held it wait for a compare (`queueDifferences`).
             await reconcile(question.workspace)

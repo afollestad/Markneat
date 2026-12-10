@@ -91,20 +91,6 @@ struct CloudKitServerCheckTests {
         #expect((results[2].error as? CKError)?.code == .partialFailure)
     }
 
-    @Test
-    func aShareRecordIsLeftOutOfAZonesVersions() {
-        let collector = CloudKitZoneCollector(zones: [notes], scope: .private)
-        collector.changed(ckID("a"), .success(("File", "1")))
-        collector.changed(ckID("share-1"), .success((CKRecord.SystemType.share, "1")))
-        collector.deleted(ckID("share-2"), type: CKRecord.SystemType.share)
-        collector.finished(CloudKitRecords.zoneID(notes), .success(Data([7])))
-
-        let results = collector.results()
-        #expect(results[0].error == nil)
-        #expect(results[0].versions.changed == [version("a", "1")])
-        #expect(results[0].versions.deleted.isEmpty)
-    }
-
     /// CloudKit can end on a zone gone without reporting the zone itself, so the operation's own error goes to the one
     /// zone that never reported, but only when no other could be the one it names: with several unreported, or another
     /// that failed, each unreported zone fails, so none is taken for gone.

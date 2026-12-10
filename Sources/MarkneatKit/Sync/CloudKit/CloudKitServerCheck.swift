@@ -13,6 +13,8 @@ enum CloudKitServerCheck {
         let zone: SyncZone
         var changed: [SyncRecord] = []
         var deleted: [SyncRecordID] = []
+        /// Its notes' shares that changed, or ended (`nil`), as a fetch delivers them (`SyncFetchedZone.shares`).
+        var shares: [SyncRecordID: SyncShareInfo?] = [:]
         var token: Data?
     }
 
@@ -60,6 +62,9 @@ enum CloudKitServerCheck {
         let zone: SyncZone
         var changed: [Version] = []
         var deleted: [SyncRecordID] = []
+        /// Its notes' shares, read in full whatever their version: a share's change moves nothing sync agreed on.
+        var sharesChanged: [SyncRecordID] = []
+        var sharesDeleted: [SyncRecordID] = []
         var token: Data?
         /// Read with no token, as a zone the check never looked at: `changed` is all it holds, and no deletion is listed.
         var isFromStart = false
@@ -132,6 +137,35 @@ enum CloudKitServerCheck {
         return fetched
     }
 
+    /// What the shares `ids` name say now, each with its result: `nil` for one gone, or in a zone Markneat never writes.
+    @concurrent
+    static func shares(_ ids: [SyncRecordID], in database: CKDatabase) async throws -> [SyncRecordID: Result<SyncShareInfo?, any Error>] {
+        let scope = database.databaseScope
+        var read: [SyncRecordID: Result<SyncShareInfo?, any Error>] = [:]
+        _ = try await batched(ids) { batch in
+            try Task.checkCancellation()
+            let results = try await database.configuredWith(configuration: configuration) { database in
+                try await database.records(for: batch.map(CloudKitRecords.recordID))
+            }
+            for id in batch {
+                read[id] = results[CloudKitRecords.recordID(id)].map { shareResult($0, scope: scope) } ?? .failure(CKError(.partialFailure))
+            }
+        }
+        return read
+    }
+
+    /// A fetched share's result as `shares` gives it.
+    static func shareResult(_ result: Result<CKRecord, any Error>, scope: CKDatabase.Scope) -> Result<SyncShareInfo?, any Error> {
+        switch result {
+        case .success(let record):
+            .success((record as? CKShare).flatMap { CloudKitRecords.shareInfo($0, scope: scope) })
+        case .failure(let error) where (error as? CKError)?.code == .unknownItem:
+            .success(nil)
+        case .failure(let error):
+            .failure(error)
+        }
+    }
+
     /// Reads `items` a batch of at most `limit` at a time, in order, and returns each batch's result. CloudKit takes only
     /// so many items in one operation (400 records by its own account, which says the limit can change, and 400 zones
     /// when tried) and refuses a larger one whole (`CKError.limitExceeded`): read in one operation, the starting point of
@@ -190,13 +224,31 @@ enum CloudKitServerCheck {
     }
 
     /// `read` in full: each zone's changed versions as `fetched` holds them, leaving out those it doesn't, which this Mac
-    /// already holds, and those deleted since, with their zone or alone, which the next look reports. A zone with a
-    /// record that couldn't be fetched is left out, its token where it was. When sync stops, no zone is delivered.
-    static func changes(_ read: Read, fetched: [SyncRecordID: Result<SyncRecord, any Error>]) -> Changes {
+    /// already holds, and those deleted since, with their zone or alone, which the next look reports; and its shares as
+    /// `shares` holds them. A zone with a record or share that couldn't be fetched is left out, its token where it was.
+    /// When sync stops, no zone is delivered.
+    static func changes(
+        _ read: Read,
+        fetched: [SyncRecordID: Result<SyncRecord, any Error>],
+        shares: [SyncRecordID: Result<SyncShareInfo?, any Error>] = [:]
+    ) -> Changes {
         var changes = Changes(deletedZones: read.deletedZones, error: read.error, remade: read.remade)
         for versions in read.zones where !read.resetsSync {
             var zone = Zone(zone: versions.zone, deleted: versions.deleted, token: versions.token)
             var failure: (any Error)?
+            for id in versions.sharesDeleted {
+                zone.shares[id] = .some(nil)
+            }
+            for id in versions.sharesChanged {
+                switch shares[id] {
+                case .success(let share)?:
+                    zone.shares[id] = .some(share)
+                case .failure(let error)?:
+                    failure = failure ?? error
+                case nil:
+                    break
+                }
+            }
             for version in versions.changed {
                 switch fetched[version.id] {
                 case .success(let record)?:

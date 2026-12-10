@@ -8,6 +8,7 @@ final class CloudKitZoneCollector: @unchecked Sendable {
     private let order: [SyncZone]
     private let scope: CKDatabase.Scope
     private var words: [SyncZone: CloudKitLatestWords<CloudKitServerCheck.Version>] = [:]
+    private var shares: [SyncZone: CloudKitLatestWords<SyncRecordID>] = [:]
     private var tokens: [SyncZone: Data?] = [:]
     private var errors: [SyncZone: any Error] = [:]
 
@@ -16,19 +17,19 @@ final class CloudKitZoneCollector: @unchecked Sendable {
         self.scope = scope
         for zone in zones {
             words[zone] = CloudKitLatestWords()
+            shares[zone] = CloudKitLatestWords()
         }
     }
 
-    /// The latest word on each record wins. A share is left out (`CloudKitRecords.isShare`), so the check never fetches one.
+    /// The latest word on each record wins. A share is kept apart from the zone's records (`CloudKitRecords.isShare`).
     func changed(_ id: CKRecord.ID, _ read: Result<(type: CKRecord.RecordType, changeTag: String?), any Error>) {
         guard let syncID = CloudKitRecords.syncID(id, scope: scope) else {
             return
         }
-        if case .success(let version) = read, CloudKitRecords.isShare(version.type) {
-            return
-        }
         lock.withLock {
             switch read {
+            case .success(let version) where CloudKitRecords.isShare(version.type):
+                shares[syncID.zone]?.change(syncID, to: syncID)
             case .success(let version):
                 words[syncID.zone]?.change(syncID, to: CloudKitServerCheck.Version(id: syncID, changeTag: version.changeTag))
             case .failure(let error):
@@ -39,11 +40,15 @@ final class CloudKitZoneCollector: @unchecked Sendable {
     }
 
     func deleted(_ id: CKRecord.ID, type: CKRecord.RecordType) {
-        guard !CloudKitRecords.isShare(type), let syncID = CloudKitRecords.syncID(id, scope: scope) else {
+        guard let syncID = CloudKitRecords.syncID(id, scope: scope) else {
             return
         }
         lock.withLock {
-            _ = words[syncID.zone]?.delete(syncID)
+            if CloudKitRecords.isShare(type) {
+                shares[syncID.zone]?.delete(syncID)
+            } else {
+                words[syncID.zone]?.delete(syncID)
+            }
         }
     }
 
@@ -78,6 +83,8 @@ final class CloudKitZoneCollector: @unchecked Sendable {
                         zone: zone,
                         changed: words.changed,
                         deleted: words.deleted,
+                        sharesChanged: shares[zone]?.changed ?? [],
+                        sharesDeleted: shares[zone]?.deleted ?? [],
                         token: tokens[zone] ?? nil
                     )
                     return CloudKitServerCheck.ZoneResult(versions: versions, error: error)

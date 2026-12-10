@@ -21,6 +21,8 @@ public final class WorkspaceSync {
     public internal(set) var stopSharingQuestions: [StopSharingQuestion] = []
     /// Workspaces that stay on this Mac and no longer sync.
     public internal(set) var detachedWorkspaces: Set<WorkspaceID> = []
+    /// The notes this person shares, by workspace and path relative to its folder.
+    public internal(set) var sharedNotes: [WorkspaceID: [String: ShareAudience]] = [:]
 
     @ObservationIgnored let registry: InternalWorkspaceRegistry
     @ObservationIgnored let settings: SettingsStore
@@ -107,6 +109,8 @@ public final class WorkspaceSync {
     /// (`WorkspaceSync+Sharing.swift`).
     @ObservationIgnored var sharedMedia: [SyncRecordID: SharedMedia] = [:]
     @ObservationIgnored var shareParents: [SyncZone: [String: String]] = [:]
+    /// The copies each note's attempts to share it made, by its file, until one succeeds (`shareNote`).
+    @ObservationIgnored var sharingCopies: [URL: Set<URL>] = [:]
     /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
     /// meanwhile is made again (`reconcile(_:)`).
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
@@ -137,6 +141,8 @@ public final class WorkspaceSync {
     /// Whether a sync runs, and whether another was asked for meanwhile, which it runs next rather than alongside.
     @ObservationIgnored var isSyncing = false
     @ObservationIgnored var syncAsked: (retryingFailures: Bool, asked: Bool) = (false, false)
+    /// Those waiting for the sync asked for meanwhile to end (`syncAndWait`).
+    @ObservationIgnored var syncWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(
         registry: InternalWorkspaceRegistry,
@@ -360,6 +366,7 @@ public final class WorkspaceSync {
         held = HeldRecords()
         sharedMedia = [:]
         shareParents = [:]
+        sharingCopies = [:]
         needsReconnect = false
         failedSends = []
         failingZones = [:]
@@ -370,6 +377,7 @@ public final class WorkspaceSync {
         awaitingConfirmation = []
         stopSharingQuestions = []
         detachedWorkspaces = []
+        sharedNotes = [:]
     }
 
     /// Picks up where `store` left off: what a newer version wrote is fetched again once this one is newer than when it
@@ -436,7 +444,7 @@ public final class WorkspaceSync {
     func publishChoices() {
         awaitingConfirmation = store?.state.awaitingConfirmation ?? []
         detachedWorkspaces = store?.state.detached ?? []
-        publishStopSharingQuestions()
+        publishSharing()
     }
 }
 

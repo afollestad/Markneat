@@ -36,7 +36,7 @@ public enum CloudKitShareError: Error, Equatable, LocalizedError {
         case .notANote: "This link doesn't share a Markneat note."
         case .newerVersion: "This note was last changed by a newer Markneat. Update Markneat to share it."
         case .notSaved: "iCloud didn't save the share. Try again."
-        case .notSynced: "This note's latest changes aren't in iCloud yet. Try again once it syncs."
+        case .notSynced: "This note has changes that aren't in iCloud yet, from this Mac or another. Try again once it syncs."
         }
     }
 }

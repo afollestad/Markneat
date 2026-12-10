@@ -62,8 +62,8 @@ struct CloudKitShareServiceTests {
         CloudKitShareService(containerIdentifier: SyncAvailability.containerIdentifier, database: database)
     }
 
-    private func note(editor: String? = "Aidan", digest: String = "abc") -> ShareableNote {
-        ShareableNote(root: rootID, share: nil, editor: editor, digest: digest, title: "Plan")
+    private func note(editor: String? = "Aidan", digest: String = "abc", title: String = "Plan") -> ShareableNote {
+        ShareableNote(root: rootID, share: nil, editor: editor, digest: digest, title: title)
     }
 
     /// Puts the note on the server, as a Mac saved it.
@@ -103,11 +103,37 @@ struct CloudKitShareServiceTests {
         let first = try await service.prepareShare(of: note())
 
         let again = try await service.prepareShare(of: note())
-        let existing = try await service.existingShare(of: note())
 
         #expect(again.recordID == first.recordID)
-        #expect(existing?.recordID == first.recordID)
         #expect(database.state.withLock(\.saves).count == 1)
+    }
+
+    @Test
+    func aShareThisMacKnowsOfThatEndedIsRefused() async throws {
+        saveRoot()
+        let ended = ShareableNote(root: rootID, share: SyncRecordID(zone: rootID.zone, name: "share-gone"), editor: nil, digest: "abc", title: "Plan")
+
+        await #expect(throws: CloudKitShareError.notSynced) {
+            try await service.prepareShare(of: ended)
+        }
+        #expect(database.state.withLock(\.saves).isEmpty)
+    }
+
+    @Test
+    func aSharedNoteRenamedRetitlesItsShare() async throws {
+        saveRoot()
+        let first = try await service.prepareShare(of: note())
+
+        let renamed = try await service.prepareShare(of: note(title: "Plans"))
+        #expect(renamed[CKShare.SystemFieldKey.title] as? String == "Plans")
+        #expect(database.state.withLock(\.saves).last == [first.recordID])
+        _ = try await service.prepareShare(of: note(title: "Plans"))
+        #expect(database.state.withLock(\.saves).count == 2)
+
+        database.state.withLock { $0.conflicts = 1 }
+        let unsaved = try await service.prepareShare(of: note(title: "Trips"))
+        #expect(unsaved.recordID == first.recordID, "Its title is only what invitations show")
+        #expect(database.state.withLock(\.saves).count == 2)
     }
 
     /// Until a share says, the person has no name to give.

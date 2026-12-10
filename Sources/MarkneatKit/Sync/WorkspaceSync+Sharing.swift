@@ -21,6 +21,7 @@ extension WorkspaceSync {
                 store.update { $0.userName = name }
             }
         }
+        publishSharedNotes(in: fetched.zone)
     }
 
     /// The note whose share `id` goes out in: the one `queueShareMembership` chose, or else the one agreed, while that
@@ -38,7 +39,7 @@ extension WorkspaceSync {
 
     /// The note at `path`, relative to `workspace`'s folder, as sharing starts from it: one the server has, as this Mac
     /// last compared it (`reconcile`); `nil` otherwise.
-    public func shareableNote(at path: String, in workspace: WorkspaceID) -> ShareableNote? {
+    func shareableNote(at path: String, in workspace: WorkspaceID) -> ShareableNote? {
         guard let store, isSyncable(workspace) else {
             return nil
         }
@@ -56,7 +57,7 @@ extension WorkspaceSync {
 
     /// The files of `note`'s workspace another of its notes' shares holds, relative to its folder, which
     /// `AssetAwareMover.copyForSharing` copies rather than share twice.
-    public func filesInOtherShares(than note: ShareableNote) -> Set<String> {
+    func filesInOtherShares(than note: ShareableNote) -> Set<String> {
         guard let store else {
             return []
         }

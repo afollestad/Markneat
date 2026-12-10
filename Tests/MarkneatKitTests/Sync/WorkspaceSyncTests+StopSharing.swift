@@ -11,13 +11,14 @@ extension WorkspaceSyncTests {
 
     @Test
     func aSharedNotesDeletionWaitsForThePersonThroughARelaunchThenStopsItsShare() async throws {
-        try macA.write("# Plan\n", "Plan.md")
+        try macA.write("# Plan\n", "Trips/Plan.md")
         await syncBoth()
-        let (root, share) = try await share("Plan.md")
+        let (root, share) = try await share("Trips/Plan.md")
         cloud.invite("participant", to: share)
+        cloud.setLink(.readOnly, of: share)
         await syncBoth()
 
-        try delete("Plan.md", on: macA)
+        try delete("Trips/Plan.md", on: macA)
         await macA.sync()
         await macA.sync()
         await macA.restart()
@@ -26,7 +27,7 @@ extension WorkspaceSyncTests {
         #expect(cloud.record(root) != nil)
         let question = try #require(macA.sync.stopSharingQuestions.first)
         #expect(macA.sync.stopSharingQuestions.count == 1)
-        #expect(question.subject == .note("Plan.md", people: 1))
+        #expect(question.subject == .note(path: "Trips/Plan.md", audience: ShareAudience(people: 1, byLink: true)))
         #expect(question.workspace == .notes)
 
         await macA.sync.answer(question, stopSharing: true)
@@ -36,7 +37,7 @@ extension WorkspaceSyncTests {
         #expect(cloud.record(root) == nil)
         #expect(cloud.shareID(share) == nil)
         #expect(macA.sync.stopSharingQuestions.isEmpty)
-        #expect(macB.files()["Plan.md"] == nil)
+        #expect(macB.files()["Trips/Plan.md"] == nil)
     }
 
     @Test

@@ -132,7 +132,7 @@ extension WorkspaceSync {
         holdIfSharing(id, in: store)
         store.forget(zone)
         store.update { $0.outgoingTombstones.insert(id) }
-        publishStopSharingQuestions()
+        publishSharing()
         var changes: [SyncPendingChange] = []
         if !store.hasBases(in: .library) {
             changes.append(.saveZone(.library))
@@ -220,7 +220,7 @@ extension WorkspaceSync {
             uncompared.remove(id)
             offerWithdrawals()
             await queueShareMembership(in: zone, root: root)
-            publishStopSharingQuestions()
+            publishSharing(in: zone)
             return
         }
     }

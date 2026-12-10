@@ -271,7 +271,14 @@ extension CloudKitSyncTransport {
         let fetched = wanted.isEmpty ? [:] : try await readServer {
             try await CloudKitServerCheck.records(wanted, in: database, staging: staging)
         }
-        return CloudKitServerCheck.changes(read, fetched: fetched)
+        let sharesWanted = read.resetsSync ? [] : read.zones.flatMap(\.sharesChanged)
+        do {
+            let shares = sharesWanted.isEmpty ? [:] : try await readServer { try await CloudKitServerCheck.shares(sharesWanted, in: database) }
+            return CloudKitServerCheck.changes(read, fetched: fetched, shares: shares)
+        } catch {
+            CloudKitServerCheck.discard(fetched.values.compactMap { try? $0.get() })
+            throw error
+        }
     }
 
     /// Runs `read` where stopping the engine cancels it (`stopEngine`), so sync, stopped or connecting again, never waits
@@ -298,8 +305,8 @@ extension CloudKitSyncTransport {
             return
         }
         for (index, zone) in changes.zones.enumerated() {
-            if !zone.changed.isEmpty || !zone.deleted.isEmpty {
-                delegate?.transport(didFetch: SyncFetchedZone(zone: zone.zone, changed: zone.changed, deleted: zone.deleted))
+            if !zone.changed.isEmpty || !zone.deleted.isEmpty || !zone.shares.isEmpty {
+                delegate?.transport(didFetch: SyncFetchedZone(zone: zone.zone, changed: zone.changed, deleted: zone.deleted, shares: zone.shares))
                 guard generation == self.generation else {
                     changes.zones[(index + 1)...].forEach(CloudKitServerCheck.discard)
                     return

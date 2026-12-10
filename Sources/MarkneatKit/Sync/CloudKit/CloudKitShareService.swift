@@ -37,18 +37,17 @@ public final class CloudKitShareService: Sendable {
         CKContainer(identifier: containerIdentifier)
     }
 
-    /// `note`'s share, or `nil` when it has none.
-    public func existingShare(of note: ShareableNote) async throws -> CKShare? {
-        let root = try await database.record(for: CloudKitRecords.recordID(note.root))
-        return try await share(of: root)
-    }
-
-    /// The share of `note`, made should it have none yet, so sharing twice never makes a second.
+    /// The share of `note`, made should it have none yet, so sharing twice never makes a second. One it has already is
+    /// titled with the note's name again, should that have changed. A share this Mac knows of that ended since is
+    /// refused as `.notSynced`, so the note goes through what a first share does (`WorkspaceSync.shareNote`).
     public func prepareShare(of note: ShareableNote) async throws -> CKShare {
         for _ in 0..<Self.attempts {
             let root = try await database.record(for: CloudKitRecords.recordID(note.root))
             if let existing = try await share(of: root) {
-                return existing
+                return await retitled(existing, note.title)
+            }
+            guard note.share == nil else {
+                throw CloudKitShareError.notSynced
             }
             try Self.stamp(root, editor: note.editor, digest: note.digest)
             let share = CKShare(rootRecord: root)
@@ -132,6 +131,16 @@ public final class CloudKitShareService: Sendable {
         file.editedOn = editor
         values[CloudKitRecords.payloadField] = String(bytes: SyncPayloads.encode(file), encoding: .utf8) ?? "{}"
         values[CloudKitRecords.schemaVersionField] = SyncPayloads.sharedSchemaVersion
+    }
+
+    /// `share` titled `title`, saved should that succeed; it needn't, since only invitations show it.
+    private func retitled(_ share: CKShare, _ title: String) async -> CKShare {
+        guard share[CKShare.SystemFieldKey.title] as? String != title else {
+            return share
+        }
+        share[CKShare.SystemFieldKey.title] = title as CKRecordValue
+        let saved = try? await database.modifyRecords(saving: [share], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true)
+        return (try? saved?.saveResults[share.recordID]?.get()) as? CKShare ?? share
     }
 
     private func share(of root: CKRecord) async throws -> CKShare? {

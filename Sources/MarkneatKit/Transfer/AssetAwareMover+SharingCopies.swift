@@ -5,23 +5,28 @@ import Foundation
 /// and may change them (`WorkspaceSync.queueShareMembership`), so every file it shows that its share can't hold as it
 /// is gets a copy of its own beside the note.
 extension AssetAwareMover {
-    public struct SharingCopies: Sendable, Equatable {
+    struct SharingCopies: Sendable, Equatable {
         /// How many files were copied into `assets` beside the note.
-        public let count: Int
+        let count: Int
         /// Whether every link to a file copied leads to its copy: one the re-parse check refused still leads to the
         /// original, which the share leaves out or lets others change.
-        public let isComplete: Bool
+        let isComplete: Bool
+        /// The copies the note's links now lead to.
+        var files: Set<URL> = []
     }
 
     /// Copies into `assets` beside `note`, in the workspace at `root`, each file it shows that is above its folder, in
     /// `otherShares`, or one anything else in the workspace may show (`unshared`, which takes every one to be while a
-    /// note in `unsavedNotes` is there), then points the note's links at the copies. Throws, with the copies taken back,
-    /// when the note can't be read or rewritten, as when it changed meanwhile. Blocks: call it off the main actor.
-    public static func copyForSharing(
+    /// note in `unsavedNotes` is there), then points the note's links at the copies. `madeEarlier`, the copies an attempt
+    /// to share it that failed later made, are its own unless a saved note shows them: the unsaved notes' caution would
+    /// copy them again at each attempt. Throws, with the copies taken back, when the note can't be read or rewritten, as
+    /// when it changed meanwhile. Blocks: call it off the main actor.
+    static func copyForSharing(
         _ note: URL,
         in root: URL,
         otherShares: Set<URL>,
         unsavedNotes: [URL] = [],
+        madeEarlier: Set<URL> = [],
         rewrites: RewriteExpectations? = nil
     ) throws -> SharingCopies {
         guard let (document, contents) = TravellingDocument.read(note, landing: note) else {
@@ -37,7 +42,10 @@ extension AssetAwareMover {
         }
         let shared = Set(otherShares.compactMap(FileNode.init(of:)))
         let inside = Set(shown.values.filter { isReallyInside($0, folder) })
-        let mine = Set(unshared(inside, besides: note, in: root, unsaved: unsavedNotes).compactMap(FileNode.init(of:)))
+        let earlierNodes = Set(madeEarlier.compactMap(FileNode.init(of:)))
+        let earlier = inside.filter { FileNode(of: $0).map(earlierNodes.contains) ?? false }
+        let ownEarlier = earlier.isEmpty ? [] : unshared(earlier, besides: note, in: root, skippingUnread: true)
+        let mine = Set(unshared(inside, besides: note, in: root, unsaved: unsavedNotes).union(ownEarlier).compactMap(FileNode.init(of:)))
         let needed = shown.filter { node, file in !inside.contains(file) || shared.contains(node) || !mine.contains(node) }
         guard !needed.isEmpty else {
             return SharingCopies(count: 0, isComplete: true)
@@ -84,6 +92,7 @@ extension AssetAwareMover {
         rewrites?.expect(rewriting: current.source.bytes, into: rewrite.bytes)
         try MarkdownFileStore.write(rewrite.bytes, encoding: current.encoding, to: document.origin, expecting: LinkFollower.expectation(for: current))
         AssetImporter.discard(copies.filter { !used.contains($0.key) }.map(\.value))
-        return SharingCopies(count: used.count, isComplete: used.count == copies.count && skipped.isEmpty)
+        let files = Set(copies.filter { used.contains($0.key) }.compactMap { $0.value.copy })
+        return SharingCopies(count: used.count, isComplete: used.count == copies.count && skipped.isEmpty, files: files)
     }
 }

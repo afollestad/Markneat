@@ -26,6 +26,20 @@ extension WorkspaceSync {
                 syncAsked.asked = syncAsked.asked || waitsForTheNetwork
             }
         } while syncAsked.asked
+        let waiting = syncWaiters
+        syncWaiters = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// `syncNow`, returning only once a sync begun since this call ends: one under way runs another after it, which this
+    /// waits for.
+    func syncAndWait() async {
+        guard isSyncing else {
+            await syncNow()
+            return
+        }
+        syncAsked.asked = true
+        await withCheckedContinuation { syncWaiters.append($0) }
     }
 
     private func syncOnce(retryingFailures: Bool) async {

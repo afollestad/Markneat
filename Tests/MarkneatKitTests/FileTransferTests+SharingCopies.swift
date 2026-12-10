@@ -11,6 +11,7 @@ extension FileTransferTests {
         in workspace: TemporaryFolder,
         otherShares: [String] = [],
         unsaved: [String] = [],
+        madeEarlier: Set<URL> = [],
         rewrites: RewriteExpectations? = nil
     ) throws -> AssetAwareMover.SharingCopies {
         try AssetAwareMover.copyForSharing(
@@ -18,6 +19,7 @@ extension FileTransferTests {
             in: workspace.url,
             otherShares: Set(otherShares.map(workspace.url.appendingPathComponent)),
             unsavedNotes: unsaved.map(workspace.url.appendingPathComponent),
+            madeEarlier: madeEarlier,
             rewrites: rewrites
         )
     }
@@ -35,7 +37,7 @@ extension FileTransferTests {
         try Self.image(at: "Notes/assets/p.png", in: workspace)
         try workspace.write("No pictures.\n", to: "Other.md")
 
-        #expect(try share("Notes/Trip.md", in: workspace) == .init(count: 0, isComplete: true))
+        #expect(try share("Notes/Trip.md", in: workspace).counts == .init(count: 0, isComplete: true))
         #expect(try contents(of: note) == markdown)
         #expect(!exists("Notes/assets/p-2.png", in: workspace))
     }
@@ -50,7 +52,7 @@ extension FileTransferTests {
         try Self.image(at: "shared/Sun Set.png", in: workspace)
         let rewrites = RewriteExpectations()
 
-        #expect(try share("Notes/Trip.md", in: workspace, rewrites: rewrites) == .init(count: 1, isComplete: true))
+        #expect(try share("Notes/Trip.md", in: workspace, rewrites: rewrites).counts == .init(count: 1, isComplete: true))
         let rewritten = "![s](<assets/Sun-Set.png>)\n\n<img src=\"assets/Sun-Set.png#x\">\n"
         #expect(try contents(of: note) == rewritten)
         #expect(exists("Notes/assets/Sun-Set.png", in: workspace))
@@ -68,7 +70,7 @@ extension FileTransferTests {
         try Self.image(at: "Notes/q.png", in: workspace)
         let other = try workspace.write("![p](Notes/assets/p.png)\n", to: "Other.md")
 
-        #expect(try share("Notes/Trip.md", in: workspace) == .init(count: 1, isComplete: true))
+        #expect(try share("Notes/Trip.md", in: workspace).counts == .init(count: 1, isComplete: true))
         #expect(try contents(of: note) == "![p](assets/p-2.png) ![q](q.png)\n")
         #expect(try contents(of: other) == "![p](Notes/assets/p.png)\n")
         #expect(exists("Notes/assets/p.png", in: workspace))
@@ -81,7 +83,7 @@ extension FileTransferTests {
         let note = try workspace.write("![p](p.png)\n", to: "Trip.md")
         try Self.image(at: "p.png", in: workspace)
 
-        #expect(try share("Trip.md", in: workspace, otherShares: ["p.png"]) == .init(count: 1, isComplete: true))
+        #expect(try share("Trip.md", in: workspace, otherShares: ["p.png"]).counts == .init(count: 1, isComplete: true))
         #expect(try contents(of: note) == "![p](assets/p.png)\n")
     }
 
@@ -93,8 +95,27 @@ extension FileTransferTests {
         try Self.image(at: "p.png", in: workspace)
         try workspace.write("Draft.\n", to: "Draft.md")
 
-        #expect(try share("Trip.md", in: workspace, unsaved: ["Draft.md"]) == .init(count: 1, isComplete: true))
+        #expect(try share("Trip.md", in: workspace, unsaved: ["Draft.md"]).counts == .init(count: 1, isComplete: true))
         #expect(try contents(of: note) == "![p](assets/p.png)\n")
+    }
+
+    @Test
+    func theCopiesAFailedShareMadeAreTheNotesOwnWhenTriedAgain() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let note = try workspace.write("![p](p.png)\n", to: "Trip.md")
+        try Self.image(at: "p.png", in: workspace)
+        try workspace.write("Draft.\n", to: "Draft.md")
+        let first = try share("Trip.md", in: workspace, unsaved: ["Draft.md"])
+
+        #expect(first.files.map(\.lastPathComponent) == ["p.png"])
+        #expect(try share("Trip.md", in: workspace, unsaved: ["Draft.md"], madeEarlier: first.files).counts == .init(count: 0, isComplete: true))
+        #expect(try contents(of: note) == "![p](assets/p.png)\n")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: workspace.url.appendingPathComponent("assets").path) == ["p.png"])
+
+        try workspace.write("![p](assets/p.png)\n", to: "Other.md")
+        #expect(try share("Trip.md", in: workspace, unsaved: ["Draft.md"], madeEarlier: first.files).counts == .init(count: 1, isComplete: true))
+        #expect(try contents(of: note) == "![p](assets/p-2.png)\n", "Another note shows it now")
     }
 
     @Test
@@ -112,5 +133,12 @@ extension FileTransferTests {
         #expect(throws: (any Error).self) { try share("Notes/Trip.md", in: workspace) }
         #expect(try FileManager.default.contentsOfDirectory(atPath: notes.appendingPathComponent("assets").path) == ["keep.png"])
         #expect(try contents(of: note) == "![s](../shared/s.png)\n")
+    }
+}
+
+private extension AssetAwareMover.SharingCopies {
+    /// What a test compares: `files` lie in each test's own folder.
+    var counts: Self {
+        Self(count: count, isComplete: isComplete)
     }
 }
