@@ -47,6 +47,25 @@ struct FormattingToolbar: ToolbarContent {
     }
 }
 
+/// Share: the open note's share sheet (`WorkspaceWindowModel.shareOpenFile`).
+struct ShareToolbarButton: ToolbarContent {
+    let model: WorkspaceWindowModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                let anchor = SharingAnchor.clicked(by: NSApp.currentEvent)
+                Task { await model.shareOpenFile(anchor: anchor) }
+            } label: {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            .help("Share")
+            .accessibilityLabel("Share")
+            .disabled(model.document?.session == nil || model.isPreparingShare)
+        }
+    }
+}
+
 /// A toolbar menu's items. While a menu is open (`MenuTracking`, read here so only the menus update), each asks the
 /// editor with the keyboard whether it would act.
 private struct CommandMenuButtons: View {

@@ -62,7 +62,7 @@ extension WorkspaceSync {
         rewrites: RewriteExpectations?,
         through share: (ShareableNote) async throws -> Shared
     ) async throws -> Shared {
-        if let known = shareableNote(at: path, in: workspace), known.share != nil, let shared = try await existingShare(of: known, through: share) {
+        if let shared = try await knownShare(at: path, in: workspace, through: share) {
             return shared
         }
         // Compared and fetched first, a note just made or renamed is found, and another Mac's change to a link, sent
@@ -101,6 +101,19 @@ extension WorkspaceSync {
                 refused = true
             }
         }
+    }
+
+    /// `share`'s result for the note at `path`, shared as this Mac last fetched it, without syncing or copying; `nil`
+    /// when it isn't, or its share ended since.
+    func knownShare<Shared>(
+        at path: String,
+        in workspace: WorkspaceID,
+        through share: (ShareableNote) async throws -> Shared
+    ) async throws -> Shared? {
+        guard let known = shareableNote(at: path, in: workspace), known.share != nil else {
+            return nil
+        }
+        return try await existingShare(of: known, through: share)
     }
 
     /// `share`'s result for `note`, which had a share as this Mac last fetched it; `nil` when refused as not synced, so

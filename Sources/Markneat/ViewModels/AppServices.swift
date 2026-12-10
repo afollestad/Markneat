@@ -18,8 +18,10 @@ final class AppServices {
         if let device = SyncDevice.current {
             return device.makeServices()
         }
-        #endif
+        return AppServices(profile: .production, system: LiveSystem(), sharesNotes: true)
+        #else
         return AppServices(profile: .production, system: LiveSystem())
+        #endif
     }()
 
     let profile: AppStorageProfile
@@ -40,6 +42,8 @@ final class AppServices {
     let windows = WindowDirectory()
     let menuTracking = MenuTracking()
     let installedFonts: InstalledFonts
+    /// Whether windows offer sharing notes with people, which only a dev build does while sharing is built.
+    let sharesNotes: Bool
     private(set) lazy var router = WorkspaceRouter(services: self)
     private(set) lazy var lifecycle = AppLifecycle(services: self)
     private let updateManager: AppUpdateManager
@@ -48,20 +52,24 @@ final class AppServices {
     /// The Settings window's model, one for the app, so the toolbar gear and the menu can pick its page.
     private(set) lazy var settingsWindow = SettingsModel(services: self)
     /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile.
-    private(set) lazy var iCloud = ICloudSyncModel(
-        sync: WorkspaceSync.iCloud(
+    private(set) lazy var iCloud: ICloudSyncModel = {
+        let sync = WorkspaceSync.iCloud(
             profile: profile,
             registry: workspaces,
             settings: settings,
             host: syncHost,
             // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
             macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix
-        ),
-        settings: settings,
-        registry: workspaces,
-        system: system,
-        profileExpiry: profile.isEphemeral ? nil : ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL)
-    )
+        )
+        return ICloudSyncModel(
+            sync: sync,
+            shareService: sync == nil ? nil : CloudKitShareService(),
+            settings: settings,
+            registry: workspaces,
+            system: system,
+            profileExpiry: profile.isEphemeral ? nil : ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL)
+        )
+    }()
     private lazy var syncHost = AppSyncHost(services: self)
     /// Holds sessions whose window closed before their edits could be saved, until they save or are discarded.
     let appOwner = SessionOwner()
@@ -82,9 +90,11 @@ final class AppServices {
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         fontChanges: NotificationCenter = .default,
         summarizer: any DocumentSummarizer = SystemModelSummarizer(),
-        macNameSuffix: String = ""
+        macNameSuffix: String = "",
+        sharesNotes: Bool = false
     ) {
         self.profile = profile
+        self.sharesNotes = sharesNotes
         self.macNameSuffix = macNameSuffix
         installedFonts = InstalledFonts(center: fontChanges)
         self.system = system

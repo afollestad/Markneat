@@ -1,0 +1,46 @@
+import CloudKit
+import Foundation
+
+/// What the app's documents hold as a note is shared (`WorkspaceSync.shareNote`): the notes whose edits aren't saved
+/// after saving what it could, and the rewrites open notes merge.
+public struct SharingDocuments: Sendable {
+    public let unsavedNotes: [URL]
+    public let rewrites: RewriteExpectations?
+
+    public init(unsavedNotes: [URL], rewrites: RewriteExpectations?) {
+        self.unsavedNotes = unsavedNotes
+        self.rewrites = rewrites
+    }
+}
+
+extension WorkspaceSync {
+    /// Puts the note at `path`'s share on `provider` for the system's share sheet: the share it has, fetched now so the
+    /// sheet manages it, or one made once the person picks how to share it, as making it may copy images and sync.
+    /// `documents` runs just before that.
+    public func registerShare(
+        ofNoteAt path: String,
+        in workspace: WorkspaceID,
+        on provider: NSItemProvider,
+        through service: CloudKitShareService,
+        documents: @escaping @MainActor @Sendable () async -> SharingDocuments
+    ) async throws {
+        let options = CKAllowedSharingOptions(allowedParticipantPermissionOptions: .any, allowedParticipantAccessOptions: .any)
+        options.allowsParticipantsToInviteOthers = true
+        if let share = try await knownShare(at: path, in: workspace, through: service.prepareShare) {
+            provider.registerCKShare(share, container: service.container, allowedSharingOptions: options)
+            return
+        }
+        provider.registerCKShare(container: service.container, allowedSharingOptions: options) { [self] in
+            try await share(path, in: workspace, holding: await documents(), through: service)
+        }
+    }
+
+    private func share(
+        _ path: String,
+        in workspace: WorkspaceID,
+        holding held: SharingDocuments,
+        through service: CloudKitShareService
+    ) async throws -> CKShare {
+        try await shareNote(at: path, in: workspace, unsavedNotes: held.unsavedNotes, rewrites: held.rewrites, through: service.prepareShare)
+    }
+}

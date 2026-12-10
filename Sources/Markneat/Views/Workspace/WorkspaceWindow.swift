@@ -64,6 +64,9 @@ struct WorkspaceWindow: View {
         .toolbar {
             FormattingToolbar(model: model)
             OutlineToolbarButton(model: model)
+            if model.services.sharesNotes {
+                ShareToolbarButton(model: model)
+            }
             SettingsToolbarButton(settings: model.services.settingsWindow)
         }
         // Over a pane without a scroll view, macOS otherwise draws an opaque band that mismatches the content.

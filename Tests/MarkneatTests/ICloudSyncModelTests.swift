@@ -141,3 +141,20 @@ struct ICloudSyncModelTests {
         #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("Workspaces/Notes").path))
     }
 }
+
+extension ICloudSyncModelTests {
+    @Test
+    func sharingWithPeopleSaysWhyItCant() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let model = model(app, sync: WorkspaceSync.stubbed(for: app))
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+
+        #expect(model.sharingAvailability(in: .folder(at: folder.url)) == .unavailable(
+            "Only notes in iCloud workspaces can be shared with people. Move this note into one to share it."
+        ))
+        #expect(model.sharingAvailability(in: .internal(.notes)) == .unavailable("This build of Markneat can't use iCloud."), "No share service")
+        #expect(app.services.iCloud.sharingAvailability(in: .internal(.notes)) == .unavailable("This build of Markneat can't use iCloud."))
+    }
+}

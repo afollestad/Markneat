@@ -152,6 +152,7 @@ final class WorkspaceWindowModel {
     @ObservationIgnored var outlineJumps = 0
     /// The print or PDF under way (`isPrinting`), from asking where a PDF goes until the print panel closes.
     var exporting: Task<Void, Never>?
+    var isPreparingShare = false
     @ObservationIgnored var folderTransferTask: Task<Void, Never>?
     @ObservationIgnored var itemTransfer: ItemTransfer?
     /// The file operation or undo under way, which the next one waits for (`serially`).

@@ -119,6 +119,25 @@ final class FakeSystem: AppSystem {
         restartOffers.append(version)
         return answersRestartToUpdate
     }
+
+    /// A share sheet shown, with what it offers beside macOS's own and how the person picks one.
+    struct SharingPickerShown {
+        let item: NSItemProvider
+        let extras: [SharingExtra]
+        let chose: (SharingExtra) -> Void
+    }
+
+    var sharingPickers: [SharingPickerShown] = []
+
+    func showSharingPicker(
+        _ item: NSItemProvider,
+        extras: [SharingExtra],
+        in window: NSWindow?,
+        anchor: SharingAnchor?,
+        chose: @escaping (SharingExtra) -> Void
+    ) {
+        sharingPickers.append(SharingPickerShown(item: item, extras: extras, chose: chose))
+    }
 }
 
 /// App services over a temporary profile, a fake system, and a manual clock, with folder watching off. Pair with

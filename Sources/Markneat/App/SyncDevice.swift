@@ -46,7 +46,7 @@ struct SyncDevice: Equatable {
         let profile = AppStorageProfile.device(number)
         // Answered here, it would change the default Markdown app for the whole Mac, the first copy's too.
         profile.preferences.set(true, forKey: DefaultAppPrompt.askedKey)
-        return AppServices(profile: profile, system: system, macNameSuffix: macNameSuffix)
+        return AppServices(profile: profile, system: system, macNameSuffix: macNameSuffix, sharesNotes: true)
     }
 }
 #endif

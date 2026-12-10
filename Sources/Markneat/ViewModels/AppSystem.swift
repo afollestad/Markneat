@@ -37,6 +37,15 @@ protocol AppSystem: AnyObject {
     func confirmQuitLosingEdits(fileNames: [String]) -> Bool
     /// Asks whether to quit and install the downloaded Markneat `version` now.
     func askToRestartForUpdate(version: String) -> Bool
+    /// The system's share sheet over `item` in `window`, at `anchor`, with `extras` after what macOS offers; `chose`
+    /// hears which of those the person picked.
+    func showSharingPicker(
+        _ item: NSItemProvider,
+        extras: [SharingExtra],
+        in window: NSWindow?,
+        anchor: SharingAnchor?,
+        chose: @escaping (SharingExtra) -> Void
+    )
 }
 
 /// What stands between a closed window's edits and the disk.
@@ -250,6 +259,16 @@ final class LiveSystem: AppSystem {
         install.keyEquivalent = ""
         later.keyEquivalent = "\u{1b}"
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    func showSharingPicker(
+        _ item: NSItemProvider,
+        extras: [SharingExtra],
+        in window: NSWindow?,
+        anchor: SharingAnchor?,
+        chose: @escaping (SharingExtra) -> Void
+    ) {
+        SharingPicker.show(item, extras: extras, in: window, anchor: anchor, chose: chose)
     }
 }
 

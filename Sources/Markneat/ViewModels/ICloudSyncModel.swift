@@ -16,6 +16,8 @@ final class ICloudSyncModel {
     /// `nil` where sync can't run: a test or demo profile, which must never reach iCloud, or a build without the
     /// entitlement.
     @ObservationIgnored let sync: WorkspaceSync?
+    /// Where sync runs, the shares the share sheet makes and finds.
+    @ObservationIgnored let shareService: CloudKitShareService?
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let registry: InternalWorkspaceRegistry
     @ObservationIgnored private let system: any AppSystem
@@ -25,6 +27,7 @@ final class ICloudSyncModel {
 
     init(
         sync: WorkspaceSync?,
+        shareService: CloudKitShareService? = nil,
         settings: SettingsStore,
         registry: InternalWorkspaceRegistry,
         system: any AppSystem,
@@ -32,6 +35,7 @@ final class ICloudSyncModel {
         now: @escaping () -> Date = Date.init
     ) {
         self.sync = sync
+        self.shareService = shareService
         self.settings = settings
         self.registry = registry
         self.system = system

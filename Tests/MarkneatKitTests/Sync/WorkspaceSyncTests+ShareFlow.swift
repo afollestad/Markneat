@@ -208,6 +208,23 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aKnownShareIsFetchedAsItIsAndOneThatEndedIsNoneOfIts() async throws {
+        try macA.write("![Map](../map.png)\n", "Trips/Plan.md")
+        try macA.write("map", "map.png")
+        try macA.write("# Trip\n", "Trip.md")
+        await syncBoth()
+        let (_, share) = try await share("Trips/Plan.md")
+
+        #expect(try await macA.sync.knownShare(at: "Trips/Plan.md", in: .notes) { $0.share?.name } == share)
+        #expect(try await macA.sync.knownShare(at: "Trip.md", in: .notes) { $0.share?.name } == nil)
+        cloud.stopSharing(share)
+        #expect(try await macA.sync.knownShare(at: "Trips/Plan.md", in: .notes) { try shareLikeTheService($0) } == nil)
+
+        #expect(cloud.files(in: .notes)["Trips/Plan.md"] == "![Map](../map.png)\n")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: macA.folder().appendingPathComponent("Trips").path) == ["Plan.md"], "No copies")
+    }
+
+    @Test
     func theSharedNotesFollowTheirShareAndTheirName() async throws {
         try macA.write("# Plan\n", "Plan.md")
         try macA.write("# Trip\n", "Trip.md")
