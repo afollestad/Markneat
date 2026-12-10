@@ -172,7 +172,7 @@ enum SyncContent: Equatable, Sendable {
 struct SyncRecord: Equatable, Sendable {
     let id: SyncRecordID
     var type: SyncRecordType
-    /// The item's own fields, as JSON (`SyncPayloads`).
+    /// The item's own fields, as JSON (`SyncPayloads`); empty in a save that keeps the server's.
     var payload: Data
     /// A file's bytes; `nil` for every other type.
     var content: SyncContent?

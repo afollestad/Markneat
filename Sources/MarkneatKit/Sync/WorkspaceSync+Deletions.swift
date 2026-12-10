@@ -8,8 +8,9 @@ extension WorkspaceSync {
     /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`), Notes' Welcome once
     /// agreed only after a fetch the network didn't cut has begun since its edit and the last cut (`lastFetchReached`),
     /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), never while
-    /// another Mac's version of the file waits here (`held`), and one that would stop sharing only once the person lets
-    /// it (`waitsToStopSharing`, `State.sharingDeletions`).
+    /// another Mac's version of the file waits here (`held`), one that would stop sharing only once the person lets
+    /// it (`waitsToStopSharing`, `State.sharingDeletions`), and one of a note, or of a folder holding it, only once
+    /// nothing names the note as `parent` (`waitsForChildren`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -61,10 +62,11 @@ extension WorkspaceSync {
             }
             if case .delete = change {
                 // Another Mac's newer version waiting here, as when its write failed, wins over the deletion once applied.
-                guard let pending = store.pending(recordID), pending.isDeletion, held[recordID] == nil, !waitsToStopSharing(recordID) else {
+                guard let pending = store.pending(recordID), pending.isDeletion, held[recordID] == nil, !waitsToStopSharing(recordID),
+                      pending.editedAt < lastFetchStarted else {
                     return false
                 }
-                return pending.editedAt < lastFetchStarted
+                return !waitsForChildren(recordID)
             }
             return true
         }

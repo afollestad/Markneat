@@ -249,8 +249,10 @@ extension WorkspaceWindowModel {
 
     /// Moves `path` to the Trash, letting go of the open file first when it's inside; the step that puts it back, or
     /// `nil` when there's none: edits that won't save keep the open file (`closeOpenFile(trashing:)` asks about them), or
-    /// the Trash didn't say where it went. With `expecting`, only that very item.
-    func trashItem(_ path: String, expecting identity: FileIdentity? = nil) async throws -> FileUndoStep? {
+    /// the Trash didn't say where it went. With `expecting`, only that very item; its step takes back `answer`.
+    func trashItem(
+        _ path: String, expecting identity: FileIdentity? = nil, answering answer: StopSharingAnswer? = nil
+    ) async throws -> FileUndoStep? {
         await settleSwitching()
         let url = try place(of: path)
         guard identity?.isSame(as: FileIdentity(of: url)) != false else {
@@ -271,22 +273,38 @@ extension WorkspaceWindowModel {
         await load(WorkspacePaths.parent(of: path))
         return trashed.map { trashed in
             FileUndoStep("Move to Trash") { model in
-                try await model.putBack(trashed, at: path, marks: marks)
+                try await model.putBack(trashed, at: path, marks: marks, answer: answer)
             }
         }
     }
 
     /// Puts `trashed` back at `path`, with what this Mac remembered of it; the step that moves it to the Trash again.
-    private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks) async throws -> FileUndoStep {
+    private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
         let url = try place(of: path)
         let files = services.files
         try await Self.offMain { try files.putBack(trashed, to: url) }
+        if let answer {
+            services.iCloud.keepAskingToStopSharing(answer)
+        }
         services.summaries.itemPutBack(at: FileTreeLister.realPath(of: url))
         await cameBack(path, marks: marks)
         let identity = FileIdentity(of: url)
         return FileUndoStep("Move to Trash") { model in
-            guard let step = try await model.trashItem(path, expecting: identity) else {
+            let sharing = model.services.iCloud
+            let again = answer.flatMap(sharing.letTrashStopSharing(again:))
+            let step: FileUndoStep?
+            do {
+                step = try await model.trashItem(path, expecting: identity, answering: again)
+            } catch {
+                again.map(sharing.keepAskingToStopSharing)
+                throw error
+            }
+            guard let step else {
+                again.map(sharing.keepAskingToStopSharing)
                 throw FileUndoReported()
+            }
+            if let again {
+                await sharing.trashed(answering: again)
             }
             return step
         }

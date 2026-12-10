@@ -109,6 +109,12 @@ public final class WorkspaceSync {
     /// (`WorkspaceSync+Sharing.swift`).
     @ObservationIgnored var sharedMedia: [SyncRecordID: SharedMedia] = [:]
     @ObservationIgnored var shareParents: [SyncZone: [String: String]] = [:]
+    /// What the person let stop sharing as they moved it to the Trash here (`letTrashStopSharing`), by `StopSharingAnswer.id`.
+    @ObservationIgnored var trashAnswers: [Int: TrashAnswer] = [:]
+    @ObservationIgnored var lastTrashAnswer = 0
+    /// Notes put back by an Undo whose deletions wait for the person again, not asked about before their zone's next
+    /// compare takes them up (`keepAskingToStopSharing`).
+    @ObservationIgnored var putBackNotes: Set<SyncRecordID> = []
     /// The copies each note's attempts to share it made, by its file, until one succeeds (`shareNote`).
     @ObservationIgnored var sharingCopies: [URL: Set<URL>] = [:]
     /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
@@ -366,6 +372,8 @@ public final class WorkspaceSync {
         held = HeldRecords()
         sharedMedia = [:]
         shareParents = [:]
+        trashAnswers = [:]
+        putBackNotes = []
         sharingCopies = [:]
         needsReconnect = false
         failedSends = []
@@ -455,4 +463,24 @@ struct SentRecord {
     var baseContent: Data?
     /// The copy an asset was sent from, removed once the send ends.
     var staged: URL?
+}
+
+/// A trash's answer to whether the shared notes it held may stop sharing (`WorkspaceSync.letTrashStopSharing`), for an
+/// Undo to take back and a Redo to give again.
+public struct StopSharingAnswer: Sendable {
+    let id: Int
+    let workspace: WorkspaceID
+    /// The path trashed, lowercased.
+    let path: String
+    let notes: Set<SyncRecordID>
+}
+
+/// What's left of a `StopSharingAnswer`.
+struct TrashAnswer: Equatable {
+    let workspace: WorkspaceID
+    let path: String
+    /// Those a compare is yet to find gone.
+    var waiting: Set<SyncRecordID>
+    /// Those whose deletions it let go, until they go or are dropped, for an Undo to take back.
+    var taken: Set<SyncRecordID> = []
 }

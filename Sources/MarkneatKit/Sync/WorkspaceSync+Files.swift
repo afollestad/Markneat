@@ -74,11 +74,18 @@ extension WorkspaceSync {
             return
         }
         guard let entry = store.entry(id) else {
-            store.clearPending(id)
+            if store.base(id) != nil, !id.name.hasPrefix(SyncRecordID.folderPrefix) {
+                // Agreed after the compare that found it gone, as a save that was out then; a deletion that compare queued
+                // stays as it was (`notePending`), with the person's answer.
+                store.notePending(id, fingerprint: nil, at: now())
+                transport.enqueue([.delete(id)])
+            } else {
+                store.clearPending(id)
+            }
             return
         }
         let base = store.base(id)
-        let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || joinsShare(id)))
+        let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || changesShare(id)))
         if differs {
             store.notePending(id, fingerprint: fingerprint(of: id, entry), at: now())
             transport.enqueue([.save(id)])

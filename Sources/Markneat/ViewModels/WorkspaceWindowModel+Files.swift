@@ -119,15 +119,27 @@ extension WorkspaceWindowModel {
 
     /// Moves `path` to the Trash, letting go of the open file first when it's inside.
     func moveToTrash(_ path: String) async {
+        // Its confirmation asked whether to stop sharing what it holds.
+        let answer = trashStopsSharing(path) == nil ? nil : services.iCloud.letTrashStopSharing(at: path, in: workspace)
+        var trashed = false
         await undoably("Move to Trash") { [self] in
             do {
                 // Edits that won't save keep the open file: discarding them, should the person choose to, goes on to
                 // trash it (`trashItem`).
-                return try await trashItem(path)
+                let step = try await trashItem(path, answering: answer)
+                trashed = step != nil
+                if let answer, trashed {
+                    // Here, in the operation, so an Undo queues behind it.
+                    await services.iCloud.trashed(answering: answer)
+                }
+                return step
             } catch {
                 self.error = WorkspaceError("Couldn't Move “\((path as NSString).lastPathComponent)” to the Trash", error)
                 return nil
             }
+        }
+        if let answer, !trashed {
+            services.iCloud.keepAskingToStopSharing(answer)
         }
     }
 

@@ -65,6 +65,20 @@ extension CloudKitRecordsTests {
         #expect(CloudKitRecords.access(of: current) == .init(isOwner: false, permission: .readWrite, canInvite: true))
     }
 
+    @Test(arguments: [
+        (CKShare.ParticipantRole.owner, CKShare.ParticipantAcceptanceStatus.accepted, true, false),
+        (.privateUser, .accepted, true, true),
+        (.privateUser, .accepted, false, true),
+        (.privateUser, .pending, true, true),
+        (.privateUser, .pending, false, false),
+        (.administrator, .removed, true, false)
+    ])
+    func aShareCountsPeopleNotItsOwnerOrUnclaimedLinks(
+        role: CKShare.ParticipantRole, status: CKShare.ParticipantAcceptanceStatus, isNamed: Bool, counts: Bool
+    ) {
+        #expect(CloudKitRecords.isPerson(role, status, isNamed: isNamed) == counts)
+    }
+
     @Test
     func onlyAnotherPersonsNoteRefusesForPermission() throws {
         let folder = try TemporaryFolder()

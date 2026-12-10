@@ -38,6 +38,16 @@ struct CloudKitRecordsTests {
     }
 
     @Test
+    func aSaveWithNoPayloadLeavesTheServersFields() {
+        let record = SyncRecord(id: SyncRecordID(zone: zone, name: "file-3"), type: .file, payload: Data(), parent: "file-1")
+
+        let ckRecord = CloudKitRecords.ckRecord(record)
+
+        #expect(!ckRecord.changedKeys().contains(CloudKitRecords.payloadField))
+        #expect(!ckRecord.changedKeys().contains(CloudKitRecords.contentField))
+    }
+
+    @Test
     func aLargeFileTravelsAsAnAssetCopiedOnArrival() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

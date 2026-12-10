@@ -35,6 +35,38 @@ extension ICloudSyncModel {
         return sync?.sharedNotes[id]?[path]
     }
 
+    /// The notes at or below `path` in `workspace` this person shares, by path.
+    func sharedNotes(at path: String, in workspace: WorkspaceRef) -> [String: ShareAudience] {
+        guard case .internal(let id) = workspace else {
+            return [:]
+        }
+        let key = path.lowercased()
+        return sync?.sharedNotes[id]?.filter { $0.key.lowercased() == key || $0.key.lowercased().hasPrefix(key + "/") } ?? [:]
+    }
+
+    /// `WorkspaceSync.letTrashStopSharing(at:in:)`, for an internal workspace.
+    func letTrashStopSharing(at path: String, in workspace: WorkspaceRef) -> StopSharingAnswer? {
+        guard case .internal(let id) = workspace else {
+            return nil
+        }
+        return sync?.letTrashStopSharing(at: path, in: id)
+    }
+
+    /// `WorkspaceSync.letTrashStopSharing(again:)`.
+    func letTrashStopSharing(again answer: StopSharingAnswer) -> StopSharingAnswer? {
+        sync?.letTrashStopSharing(again: answer)
+    }
+
+    /// `WorkspaceSync.trashed(answering:)`.
+    func trashed(answering answer: StopSharingAnswer) async {
+        await sync?.trashed(answering: answer)
+    }
+
+    /// `WorkspaceSync.keepAskingToStopSharing(_:)`.
+    func keepAskingToStopSharing(_ answer: StopSharingAnswer) {
+        sync?.keepAskingToStopSharing(answer)
+    }
+
     /// `old` moved to `new` within `workspace` here (`WorkspaceSync.sharedItemMoved`).
     func itemMoved(from old: String, to new: String, in workspace: WorkspaceRef) {
         if case .internal(let id) = workspace {
@@ -65,21 +97,33 @@ extension ICloudSyncModel {
         let workspace = registry.workspace(question.workspace)?.name ?? "iCloud Workspace"
         switch question.subject {
         case .note(let path, let audience):
-            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-            let with = audience.description.map { " with \($0)" } ?? ""
+            let name = Self.noteName(path)
             return (
-                "Stop sharing “\(name)”\(with)?",
+                Self.stopSharingMessage(note: path, audience: audience),
                 "“\(name)” was deleted or moved out of “\(workspace)” on this Mac. Stopping sharing removes it for everyone it's "
                     + "shared with. Cancel brings it back from iCloud."
             )
         case .workspace(let name, let count):
-            let notes = count == 1 ? "a note" : "\(count) notes"
             return (
-                "Stop sharing \(notes) in “\(name)”?",
+                Self.stopSharingMessage(notes: count, in: name),
                 "“\(name)” was deleted. Stopping sharing removes its shared notes for everyone they're shared with. Cancel "
                     + "brings the workspace back from iCloud."
             )
         }
+    }
+}
+
+extension ICloudSyncModel {
+    static func stopSharingMessage(note path: String, audience: ShareAudience) -> String {
+        "Stop sharing “\(noteName(path))”\(audience.description.map { " with \($0)" } ?? "")?"
+    }
+
+    static func stopSharingMessage(notes count: Int, in name: String) -> String {
+        "Stop sharing \(count == 1 ? "a note" : "\(count) notes") in “\(name)”?"
+    }
+
+    private static func noteName(_ path: String) -> String {
+        ((path as NSString).lastPathComponent as NSString).deletingPathExtension
     }
 }
 

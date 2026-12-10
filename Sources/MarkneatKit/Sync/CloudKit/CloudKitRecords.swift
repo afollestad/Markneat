@@ -76,7 +76,9 @@ enum CloudKitRecords {
         let ckRecord = record.systemFields.flatMap(unarchive)
             ?? CKRecord(recordType: record.type.rawValue, recordID: recordID(record.id))
         let values = ckRecord.encryptedValues
-        values[payloadField] = String(bytes: record.payload, encoding: .utf8) ?? "{}"
+        if !record.payload.isEmpty {
+            values[payloadField] = String(bytes: record.payload, encoding: .utf8) ?? "{}"
+        }
         switch record.content {
         case .inline(let data):
             values[contentField] = data
@@ -145,12 +147,22 @@ enum CloudKitRecords {
         return SyncShareInfo(
             id: id,
             access: access(of: share.currentUserParticipant),
-            participantCount: share.participants.filter { $0.role != .owner && $0.acceptanceStatus != .removed }.count,
+            participantCount: share.participants.filter(isPerson).count,
             byLink: share.publicPermission != .none,
             title: share[CKShare.SystemFieldKey.title] as? String,
             ownerName: name(of: share.owner),
             userName: name(of: share.currentUserParticipant)
         )
+    }
+
+    static func isPerson(_ participant: CKShare.Participant) -> Bool {
+        isPerson(participant.role, participant.acceptanceStatus, isNamed: participant.userIdentity.lookupInfo != nil)
+    }
+
+    /// Whether a participant is someone other than the owner who joined or was invited by name: Copy Link adds a pending
+    /// one-time link each time, which no `lookupInfo` names and whoever opens it first takes.
+    static func isPerson(_ role: CKShare.ParticipantRole, _ status: CKShare.ParticipantAcceptanceStatus, isNamed: Bool) -> Bool {
+        role != .owner && status != .removed && (status != .pending || isNamed)
     }
 
     static func access(of participant: CKShare.Participant?) -> SyncShareInfo.Access {

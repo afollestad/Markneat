@@ -21,7 +21,8 @@ final class SyncBaseStore {
 
     let directory: URL
     private(set) var state: State
-    private var zones: [SyncZone: Records] = [:]
+    /// Written only here, through `changeRecords`, which marks what to save.
+    private(set) var zones: [SyncZone: Records] = [:]
     /// Whether `state` changed since it was saved.
     private var isDirty = false
     /// The zones whose records changed since they were saved.
@@ -64,58 +65,6 @@ final class SyncBaseStore {
     /// The account's folder name: a hash of its identifier, so the folder doesn't name it.
     static func folderName(for account: String) -> String {
         SHA256.hash(data: Data(("markneat-account:" + account).utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-    }
-
-    // MARK: - Reading
-
-    func base(_ id: SyncRecordID) -> Base? {
-        zones[id.zone]?.bases[id.name]
-    }
-
-    func entry(_ id: SyncRecordID) -> Entry? {
-        zones[id.zone]?.entries[id.name]
-    }
-
-    func pending(_ id: SyncRecordID) -> Pending? {
-        zones[id.zone]?.pending[id.name]
-    }
-
-    /// The digest iCloud refused `id` as too large with, so the same content isn't sent again.
-    func tooLarge(_ id: SyncRecordID) -> String? {
-        zones[id.zone]?.tooLarge[id.name]
-    }
-
-    /// The IDs of `zone`'s records with a base.
-    func baseIDs(in zone: SyncZone) -> [SyncRecordID] {
-        zones[zone]?.bases.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
-    }
-
-    /// `zone`'s folders and files as this Mac last held them.
-    func entries(in zone: SyncZone) -> [SyncRecordID: Entry] {
-        Dictionary(uniqueKeysWithValues: (zones[zone]?.entries ?? [:]).map { (SyncRecordID(zone: zone, name: $0.key), $0.value) })
-    }
-
-    /// The shares of `zone`'s notes as last fetched, by their record's name.
-    func shares(in zone: SyncZone) -> [String: Share] {
-        zones[zone]?.shares ?? [:]
-    }
-
-    func pendingIDs(in zone: SyncZone) -> [SyncRecordID] {
-        zones[zone]?.pending.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
-    }
-
-    /// Whether a deletion waits to be sent, in any zone.
-    var hasPendingDeletion: Bool {
-        zones.values.contains { $0.pending.values.contains(where: \.isDeletion) }
-    }
-
-    /// Every zone with a record synced here.
-    var syncedZones: Set<SyncZone> {
-        Set(zones.filter { !$0.value.bases.isEmpty }.keys)
-    }
-
-    func hasBases(in zone: SyncZone) -> Bool {
-        zones[zone]?.bases.isEmpty == false
     }
 
     // MARK: - Writing
@@ -254,6 +203,11 @@ final class SyncBaseStore {
     /// Notes that the person let `id`'s pending deletion stop its share (`Pending.stopsSharing`).
     func letDeletionStopSharing(_ id: SyncRecordID) {
         changeRecords(in: id.zone) { $0.pending[id.name]?.stopsSharing = true }
+    }
+
+    /// Takes back `letDeletionStopSharing`, so `id`'s deletion waits for the person again.
+    func keepDeletionAsking(_ id: SyncRecordID) {
+        changeRecords(in: id.zone) { $0.pending[id.name]?.stopsSharing = nil }
     }
 
     func clearPending(_ id: SyncRecordID) {

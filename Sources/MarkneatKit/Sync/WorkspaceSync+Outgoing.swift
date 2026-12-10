@@ -289,6 +289,8 @@ extension WorkspaceSync {
             return
         }
         let edited = now()
+        // Ahead of the saves: a note let go is leaving, which its media go out without (`changesShare`).
+        takeTrashStoppingSharing(in: zone, at: edited)
         var changes: [SyncPendingChange] = []
         if !store.hasBases(in: zone), !store.state.rejoining.contains(id) {
             changes.append(.saveZone(zone))
@@ -296,17 +298,21 @@ extension WorkspaceSync {
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
         // Folders before what they hold, so another Mac makes each before filling it.
         for (id, entry) in entries.sorted(by: { (Self.depth($0.value.path), $0.key) < (Self.depth($1.value.path), $1.key) }) {
+            // A file whose content can't go still lets go of a leaving note, whose deletion waits for it (`leavingRecord`).
+            let leaves = !entry.isFolder && leavesShare(id)
             if !entry.isFolder, entry.digest == nil {
                 report("“\((entry.path as NSString).lastPathComponent)” is larger than 50 MB, so it stays on this Mac.")
-                continue
+                guard leaves else {
+                    continue
+                }
             }
             let base = store.base(id)
-            let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || joinsShare(id)))
+            let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || changesShare(id)))
             guard differs else {
                 store.clearPending(id)
                 continue
             }
-            if let refused = store.tooLarge(id), refused == entry.digest {
+            if let refused = store.tooLarge(id), refused == entry.digest, !leaves {
                 continue
             }
             store.notePending(id, fingerprint: fingerprint(of: id, entry), at: edited)
@@ -342,7 +348,7 @@ extension WorkspaceSync {
         }
         removeStaged(for: id)
         sent[id] = nil
-        guard let (built, outgoing) = build(id) else {
+        guard let (built, outgoing) = build(id) ?? leavingRecord(for: id) else {
             return nil
         }
         let base = store.base(id)
@@ -371,6 +377,15 @@ extension WorkspaceSync {
         }
         sent[id] = outgoing
         return record
+    }
+
+    /// A save that only lets go of a leaving note (`leavesShare`), for a file whose own content can't go: it sends no
+    /// payload or content, which the server keeps (`CloudKitRecords.ckRecord`).
+    private func leavingRecord(for id: SyncRecordID) -> (SyncRecord, SentRecord)? {
+        guard let store, store.entry(id) != nil, let base = store.base(id), base.systemFields != nil, leavesShare(id) else {
+            return nil
+        }
+        return (SyncRecord(id: id, type: .file, payload: Data()), SentRecord(base: .init()))
     }
 
     private func build(_ id: SyncRecordID) -> (SyncRecord, SentRecord)? {

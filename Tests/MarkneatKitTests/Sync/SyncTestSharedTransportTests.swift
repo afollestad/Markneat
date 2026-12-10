@@ -299,6 +299,7 @@ final class SyncTestSharedTransportTests {
         await transport.fetchChanges()
         let fetched = try #require(delegate.fetched.first?.changed.first { $0.id == shared(root) })
         delegate.records[fetched.id] = fetched
+        owner.setParent(of: image, to: nil)
         _ = owner.delete(root)
 
         transport.enqueue([.save(fetched.id)])

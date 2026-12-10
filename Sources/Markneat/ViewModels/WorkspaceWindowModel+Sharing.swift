@@ -8,6 +8,22 @@ extension WorkspaceWindowModel {
         services.sharesNotes ? services.iCloud.sharedAudience(of: node.relativePath, in: workspace) : nil
     }
 
+    /// What moving `path` to the Trash asks instead of whether to, when it holds notes this person shares: whether to stop
+    /// sharing them, which is all sync would ask next.
+    func trashStopsSharing(_ path: String) -> (message: String, detail: String)? {
+        let shared = services.sharesNotes ? services.iCloud.sharedNotes(at: path, in: workspace) : [:]
+        guard let first = shared.first else {
+            return nil
+        }
+        if shared.count == 1, first.key.lowercased() == path.lowercased() {
+            return (ICloudSyncModel.stopSharingMessage(note: path, audience: first.value),
+                    "Moving it to the Trash removes it for everyone it's shared with.")
+        }
+        let removes = shared.count == 1 ? "its shared note for everyone it's" : "its shared notes for everyone they're"
+        return (ICloudSyncModel.stopSharingMessage(notes: shared.count, in: (path as NSString).lastPathComponent),
+                "It and everything in it move to the Trash, which removes \(removes) shared with.")
+    }
+
     /// Shows the share sheet over the open note, saved first, at `anchor`.
     func shareOpenFile(anchor: SharingAnchor? = nil) async {
         guard !isPreparingShare, let path = openFile, let url = document?.session?.url else {

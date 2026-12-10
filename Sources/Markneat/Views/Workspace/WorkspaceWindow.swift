@@ -123,7 +123,7 @@ struct WorkspaceWindow: View {
         case .discardUnsavedEdits(let file, _, _):
             "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
         case .moveToTrash(let path):
-            "Move “\((path as NSString).lastPathComponent)” to the Trash?"
+            model.trashStopsSharing(path)?.message ?? "Move “\((path as NSString).lastPathComponent)” to the Trash?"
         case .openLink(let url):
             "Open “\(url.absoluteString)”?"
         case nil:
@@ -138,8 +138,10 @@ struct WorkspaceWindow: View {
         case .discardUnsavedEdits:
             model.unsavedReason
         case .moveToTrash(let path):
-            // Trashing a link to a folder takes only the link.
-            if let node = model.node(at: path), node.kind == .folder, !node.isSymbolicLink {
+            if let stopsSharing = model.trashStopsSharing(path) {
+                stopsSharing.detail
+            } else if let node = model.node(at: path), node.kind == .folder, !node.isSymbolicLink {
+                // Trashing a link to a folder takes only the link.
                 "It and everything in it move to the Trash. You can undo this."
             } else {
                 "You can undo this."
@@ -163,7 +165,9 @@ private struct WorkspaceConfirmationActions: View {
                 Task { await model.discardUnsavedEdits(then: next, trashing: trashing) }
             }
         case .moveToTrash(let path):
-            Button("Move to Trash", role: .destructive) { Task { await model.moveToTrash(path) } }
+            Button(model.trashStopsSharing(path) == nil ? "Move to Trash" : "Stop Sharing", role: .destructive) {
+                Task { await model.moveToTrash(path) }
+            }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
         }

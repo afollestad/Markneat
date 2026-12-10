@@ -84,7 +84,7 @@ extension WorkspaceSync {
                 }
                 let shares = store.shares(in: zone)
                 for id in store.pendingIDs(in: zone).sorted() {
-                    guard let base = store.base(id), let share = base.shareName, waitsToStopSharing(id) else {
+                    guard let base = store.base(id), let share = base.shareName, waitsToStopSharing(id), !putBackNotes.contains(id) else {
                         continue
                     }
                     let audience = ShareAudience(people: shares[share]?.participantCount ?? 0, byLink: shares[share]?.byLink ?? false)
@@ -100,6 +100,85 @@ extension WorkspaceSync {
         if questions != stopSharingQuestions {
             stopSharingQuestions = questions
         }
+    }
+
+    /// Lets the shared notes at or below `path` in `workspace`, about to go to the Trash here, stop their shares without
+    /// asking again: the person was asked as they trashed them. Found by where they are now, which their bases name only
+    /// once a move has gone out.
+    public func letTrashStopSharing(at path: String, in workspace: WorkspaceID) -> StopSharingAnswer {
+        let trashed = path.lowercased()
+        let notes = (store?.entries(in: .workspace(workspace)) ?? [:]).filter { id, entry in
+            Self.isAt(entry.path, orBelow: trashed) && store?.base(id)?.shareName != nil
+        }
+        return record(Set(notes.keys), at: trashed, in: workspace)
+    }
+
+    /// Gives `answer` again, for a Redo of its trash: for the notes it named, wherever a compare finds them now.
+    public func letTrashStopSharing(again answer: StopSharingAnswer) -> StopSharingAnswer {
+        record(answer.notes, at: answer.path, in: answer.workspace)
+    }
+
+    /// Takes `answer` up now its trash happened, rather than at the next compare, which a quit first would lose it to.
+    public func trashed(answering answer: StopSharingAnswer) async {
+        await reconcile(answer.workspace)
+        store?.save()
+    }
+
+    /// Takes back `answer`, for a trash that didn't happen or was undone, so a later deletion there asks. A deletion it let
+    /// go that hasn't gone, and that no other answer lets go, waits for the person again, which the note put back takes up
+    /// as it was (`heldDeletions`).
+    public func keepAskingToStopSharing(_ answer: StopSharingAnswer) {
+        guard let taken = trashAnswers.removeValue(forKey: answer.id)?.taken else {
+            return
+        }
+        // A compare listing the folder before the put-back would take it as still gone, with no answer to take.
+        appliedGeneration[.workspace(answer.workspace), default: 0] += 1
+        let named = trashAnswers.values.reduce(into: Set<SyncRecordID>()) { $0.formUnion($1.waiting.union($1.taken)) }
+        let held = taken.subtracting(named).filter { store?.pending($0)?.stopsSharing == true }
+        for id in held {
+            store?.keepDeletionAsking(id)
+            putBackNotes.insert(id)
+        }
+    }
+
+    /// Queues the deletions `letTrashStopSharing` let go, for the notes gone since, as the person's answer. A note a
+    /// compare still finds where it was trashed, as one that listed the folder before the trash, waits for the next; one
+    /// moved out of it since wasn't trashed.
+    func takeTrashStoppingSharing(in zone: SyncZone, at date: Date) {
+        guard let store, case .workspace(let workspace) = zone else {
+            return
+        }
+        putBackNotes = putBackNotes.filter { $0.zone != zone }
+        for (key, answer) in trashAnswers where answer.workspace == workspace {
+            // Sent, or dropped for another Mac's edit, which brought the note back.
+            var taken = answer.taken.filter { store.pending($0)?.stopsSharing == true }
+            let waiting = answer.waiting.filter { id in
+                guard store.base(id) != nil else {
+                    return false
+                }
+                guard let entry = store.entry(id) else {
+                    store.notePending(id, fingerprint: nil, at: date)
+                    store.letDeletionStopSharing(id)
+                    taken.insert(id)
+                    return false
+                }
+                return Self.isAt(entry.path, orBelow: answer.path)
+            }
+            trashAnswers[key] = waiting.isEmpty && taken.isEmpty ? nil : TrashAnswer(
+                workspace: workspace, path: answer.path, waiting: waiting, taken: taken
+            )
+        }
+    }
+
+    private func record(_ notes: Set<SyncRecordID>, at path: String, in workspace: WorkspaceID) -> StopSharingAnswer {
+        lastTrashAnswer += 1
+        trashAnswers[lastTrashAnswer] = TrashAnswer(workspace: workspace, path: path, waiting: notes)
+        return StopSharingAnswer(id: lastTrashAnswer, workspace: workspace, path: path, notes: notes)
+    }
+
+    private static func isAt(_ path: String, orBelow trashed: String) -> Bool {
+        let path = path.lowercased()
+        return path == trashed || path.hasPrefix(trashed + "/")
     }
 
     /// Lets the deletion asked about stop its shares, or, declined, brings back what it deleted here from iCloud, where

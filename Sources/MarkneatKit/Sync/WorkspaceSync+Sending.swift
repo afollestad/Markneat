@@ -135,13 +135,20 @@ extension WorkspaceSync {
             forgetToMerge(workspace, refetching: true)
             return
         }
-        let base = Self.agreedBase(of: record).agreeing(with: record)
         let before = store.base(id)
+        // A save that left the server's fields as they were (`leavingRecord`) may come back without them.
+        let keptFields = record.payload.isEmpty
+        let base = (keptFields ? before ?? .init() : Self.agreedBase(of: record)).agreeing(with: record)
+        let refused = keptFields ? store.tooLarge(id) : nil
         store.setBase(id, base)
+        // The content iCloud refused still differs from what it agreed, and would only be refused again.
+        if let refused {
+            store.setTooLarge(id, digest: refused)
+        }
         if record.type == .folder {
             noteMove(of: id, from: before)
         }
-        if record.type == .file {
+        if record.type == .file, !keptFields {
             store.setBaseContent(outgoing?.baseContent, for: id)
         }
         switch record.type {

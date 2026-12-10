@@ -1,0 +1,58 @@
+import Foundation
+
+extension SyncBaseStore {
+    func base(_ id: SyncRecordID) -> Base? {
+        zones[id.zone]?.bases[id.name]
+    }
+
+    func entry(_ id: SyncRecordID) -> Entry? {
+        zones[id.zone]?.entries[id.name]
+    }
+
+    func pending(_ id: SyncRecordID) -> Pending? {
+        zones[id.zone]?.pending[id.name]
+    }
+
+    /// The digest iCloud refused `id` as too large with, so the same content isn't sent again.
+    func tooLarge(_ id: SyncRecordID) -> String? {
+        zones[id.zone]?.tooLarge[id.name]
+    }
+
+    /// The names of the records that a record agreed in `zone` names as its `parent`.
+    func parentNames(in zone: SyncZone) -> Set<String> {
+        Set(zones[zone]?.bases.values.compactMap(\.parent) ?? [])
+    }
+
+    /// The IDs of `zone`'s records with a base.
+    func baseIDs(in zone: SyncZone) -> [SyncRecordID] {
+        zones[zone]?.bases.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
+    }
+
+    /// `zone`'s folders and files as this Mac last held them.
+    func entries(in zone: SyncZone) -> [SyncRecordID: Entry] {
+        Dictionary(uniqueKeysWithValues: (zones[zone]?.entries ?? [:]).map { (SyncRecordID(zone: zone, name: $0.key), $0.value) })
+    }
+
+    /// The shares of `zone`'s notes as last fetched, by their record's name.
+    func shares(in zone: SyncZone) -> [String: Share] {
+        zones[zone]?.shares ?? [:]
+    }
+
+    func pendingIDs(in zone: SyncZone) -> [SyncRecordID] {
+        zones[zone]?.pending.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
+    }
+
+    /// Whether a deletion waits to be sent, in any zone.
+    var hasPendingDeletion: Bool {
+        zones.values.contains { $0.pending.values.contains(where: \.isDeletion) }
+    }
+
+    /// Every zone with a record synced here.
+    var syncedZones: Set<SyncZone> {
+        Set(zones.filter { !$0.value.bases.isEmpty }.keys)
+    }
+
+    func hasBases(in zone: SyncZone) -> Bool {
+        zones[zone]?.bases.isEmpty == false
+    }
+}

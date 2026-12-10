@@ -175,4 +175,69 @@ extension WorkspaceWindowModelTests {
         #expect(window.sharedAudience(for: try #require(window.node(at: "Plan.md"))) == nil)
         await window.deactivate()
     }
+
+    @Test
+    func trashingSharedNotesAsksOnlyWhetherToStopSharing() async throws {
+        let app = TestApp(sharesNotes: true)
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        app.services.iCloud = ICloudSyncModel(
+            sync: sync,
+            settings: app.services.settings,
+            registry: app.services.workspaces,
+            system: app.system,
+            profileExpiry: nil
+        )
+        let window = await app.window(.internal(.notes))
+        sync.sharedNotes = [
+            .notes: ["Trips/Plan.md": ShareAudience(people: 2, byLink: false), "Trips/Days/Day 1.md": ShareAudience(people: 0, byLink: true)]
+        ]
+
+        #expect(window.trashStopsSharing("Trips/Plan.md")?.message == "Stop sharing “Plan” with 2 people?")
+        #expect(window.trashStopsSharing("Trips/Plan.md")?.detail == "Moving it to the Trash removes it for everyone it's shared with.")
+        #expect(window.trashStopsSharing("Trips/Days")?.message == "Stop sharing a note in “Days”?")
+        #expect(window.trashStopsSharing("Trips")?.message == "Stop sharing 2 notes in “Trips”?")
+        #expect(window.trashStopsSharing("Trips/Days")?.detail.contains("its shared note for everyone it's shared with") == true)
+        #expect(window.trashStopsSharing("Trips/Plans.md") == nil)
+        #expect(window.trashStopsSharing("Trip") == nil)
+        await window.deactivate()
+    }
+
+    @Test
+    func aTrashThatAskedKeepsTheAnswerUntilItFailsOrIsUndoneAndRedoTakesItAgain() async throws {
+        let app = TestApp(sharesNotes: true)
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        app.services.iCloud = ICloudSyncModel(
+            sync: sync,
+            settings: app.services.settings,
+            registry: app.services.workspaces,
+            system: app.system,
+            profileExpiry: nil
+        )
+        let window = await app.window(.internal(.notes))
+        let two = ShareAudience(people: 2, byLink: false)
+        sync.sharedNotes = [.notes: ["Trips/Plan.md": two, "Trips/Gone.md": two]]
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try Data("# Plan\n".utf8).write(to: root.appendingPathComponent("Trips/Plan.md"))
+        try Data("# Days\n".utf8).write(to: root.appendingPathComponent("Trips/Days.md"))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.moveToTrash("Trips/Gone.md") }
+        #expect(sync.trashAnswers.isEmpty, "A trash that fails takes back its answer")
+        await asOneEvent(manager) { await window.moveToTrash("Trips/Plan.md") }
+        #expect(sync.trashAnswers.values.map(\.path).sorted() == ["trips/plan.md"])
+        #expect(manager.undoActionName == "Move to Trash")
+        await settle(window) { manager.undo() }
+        #expect(sync.trashAnswers.isEmpty)
+        await settle(window) { manager.redo() }
+        #expect(sync.trashAnswers.values.map(\.path).sorted() == ["trips/plan.md"], "Redo takes the answer the person gave")
+
+        await asOneEvent(manager) { await window.moveToTrash("Trips/Days.md") }
+        await settle(window) { manager.undo() }
+        sync.sharedNotes[.notes]?["Trips/Days.md"] = two
+        await settle(window) { manager.redo() }
+        #expect(sync.trashAnswers.values.map(\.path).sorted() == ["trips/plan.md"], "A trash that didn't ask answers nothing")
+        await window.deactivate()
+    }
 }

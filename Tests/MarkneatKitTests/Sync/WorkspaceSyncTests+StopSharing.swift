@@ -328,4 +328,130 @@ extension WorkspaceSyncTests {
         #expect(!cloud.zones.contains(.workspace(work.id)))
         #expect(macA.sync.stopSharingQuestions.isEmpty)
     }
+
+    @Test(arguments: [true, false])
+    func aNoteItsImagesNameGoesOnceTheyLetGoOfIt(stillShared: Bool) async throws {
+        try macA.write("![Map](map.png)\n", "Trip/Plan.md")
+        try macA.write("map", "Trip/map.png")
+        await syncBoth()
+        let (root, share) = try await share("Trip/Plan.md")
+        await syncBoth()
+        let image = try #require(cloud.fileID("Trip/map.png"))
+        #expect(cloud.record(image)?.parent == root.name)
+        if !stillShared {
+            cloud.stopSharing(share)
+            await syncBoth()
+        }
+
+        try delete("Trip/Plan.md", on: macA)
+        await macA.sync()
+        await macA.sync()
+        #expect(macA.sync.stopSharingQuestions.count == (stillShared ? 1 : 0))
+        if let question = macA.sync.stopSharingQuestions.first {
+            await macA.sync.answer(question, stopSharing: true)
+        }
+        await macA.sync()
+        await macB.sync()
+
+        #expect(cloud.record(root) == nil)
+        #expect(cloud.record(image)?.parent == nil)
+        #expect(macA.sync.failedSends.isEmpty)
+        #expect(macB.files().filter { $0.key.hasPrefix("Trip/") } == ["Trip/map.png": "map"])
+    }
+
+    @Test
+    func aNoteWaitsForAnImageWhoseLettingGoConflicts() async throws {
+        try macA.write("![Map](map.png)\n", "Plan.md")
+        try macA.write("map", "map.png")
+        await syncBoth()
+        let (root, _) = try await share("Plan.md")
+        await syncBoth()
+        let image = try #require(cloud.fileID("map.png"))
+        try delete("Plan.md", on: macA)
+        await macA.sync()
+        await macA.sync()
+        let question = try #require(macA.sync.stopSharingQuestions.first)
+
+        // Changed on the server after the answer's fetch, the image's save conflicts while the note's deletion is ready.
+        macA.transport.afterDelivering = { [cloud, transport = macA.transport] in
+            transport.afterDelivering = nil
+            cloud.restamp(image) { _ in }
+        }
+        await macA.sync.answer(question, stopSharing: true)
+
+        #expect(macA.sync.failedSends.isEmpty)
+        #expect(cloud.record(root) == nil)
+        #expect(cloud.record(image)?.parent == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func aFolderGoesOnlyAfterTheNoteItHeldWhoseImagesLetGo(stillShared: Bool) async throws {
+        try macA.write("![Map](map.png)\n", "Trip/Plan.md")
+        try macA.write("map", "Trip/map.png")
+        await syncBoth()
+        let (root, share) = try await share("Trip/Plan.md")
+        await syncBoth()
+        if !stillShared {
+            cloud.stopSharing(share)
+            await syncBoth()
+        }
+        try delete("Trip", on: macA)
+        // Cut off should the folder go ahead of the note: another Mac fetching then keeps the folder for the note.
+        macA.transport.whileSending = { [cloud, transport = macA.transport] in
+            if cloud.record(root) != nil, !cloud.folders(in: .notes).contains("Trip") {
+                transport.failsSends = true
+                transport.whileSending = nil
+            }
+        }
+        await macA.sync()
+        await macA.sync()
+        if let question = macA.sync.stopSharingQuestions.first {
+            await macA.sync.answer(question, stopSharing: true)
+        }
+        await macB.sync()
+        macA.transport.failsSends = false
+        await macA.sync()
+        await macB.sync()
+        await macA.sync()
+
+        #expect(cloud.record(root) == nil)
+        #expect(cloud.folders(in: .notes).isEmpty)
+        #expect(macB.folders().isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func aNoteGoesPastAnImageWhoseContentCantGo(refused: Bool) async throws {
+        try macA.write("![Map](map.png)\n", "Plan.md")
+        try macA.write("map", "map.png")
+        await syncBoth()
+        let (root, share) = try await share("Plan.md")
+        await syncBoth()
+        let image = try #require(cloud.fileID("map.png"))
+        let map = macA.folder().appendingPathComponent("map.png")
+        if refused {
+            cloud.contentLimit = 20
+            try macA.write("a map larger than the cloud takes", "map.png")
+        } else {
+            let handle = try FileHandle(forWritingTo: map)
+            try handle.truncate(atOffset: UInt64(WorkspaceScanner.maximumBytes + 1))
+            try handle.close()
+        }
+        await macA.sync()
+
+        try delete("Plan.md", on: macA)
+        await macA.sync()
+        let question = try #require(macA.sync.stopSharingQuestions.first)
+        // Taking any content now, so the refused one going again would show.
+        cloud.contentLimit = nil
+        await macA.sync.answer(question, stopSharing: true)
+        await macA.sync()
+
+        #expect(cloud.record(root) == nil)
+        #expect(cloud.shareID(share) == nil)
+        #expect(cloud.record(image)?.parent == nil)
+        #expect(cloud.record(image)?.content?.data() == Data("map".utf8))
+        #expect(SyncPayloads.decode(SyncPayloads.File.self, from: cloud.record(image)?.payload ?? Data())?.path == "map.png")
+        #expect(macA.sync.store?.base(image)?.path == "map.png")
+        #expect(macA.sync.failedSends.isEmpty)
+    }
 }

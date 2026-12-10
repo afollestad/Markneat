@@ -1,9 +1,9 @@
 import Foundation
 
 /// The notes this account shares, as their owner's Macs sync them: each medium a shared note shows from its folder or
-/// below joins its share as a child (`SyncRecord.parent`), unless another live share holds it. Membership only grows:
-/// a medium the note stops showing keeps its parent, so an image a participant just added can't flap out before this
-/// Mac reads the version of the note that shows it.
+/// below joins its share as a child (`SyncRecord.parent`), unless another live share holds it. Membership only grows
+/// while the note stays (`isLeaving`): a medium the note stops showing keeps its parent, so an image a participant just
+/// added can't flap out before this Mac reads the version of the note that shows it.
 extension WorkspaceSync {
     /// Keeps what the zone's shares say once its changes are applied, which can forget the zone to merge with it again.
     func keepShares(of fetched: SyncFetchedZone) {
@@ -25,10 +25,51 @@ extension WorkspaceSync {
     }
 
     /// The note whose share `id` goes out in: the one `queueShareMembership` chose, or else the one agreed, while that
-    /// note is still here; a gone one would fail the save (`CKError.referenceViolation`).
+    /// note is still here and not leaving; a gone one would fail the save (`CKError.referenceViolation`).
     func shareParent(of id: SyncRecordID) -> String? {
         let parent = shareParents[id.zone]?[id.name] ?? store?.base(id)?.parent
-        return parent.flatMap { store?.base(SyncRecordID(zone: id.zone, name: $0)) == nil ? nil : $0 }
+        return parent.flatMap { name in
+            let note = SyncRecordID(zone: id.zone, name: name)
+            return store?.base(note) == nil || isLeaving(note) ? nil : name
+        }
+    }
+
+    /// Whether `id` is deleted here by a deletion that needn't wait for the person (`waitsToStopSharing`); what names it as
+    /// `parent` goes out without it first (`leavesShare`, `waitsForChildren`).
+    func isLeaving(_ id: SyncRecordID) -> Bool {
+        guard let store, let base = store.base(id), store.entry(id) == nil else {
+            return false
+        }
+        return base.shareName == nil || store.pending(id)?.stopsSharing == true
+    }
+
+    /// Whether `id`'s deletion waits for what names it as `parent` to go out without it (`leavesShare`), as CloudKit won't
+    /// delete a record that children name (`CKError.referenceViolation`); or a folder's, for such a deletion of a note it
+    /// held, as for one that waits for the person (`queueDifferences`).
+    func waitsForChildren(_ id: SyncRecordID) -> Bool {
+        guard let parents = store?.parentNames(in: id.zone), !parents.isEmpty, let store else {
+            return false
+        }
+        guard id.name.hasPrefix(SyncRecordID.folderPrefix) else {
+            return parents.contains(id.name)
+        }
+        guard let folder = store.base(id)?.path?.lowercased() else {
+            return false
+        }
+        return store.pendingIDs(in: id.zone).contains { note in
+            parents.contains(note.name) && store.pending(note)?.isDeletion == true
+                && store.base(note)?.path?.lowercased().hasPrefix(folder + "/") == true
+        }
+    }
+
+    /// Whether `id`'s save would change the share it's in: to join one (`joinsShare`), or to leave one (`leavesShare`).
+    func changesShare(_ id: SyncRecordID) -> Bool {
+        joinsShare(id) || leavesShare(id)
+    }
+
+    /// Whether `id` names as `parent` a note that's leaving (`isLeaving`), which it goes out without.
+    func leavesShare(_ id: SyncRecordID) -> Bool {
+        store?.base(id)?.parent.map { isLeaving(SyncRecordID(zone: id.zone, name: $0)) } == true
     }
 
     /// Whether `id` goes out in a share, as its note or one of its media: written at `SyncPayloads.sharedSchemaVersion`,
@@ -149,8 +190,9 @@ extension WorkspaceSync {
         }
         // Owed a whole refetch, the bases may lack a note still shared, as one brought back (`answer`).
         let isLive = { (name: String) in
-            let base = store.base(SyncRecordID(zone: zone, name: name))
-            return base?.shareName != nil || base == nil && store.state.needsRefetch
+            let note = SyncRecordID(zone: zone, name: name)
+            let base = store.base(note)
+            return base?.shareName != nil && !self.isLeaving(note) || base == nil && store.state.needsRefetch
         }
         var parents: [String: String] = [:]
         for note in notes {

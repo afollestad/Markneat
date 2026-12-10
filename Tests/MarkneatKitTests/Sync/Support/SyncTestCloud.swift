@@ -125,6 +125,9 @@ final class SyncTestCloud {
         var saved = record
         // As CloudKit keeps a field a save doesn't send.
         saved.content = content ?? records[record.id]?.content
+        if record.payload.isEmpty, let existing = records[record.id] {
+            saved.payload = existing.payload
+        }
         // Only saving a share sets the record's.
         saved.shareName = records[record.id]?.shareName
         let tag = nextTag(for: record.id)
@@ -134,7 +137,10 @@ final class SyncTestCloud {
         saved.serverCreatedAt = records[record.id]?.serverCreatedAt ?? saved.serverModifiedAt
         records[record.id] = saved
         recordLog.append((sequence, record.id))
-        return .saved(saved)
+        var answer = saved
+        // As the saved record CloudKit hands back may hold only the fields sent.
+        answer.payload = record.payload
+        return .saved(answer)
     }
 
     /// The tag of `id`'s next version (`tagsCountPerRecord`).
@@ -148,6 +154,10 @@ final class SyncTestCloud {
     }
 
     func delete(_ id: SyncRecordID) -> SyncSendResult {
+        // As CloudKit refuses to delete a record that children name.
+        if records.values.contains(where: { $0.id.zone == id.zone && $0.parent == id.name }) {
+            return .failed(id, "Reference violation")
+        }
         if let share = records[id]?.shareName {
             shares[share] = nil
             shareLog.append((nextSequence(), SyncRecordID(zone: id.zone, name: share)))
