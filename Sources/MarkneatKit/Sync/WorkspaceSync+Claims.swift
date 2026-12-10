@@ -1,0 +1,195 @@
+import Foundation
+
+/// The files a workspace's folder holds for another sync, a shared note placed here and its media, which this one never
+/// sends. It claims a file before writing it, and lets it go only once it's in the Trash; after each claim, write, move,
+/// or release, and once claims are known again, it calls `claimsChanged`, so no listing of the folder made meanwhile
+/// takes a file for this Mac's own or moves a claim back.
+@MainActor
+protocol SyncClaimSource: AnyObject {
+    /// `workspace`'s claimed files as last recorded, by the record each holds, with each written file's identifier; `nil`
+    /// only while claims it made can't be known, as once its store was lost, until it has fetched whole. Meanwhile no
+    /// compare records anything new, and another Mac's file waits that would land on one never synced.
+    func claims(in workspace: WorkspaceID) -> [SyncRecordID: SyncBaseStore.Entry]?
+    /// Where claimed files are now, as a compare found them or an item's move carried them; `nil` for one a compare
+    /// didn't find: not written yet, or gone from the workspace, which it lets go or writes again before the next compare,
+    /// or a file made at its path is taken for it. Called from within sync: it changes no file and calls nothing of sync's.
+    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID)
+}
+
+/// Keeps claimed files out of this sync: a compare leaves them out (`unclaimed`), following each where it went, and a
+/// file another Mac sends to a claimed path goes beside it (`placeNew`). A file this sync holds never becomes claimed,
+/// even moved onto a claimed path: it would go out in the share.
+extension WorkspaceSync {
+    /// What's claimed in `workspace` changed: a listing of its folder made meanwhile is stale (`reconcile`).
+    func claimsChanged(in workspace: WorkspaceID) {
+        appliedGeneration[.workspace(workspace), default: 0] += 1
+        dirtyWorkspaces.insert(workspace)
+        scheduleLocalSync()
+    }
+
+    /// `zone`'s claimed files, empty without a claim source; `nil` while they can't be known (`SyncClaimSource.claims`).
+    func claims(in zone: SyncZone) -> [SyncRecordID: SyncBaseStore.Entry]? {
+        guard case .workspace(let id) = zone, let claimSource else {
+            return [:]
+        }
+        return claimSource.claims(in: id)
+    }
+
+    /// Whether a claimed file is at `path`, ignoring case as the volume does; `nil` while claims can't be known.
+    func isClaimed(_ path: String, in zone: SyncZone) -> Bool? {
+        let path = path.lowercased()
+        return claims(in: zone).map { $0.values.contains { $0.path.lowercased() == path } }
+    }
+
+    /// Another Mac's file arriving where a file no record holds is: beside it when it's claimed, and held (`false`) while
+    /// claims can't be known, since one never synced merges with it once they are; `nil` when it isn't claimed.
+    func placeBesideClaim(_ place: FilePlacement) -> Bool? {
+        switch isClaimed(place.target, in: place.id.zone) {
+        case nil:
+            false
+        case true?:
+            place.files.write(place.incoming, at: place.files.freePath(beside: place.target), id: place.id)
+        case false?:
+            nil
+        }
+    }
+
+    /// `items` without the claimed files, each claim following its file by path or file identifier, nor any folder
+    /// that holds only them and that this sync never had; `nil` while claims can't be known.
+    func unclaimed(_ items: [ScannedItem], in zone: SyncZone, entries: [SyncRecordID: SyncBaseStore.Entry]) -> [ScannedItem]? {
+        guard let claims = claims(in: zone) else {
+            return nil
+        }
+        guard !claims.isEmpty, case .workspace(let workspace) = zone else {
+            return items
+        }
+        let own = entries.filter { $0.key.name != SyncRecordID.workspaceName }.values
+        let ownPaths = Set(own.map { $0.path.lowercased() })
+        let ownFileIDs = Set(own.compactMap(\.fileID))
+        let claimedFileIDs = Set(claims.values.compactMap(\.fileID))
+        // What this sync holds, where it moved from or still is, stays its own; a claimed file at a path an entry holds,
+        // gone since, as one placed or renamed there before a compare saw the deletion, is the claim's.
+        let candidates = items.filter { item in
+            let fileID = item.fileID.map { (ownFileIDs.contains($0), claimedFileIDs.contains($0)) }
+            return !item.isFolder && fileID?.0 != true && (!ownPaths.contains(item.path.lowercased()) || fileID?.1 == true)
+        }
+        // A claimed file at a claim's path goes to the claim its identifier names, as one moved over another; the rest by
+        // path, then identifier (`SyncItemMatcher`), so a claim stays at its path when an editor's save renamed the
+        // original aside as a backup. Never by content: a copy the person made of a shared note, its original trashed, is
+        // theirs.
+        let claimPaths = Set(claims.values.map { $0.path.lowercased() })
+        let byFileID = Dictionary(claims.compactMap { id, entry in entry.fileID.map { ($0, id) } }) { first, _ in first }
+        var matched: [SyncRecordID: ScannedItem] = [:]
+        for item in candidates where claimPaths.contains(item.path.lowercased()) {
+            if let id = item.fileID.flatMap({ byFileID[$0] }), matched[id] == nil {
+                matched[id] = item
+            }
+        }
+        let taken = Set(matched.values.map(\.path))
+        let matcher = SyncItemMatcher(
+            items: candidates.filter { !taken.contains($0.path) }, entries: claims.filter { matched[$0.key] == nil }, byContent: false
+        )
+        matched.merge(matcher.matched) { first, _ in first }
+        var found: [SyncRecordID: SyncBaseStore.Entry?] = [:]
+        for (id, item) in matched {
+            let entry = SyncBaseStore.Entry(
+                path: item.path, isFolder: false, digest: item.digest, size: item.size, modified: item.modified, fileID: item.fileID
+            )
+            if claims[id] != entry {
+                found[id] = entry
+            }
+        }
+        for id in matcher.vanished.keys {
+            found[id] = .some(nil)
+        }
+        if !found.isEmpty {
+            claimSource?.claimsFound(found, in: workspace)
+        }
+        let claimed = Set(matched.values.map { $0.path.lowercased() })
+        let rest = items.filter { $0.isFolder || !claimed.contains($0.path.lowercased()) }
+        let onlyClaims = Self.foldersHoldingOnly(claimed, among: rest, own: ownPaths, ownFileIDs: ownFileIDs)
+        return rest.filter { !($0.isFolder && onlyClaims.contains($0.path.lowercased())) }
+    }
+
+    /// Follows an item's move by this sync, or by the person here (`itemMoved`), for the claimed files it carried from
+    /// `old` to `new`: one at exactly `old`, and with `contents`, those under it.
+    func moveClaims(at old: String, to new: String, in zone: SyncZone, contents: Bool = true) {
+        guard case .workspace(let workspace) = zone, let claims = claims(in: zone), !claims.isEmpty else {
+            return
+        }
+        let depth = Self.depth(old)
+        let old = old.lowercased()
+        var found: [SyncRecordID: SyncBaseStore.Entry?] = [:]
+        for (id, entry) in claims {
+            let path = entry.path.lowercased()
+            guard path == old || contents && path.hasPrefix(old + "/") else {
+                continue
+            }
+            var moved = entry
+            moved.path = ([new] + entry.path.split(separator: "/").dropFirst(depth).map(String.init)).joined(separator: "/")
+            found[id] = moved
+        }
+        if !found.isEmpty {
+            claimSource?.claimsFound(found, in: workspace)
+        }
+    }
+
+    /// Whether the folder at `path` holds claimed files and nothing else at any depth; `false` when it can't be listed.
+    func holdsOnlyClaims(_ path: String, root: URL, in zone: SyncZone) -> Bool {
+        guard let claims = claims(in: zone), !claims.isEmpty else {
+            return false
+        }
+        var failed = false
+        let folder = root.appendingPathComponent(path, isDirectory: true)
+        guard let enumerator = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles, errorHandler: { _, _ in
+                failed = true
+                return false
+            }
+        ) else {
+            return false
+        }
+        let claimed = Set(claims.values.map { $0.path.lowercased() })
+        let depth = folder.standardizedFileURL.pathComponents.count
+        var items = [ScannedItem(path: path, isFolder: true)]
+        var found: Set<String> = []
+        for case let url as URL in enumerator {
+            let item = ScannedItem(
+                path: ([path] + url.standardizedFileURL.pathComponents.dropFirst(depth)).joined(separator: "/"),
+                isFolder: (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            )
+            if !item.isFolder, claimed.contains(item.path.lowercased()) {
+                found.insert(item.path.lowercased())
+            } else {
+                items.append(item)
+            }
+        }
+        return !failed && Self.foldersHoldingOnly(found, among: items, own: [], ownFileIDs: []).contains(path.lowercased())
+    }
+
+    /// The folders among `items` (lowercased paths) holding a claimed file and nothing else at any depth, that no entry
+    /// names by path or file identifier: made for what's claimed, they'd go out empty.
+    private static func foldersHoldingOnly(
+        _ claimed: Set<String>, among items: [ScannedItem], own: Set<String>, ownFileIDs: Set<UInt64>
+    ) -> Set<String> {
+        let ancestors = { (path: String) -> [String] in
+            let parts = path.split(separator: "/").dropLast()
+            return parts.indices.map { parts[...$0].joined(separator: "/") }
+        }
+        let holdingClaims = Set(claimed.flatMap(ancestors))
+        let holdingFiles = Set(items.filter { !$0.isFolder }.flatMap { ancestors($0.path.lowercased()) })
+        var holdingKept: Set<String> = []
+        var only: Set<String> = []
+        // Deepest first, so each folder's own are settled before it.
+        for folder in items.filter(\.isFolder).sorted(by: { depth($0.path) > depth($1.path) }) {
+            let path = folder.path.lowercased()
+            let isOwn = own.contains(path) || (folder.fileID.map(ownFileIDs.contains) ?? false)
+            if !isOwn, holdingClaims.contains(path), !holdingFiles.contains(path), !holdingKept.contains(path) {
+                only.insert(path)
+            } else {
+                holdingKept.formUnion(ancestors(path))
+            }
+        }
+        return only
+    }
+}

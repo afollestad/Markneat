@@ -105,6 +105,8 @@ public final class WorkspaceSync {
     /// rather than fetching everything again at each return.
     @ObservationIgnored var refetchesCutShort = 0
     @ObservationIgnored var held = HeldRecords()
+    /// Set before `start`: a compare without it takes claimed files for this Mac's own, which then never become claimed.
+    @ObservationIgnored var claimSource: (any SyncClaimSource)?
     /// What each shared note showed when last read, and the share each medium it shows joins, by zone and record name
     /// (`WorkspaceSync+Sharing.swift`).
     @ObservationIgnored var sharedMedia: [SyncRecordID: SharedMedia] = [:]
@@ -117,8 +119,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var putBackNotes: Set<SyncRecordID> = []
     /// The copies each note's attempts to share it made, by its file, until one succeeds (`shareNote`).
     @ObservationIgnored var sharingCopies: [URL: Set<URL>] = [:]
-    /// Counts each zone's applied changes, and the moves followed there (`itemMoved`), so a listing of its folder made
-    /// meanwhile is made again (`reconcile(_:)`).
+    /// Counts each zone's applied changes, the moves followed there (`itemMoved`), and changes to what's claimed there
+    /// (`claimsChanged`), so a listing of its folder made meanwhile is made again (`reconcile(_:)`).
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
     /// Workspaces whose deletion here waits for sync to stop applying changes to them.
     @ObservationIgnored var removing: Set<WorkspaceID> = []

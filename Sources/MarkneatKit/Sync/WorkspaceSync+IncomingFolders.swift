@@ -203,6 +203,7 @@ extension WorkspaceSync {
         guard let store else {
             return
         }
+        moveClaims(at: old, to: new, in: zone, contents: contents)
         let moved = { (path: String) -> String? in
             path == old ? new : contents && path.hasPrefix(old + "/") ? new + "/" + path.dropFirst(old.count + 1) : nil
         }

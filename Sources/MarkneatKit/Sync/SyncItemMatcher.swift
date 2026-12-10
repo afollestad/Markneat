@@ -2,18 +2,20 @@ import Foundation
 
 /// Matches what a workspace's folder holds to the records syncing it, so a rename or move keeps its record, and with
 /// it its history on every Mac: by path, ignoring case as the volume does; then an item that moved, by its file
-/// identifier; then a file copied and deleted, as `git` moves one, by its content. What's left over is new
+/// identifier; then, `byContent`, a file copied and deleted, as `git` moves one, by its content. What's left over is new
 /// (`unmatched`), and every entry nothing matched is gone (`vanished`).
 struct SyncItemMatcher {
     private(set) var matched: [SyncRecordID: ScannedItem] = [:]
     private(set) var vanished: [SyncRecordID: SyncBaseStore.Entry]
     private(set) var unmatched: [ScannedItem] = []
 
-    init(items: [ScannedItem], entries: [SyncRecordID: SyncBaseStore.Entry]) {
+    init(items: [ScannedItem], entries: [SyncRecordID: SyncBaseStore.Entry], byContent: Bool = true) {
         vanished = entries.filter { $0.key.name != SyncRecordID.workspaceName }
         matchPaths(items)
         matchFileIDs()
-        matchDigests()
+        if byContent {
+            matchDigests()
+        }
     }
 
     private mutating func matchPaths(_ items: [ScannedItem]) {

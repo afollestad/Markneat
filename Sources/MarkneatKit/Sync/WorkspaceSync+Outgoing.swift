@@ -231,7 +231,7 @@ extension WorkspaceSync {
             return [:]
         }
         var known: [String: WorkspaceScanner.Known] = [:]
-        for entry in store.entries(in: zone).values where !entry.isFolder {
+        for entry in Array((claims(in: zone) ?? [:]).values) + store.entries(in: zone).values where !entry.isFolder {
             known[entry.path] = WorkspaceScanner.Known(size: entry.size, modified: entry.modified, digest: entry.digest, fileID: entry.fileID)
         }
         return known
@@ -239,16 +239,18 @@ extension WorkspaceSync {
 
     /// Records what the folder holds under the records syncing it (`SyncItemMatcher`), each item left over under a new
     /// one, and forgets every entry nothing matched; `movesOnly` records only what matched, and new folders, which a file
-    /// moved into one goes out after, leaving new files and what's gone here to the next compare.
+    /// moved into one goes out after, leaving new files and what's gone here to the next compare. Claimed files stay out
+    /// (`unclaimed`), and while claims can't be known, so does every new item, which may be one.
     func applyScan(_ items: [ScannedItem], in zone: SyncZone, movesOnly: Bool = false) {
         guard let store else {
             return
         }
         let entries = store.entries(in: zone)
-        let matcher = SyncItemMatcher(items: items, entries: entries)
+        let unclaimed = unclaimed(items, in: zone, entries: entries)
+        let matcher = SyncItemMatcher(items: unclaimed ?? items, entries: entries)
         var matched = matcher.matched
         let putBack = matcher.unmatched.isEmpty ? [:] : heldDeletions(in: zone)
-        for item in matcher.unmatched where !movesOnly || item.isFolder {
+        for item in matcher.unmatched where unclaimed != nil && (!movesOnly || item.isFolder) {
             matched[newID(for: item, in: zone, taken: entries, putBack: putBack)] = item
         }
         for (id, item) in matched {

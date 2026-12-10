@@ -54,6 +54,13 @@ extension WorkspaceSync {
         let zone = SyncZone.workspace(workspace)
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
         let (source, target) = (from.lowercased(), path.lowercased())
+        let zoneClaims = claims(in: zone) ?? [:]
+        // Claimed files follow too, even one moved alone, which no entry names.
+        if zoneClaims.values.contains(where: { $0.path.lowercased() == source || $0.path.lowercased().hasPrefix(source + "/") }),
+           !zoneClaims.values.contains(where: { $0.path.lowercased() == target || $0.path.lowercased().hasPrefix(target + "/") }) {
+            moveClaims(at: from, to: path, in: zone)
+            appliedGeneration[zone, default: 0] += 1
+        }
         let own = entries.filter { $0.value.path.lowercased() == source }.min { $0.key < $1.key }
         var moved = own.map { [($0.key, $0.value)] } ?? []
         // A folder no compare has recorded, as one made since, still carries the entries of what moved into it.

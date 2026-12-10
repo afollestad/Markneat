@@ -436,8 +436,9 @@ extension WorkspaceSync {
 
     /// Nothing here holds the record's file: it's new, or was deleted here, which an edit from another Mac wins over. An
     /// item already at its path is the same file when it holds the same content; one never synced becomes this record's
-    /// version here, the other kept as a conflict copy; and of two synced records claiming one path, the lesser ID keeps
-    /// it, as every Mac decides alike, and the other moves to a free name. `false` when a write or move it needed failed.
+    /// version here, the other kept as a conflict copy, unless it's claimed (`placeBesideClaim`); and of two synced records
+    /// claiming one path, the lesser ID keeps it, as every Mac decides alike, and the other moves to a free name. `false`
+    /// when a write or move it needed failed, or it waits (`placeBesideClaim`).
     private func placeNew(_ place: inout FilePlacement) -> Bool {
         let files = place.files
         let store = files.store
@@ -451,6 +452,9 @@ extension WorkspaceSync {
         let synced = occupantID.map { store.base($0) != nil } ?? false
         guard !occupant.isFolder else {
             return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
+        }
+        if occupantID == nil, let placed = placeBesideClaim(place) {
+            return placed
         }
         if !synced {
             // This Mac's own, never synced: it's this record's version here.

@@ -127,6 +127,9 @@ extension WorkspaceSync {
             let children = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
             if children.isEmpty, (try? trash.trash(url)) != nil {
                 store.setEntry(id, nil)
+            } else if holdsOnlyClaims(entry.path, root: root, in: id.zone) {
+                // Kept for what's claimed, it no longer syncs as a folder (`unclaimed`).
+                store.setEntry(id, nil)
             } else {
                 // Holding something new here: it stays, and syncs as a folder of its own again.
                 queueIfDiffering(id)
