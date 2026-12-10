@@ -32,16 +32,8 @@ extension WorkspaceSync {
             // Only its owner makes or deletes a zone; a participant writes nothing but its records.
             return false
         case .save(let recordID), .delete(let recordID):
-            if let workspace = recordID.tombstonedWorkspace {
-                // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it
-                // merges; one no longer owed, as after the workspace was deleted again, never goes.
-                guard case .delete = change else {
-                    return store.state.sharingDeletions[workspace] == nil
-                }
-                return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
-            }
-            if recordID == .settings {
-                return syncsSettings && !store.state.settingsDeferred
+            if recordID.zone == .library {
+                return libraryRecordMayGoOut(change, recordID, in: store)
             }
             guard case .workspace(let id) = recordID.zone, isSyncable(id) else {
                 return false
@@ -70,6 +62,21 @@ extension WorkspaceSync {
             }
             return true
         }
+    }
+
+    private func libraryRecordMayGoOut(_ change: SyncPendingChange, _ recordID: SyncRecordID, in store: SyncBaseStore) -> Bool {
+        if let workspace = recordID.tombstonedWorkspace {
+            // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it
+            // merges; one no longer owed, as after the workspace was deleted again, never goes.
+            guard case .delete = change else {
+                return store.state.sharingDeletions[workspace] == nil
+            }
+            return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
+        }
+        if recordID.isPlacement {
+            return placementMayGoOut(change, recordID, in: store)
+        }
+        return recordID == .settings && syncsSettings && !store.state.settingsDeferred
     }
 
     /// A fetch finished. A whole one reports no zone deletions, so each workspace zone synced here that it didn't deliver

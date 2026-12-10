@@ -144,7 +144,7 @@ struct SyncFileWriter {
 
     /// Whether a path from another device stays inside its folder and names something sync would list: relative, with
     /// no empty, `.`, `..`, or hidden component.
-    static func isValidPath(_ path: String) -> Bool {
+    nonisolated static func isValidPath(_ path: String) -> Bool {
         guard !path.isEmpty, path.utf8.count <= 1_024, !path.hasPrefix("/"), !path.contains("\0") else {
             return false
         }

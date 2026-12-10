@@ -56,6 +56,7 @@ extension WorkspaceSync {
             return
         }
         reconcileSettings()
+        reconcilePlacements()
         if syncsWorkspaces {
             for zone in store.syncedZones {
                 guard case .workspace(let id) = zone, registry.workspace(id) == nil, !removing.contains(id) else {
@@ -400,6 +401,9 @@ extension WorkspaceSync {
             }
             let payload = SyncPayloads.settings(settings.settings)
             return (SyncRecord(id: id, type: .settings, payload: payload), SentRecord(base: .init(digest: SyncDigest.of(payload))))
+        }
+        if id.isPlacement {
+            return placementRecord(for: id)
         }
         if let workspace = id.tombstonedWorkspace {
             guard store.state.outgoingTombstones.contains(workspace) else {

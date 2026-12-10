@@ -42,6 +42,31 @@ enum SyncPayloads {
         var name: String
     }
 
+    /// Where a note another person shares sits in this account's workspaces.
+    struct Placement: Codable, Equatable {
+        /// The note, as its owner's database names it (`SyncZone.shared`).
+        var owner: String
+        var zone: String
+        var root: String
+        var workspace: String
+        /// The folder the note and its media go in, relative to the workspace's, `/`-separated; empty for its top.
+        var folder: String
+
+        /// The note it places, or `nil` for one naming none Markneat shares.
+        var rootID: SyncRecordID? {
+            SyncZone(name: zone, sharedBy: owner).map { SyncRecordID(zone: $0, name: root) }
+        }
+
+        /// What it says, or `nil` for a workspace or folder Markneat never names.
+        var placement: SharePlacement? {
+            guard let id = SyncZone(name: SyncZone.workspacePrefix + workspace)?.workspace,
+                  folder.isEmpty || SyncFileWriter.isValidPath(folder) else {
+                return nil
+            }
+            return SharePlacement(workspace: id, folder: folder)
+        }
+    }
+
     static func encode(_ value: some Encodable) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

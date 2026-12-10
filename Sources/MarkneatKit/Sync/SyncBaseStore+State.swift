@@ -187,6 +187,8 @@ extension SyncBaseStore {
         var zoneFiles: [String: Int] = [:]
         /// The account's name as its Apple Account gives it, as the last share fetched said (`SyncShareInfo.userName`).
         var userName: String?
+        /// Where the notes others share with this account sit, by their placement's record name (`WorkspaceSync+Placements.swift`).
+        var placements: [String: SyncPayloads.Placement] = [:]
 
         init() {}
 
@@ -217,6 +219,7 @@ extension SyncBaseStore {
             skipped = field(.skipped, [])
             zoneFiles = field(.zoneFiles, [:])
             userName = field(.userName, nil)
+            placements = field(.placements, [:])
         }
 
         /// The person's choices and promises still to keep, without anything a damaged file invalidates.

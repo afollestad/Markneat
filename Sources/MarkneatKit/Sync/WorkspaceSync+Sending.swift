@@ -151,14 +151,22 @@ extension WorkspaceSync {
         if record.type == .file, !keptFields {
             store.setBaseContent(outgoing?.baseContent, for: id)
         }
+        queueIfChangedSince(record, agreed: base)
+    }
+
+    /// Queues `record` again when this Mac changed it while its save was out, and otherwise takes its change as sent.
+    private func queueIfChangedSince(_ record: SyncRecord, agreed base: SyncBaseStore.Base) {
+        let id = record.id
         switch record.type {
         case .settings:
             reconcileSettings()
+        case .placement:
+            reconcilePlacements()
         case .workspace:
             if let workspace = id.zone.workspace, registry.workspace(workspace)?.name != base.name {
                 transport.enqueue([.save(id)])
             } else {
-                store.clearPending(id)
+                store?.clearPending(id)
             }
         case .folder, .file:
             queueIfDiffering(id)
@@ -177,7 +185,7 @@ extension WorkspaceSync {
             return .init(path: SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload)?.path)
         case .workspace:
             return .init(name: SyncPayloads.decode(SyncPayloads.Workspace.self, from: record.payload)?.name)
-        case .settings:
+        case .settings, .placement:
             return .init(digest: SyncDigest.of(record.payload))
         case .tombstone:
             return .init()

@@ -96,10 +96,11 @@ enum SyncRecordType: String, Hashable, Sendable, CaseIterable {
     case workspace = "Workspace"
     case folder = "Folder"
     case file = "File"
+    case placement = "Placement"
 
     func belongs(in zone: SyncZone) -> Bool {
         switch (self, zone) {
-        case (.settings, .library), (.tombstone, .library): true
+        case (.settings, .library), (.tombstone, .library), (.placement, .library): true
         case (.workspace, .workspace), (.folder, .workspace), (.file, .workspace): true
         // A note and the media it embeds are all a share holds.
         case (.file, .shared): true
@@ -129,6 +130,7 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
     static let folderPrefix = "folder-"
     static let filePrefix = "file-"
     static let tombstonePrefix = "tombstone-"
+    static let placementPrefix = "placement-"
 
     static func workspace(_ id: WorkspaceID) -> SyncRecordID {
         SyncRecordID(zone: .workspace(id), name: workspaceName)
@@ -144,6 +146,17 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
             return nil
         }
         return SyncZone(name: SyncZone.workspacePrefix + name.dropFirst(Self.tombstonePrefix.count))?.workspace
+    }
+
+    /// Where `root`, a note another person shares, sits in this account's workspaces: named after the note, so each of the
+    /// account's Macs that places it names the same record (`SyncPayloads.Placement`).
+    static func placement(of root: SyncRecordID) -> SyncRecordID {
+        let digest = SyncDigest.of(Data("\(root.zone.storageKey)/\(root.name)".utf8))
+        return SyncRecordID(zone: .library, name: placementPrefix + digest.prefix(32))
+    }
+
+    var isPlacement: Bool {
+        zone == .library && name.hasPrefix(Self.placementPrefix)
     }
 
     /// A new identity for a folder or file found in a workspace.
