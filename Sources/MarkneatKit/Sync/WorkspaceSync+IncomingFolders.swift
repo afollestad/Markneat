@@ -142,13 +142,14 @@ extension WorkspaceSync {
         }
     }
 
-    /// Moves what the folder at `old` holds into the one at `new` (`isUnrecordedFolder`), then trashes it once it holds no
-    /// file; left behind, it would be emptied one file at a time as their own moves arrive, and sync as a folder of its
-    /// own. What can't move, its name taken there, keeps it.
+    /// Moves what the folder at `old` holds into the one at `new` (`isUnrecordedFolder`), then removes it, not to the Trash,
+    /// which would gain one at every such move, once it holds no file: left behind, it would sync as a folder of its own.
+    /// What can't move, its name taken there, keeps it.
     private func merge(_ old: String, into new: String, root: URL, in zone: SyncZone) {
         mergeContents(of: old, into: new, root: root, in: zone)
         let source = root.appendingPathComponent(old, isDirectory: true)
-        if !Self.holdsFiles(source) {
+        CoordinatedFiles.removeIfEmpty(source)
+        if Self.isFolder(source), !Self.holdsFiles(source) {
             _ = try? trash.trash(source)
         }
     }
@@ -168,6 +169,7 @@ extension WorkspaceSync {
             } else if Self.isFolder(child), Self.isFolder(destination) {
                 mergeContents(of: old + "/" + name, into: new + "/" + name, root: root, in: zone)
                 moveEntries(at: old + "/" + name, to: new + "/" + name, in: zone, contents: false)
+                CoordinatedFiles.removeIfEmpty(child)
             }
         }
     }

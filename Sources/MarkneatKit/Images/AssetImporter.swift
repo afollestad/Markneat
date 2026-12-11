@@ -81,7 +81,7 @@ public enum AssetImporter {
     }
 
     /// The source pointing at `file` where it is: under the document's folder, and in its share when it has one.
-    private static func pointedAt(_ file: URL, from documentDirectory: URL, claim: (any AssetClaim)?) -> String? {
+    public static func pointedAt(_ file: URL, from documentDirectory: URL, claim: (any AssetClaim)?) -> String? {
         relativePath(of: file, from: documentDirectory).flatMap { claim?.holds(file) == false ? nil : $0 }
     }
 

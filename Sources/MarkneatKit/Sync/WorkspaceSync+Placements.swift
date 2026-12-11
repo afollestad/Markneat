@@ -27,6 +27,21 @@ extension WorkspaceSync {
         store?.state.placements[SyncRecordID.placement(of: root).name]?.placement
     }
 
+    /// The person moved folders in `workspace` here, each from its old path to its new: the notes placed in them go along
+    /// on each of the account's Macs, one this Mac doesn't hold yet too, as no other Mac sees the moves as the person's.
+    /// Each by the deepest that held it, as one compare finds a folder and one inside it moved alike. Not a case-only
+    /// rename, which a relocation can't follow.
+    func placementsFollow(_ moves: [(old: String, new: String)], in workspace: WorkspaceID) {
+        let moves = moves.filter { !$0.old.isEmpty && $0.old.lowercased() != $0.new.lowercased() }
+        for (root, placement) in placements.sorted(by: { $0.key < $1.key }) where placement.workspace == workspace {
+            let folder = placement.folder.lowercased()
+            let holding = moves.filter { folder == $0.old.lowercased() || folder.hasPrefix($0.old.lowercased() + "/") }
+            if let move = holding.max(by: { $0.old.count < $1.old.count }) {
+                setPlacement(SharePlacement(workspace: workspace, folder: move.new + placement.folder.dropFirst(move.old.count)), of: root)
+            }
+        }
+    }
+
     /// Places `root`, a note in another person's zone, or forgets it, telling the account's other Macs.
     func setPlacement(_ placement: SharePlacement?, of root: SyncRecordID) {
         guard let store, case .shared(let owner, _) = root.zone else {

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatKit
 
 /// The app's handle on a source-mode editor: it loads text, reads back what was typed, and moves focus, whether or not
 /// the view is on screen yet. Text loaded before the view mounts waits here.
@@ -19,6 +20,9 @@ public final class SourceEditorController {
     public var chooseImages: (() async -> [URL])?
     /// Told as images inserted start coming in, which the app shows once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
+    /// What takes images brought into the file into its share, when another person shares it with this account
+    /// (`AssetClaim`), asked as each batch's turn comes.
+    public var assetClaim: (() -> (any AssetClaim)?)?
     /// The Format and Insert items the view's context menu leads with, made afresh for each menu: the app's, so their
     /// titles and key equivalents are the menu bar's.
     public var contextMenuItems: (() -> [NSMenuItem])?

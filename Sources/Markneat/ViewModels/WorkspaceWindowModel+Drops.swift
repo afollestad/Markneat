@@ -30,8 +30,12 @@ final class DropLandings {
     /// `request`'s item landed at `destination`; nothing changes for a copy, which leaves it where it was.
     func record(_ request: AssetAwareMover.Request, landedAt destination: URL) {
         if request.mode == .move {
-            moved[request.item.standardizedFileURL] = destination
+            record(request.item, movedTo: destination)
         }
+    }
+
+    func record(_ item: URL, movedTo destination: URL) {
+        moved[item.standardizedFileURL] = destination
     }
 }
 
@@ -282,10 +286,7 @@ extension WorkspaceWindowModel {
         do {
             unrestored = try await Self.onFileQueue { try files.undo(undo, rewrites: rewrites) }
         } catch {
-            if let closing, openFile == nil {
-                selectedPath = closing
-                await open(closing)
-            }
+            await reopen(closing)
             throw error
         }
         if let landed {

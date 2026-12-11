@@ -41,7 +41,7 @@ extension WorkspaceSyncTests {
             #expect(mac.files() == expected, "\(mac.name)")
             #expect(mac.folders() == ["Moved", "Moved/Sub"], "\(mac.name)")
         }
-        #expect(macC.trashed == ["Folder"], "Emptied, it goes to the Trash")
+        #expect(macC.trashed.isEmpty, "Emptied, it's removed")
         #expect(macC.read("Moved/.hidden") == "C's own\n", "A hidden file moves with the rest, as with the folder's own move")
     }
 

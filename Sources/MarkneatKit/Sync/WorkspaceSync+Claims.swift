@@ -13,7 +13,8 @@ protocol SyncClaimSource: AnyObject {
     /// Where claimed files are now, as a compare found them or an item's move carried them; `nil` for one a compare
     /// didn't find: not written yet, or gone from the workspace, which it lets go or writes again before the next compare,
     /// or a file made at its path is taken for it. Called from within sync: it changes no file and calls nothing of sync's.
-    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID)
+    /// `movedHere` when the person moved them on this Mac, not this sync following another Mac's move.
+    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID, movedHere: Bool)
 }
 
 /// Keeps claimed files out of this sync: a compare leaves them out (`unclaimed`), following each where it went, and a
@@ -94,7 +95,7 @@ extension WorkspaceSync {
         guard let claims = claims(in: zone) else {
             return nil
         }
-        guard !claims.isEmpty, case .workspace(let workspace) = zone else {
+        guard case .workspace(let workspace) = zone, !claims.isEmpty || vacatedByMoves[workspace] != nil else {
             return items
         }
         let own = entries.filter { $0.key.name != SyncRecordID.workspaceName }.values
@@ -137,18 +138,20 @@ extension WorkspaceSync {
             found[id] = .some(nil)
         }
         if !found.isEmpty {
-            claimSource?.claimsFound(found, in: workspace)
+            claimSource?.claimsFound(found, in: workspace, movedHere: true)
         }
         let claimed = Set(matched.values.map { $0.path.lowercased() })
         let rest = items.filter { $0.isFolder || !claimed.contains($0.path.lowercased()) }
-        // A claim not found yet counts too: an image's folder is made before its copy, which may take long.
-        let onlyClaims = Self.foldersHoldingOnly(claimed.union(claimPaths), among: rest, own: ownPaths, ownFileIDs: ownFileIDs)
+        // A claim not found yet counts too: an image's folder is made before its copy, which may take long. So does one
+        // moved away, till the folders it left go: they would otherwise be taken for the person's own.
+        let claimedPaths = claimed.union(claimPaths).union(vacatedByMoves[workspace] ?? [])
+        let onlyClaims = Self.foldersHoldingOnly(claimedPaths, among: rest, own: ownPaths, ownFileIDs: ownFileIDs)
         return rest.filter { !($0.isFolder && onlyClaims.contains($0.path.lowercased())) }
     }
 
-    /// Follows an item's move by this sync, or by the person here (`itemMoved`), for the claimed files it carried from
-    /// `old` to `new`: one at exactly `old`, and with `contents`, those under it.
-    func moveClaims(at old: String, to new: String, in zone: SyncZone, contents: Bool = true) {
+    /// Follows an item's move by this sync, or by the person here (`itemMoved`, `movedHere`), for the claimed files it
+    /// carried from `old` to `new`: one at exactly `old`, and with `contents`, those under it.
+    func moveClaims(at old: String, to new: String, in zone: SyncZone, contents: Bool = true, movedHere: Bool = false) {
         guard case .workspace(let workspace) = zone, let claims = claims(in: zone), !claims.isEmpty else {
             return
         }
@@ -165,7 +168,7 @@ extension WorkspaceSync {
             found[id] = moved
         }
         if !found.isEmpty {
-            claimSource?.claimsFound(found, in: workspace)
+            claimSource?.claimsFound(found, in: workspace, movedHere: movedHere)
         }
     }
 

@@ -49,7 +49,8 @@ extension SourceTextView {
             guard !progress.copy.isCancelled, let self, shows(controller), imageDirectory == directory else {
                 return false
             }
-            guard let brought = await ImageIntake.bringIn(images, into: directory, progress: progress.copy) else {
+            let claim = controller.assetClaim?()
+            guard let brought = await ImageIntake.bringIn(images, into: directory, claim: claim, progress: progress.copy) else {
                 if !progress.copy.isCancelled {
                     NSSound.beep()
                 }

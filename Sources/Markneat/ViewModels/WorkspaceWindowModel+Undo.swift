@@ -199,13 +199,9 @@ extension WorkspaceWindowModel {
         leaving histories: [URL: LinkFollower.WikiHistory] = [:],
         progress: CopyProgress? = nil
     ) async -> LinkFollower.Outcome {
-        guard let root else {
+        guard let root, let notes = await notesToFollowLinksIn(from: old, to: new) else {
             return LinkFollower.Outcome()
         }
-        await saveOpenNotes()
-        // Walked afresh, not the window's list (`fileIndex`), which lags the disk by a moment: a note written just
-        // before would be missed.
-        let notes = await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
         let rewrites = services.sessions.rewrites
         return await Self.onFileQueue {
             LinkFollower.follow(
@@ -328,17 +324,7 @@ extension WorkspaceWindowModel {
             var found = LinkFollower.histories(carried.fresh(at: model.operationsBegun.serial), movedFrom: undo.destination, to: undo.item)
             found.merge(try await model.undoTransfer(undo, of: path, marks: marks, followed: followed)) { $1 }
             let leaving = StepHistories(histories: found, operation: model.operationsBegun.serial)
-            return FileUndoStep(copying ? "Copy" : "Move") { model in
-                let shown = model.error?.id
-                let found = leaving.fresh(at: model.operationsBegun.serial)
-                guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found, landings: landings) else {
-                    // One refused before it moved anything has said nothing, as a destination that's gone, unless it
-                    // asked about the open file's unsaved edits.
-                    let said = model.error?.id != shown || model.confirmation != nil
-                    throw said ? FileUndoReported() : FileUndoError.gone(try model.place(of: path))
-                }
-                return step
-            }
+            return model.redoTransferStep(of: path, to: destination, copying: copying, leaving: leaving, landings: landings)
         }
     }
 
@@ -377,11 +363,8 @@ extension WorkspaceWindowModel {
             // Putting a moved note's wiki links back reads the workspace (`onFileQueue`).
             unrestored = try await Self.onFileQueue { try files.undo(undo, rewrites: rewrites) }
         } catch {
-            // Refused, everything stays where it is: the note closed for it opens again, unless another was opened meanwhile.
-            if let closing, openFile == nil {
-                selectedPath = closing
-                await open(closing)
-            }
+            // Refused, everything stays where it is.
+            await reopen(closing)
             throw error
         }
         switch (undo.mode, landed) {
@@ -477,7 +460,7 @@ extension WorkspaceWindowModel {
     }
 
     /// `path` came back into this workspace: what this Mac remembered of it comes back too, and the sidebar shows it.
-    private func cameBack(_ path: String, marks: ItemMarks) async {
+    func cameBack(_ path: String, marks: ItemMarks) async {
         services.workspaceState.restore(marks, in: workspace)
         // A file index that never heard it go lists it still, and won't tell the tag index it's back.
         tagIndex?.itemsCameBack(fileIndex?.files.filter { $0 == path || $0.hasPrefix(path + "/") } ?? [])

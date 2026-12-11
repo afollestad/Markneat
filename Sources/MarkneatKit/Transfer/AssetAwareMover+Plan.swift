@@ -112,7 +112,7 @@ struct TransferPlan {
                 if owned.contains(image), Self.leadThere(destinations, to: image, landing: landing, for: document) {
                     moving.insert(image)
                 }
-            } else if request.crossesWorkspaces {
+            } else if request.crossesWorkspaces || request.copyingOut.contains(image.standardizedFileURL.path.lowercased()) {
                 let placement = Placement(image: image, directory: document.landingDirectory)
                 guard outsideCopies[placement] == nil else {
                     continue
@@ -357,7 +357,8 @@ struct TransferPlan {
                 guard let occupant = occupant(of: candidate) else {
                     break
                 }
-                if occupant.canonicalFilePath == image.canonicalFilePath
+                let isReusable = !request.copyingOut.contains(occupant.standardizedFileURL.path.lowercased())
+                if isReusable, occupant.canonicalFilePath == image.canonicalFilePath
                     || FileManager.default.contentsEqual(atPath: occupant.path, andPath: image.resolvingSymlinksInPath().path) {
                     reused.insert(candidate)
                     break

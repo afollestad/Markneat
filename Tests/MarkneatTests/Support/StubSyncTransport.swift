@@ -39,7 +39,9 @@ final class StubSyncTransport: SyncTransport {
 
 extension WorkspaceSync {
     /// Sync over `app`'s storage through a stub iCloud.
-    static func stubbed(for app: TestApp, transport: StubSyncTransport = StubSyncTransport()) -> WorkspaceSync {
+    static func stubbed(
+        for app: TestApp, transport: StubSyncTransport = StubSyncTransport(), sharedTransport: StubSyncTransport? = nil
+    ) -> WorkspaceSync {
         WorkspaceSync(
             registry: app.services.workspaces,
             settings: app.services.settings,
@@ -49,7 +51,8 @@ extension WorkspaceSync {
             trash: app.services.profile.trash,
             macName: "Test Mac",
             monitorFactory: nil,
-            sleep: { _ in throw CancellationError() }
+            sleep: { _ in throw CancellationError() },
+            sharedTransport: sharedTransport
         )
     }
 }

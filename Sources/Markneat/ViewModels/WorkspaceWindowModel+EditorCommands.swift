@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatEditor
+import MarkneatKit
 
 /// Which of the Format, Insert, and Edit commands reach the open file, as the keyboard moves between its views.
 extension WorkspaceWindowModel {
@@ -28,12 +29,19 @@ extension WorkspaceWindowModel {
         command.reachesSource ? takesEditorCommands : takesRenderedCommands
     }
 
-    /// What both editors' Format and Insert commands need from the app: the context menu's items and the image picker.
+    /// What both editors' Format and Insert commands need from the app: the context menu's items, the image picker, and
+    /// the share images go into.
     func connectEditorCommands(of document: OpenDocument) {
         let system = services.system
         let chooseImages: () async -> [URL] = { await system.chooseImages() }
         let onImportingImages: (ImageImportProgress) -> Void = { [weak self] progress in self?.importingImages(progress) }
         let contextMenuItems = { EditorContextMenu.items() }
+        let iCloud = services.iCloud
+        let assetClaim: () -> (any AssetClaim)? = { [weak document] in
+            document?.session.flatMap { iCloud.sync?.assetClaim(for: $0.url) }
+        }
+        document.renderedEditor.assetClaim = assetClaim
+        document.editor.assetClaim = assetClaim
         document.renderedEditor.chooseImages = chooseImages
         document.renderedEditor.onImportingImages = onImportingImages
         document.renderedEditor.contextMenuItems = contextMenuItems

@@ -3,15 +3,68 @@ import Foundation
 extension WorkspaceSync {
     /// Moves the note at `document`, which another person shares with this account, into `folder`, on every Mac of the
     /// account, with its media at the same paths beside it: in a folder there named after it should any land on something.
-    /// Its links stay as written, as a rewrite would change it for everyone. Where it went; `nil` for any other note, or a
-    /// folder outside the workspaces that sync.
-    public func moveSharedNote(at document: URL, into folder: URL) -> URL? {
+    /// Its links stay as written, as a rewrite would change it for everyone. `nil` for any other note, or a folder outside
+    /// the workspaces that sync. The folders it left stay until `removeFoldersEmptied(by:)`.
+    public func moveSharedNote(at document: URL, into folder: URL) -> SharedNoteMoved? {
         shared?.move(at: document, into: folder)
+    }
+
+    /// Removes the folders `moved` left empty that no sync holds, which sync leaves out till then. Once links elsewhere
+    /// followed the note: a wiki link's old path can't be placed in a folder that's gone.
+    public func removeFoldersEmptied(by moved: SharedNoteMoved) {
+        guard let vacated = moved.vacated else {
+            return
+        }
+        let left = vacatedByMoves[vacated.workspace]?.subtracting(vacated.paths.map { $0.lowercased() }) ?? []
+        vacatedByMoves[vacated.workspace] = left.isEmpty ? nil : left
+        shared?.removeEmptiedFolders(above: vacated.paths, in: vacated.folder, workspace: vacated.workspace, below: vacated.top)
+        // A listing begun before they went would take them for the person's own.
+        claimsChanged(in: vacated.workspace)
+    }
+
+    /// Whether `document` is a note another person shares with this account, which moves only through its share
+    /// (`moveSharedNote(at:into:)`).
+    public func isSharedNote(_ document: URL) -> Bool {
+        shared?.sharedNote(at: document) != nil
+    }
+
+    /// Every note other people share with this account, where it is here.
+    public func sharedNoteFiles() -> [URL] {
+        shared?.noteFiles() ?? []
+    }
+
+    /// The files of the note another person shares with this account at `document`, but for it, where they are here.
+    public func sharedFiles(of document: URL) -> [URL] {
+        shared?.files(of: document) ?? []
+    }
+
+    /// The note another person shares with this account whose files `item` is or holds, if any, but for that note itself.
+    public func sharedNote(holding item: URL) -> URL? {
+        shared?.sharedNote(holding: item)
     }
 }
 
+/// Where a shared note went (`WorkspaceSync.moveSharedNote(at:into:)`).
+public struct SharedNoteMoved: Sendable {
+    /// The note, where it is now.
+    public let landed: URL
+    /// Where each of its files that moved went, by where it was.
+    public let files: [URL: URL]
+    let vacated: VacatedFiles?
+}
+
+/// Where a shared note's files were in the workspace they left, whose folders may be empty now.
+struct VacatedFiles: Sendable {
+    let paths: [String]
+    /// The note's folder, relative to `folder`: it and those above stay, as any may be the person's, and sync holds none
+    /// that has held only shared files.
+    let top: String
+    let folder: URL
+    let workspace: WorkspaceID
+}
+
 extension SharedNotesSync {
-    func move(at document: URL, into folder: URL) -> URL? {
+    func move(at document: URL, into folder: URL) -> SharedNoteMoved? {
         guard let store, let note = sharedNote(at: document), let notePath = store.base(note.root)?.path else {
             return nil
         }
@@ -21,14 +74,75 @@ extension SharedNotesSync {
             }
             let target = SharePlacement(workspace: workspace, folder: inside)
             let here = store.entry(note.root).map { ($0.path as NSString).deletingLastPathComponent }
+            let before = files(of: note.root)
+            var vacated: VacatedFiles?
             if target.workspace != note.workspace || target.folder != here {
                 let placement = freePlacement(for: note.root, notePath: notePath, at: target, folder: top)
-                claimsChanged(in: relocate(note.root, to: placement))
+                let (touched, left) = relocateLeavingFolders(note.root, to: placement)
+                vacated = left
+                left.map { sync.vacatedByMoves[$0.workspace, default: []].formUnion($0.paths.map { $0.lowercased() }) }
+                claimsChanged(in: touched)
                 sync.setPlacement(placement, of: note.root)
             }
-            return store.entry(note.root).map { top.appendingPathComponent($0.path) }
+            let after = files(of: note.root)
+            guard let landed = after[note.root] else {
+                return nil
+            }
+            let moved = before.compactMap { id, url in after[id].flatMap { $0 == url ? nil : (url, $0) } }
+            return SharedNoteMoved(landed: landed, files: Dictionary(moved) { first, _ in first }, vacated: vacated)
         }
         return nil
+    }
+
+    func noteFiles() -> [URL] {
+        guard sync.syncsWorkspaces else {
+            return []
+        }
+        return placedRoots.compactMap { root in
+            guard let placed = placed(root), let top = sync.registry.intactDirectory(for: placed.workspace),
+                  let path = store?.entry(root)?.path else {
+                return nil
+            }
+            return top.appendingPathComponent(path)
+        }
+    }
+
+    func files(of document: URL) -> [URL] {
+        guard let here = sharedNote(at: document) else {
+            return []
+        }
+        return members(of: here.root).filter { $0 != here.root }.compactMap { store?.entry($0)?.path }.map { here.folder.appendingPathComponent($0) }
+    }
+
+    func sharedNote(holding item: URL) -> URL? {
+        guard sync.syncsWorkspaces else {
+            return nil
+        }
+        for workspace in sync.registry.workspaces.map(\.id) where sync.isSyncable(workspace) {
+            guard let top = sync.registry.intactDirectory(for: workspace), let path = WorkspacePaths.relativePath(of: item, in: top) else {
+                continue
+            }
+            let entries = entries(in: workspace)
+            let held = entries.filter { id, entry in
+                let own = entry.path.lowercased()
+                return (own == path.lowercased() && root(of: id) != id) || own.hasPrefix(path.lowercased() + "/")
+            }
+            let root = held.keys.sorted().lazy.compactMap { self.root(of: $0) }.first
+            return root.flatMap { entries[$0] }.map { top.appendingPathComponent($0.path) }
+        }
+        return nil
+    }
+
+    /// Where each of `root`'s files is here.
+    private func files(of root: SyncRecordID) -> [SyncRecordID: URL] {
+        guard let placed = placed(root), let top = sync.registry.intactDirectory(for: placed.workspace) else {
+            return [:]
+        }
+        var files: [SyncRecordID: URL] = [:]
+        for id in members(of: root) {
+            files[id] = store?.entry(id).map { top.appendingPathComponent($0.path) }
+        }
+        return files
     }
 
     /// Another of the account's Macs put `root` elsewhere: its files here follow when that workspace syncs here.
@@ -38,14 +152,22 @@ extension SharedNotesSync {
             return
         }
         // Beside what they'd land on, here alone: the account's placement stays the one the person chose.
-        claimsChanged(in: relocate(root, to: freePlacement(for: root, notePath: notePath, at: agreed, folder: folder)))
+        claimsChanged(in: relocate(root, to: freePlacement(for: root, notePath: notePath, at: agreed, folder: folder), following: true))
     }
 
-    /// Moves `root`'s files to `placement`; the workspaces whose claims changed.
-    func relocate(_ root: SyncRecordID, to placement: SharePlacement) -> Set<WorkspaceID> {
+    /// Moves `root`'s files to `placement`; the workspaces whose claims changed. `following` another Mac, the note's
+    /// folder goes too when no sync holds it: following made it here.
+    func relocate(_ root: SyncRecordID, to placement: SharePlacement, following: Bool = false) -> Set<WorkspaceID> {
+        let (touched, vacated) = relocateLeavingFolders(root, to: placement)
+        vacated.map { removeEmptiedFolders(above: $0.paths, in: $0.folder, workspace: $0.workspace, below: following ? "" : $0.top) }
+        return touched
+    }
+
+    /// `relocate`, leaving the folders its files left, which may be empty now.
+    private func relocateLeavingFolders(_ root: SyncRecordID, to placement: SharePlacement) -> (Set<WorkspaceID>, VacatedFiles?) {
         guard let store, let from = placed(root), let source = sync.registry.intactDirectory(for: from.workspace),
               let destination = sync.registry.intactDirectory(for: placement.workspace) else {
-            return []
+            return ([], nil)
         }
         let inFolder = { (folder: String, path: String) in folder.isEmpty ? path : folder + "/" + path }
         // Where each moved file was placed, not where it was: the folders the person moved one into are theirs.
@@ -67,11 +189,14 @@ extension SharedNotesSync {
             entry.path = target
             store.setEntry(id, entry)
         }
-        removeEmptiedFolders(above: vacated, in: source, workspace: from.workspace)
         setPlaced(placement, of: root)
         // At once: moved files that a crash left recorded where they were would go up as the person's own.
         store.save()
-        return [from.workspace, placement.workspace]
+        // One named after the note is the folder `freePlacement` made it, which goes too.
+        let stem = store.base(root)?.path.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
+        let made = stem.map { FileNames.isVariant((from.folder as NSString).lastPathComponent, of: $0) } == true
+        let top = made ? (from.folder as NSString).deletingLastPathComponent : from.folder
+        return ([from.workspace, placement.workspace], VacatedFiles(paths: vacated, top: top, folder: source, workspace: from.workspace))
     }
 
     /// Each of `root`'s files' path relative to its note's folder, as `ownerPath` names it, so a rename made here and

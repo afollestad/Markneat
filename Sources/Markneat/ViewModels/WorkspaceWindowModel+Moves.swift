@@ -134,17 +134,24 @@ extension WorkspaceWindowModel {
         let reopening = isLink && !copying ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
         let leavesHere = crosses && !copying || reopening != nil
         let closing = leavesHere ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
-        guard await settleOpenFile(within: path, leaving: leavesHere) else {
+        guard !refusesMoving(item, copying: copying, crosses: crosses), await settleOpenFile(within: path, leaving: leavesHere) else {
             return nil
         }
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
+        if !copying, services.iCloud.sync?.isSharedNote(item) == true {
+            let step = await moveSharedNote(path, to: destination, into: folder, leaving: histories, landings: landings)
+            if step == nil {
+                await reopen(closing)
+            }
+            return step
+        }
         let progress = beginItemTransfer(of: item.lastPathComponent, copying: copying)
         defer { endItemTransfer(progress) }
-        let request = AssetAwareMover.Request(
+        let request = keepingSharedNotes(AssetAwareMover.Request(
             item: item, folder: folder, mode: copying ? .copy : .move, crossesWorkspaces: crosses, rewrites: services.sessions.rewrites,
             root: root, progress: progress.progress
-        )
+        ))
         guard let outcome = try await transferred(request, reopening: closing, landings: landings) else {
             return nil
         }
@@ -167,7 +174,7 @@ extension WorkspaceWindowModel {
 
     /// The sidebar follows `path`, transferred to `destination`: there, when it's in this workspace, the note open
     /// through a link that moved opening again (`reopening`), or gone, when it moved out.
-    private func sidebarFollows(_ path: String, to destination: URL, crosses: Bool, copying: Bool, reopening: String?) async {
+    func sidebarFollows(_ path: String, to destination: URL, crosses: Bool, copying: Bool, reopening: String?) async {
         if !crosses, let landed = itemPath(of: destination) {
             await landedHere(path, at: landed, copying: copying)
             if let reopening {
@@ -199,17 +206,41 @@ extension WorkspaceWindowModel {
             landings?.record(request, landedAt: outcome.destination)
             return outcome
         } catch {
-            // Unless another was opened meanwhile.
-            if let closed, openFile == nil {
-                selectedPath = closed
-                await open(closed)
-            }
+            await reopen(closed)
             if error is CancellationError {
                 throw error
             }
             let name = request.item.lastPathComponent
             self.error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", error)
             return nil
+        }
+    }
+
+    /// The step that transfers `path` to `destination` again, as a redo does.
+    func redoTransferStep(
+        of path: String,
+        to destination: TransferDestination.Place,
+        copying: Bool,
+        leaving: StepHistories,
+        landings: DropLandings? = nil
+    ) -> FileUndoStep {
+        FileUndoStep(copying ? "Copy" : "Move") { model in
+            let shown = model.error?.id
+            let found = leaving.fresh(at: model.operationsBegun.serial)
+            guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found, landings: landings) else {
+                // A refusal that said nothing found the item gone; one that did, or asked about unsaved edits, was heard.
+                let said = model.error?.id != shown || model.confirmation != nil
+                throw said ? FileUndoReported() : FileUndoError.gone(try model.place(of: path))
+            }
+            return step
+        }
+    }
+
+    /// Opens `closed` again, closed for a transfer that didn't go, unless another note was opened meanwhile.
+    func reopen(_ closed: String?) async {
+        if let closed, openFile == nil {
+            selectedPath = closed
+            await open(closed)
         }
     }
 

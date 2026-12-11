@@ -148,7 +148,7 @@ extension BlockListView {
     /// once they're copied, over the selection only if it's still the one they were brought in over, unless the view
     /// shows another file by then. `nil` when they can't go in from the start; the task tells whether they did.
     ///
-    /// `held`, a folder of clones `ImageIntake.held(_:outside:)` made for them, goes once they've gone in, or not.
+    /// `held`, a folder of clones `ImageIntake.held(_:outside:claim:)` made for them, goes once they've gone in, or not.
     @discardableResult
     func insert(_ images: [ImageImport], held: URL? = nil) -> Task<Bool, Never>? {
         let letGo = { held.map { try? FileManager.default.removeItem(at: $0) } }
@@ -172,7 +172,7 @@ extension BlockListView {
             guard !progress.copy.isCancelled, let self, shows(controller), imageDirectory == directory else {
                 return false
             }
-            let brought = await ImageIntake.bringIn(images, into: directory, progress: progress.copy)
+            let brought = await ImageIntake.bringIn(images, into: directory, claim: controller.assetClaim?(), progress: progress.copy)
             guard let brought else {
                 if !progress.copy.isCancelled {
                     NSSound.beep()
@@ -251,7 +251,7 @@ extension BlockListView {
             NSSound.beep()
             return nil
         }
-        let (held, folder) = ImageIntake.held(images, outside: directory)
+        let (held, folder) = ImageIntake.held(images, outside: directory, claim: controller?.assetClaim?())
         return insert(held, held: folder)
     }
 

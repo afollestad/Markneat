@@ -224,13 +224,13 @@ extension SharedNotesSync {
         return placement.map { [$0.workspace] } ?? []
     }
 
-    /// Removes the folders above `paths` that are empty now, up to the workspace's, but for those this account's own sync
-    /// holds: one left would go to iCloud as the person's own.
-    func removeEmptiedFolders(above paths: [String], in folder: URL, workspace: WorkspaceID) {
+    /// Removes the folders above `paths` that are empty now, up to the workspace's or below `top`, but for those this
+    /// account's own sync holds: one left would go to iCloud as the person's own.
+    func removeEmptiedFolders(above paths: [String], in folder: URL, workspace: WorkspaceID, below top: String = "") {
         var folders: Set<String> = []
         for path in paths {
             var parent = (path as NSString).deletingLastPathComponent
-            while !parent.isEmpty {
+            while !parent.isEmpty, parent != top {
                 folders.insert(parent)
                 parent = (parent as NSString).deletingLastPathComponent
             }

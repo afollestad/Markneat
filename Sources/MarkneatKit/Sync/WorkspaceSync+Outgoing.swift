@@ -255,7 +255,11 @@ extension WorkspaceSync {
         for item in matcher.unmatched where unclaimed != nil && (!movesOnly || item.isFolder) {
             matched[newID(for: item, in: zone, taken: entries, putBack: putBack)] = item
         }
+        var movedFolders: [(old: String, new: String)] = []
         for (id, item) in matched {
+            if item.isFolder, let old = entries[id]?.path, old != item.path {
+                movedFolders.append((old, item.path))
+            }
             store.setEntry(id, SyncBaseStore.Entry(
                 path: item.path,
                 isFolder: item.isFolder,
@@ -267,6 +271,9 @@ extension WorkspaceSync {
         }
         for id in matcher.vanished.keys where !movesOnly {
             store.setEntry(id, nil)
+        }
+        if case .workspace(let workspace) = zone, !movedFolders.isEmpty {
+            placementsFollow(movedFolders, in: workspace)
         }
     }
 

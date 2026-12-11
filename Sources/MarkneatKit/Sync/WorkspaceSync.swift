@@ -128,6 +128,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
     /// Workspaces whose deletion here waits for sync to stop applying changes to them.
     @ObservationIgnored var removing: Set<WorkspaceID> = []
+    /// Where shared notes the person moved were, by workspace, lowercased, till their folders go (`removeFoldersEmptied`).
+    @ObservationIgnored var vacatedByMoves: [WorkspaceID: Set<String>] = [:]
     /// Workspaces whose withdrawal waits for a compare of their folder, showing what of them is still to go up (`isUp`).
     @ObservationIgnored var uncompared: Set<WorkspaceID> = []
     /// The issue saying why each workspace kept here no longer syncs, which Sync Again takes back.

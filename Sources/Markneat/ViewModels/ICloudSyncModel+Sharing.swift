@@ -67,10 +67,15 @@ extension ICloudSyncModel {
         sync?.keepAskingToStopSharing(answer)
     }
 
-    /// `old` moved to `new` within `workspace` here (`WorkspaceSync.sharedItemMoved`).
-    func itemMoved(from old: String, to new: String, in workspace: WorkspaceRef) {
-        if case .internal(let id) = workspace {
-            sync?.sharedItemMoved(from: old, to: new, in: id)
+    /// `old` moved to `new` within `workspace` here (`WorkspaceSync.sharedItemMoved`), and sync told so now when the window
+    /// `made` the move: one only heard, sync hears from its own presenter, in step with any folder that moved with it.
+    func itemMoved(from old: String, to new: String, in workspace: WorkspaceRef, made: Bool = true) {
+        guard case .internal(let id) = workspace else {
+            return
+        }
+        sync?.sharedItemMoved(from: old, to: new, in: id)
+        if made, let root = registry.directory(for: id) {
+            sync?.itemMoved(from: WorkspacePaths.url(of: old, in: root), to: WorkspacePaths.url(of: new, in: root))
         }
     }
 

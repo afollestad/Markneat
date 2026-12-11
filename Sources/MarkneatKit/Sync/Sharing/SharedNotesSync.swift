@@ -343,13 +343,15 @@ extension SharedNotesSync: SyncClaimSource {
 
     /// A file not found stays claimed at its path, so one put back there is taken for it, and the next fetch, whole,
     /// brings its version again to write, but for a detached one's, which no fetch may bring.
-    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID) {
+    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID, movedHere: Bool) {
         guard let store else {
             return
         }
+        var touched: Set<SyncRecordID> = []
         for (id, entry) in found {
             if let entry {
                 store.setEntry(id, entry)
+                root(of: id).map { touched.insert($0) }
             } else if let root = root(of: id), isDetached(root) {
                 letGo(id, of: root, in: workspace)
             } else if isNew(id) {
@@ -364,6 +366,40 @@ extension SharedNotesSync: SyncClaimSource {
                 store.forgetChangeTag(of: id)
                 requestRefetch()
                 refetchFellShort = false
+            }
+        }
+        followMovedNotes(touched, in: workspace, placing: movedHere)
+    }
+
+    /// Notes moved with their files, as in a folder moved here or in Finder: where their files go follows them, on each
+    /// of the account's Macs. Not one moved alone, which the account's other Macs would take its files along with. The
+    /// account's placement only once sync's call is done, as this one may call none of it, and only `placing`: following
+    /// another Mac's move, the placement it sent goes over this one's, or a later move it made would be undone.
+    private func followMovedNotes(_ roots: Set<SyncRecordID>, in workspace: WorkspaceID, placing: Bool) {
+        var moved: [SyncRecordID: SharePlacement] = [:]
+        for root in roots {
+            // Ignoring case, as the volume does: a relocation here can't follow a case-only rename, and would undo it.
+            guard let placed = placed(root), placed.workspace == workspace, let note = store?.entry(root)?.path,
+                  case let folder = (note as NSString).deletingLastPathComponent, placed.folder.lowercased() != folder.lowercased() else {
+                continue
+            }
+            let together = relativePaths(of: root).allSatisfy { id, path in
+                let there = folder.isEmpty ? path : folder + "/" + path
+                return store?.entry(id).map { $0.path.lowercased() == there.lowercased() } ?? true
+            }
+            if together {
+                moved[root] = SharePlacement(workspace: workspace, folder: folder)
+            }
+        }
+        for (root, placement) in moved {
+            setPlaced(placement, of: root)
+        }
+        guard placing, !moved.isEmpty else {
+            return
+        }
+        Task { @MainActor [weak self] in
+            for (root, placement) in moved.sorted(by: { $0.key < $1.key }) where self?.placed(root) == placement {
+                self?.sync.setPlacement(placement, of: root)
             }
         }
     }

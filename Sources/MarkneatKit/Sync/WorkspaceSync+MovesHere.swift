@@ -43,7 +43,10 @@ extension WorkspaceSync {
     /// compare, or the listing before a fetch applies (`followMovesSinceCompare`), so what moved goes out after a fetch, as
     /// before. Sent sooner, as `CKSyncEngine` sends on its own, a folder's move could go ahead of the fetch, and another
     /// Mac's rename of a note in it, then met as a conflict, would be taken for the note moving here.
-    func itemMoved(from old: URL, to new: URL) {
+    ///
+    /// The app tells its own moves as it makes them, as which notes its link follows leave as written goes by where shared
+    /// files are; the presenter's later hearing then finds nothing left at `old`.
+    public func itemMoved(from old: URL, to new: URL) {
         movesHeard += 1
         guard let store, let (workspace, from) = workspaceItem(at: old), let (destination, path) = workspaceItem(at: new),
               destination == workspace, !path.split(separator: "/").contains(where: { $0.hasPrefix(".") }), isSyncable(workspace),
@@ -58,10 +61,14 @@ extension WorkspaceSync {
         // Claimed files follow too, even one moved alone, which no entry names.
         if zoneClaims.values.contains(where: { $0.path.lowercased() == source || $0.path.lowercased().hasPrefix(source + "/") }),
            !zoneClaims.values.contains(where: { $0.path.lowercased() == target || $0.path.lowercased().hasPrefix(target + "/") }) {
-            moveClaims(at: from, to: path, in: zone)
+            moveClaims(at: from, to: path, in: zone, movedHere: true)
             appliedGeneration[zone, default: 0] += 1
         }
         let own = entries.filter { $0.value.path.lowercased() == source }.min { $0.key < $1.key }
+        // Only while its folder's entry is still where it was: sync's own moves, heard here too, moved it first.
+        if own?.value.isFolder == true {
+            placementsFollow([(old: from, new: path)], in: workspace)
+        }
         var moved = own.map { [($0.key, $0.value)] } ?? []
         // A folder no compare has recorded, as one made since, still carries the entries of what moved into it.
         if own?.value.isFolder != false {

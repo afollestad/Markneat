@@ -43,6 +43,11 @@ public enum AssetAwareMover {
         /// reference to one, or to something inside one, that's gone from where it was written leads where it went, as
         /// one written to the note's own images would (`landing(of:among:)`).
         public var earlier: [URL: URL]
+        /// The notes that go as they are, never rewritten, by their paths lowercased.
+        public var keeping: Set<String>
+        /// The images the notes going show that are copied beside where they land wherever they are, by their paths
+        /// lowercased.
+        public var copyingOut: Set<String>
         public init(
             item: URL,
             folder: URL,
@@ -52,7 +57,9 @@ public enum AssetAwareMover {
             root: URL? = nil,
             unsavedNotes: [URL] = [],
             progress: CopyProgress? = nil,
-            earlier: [URL: URL] = [:]
+            earlier: [URL: URL] = [:],
+            keeping: Set<String> = [],
+            copyingOut: Set<String> = []
         ) {
             self.item = item
             self.folder = folder
@@ -63,6 +70,8 @@ public enum AssetAwareMover {
             self.unsavedNotes = unsavedNotes
             self.progress = progress
             self.earlier = earlier
+            self.keeping = keeping
+            self.copyingOut = copyingOut
         }
     }
 
@@ -96,6 +105,7 @@ public enum AssetAwareMover {
         let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         let isFolder = values?.isDirectory == true
         let travelling = travellingNotes(of: item, to: destination, isFolder: isFolder, isLink: values?.isSymbolicLink == true)
+            .filter { !request.keeping.contains($0.origin.standardizedFileURL.path.lowercased()) }
         let progress = request.progress ?? CopyProgress()
         let sizes = travelling.map { TravellingDocument.rewrittenSize(of: $0.origin) }
         progress.expect(Int64(2 * sizes.reduce(0, +) + bytesCopied(by: request, of: item, isLink: values?.isSymbolicLink == true, progress)))

@@ -80,7 +80,7 @@ extension WorkspaceWindowModel {
             return
         }
         renaming = nil
-        guard let name else {
+        guard let name, !refusesRenaming(path) else {
             return
         }
         await undoably("Rename") { [self] in

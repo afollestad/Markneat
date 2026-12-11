@@ -315,7 +315,7 @@ final class TestClaimSource: SyncClaimSource {
         return isLost ? nil : claims[workspace] ?? [:]
     }
 
-    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID) {
+    func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID, movedHere: Bool) {
         for (id, entry) in found {
             claims[workspace, default: [:]][id] = entry
         }
