@@ -180,7 +180,7 @@ final class SyncTestSharedTransport: SyncTransport {
                 participantCount: share.participants.values.filter { $0.state != .left }.count,
                 byLink: share.publicPermission != nil,
                 linkCanEdit: share.publicPermission == .readWrite,
-                ownerName: owner.userName,
+                ownerName: owner.unnamedAccounts.contains(owner.account ?? "") ? nil : owner.userName,
                 userName: home.namesItself ? home.userName : nil,
                 people: owner.people(of: share, readBy: account, namedToItself: home.namesItself)
             )

@@ -35,6 +35,8 @@ final class SyncTestCloud {
     var shares: [String: Share] = [:]
     /// Whether CloudKit names this account to itself in a share it reads, as it doesn't the owner on its own Mac.
     var namesItself = true
+    /// The accounts this account's shares name to no one else, as CloudKit does Managed Apple Accounts.
+    var unnamedAccounts: Set<String> = []
     /// Every share's record ID, ended ones too, so deleting one's record reads as leaving it however it ended.
     var issuedShares: Set<SyncRecordID> = []
     /// Each change to a share's record, its ending included, by sequence.

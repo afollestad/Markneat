@@ -113,6 +113,9 @@ extension SyncBaseStore {
         var shares: [String: Share] = [:]
         /// Each shared note's latest edits, oldest first, by its record's name (`SyncBaseStore+Edits.swift`).
         var edits: [String: [Edit]] = [:]
+        /// The name each account's latest version of a shared note gave (`Edit.editedOn`), by user record name, for people
+        /// a share names to no one (`SharePerson.named(by:)`).
+        var names: [String: String] = [:]
 
         init() {}
 
@@ -129,11 +132,12 @@ extension SyncBaseStore {
             followedMoves = try container.decodeIfPresent(Bool.self, forKey: .followedMoves) ?? false
             shares = try container.decodeIfPresent([String: Share].self, forKey: .shares) ?? [:]
             edits = try container.decodeIfPresent([String: [Edit]].self, forKey: .edits) ?? [:]
+            names = try container.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
-                && !followedMoves && shares.isEmpty && edits.isEmpty
+                && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty
         }
     }
 

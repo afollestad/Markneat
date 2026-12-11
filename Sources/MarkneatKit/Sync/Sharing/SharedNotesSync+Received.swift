@@ -2,7 +2,8 @@ import Foundation
 
 /// A note another person shares with this account, and what they let it do.
 public struct ReceivedNote: Hashable, Sendable {
-    /// The owner's name as their Apple Account gives it; `nil` when CloudKit gives none.
+    /// The owner's name as their Apple Account gives it, or else as their versions last did (`Records.names`); `nil` when
+    /// neither does.
     public let ownerName: String?
     public let isReadOnly: Bool
     /// Whether this account may invite others to it.
@@ -83,18 +84,21 @@ extension SharedNotesSync {
                     continue
                 }
                 let share = store.shares(in: root.zone)[name]
+                let names = store.names(in: root.zone)
+                let people = SharePerson.listed((share?.people ?? []).map { $0.named(by: names) })
+                let ownerName = share?.ownerName ?? root.zone.owner.flatMap { names[$0] }
                 notes[workspace, default: [:]][path] = ReceivedNote(
-                    ownerName: share?.ownerName,
+                    ownerName: ownerName,
                     isReadOnly: share?.isReadOnly ?? false,
                     canInvite: share?.canInvite ?? false,
                     isDetached: isDetached(root),
                     byLink: share?.byLink ?? false,
                     linkCanEdit: share?.linkCanEdit ?? false,
-                    members: share?.people ?? [],
+                    members: people,
                     share: SyncRecordID(zone: root.zone, name: name)
                 )
                 edits[workspace, default: [:]][path] = ShareEdit.listed(
-                    store.edits(of: root), people: share?.people ?? [], owner: .other(name: share?.ownerName, id: root.zone.owner),
+                    store.edits(of: root), people: people, owner: .other(name: ownerName, id: root.zone.owner),
                     userName: sync.store?.state.userName
                 )
             }

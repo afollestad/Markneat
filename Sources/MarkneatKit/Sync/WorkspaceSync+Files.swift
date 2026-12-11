@@ -49,6 +49,12 @@ extension WorkspaceSync {
         SyncFileWriter(store: store, root: root, trash: trash, report: report)
     }
 
+    /// Whom a conflict copy of `record` is named for: no one for this account's other Macs' shared versions, which carry
+    /// this account's name, not the Mac's.
+    static func conflictName(of record: SyncRecord, editedOn: String?) -> String? {
+        record.modifiedBy == .thisAccount && record.schemaVersion >= SyncPayloads.sharedSchemaVersion ? nil : editedOn
+    }
+
     /// Saves `mac`'s version beside `path` (`SyncFileWriter.writeConflictCopy`) as a file of the workspace's own, which
     /// goes out with the next compare; `false` when it couldn't be written.
     func writeConflictCopy(_ data: Data, beside path: String, from mac: String?, files: SyncFileWriter, zone: SyncZone) -> Bool {

@@ -23,9 +23,18 @@ final class SyncTestMac {
     var clockOffset: TimeInterval = 0
     /// The Welcome templates releases wrote, as this Mac's build knows them.
     let welcomeTemplates: [String]
+    /// The login account's name (`WorkspaceSync.personName`).
+    let personName: String?
 
-    init(cloud: SyncTestCloud, name: String, server: SyncTestServer? = nil, welcomeTemplates: [String] = WelcomeTemplate.versions) {
+    init(
+        cloud: SyncTestCloud,
+        name: String,
+        server: SyncTestServer? = nil,
+        welcomeTemplates: [String] = WelcomeTemplate.versions,
+        personName: String? = nil
+    ) {
         self.name = name
+        self.personName = personName
         self.cloud = cloud
         self.welcomeTemplates = welcomeTemplates
         profile = .test()
@@ -47,6 +56,7 @@ final class SyncTestMac {
             directory: profile.syncDirectory,
             trash: profile.trash,
             macName: name,
+            personName: personName,
             monitorFactory: nil,
             now: { [unowned self] in cloud.now().addingTimeInterval(clockOffset) },
             sleep: { _ in throw CancellationError() },

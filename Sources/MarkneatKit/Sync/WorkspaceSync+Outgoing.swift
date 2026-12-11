@@ -464,7 +464,7 @@ extension WorkspaceSync {
         let base = store.base(id)
         let prior = base == nil ? store.priorDigest(of: entry.path, in: id.zone) : nil
         let file = SyncPayloads.File(
-            path: entry.path, digest: read.digest, size: size, editedOn: isShared(id) ? store.state.userName : macName,
+            path: entry.path, digest: read.digest, size: size, editedOn: isShared(id) ? sharingName : macName,
             basedOn: base?.digest ?? prior, origin: base?.origin ?? prior, placedAt: entry.path == base?.path ? base?.placedAt : nil
         )
         return (

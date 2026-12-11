@@ -5,6 +5,12 @@ import Foundation
 /// while the note stays (`isLeaving`): a medium the note stops showing keeps its parent, so an image a participant just
 /// added can't flap out before this Mac reads the version of the note that shows it.
 extension WorkspaceSync {
+    /// The name this account's shared versions carry (`SyncPayloads.File.editedOn`): iCloud's, or else the login account's
+    /// (`personName`), as iCloud names a Managed Apple Account to no one.
+    var sharingName: String? {
+        store?.state.userName ?? personName
+    }
+
     /// Keeps what the zone's shares say once its changes are applied, which can forget the zone to merge with it again.
     func keepShares(of fetched: SyncFetchedZone) {
         guard let store, fetched.zone.workspace != nil else {
@@ -97,7 +103,7 @@ extension WorkspaceSync {
         }
         let share = store.base(id)?.shareName.map { SyncRecordID(zone: id.zone, name: $0) }
         let title = ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
-        return ShareableNote(root: id, share: share, editor: store.state.userName, digest: digest, title: title)
+        return ShareableNote(root: id, share: share, editor: sharingName, digest: digest, title: title)
     }
 
     /// The files of `note`'s workspace another of its notes' shares holds, relative to its folder, which

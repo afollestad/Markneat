@@ -202,14 +202,20 @@ final class SyncBaseStore {
 
     /// Notes `record`, a version of a shared note, among its latest edits (`Edit.latest`) when it holds other content than
     /// `before`; or, as the first agreed in its share, in place of those of any share it was in before, with the last edit it carries.
-    /// Only the note counts, not what it embeds.
+    /// Only the note counts, not what it embeds. Any version of it, a rename too, gives its editor's name (`Records.names`).
     func noteEdit(_ record: SyncRecord, digest: String?, before: Base?, skew: TimeInterval, editor: SyncEditor? = nil) {
         let id = record.id
         let sharedAnew = before?.shareName != record.shareName
-        guard record.shareName != nil, digest != before?.digest || sharedAnew else {
+        guard record.shareName != nil else {
             return
         }
         let edit = Edit(record, skew: skew, editor: editor)
+        if case .account(let account) = edit.editor, let name = edit.editedOn, zones[id.zone]?.names[account] != name {
+            changeRecords(in: id.zone) { $0.names[account] = name }
+        }
+        guard digest != before?.digest || sharedAnew else {
+            return
+        }
         changeRecords(in: id.zone) { $0.edits[id.name] = Edit.latest((sharedAnew ? [] : $0.edits[id.name, default: []]) + [edit]) }
     }
 

@@ -6,8 +6,8 @@ extension SyncBaseStore {
     struct Edit: Codable, Equatable {
         /// Who saved it, as the server said; `nil` when it didn't.
         var editor: SyncEditor?
-        /// The name its version carried (`SyncPayloads.File.editedOn`), for when `editor` names no one the share does: `nil`
-        /// for the owner, whose own Macs have no name for them.
+        /// The name its version carried (`SyncPayloads.File.editedOn`), for when `editor` names no one the share does, or
+        /// names someone it gives no name (`Records.names`); `nil` when the Mac that saved it had none.
         var editedOn: String?
         /// By this Mac's clock.
         var date: Date
@@ -55,13 +55,23 @@ public struct ShareEdit: Hashable, Sendable {
     /// `nil` when neither the share nor their version gives one.
     public let name: String?
     public let isCurrentUser: Bool
+    /// Whether the share's owner made it, when someone else is: this account's own read as `isCurrentUser`.
+    public let isOwner: Bool
     /// By this Mac's clock.
     public let date: Date
+
+    init(name: String?, isCurrentUser: Bool, isOwner: Bool = false, date: Date) {
+        self.name = name
+        self.isCurrentUser = isCurrentUser
+        self.isOwner = isOwner
+        self.date = date
+    }
 
     /// Whose a shared note is, for its edits that name no one else.
     enum Owner {
         case thisAccount
-        /// Another account, by the name its share gives and the user record name its zone does (`SyncZone.owner`).
+        /// Another account, by the name its share gives, or else its versions last did (`Records.names`), and the user
+        /// record name its zone does (`SyncZone.owner`).
         case other(name: String?, id: String?)
     }
 
@@ -70,17 +80,19 @@ public struct ShareEdit: Hashable, Sendable {
     static func listed(_ edits: [SyncBaseStore.Edit], people: [SharePerson], owner: Owner, userName: String?) -> [ShareEdit] {
         // Each with who made it, which tells apart people with one name, or none.
         let resolved = edits.reversed().map { edit -> (edit: ShareEdit, who: String) in
-            let ownersEdit = switch owner {
-            case .thisAccount: (ShareEdit(name: userName, isCurrentUser: true, date: edit.date), "you")
-            case .other(let name, _): (ShareEdit(name: name, isCurrentUser: false, date: edit.date), "owner")
+            let ownersEdit: (edit: ShareEdit, who: String) = switch owner {
+            case .thisAccount: (ShareEdit(name: userName, isCurrentUser: true, isOwner: true, date: edit.date), "you")
+            case .other(let name, _): (ShareEdit(name: name ?? edit.editedOn, isCurrentUser: false, isOwner: true, date: edit.date), "owner")
             }
             switch edit.editor {
             case .thisAccount:
                 return (ShareEdit(name: userName, isCurrentUser: true, date: edit.date), "you")
             case .account(let id):
                 if let person = people.first(where: { $0.userID == id }) {
-                    let name = person.name ?? edit.editedOn
-                    return (ShareEdit(name: name, isCurrentUser: person.isCurrentUser, date: edit.date), person.isCurrentUser ? "you" : "user:" + id)
+                    let isOwner = person.role == .owner
+                    let name = person.name ?? (isOwner ? ownersEdit.edit.name : edit.editedOn)
+                    let listed = ShareEdit(name: name, isCurrentUser: person.isCurrentUser, isOwner: isOwner, date: edit.date)
+                    return (listed, person.isCurrentUser ? "you" : "user:" + id)
                 }
                 if case .other(_, let ownerID) = owner, ownerID == id {
                     return ownersEdit

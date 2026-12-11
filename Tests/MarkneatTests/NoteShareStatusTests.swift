@@ -112,6 +112,30 @@ struct NoteShareStatusTests {
     }
 
     @Test
+    func anOwnerNoOneNamesReadsAsTheOwner() {
+        let note = ReceivedNote(
+            ownerName: nil, isReadOnly: false, canInvite: false, isDetached: false,
+            members: [
+                SharePerson(name: nil, role: .owner, canEdit: true, hasAccepted: true),
+                SharePerson(name: nil, role: .participant, canEdit: true, hasAccepted: true, isCurrentUser: true)
+            ],
+            share: SyncRecordID(zone: .shared(owner: "owner", workspace: .notes), name: "share")
+        )
+        let edits = [
+            ShareEdit(name: nil, isCurrentUser: false, isOwner: true, date: Self.now - 150),
+            ShareEdit(name: nil, isCurrentUser: false, date: Self.now - 7200)
+        ]
+        let status = NoteShareStatus(note, edits: edits, now: Self.now)
+
+        #expect(status.line == "Shared with you · The owner edited 2 min ago")
+        #expect(status.personRows == [
+            .init(name: "Owner", isCurrentUser: false, detail: nil),
+            .init(name: "You", isCurrentUser: true, detail: "Can edit")
+        ])
+        #expect(status.editRows == [.init(name: "Owner", when: "2 min ago"), .init(name: "Someone", when: "2 hr ago")])
+    }
+
+    @Test
     func onlyThoseWhoCanInviteSeeWhatTheLinkLetsPeopleDo() {
         #expect(Self.received(canInvite: false).linkAccess == nil)
         #expect(Self.received(canInvite: true).linkAccess == "Anyone with the link can edit")

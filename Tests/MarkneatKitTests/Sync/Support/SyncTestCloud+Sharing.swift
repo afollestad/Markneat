@@ -53,8 +53,9 @@ extension SyncTestCloud {
     }
 
     /// Shares `root` as the share service does, saving the share with the root, whose new version names it, written at
-    /// the shared schema version and naming no Mac as its editor; `nil` when it's gone or already shared.
-    func share(_ root: SyncRecordID) -> String? {
+    /// the shared schema version and naming `editor` (`ShareableNote.editor`), not a Mac; `nil` when it's gone or already
+    /// shared.
+    func share(_ root: SyncRecordID, editor: String? = nil) -> String? {
         guard let record = records[root], record.shareName == nil else {
             return nil
         }
@@ -66,7 +67,7 @@ extension SyncTestCloud {
             record.modifiedBy = .account(ownerName)
             record.schemaVersion = SyncPayloads.sharedSchemaVersion
             if var file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload) {
-                file.editedOn = nil
+                file.editedOn = editor
                 record.payload = SyncPayloads.encode(file)
             }
         }
@@ -215,7 +216,9 @@ extension SyncTestCloud {
     /// Who `share` names as `reader` reads it, through `CloudKitRecords.people`: an invitation by its address until
     /// it's accepted.
     func people(of share: Share, readBy reader: String?, namedToItself: Bool = true) -> [SharePerson] {
-        let name = { (account: String) in account == reader && !namedToItself ? nil : Self.userName(of: account) }
+        let name = { (account: String) in
+            (account == reader ? !namedToItself : self.unnamedAccounts.contains(account)) ? nil : Self.userName(of: account)
+        }
         // CloudKit names this account's own user record `CKCurrentUserDefaultName`.
         let userID = { (account: String) in account == reader ? nil : Self.userRecordName(of: account) }
         let owner = CloudKitRecords.ShareParticipant(id: account ?? "", role: .owner, name: account.flatMap(name), userID: account.flatMap(userID))

@@ -27,8 +27,7 @@ struct SyncShareInfo: Equatable, Sendable {
     var title: String?
     /// The owner's name as their Apple Account gives it.
     var ownerName: String?
-    /// This account's name likewise, which a shared note names as its editor in place of a Mac's
-    /// (`SyncPayloads.File.editedOn`).
+    /// This account's name likewise, which a shared note names as its editor (`WorkspaceSync.sharingName`).
     var userName: String?
     /// The owner, then those `participantCount` counts.
     var people: [SharePerson] = []
@@ -43,7 +42,8 @@ public struct SharePerson: Codable, Hashable, Sendable {
         case participant
     }
 
-    /// As their Apple Account gives it; `nil` when CloudKit gives none, as for many invitations not yet accepted.
+    /// As their Apple Account gives it, or else as their edits did (`named(by:)`); `nil` when neither does, as for many
+    /// invitations not yet accepted.
     public internal(set) var name: String?
     /// The email address or phone number they were invited at: only on the owner's Macs, since only the owner chose it.
     public internal(set) var contact: String?
@@ -65,6 +65,14 @@ public struct SharePerson: Codable, Hashable, Sendable {
         self.hasAccepted = hasAccepted
         self.isCurrentUser = isCurrentUser
         self.userID = userID
+    }
+
+    /// Named as their versions last were where the share gives no name, as for a Managed Apple Account
+    /// (`WorkspaceSync.sharingName`).
+    func named(by names: [String: String]) -> SharePerson {
+        var person = self
+        person.name = name ?? userID.flatMap { names[$0] }
+        return person
     }
 
     /// `people` in a lasting order, so a share whose participants CloudKit lists anew reads as unchanged: the owner, then

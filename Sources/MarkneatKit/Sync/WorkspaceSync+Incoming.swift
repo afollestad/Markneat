@@ -299,7 +299,7 @@ extension WorkspaceSync {
         let files = files(store, in: root)
         var place = FilePlacement(
             id: id, files: files, target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
-            editedOn: payload.editedOn, basedOn: payload.basedOn
+            editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn
         )
         let applied = if let entry, let local = files.currentDigest(of: entry, id: id) {
             applyOverLocal(&place, entry: entry, localDigest: local)

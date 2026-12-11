@@ -38,6 +38,11 @@ extension SyncBaseStore {
         zones[zone]?.shares ?? [:]
     }
 
+    /// The names accounts' versions in `zone` last gave them, by user record name (`Records.names`).
+    func names(in zone: SyncZone) -> [String: String] {
+        zones[zone]?.names ?? [:]
+    }
+
     /// The shared note `id`'s latest edits, oldest first.
     func edits(of id: SyncRecordID) -> [Edit] {
         zones[id.zone]?.edits[id.name] ?? []

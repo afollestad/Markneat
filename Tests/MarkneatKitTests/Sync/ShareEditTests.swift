@@ -49,7 +49,7 @@ struct ShareEditTests {
         let listed = ShareEdit.listed(edits, people: [ben], owner: owner, userName: "Me")
 
         let ownersName = ownsShare ? "Me" : "Ann"
-        let byOwner = ShareEdit(name: ownersName, isCurrentUser: ownsShare, date: Self.at(3))
+        let byOwner = ShareEdit(name: ownersName, isCurrentUser: ownsShare, isOwner: true, date: Self.at(3))
         #expect(listed == [
             ShareEdit(name: "Cy", isCurrentUser: false, date: Self.at(7)),
             ShareEdit(name: "Me", isCurrentUser: true, date: Self.at(6)),
@@ -57,7 +57,20 @@ struct ShareEditTests {
             // Only a zone another account owns names its owner.
             ownsShare ? ShareEdit(name: nil, isCurrentUser: false, date: Self.at(3)) : byOwner,
             ShareEdit(name: "Ben", isCurrentUser: false, date: Self.at(2)),
-            ShareEdit(name: ownersName, isCurrentUser: ownsShare, date: Self.at(1))
+            ShareEdit(name: ownersName, isCurrentUser: ownsShare, isOwner: true, date: Self.at(1))
         ])
+    }
+
+    /// As CloudKit names a Managed Apple Account to no one.
+    @Test(arguments: [("Ann", "Ann"), (nil, "Annie")] as [(String?, String)])
+    func anOwnerTheShareLeavesUnnamedReadsAsTheNameTheirVersionsGave(kept: String?, expected: String) {
+        let owner = SharePerson(name: nil, role: .owner, canEdit: true, hasAccepted: true, userID: "_owner")
+        let edits = [Edit(editor: .account("_owner"), editedOn: "Annie", date: Self.at(1)), Edit(editor: .account("_owner"), date: Self.at(2))]
+
+        let listed = ShareEdit.listed(edits, people: [owner], owner: .other(name: kept, id: "_owner"), userName: "Me")
+
+        #expect(listed == [ShareEdit(name: kept, isCurrentUser: false, isOwner: true, date: Self.at(2))])
+        let first = ShareEdit.listed(Array(edits.prefix(1)), people: [owner], owner: .other(name: kept, id: "_owner"), userName: "Me")
+        #expect(first == [ShareEdit(name: expected, isCurrentUser: false, isOwner: true, date: Self.at(1))])
     }
 }

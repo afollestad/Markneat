@@ -24,6 +24,7 @@ extension WorkspaceSync {
             directory: profile.syncDirectory,
             trash: profile.trash,
             macName: macName(),
+            personName: NSFullUserName().isEmpty ? nil : NSFullUserName(),
             monitorFactory: FSEventsWorkspaceMonitor.factory,
             sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared)
         )

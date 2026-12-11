@@ -200,13 +200,14 @@ extension WorkspaceSync {
                         continue
                     }
                     let known = shares[share]
-                    let people = known?.people ?? []
+                    let names = store.names(in: zone)
+                    let people = SharePerson.listed((known?.people ?? []).map { $0.named(by: names) })
                     notes[workspace, default: [:]][entry.path] = ShareAudience(
                         people: known?.participantCount ?? 0, byLink: known?.byLink ?? false, linkCanEdit: known?.linkCanEdit ?? false,
                         members: people
                     )
                     edits[workspace, default: [:]][entry.path] = ShareEdit.listed(
-                        store.edits(of: id), people: people, owner: .thisAccount, userName: store.state.userName
+                        store.edits(of: id), people: people, owner: .thisAccount, userName: sharingName
                     )
                 }
             }

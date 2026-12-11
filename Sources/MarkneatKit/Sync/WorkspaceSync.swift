@@ -39,6 +39,7 @@ public final class WorkspaceSync {
     @ObservationIgnored let trash: any FileTrashing
     /// This Mac's name, which a conflict copy of its version is named for.
     @ObservationIgnored let macName: String
+    @ObservationIgnored let personName: String?
     @ObservationIgnored let monitorFactory: WorkspaceChangeMonitorFactory?
     @ObservationIgnored let now: () -> Date
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
@@ -175,6 +176,7 @@ public final class WorkspaceSync {
         directory: URL,
         trash: any FileTrashing,
         macName: String,
+        personName: String? = nil,
         monitorFactory: WorkspaceChangeMonitorFactory?,
         now: @escaping () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -188,6 +190,7 @@ public final class WorkspaceSync {
         self.directory = directory
         self.trash = trash
         self.macName = macName
+        self.personName = personName
         self.monitorFactory = monitorFactory
         self.now = now
         self.sleep = sleep

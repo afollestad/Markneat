@@ -13,7 +13,8 @@ struct NoteShareStatus: Equatable {
     struct Person: Equatable {
         let name: String
         let isCurrentUser: Bool
-        /// What they may do, and whether they've yet to accept; `nil` for a count of invitations.
+        /// What they may do, and whether they've yet to accept; `nil` for a count of invitations, and for an owner known only
+        /// as one.
         let detail: String?
     }
 
@@ -85,7 +86,7 @@ struct NoteShareStatus: Equatable {
 
     /// `nil` before any edit is known.
     var lastEdit: String? {
-        edits.first.map { "\(Self.name(of: $0)) edited \(Self.when($0.date, now: now, inSentence: true))" }
+        edits.first.map { "\(Self.name(of: $0, inSentence: true)) edited \(Self.when($0.date, now: now, inSentence: true))" }
     }
 
     /// Everyone the share names, owner first, with invitations that give no name as one count.
@@ -93,7 +94,12 @@ struct NoteShareStatus: Equatable {
         var rows: [Person] = []
         var unnamedInvites = 0
         for person in people {
-            guard let name = name(of: person) else {
+            let known = knownName(of: person)
+            if known == nil, person.role == .owner, !person.isCurrentUser {
+                rows.append(Person(name: "Owner", isCurrentUser: false, detail: nil))
+                continue
+            }
+            guard let name = known ?? (person.isCurrentUser ? "You" : person.hasAccepted ? "Someone" : nil) else {
                 unnamedInvites += 1
                 continue
             }
@@ -115,7 +121,7 @@ struct NoteShareStatus: Equatable {
     }
 
     var editRows: [Edit] {
-        edits.map { Edit(name: Self.name(of: $0), when: Self.when($0.date, now: now, inSentence: false)) }
+        edits.map { Edit(name: Self.name(of: $0, inSentence: false), when: Self.when($0.date, now: now, inSentence: false)) }
     }
 
     static func when(_ date: Date, now: Date, inSentence: Bool, calendar: Calendar = .current) -> String {
@@ -147,19 +153,15 @@ struct NoteShareStatus: Equatable {
         return nil
     }
 
-    /// `nil` for an invitation that gives none, which only a count shows.
-    private func name(of person: SharePerson) -> String? {
-        if let name = person.name ?? person.contact ?? (person.role == .owner ? ownerName : nil) {
-            return name
-        }
-        if person.isCurrentUser {
-            return "You"
-        }
-        return person.hasAccepted ? "Someone" : nil
+    private func knownName(of person: SharePerson) -> String? {
+        person.name ?? person.contact ?? (person.role == .owner ? ownerName : nil)
     }
 
-    private static func name(of edit: ShareEdit) -> String {
-        edit.isCurrentUser ? "You" : edit.name ?? "Someone"
+    private static func name(of edit: ShareEdit, inSentence: Bool) -> String {
+        if edit.isCurrentUser {
+            return "You"
+        }
+        return edit.name ?? (edit.isOwner ? inSentence ? "The owner" : "Owner" : "Someone")
     }
 
     /// The people besides this person, as in "Ann, Ben and 3 others"; `count` stands in until a fetch brings their names.

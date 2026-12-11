@@ -21,8 +21,8 @@ final class SharingWorld {
 
     /// Starts a Mac signed in to `account`, `configuring` it first.
     @discardableResult
-    func addMac(_ name: String, account: String, configuring: (SyncTestMac) -> Void = { _ in }) async -> SyncTestMac {
-        let mac = SyncTestMac(cloud: server.cloud(for: account), name: name, server: server)
+    func addMac(_ name: String, account: String, personName: String? = nil, configuring: (SyncTestMac) -> Void = { _ in }) async -> SyncTestMac {
+        let mac = SyncTestMac(cloud: server.cloud(for: account), name: name, server: server, personName: personName)
         configuring(mac)
         macs.append(mac)
         await mac.start()

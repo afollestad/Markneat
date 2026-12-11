@@ -92,7 +92,7 @@ extension SharedNotesSync {
             return nil
         }
         let file = SyncPayloads.File(
-            path: path, digest: read.digest, size: size, editedOn: sync.store?.state.userName, basedOn: base.digest, origin: base.origin,
+            path: path, digest: read.digest, size: size, editedOn: sync.sharingName, basedOn: base.digest, origin: base.origin,
             placedAt: path == base.path ? base.placedAt : nil
         )
         // Content left out keeps the server's (`CloudKitRecords.ckRecord`), as for a rename alone.
