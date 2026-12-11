@@ -278,7 +278,7 @@ extension SharedNotesSync {
     }
 
     /// `root` and the media in its share, as agreed here.
-    private func members(of root: SyncRecordID) -> [SyncRecordID] {
+    func members(of root: SyncRecordID) -> [SyncRecordID] {
         store?.baseIDs(in: root.zone).filter { $0 == root || store?.base($0)?.parent == root.name }.sorted() ?? []
     }
 

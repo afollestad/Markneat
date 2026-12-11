@@ -130,6 +130,7 @@ extension WorkspaceSync {
         guard !state.outgoingTombstones.contains(id), !state.outgoingZoneDeletions.contains(id) else {
             return
         }
+        shared?.leaveShares(in: id)
         holdIfSharing(id, in: store)
         store.forget(zone)
         store.update { $0.outgoingTombstones.insert(id) }

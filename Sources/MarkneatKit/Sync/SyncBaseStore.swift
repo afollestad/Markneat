@@ -33,10 +33,15 @@ final class SyncBaseStore {
     /// The choices `choices.json` holds.
     private var savedChoices: State?
 
-    /// Opens `account`'s state under `directory`: empty when there's none, and only the person's choices when it can't be
-    /// read, after setting the damaged file aside.
-    init(directory: URL, account: String) {
-        self.directory = directory.appendingPathComponent(Self.folderName(for: account), isDirectory: true)
+    /// Opens `account`'s state under `directory`.
+    convenience init(directory: URL, account: String) {
+        self.init(directory: directory, folder: Self.folderName(for: account))
+    }
+
+    /// Opens the state in `directory`'s `folder`, an account's (`folderName(for:)`): empty when there's none, and only the
+    /// person's choices when it can't be read, after setting the damaged file aside.
+    init(directory: URL, folder: String) {
+        self.directory = directory.appendingPathComponent(folder, isDirectory: true)
         let url = self.directory.appendingPathComponent("state.json")
         let choices = (try? Data(contentsOf: self.directory.appendingPathComponent("choices.json")))
             .flatMap { try? JSONDecoder().decode(State.self, from: $0) }

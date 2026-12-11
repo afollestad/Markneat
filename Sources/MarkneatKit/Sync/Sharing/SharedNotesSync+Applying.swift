@@ -199,18 +199,24 @@ extension SharedNotesSync {
         guard sync.isSyncable(workspace), let folder = sync.registry.intactDirectory(for: workspace) else {
             return nil
         }
-        var placement = SharePlacement(workspace: workspace, folder: "")
         let noteFolder = (notePath as NSString).deletingLastPathComponent
         let waiting = held.records.values.filter { heldRoot(of: $0) == root }
         let paths = (records + waiting).compactMap { Self.path(of: $0).flatMap { Self.relative($0, to: noteFolder) } }
-        if paths.contains(where: { lands($0, in: folder, workspace: workspace) }) {
-            let stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension
-            placement = SharePlacement(workspace: workspace, folder: FileNames.unique(stem: stem, pathExtension: "", in: folder).lastPathComponent)
-        }
+        let placement = freePlacement(for: notePath, paths: paths, in: workspace, folder: folder)
         chosen[root] = nil
         setPlaced(placement, of: root)
         sync.setPlacement(placement, of: root)
         return (placement, folder)
+    }
+
+    /// The top of `workspace`, whose folder is `folder`, or a new folder there named after the note at `notePath` should
+    /// any of `paths`, relative to the note's folder, land on something.
+    func freePlacement(for notePath: String, paths: [String], in workspace: WorkspaceID, folder: URL) -> SharePlacement {
+        guard paths.contains(where: { lands($0, in: folder, workspace: workspace) }) else {
+            return SharePlacement(workspace: workspace, folder: "")
+        }
+        let stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension
+        return SharePlacement(workspace: workspace, folder: FileNames.unique(stem: stem, pathExtension: "", in: folder).lastPathComponent)
     }
 
     /// Whether a file at `path` would land on an item there, or on a claimed file, or need a folder where a file is.

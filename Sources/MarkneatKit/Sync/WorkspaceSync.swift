@@ -308,6 +308,10 @@ public final class WorkspaceSync {
             status = .accountChanged
             return
         }
+        if let last = lastAccountFolder(), last != folder {
+            // Before the backup and any merge.
+            shared?.evict(folder: last)
+        }
         let store = SyncBaseStore(directory: directory, account: account)
         // Before anything compares: its claims keep shared notes out of this sync.
         shared?.open(account: account)

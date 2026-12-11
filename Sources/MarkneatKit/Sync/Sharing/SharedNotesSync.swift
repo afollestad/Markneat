@@ -110,6 +110,7 @@ final class SharedNotesSync {
             SyncLog.logger.notice("Fetching shared notes again")
             transport.resetState()
         }
+        relocateKeptApart()
         refetchAsked = false
         mayPlace = placing
         defer { mayPlace = false }

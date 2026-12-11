@@ -12,7 +12,7 @@ final class SyncTestMac {
     private(set) var registry: InternalWorkspaceRegistry
     let settings: SettingsStore
     let host = TestSyncHost()
-    let cloud: SyncTestCloud
+    private(set) var cloud: SyncTestCloud
     private(set) var transport: SyncTestTransport
     /// The shared database, on a Mac of a `SyncTestServer`'s.
     private(set) var sharedTransport: SyncTestSharedTransport?
@@ -80,6 +80,12 @@ final class SyncTestMac {
         sharedTransport.map(configuringShared)
         sync = makeSync()
         await sync.start()
+    }
+
+    /// Quits, signs in to `cloud`'s account in place of this one, and opens Markneat again, which waits for a choice.
+    func switchAccount(to cloud: SyncTestCloud) async {
+        self.cloud = cloud
+        await restart()
     }
 
     func cleanUp() {
