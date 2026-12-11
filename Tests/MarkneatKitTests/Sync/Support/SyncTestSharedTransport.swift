@@ -158,7 +158,7 @@ final class SyncTestSharedTransport: SyncTransport {
             for (id, record) in owner.records(sharedWith: account) {
                 if case .workspace(let workspace) = id.zone {
                     let zone = SyncZone.shared(owner: owner.ownerName, workspace: workspace)
-                    reached[SyncRecordID(zone: zone, name: id.name)] = record.moved(to: zone)
+                    reached[SyncRecordID(zone: zone, name: id.name)] = record.moved(to: zone).seen(by: SyncTestCloud.userRecordName(of: account))
                 }
             }
         }
@@ -181,8 +181,8 @@ final class SyncTestSharedTransport: SyncTransport {
                 byLink: share.publicPermission != nil,
                 linkCanEdit: share.publicPermission == .readWrite,
                 ownerName: owner.userName,
-                userName: home.userName,
-                people: owner.people(of: share, readBy: account)
+                userName: home.namesItself ? home.userName : nil,
+                people: owner.people(of: share, readBy: account, namedToItself: home.namesItself)
             )
         }
         return shares
@@ -267,7 +267,7 @@ final class SyncTestSharedTransport: SyncTransport {
             refused.append(kept)
             return .permissionDenied(id)
         }
-        return owner.save(record.moved(to: ownerID.zone)).moved(to: id.zone)
+        return owner.save(record.moved(to: ownerID.zone), by: account).moved(to: id.zone).seen(by: SyncTestCloud.userRecordName(of: account))
     }
 
     /// Whether `zone` is still in this account's shared database: once it reaches nothing there, the zone leaves it.
@@ -339,8 +339,29 @@ extension SyncRecord {
             changeTag: changeTag,
             serverCreatedAt: serverCreatedAt,
             parent: parent,
-            shareName: shareName
+            shareName: shareName,
+            modifiedBy: modifiedBy
         )
+    }
+
+    /// The record as the account whose user record is `reader` reads it, which CloudKit names its own saves' editor as.
+    func seen(by reader: String) -> SyncRecord {
+        var copy = self
+        if modifiedBy == .account(reader) {
+            copy.modifiedBy = .thisAccount
+        }
+        return copy
+    }
+}
+
+extension SyncSendResult {
+    /// The result as the account whose user record is `reader` reads it (`SyncRecord.seen`).
+    func seen(by reader: String) -> SyncSendResult {
+        switch self {
+        case .saved(let record): .saved(record.seen(by: reader))
+        case .conflict(let id, let server): .conflict(id, server: server.seen(by: reader))
+        default: self
+        }
     }
 }
 

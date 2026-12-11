@@ -25,6 +25,11 @@ public final class WorkspaceSync {
     public internal(set) var sharedNotes: [WorkspaceID: [String: ShareAudience]] = [:]
     /// The notes other people share with this account, by the workspace and path they're placed at here.
     public internal(set) var receivedNotes: [WorkspaceID: [String: ReceivedNote]] = [:]
+    /// Each of `sharedNotes`' latest edits, newest first, kept apart so an edit doesn't redraw everything that reads which
+    /// notes are shared.
+    public internal(set) var sharedNoteEdits: [WorkspaceID: [String: [ShareEdit]]] = [:]
+    /// Each of `receivedNotes`' latest edits, as `sharedNoteEdits`.
+    public internal(set) var receivedNoteEdits: [WorkspaceID: [String: [ShareEdit]]] = [:]
 
     @ObservationIgnored let registry: InternalWorkspaceRegistry
     @ObservationIgnored let settings: SettingsStore
@@ -419,6 +424,7 @@ public final class WorkspaceSync {
         stopSharingQuestions = []
         detachedWorkspaces = []
         sharedNotes = [:]
+        sharedNoteEdits = [:]
     }
 
     /// Picks up where `store` left off: what a newer version wrote is fetched again once this one is newer than when it
@@ -488,13 +494,4 @@ public final class WorkspaceSync {
         detachedWorkspaces = store?.state.detached ?? []
         publishSharing()
     }
-}
-
-/// What a record out for saving held, recorded as agreed once the server takes it.
-struct SentRecord {
-    var base: SyncBaseStore.Base
-    /// A text file's content, kept for merging (`SyncBaseStore.setBaseContent`).
-    var baseContent: Data?
-    /// The copy an asset was sent from, removed once the send ends.
-    var staged: URL?
 }

@@ -308,6 +308,7 @@ extension SharedNotesSync {
         base.path = ownerPath
         base.digest = arrival.digest
         base.name = local.flatMap { _ in arrival.sentName } ?? placedName(of: id, before: entry, theirs: (ownerPath as NSString).lastPathComponent)
+        store.noteEdit(record, digest: arrival.digest, before: store.base(id), skew: sync.clockSkew)
         store.setBase(id, base.agreeing(with: record))
         store.setBaseContent(SyncFileReader.mergeableText(incoming), for: id)
         return true

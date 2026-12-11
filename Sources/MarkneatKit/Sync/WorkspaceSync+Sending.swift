@@ -43,6 +43,15 @@ extension WorkspaceSync {
         if fetchesAgain {
             Task { await self.syncNow() }
         }
+        let shared = results.compactMap { result -> SyncZone? in
+            switch result {
+            case .saved(let record), .conflict(_, let record): record.shareName == nil ? nil : record.id.zone
+            default: nil
+            }
+        }
+        for zone in Set(shared) {
+            publishSharedNotes(in: zone)
+        }
         offerWithdrawals()
         store.save()
         publishChoices()
@@ -150,6 +159,7 @@ extension WorkspaceSync {
         }
         if record.type == .file, !keptFields {
             store.setBaseContent(outgoing?.baseContent, for: id)
+            store.noteEdit(record, digest: base.digest, before: before, skew: clockSkew, editor: .thisAccount)
         }
         queueIfChangedSince(record, agreed: base)
     }
@@ -309,4 +319,13 @@ extension WorkspaceSync {
         }
         transport.enqueue(ids.sorted { (rank($0), $0) < (rank($1), $1) }.map { isDeletion($0) ? .delete($0) : .save($0) })
     }
+}
+
+/// What a record out for saving held, recorded as agreed once the server takes it.
+struct SentRecord {
+    var base: SyncBaseStore.Base
+    /// A text file's content, kept for merging (`SyncBaseStore.setBaseContent`).
+    var baseContent: Data?
+    /// The copy an asset was sent from, removed once the send ends.
+    var staged: URL?
 }

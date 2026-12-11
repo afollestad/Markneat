@@ -162,23 +162,32 @@ extension WorkspaceSync {
 
     /// Carries the shared notes at or below `old` to `new` for a move Markneat made, before sync hears it (`itemMoved`).
     public func sharedItemMoved(from old: String, to new: String, in workspace: WorkspaceID) {
-        guard var notes = sharedNotes[workspace] else {
-            return
-        }
-        for (path, audience) in notes where path == old || path.hasPrefix(old + "/") {
-            notes[path] = nil
-            notes[new + path.dropFirst(old.count)] = audience
-        }
+        let notes = sharedNotes[workspace].map { Self.moving($0, from: old, to: new) }
         if notes != sharedNotes[workspace] {
             sharedNotes[workspace] = notes
         }
+        let edits = sharedNoteEdits[workspace].map { Self.moving($0, from: old, to: new) }
+        if edits != sharedNoteEdits[workspace] {
+            sharedNoteEdits[workspace] = edits
+        }
+    }
+
+    private static func moving<Value>(_ notes: [String: Value], from old: String, to new: String) -> [String: Value] {
+        var moved = notes
+        for (path, value) in notes where path == old || path.hasPrefix(old + "/") {
+            moved[path] = nil
+            moved[new + path.dropFirst(old.count)] = value
+        }
+        return moved
     }
 
     /// Mirrors which notes this person shares, by workspace and path, for the sidebar: `zone`'s alone when given.
     func publishSharedNotes(in zone: SyncZone? = nil) {
         var notes = zone == nil ? [:] : sharedNotes
+        var edits = zone == nil ? [:] : sharedNoteEdits
         if let zone, case .workspace(let workspace) = zone {
             notes[workspace] = nil
+            edits[workspace] = nil
         }
         if let store {
             for zone in zone.map({ [$0] }) ?? Array(store.syncedZones) {
@@ -191,15 +200,22 @@ extension WorkspaceSync {
                         continue
                     }
                     let known = shares[share]
+                    let people = known?.people ?? []
                     notes[workspace, default: [:]][entry.path] = ShareAudience(
                         people: known?.participantCount ?? 0, byLink: known?.byLink ?? false, linkCanEdit: known?.linkCanEdit ?? false,
-                        members: known?.people ?? []
+                        members: people
+                    )
+                    edits[workspace, default: [:]][entry.path] = ShareEdit.listed(
+                        store.edits(of: id), people: people, owner: .thisAccount, userName: store.state.userName
                     )
                 }
             }
         }
         if notes != sharedNotes {
             sharedNotes = notes
+        }
+        if edits != sharedNoteEdits {
+            sharedNoteEdits = edits
         }
     }
 }

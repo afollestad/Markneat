@@ -250,6 +250,7 @@ extension WorkspaceSyncTests {
         _ = try FileOperations(trash: macA.profile.trash).rename(macA.folder().appendingPathComponent("Plans.md"), to: "Plan")
         try await waitUntil { sync.movesHeard > heard }
         #expect(sync.sharedNotes == [.notes: ["Plan.md": audience]], "Followed as heard, before a compare")
+        #expect(sync.shareEdits(ofNoteAt: "Plan.md", in: .notes).map(\.isCurrentUser) == [true], "The last edit before it was shared")
 
         let work = try macA.registry.create(named: "Work")
         try macA.write("# Trip\n", "Trip.md", in: work.id)

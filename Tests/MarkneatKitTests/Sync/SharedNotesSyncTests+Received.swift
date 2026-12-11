@@ -44,7 +44,9 @@ extension SharedNotesSyncTests {
         owned[0].isCurrentUser = true
         owned[1].contact = "participant@example.com"
         owned[2].contact = "guest@example.com"
+        owned[1].userID = "_participant"
         var received = [ownerPerson, participant, guest]
+        received[0].userID = "_owner"
         received[1].isCurrentUser = true
         #expect(macA.sync.sharedNotes[.notes]?["Plan.md"]?.members == owned)
         let note = try #require(macP.sync.receivedNotes[.notes]?["Plan.md"])

@@ -38,6 +38,11 @@ extension SyncBaseStore {
         zones[zone]?.shares ?? [:]
     }
 
+    /// The shared note `id`'s latest edits, oldest first.
+    func edits(of id: SyncRecordID) -> [Edit] {
+        zones[id.zone]?.edits[id.name] ?? []
+    }
+
     func pendingIDs(in zone: SyncZone) -> [SyncRecordID] {
         zones[zone]?.pending.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
     }

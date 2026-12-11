@@ -162,8 +162,11 @@ extension WorkspaceSync {
         queueLocal(changes)
     }
 
-    /// Notes that another Mac's version of a shared note arrived, which may show media not in its share yet.
-    func sharedNoteArrived(_ id: SyncRecordID, from before: SyncBaseStore.Base?, as agreed: SyncBaseStore.Base) {
+    /// Notes that another Mac's version of a shared note arrived, which may show media not in its share yet, and may be an
+    /// edit to list.
+    func sharedNoteArrived(_ record: SyncRecord, from before: SyncBaseStore.Base?, as agreed: SyncBaseStore.Base) {
+        let id = record.id
+        store?.noteEdit(record, digest: agreed.digest, before: before, skew: clockSkew)
         guard agreed.shareName != nil, before?.shareName != agreed.shareName || before?.digest != agreed.digest,
               let workspace = id.zone.workspace else {
             return

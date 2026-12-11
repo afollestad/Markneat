@@ -316,7 +316,7 @@ extension WorkspaceSync {
         if case .file(let staged) = content {
             try? FileManager.default.removeItem(at: staged)
         }
-        sharedNoteArrived(id, from: store.base(id), as: agreed)
+        sharedNoteArrived(record, from: store.base(id), as: agreed)
         store.setBase(id, agreed)
         store.setBaseContent(SyncFileReader.mergeableText(incoming), for: id)
         queueIfDiffering(id)

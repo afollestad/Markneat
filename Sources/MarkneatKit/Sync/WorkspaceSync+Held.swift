@@ -5,6 +5,10 @@ import Foundation
 extension WorkspaceSync {
     /// Applies again what waited for unsaved edits, now that they may be saved.
     func retryHeld() {
+        var shared: Set<SyncZone> = []
+        defer {
+            shared.forEach { publishSharedNotes(in: $0) }
+        }
         for (id, record) in held.records.sorted(by: { $0.key < $1.key }) {
             guard case .workspace(let workspace) = id.zone, isSyncable(workspace), registry.workspace(workspace) != nil else {
                 held.drop(id)
@@ -23,6 +27,9 @@ extension WorkspaceSync {
                 places = folderPlaces(in: id.zone)
             }
             applyFile(record, root: root, folders: places)
+            if record.shareName != nil {
+                shared.insert(id.zone)
+            }
         }
     }
 

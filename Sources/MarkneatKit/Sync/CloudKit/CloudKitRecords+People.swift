@@ -14,6 +14,8 @@ extension CloudKitRecords {
         let contact: String?
         /// Whether it has a `lookupInfo` at all (`isPerson`).
         let isNamed: Bool
+        /// Its user record's name, as the records it saves name it (`SyncEditor`); `nil` for this account's own.
+        let userID: String?
 
         init(_ participant: CKShare.Participant) {
             let lookup = participant.userIdentity.lookupInfo
@@ -24,11 +26,17 @@ extension CloudKitRecords {
             name = CloudKitRecords.name(of: participant)
             contact = lookup?.emailAddress ?? lookup?.phoneNumber
             isNamed = lookup != nil
+            userID = participant.userIdentity.userRecordID.flatMap { recordID in
+                guard case .account(let name) = CloudKitRecords.editor(recordID.recordName) else {
+                    return nil
+                }
+                return name
+            }
         }
 
         init(
             id: String, role: CKShare.ParticipantRole, permission: CKShare.ParticipantPermission = .readWrite,
-            status: CKShare.ParticipantAcceptanceStatus = .accepted, name: String? = nil, contact: String? = nil
+            status: CKShare.ParticipantAcceptanceStatus = .accepted, name: String? = nil, contact: String? = nil, userID: String? = nil
         ) {
             self.id = id
             self.role = role
@@ -36,6 +44,7 @@ extension CloudKitRecords {
             self.status = status
             self.name = name
             self.contact = contact
+            self.userID = userID
             isNamed = contact != nil
         }
     }
@@ -55,7 +64,8 @@ extension CloudKitRecords {
                 role: role == .owner ? .owner : role == .administrator ? .administrator : .participant,
                 canEdit: role == .owner || participant.permission == .readWrite,
                 hasAccepted: role == .owner || participant.status == .accepted,
-                isCurrentUser: participant.id == current?.id
+                isCurrentUser: participant.id == current?.id,
+                userID: participant.userID
             )
         }
         return SharePerson.listed(people)

@@ -33,6 +33,8 @@ final class SyncTestCloud {
     private var versions: [SyncRecordID: Int] = [:]
     /// The notes this account shares, by their share's record name.
     var shares: [String: Share] = [:]
+    /// Whether CloudKit names this account to itself in a share it reads, as it doesn't the owner on its own Mac.
+    var namesItself = true
     /// Every share's record ID, ended ones too, so deleting one's record reads as leaving it however it ended.
     var issuedShares: Set<SyncRecordID> = []
     /// Each change to a share's record, its ending included, by sequence.
@@ -79,6 +81,7 @@ final class SyncTestCloud {
         stored.changeTag = tag
         stored.serverModifiedAt = now()
         stored.serverCreatedAt = records[record.id]?.serverCreatedAt ?? stored.serverModifiedAt
+        stored.modifiedBy = record.modifiedBy ?? .account(ownerName)
         records[record.id] = stored
         recordLog.append((sequence, record.id))
     }
@@ -98,7 +101,8 @@ final class SyncTestCloud {
         recordLog.append((sequence, id))
     }
 
-    func save(_ record: SyncRecord) -> SyncSendResult {
+    /// Saves `record` as `account` does, or the owner.
+    func save(_ record: SyncRecord, by account: String? = nil) -> SyncSendResult {
         var content = record.content
         if case .file(let url) = content {
             // The staged copy goes once the send ends; the server keeps the bytes.
@@ -135,6 +139,7 @@ final class SyncTestCloud {
         saved.changeTag = tag
         saved.serverModifiedAt = now()
         saved.serverCreatedAt = records[record.id]?.serverCreatedAt ?? saved.serverModifiedAt
+        saved.modifiedBy = .account(account.map(Self.userRecordName) ?? ownerName)
         records[record.id] = saved
         recordLog.append((sequence, record.id))
         var answer = saved

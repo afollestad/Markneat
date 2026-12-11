@@ -35,7 +35,12 @@ final class SyncTestServer {
 extension SyncTestCloud {
     /// How CloudKit names this account as the owner of a zone it shares.
     var ownerName: String {
-        "_" + (account ?? "")
+        Self.userRecordName(of: account ?? "")
+    }
+
+    /// How CloudKit names an account's user record.
+    static func userRecordName(of account: String) -> String {
+        "_" + account
     }
 
     /// The name the account's Apple Account gives its person.

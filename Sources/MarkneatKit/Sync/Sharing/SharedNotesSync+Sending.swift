@@ -149,6 +149,7 @@ extension SharedNotesSync {
         }
         sentAgain += merged(conflicted)
         transport.enqueue(sentAgain.filter { owes($0) }.map { .save($0) })
+        publishReceivedNotes()
         store.save()
         // What a result asked to fetch, as the owner's version over a refused change, comes now rather than with the next.
         if store.state.needsRefetch, !refetching {
@@ -212,6 +213,7 @@ extension SharedNotesSync {
         guard var base = store.base(record.id) else {
             return
         }
+        store.noteEdit(record, digest: outgoing.digest, before: base, skew: sync.clockSkew, editor: .thisAccount)
         base.path = outgoing.path
         base.digest = outgoing.digest
         base.name = outgoing.name

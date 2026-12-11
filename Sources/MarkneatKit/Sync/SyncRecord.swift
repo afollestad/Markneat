@@ -181,6 +181,14 @@ enum SyncContent: Equatable, Sendable {
     }
 }
 
+/// The account that saved a record's version.
+enum SyncEditor: Codable, Hashable, Sendable {
+    case thisAccount
+    /// Another, by its user record's name, as a share's people carry it (`SharePerson.userID`) and as a shared zone names
+    /// its owner (`SyncZone.owner`).
+    case account(String)
+}
+
 /// One record as sync reads and writes it, before the transport maps it onto a `CKRecord`.
 struct SyncRecord: Equatable, Sendable {
     let id: SyncRecordID
@@ -205,6 +213,8 @@ struct SyncRecord: Equatable, Sendable {
     var parent: String?
     /// The record name of a shared note's share (`CKRecord.share`), which only saving the share sets.
     var shareName: String?
+    /// Who saved this version, as the server says (`CKRecord.lastModifiedUserRecordID`).
+    var modifiedBy: SyncEditor?
 
     init(
         id: SyncRecordID,
@@ -218,7 +228,8 @@ struct SyncRecord: Equatable, Sendable {
         changeTag: String? = nil,
         serverCreatedAt: Date? = nil,
         parent: String? = nil,
-        shareName: String? = nil
+        shareName: String? = nil,
+        modifiedBy: SyncEditor? = nil
     ) {
         self.id = id
         self.type = type
@@ -232,6 +243,7 @@ struct SyncRecord: Equatable, Sendable {
         self.serverCreatedAt = serverCreatedAt
         self.parent = parent
         self.shareName = shareName
+        self.modifiedBy = modifiedBy
     }
 
     /// When the edit happened, as far as a merge may trust it.

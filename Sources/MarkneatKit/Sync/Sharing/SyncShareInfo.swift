@@ -52,14 +52,19 @@ public struct SharePerson: Codable, Hashable, Sendable {
     public internal(set) var hasAccepted: Bool
     /// Whether it's this account.
     public internal(set) var isCurrentUser: Bool
+    /// Their user record's name (`SyncEditor.account`).
+    var userID: String?
 
-    init(name: String?, contact: String? = nil, role: Role, canEdit: Bool, hasAccepted: Bool, isCurrentUser: Bool = false) {
+    init(
+        name: String?, contact: String? = nil, role: Role, canEdit: Bool, hasAccepted: Bool, isCurrentUser: Bool = false, userID: String? = nil
+    ) {
         self.name = name
         self.contact = contact
         self.role = role
         self.canEdit = canEdit
         self.hasAccepted = hasAccepted
         self.isCurrentUser = isCurrentUser
+        self.userID = userID
     }
 
     /// `people` in a lasting order, so a share whose participants CloudKit lists anew reads as unchanged: the owner, then
@@ -77,7 +82,7 @@ public struct SharePerson: Codable, Hashable, Sendable {
             }
             // People CloudKit gives no name to alike still differ in what they may do.
             let rest = { (person: SharePerson) in
-                [key(person), person.contact ?? "", person.role.rawValue, "\(person.canEdit)", "\(person.isCurrentUser)"]
+                [key(person), person.contact ?? "", person.role.rawValue, "\(person.canEdit)", "\(person.isCurrentUser)", person.userID ?? ""]
             }
             return rest(first).lexicographicallyPrecedes(rest(second))
         }

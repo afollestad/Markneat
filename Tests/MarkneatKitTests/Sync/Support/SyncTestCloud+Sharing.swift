@@ -63,6 +63,7 @@ extension SyncTestCloud {
         issuedShares.insert(SyncRecordID(zone: root.zone, name: name))
         restamp(root) { record in
             record.shareName = name
+            record.modifiedBy = .account(ownerName)
             record.schemaVersion = SyncPayloads.sharedSchemaVersion
             if var file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload) {
                 file.editedOn = nil
@@ -205,16 +206,19 @@ extension SyncTestCloud {
             participantCount: share.participants.values.filter { $0.state != .left }.count,
             byLink: share.publicPermission != nil,
             linkCanEdit: share.publicPermission == .readWrite,
-            ownerName: userName,
-            userName: userName,
-            people: people(of: share, readBy: account)
+            ownerName: namesItself ? userName : nil,
+            userName: namesItself ? userName : nil,
+            people: people(of: share, readBy: account, namedToItself: namesItself)
         )
     }
 
     /// Who `share` names as `reader` reads it, through `CloudKitRecords.people`: an invitation by its address until
     /// it's accepted.
-    func people(of share: Share, readBy reader: String?) -> [SharePerson] {
-        let owner = CloudKitRecords.ShareParticipant(id: account ?? "", role: .owner, name: userName)
+    func people(of share: Share, readBy reader: String?, namedToItself: Bool = true) -> [SharePerson] {
+        let name = { (account: String) in account == reader && !namedToItself ? nil : Self.userName(of: account) }
+        // CloudKit names this account's own user record `CKCurrentUserDefaultName`.
+        let userID = { (account: String) in account == reader ? nil : Self.userRecordName(of: account) }
+        let owner = CloudKitRecords.ShareParticipant(id: account ?? "", role: .owner, name: account.flatMap(name), userID: account.flatMap(userID))
         let others = share.participants.filter { $0.value.state != .left }.map { account, participant in
             let permission = participant.role == .publicUser ? share.publicPermission : participant.permission
             return CloudKitRecords.ShareParticipant(
@@ -222,8 +226,9 @@ extension SyncTestCloud {
                 role: participant.role == .administrator ? .administrator : participant.role == .publicUser ? .publicUser : .privateUser,
                 permission: permission == .readWrite ? .readWrite : .readOnly,
                 status: participant.state == .accepted ? .accepted : .pending,
-                name: participant.state == .accepted ? Self.userName(of: account) : nil,
-                contact: participant.role == .publicUser ? nil : "\(account)@example.com"
+                name: participant.state == .accepted ? name(account) : nil,
+                contact: participant.role == .publicUser ? nil : "\(account)@example.com",
+                userID: participant.state == .accepted ? userID(account) : nil
             )
         }
         let everyone = [owner] + others

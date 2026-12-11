@@ -27,6 +27,17 @@ extension WorkspaceSync {
         }
         return notes[path] ?? notes.first { $0.key.lowercased() == path.lowercased() }?.value
     }
+
+    /// The latest edits of the shared note at `path` in `workspace`, either way shared, newest first.
+    public func shareEdits(ofNoteAt path: String, in workspace: WorkspaceID) -> [ShareEdit] {
+        let lowercased = path.lowercased()
+        for notes in [sharedNoteEdits[workspace], receivedNoteEdits[workspace]].compactMap(\.self) {
+            if let edits = notes[path] ?? notes.first(where: { $0.key.lowercased() == lowercased })?.value {
+                return edits
+            }
+        }
+        return []
+    }
 }
 
 extension SharedNotesSync {
@@ -64,6 +75,7 @@ extension SharedNotesSync {
     /// which the private store says.
     func publishReceivedNotes() {
         var notes: [WorkspaceID: [String: ReceivedNote]] = [:]
+        var edits: [WorkspaceID: [String: [ShareEdit]]] = [:]
         if let store {
             for root in placedRoots {
                 guard let workspace = placed(root)?.workspace, sync.isSyncable(workspace),
@@ -81,10 +93,17 @@ extension SharedNotesSync {
                     members: share?.people ?? [],
                     share: SyncRecordID(zone: root.zone, name: name)
                 )
+                edits[workspace, default: [:]][path] = ShareEdit.listed(
+                    store.edits(of: root), people: share?.people ?? [], owner: .other(name: share?.ownerName, id: root.zone.owner),
+                    userName: sync.store?.state.userName
+                )
             }
         }
         if notes != sync.receivedNotes {
             sync.receivedNotes = notes
+        }
+        if edits != sync.receivedNoteEdits {
+            sync.receivedNoteEdits = edits
         }
     }
 }

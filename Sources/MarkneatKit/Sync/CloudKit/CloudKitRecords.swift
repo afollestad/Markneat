@@ -135,7 +135,8 @@ enum CloudKitRecords {
             changeTag: ckRecord.recordChangeTag,
             serverCreatedAt: ckRecord.creationDate,
             parent: ckRecord.parent?.recordID.recordName,
-            shareName: ckRecord.share?.recordID.recordName
+            shareName: ckRecord.share?.recordID.recordName,
+            modifiedBy: ckRecord.lastModifiedUserRecordID.map { editor($0.recordName) }
         )
     }
 
@@ -155,6 +156,11 @@ enum CloudKitRecords {
             userName: name(of: share.currentUserParticipant),
             people: people(of: share)
         )
+    }
+
+    /// The account a user record name stands for: CloudKit names this one's `CKCurrentUserDefaultName`.
+    static func editor(_ userRecordName: String) -> SyncEditor {
+        userRecordName == CKCurrentUserDefaultName ? .thisAccount : .account(userRecordName)
     }
 
     static func isPerson(_ participant: CKShare.Participant) -> Bool {

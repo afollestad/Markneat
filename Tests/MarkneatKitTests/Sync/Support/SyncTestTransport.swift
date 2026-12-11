@@ -131,7 +131,7 @@ final class SyncTestTransport: SyncTransport {
                 results.append(cloud.saveZone(zone))
             case .save(let id):
                 if let record = delegate?.record(for: id) {
-                    results.append(cloud.save(record))
+                    results.append(cloud.save(record).seen(by: cloud.ownerName))
                 }
             case .delete(let id):
                 results.append(cloud.delete(id))
@@ -193,7 +193,7 @@ final class SyncTestTransport: SyncTransport {
         let zones = changedRecords(isWhole: isWhole).merging(shares.mapValues { _ in [] }) { ids, _ in ids }
         for (zone, ids) in zones.sorted(by: { (rank($0.key), $0.key.name) < (rank($1.key), $1.key.name) }) {
             let sorted = ids.sorted()
-            let changed = sorted.compactMap { cloud.record($0)?.staged(in: staging) }
+            let changed = sorted.compactMap { cloud.record($0)?.seen(by: cloud.ownerName).staged(in: staging) }
             delegate?.transport(didFetch: SyncFetchedZone(
                 zone: zone,
                 changed: ordersDelivery?(changed) ?? changed,

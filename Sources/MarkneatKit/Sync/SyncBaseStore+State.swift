@@ -111,6 +111,8 @@ extension SyncBaseStore {
         var followedMoves = false
         /// The shares of the zone's notes, by their record's name (`SyncRecord.shareName`).
         var shares: [String: Share] = [:]
+        /// Each shared note's latest edits, oldest first, by its record's name (`SyncBaseStore+Edits.swift`).
+        var edits: [String: [Edit]] = [:]
 
         init() {}
 
@@ -126,11 +128,12 @@ extension SyncBaseStore {
             earlierFolders = try container.decodeIfPresent([String: String].self, forKey: .earlierFolders) ?? [:]
             followedMoves = try container.decodeIfPresent(Bool.self, forKey: .followedMoves) ?? false
             shares = try container.decodeIfPresent([String: Share].self, forKey: .shares) ?? [:]
+            edits = try container.decodeIfPresent([String: [Edit]].self, forKey: .edits) ?? [:]
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
-                && !followedMoves && shares.isEmpty
+                && !followedMoves && shares.isEmpty && edits.isEmpty
         }
     }
 
