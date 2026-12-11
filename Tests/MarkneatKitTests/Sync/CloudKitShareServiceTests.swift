@@ -40,6 +40,12 @@ struct CloudKitShareServiceTests {
                     }
                     return (saves, [:])
                 }
+                if let refusal = state.shareRefusal, recordsToSave.contains(where: { $0 is CKShare }) {
+                    for record in recordsToSave {
+                        saves[record.recordID] = .failure(CKError(record is CKShare ? refusal : .batchRequestFailed))
+                    }
+                    return (saves, [:])
+                }
                 for record in recordsToSave {
                     state.records[record.recordID] = record
                     saves[record.recordID] = .success(record)
@@ -172,6 +178,16 @@ struct CloudKitShareServiceTests {
     }
 
     @Test
+    func aRefusedShareThrowsItsOwnErrorNotTheBatchsFailure() async throws {
+        saveRoot()
+        database.state.withLock { $0.shareRefusal = .managedAccountRestricted }
+
+        let error = await #expect(throws: CKError.self) { try await service.prepareShare(of: note()) }
+        #expect(error?.code == .managedAccountRestricted)
+        #expect(CloudKitRecords.logReason(try #require(error)) == "CloudKit error \(CKError.Code.managedAccountRestricted.rawValue)")
+    }
+
+    @Test
     func aNoteWhoseChangesArentSentYetIsntShared() async throws {
         saveRoot()
 
@@ -224,6 +240,8 @@ struct CloudKitShareServiceTests {
 private struct ShareDatabaseState {
     var records: [CKRecord.ID: CKRecord] = [:]
     var conflicts = 0
+    /// Refuses saving a share, as the account's organization or the server can.
+    var shareRefusal: CKError.Code?
     var reads = 0
     var saves: [[CKRecord.ID]] = []
     var deletions: [CKRecord.ID] = []

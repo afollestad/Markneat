@@ -62,11 +62,13 @@ public final class CloudKitShareService: Sendable {
             let results = try await database.modifyRecords(
                 saving: [root, share], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true
             ).saveResults
-            if case .failure(let error) = results[root.recordID] {
-                guard (error as? CKError)?.code == .serverRecordChanged else {
-                    throw error
-                }
+            if case .failure(let error) = results[root.recordID], (error as? CKError)?.code == .serverRecordChanged {
                 continue
+            }
+            let errors = results.values.compactMap { result in if case .failure(let error) = result { error } else { nil } }
+            // An atomic save fails the records it didn't refuse with `.batchRequestFailed`, which says nothing of why.
+            if let error = errors.first(where: { ($0 as? CKError)?.code != .batchRequestFailed }) ?? errors.first {
+                throw error
             }
             guard let saved = try results[share.recordID]?.get() as? CKShare else {
                 throw CloudKitShareError.notSaved
@@ -109,7 +111,12 @@ public final class CloudKitShareService: Sendable {
             throw CloudKitShareError.notANote
         }
         if !note.isOwner {
-            _ = try await container.accept(metadata)
+            do {
+                _ = try await container.accept(metadata)
+            } catch {
+                SyncLog.logger.error("Couldn't accept a shared note: \(CloudKitRecords.logReason(error), privacy: .public)")
+                throw error
+            }
         }
     }
 

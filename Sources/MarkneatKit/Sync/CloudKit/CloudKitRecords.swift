@@ -219,6 +219,19 @@ enum CloudKitRecords {
         (error as? CKError)?.code.rawValue ?? -1
     }
 
+    /// `error` as a log may show it: Markneat's own case, or the error's domain and code, never its text or `userInfo`.
+    static func logReason(_ error: any Error) -> String {
+        if let error = error as? CloudKitShareError {
+            return "\(error)"
+        }
+        if let error = error as? CKError {
+            let parts = Set((error.partialErrorsByItemID ?? [:]).values.map(code(of:))).sorted()
+            return "CloudKit error \(error.code.rawValue)" + (parts.isEmpty ? "" : " (\(parts.map(String.init).joined(separator: ", ")))")
+        }
+        let error = error as NSError
+        return "\(error.domain) error \(error.code)"
+    }
+
     /// Fixed words for each error, never its `userInfo`, which can carry server records. In the shared database a full
     /// quota is the owner's.
     static func describe(_ error: any Error, scope: CKDatabase.Scope = .private) -> String {

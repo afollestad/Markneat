@@ -25,6 +25,21 @@ extension WorkspaceSync {
         through service: CloudKitShareService,
         documents: @escaping @MainActor @Sendable () async -> SharingDocuments
     ) async throws {
+        do {
+            try await register(ofNoteAt: path, in: workspace, on: provider, through: service, documents: documents)
+        } catch {
+            SyncLog.logger.error("Couldn't find a note's share: \(CloudKitRecords.logReason(error), privacy: .public)")
+            throw error
+        }
+    }
+
+    private func register(
+        ofNoteAt path: String,
+        in workspace: WorkspaceID,
+        on provider: NSItemProvider,
+        through service: CloudKitShareService,
+        documents: @escaping @MainActor @Sendable () async -> SharingDocuments
+    ) async throws {
         if let received = receivedNote(at: path, in: workspace) {
             // Whom it reaches and what they may do are its owner's: one who may only view invites others to view.
             let permissions: CKSharingParticipantPermissionOption = received.isReadOnly ? .readOnly : .any
@@ -49,6 +64,14 @@ extension WorkspaceSync {
         holding held: SharingDocuments,
         through service: CloudKitShareService
     ) async throws -> CKShare {
-        try await shareNote(at: path, in: workspace, unsavedNotes: held.unsavedNotes, rewrites: held.rewrites, through: service.prepareShare)
+        do {
+            return try await shareNote(
+                at: path, in: workspace, unsavedNotes: held.unsavedNotes, rewrites: held.rewrites, through: service.prepareShare
+            )
+        } catch {
+            // The share sheet shows only "A link couldn't be created", whatever the reason.
+            SyncLog.logger.error("Couldn't share a note: \(CloudKitRecords.logReason(error), privacy: .public)")
+            throw error
+        }
     }
 }
