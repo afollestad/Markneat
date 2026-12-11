@@ -13,14 +13,28 @@ extension WorkspaceSync {
     }
 
     /// Puts the note `share` shares, which this account just accepted, in `workspace` unless another of its Macs placed it
-    /// already, then syncs. Where the note is here once that sync ends: the person's own, for its owner's link; `nil`
-    /// while it isn't here yet.
+    /// already, then syncs. Where the note is here once a shared fetch put it here, without waiting for the sync's sends,
+    /// or else once the sync ends: the person's own, for its owner's link; `nil` while it isn't here yet.
     public func receive(_ share: SharedNoteLink, into workspace: WorkspaceID) async -> URL? {
         if !share.isOwner, let shared {
             shared.place(share.root, in: workspace)
-            await syncAndWait()
+            let key = UUID()
+            await withCheckedContinuation { waiter in
+                arrivals[key] = (share.root, waiter)
+                Task {
+                    await syncAndWait()
+                    arrivals.removeValue(forKey: key)?.waiter.resume()
+                }
+            }
         }
         return location(of: share.root)
+    }
+
+    /// Lets each note being received that a shared fetch put here open.
+    func resumeArrivals() {
+        for (key, arrival) in arrivals where location(of: arrival.root) != nil {
+            arrivals.removeValue(forKey: key)?.waiter.resume()
+        }
     }
 
     /// Where the note `root` is on this Mac, this account's own or one shared with it.

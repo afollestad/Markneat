@@ -10,7 +10,7 @@ extension ICloudSyncModelTests {
     static let sharedRoot = SyncRecordID(zone: .shared(owner: "owner", workspace: .notes), name: "file-plan")
 
     func invitation(
-        _ root: SyncRecordID = sharedRoot, owner isOwner: Bool = false, accepted: @escaping @MainActor () -> Void = {}
+        _ root: SyncRecordID = sharedRoot, owner isOwner: Bool = false, accepted: @escaping @MainActor () async -> Void = {}
     ) -> ShareInvitation {
         ShareInvitation(note: SharedNoteLink(root: root, title: "Plan", isOwner: isOwner), accept: accepted)
     }
@@ -37,6 +37,37 @@ extension ICloudSyncModelTests {
         // The stub's iCloud holds no shares, so nothing arrives.
         #expect(url == nil)
         #expect(app.system.notices == ["“Plan” isn't on this Mac yet. It appears in “Work” once iCloud sync brings it."])
+        #expect(app.system.waits.isEmpty)
+        sync.stop()
+    }
+
+    @Test
+    func aSlowAcceptShowsAWaitWhoseCancelOpensNothing() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        app.system.choosesWorkspace = "Notes"
+        var accepting: CheckedContinuation<Void, Never>?
+        let shown = app.clock.now.advanced(by: WorkspaceWindowModel.printProgressDelay)
+
+        let receiving = Task {
+            await model.receive(invitation { await withCheckedContinuation { accepting = $0 } }, suggesting: nil, in: nil)
+        }
+        await app.clock.waitForSleep(until: shown)
+        let wait = await withCheckedContinuation { shownWait in
+            app.system.showsWait = { shownWait.resume(returning: $0) }
+            app.clock.advance(by: WorkspaceWindowModel.printProgressDelay)
+        }
+        #expect(wait.message == "Opening “Plan”…")
+        wait.cancel()
+        #expect(wait.hasEnded)
+        // Accepting began before the wait's delay did.
+        try #require(accepting).resume()
+
+        #expect(await receiving.value == nil)
+        #expect(app.system.notices.isEmpty)
+        #expect(app.system.waits.count == 1)
         sync.stop()
     }
 

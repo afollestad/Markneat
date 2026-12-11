@@ -16,6 +16,8 @@ final class SyncTestTransport: SyncTransport {
     private(set) var fetches = 0
     /// Runs while a batch is out, after the server took it and before its results are reported.
     var whileSending: (() -> Void)?
+    /// Runs as a send begins, before anything goes, as a slow network holds it.
+    var beforeSending: (() async -> Void)?
     /// Runs once a fetch has delivered its zones, before it's reported finished, as anything sync does meanwhile.
     var afterDelivering: (() async -> Void)?
     /// Whether fetching fails, as with no network: nothing is delivered and nothing finishes.
@@ -88,6 +90,7 @@ final class SyncTestTransport: SyncTransport {
 
     /// Sends until nothing more is ready, as `CKSyncEngine` keeps sending what its delegate queues in response.
     func sendChanges() async {
+        await beforeSending?()
         for _ in 0..<10 where !pending.isEmpty {
             guard sendBatch() else {
                 return

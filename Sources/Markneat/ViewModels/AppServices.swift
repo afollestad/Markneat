@@ -64,7 +64,8 @@ final class AppServices {
             settings: settings,
             registry: workspaces,
             system: system,
-            profileExpiry: profile.isEphemeral ? nil : ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL)
+            profileExpiry: profile.isEphemeral ? nil : ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL),
+            clock: clock
         )
     }()
     private lazy var syncHost = AppSyncHost(services: self)

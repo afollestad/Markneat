@@ -43,13 +43,27 @@ extension ICloudSyncModel {
                 await turnOnWorkspaceSync()
             }
         }
+        return await accept(invitation, into: workspace, sync: sync, in: window)
+    }
+
+    /// Accepts `invitation` and syncs, showing a wait once that takes a moment. Where the note is once it's here.
+    private func accept(_ invitation: ShareInvitation, into workspace: WorkspaceID, sync: WorkspaceSync, in window: NSWindow?) async -> URL? {
+        let note = invitation.note
+        let wait = OpeningWait("Opening \(Self.named(note.title))…", in: window, system: system, clock: clock)
+        defer { wait.end() }
         do {
             try await invitation.accept()
         } catch {
+            wait.end()
             system.showNotice("Markneat couldn't open \(Self.named(note.title)).", detail: error.localizedDescription)
             return nil
         }
-        guard let url = await sync.receive(note, into: workspace) else {
+        let url = await sync.receive(note, into: workspace)
+        wait.end()
+        guard !wait.isCancelled else {
+            return nil
+        }
+        guard let url else {
             let detail = if note.isOwner {
                 syncsWorkspaces
                     ? "It's your own note, which iCloud sync brings here."
@@ -67,5 +81,33 @@ extension ICloudSyncModel {
 
     private static func named(_ title: String?, capitalized: Bool = false) -> String {
         title.map { "“\($0)”" } ?? (capitalized ? "The shared note" : "the shared note")
+    }
+}
+
+/// Opening a share link's note, shown once it has taken a moment, which the person can stop waiting for: the note still
+/// comes, but doesn't open.
+@MainActor
+private final class OpeningWait {
+    private(set) var isCancelled = false
+    private var showing: Task<Void, Never>?
+    private var ending: (() -> Void)?
+
+    init(_ message: String, in window: NSWindow?, system: any AppSystem, clock: any Clock<Duration>) {
+        showing = Task { [weak self] in
+            guard (try? await clock.sleep(for: WorkspaceWindowModel.printProgressDelay)) != nil, !Task.isCancelled, let self else {
+                return
+            }
+            ending = system.showWait(message, in: window) { [weak self] in
+                self?.isCancelled = true
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        showing?.cancel()
+        showing = nil
+        ending?()
+        ending = nil
     }
 }

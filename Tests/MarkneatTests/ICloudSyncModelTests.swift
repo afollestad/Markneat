@@ -16,7 +16,8 @@ struct ICloudSyncModelTests {
             registry: app.services.workspaces,
             system: app.system,
             profileExpiry: expiry,
-            now: { Date(timeIntervalSince1970: 1_000_000) }
+            now: { Date(timeIntervalSince1970: 1_000_000) },
+            clock: app.clock
         )
     }
 

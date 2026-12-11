@@ -74,6 +74,7 @@ extension WorkspaceSync {
         guard attempt == connection else {
             return
         }
+        resumeArrivals()
         settleBesideClaims(sharedFetched: sharedFetched)
         retryHeld()
         if retryingFailures {

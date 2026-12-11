@@ -159,6 +159,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var syncAsked: (retryingFailures: Bool, asked: Bool) = (false, false)
     /// Those waiting for the sync asked for meanwhile to end (`syncAndWait`).
     @ObservationIgnored var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Notes being received (`receive`), each waiting for a shared fetch to put it here or its sync to end.
+    @ObservationIgnored var arrivals: [UUID: (root: SyncRecordID, waiter: CheckedContinuation<Void, Never>)] = [:]
 
     init(
         registry: InternalWorkspaceRegistry,

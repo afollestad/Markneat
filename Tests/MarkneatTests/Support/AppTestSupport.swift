@@ -178,6 +178,29 @@ final class FakeSystem: AppSystem {
     func showNotice(_ message: String, detail: String) {
         notices.append(message + " " + detail)
     }
+
+    /// A wait shown, with how the person cancels it and whether it has ended.
+    final class WaitShown {
+        let message: String
+        let cancel: () -> Void
+        var hasEnded = false
+
+        init(message: String, cancel: @escaping () -> Void) {
+            self.message = message
+            self.cancel = cancel
+        }
+    }
+
+    var waits: [WaitShown] = []
+    /// Hears each wait as it's shown.
+    var showsWait: ((WaitShown) -> Void)?
+
+    func showWait(_ message: String, in window: NSWindow?, cancel: @escaping () -> Void) -> () -> Void {
+        let wait = WaitShown(message: message, cancel: cancel)
+        waits.append(wait)
+        showsWait?(wait)
+        return { wait.hasEnded = true }
+    }
 }
 
 /// App services over a temporary profile, a fake system, and a manual clock, with folder watching off. Pair with

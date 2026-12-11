@@ -24,6 +24,7 @@ final class ICloudSyncModel {
     /// When this build's provisioning profile expires; `nil` when it has none, as a debug build signed ad hoc.
     @ObservationIgnored private let profileExpiry: Date?
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored let clock: any Clock<Duration>
     /// Sync starting at launch, until its first connection and sync end.
     @ObservationIgnored private(set) var starting: Task<Void, Never>?
 
@@ -34,7 +35,8 @@ final class ICloudSyncModel {
         registry: InternalWorkspaceRegistry,
         system: any AppSystem,
         profileExpiry: Date?,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        clock: any Clock<Duration> = ContinuousClock()
     ) {
         self.sync = sync
         self.shareService = shareService
@@ -43,6 +45,7 @@ final class ICloudSyncModel {
         self.system = system
         self.profileExpiry = profileExpiry
         self.now = now
+        self.clock = clock
         // Sync already stopped itself; the toggles only follow, so Settings keeps saying why.
         sync?.onStop = { [weak self] _ in
             self?.settings.update { settings in

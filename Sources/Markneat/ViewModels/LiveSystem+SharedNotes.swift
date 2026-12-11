@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import SwiftUI
 
 extension LiveSystem {
     func chooseWorkspace(
@@ -33,5 +34,23 @@ extension LiveSystem {
         alert.messageText = message
         alert.informativeText = detail
         alert.runModal()
+    }
+
+    func showWait(_ message: String, in window: NSWindow?, cancel: @escaping () -> Void) -> () -> Void {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        // Cancel only tells the caller, which ends the wait: the view holding this panel would keep it alive.
+        panel.contentViewController = NSHostingController(rootView: WaitSheet(message: message, cancel: cancel))
+        if let window {
+            window.beginSheet(panel)
+        } else {
+            panel.center()
+            panel.makeKeyAndOrderFront(nil)
+        }
+        return { [weak window] in
+            // Through the window it was begun on: one queued behind another sheet has no parent yet.
+            window?.endSheet(panel)
+            panel.orderOut(nil)
+        }
     }
 }

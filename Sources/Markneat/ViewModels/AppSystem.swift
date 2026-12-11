@@ -60,6 +60,9 @@ protocol AppSystem: AnyObject {
     ) async -> WorkspaceID?
     /// Tells the person something they can only acknowledge.
     func showNotice(_ message: String, detail: String)
+    /// Shows `message` as under way, as a sheet on `window` or a panel of its own, until the returned closure ends it. Its
+    /// Cancel calls `cancel`.
+    func showWait(_ message: String, in window: NSWindow?, cancel: @escaping () -> Void) -> () -> Void
 }
 
 /// What stands between a closed window's edits and the disk.

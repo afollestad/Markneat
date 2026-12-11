@@ -33,6 +33,31 @@ extension SharedNotesSyncTests {
     }
 
     @Test
+    func anAcceptedNoteOpensWithoutWaitingForItsSyncsSends() async throws {
+        let macA = await world.addMac("Mac A", account: "owner")
+        let macP = await world.addMac("Mac P", account: "participant")
+        try macA.write("# Plan\n", "Plan.md")
+        #expect(await world.settle())
+        let root = try #require(owner.fileID("Plan.md"))
+        let share = try #require(owner.share(root))
+        owner.invite("participant", to: share, permission: .readOnly)
+        owner.accept(share, by: "participant")
+        let shared = SyncRecordID(zone: .shared(owner: owner.ownerName, workspace: .notes), name: root.name)
+        let link = SharedNoteLink(root: shared, title: "Plan", isOwner: false)
+        var held: CheckedContinuation<Void, Never>?
+        macP.transport.beforeSending = { await withCheckedContinuation { held = $0 } }
+
+        let received = await macP.sync.receive(link, into: .notes)
+
+        #expect(received?.lastPathComponent == "Plan.md")
+        #expect(held != nil, "Its placement still on its way")
+        macP.transport.beforeSending = nil
+        held?.resume()
+        #expect(await world.settle())
+        expectNoViolations()
+    }
+
+    @Test
     func workspacesTurnedOffAndOnDuringAWholeFetchKeepItsShares() async throws {
         try await share()
         let macA = try world.mac("Mac A")
