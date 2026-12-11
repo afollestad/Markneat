@@ -233,26 +233,29 @@ extension WorkspaceSyncTests {
         #expect(macA.sync.sharedNotes.isEmpty)
 
         let (_, share) = try await share("Plan.md")
-        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 0, byLink: false)]])
+        let owner = SharePerson(name: cloud.userName, role: .owner, canEdit: true, hasAccepted: true, isCurrentUser: true)
+        let invited = SharePerson(name: nil, contact: "participant@example.com", role: .participant, canEdit: true, hasAccepted: false)
+        let audience = ShareAudience(people: 1, byLink: true, members: [owner, invited])
+        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 0, byLink: false, members: [owner])]])
         cloud.invite("participant", to: share)
         cloud.setLink(.readOnly, of: share)
         await macA.sync()
-        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 1, byLink: true)]])
+        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": audience]])
 
         try FileManager.default.moveItem(at: macA.folder().appendingPathComponent("Plan.md"), to: macA.folder().appendingPathComponent("Plans.md"))
         await macA.sync.reconcile(.notes)
-        #expect(macA.sync.sharedNotes == [.notes: ["Plans.md": ShareAudience(people: 1, byLink: true)]])
+        #expect(macA.sync.sharedNotes == [.notes: ["Plans.md": audience]])
         let sync: WorkspaceSync = macA.sync
         let heard = sync.movesHeard
         _ = try FileOperations(trash: macA.profile.trash).rename(macA.folder().appendingPathComponent("Plans.md"), to: "Plan")
         try await waitUntil { sync.movesHeard > heard }
-        #expect(sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 1, byLink: true)]], "Followed as heard, before a compare")
+        #expect(sync.sharedNotes == [.notes: ["Plan.md": audience]], "Followed as heard, before a compare")
 
         let work = try macA.registry.create(named: "Work")
         try macA.write("# Trip\n", "Trip.md", in: work.id)
         await macA.sync()
         await macA.sync.reconcile(work.id)
-        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": ShareAudience(people: 1, byLink: true)]], "Another workspace's compare keeps it")
+        #expect(macA.sync.sharedNotes == [.notes: ["Plan.md": audience]], "Another workspace's compare keeps it")
 
         cloud.stopSharing(share)
         await macA.sync()

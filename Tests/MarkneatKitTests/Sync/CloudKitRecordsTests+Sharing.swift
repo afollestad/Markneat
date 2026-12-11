@@ -52,9 +52,13 @@ extension CloudKitRecordsTests {
         #expect(!owned.byLink)
         #expect(owned.ownerName == nil, "A blank name reads as none")
         #expect(owned.userName == nil)
+        #expect(owned.people == [SharePerson(name: nil, role: .owner, canEdit: true, hasAccepted: true, isCurrentUser: true)])
 
         share.publicPermission = .readOnly
         #expect(CloudKitRecords.shareInfo(share, scope: .private)?.byLink == true)
+        #expect(CloudKitRecords.shareInfo(share, scope: .private)?.linkCanEdit == false)
+        share.publicPermission = .readWrite
+        #expect(CloudKitRecords.shareInfo(share, scope: .private)?.linkCanEdit == true)
         // With its one participant no longer the owner, the share has none, and `shareInfo` would trap reading `owner`.
         let current = try #require(share.currentUserParticipant)
         current.role = .privateUser
@@ -77,6 +81,32 @@ extension CloudKitRecordsTests {
         role: CKShare.ParticipantRole, status: CKShare.ParticipantAcceptanceStatus, isNamed: Bool, counts: Bool
     ) {
         #expect(CloudKitRecords.isPerson(role, status, isNamed: isNamed) == counts)
+    }
+
+    @Test(arguments: [true, false])
+    func aShareNamesItsOwnerAndPeopleButOnlyTheOwnerKeepsWhereInvitationsWent(ownerReads: Bool) {
+        typealias Participant = CloudKitRecords.ShareParticipant
+        let participants = [
+            Participant(id: "ben", role: .administrator, permission: .readOnly, name: "Ben", contact: "ben@example.com"),
+            Participant(id: "link", role: .privateUser, status: .pending),
+            Participant(id: "amy", role: .privateUser, status: .pending, contact: "amy@example.com"),
+            Participant(id: "zed", role: .owner, permission: .readOnly, status: .unknown, name: "Zed"),
+            Participant(id: "gone", role: .privateUser, status: .removed, name: "Gone", contact: "gone@example.com"),
+            Participant(id: "ann", role: .publicUser, name: "ann", contact: "ann@example.com")
+        ]
+
+        let people = CloudKitRecords.people(participants, current: participants.first { $0.id == (ownerReads ? "zed" : "ben") })
+
+        #expect(people == [
+            SharePerson(name: "Zed", role: .owner, canEdit: true, hasAccepted: true, isCurrentUser: ownerReads),
+            SharePerson(name: "ann", role: .participant, canEdit: true, hasAccepted: true),
+            SharePerson(
+                name: "Ben", contact: ownerReads ? "ben@example.com" : nil, role: .administrator, canEdit: false, hasAccepted: true,
+                isCurrentUser: !ownerReads
+            ),
+            SharePerson(name: nil, contact: ownerReads ? "amy@example.com" : nil, role: .participant, canEdit: true, hasAccepted: false)
+        ])
+        #expect(CloudKitRecords.people(participants.reversed(), current: nil) == CloudKitRecords.people(participants, current: nil))
     }
 
     @Test

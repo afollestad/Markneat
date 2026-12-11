@@ -85,6 +85,8 @@ extension SyncBaseStore {
         var ownerName: String?
         var isReadOnly: Bool?
         var canInvite: Bool?
+        var linkCanEdit: Bool?
+        var people: [SharePerson]?
     }
 
     /// One zone's records as this Mac keeps them, by record name (`SyncRecordID.name`), saved as a file of their own.

@@ -24,6 +24,36 @@ extension SharedNotesSyncTests {
     }
 
     @Test
+    func bothSidesSeeWhoANoteIsSharedWithButOnlyTheOwnerWhereInvitationsWent() async throws {
+        let root = try await share()
+        let macA = try world.mac("Mac A")
+        let macP = try world.mac("Mac P")
+        let shareName = try #require(owner.record(root)?.shareName)
+        owner.invite("guest", to: shareName)
+        owner.setLink(.readOnly, of: shareName)
+        #expect(await world.settle())
+        let viewOnly = try #require(macP.sync.receivedNotes[.notes]?["Plan.md"])
+        #expect(viewOnly.byLink && !viewOnly.linkCanEdit)
+        owner.setLink(.readWrite, of: shareName)
+        #expect(await world.settle())
+
+        let ownerPerson = SharePerson(name: "Owner Appleseed", role: .owner, canEdit: true, hasAccepted: true)
+        let participant = SharePerson(name: "Participant Appleseed", role: .participant, canEdit: false, hasAccepted: true)
+        let guest = SharePerson(name: nil, role: .participant, canEdit: true, hasAccepted: false)
+        var owned = [ownerPerson, participant, guest]
+        owned[0].isCurrentUser = true
+        owned[1].contact = "participant@example.com"
+        owned[2].contact = "guest@example.com"
+        var received = [ownerPerson, participant, guest]
+        received[1].isCurrentUser = true
+        #expect(macA.sync.sharedNotes[.notes]?["Plan.md"]?.members == owned)
+        let note = try #require(macP.sync.receivedNotes[.notes]?["Plan.md"])
+        #expect(note.members == received)
+        #expect(note.byLink && note.linkCanEdit)
+        #expect(macA.sync.sharedNotes[.notes]?["Plan.md"]?.linkCanEdit == true)
+    }
+
+    @Test
     func aNoteSharedWithThisAccountIsListedWhereItMovesInFinderAsSoonAsItsSeen() async throws {
         try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"])
         let macP = try world.mac("Mac P")

@@ -40,6 +40,10 @@ extension SyncTestCloud {
 
     /// The name the account's Apple Account gives its person.
     var userName: String? {
-        account.map { "\($0.capitalized) Appleseed" }
+        account.map(Self.userName)
+    }
+
+    static func userName(of account: String) -> String {
+        "\(account.capitalized) Appleseed"
     }
 }

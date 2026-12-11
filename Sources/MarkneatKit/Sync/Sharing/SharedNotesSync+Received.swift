@@ -9,6 +9,12 @@ public struct ReceivedNote: Hashable, Sendable {
     public let canInvite: Bool
     /// Whether a whole fetch missed it, so nothing of it is sent (`SharedNotesSync.isDetached`).
     public let isDetached: Bool
+    /// Whether anyone with the link may join.
+    public internal(set) var byLink = false
+    /// Whether those who join through the link may edit.
+    public internal(set) var linkCanEdit = false
+    /// Everyone its share names, owner first; empty until a fetch brings the share.
+    public internal(set) var members: [SharePerson] = []
     /// Its share's record, in the owner's zone.
     let share: SyncRecordID
 }
@@ -46,7 +52,9 @@ extension SharedNotesSync {
                     title: info.title,
                     ownerName: info.ownerName,
                     isReadOnly: info.access.permission == .readOnly,
-                    canInvite: info.access.canInvite
+                    canInvite: info.access.canInvite,
+                    linkCanEdit: info.linkCanEdit,
+                    people: info.people
                 )
             })
         }
@@ -68,6 +76,9 @@ extension SharedNotesSync {
                     isReadOnly: share?.isReadOnly ?? false,
                     canInvite: share?.canInvite ?? false,
                     isDetached: isDetached(root),
+                    byLink: share?.byLink ?? false,
+                    linkCanEdit: share?.linkCanEdit ?? false,
+                    members: share?.people ?? [],
                     share: SyncRecordID(zone: root.zone, name: name)
                 )
             }

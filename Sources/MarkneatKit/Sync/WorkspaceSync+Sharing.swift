@@ -16,7 +16,11 @@ extension WorkspaceSync {
             }
         }
         for (id, share) in fetched.shares {
-            store.setShare(id, share.map { SyncBaseStore.Share(participantCount: $0.participantCount, byLink: $0.byLink, title: $0.title) })
+            store.setShare(id, share.map {
+                SyncBaseStore.Share(
+                    participantCount: $0.participantCount, byLink: $0.byLink, title: $0.title, linkCanEdit: $0.linkCanEdit, people: $0.people
+                )
+            })
             if let name = share?.userName, store.state.userName != name {
                 store.update { $0.userName = name }
             }

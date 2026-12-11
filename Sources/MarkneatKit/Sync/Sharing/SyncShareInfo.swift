@@ -21,6 +21,8 @@ struct SyncShareInfo: Equatable, Sendable {
     let participantCount: Int
     /// Whether anyone with the link may join.
     var byLink = false
+    /// Whether those who join through the link may edit.
+    var linkCanEdit = false
     /// What invitations call the note.
     var title: String?
     /// The owner's name as their Apple Account gives it.
@@ -28,4 +30,56 @@ struct SyncShareInfo: Equatable, Sendable {
     /// This account's name likewise, which a shared note names as its editor in place of a Mac's
     /// (`SyncPayloads.File.editedOn`).
     var userName: String?
+    /// The owner, then those `participantCount` counts.
+    var people: [SharePerson] = []
+}
+
+/// Someone a note's share names: its owner, or a person invited to it or who joined.
+public struct SharePerson: Codable, Hashable, Sendable {
+    public enum Role: String, Codable, Sendable {
+        case owner
+        /// Invited by name, and may invite others.
+        case administrator
+        case participant
+    }
+
+    /// As their Apple Account gives it; `nil` when CloudKit gives none, as for many invitations not yet accepted.
+    public internal(set) var name: String?
+    /// The email address or phone number they were invited at: only on the owner's Macs, since only the owner chose it.
+    public internal(set) var contact: String?
+    public internal(set) var role: Role
+    public internal(set) var canEdit: Bool
+    public internal(set) var hasAccepted: Bool
+    /// Whether it's this account.
+    public internal(set) var isCurrentUser: Bool
+
+    init(name: String?, contact: String? = nil, role: Role, canEdit: Bool, hasAccepted: Bool, isCurrentUser: Bool = false) {
+        self.name = name
+        self.contact = contact
+        self.role = role
+        self.canEdit = canEdit
+        self.hasAccepted = hasAccepted
+        self.isCurrentUser = isCurrentUser
+    }
+
+    /// `people` in a lasting order, so a share whose participants CloudKit lists anew reads as unchanged: the owner, then
+    /// those who joined, then invitations, each by name.
+    static func listed(_ people: [SharePerson]) -> [SharePerson] {
+        people.sorted { first, second in
+            let rank = { (person: SharePerson) in person.role == .owner ? 0 : person.hasAccepted ? 1 : 2 }
+            if rank(first) != rank(second) {
+                return rank(first) < rank(second)
+            }
+            let key = { (person: SharePerson) in person.name ?? person.contact ?? "" }
+            let order = key(first).localizedStandardCompare(key(second))
+            if order != .orderedSame {
+                return order == .orderedAscending
+            }
+            // People CloudKit gives no name to alike still differ in what they may do.
+            let rest = { (person: SharePerson) in
+                [key(person), person.contact ?? "", person.role.rawValue, "\(person.canEdit)", "\(person.isCurrentUser)"]
+            }
+            return rest(first).lexicographicallyPrecedes(rest(second))
+        }
+    }
 }

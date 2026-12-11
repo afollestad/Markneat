@@ -56,7 +56,10 @@ extension WorkspaceSyncTests {
         cloud.setLink(.readOnly, of: share)
         await macA.sync()
 
-        #expect(macA.sync.store?.shares(in: root.zone) == [share: SyncBaseStore.Share(participantCount: 1, byLink: true)])
+        let people = cloud.shares[share].map { cloud.people(of: $0, readBy: cloud.account) }
+        let kept = SyncBaseStore.Share(participantCount: 1, byLink: true, linkCanEdit: false, people: people)
+        #expect(macA.sync.store?.shares(in: root.zone) == [share: kept])
+        #expect(people?.count == 2)
         #expect(macA.sync.store?.state.userName == cloud.userName)
 
         cloud.stopSharing(share)

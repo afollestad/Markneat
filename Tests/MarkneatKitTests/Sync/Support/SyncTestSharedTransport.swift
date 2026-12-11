@@ -179,8 +179,10 @@ final class SyncTestSharedTransport: SyncTransport {
                 access: .init(isOwner: false, permission: permission, canInvite: share.participants[account]?.role == .administrator),
                 participantCount: share.participants.values.filter { $0.state != .left }.count,
                 byLink: share.publicPermission != nil,
+                linkCanEdit: share.publicPermission == .readWrite,
                 ownerName: owner.userName,
-                userName: home.userName
+                userName: home.userName,
+                people: owner.people(of: share, readBy: account)
             )
         }
         return shares
@@ -282,7 +284,7 @@ final class SyncTestSharedTransport: SyncTransport {
     }
 
     private static func fingerprint(_ share: SyncShareInfo) -> String {
-        "\(share.access) \(share.participantCount) \(share.byLink) \(share.title ?? "") \(share.ownerName ?? "")"
+        "\(share.access) \(share.participantCount) \(share.byLink) \(share.linkCanEdit) \(share.title ?? "") \(share.ownerName ?? "") \(share.people)"
     }
 
     /// Rows of zone, name and change tag, then a share's rows, marked as one, with its fingerprint.

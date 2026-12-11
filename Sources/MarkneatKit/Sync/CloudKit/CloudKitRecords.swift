@@ -149,9 +149,11 @@ enum CloudKitRecords {
             access: access(of: share.currentUserParticipant),
             participantCount: share.participants.filter(isPerson).count,
             byLink: share.publicPermission != .none,
+            linkCanEdit: share.publicPermission == .readWrite,
             title: share[CKShare.SystemFieldKey.title] as? String,
             ownerName: name(of: share.owner),
-            userName: name(of: share.currentUserParticipant)
+            userName: name(of: share.currentUserParticipant),
+            people: people(of: share)
         )
     }
 
@@ -175,7 +177,7 @@ enum CloudKitRecords {
     }
 
     /// `nil` when CloudKit gives no name: a participant's copy of a share can carry empty parts, which read as a blank one.
-    private static func name(of participant: CKShare.Participant?) -> String? {
+    static func name(of participant: CKShare.Participant?) -> String? {
         let name = participant?.userIdentity.nameComponents.map { PersonNameComponentsFormatter().string(from: $0) }
         return name?.isEmpty == false ? name : nil
     }

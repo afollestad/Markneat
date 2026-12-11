@@ -6,6 +6,10 @@ public struct ShareAudience: Hashable, Sendable {
     public let people: Int
     /// Whether anyone with the link may join.
     public let byLink: Bool
+    /// Whether those who join through the link may edit.
+    public internal(set) var linkCanEdit = false
+    /// Everyone its share names, owner first: in `WorkspaceSync.sharedNotes` once a fetch brings the share.
+    public internal(set) var members: [SharePerson] = []
 }
 
 /// Whether a note can be shared with people from here, and if not, why, in words.
@@ -187,7 +191,10 @@ extension WorkspaceSync {
                         continue
                     }
                     let known = shares[share]
-                    notes[workspace, default: [:]][entry.path] = ShareAudience(people: known?.participantCount ?? 0, byLink: known?.byLink ?? false)
+                    notes[workspace, default: [:]][entry.path] = ShareAudience(
+                        people: known?.participantCount ?? 0, byLink: known?.byLink ?? false, linkCanEdit: known?.linkCanEdit ?? false,
+                        members: known?.people ?? []
+                    )
                 }
             }
         }

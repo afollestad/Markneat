@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 
 @testable import MarkneatKit
@@ -203,8 +204,29 @@ extension SyncTestCloud {
             access: .init(isOwner: true, permission: .readWrite, canInvite: true),
             participantCount: share.participants.values.filter { $0.state != .left }.count,
             byLink: share.publicPermission != nil,
+            linkCanEdit: share.publicPermission == .readWrite,
             ownerName: userName,
-            userName: userName
+            userName: userName,
+            people: people(of: share, readBy: account)
         )
+    }
+
+    /// Who `share` names as `reader` reads it, through `CloudKitRecords.people`: an invitation by its address until
+    /// it's accepted.
+    func people(of share: Share, readBy reader: String?) -> [SharePerson] {
+        let owner = CloudKitRecords.ShareParticipant(id: account ?? "", role: .owner, name: userName)
+        let others = share.participants.filter { $0.value.state != .left }.map { account, participant in
+            let permission = participant.role == .publicUser ? share.publicPermission : participant.permission
+            return CloudKitRecords.ShareParticipant(
+                id: account,
+                role: participant.role == .administrator ? .administrator : participant.role == .publicUser ? .publicUser : .privateUser,
+                permission: permission == .readWrite ? .readWrite : .readOnly,
+                status: participant.state == .accepted ? .accepted : .pending,
+                name: participant.state == .accepted ? Self.userName(of: account) : nil,
+                contact: participant.role == .publicUser ? nil : "\(account)@example.com"
+            )
+        }
+        let everyone = [owner] + others
+        return CloudKitRecords.people(everyone, current: everyone.first { $0.id == reader })
     }
 }
