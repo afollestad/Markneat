@@ -203,6 +203,15 @@ extension SyncBaseStore {
         /// In the shared database's store, whether a damaged file lost records since a whole fetch last applied, so what
         /// they held here can't be known (`SharedNotesSync.claims`); unused in the private one.
         var recordsLost = false
+        /// In the shared database's store, the notes a whole fetch no longer brought, kept here unsent, by their placement's
+        /// record name (`SharedNotesSync+Ending.swift`).
+        var detachedNotes: Set<String> = []
+        /// In the shared database's store, the shares this account is leaving, by their note's placement record name
+        /// (`SharedNotesSync.leaveDeletions`).
+        var leaving: [String: LeftShare] = [:]
+        /// In the shared database's store, the notes a fetch said were lost while it couldn't apply (`SharedNotesSync.noteLost`),
+        /// by their placement's record name.
+        var lostNotes: Set<String> = []
 
         init() {}
 
@@ -236,6 +245,9 @@ extension SyncBaseStore {
             placements = field(.placements, [:])
             placed = field(.placed, [:])
             recordsLost = field(.recordsLost, false)
+            detachedNotes = field(.detachedNotes, [])
+            leaving = field(.leaving, [:])
+            lostNotes = field(.lostNotes, [])
         }
 
         /// The person's choices and promises still to keep, without anything a damaged file invalidates.

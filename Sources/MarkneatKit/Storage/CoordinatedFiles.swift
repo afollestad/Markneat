@@ -262,6 +262,24 @@ enum CoordinatedFiles {
         _ = try fileManager.replaceItemAt(url, withItemAt: replacement)
     }
 
+    /// Deletes `folder` if nothing is in it but the `.DS_Store` Finder writes in a folder it merely shows, the folder
+    /// itself with `rmdir`, so nothing else put there meanwhile goes with it.
+    static func removeIfEmpty(_ folder: URL) {
+        let contents = { (url: URL) in try? FileManager.default.contentsOfDirectory(atPath: url.path) }
+        // Coordinating the deletion tells presenters of what's inside that it went, even when `rmdir` then fails.
+        guard let found = contents(folder), found.allSatisfy({ $0 == ".DS_Store" }) else {
+            return
+        }
+        try? delete(folder) { target in
+            if contents(target) == [".DS_Store"] {
+                try? FileManager.default.removeItem(at: target.appendingPathComponent(".DS_Store"))
+            }
+            guard rmdir(target.path) == 0 else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }
+    }
+
     /// Deletes `url` with `remove`, after presenters of it, or of anything inside it, have accommodated the deletion.
     static func delete(_ url: URL, with remove: (URL) throws -> Void) throws {
         var coordinationError: NSError?

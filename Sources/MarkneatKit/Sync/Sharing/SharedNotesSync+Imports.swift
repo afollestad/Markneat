@@ -3,7 +3,7 @@ import Synchronization
 
 extension WorkspaceSync {
     /// What takes the images brought into the note at `document` into its share, when another person shares it with this
-    /// account; `nil` for any other note.
+    /// account; `nil` for any other note, or one detached (`SharedNotesSync.isDetached`).
     public func assetClaim(for document: URL) -> (any AssetClaim)? {
         shared?.assetClaim(for: document)
     }
@@ -13,6 +13,21 @@ extension WorkspaceSync {
 /// have in its owner's workspace, and goes out as other changes here do (`send`).
 extension SharedNotesSync {
     func assetClaim(for document: URL) -> (any AssetClaim)? {
+        guard let note = sharedNote(at: document), !isDetached(note.root) else {
+            return nil
+        }
+        let members = entries(in: note.workspace).filter { root(of: $0.key) == note.root }.values.map { $0.path.lowercased() }
+        return SharedAssetClaim(
+            imports: imports, root: note.root, workspace: note.workspace, folder: note.folder, members: Set(members)
+        ) { [weak self] in
+            Task { @MainActor in
+                self?.takeImports()
+            }
+        }
+    }
+
+    /// The note at `document` that another person shares with this account, and where it is here.
+    func sharedNote(at document: URL) -> SharedNoteHere? {
         guard let store, sync.syncsWorkspaces else {
             return nil
         }
@@ -21,16 +36,8 @@ extension SharedNotesSync {
                   let path = SharedAssetClaim.path(of: document, in: folder)?.lowercased() else {
                 continue
             }
-            let entries = entries(in: workspace)
-            guard let root = entries.first(where: { $0.value.path.lowercased() == path && store.base($0.key)?.shareName != nil })?.key else {
-                return nil
-            }
-            let members = entries.filter { self.root(of: $0.key) == root }.values.map { $0.path.lowercased() }
-            return SharedAssetClaim(imports: imports, root: root, workspace: workspace, folder: folder, members: Set(members)) { [weak self] in
-                Task { @MainActor in
-                    self?.takeImports()
-                }
-            }
+            let root = entries(in: workspace).first { $0.value.path.lowercased() == path && store.base($0.key)?.shareName != nil }?.key
+            return root.map { SharedNoteHere(root: $0, workspace: workspace, folder: folder) }
         }
         return nil
     }

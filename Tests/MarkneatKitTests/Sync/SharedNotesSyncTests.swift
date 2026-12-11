@@ -147,6 +147,7 @@ final class SharedNotesSyncTests {
         let root = try await share()
         let macP = try world.mac("Mac P")
         try owner.stopSharing(#require(owner.record(root)?.shareName))
+        world.expectedTrash["Mac P"] = ["Plan.md"]
         #expect(await world.settle())
         #expect(macP.sync.placements.isEmpty)
         let work = try macP.registry.create(named: "Work")
@@ -242,31 +243,6 @@ final class SharedNotesSyncTests {
         expectNoViolations()
     }
 
-    @Test(arguments: [Loss.zoneDeletion, .recordDeletions, .both, .missingFromAWholeFetch])
-    func aStoppedShareLeavesItsFilesAsTheParticipantsOwn(_ loss: Loss) async throws {
-        let root = try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"])
-        let macP = try world.mac("Mac P")
-        let transport = try #require(macP.sharedTransport)
-        switch loss {
-        case .missingFromAWholeFetch:
-            transport.resetState()
-        case .zoneDeletion:
-            transport.lossArrives = .zoneDeletion
-        case .recordDeletions:
-            transport.lossArrives = .recordDeletions
-        case .both:
-            transport.lossArrives = .both
-        }
-        try owner.stopSharing(#require(owner.record(root)?.shareName))
-
-        #expect(await world.settle())
-
-        #expect(macP.claimedPaths().isEmpty)
-        #expect(macP.cloud.files(in: .notes)["Plan.md"] == "![Map](map.png)\n")
-        #expect(macP.cloud.files(in: .notes)["map.png"] == "map")
-        expectNoViolations()
-    }
-
     @Test
     func oneOfTwoSharesFromAWorkspaceStops() async throws {
         let plan = try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"])
@@ -275,10 +251,11 @@ final class SharedNotesSyncTests {
         #expect(macP.claimedPaths() == ["Plan.md", "map.png", "Trip.md"])
 
         try owner.stopSharing(#require(owner.record(plan)?.shareName))
+        world.expectedTrash["Mac P"] = ["Plan.md", "map.png"]
         #expect(await world.settle())
 
         #expect(macP.claimedPaths() == ["Trip.md"])
-        #expect(macP.cloud.files(in: .notes)["map.png"] == "map")
+        #expect(macP.read("Trip.md") == "# Trip\n")
         expectNoViolations()
     }
 
@@ -380,13 +357,5 @@ final class SharedNotesSyncTests {
         #expect(await world.settle())
         #expect(macP.read("Plan.md") == "# Plan 2\n")
         expectNoViolations()
-    }
-
-    enum Loss: CaseIterable, Sendable {
-        case zoneDeletion
-        case recordDeletions
-        case both
-        /// Not delivered by a whole fetch, as one owed after a failure.
-        case missingFromAWholeFetch
     }
 }

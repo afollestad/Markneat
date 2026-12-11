@@ -74,4 +74,23 @@ struct FileOperationsTests {
         #expect(!FileManager.default.fileExists(atPath: note.path))
         #expect(try FileManager.default.contentsOfDirectory(atPath: trash.path).count == 1)
     }
+
+    @MainActor
+    @Test
+    func removingAFolderThatIsntEmptyLeavesWhatsInsideAlone() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let note = try folder.write("# Plan\n", to: "Trip/Plan.md")
+        try folder.write("", to: "Trip/.DS_Store")
+        try folder.write("", to: "Empty/.DS_Store")
+        let presenter = HeldReads(of: note, writes: true) { _ in }
+        defer { presenter.stop() }
+
+        CoordinatedFiles.removeIfEmpty(folder.url.appendingPathComponent("Trip"))
+        CoordinatedFiles.removeIfEmpty(folder.url.appendingPathComponent("Empty"))
+
+        #expect(presenter.held == 0, "An open note there would read as deleted")
+        #expect(FileManager.default.fileExists(atPath: note.path))
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("Empty").path))
+    }
 }

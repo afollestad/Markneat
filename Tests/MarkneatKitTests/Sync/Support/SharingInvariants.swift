@@ -9,6 +9,7 @@ enum SharingInvariants {
         participantsReachOnlyNotes(world)
             + macsMatchTheServer(world)
             + sharedNotesMatchTheirOwners(world)
+            + sharedFilesHaveTheirShare(world)
             + trashTracesToAStep(world)
             + participantsWriteOnlyNotes(world)
             + refusedEditsStayWithTheirAccount(world)
@@ -87,6 +88,29 @@ enum SharingInvariants {
                     }
                     if mac.cloud.fileID(entry.path, in: workspace) != nil {
                         violations.append("shared: \(mac.name) sent \(entry.path) as its account's own")
+                    }
+                }
+            }
+        }
+        return violations
+    }
+
+    /// Once settled, each file a Mac holds for a share is one its account still reaches, but for one made here and never
+    /// sent, or one whose note a whole fetch missed (`SharedNotesSync.isDetached`).
+    static func sharedFilesHaveTheirShare(_ world: SharingWorld) -> [String] {
+        var violations: [String] = []
+        for mac in world.macs {
+            guard let shared = mac.sync.shared, let store = shared.store, let account = mac.cloud.account else {
+                continue
+            }
+            for zone in store.syncedZones.sorted(by: { $0.storageKey < $1.storageKey }) {
+                guard case .shared(let ownerName, let workspace) = zone else {
+                    continue
+                }
+                let reached = world.server.cloud(owner: ownerName)?.records(sharedWith: account) ?? [:]
+                for id in store.entries(in: zone).keys.sorted() where !shared.isNew(id) && !(shared.root(of: id).map(shared.isDetached) ?? false) {
+                    if reached[SyncRecordID(zone: .workspace(workspace), name: id.name)] == nil {
+                        violations.append("shared: \(mac.name) holds \(id) outside any share")
                     }
                 }
             }

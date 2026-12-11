@@ -77,7 +77,7 @@ public enum AssetImporter {
         for copy in images.compactMap(\.copy) {
             try? CoordinatedFiles.delete(copy) { try FileManager.default.removeItem(at: $0) }
         }
-        Set(images.filter(\.madeFolder).compactMap { $0.copy?.deletingLastPathComponent() }).forEach(removeIfEmpty)
+        Set(images.filter(\.madeFolder).compactMap { $0.copy?.deletingLastPathComponent() }).forEach(CoordinatedFiles.removeIfEmpty)
     }
 
     /// The source pointing at `file` where it is: under the document's folder, and in its share when it has one.
@@ -94,18 +94,9 @@ public enum AssetImporter {
             try make()
         } catch {
             if madeFolder {
-                removeIfEmpty(destination.deletingLastPathComponent())
+                CoordinatedFiles.removeIfEmpty(destination.deletingLastPathComponent())
             }
             throw error
-        }
-    }
-
-    /// Deletes `folder` if nothing is in it, in one step (`rmdir`), so nothing put there meanwhile goes with it.
-    private static func removeIfEmpty(_ folder: URL) {
-        try? CoordinatedFiles.delete(folder) { target in
-            guard rmdir(target.path) == 0 else {
-                throw CocoaError(.fileWriteUnknown)
-            }
         }
     }
 

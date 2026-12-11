@@ -119,6 +119,10 @@ final class SharedNotesSync {
         }
         retryHeld()
         settleLoss()
+        if placing {
+            // `keepsPlacement`.
+            chosen = chosen.filter { placed($0.key) == nil }
+        }
         store.save()
     }
 
@@ -145,6 +149,22 @@ final class SharedNotesSync {
     /// Puts the note `root` in `workspace` once it first arrives, unless another of the account's Macs placed it already.
     func place(_ root: SyncRecordID, in workspace: WorkspaceID) {
         chosen[root] = workspace
+        rejoin(root)
+    }
+
+    /// Whether the person accepted `root`, held here, again since a private fetch last succeeded: a leave another Mac
+    /// made before then, whose placement deletion comes now, mustn't take it.
+    func keepsPlacement(of root: SyncRecordID) -> Bool {
+        chosen[root] != nil && placed(root) != nil
+    }
+
+    /// The account took `root`'s share again, here or on another Mac, which a leave still going from here would undo.
+    func rejoin(_ root: SyncRecordID) {
+        if isLeavingShare(of: root) {
+            // Its records were let go of here, and no fetch brings them again but a whole one.
+            stopLeaving { $0 == root }
+            requestRefetch()
+        }
     }
 
     /// Where `root`'s files are on this Mac.
@@ -203,12 +223,16 @@ extension SharedNotesSync: SyncTransportDelegate {
         outgoingRecord(for: id)
     }
 
-    /// Only saves of files: a participant never writes a zone.
+    /// Only saves of files, and deletions of the shares this account leaves: a participant never writes a zone.
     func shouldSend(_ change: SyncPendingChange) -> Bool {
-        guard case .save = change else {
-            return false
+        switch change {
+        case .save:
+            store != nil && sync.syncsWorkspaces
+        case .delete(let id):
+            sync.syncsWorkspaces && leaveDeletions().contains(id)
+        case .saveZone, .deleteZone:
+            false
         }
-        return store != nil && sync.syncsWorkspaces
     }
 
     func agreedChangeTag(for id: SyncRecordID) -> String? {
@@ -225,6 +249,7 @@ extension SharedNotesSync: SyncTransportDelegate {
         deliveredZones.insert(zone.zone)
         guard takesChanges else {
             held.discardStaged(zone.changed)
+            noteLost(zone.deleted)
             return
         }
         apply(zone)
@@ -235,7 +260,9 @@ extension SharedNotesSync: SyncTransportDelegate {
     func transport(didDeleteZone zone: SyncZone, reason: SyncZoneDeletionReason) {
         SyncLog.logger.notice("A shared zone left the shared database")
         if takesChanges {
-            claimsChanged(in: lose(zone))
+            claimsChanged(in: loseShares(in: zone))
+        } else {
+            noteLost(store?.baseIDs(in: zone) ?? [])
         }
     }
 
@@ -298,7 +325,7 @@ extension SharedNotesSync: SyncClaimSource {
     }
 
     /// A file not found stays claimed at its path, so one put back there is taken for it, and the next fetch, whole,
-    /// brings its version again to write: a shared note leaves this account only by leaving its share.
+    /// brings its version again to write, but for a detached one's, which no fetch may bring.
     func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID) {
         guard let store else {
             return
@@ -306,6 +333,8 @@ extension SharedNotesSync: SyncClaimSource {
         for (id, entry) in found {
             if let entry {
                 store.setEntry(id, entry)
+            } else if let root = root(of: id), isDetached(root) {
+                letGo(id, of: root, in: workspace)
             } else if isNew(id) {
                 // Never sent: let go only once its file is gone, as a listing made before its write finished misses it.
                 let folder = sync.registry.intactDirectory(for: workspace)

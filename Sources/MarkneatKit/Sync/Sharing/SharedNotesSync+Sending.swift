@@ -21,8 +21,9 @@ struct UnconfirmedSave {
 }
 
 /// Changes made here to the notes shared with this account, on their way to their owners. Only saves of files the shares
-/// hold go: a file deleted here is written again (`claimsFound`), and a folder never syncs. A file renamed here renames it
-/// for everyone, but moving it only moves it here: what goes out keeps the folder its owner gave it.
+/// hold go, and the deletions that leave a share (`leave`): a file deleted here is written again (`claimsFound`), and a
+/// folder never syncs. A file renamed here renames it for everyone, but moving it only moves it here: what goes out keeps
+/// the folder its owner gave it.
 extension SharedNotesSync {
     /// Sends what changed here since agreed. `retryingFailures`, as for Sync Now, sends again what failed.
     func send(retryingFailures: Bool) async {
@@ -32,7 +33,7 @@ extension SharedNotesSync {
         if retryingFailures {
             failedSends = [:]
         }
-        transport.enqueue(owed().map { .save($0) })
+        transport.enqueue(owed().map { .save($0) } + leaveDeletions().map { .delete($0) })
         await transport.sendChanges()
         guard store === self.store else {
             return
@@ -53,8 +54,8 @@ extension SharedNotesSync {
     /// Whether `id`'s file here changed since agreed, by content or name, and its change may go; a failed one goes again
     /// only when `retrying`, as the engine does a passing failure.
     func owes(_ id: SyncRecordID, retrying: Bool = false) -> Bool {
-        guard let store, let entry = store.entry(id), let digest = entry.digest, let base = store.base(id),
-              let workspace = root(of: id).flatMap(placed)?.workspace, sync.isSyncable(workspace), !refused.contains(id),
+        guard let store, let entry = store.entry(id), let digest = entry.digest, let base = store.base(id), let root = root(of: id),
+              !isDetached(root), let workspace = placed(root)?.workspace, sync.isSyncable(workspace), !refused.contains(id),
               retrying || failedSends[id] != digest, store.tooLarge(id) != digest, held.records[id] == nil, newer[id] == nil else {
             return false
         }
@@ -126,10 +127,8 @@ extension SharedNotesSync {
         var conflicted: [SyncRecordID: (digest: String, tag: String?)] = [:]
         var sentAgain: [SyncRecordID] = []
         for result in results {
-            guard let id = result.recordID else {
-                if case .failed(_, let message, _) = result {
-                    sync.reportFailure(message)
-                }
+            guard let id = result.recordID, !leaveDeletions(sent: true).contains(id) else {
+                leaveSent(result)
                 continue
             }
             let outgoing = sent.removeValue(forKey: id)

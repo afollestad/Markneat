@@ -16,31 +16,31 @@ extension SharedNotesSync {
             // Fetched again whole once this Mac runs a version that reads them (`open`).
             store.update { $0.deferredAt = SyncBaseStore.version }
         }
+        for record in fetched.changed {
+            reattach(heldRoot(of: record))
+        }
         // A version agreed here already, as a whole fetch brings again, would set a change made here aside for nothing.
         let records = fetched.changed.filter { record in
             let agreed = record.changeTag != nil && store.base(record.id)?.changeTag == record.changeTag && store.entry(record.id) != nil
             return record.type.belongs(in: fetched.zone) && record.schemaVersion <= SyncBaseStore.version && !agreed
+                && !isLeavingShare(of: heldRoot(of: record))
         }
-        var deleted = Set(fetched.deleted)
+        let explicit = Set(fetched.deleted)
+        var deleted = explicit
+        stopLeaving(where: explicit.contains)
         if fetched.isWhole {
             let present = Set(fetched.changed.map(\.id))
             deleted.formUnion(store.baseIDs(in: fetched.zone).filter { !present.contains($0) && !isNew($0) })
             let skipped = Array(held.records.keys) + newer.keys
             deleted.formUnion(skipped.filter { $0.zone == fetched.zone && !present.contains($0) })
+            stopLeaving { $0.zone == fetched.zone && !present.contains($0) }
         }
         // Never applied, so nothing else drops them, and no later fetch says so again.
         for id in deleted {
             held.drop(id)
             newer[id] = nil
         }
-        var touched: Set<WorkspaceID> = []
-        // Notes first: a note's loss takes its media with it.
-        for id in deleted.sorted() where store.base(id)?.shareName != nil {
-            touched.formUnion(detach(id))
-        }
-        for id in deleted.sorted() where store.base(id) != nil {
-            touched.formUnion(removeMedium(id))
-        }
+        var touched = applyDeletions(deleted, explicit: explicit)
         var shares: [String: [SyncRecord]] = [:]
         for record in records {
             if let root = record.shareName != nil ? record.id.name : record.parent {
@@ -51,6 +51,19 @@ extension SharedNotesSync {
             touched.formUnion(applyShare(SyncRecordID(zone: fetched.zone, name: root), records))
         }
         claimsChanged(in: touched)
+    }
+
+    /// Lets go of what's `deleted`, the notes first, since a note's loss takes its media with it and one detached keeps
+    /// them: lost when a fetch said so (`explicit`), else detached. The workspaces whose claims changed.
+    private func applyDeletions(_ deleted: Set<SyncRecordID>, explicit: Set<SyncRecordID>) -> Set<WorkspaceID> {
+        var touched: Set<WorkspaceID> = []
+        for id in deleted.sorted() where store?.base(id)?.shareName != nil {
+            touched.formUnion(explicit.contains(id) ? loseShare(of: id) : detach(id))
+        }
+        for id in deleted.sorted() where store?.base(id) != nil && !(root(of: id).map(isDetached) ?? false) {
+            touched.formUnion(removeMedium(id))
+        }
+        return touched
     }
 
     /// What this account's shared records name as their editor (`outgoingRecord`).
@@ -67,8 +80,10 @@ extension SharedNotesSync {
         }
         var touched: Set<WorkspaceID> = []
         if wasWhole {
-            for zone in store.syncedZones.subtracting(deliveredZones).sorted(by: { $0.storageKey < $1.storageKey }) {
-                touched.formUnion(lose(zone))
+            // Zones holding only what waits count too, or it would wait on in a zone that's gone.
+            let waiting = held.records.keys.map(\.zone) + newer.keys.map(\.zone) + store.state.leaving.values.compactMap { $0.rootID?.zone }
+            for zone in store.syncedZones.union(waiting).subtracting(deliveredZones).sorted(by: { $0.storageKey < $1.storageKey }) {
+                touched.formUnion(detachShares(in: zone))
             }
             let refetchAsked = refetchAsked
             store.update { $0.needsRefetch = refetchAsked }
@@ -110,64 +125,10 @@ extension SharedNotesSync {
         claimsChanged(in: Set(sync.registry.workspaces.map(\.id)))
     }
 
-    /// Every share in `zone` ends, as when the zone left the shared database; the workspaces whose claims changed.
-    func lose(_ zone: SyncZone) -> Set<WorkspaceID> {
-        guard let store else {
-            return []
-        }
-        var touched: Set<WorkspaceID> = []
-        for id in store.baseIDs(in: zone).sorted() where store.base(id)?.shareName != nil {
-            touched.formUnion(detach(id))
-        }
-        store.forget(zone)
-        held.drop(in: zone)
-        newer = newer.filter { $0.key.zone != zone }
-        return touched
-    }
-
     func claimsChanged(in workspaces: Set<WorkspaceID>) {
         for workspace in workspaces.sorted(by: { $0.rawValue < $1.rawValue }) {
             sync.claimsChanged(in: workspace)
         }
-    }
-
-    /// Lets go of the note `root`'s share, keeping its files here as the person's own.
-    private func detach(_ root: SyncRecordID) -> Set<WorkspaceID> {
-        guard let store else {
-            return []
-        }
-        let workspace = placed(root)?.workspace
-        for id in store.baseIDs(in: root.zone) where id == root || store.base(id)?.parent == root.name {
-            store.setEntry(id, nil)
-            store.removeBase(id)
-        }
-        for (id, record) in held.records where id == root || id.zone == root.zone && record.parent == root.name {
-            held.drop(id)
-        }
-        newer = newer.filter { $0.value != root }
-        setPlaced(nil, of: root)
-        // Shared again, it goes where the person then chooses.
-        if sync.placement(of: root) != nil {
-            sync.setPlacement(nil, of: root)
-        }
-        return workspace.map { [$0] } ?? []
-    }
-
-    /// A medium that left its note's share: to the Trash unless it changed here, which keeps it as the person's own.
-    private func removeMedium(_ id: SyncRecordID) -> Set<WorkspaceID> {
-        guard let store, let base = store.base(id) else {
-            return []
-        }
-        let placement = root(of: id).flatMap(placed)
-        held.drop(id)
-        if let entry = store.entry(id), let placement, let folder = sync.registry.intactDirectory(for: placement.workspace) {
-            _ = sync.files(store, in: folder).trashUnchanged(id, entry: entry, agreed: .init(path: entry.path, digest: base.digest)) {
-                self.sync.host?.hasUnsavedEdits(at: $0) == true
-            }
-        }
-        store.setEntry(id, nil)
-        store.removeBase(id)
-        return placement.map { [$0.workspace] } ?? []
     }
 
     /// Applies one share's records, its note's first; the workspace whose claims changed, if any did.
@@ -200,15 +161,21 @@ extension SharedNotesSync {
             Self.relative(path, to: folder).map { here.isEmpty ? $0 : here + "/" + $0 }
         }
         let files = sync.files(store, in: folder)
-        var applied = false
+        var touched: Set<WorkspaceID> = []
         for record in records.sorted(by: { ($0.id == root ? 0 : 1, $0.id) < ($1.id == root ? 0 : 1, $1.id) }) {
             guard let path = Self.path(of: record), let target = local(path, noteFolder) else {
                 continue
             }
+            // A medium of a note placed in another workspace lands anew in this one.
+            if let before = self.root(of: record.id), before != root, placed(before)?.workspace != placement.workspace {
+                touched.formUnion(removeMedium(record.id))
+            }
             let landing = Landing(path: target, agreed: store.base(record.id)?.path.flatMap { path in agreedFolder.flatMap { local(path, $0) } })
-            applied = applyFile(record, ownerPath: path, at: landing, in: placement.workspace, files: files) || applied
+            if applyFile(record, ownerPath: path, at: landing, in: placement.workspace, files: files) {
+                touched.insert(placement.workspace)
+            }
         }
-        return applied ? [placement.workspace] : []
+        return touched
     }
 
     /// Where `root`'s files go, and its workspace's folder; `nil` until known. A new note goes where another of the
@@ -351,6 +318,7 @@ extension SharedNotesSync {
             guard let moved = files.move(path, to: target) else {
                 return false
             }
+            removeEmptiedFolders(above: [path], in: files.root, workspace: arrival.workspace)
             path = moved
             files.setEntry(arrival.id, path: moved)
         }

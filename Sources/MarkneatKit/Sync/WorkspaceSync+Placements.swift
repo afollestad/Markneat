@@ -109,11 +109,21 @@ extension WorkspaceSync {
         store.setBase(id, agreed)
         store.clearPending(id)
         store.update { $0.placements[id.name] = payload }
+        shared?.rejoin(root)
     }
 
-    /// Another Mac left the note, which this Mac lets go of too.
+    /// Another Mac left the note, or lost its share, which this Mac lets go of too.
     func placementDeleted(_ id: SyncRecordID) {
+        let root = store?.state.placements[id.name]?.rootID
         store?.clearPending(id)
         store?.update { $0.placements[id.name] = nil }
+        guard let root, let shared else {
+            return
+        }
+        if shared.keepsPlacement(of: root), let kept = shared.placed(root) {
+            setPlacement(kept, of: root)
+        } else {
+            shared.claimsChanged(in: shared.placementGone(root))
+        }
     }
 }

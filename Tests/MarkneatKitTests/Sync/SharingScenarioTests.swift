@@ -213,6 +213,41 @@ extension SharingScenario {
                 #expect(macP.read("Plan (Your Changes).md") == "# Mine\n")
             })
         ]),
+        SharingScenario(name: "A participant who joined by link loses the note as the link goes off", macs: withParticipant, steps: [
+            .write("![Map](Media/map.png)\n", "Trip/Plan.md", on: "Mac A"),
+            .write("map", "Trip/Media/map.png", on: "Mac A"),
+            Step(name: "P joins by link") { world in
+                let root = try #require(world.owner.fileID("Trip/Plan.md"))
+                let share = try #require(world.owner.share(root))
+                world.owner.setLink(.readWrite, of: share)
+                world.owner.acceptByLink(share, by: "participant")
+            },
+            Step(name: "The link goes off", action: { world in
+                let root = try #require(world.owner.fileID("Trip/Plan.md"))
+                try world.owner.setLink(nil, of: #require(world.owner.record(root)?.shareName))
+                world.expectedTrash["Mac P", default: []] += ["Plan.md", "map.png"]
+            }, expect: { world in
+                let macP = try world.mac("Mac P")
+                #expect(macP.files().keys.sorted() == ["Welcome.md"])
+                #expect(macP.folders().isEmpty)
+                #expect(macP.sync.issues.count == 1)
+            })
+        ]),
+        SharingScenario(name: "A participant leaves a shared note", macs: withParticipant, steps: [
+            .write("# Plan\n", "Plan.md", on: "Mac A"),
+            .share("Plan.md"),
+            Step(name: "P leaves", action: { world in
+                let macP = try world.mac("Mac P")
+                #expect(macP.sync.leaveSharedNote(at: macP.folder().appendingPathComponent("Plan.md")))
+                world.expectedTrash["Mac P", default: []].append("Plan.md")
+            }, expect: { world in
+                let root = try #require(world.owner.fileID("Plan.md"))
+                let share = try #require(world.owner.record(root)?.shareName)
+                #expect(world.owner.shares[share]?.participants["participant"]?.state == .left)
+                let text = try world.mac("Mac P").read("Plan.md")
+                #expect(text == nil)
+            })
+        ]),
         SharingScenario(name: "The owner moves a shared note to another workspace", macs: ownerMacs, steps: [
             .write("# Plan\n", "Plan.md", on: "Mac A"),
             Step(name: "A makes Work") { world in
