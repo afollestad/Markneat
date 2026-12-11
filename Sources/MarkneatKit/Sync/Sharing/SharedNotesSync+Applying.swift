@@ -185,12 +185,17 @@ extension SharedNotesSync {
         if let placement = placed(root) {
             return sync.registry.intactDirectory(for: placement.workspace).map { (placement, $0) }
         }
+        let noteFolder = (notePath as NSString).deletingLastPathComponent
+        let waiting = held.records.values.filter { heldRoot(of: $0) == root }
+        let paths = (records + waiting).compactMap { Self.path(of: $0).flatMap { Self.relative($0, to: noteFolder) } }
         if let agreed = sync.placement(of: root) {
             guard sync.isSyncable(agreed.workspace), let folder = sync.registry.intactDirectory(for: agreed.workspace) else {
                 return nil
             }
-            setPlaced(agreed, of: root)
-            return (agreed, folder)
+            // As `follow` puts it; a file no sync holds is taken for its own, as when this Mac lost its records (`placeNew`).
+            let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: agreed, folder: folder, adopting: true)
+            setPlaced(placement, of: root)
+            return (placement, folder)
         }
         guard mayPlace, sync.store?.state.wholeFetchApplied == true else {
             return nil
@@ -199,35 +204,58 @@ extension SharedNotesSync {
         guard sync.isSyncable(workspace), let folder = sync.registry.intactDirectory(for: workspace) else {
             return nil
         }
-        let noteFolder = (notePath as NSString).deletingLastPathComponent
-        let waiting = held.records.values.filter { heldRoot(of: $0) == root }
-        let paths = (records + waiting).compactMap { Self.path(of: $0).flatMap { Self.relative($0, to: noteFolder) } }
-        let placement = freePlacement(for: notePath, paths: paths, in: workspace, folder: folder)
+        let top = SharePlacement(workspace: workspace, folder: "")
+        let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: top, folder: folder)
         chosen[root] = nil
         setPlaced(placement, of: root)
         sync.setPlacement(placement, of: root)
         return (placement, folder)
     }
 
-    /// The top of `workspace`, whose folder is `folder`, or a new folder there named after the note at `notePath` should
-    /// any of `paths`, relative to the note's folder, land on something.
-    func freePlacement(for notePath: String, paths: [String], in workspace: WorkspaceID, folder: URL) -> SharePlacement {
-        guard paths.contains(where: { lands($0, in: folder, workspace: workspace) }) else {
-            return SharePlacement(workspace: workspace, folder: "")
+    /// `placement`, or a folder in it named after the note at `notePath` should any of `root`'s files, at `paths`
+    /// relative to the note's folder (else as recorded), land on something there, `adopting` one no sync holds; `folder`
+    /// is its workspace's.
+    func freePlacement(
+        for root: SyncRecordID, notePath: String, paths: [String]? = nil, at placement: SharePlacement, folder: URL, adopting: Bool = false
+    ) -> SharePlacement {
+        let inside = { (path: String) in placement.folder.isEmpty ? path : placement.folder + "/" + path }
+        let paths = paths ?? relativePaths(of: root).values.sorted()
+        let lands = { (path: String) in
+            self.lands(inside(path), in: folder, workspace: placement.workspace, except: root, adopting: adopting)
+        }
+        guard paths.contains(where: lands) else {
+            return placement
         }
         let stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension
-        return SharePlacement(workspace: workspace, folder: FileNames.unique(stem: stem, pathExtension: "", in: folder).lastPathComponent)
+        // The folder made for it there already, which its files hold.
+        if let placed = placed(root), placed.workspace == placement.workspace, !placed.folder.isEmpty,
+           (placed.folder as NSString).deletingLastPathComponent == placement.folder,
+           FileNames.isVariant((placed.folder as NSString).lastPathComponent, of: stem) {
+            return placed
+        }
+        let parent = placement.folder.isEmpty ? folder : folder.appendingPathComponent(placement.folder, isDirectory: true)
+        return SharePlacement(
+            workspace: placement.workspace, folder: inside(FileNames.unique(stem: stem, pathExtension: "", in: parent).lastPathComponent)
+        )
     }
 
-    /// Whether a file at `path` would land on an item there, or on a claimed file, or need a folder where a file is.
-    private func lands(_ path: String, in folder: URL, workspace: WorkspaceID) -> Bool {
-        let claimed = Set(entries(in: workspace).values.map { $0.path.lowercased() })
+    /// Whether a file at `path` would land on an item there, but for a file no sync holds when `adopting`, or on a
+    /// claimed file, or need a folder where a file is; `root`'s own files, which go, aren't in the way.
+    private func lands(_ path: String, in folder: URL, workspace: WorkspaceID, except root: SyncRecordID, adopting: Bool) -> Bool {
+        let entries = entries(in: workspace)
+        let own = Set(entries.filter { self.root(of: $0.key) == root }.values.map { $0.path.lowercased() })
+        let claimed = Set(entries.values.map { $0.path.lowercased() }).subtracting(own)
         let parts = path.split(separator: "/").map(String.init)
         return parts.indices.contains { index in
             let prefix = parts[...index].joined(separator: "/")
             var isFolder: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: folder.appendingPathComponent(prefix).path, isDirectory: &isFolder)
-            return index == parts.count - 1 ? exists || claimed.contains(prefix.lowercased()) : exists && !isFolder.boolValue
+                && !own.contains(prefix.lowercased())
+            guard index == parts.count - 1 else {
+                return exists && !isFolder.boolValue
+            }
+            let adopted = adopting && !isFolder.boolValue && !sync.holdsItem(at: prefix, in: workspace)
+            return exists && !adopted || claimed.contains(prefix.lowercased())
         }
     }
 

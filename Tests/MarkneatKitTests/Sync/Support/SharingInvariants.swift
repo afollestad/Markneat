@@ -15,6 +15,7 @@ enum SharingInvariants {
             + refusedEditsStayWithTheirAccount(world)
             + sharesHoldTheirMedia(world)
             + nothingIsHeldBackUnexpectedly(world)
+            + accountsMacsAgreeOnPlacements(world)
     }
 
     /// Participants reach only files, each written at the shared schema version, and none names a Mac as its editor.
@@ -212,6 +213,25 @@ enum SharingInvariants {
             let expected = world.expectedDeferrals[mac.name] ?? []
             return deferred == expected ? nil : "held back: \(mac.name) holds back \(deferred.map(\.rawValue).sorted())"
         }
+    }
+
+    /// An account's Macs hold the same placements, and each puts a note in the workspace its placement names, where that
+    /// workspace syncs there.
+    static func accountsMacsAgreeOnPlacements(_ world: SharingWorld) -> [String] {
+        var violations: [String] = []
+        for macs in Dictionary(grouping: world.macs, by: { $0.cloud.ownerName }).values {
+            for mac in macs where mac.sync.placements != macs[0].sync.placements {
+                violations.append("placements: \(mac.name)'s differ from \(macs[0].name)'s")
+            }
+            for mac in macs {
+                for (root, agreed) in mac.sync.placements.sorted(by: { $0.key < $1.key }) where mac.sync.isSyncable(agreed.workspace) {
+                    if let placed = mac.sync.shared?.placed(root), placed.workspace != agreed.workspace {
+                        violations.append("placements: \(mac.name) holds \(root) in \(placed.workspace.rawValue)")
+                    }
+                }
+            }
+        }
+        return violations
     }
 
     /// The files at or below `root`'s folder that its content shows, as the server holds both.

@@ -46,9 +46,14 @@ extension SharedNotesSync {
             guard let from = placed(root)?.workspace, detached.contains(from) else {
                 continue
             }
-            let touched = relocate(root, to: target)
+            guard let notePath = store?.base(root)?.path, let folder = sync.registry.intactDirectory(for: target) else {
+                continue
+            }
+            let placement = freePlacement(for: root, notePath: notePath, at: SharePlacement(workspace: target, folder: ""), folder: folder)
+            let touched = relocate(root, to: placement)
             emptied.formUnion(touched.subtracting([target]))
             claimsChanged(in: touched)
+            sync.setPlacement(placement, of: root)
         }
         let name = { (id: WorkspaceID) in self.sync.registry.workspace(id).map { "“\($0.name)”" } ?? "a workspace" }
         for workspace in emptied.sorted(by: { $0.rawValue < $1.rawValue }) {
@@ -56,47 +61,8 @@ extension SharedNotesSync {
         }
     }
 
-    /// Moves `root`'s files into `workspace` at their paths relative to its note's folder as its owner keeps them, under a
-    /// folder named after the note should any land on something there. The workspaces whose claims changed.
-    func relocate(_ root: SyncRecordID, to workspace: WorkspaceID) -> Set<WorkspaceID> {
-        guard let store, let from = placed(root), let notePath = store.base(root)?.path,
-              let source = sync.registry.intactDirectory(for: from.workspace),
-              let destination = sync.registry.intactDirectory(for: workspace) else {
-            return []
-        }
-        let noteFolder = (notePath as NSString).deletingLastPathComponent
-        var paths: [SyncRecordID: String] = [:]
-        for id in members(of: root) {
-            paths[id] = store.base(id)?.path.flatMap { Self.relative($0, to: noteFolder) }
-        }
-        let placement = freePlacement(for: notePath, paths: paths.values.sorted(), in: workspace, folder: destination)
-        let inFolder = { (folder: String, path: String) in folder.isEmpty ? path : folder + "/" + path }
-        // Where each moved file was placed, not where it was: the folders the person moved one into are theirs.
-        var vacated: [String] = []
-        for (id, path) in paths.sorted(by: { $0.key < $1.key }) {
-            guard var entry = store.entry(id) else {
-                continue
-            }
-            let target = inFolder(placement.folder, path)
-            let url = destination.appendingPathComponent(target)
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
-                vacated.append(inFolder(from.folder, path))
-            }
-            // One that didn't move is missed there, and fetched again (`claimsFound`).
-            entry.path = target
-            store.setEntry(id, entry)
-        }
-        removeEmptiedFolders(above: vacated, in: source, workspace: from.workspace)
-        setPlaced(placement, of: root)
-        // At once: moved files that a crash left recorded where they were would go up as the person's own.
-        store.save()
-        sync.setPlacement(placement, of: root)
-        return [from.workspace, workspace]
-    }
-
     /// The notes placed on this Mac.
-    private var placedRoots: [SyncRecordID] {
+    var placedRoots: [SyncRecordID] {
         (store?.state.placed.values.compactMap(\.rootID) ?? []).sorted()
     }
 }

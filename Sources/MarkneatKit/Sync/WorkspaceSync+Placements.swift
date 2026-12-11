@@ -106,10 +106,14 @@ extension WorkspaceSync {
             transport.enqueue([pending.isDeletion ? .delete(id) : .save(id)])
             return
         }
+        let before = store.state.placements[id.name]
         store.setBase(id, agreed)
         store.clearPending(id)
         store.update { $0.placements[id.name] = payload }
         shared?.rejoin(root)
+        if payload != before {
+            shared?.follow(root)
+        }
     }
 
     /// Another Mac left the note, or lost its share, which this Mac lets go of too.

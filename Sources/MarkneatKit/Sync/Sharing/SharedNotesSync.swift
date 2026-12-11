@@ -111,6 +111,10 @@ final class SharedNotesSync {
             transport.resetState()
         }
         relocateKeptApart()
+        // A placement can arrive before the workspace it names.
+        for root in placedRoots where sync.placement(of: root).map({ $0.workspace != placed(root)?.workspace }) == true {
+            follow(root)
+        }
         refetchAsked = false
         mayPlace = placing
         defer { mayPlace = false }
