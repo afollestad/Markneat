@@ -59,7 +59,7 @@ struct ICloudSettingsPage: View {
         + "Folders opened from elsewhere on your Mac stay on it."
 
     private static let settingsHelp = "Appearance, spelling, and Show All Files. Text size, column width, and update "
-        + "checks stay with each Mac."
+        + "checks stay with each device."
 
     static func expiryMessage(_ date: Date) -> String {
         "This copy of Markneat stops opening after \(date.formatted(date: .abbreviated, time: .omitted)), when its iCloud "
@@ -77,7 +77,7 @@ private struct ICloudActions: View {
                 .help("Where you sign in to iCloud, or delete Markneat's data from it")
             if model.backupDirectory != nil {
                 Button("Show Backup in Finder") { model.showBackup() }
-                    .help("The copy of your iCloud workspaces made before this Mac first synced")
+                    .help("The copy of your iCloud workspaces made before this device first synced")
             }
             Spacer(minLength: 0)
             Button("Sync Now") { model.syncNow() }
@@ -104,7 +104,7 @@ private struct ICloudStatusView: View {
     var body: some View {
         switch status {
         case .unavailable:
-            Text("This build of Markneat can't use iCloud.")
+            Text(SyncAvailability.unavailableReason)
                 .foregroundStyle(.secondary)
         case .off:
             Text("Off")
@@ -130,9 +130,9 @@ private struct ICloudStatusView: View {
             Text("Paused: a different iCloud account is signed in.")
                 .foregroundStyle(.orange)
         case .stopped(.dataDeleted):
-            SettingsErrorLabel("Markneat's iCloud data was deleted, so sync turned off. Turning it on uploads this Mac's workspaces again.")
+            SettingsErrorLabel("Markneat's iCloud data was deleted, so sync turned off. Turning it on uploads this device's workspaces again.")
         case .stopped(.encryptionReset):
-            SettingsErrorLabel("Your iCloud encrypted data was reset, so sync turned off. Turning it on uploads this Mac's workspaces again.")
+            SettingsErrorLabel("Your iCloud encrypted data was reset, so sync turned off. Turning it on uploads this device's workspaces again.")
         case .failed(let message):
             SettingsErrorLabel(message)
         }
@@ -155,16 +155,16 @@ private struct ICloudAccountChoice: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button("Start Fresh") { model.resolveAccountChange(.startFresh) }
-                        .help("Moves this Mac's workspaces to the Trash, keeping a backup, and downloads this account's")
+                        .help("Moves this device's workspaces to the Trash, keeping a backup, and downloads this account's")
                     Button("Merge") { model.resolveAccountChange(.merge) }
-                        .help("Syncs this Mac's workspaces into this account, with what it already holds")
+                        .help("Syncs this device's workspaces into this account, with what it already holds")
                 }
             }
         }
     }
 
-    static let explanation = "This Mac's iCloud workspaces last synced with another iCloud account. Merge them into this "
-        + "one, or start fresh with only this account's: this Mac's go to the Trash, and a backup of them stays in Settings."
+    static let explanation = "This device's iCloud workspaces last synced with another iCloud account. Merge them into this "
+        + "one, or start fresh with only this account's: this device's go to the Trash, and a backup of them stays in Settings."
 }
 
 /// The workspaces that stay on this Mac and no longer sync, each of which can sync again.
@@ -174,14 +174,14 @@ private struct ICloudKeptWorkspaces: View {
 
     static func explanation(count: Int) -> String {
         count == 1
-            ? "This workspace stays on this Mac and no longer syncs: it was deleted on another Mac, or it disappeared from "
+            ? "This workspace stays on this device and no longer syncs: it was deleted on another device, or it disappeared from "
                 + "iCloud. Sync Again syncs it again, merging it with what iCloud holds of it."
-            : "These workspaces stay on this Mac and no longer sync: they were deleted on another Mac, or they disappeared "
+            : "These workspaces stay on this device and no longer sync: they were deleted on another device, or they disappeared "
                 + "from iCloud. Sync Again syncs one again, merging it with what iCloud holds of it."
     }
 
     var body: some View {
-        SettingsFormSection("Kept on This Mac") {
+        SettingsFormSection("Kept on This Device") {
             SettingsFormRow {
                 Text(Self.explanation(count: workspaces.count))
                     .font(.callout)
@@ -193,7 +193,7 @@ private struct ICloudKeptWorkspaces: View {
                     SettingsResponsiveControlRow(workspace.name, horizontalControlSizing: .intrinsic) {
                         Button("Sync Again") { model.syncAgain(workspace.id) }
                             .disabled(!model.syncsWorkspaces)
-                            .help("Syncs “\(workspace.name)” to your other Macs again")
+                            .help("Syncs “\(workspace.name)” to your other devices again")
                             .accessibilityLabel("Sync Again, \(workspace.name)")
                     }
                 }
@@ -208,12 +208,12 @@ private struct ICloudDeletionChoice: View {
     let workspace: InternalWorkspace
 
     static func explanation(_ name: String) -> String {
-        "Another Mac deleted “\(name)”. Move it to the Trash here too, where Finder can put it back, or keep it on this "
-            + "Mac, out of sync?"
+        "Another device deleted “\(name)”. Move it to the Trash here too, where Finder can put it back, or keep it on this "
+            + "device, out of sync?"
     }
 
     var body: some View {
-        SettingsFormSection("Deleted on Another Mac") {
+        SettingsFormSection("Deleted on Another Device") {
             SettingsFormRow {
                 Text(Self.explanation(workspace.name))
                     .font(.callout)
@@ -223,7 +223,7 @@ private struct ICloudDeletionChoice: View {
             SettingsFormRow(showsDivider: false) {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    Button("Keep on This Mac") { model.confirmDeletion(of: workspace.id, false) }
+                    Button("Keep on This Device") { model.confirmDeletion(of: workspace.id, false) }
                     Button("Move to Trash", role: .destructive) { model.confirmDeletion(of: workspace.id, true) }
                 }
             }

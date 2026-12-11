@@ -36,7 +36,7 @@ extension ICloudSyncModelTests {
         #expect(accepts == 1)
         // The stub's iCloud holds no shares, so nothing arrives.
         #expect(url == nil)
-        #expect(app.system.notices == ["“Plan” isn't on this Mac yet. It appears in “Work” once iCloud sync brings it."])
+        #expect(app.system.notices == ["“Plan” isn't on this device yet. It appears in “Work” once iCloud sync brings it."])
         #expect(app.system.waits.isEmpty)
         sync.stop()
     }
@@ -120,7 +120,7 @@ extension ICloudSyncModelTests {
         _ = await model.receive(invitation(owner: true), suggesting: nil, in: nil)
 
         #expect(app.system.workspaceQuestions.isEmpty)
-        #expect(app.system.notices == ["“Plan” isn't on this Mac yet. It's your own note, which iCloud sync brings here."])
+        #expect(app.system.notices == ["“Plan” isn't on this device yet. It's your own note, which iCloud sync brings here."])
     }
 
     @Test
@@ -157,7 +157,7 @@ extension ICloudSyncModelTests {
 
         #expect(app.system.workspaceQuestions.isEmpty)
         #expect(accepts == 1, "Accepted again, as after being taken out and invited back")
-        #expect(app.system.notices == ["“Plan” isn't on this Mac yet. It appears in “Work” once iCloud sync brings it."])
+        #expect(app.system.notices == ["“Plan” isn't on this device yet. It appears in “Work” once iCloud sync brings it."])
 
         // Opened again from the link as it launches Markneat, before sync connects.
         sync.stop()
@@ -187,7 +187,7 @@ extension ICloudSyncModelTests {
             FakeSystem.WorkspaceQuestion(title: "Plan", offered: ["Work"], suggested: work.id, turningOnSync: true)
         ])
         #expect(model.syncsWorkspaces)
-        #expect(app.system.notices == ["“Plan” isn't on this Mac yet. It appears in “Work” once iCloud sync brings it."])
+        #expect(app.system.notices == ["“Plan” isn't on this device yet. It appears in “Work” once iCloud sync brings it."])
         sync.stop()
     }
 

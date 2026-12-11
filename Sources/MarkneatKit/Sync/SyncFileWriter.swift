@@ -34,17 +34,17 @@ struct SyncFileWriter {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try CoordinatedFiles.write(data, to: url)
         } catch {
-            report("Markneat couldn't save “\(url.lastPathComponent)” from another Mac. It tries again with the next sync.")
+            report("Markneat couldn't save “\(url.lastPathComponent)” from another device. It tries again with the next sync.")
             return false
         }
         setEntry(id, path: path, digest: SyncDigest.of(data))
         return true
     }
 
-    /// Saves `data`, `mac`'s version of the file at `path`, beside it as "Name (Conflict from Mac)", returning the copy's
+    /// Saves `data`, `editor`'s version of the file at `path`, beside it as "Name (Conflict from <editor>)", returning the copy's
     /// path, which has no record yet; `nil` when it couldn't be written.
-    func writeConflictCopy(_ data: Data, beside path: String, from mac: String?) -> String? {
-        writeCopy(data, beside: path, labeled: Self.conflictLabel(from: mac))
+    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?) -> String? {
+        writeCopy(data, beside: path, labeled: Self.conflictLabel(from: editor))
     }
 
     /// Saves `data` beside the file at `path` as "Name (label)", returning the copy's path; `nil` when it couldn't be
@@ -62,9 +62,9 @@ struct SyncFileWriter {
         return ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
     }
 
-    /// Whether a conflict copy from `mac` holding `digest` is beside `path` already (`writeConflictCopy`).
-    func hasConflictCopy(of digest: String, beside path: String, from mac: String?) -> Bool {
-        hasCopy(of: digest, beside: path, labeled: Self.conflictLabel(from: mac))
+    /// Whether a conflict copy from `editor` holding `digest` is beside `path` already (`writeConflictCopy`).
+    func hasConflictCopy(of digest: String, beside path: String, from editor: String?) -> Bool {
+        hasCopy(of: digest, beside: path, labeled: Self.conflictLabel(from: editor))
     }
 
     /// Whether a copy labeled `label` holding `digest` is beside `path` already (`writeCopy`).
@@ -78,12 +78,12 @@ struct SyncFileWriter {
         }
     }
 
-    /// "Conflict from Mac", the name shortened; a Mac's name can hold `/` or `:`, which a file name can't.
-    static func conflictLabel(from mac: String?) -> String {
-        var name = (mac ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    /// "Conflict from <editor>", the name shortened; a device's or person's name can hold `/` or `:`, which a file name can't.
+    static func conflictLabel(from editor: String?) -> String {
+        var name = (editor ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty {
-            name = "Another Mac"
+            name = "another device"
         }
         while name.utf8.count > 60 {
             name.removeLast()
@@ -115,7 +115,7 @@ struct SyncFileWriter {
             try CoordinatedFiles.move(source, to: target)
             return destination
         } catch {
-            report("Markneat couldn't move “\(source.lastPathComponent)” as another Mac did. It tries again with the next sync.")
+            report("Markneat couldn't move “\(source.lastPathComponent)” as another device did. It tries again with the next sync.")
             return nil
         }
     }

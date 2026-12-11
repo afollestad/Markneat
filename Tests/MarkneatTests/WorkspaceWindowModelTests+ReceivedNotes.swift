@@ -102,7 +102,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.trashTitle(for: "Mine.md") == "Move to Trash…")
         #expect(window.trashQuestion("Trips/Plan.md") == TrashQuestion(
             title: "Leave “Plan”?",
-            message: "It moves to the Trash on all your Macs, and changes to it stop reaching you. You can't undo this.",
+            message: "It moves to the Trash on all your devices, and changes to it stop reaching you. You can't undo this.",
             action: "Leave"
         ))
 
@@ -132,7 +132,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.trashQuestion("Trips") == TrashQuestion(
             title: "Move “Trips” to the Trash?",
             message: "It and everything in it move to the Trash. You'll also leave the note in it that's shared with you, which moves "
-                + "to the Trash on all your Macs. You can undo this for the rest.",
+                + "to the Trash on all your devices. You can undo this for the rest.",
             action: "Move to Trash"
         ))
         #expect(window.deleteWorkspaceMessage(.notes)

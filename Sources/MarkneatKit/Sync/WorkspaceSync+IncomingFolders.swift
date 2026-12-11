@@ -38,7 +38,7 @@ extension WorkspaceSync {
             return false
         }
         guard SyncFileWriter.isValidPath(payload.path) else {
-            report("A folder from another Mac has a name Markneat can't use here, so it was skipped.")
+            report("A folder from another device has a name Markneat can't use here, so it was skipped.")
             return false
         }
         let id = record.id
@@ -62,7 +62,7 @@ extension WorkspaceSync {
             if Self.isFolder(current), !FileNames.isTaken(target, excluding: current) {
                 try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 guard (try? CoordinatedFiles.move(current, to: target)) != nil else {
-                    report("Markneat couldn't move “\(current.lastPathComponent)” as another Mac did. It tries again with the next sync.")
+                    report("Markneat couldn't move “\(current.lastPathComponent)” as another device did. It tries again with the next sync.")
                     refetchAfterFailure()
                     return false
                 }
@@ -77,7 +77,7 @@ extension WorkspaceSync {
             return moved
         }
         guard (try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)) != nil else {
-            report("Markneat couldn't make the folder “\(target.lastPathComponent)” from another Mac. It tries again with the next sync.")
+            report("Markneat couldn't make the folder “\(target.lastPathComponent)” from another device. It tries again with the next sync.")
             refetchAfterFailure()
             return moved
         }

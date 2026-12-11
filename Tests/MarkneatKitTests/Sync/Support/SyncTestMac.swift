@@ -55,7 +55,7 @@ final class SyncTestMac {
             transport: transport,
             directory: profile.syncDirectory,
             trash: profile.trash,
-            macName: name,
+            deviceName: name,
             personName: personName,
             monitorFactory: nil,
             now: { [unowned self] in cloud.now().addingTimeInterval(clockOffset) },

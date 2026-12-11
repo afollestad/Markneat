@@ -3,7 +3,7 @@ import Foundation
 /// What a session does when its file changes, moves, or goes away underneath it.
 extension DocumentSession {
     /// Compares the file on disk with the document and waits until the result is applied: a reload, or a conflict when
-    /// another app changed it under unsaved edits. A workspace's FSEvents monitor can call it for writers that bypass
+    /// another app changed it under unsaved edits. A workspace's change monitor can call it for writers that bypass
     /// file coordination; the presenter's own notices request checks without waiting.
     public func checkDisk() async {
         guard let check = requestDiskCheck() else {

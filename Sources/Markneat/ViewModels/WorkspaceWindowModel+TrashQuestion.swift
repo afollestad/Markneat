@@ -15,15 +15,15 @@ extension WorkspaceWindowModel {
         if receivedNote(at: path) != nil {
             return TrashQuestion(
                 title: "Leave “\((name as NSString).deletingPathExtension)”?",
-                message: "It moves to the Trash on all your Macs, and changes to it stop reaching you. You can't undo this.",
+                message: "It moves to the Trash on all your devices, and changes to it stop reaching you. You can't undo this.",
                 action: "Leave"
             )
         }
         let leaving = services.iCloud.receivedNotes(at: path, in: workspace).count
         let leaves = switch leaving {
         case 0: ""
-        case 1: " You'll also leave the note in it that's shared with you, which moves to the Trash on all your Macs."
-        default: " You'll also leave the \(leaving) notes in it that are shared with you, which move to the Trash on all your Macs."
+        case 1: " You'll also leave the note in it that's shared with you, which moves to the Trash on all your devices."
+        default: " You'll also leave the \(leaving) notes in it that are shared with you, which move to the Trash on all your devices."
         }
         if let stopsSharing = trashStopsSharing(path) {
             return TrashQuestion(title: stopsSharing.message, message: stopsSharing.detail + leaves, action: "Stop Sharing")

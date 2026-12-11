@@ -312,7 +312,7 @@ extension WorkspaceSync {
             // A file whose content can't go still lets go of a leaving note, whose deletion waits for it (`leavingRecord`).
             let leaves = !entry.isFolder && leavesShare(id)
             if !entry.isFolder, entry.digest == nil {
-                report("“\((entry.path as NSString).lastPathComponent)” is larger than 50 MB, so it stays on this Mac.")
+                report("“\((entry.path as NSString).lastPathComponent)” is larger than 50 MB, so it stays on this device.")
                 guard leaves else {
                     continue
                 }
@@ -464,7 +464,7 @@ extension WorkspaceSync {
         let base = store.base(id)
         let prior = base == nil ? store.priorDigest(of: entry.path, in: id.zone) : nil
         let file = SyncPayloads.File(
-            path: entry.path, digest: read.digest, size: size, editedOn: isShared(id) ? sharingName : macName,
+            path: entry.path, digest: read.digest, size: size, editedOn: isShared(id) ? sharingName : deviceName,
             basedOn: base?.digest ?? prior, origin: base?.origin ?? prior, placedAt: entry.path == base?.path ? base?.placedAt : nil
         )
         return (

@@ -120,7 +120,7 @@ struct ICloudSyncModelTests {
         sync.status = .upToDate(.now)
         sync.awaitingConfirmation = [work.id]
         #expect(SidebarSyncStatus.symbol(for: model) == "exclamationmark.icloud")
-        #expect(SidebarSyncStatus.description(of: model).contains("deleted on another Mac"))
+        #expect(SidebarSyncStatus.description(of: model).contains("deleted on another device"))
     }
 
     @Test

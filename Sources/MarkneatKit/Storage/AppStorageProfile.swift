@@ -11,6 +11,8 @@ public struct AppStorageProfile: @unchecked Sendable {
     public let preferences: any Preferences
     /// Only ephemeral profiles may be wiped; `cleanUp()` refuses everything else.
     public let isEphemeral: Bool
+    /// Deletions wait in Markneat's own Recently Deleted (`RecentlyDeletedTrash`), for a container with no Trash.
+    private(set) var keepsRecentlyDeleted = false
 
     /// Scoped by bundle identifier, so "Markneat Dev" (`com.afollestad.markneat.debug`) keeps its own Application Support
     /// folder and preferences domain beside the release build's.
@@ -19,6 +21,21 @@ public struct AppStorageProfile: @unchecked Sendable {
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true),
             preferences: UserDefaults.standard,
             isEphemeral: false
+        )
+    }
+
+    /// An iOS build's storage, in its App Group's container and preferences, which its extensions can share; `nil` when
+    /// the build isn't entitled to the group.
+    public static func appGroup(_ identifier: String) -> AppStorageProfile? {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier),
+              let preferences = UserDefaults(suiteName: identifier) else {
+            return nil
+        }
+        return AppStorageProfile(
+            applicationSupportDirectory: container.appendingPathComponent("Library/Application Support", isDirectory: true),
+            preferences: preferences,
+            isEphemeral: false,
+            keepsRecentlyDeleted: true
         )
     }
 
@@ -132,10 +149,25 @@ public struct AppStorageProfile: @unchecked Sendable {
         applicationSupportDirectory.appendingPathComponent("Sync", isDirectory: true)
     }
 
-    /// Where deletions go: the real Trash for production, and a folder of the profile's own for ephemeral profiles,
-    /// whose deletions would otherwise fill the developer's Trash.
+    /// Where deletions go: the real Trash on the Mac, Recently Deleted for an App Group's storage, and a folder of the
+    /// profile's own for ephemeral profiles, whose deletions would otherwise fill the developer's Trash.
     public var trash: any FileTrashing {
-        isEphemeral ? DirectoryTrash(directory: applicationSupportDirectory.appendingPathComponent("Trash", isDirectory: true)) : SystemTrash()
+        if isEphemeral {
+            DirectoryTrash(directory: applicationSupportDirectory.appendingPathComponent("Trash", isDirectory: true))
+        } else if keepsRecentlyDeleted {
+            recentlyDeleted
+        } else {
+            SystemTrash()
+        }
+    }
+
+    /// Recently Deleted, for a profile that keeps one; outside `workspacesDirectory`, so sync never lists it.
+    public var recentlyDeleted: RecentlyDeletedTrash {
+        RecentlyDeletedTrash(
+            directory: applicationSupportDirectory.appendingPathComponent("Recently Deleted", isDirectory: true),
+            ownRoot: applicationSupportDirectory,
+            provider: SystemTrash()
+        )
     }
 
     private static var userApplicationSupportDirectory: URL {

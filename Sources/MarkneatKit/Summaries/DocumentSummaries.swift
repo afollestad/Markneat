@@ -163,7 +163,7 @@ public final class DocumentSummaries {
         touch(path)
     }
 
-    /// A window's FSEvents batch: a shown file checks again once it has gone `quietPeriod` without changing, and a
+    /// A window's batch of change events: a shown file checks again once it has gone `quietPeriod` without changing, and a
     /// file that went away is forgotten.
     public func filesChanged(_ events: [WorkspaceFileEvent]) {
         // Matched by each file's folders against the batch's paths: a checkout's thousands of events times every kept
@@ -181,7 +181,8 @@ public final class DocumentSummaries {
             return
         }
         let count = entries.count + kept.count
-        for path in entries.keys where watchers[path] == nil && Self.isUnder(path, any: gone) {
+        // A trashed entry waits for Put Back, which a monitor that hears the trash as a deletion would otherwise forestall.
+        for (path, entry) in entries where watchers[path] == nil && entry.trashes == 0 && Self.isUnder(path, any: gone) {
             entries[path] = nil
         }
         // `kept` holds no paths to match a folder's files by: theirs age out instead.
@@ -245,8 +246,8 @@ public final class DocumentSummaries {
         }
     }
 
-    /// Markneat moved the item at real path `path` to the Trash, which FSEvents reports as a rename: the summaries this
-    /// launch has of its files leave the disk now, rather than lingering until newer ones push them out.
+    /// Markneat moved the item at real path `path` to the Trash: the summaries this launch has of its files leave the disk
+    /// now, rather than lingering until newer ones push them out.
     public func itemTrashed(at path: String) {
         adopt(path)
         countTrashes(under: path) { $0 += 1 }

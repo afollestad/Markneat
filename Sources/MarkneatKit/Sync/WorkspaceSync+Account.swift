@@ -23,11 +23,22 @@ extension WorkspaceSync {
             transport: CloudKitSyncTransport(stagingDirectory: staging),
             directory: profile.syncDirectory,
             trash: profile.trash,
-            macName: machine.macName(),
+            deviceName: machine.deviceName(),
             personName: machine.personName,
             monitorFactory: machine.monitorFactory,
             sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared)
         )
+    }
+
+    func accountReadFailed(_ error: any Error) {
+        if case SyncTransportError.unentitled = error {
+            SyncLog.logger.error("This build can't use the iCloud container")
+            status = .unavailable
+        } else {
+            SyncLog.logger.error("Couldn't read the iCloud account")
+            needsReconnect = true
+            status = .failed("Markneat couldn't reach iCloud. It tries again with the next sync.")
+        }
     }
 
     /// After another account signed in: merges this Mac's workspaces into it, or sets them aside for its own.

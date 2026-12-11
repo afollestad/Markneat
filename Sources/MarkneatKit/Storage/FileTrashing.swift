@@ -1,6 +1,7 @@
 import Foundation
 
-/// Moves deleted files and folders to the Trash, so every deletion Markneat makes can be undone in Finder.
+/// Moves deleted files and folders to a Trash, so every deletion Markneat makes can be undone: in Finder, or on iOS in
+/// Recently Deleted (`RecentlyDeletedTrash`).
 ///
 /// Deletion is coordinated, so a `DocumentSession` presenting the item (or anything inside a folder) hears about it
 /// before it goes. Tests inject `DirectoryTrash`; the system one would fill the developer's real Trash.

@@ -11,7 +11,7 @@ struct SyncDeviceTests {
     func theLaunchArgumentNamesTheDevice() throws {
         let device = try #require(SyncDevice(arguments: ["/Markneat Dev.app/Contents/MacOS/Markneat", "-SyncDevice", "2"]))
         #expect(device.number == 2)
-        #expect(device.macNameSuffix == " (2)")
+        #expect(device.deviceNameSuffix == " (2)")
         #expect(SyncDevice(arguments: ["/Markneat Dev.app/Contents/MacOS/Markneat"]) == nil)
     }
 

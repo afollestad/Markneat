@@ -203,6 +203,22 @@ extension DocumentSummariesTests {
         #expect(storedLines(in: folder).count == 1)
     }
 
+    /// A file presenter hears a trash as a deletion, not the rename FSEvents reports.
+    @Test
+    func aFolderPutBackAfterItsDeletionIsHeardKeepsItsLines() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+
+        let summaries = makeSummaries(in: folder)
+        _ = summaries.summary(for: node("A.md"))
+        summaries.itemTrashed(at: "/w")
+        summaries.filesChanged([WorkspaceFileEvent(path: "/w", flags: [.removed, .isDirectory])])
+        summaries.itemPutBack(at: "/w")
+        await summaries.flush()
+        #expect(storedLines(in: folder).count == 1)
+    }
+
     /// Undo puts the folder back, the note trashed before it still in the Trash.
     @Test
     func aNoteTrashedBeforeItsFolderStaysOffDisk() async throws {

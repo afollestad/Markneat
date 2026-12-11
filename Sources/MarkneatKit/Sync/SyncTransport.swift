@@ -77,6 +77,11 @@ struct SyncFetchedZone: Equatable, Sendable {
     var isWhole = false
 }
 
+enum SyncTransportError: Error {
+    /// The build is signed without the container (an iOS build's `CKError.missingEntitlement`), so sync can't run in it.
+    case unentitled
+}
+
 /// The iCloud side of sync: `CloudKitSyncTransport` in the app, an in-memory server in tests. A fetched record whose
 /// type or fields this version can't read arrives as one from a newer version (`SyncRecord.schemaVersion`), never
 /// dropped.
@@ -84,7 +89,8 @@ struct SyncFetchedZone: Equatable, Sendable {
 protocol SyncTransport: AnyObject {
     /// Told nothing once set to `nil`, which stopping does.
     var delegate: (any SyncTransportDelegate)? { get set }
-    /// The signed-in account's stable identifier, or `nil` when no account is signed in; throws when it can't be read.
+    /// The signed-in account's stable identifier, or `nil` when no account is signed in; throws when it can't be read,
+    /// `SyncTransportError.unentitled` when this build can never read it.
     func accountID() async throws -> String?
     /// Begins syncing `account`, as `accountID()` read it, from `state`, what `transport(didUpdateState:)` last reported,
     /// replacing whatever ran for a previous account, whose results are never reported after. It may read the server

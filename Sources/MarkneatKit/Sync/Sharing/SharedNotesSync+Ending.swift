@@ -171,7 +171,7 @@ extension SharedNotesSync {
             let name = (path as NSString).lastPathComponent
             let kept = FileManager.default.fileExists(atPath: folder.appendingPathComponent(path).path)
             sync.report(kept
-                ? "“\(name)” is no longer shared with you. Your changes to it stay on this Mac."
+                ? "“\(name)” is no longer shared with you. Your changes to it stay on this device."
                 : "“\(name)” is no longer shared with you, so it was moved to the Trash.")
         }
         return touched

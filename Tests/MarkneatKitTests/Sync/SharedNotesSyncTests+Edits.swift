@@ -182,7 +182,7 @@ extension SharedNotesSyncTests {
         await macA.sync()
         await macB.sync()
 
-        #expect(macB.read("Plan (Conflict from Another Mac).md") == "# Plan\nA\n")
+        #expect(macB.read("Plan (Conflict from another device).md") == "# Plan\nA\n")
     }
 
     @Test

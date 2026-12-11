@@ -129,7 +129,7 @@ final class CloudKitSyncTransport: SyncTransport {
             }
         } catch {
             SyncLog.logger.error("Reading the account failed (error \(CloudKitRecords.code(of: error), privacy: .public))")
-            throw error
+            throw (error as? CKError)?.code == .missingEntitlement ? SyncTransportError.unentitled : error
         }
     }
 

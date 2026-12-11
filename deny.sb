@@ -1,0 +1,3 @@
+(version 1)
+(allow default)
+(deny file-read* (subpath "/private/tmp/claude-501/s/631022018070/scratchpad/probe7/Data"))

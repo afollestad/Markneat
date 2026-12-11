@@ -4,7 +4,7 @@ import Observation
 /// Syncs the iCloud workspaces and the shared settings through the transport (`CloudKitSyncTransport` in the app),
 /// keeping each workspace's folder the source of truth on each Mac.
 ///
-/// Outgoing, a change made here (seen by FSEvents, the registry, or the settings store) waits `localChangeDelay` so a
+/// Outgoing, a change made here (seen by the change monitor, the registry, or the settings store) waits `localChangeDelay` so a
 /// burst goes out together, then each workspace's folder is compared, item by item, against what was last synced
 /// (`SyncBaseStore`), and what differs is queued; records are built only as they're sent. Incoming, a zone is applied
 /// once its fetch completes: a file changed on both sides merges by lines (`LineMerge`) or keeps the other version as a
@@ -37,8 +37,8 @@ public final class WorkspaceSync {
     @ObservationIgnored let transport: any SyncTransport
     @ObservationIgnored let directory: URL
     @ObservationIgnored let trash: any FileTrashing
-    /// This Mac's name, which a conflict copy of its version is named for.
-    @ObservationIgnored let macName: String
+    /// This device's name, which a conflict copy of its version is named for.
+    @ObservationIgnored let deviceName: String
     @ObservationIgnored let personName: String?
     @ObservationIgnored let monitorFactory: WorkspaceChangeMonitorFactory?
     @ObservationIgnored let now: () -> Date
@@ -175,7 +175,7 @@ public final class WorkspaceSync {
         transport: any SyncTransport,
         directory: URL,
         trash: any FileTrashing,
-        macName: String,
+        deviceName: String,
         personName: String? = nil,
         monitorFactory: WorkspaceChangeMonitorFactory?,
         now: @escaping () -> Date = Date.init,
@@ -189,7 +189,7 @@ public final class WorkspaceSync {
         self.transport = transport
         self.directory = directory
         self.trash = trash
-        self.macName = macName
+        self.deviceName = deviceName
         self.personName = personName
         self.monitorFactory = monitorFactory
         self.now = now
@@ -304,10 +304,8 @@ public final class WorkspaceSync {
         do {
             account = try await transport.accountID()
         } catch {
-            SyncLog.logger.error("Couldn't read the iCloud account")
             if attempt == connection {
-                needsReconnect = true
-                status = .failed("Markneat couldn't reach iCloud. It tries again with the next sync.")
+                accountReadFailed(error)
             }
             return
         }

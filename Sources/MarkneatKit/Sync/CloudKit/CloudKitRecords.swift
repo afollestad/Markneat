@@ -248,16 +248,16 @@ enum CloudKitRecords {
         }
         switch error.code {
         case .quotaExceeded where scope == .shared:
-            return "The iCloud storage of someone who shared a note with you is full, so your changes stay on this Mac. "
+            return "The iCloud storage of someone who shared a note with you is full, so your changes stay on this device. "
                 + "Choose Sync Now once they make room."
         case .networkUnavailable, .networkFailure:
             return "Markneat couldn't reach iCloud. It tries again when it's back online."
         case .serviceUnavailable, .requestRateLimited, .zoneBusy:
             return "iCloud is busy. Markneat tries again shortly."
         case .quotaExceeded:
-            return "Your iCloud storage is full, so some changes stay on this Mac. Make room, then choose Sync Now."
+            return "Your iCloud storage is full, so some changes stay on this device. Make room, then choose Sync Now."
         case .notAuthenticated:
-            return "Sign in to iCloud in System Settings to sync."
+            return "Sign in to iCloud to sync."
         case .accountTemporarilyUnavailable:
             return "Your iCloud account is unavailable for now. Markneat tries again later."
         default:

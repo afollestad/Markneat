@@ -5,11 +5,11 @@ import Foundation
 /// tools' files rather than notes. Symlinked folders aren't followed, so a link back up the tree can't make the crawl
 /// endless.
 ///
-/// It's crawled off the main actor (`crawl(_:)`), then kept current from the FSEvents the window already watches
+/// It's crawled off the main actor (`crawl(_:)`), then kept current from the change events the window already watches
 /// (`updated(for:)`), which relists only what changed.
 public struct WorkspaceFileIndex: Sendable, Equatable {
     public let root: URL
-    /// The root's real path, as FSEvents reports paths under it.
+    /// The root's real path (`FileTreeLister.realPath(of:)`), as change events report paths under it.
     let rootRealPath: String
     /// Paths below the root, such as `Trips/Japan.md`, in Finder's order.
     public private(set) var files: [String]
@@ -26,7 +26,7 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
     }
 
     /// The index after `events`: files created, removed, or renamed come and go, a folder that appeared is crawled, and
-    /// events FSEvents coalesced or dropped crawl everything again. Each path is listed as a crawl would list it
+    /// events the monitor coalesced or dropped crawl everything again. Each path is listed as a crawl would list it
     /// (`listing(at:relative:unlisted:)`), so the two never disagree.
     @concurrent
     public func updated(for events: [WorkspaceFileEvent]) async -> WorkspaceFileIndex {
@@ -96,7 +96,7 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
         relativePath.split(separator: "/").contains { $0.hasPrefix(".") || $0 == "node_modules" }
     }
 
-    /// `realPath`, as FSEvents reports it, from the root; `""` for the root, nil outside it.
+    /// `realPath`, as change events report it, from the root; `""` for the root, nil outside it.
     func relativePath(of realPath: String) -> String? {
         if realPath == rootRealPath {
             return ""

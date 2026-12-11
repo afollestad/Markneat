@@ -398,6 +398,28 @@ extension WorkspaceSyncTests {
         #expect(cloud.files(in: .notes)["Offline.md"] == "offline\n")
     }
 
+    /// The workspaces' folder is reached through a symlink (`/var` → `/private/var`), as monitors never report it.
+    @Test
+    func aChangeMarksOnlyTheWorkspaceItIsIn() throws {
+        _ = try macA.registry.create(named: "Work")
+        let notes = FileTreeLister.realPath(of: try #require(macA.registry.directory(for: .notes)))
+        try macA.write("one\n", "Note.md")
+        macA.sync.dirtyWorkspaces = []
+
+        macA.sync.filesChanged([WorkspaceFileEvent(path: notes + "/Note.md", flags: [.modified])])
+        #expect(macA.sync.dirtyWorkspaces == [.notes])
+    }
+
+    @Test
+    func aBuildWithoutTheContainerCantSync() async {
+        cloud.accountFailure = SyncTransportError.unentitled
+        await macA.restart()
+
+        #expect(macA.sync.status == .unavailable)
+        #expect(macA.sync.store == nil)
+        #expect(macA.sync.sharingAvailability(in: .notes) == .unavailable("This build of Markneat can't use iCloud."))
+    }
+
     @Test
     func theConflictStemKeepsItsSuffixAndFits() {
         let conflictStem = { (name: String, mac: String) in
@@ -409,6 +431,6 @@ extension WorkspaceSyncTests {
         #expect(stem.hasSuffix(" (Conflict from Al's Mac-Studio- 2)"))
         #expect(stem.utf8.count + ".md".utf8.count + 4 <= 255)
         #expect(emoji.utf8.count + ".md".utf8.count + 4 <= 255)
-        #expect(conflictStem("Note", " ") == "Note (Conflict from Another Mac)")
+        #expect(conflictStem("Note", " ") == "Note (Conflict from another device)")
     }
 }

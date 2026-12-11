@@ -55,10 +55,10 @@ extension WorkspaceSync {
         record.modifiedBy == .thisAccount && record.schemaVersion >= SyncPayloads.sharedSchemaVersion ? nil : editedOn
     }
 
-    /// Saves `mac`'s version beside `path` (`SyncFileWriter.writeConflictCopy`) as a file of the workspace's own, which
+    /// Saves `editor`'s version beside `path` (`SyncFileWriter.writeConflictCopy`) as a file of the workspace's own, which
     /// goes out with the next compare; `false` when it couldn't be written.
-    func writeConflictCopy(_ data: Data, beside path: String, from mac: String?, files: SyncFileWriter, zone: SyncZone) -> Bool {
-        guard let copyPath = files.writeConflictCopy(data, beside: path, from: mac) else {
+    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?, files: SyncFileWriter, zone: SyncZone) -> Bool {
+        guard let copyPath = files.writeConflictCopy(data, beside: path, from: editor) else {
             return false
         }
         // A new file, which what an earlier one at its path held before this Mac forgot the zone mustn't claim to follow.

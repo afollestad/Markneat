@@ -1,6 +1,6 @@
 import Foundation
 
-/// Changes made on this Mac, noticed by FSEvents, the registry, or the settings store, compared and sent once they
+/// Changes made on this Mac, noticed by the change monitor, the registry, or the settings store, compared and sent once they
 /// pause.
 extension WorkspaceSync {
     /// Compares the changed workspaces and syncs `localChangeDelay` after the first change since the last time, so a
@@ -51,11 +51,12 @@ extension WorkspaceSync {
             || store.state.tombstones.contains(where: waitsToSettle) || store.state.needsRefetch && !wholeFetchFellShort
     }
 
-    /// FSEvents saw changes under the workspaces' folder: the workspaces they're in are compared once changes pause.
+    /// The change monitor saw changes under the workspaces' folder: the workspaces they're in are compared once changes pause.
     func filesChanged(_ events: [WorkspaceFileEvent]) {
-        let root = registry.directory.resolvingSymlinksInPath().standardizedFileURL.path
+        let root = FileTreeLister.realPath(of: registry.directory)
         for event in events {
-            let path = URL(fileURLWithPath: event.path).standardizedFileURL.path
+            // Already a real path; standardizing would drop `/private` from one that exists, which `root` keeps.
+            let path = event.path.hasSuffix("/") ? String(event.path.dropLast()) : event.path
             guard path.hasPrefix(root + "/"), !event.flags.contains(.rootChanged) else {
                 dirtyWorkspaces.formUnion(registry.workspaces.map(\.id))
                 continue

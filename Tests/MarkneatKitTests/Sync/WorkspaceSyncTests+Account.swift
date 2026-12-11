@@ -313,7 +313,7 @@ extension WorkspaceSyncTests {
     @Test
     func syncNowMakesARefusedZoneBeforeWhatWaitedInIt() async throws {
         await syncBoth()
-        let full = "Your iCloud storage is full, so some changes stay on this Mac. Make room, then choose Sync Now."
+        let full = "Your iCloud storage is full, so some changes stay on this device. Make room, then choose Sync Now."
         cloud.refusesZoneSaves = full
         let work = try macA.registry.create(named: "Work")
         try macA.write("x\n", "A/B.md", in: work.id)

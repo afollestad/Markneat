@@ -248,7 +248,7 @@ extension WorkspaceSync {
                     }
                 } else {
                     let name = registry.workspace(id)?.name ?? "A workspace"
-                    keepApart(id, saying: "“\(name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
+                    keepApart(id, saying: "“\(name)” disappeared from iCloud, so it stays on this device and no longer syncs.")
                 }
             }
             finishRejoining(rejoined.subtracting(deletedLate))
@@ -320,7 +320,7 @@ extension WorkspaceSync {
             return
         }
         store.forget(zone, keepingPriorDigests: true)
-        keepApart(id, saying: "“\(workspace.name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
+        keepApart(id, saying: "“\(workspace.name)” disappeared from iCloud, so it stays on this device and no longer syncs.")
     }
 
     /// Moves a workspace another Mac deleted to the Trash, or, declined, keeps it here, no longer syncing.
@@ -347,7 +347,8 @@ extension WorkspaceSync {
             }
             guard removed else {
                 if registry.workspaces.count == 1 {
-                    keepApart(id, saying: "“\(name)” was deleted on another Mac, but it's the only workspace here, so it stays and no longer syncs.")
+                    keepApart(id, saying: "“\(name)” was deleted on another device, but it's the only workspace here, so it stays and no "
+                        + "longer syncs.")
                 } else {
                     report("Markneat couldn't move “\(name)” to the Trash while a document in it has unsaved changes.")
                     return

@@ -75,4 +75,18 @@ struct WorkspaceRefTests {
         try FileManager.default.removeItem(at: trash.appendingPathComponent("After"))
         #expect(location.resolved() == nil)
     }
+
+    @Test
+    func aFolderOpenedThroughASymlinkFollowsItsTargetsRename() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let target = try folder.folder("Target")
+        let link = folder.url.appendingPathComponent("Link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let location = FolderLocation(url: link)
+        let renamed = folder.url.appendingPathComponent("Renamed", isDirectory: true)
+        try FileManager.default.moveItem(at: target, to: renamed)
+
+        #expect(location.resolved() == FolderLocation(url: renamed))
+    }
 }

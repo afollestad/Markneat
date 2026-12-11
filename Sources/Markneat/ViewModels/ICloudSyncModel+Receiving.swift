@@ -73,7 +73,7 @@ extension ICloudSyncModel {
                 "It appears in “\(registry.workspace(sync.existingPlace(of: note) ?? workspace)?.name ?? "Notes")” once iCloud sync "
                     + "brings it."
             }
-            system.showNotice("\(Self.named(note.title, capitalized: true)) isn't on this Mac yet.", detail: detail)
+            system.showNotice("\(Self.named(note.title, capitalized: true)) isn't on this device yet.", detail: detail)
             return nil
         }
         return url

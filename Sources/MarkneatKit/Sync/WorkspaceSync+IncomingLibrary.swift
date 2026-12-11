@@ -70,7 +70,7 @@ extension WorkspaceSync {
                 state.settingsDeferred = true
                 state.deferredAt = SyncBaseStore.version
             }
-            report("Settings changed on a Mac with a newer Markneat; update Markneat here to sync them.")
+            report("Settings changed on a device with a newer Markneat; update Markneat here to sync them.")
             return
         }
         guard let remote = SyncPayloads.decode(AppSettings.self, from: record.payload) else {

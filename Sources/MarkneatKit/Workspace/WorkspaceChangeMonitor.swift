@@ -20,7 +20,7 @@ public struct WorkspaceFileEvent: Hashable, Sendable {
         public static let rootChanged = Flags(rawValue: 1 << 6)
     }
 
-    /// The changed item's real path (`/private/var/…`, symlinks resolved).
+    /// The changed item's real path (`FileTreeLister.realPath(of:)`).
     public let path: String
     public let flags: Flags
 
@@ -38,6 +38,16 @@ public struct WorkspaceFileEvent: Hashable, Sendable {
 /// Watches a workspace folder for changes made outside Markneat, such as a `git pull` or another editor.
 public protocol WorkspaceChangeMonitor: AnyObject {
     func stop()
+    /// Stops listening while the app is in the background.
+    func suspend()
+    /// Listens again, reporting a rescan of everything, since what changed meanwhile went unheard.
+    func resume()
+}
+
+extension WorkspaceChangeMonitor {
+    public func suspend() {}
+
+    public func resume() {}
 }
 
 /// Creates a monitor that delivers batches of events on the main actor; returns `nil` when watching is unavailable.

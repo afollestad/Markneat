@@ -17,7 +17,7 @@ public struct FileTreeNode: Hashable, Sendable, Identifiable {
     public let isSymbolicLink: Bool
     /// A folder whose symlink leads back to itself or a folder above it; expanding it would recurse forever.
     public let isCycle: Bool
-    /// The canonical path of what the node really is, in the form FSEvents reports (`/private/var/…`).
+    /// The canonical path of what the node really is, as `FileTreeLister.realPath(of:)` gives it.
     let realPath: String
 
     public var id: String { relativePath }
@@ -206,7 +206,7 @@ public enum FileTreeLister {
     }
 
     /// The canonical path of what `url` really is, with symlinks resolved. Unlike `URL.resolvingSymlinksInPath()`, it
-    /// keeps `/private`, as FSEvents reports paths.
+    /// keeps `/private`, as every `WorkspaceChangeMonitor` reports paths.
     public static func realPath(of url: URL) -> String {
         (try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath) ?? url.standardizedFileURL.path
     }

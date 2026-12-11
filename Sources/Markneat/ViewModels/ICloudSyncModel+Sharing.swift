@@ -9,7 +9,7 @@ extension ICloudSyncModel {
             return .unavailable("Only notes in iCloud workspaces can be shared with people. Move this note into one to share it.")
         }
         guard let sync, shareService != nil else {
-            return .unavailable("This build of Markneat can't use iCloud.")
+            return .unavailable(SyncAvailability.unavailableReason)
         }
         return sync.sharingAvailability(ofNoteAt: path, in: id)
     }
@@ -105,7 +105,7 @@ extension ICloudSyncModel {
             let name = Self.noteName(path)
             return (
                 Self.stopSharingMessage(note: path, audience: audience),
-                "“\(name)” was deleted or moved out of “\(workspace)” on this Mac. Stopping sharing removes it for everyone it's "
+                "“\(name)” was deleted or moved out of “\(workspace)” on this device. Stopping sharing removes it for everyone it's "
                     + "shared with. Cancel brings it back from iCloud."
             )
         case .workspace(let name, let count):

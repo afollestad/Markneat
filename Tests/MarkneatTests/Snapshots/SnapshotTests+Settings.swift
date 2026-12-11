@@ -116,7 +116,7 @@ extension SnapshotTests {
         sync.status = .accountChanged
         sync.awaitingConfirmation = [work.id]
         sync.detachedWorkspaces = [.notes]
-        sync.issues = ["“Big.mov” is larger than 50 MB, so it stays on this Mac."]
+        sync.issues = ["“Big.mov” is larger than 50 MB, so it stays on this device."]
         let iCloud = ICloudSyncModel(
             sync: sync,
             settings: app.services.settings,

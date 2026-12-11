@@ -26,7 +26,12 @@ extension WorkspaceSync {
             return .unavailable("Turn on iCloud sync for workspaces in Settings to share notes with people.")
         }
         guard let store, isTransportStarted, canSync else {
-            return .unavailable(status == .signedOut ? "Sign in to iCloud to share notes with people." : "iCloud sync isn't ready yet.")
+            let reason = switch status {
+            case .signedOut: "Sign in to iCloud to share notes with people."
+            case .unavailable: SyncAvailability.unavailableReason
+            default: "iCloud sync isn't ready yet."
+            }
+            return .unavailable(reason)
         }
         if store.state.deferred.contains(workspace) {
             return .unavailable("A newer Markneat syncs this workspace. Update Markneat to share its notes.")

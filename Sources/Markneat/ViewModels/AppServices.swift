@@ -59,7 +59,7 @@ final class AppServices {
             machine: SyncMachine(
                 isEntitled: SyncAvailability.isEntitled,
                 // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
-                macName: { [macNameSuffix] in (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix },
+                deviceName: { [deviceNameSuffix] in (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + deviceNameSuffix },
                 personName: NSFullUserName().isEmpty ? nil : NSFullUserName(),
                 monitorFactory: monitorFactory
             )
@@ -81,7 +81,7 @@ final class AppServices {
     var onOrphanedEdits: (@MainActor (DocumentSession) -> Void)?
     /// What follows this Mac's name in conflict copies other Macs make of its versions: a second copy of the dev build
     /// numbers itself (`SyncDevice`).
-    private let macNameSuffix: String
+    private let deviceNameSuffix: String
 
     init(
         profile: AppStorageProfile,
@@ -94,10 +94,10 @@ final class AppServices {
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         fontChanges: NotificationCenter = .default,
         summarizer: any DocumentSummarizer = SystemModelSummarizer(),
-        macNameSuffix: String = ""
+        deviceNameSuffix: String = ""
     ) {
         self.profile = profile
-        self.macNameSuffix = macNameSuffix
+        self.deviceNameSuffix = deviceNameSuffix
         installedFonts = InstalledFonts(center: fontChanges)
         self.system = system
         self.clock = clock

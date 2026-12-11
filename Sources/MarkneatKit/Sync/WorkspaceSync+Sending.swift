@@ -213,7 +213,7 @@ extension WorkspaceSync {
             transport.cancelPending(in: zone)
             held.drop(in: zone)
             store.forget(zone, keepingPriorDigests: true)
-            keepApart(workspace, saying: "“\(name)” disappeared from iCloud, so it stays on this Mac and no longer syncs.")
+            keepApart(workspace, saying: "“\(name)” disappeared from iCloud, so it stays on this device and no longer syncs.")
             return
         }
         store.forget(zone, keepingPriorDigests: zone.workspace.flatMap(registry.workspace) != nil)
@@ -281,7 +281,7 @@ extension WorkspaceSync {
             store.setTooLarge(id, digest: digest)
         }
         let name = store.entry(id).map { ($0.path as NSString).lastPathComponent } ?? "An item"
-        report("“\(name)” is too large for iCloud, so it stays on this Mac.")
+        report("“\(name)” is too large for iCloud, so it stays on this device.")
     }
 
     /// Queues again what merely failed to send, as a deletion when that's what this Mac has pending: iCloud drops such a

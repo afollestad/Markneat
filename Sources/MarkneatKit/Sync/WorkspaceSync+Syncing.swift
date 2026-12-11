@@ -96,7 +96,7 @@ extension WorkspaceSync {
         }
         if case .syncing = status {
             status = store.state.needsRefetch
-                ? .failed("Some changes from another Mac couldn't be applied yet. Sync Now tries again.")
+                ? .failed("Some changes from another device couldn't be applied yet. Sync Now tries again.")
                 : .upToDate(now())
         }
         SyncLog.logger.info("Sync ended: \(self.status.logKind, privacy: .public)")

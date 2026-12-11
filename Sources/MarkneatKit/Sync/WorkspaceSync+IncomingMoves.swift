@@ -6,7 +6,7 @@ extension WorkspaceSync {
     /// Follows what moved here since the folder was last compared, and queues what differs, as that compare would, once
     /// the fetch touches something that changed here since: an item the compare recorded is gone from its path, the
     /// folder an item arrives in is gone, a folder moved here (`moved`) that an arriving item names is gone from its place
-    /// here, or something the compare never saw stands where an item arrives; as after a rename here that FSEvents hasn't
+    /// here, or something the compare never saw stands where an item arrives; as after a rename here that the change monitor hasn't
     /// brought to a compare yet.
     /// Applied at the old path, the renamed file would be written back there beside it. A zone whose entries followed a move
     /// heard here (`Records.followedMoves`) is listed too, since nothing of it was queued: a folder's move goes with its

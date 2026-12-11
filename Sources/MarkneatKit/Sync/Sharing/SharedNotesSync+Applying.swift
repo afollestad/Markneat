@@ -377,7 +377,7 @@ extension SharedNotesSync {
         } else if let merged = merged(arrival, at: path) {
             written = files.write(merged, at: path, id: arrival.id)
         } else {
-            written = keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.macName))
+            written = keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.deviceName))
                 && files.write(arrival.incoming, at: path, id: arrival.id)
         }
         if written {
@@ -442,7 +442,7 @@ extension SharedNotesSync {
             files.setEntry(id, path: path, digest: arrival.digest)
             return true
         }
-        return keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.macName))
+        return keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.deviceName))
             && files.write(arrival.incoming, at: path, id: id)
     }
 

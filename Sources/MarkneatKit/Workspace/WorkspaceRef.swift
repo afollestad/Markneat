@@ -23,11 +23,15 @@ public struct FolderLocation: Codable, Hashable, Sendable {
     public let path: String
     public let bookmark: Data
 
+    /// Bookmarks `url` itself, not its canonical copy: only the URL a Files picker or a bookmark gave carries the security
+    /// scope an iOS bookmark must keep, and only while its access is held (`FolderAccess`). A symlink is bookmarked as
+    /// what it leads to, or the bookmark would follow the link rather than the folder.
     public init(url: URL) {
-        let canonical = URL(fileURLWithPath: url.canonicalFilePath, isDirectory: true)
-        path = canonical.path
-        // A bookmark only helps after a move; without one the location still opens by path.
-        bookmark = (try? canonical.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)) ?? Data()
+        path = url.canonicalFilePath
+        let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        let target = isLink ? URL(fileURLWithPath: path, isDirectory: true) : url
+        // A bookmark only helps after a move on the Mac; without one the location still opens by path.
+        bookmark = (try? target.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)) ?? Data()
     }
 
     public init(path: String, bookmark: Data) {
@@ -44,21 +48,33 @@ public struct FolderLocation: Codable, Hashable, Sendable {
         URL(fileURLWithPath: path, isDirectory: true)
     }
 
-    /// Where the folder is now: itself while its path still exists, otherwise wherever the bookmark leads, with a fresh
-    /// bookmark. `nil` when the folder can't be found, or the bookmark leads into a Trash: a folder moved there was
-    /// deleted, not moved, and reopening it would edit files in the Trash.
-    public func resolved() -> FolderLocation? {
-        if FileManager.default.fileExists(atPath: path) {
-            return self
-        }
+    /// Where the folder is now, and its access held: wherever the bookmark leads, then its path, which an iOS build can
+    /// reach only through the bookmark's scope. `nil` when the folder can't be found, or only inside a Trash: a folder
+    /// moved there was deleted, not moved, and reopening it would edit files in the Trash.
+    public func open() -> (location: FolderLocation, access: FolderAccess)? {
         var isStale = false
-        guard !bookmark.isEmpty,
-              let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale),
-              FileManager.default.fileExists(atPath: url.path),
-              !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else {
+        if !bookmark.isEmpty,
+           let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale) {
+            let access = FolderAccess(url)
+            if FileManager.default.fileExists(atPath: url.path), !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) {
+                let canonical = url.canonicalFilePath
+                if canonical == path, !isStale {
+                    return (self, access)
+                }
+                // Made while the access is held, so an iOS bookmark keeps its scope; one that can't be made keeps the old.
+                let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+                return (FolderLocation(path: canonical, bookmark: fresh ?? bookmark), access)
+            }
+        }
+        guard FileManager.default.fileExists(atPath: path) else {
             return nil
         }
-        return FolderLocation(url: url)
+        return (self, FolderAccess(url))
+    }
+
+    /// `open()`'s location, its access let go at once; for a Mac, where nothing needs it held.
+    public func resolved() -> FolderLocation? {
+        open()?.location
     }
 
     public static func == (lhs: FolderLocation, rhs: FolderLocation) -> Bool {
@@ -72,6 +88,24 @@ public struct FolderLocation: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case path
         case bookmark
+    }
+}
+
+/// A folder's security scope, held while this lives: an iOS build reaches a folder picked in Files only within it. A URL
+/// with no scope, as every one is on the Mac, holds nothing.
+public final class FolderAccess: Sendable {
+    public let url: URL
+    private let isScoped: Bool
+
+    public init(_ url: URL) {
+        self.url = url
+        isScoped = url.startAccessingSecurityScopedResource()
+    }
+
+    deinit {
+        if isScoped {
+            url.stopAccessingSecurityScopedResource()
+        }
     }
 }
 

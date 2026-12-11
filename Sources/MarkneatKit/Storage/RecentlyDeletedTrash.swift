@@ -1,0 +1,128 @@
+import Foundation
+
+/// A Trash of Markneat's own, for an iOS build, whose app container has none: deleted items wait in `directory` for
+/// Restore or Delete Now until `purgeExpired()` removes them after `keptFor`.
+///
+/// Items outside `ownRoot`, as in a folder picked in Files, go to their provider's Trash first (`provider`), where the
+/// Files app can put them back, and come here only when it has none.
+public struct RecentlyDeletedTrash: FileTrashing {
+    public struct Item: Identifiable, Hashable, Sendable {
+        public let id: UUID
+        /// Where the item waits.
+        public let url: URL
+        /// Where it was deleted from, where Restore puts it back.
+        public let original: URL
+        public let deletedAt: Date
+
+        public var name: String { url.lastPathComponent }
+    }
+
+    public static let keptFor: TimeInterval = 30 * 24 * 60 * 60
+
+    public let directory: URL
+    private let ownRoot: URL
+    private let provider: any FileTrashing
+    private let now: @Sendable () -> Date
+
+    public init(directory: URL, ownRoot: URL, provider: any FileTrashing, now: @escaping @Sendable () -> Date = Date.init) {
+        self.directory = directory
+        self.ownRoot = ownRoot
+        self.provider = provider
+        self.now = now
+    }
+
+    @discardableResult
+    public func trash(_ url: URL) throws -> URL? {
+        let relative = WorkspacePaths.relativePath(of: url, in: ownRoot)
+        if relative == nil {
+            do {
+                return try provider.trash(url)
+            } catch {
+                // The provider has no Trash (`FileManager.trashItem` refused), so the item waits here instead.
+            }
+        }
+        let id = UUID()
+        let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+        let destination = folder.appendingPathComponent(url.lastPathComponent)
+        // The record goes first, so an item here always has one.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            try record(id).save(Record(original: relative ?? url.path, isInOwnRoot: relative != nil, deletedAt: now()))
+            try CoordinatedFiles.delete(url) { try FileManager.default.moveItem(at: $0, to: destination) }
+        } catch {
+            forget(id)
+            throw error
+        }
+        return destination
+    }
+
+    /// What waits here, most recently deleted first; an item put back (`FileOperations.putBack`) is no longer listed.
+    public func items() -> [Item] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.compactMap { name -> Item? in
+            guard let id = UUID(uuidString: name), let item = item(id) else {
+                return nil
+            }
+            return item
+        }
+        .sorted { $0.deletedAt > $1.deletedAt }
+    }
+
+    /// Puts `item` back where it was deleted from, numbered when its name is taken there, and returns where it went.
+    /// Throws `FileUndoError.gone` when the folder it was in is gone too, which must be restored first.
+    @discardableResult
+    public func restore(_ item: Item) throws -> URL {
+        let parent = item.original.deletingLastPathComponent()
+        guard FileNames.exists(parent) else {
+            throw FileUndoError.gone(parent)
+        }
+        let destination = try FileOperations.destination(for: item.url, in: parent)
+        try CoordinatedFiles.move(item.url, to: destination)
+        forget(item.id)
+        return destination
+    }
+
+    public func delete(_ item: Item) {
+        forget(item.id)
+    }
+
+    /// Removes what waited longer than `keptFor`, and what's left of items put back.
+    public func purgeExpired() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let cutoff = now().addingTimeInterval(-Self.keptFor)
+        for id in Set(names.compactMap { UUID(uuidString: ($0 as NSString).deletingPathExtension) })
+        where item(id).map({ $0.deletedAt < cutoff }) ?? true {
+            forget(id)
+        }
+    }
+
+    private func item(_ id: UUID) -> Item? {
+        let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+        guard let record = record(id).load(),
+              let name = try? FileManager.default.contentsOfDirectory(atPath: folder.path).first else {
+            return nil
+        }
+        return Item(
+            id: id,
+            url: folder.appendingPathComponent(name),
+            original: record.isInOwnRoot ? WorkspacePaths.url(of: record.original, in: ownRoot) : URL(fileURLWithPath: record.original),
+            deletedAt: record.deletedAt
+        )
+    }
+
+    private func forget(_ id: UUID) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(id.uuidString, isDirectory: true))
+        try? FileManager.default.removeItem(at: record(id).url)
+    }
+
+    private func record(_ id: UUID) -> StoredJSON<Record> {
+        StoredJSON(url: directory.appendingPathComponent("\(id.uuidString).json"))
+    }
+
+    private struct Record: Codable {
+        /// Relative to `ownRoot` when inside it: an iOS container's path changes as a backup is restored on another device.
+        let original: String
+        let isInOwnRoot: Bool
+        let deletedAt: Date
+    }
+}

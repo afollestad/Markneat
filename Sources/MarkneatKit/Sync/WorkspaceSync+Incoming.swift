@@ -216,7 +216,7 @@ extension WorkspaceSync {
             return false
         }
         guard let adopted = try? registry.adoptSynced(id, name: payload.name) else {
-            report("Markneat couldn't make a folder for “\(payload.name)” from another Mac.")
+            report("Markneat couldn't make a folder for “\(payload.name)” from another device.")
             return false
         }
         // A new folder: nothing in it has a history here, whatever this Mac kept of one it trashed.
@@ -253,7 +253,7 @@ extension WorkspaceSync {
         }
         let folderBefore = registry.workspace(id)?.folderName
         guard let used = try? registry.applySyncedName(id, payload.name) else {
-            report("Markneat couldn't rename “\(registry.workspace(id)?.name ?? "a workspace")” to “\(payload.name)” as another Mac did.")
+            report("Markneat couldn't rename “\(registry.workspace(id)?.name ?? "a workspace")” to “\(payload.name)” as another device did.")
             return
         }
         if registry.workspace(id)?.folderName != folderBefore {
@@ -277,7 +277,7 @@ extension WorkspaceSync {
             return
         }
         guard SyncFileWriter.isValidPath(payload.path) else {
-            report("A file from another Mac has a name Markneat can't use here, so it was skipped.")
+            report("A file from another device has a name Markneat can't use here, so it was skipped.")
             return
         }
         let entry = store.entry(id)
@@ -408,9 +408,9 @@ extension WorkspaceSync {
     /// Theirs at the name, and this Mac's unchanged copy beside it as "Name (Conflict from this Mac)"; a copy kept
     /// already, as by an attempt whose second write failed, isn't kept again. `false` when a write failed.
     private func setAside(_ place: FilePlacement, at path: String, localDigest: String) -> Bool {
-        if !place.files.hasConflictCopy(of: localDigest, beside: path, from: macName) {
+        if !place.files.hasConflictCopy(of: localDigest, beside: path, from: deviceName) {
             guard let ours = try? Data(contentsOf: place.files.root.appendingPathComponent(path)),
-                  writeConflictCopy(ours, beside: path, from: macName, files: place.files, zone: place.id.zone) else {
+                  writeConflictCopy(ours, beside: path, from: deviceName, files: place.files, zone: place.id.zone) else {
                 return false
             }
             SyncLog.logger.notice("Kept this Mac's version of a file beside another Mac's")

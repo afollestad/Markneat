@@ -67,7 +67,7 @@ struct CloudKitRecordsTests {
         #expect(copy.deletingLastPathComponent().standardizedFileURL == staging.standardizedFileURL)
         let copied = try contents(of: copy)
         #expect(copied == "large")
-        #expect(CloudKitRecords.syncRecord(ckRecord, scope: .private, staging: nil)?.content == nil, "A record this Mac saved keeps its own asset")
+        #expect(CloudKitRecords.syncRecord(ckRecord, scope: .private, staging: nil)?.content == nil, "A record this device saved keeps its own asset")
     }
 
     @Test
@@ -156,7 +156,7 @@ struct CloudKitRecordsTests {
             Issue.record("Expected a missing zone, a record missing on the server, and failures, the network's offline")
             return
         }
-        #expect(message == "Your iCloud storage is full, so some changes stay on this Mac. Make room, then choose Sync Now.")
+        #expect(message == "Your iCloud storage is full, so some changes stay on this device. Make room, then choose Sync Now.")
         let error = CKError(.internalError, userInfo: [NSLocalizedDescriptionKey: "payload: secret"])
         #expect(CloudKitRecords.describe(error) == "iCloud refused a change (error \(CKError.Code.internalError.rawValue)). Sync Now tries again.")
     }

@@ -52,7 +52,7 @@ extension SharedNotesSyncTests {
 
         #expect(macP.claimedPaths().isEmpty)
         #expect(macP.read("Plan.md") == "# Plan\n")
-        #expect(macP.sync.issues == ["“Plan.md” is no longer shared with you. Your changes to it stay on this Mac."])
+        #expect(macP.sync.issues == ["“Plan.md” is no longer shared with you. Your changes to it stay on this device."])
         expectNoViolations()
     }
 
@@ -90,7 +90,7 @@ extension SharedNotesSyncTests {
         let files = macP.cloud.files(in: .notes)
         #expect(files["Plan.md"] == "![Map](map.png)\n\nMine\n", "It's the participant's own now")
         #expect(files["map.png"] == "map", "With the image it shows")
-        #expect(macP.sync.issues == ["“Plan.md” is no longer shared with you. Your changes to it stay on this Mac."])
+        #expect(macP.sync.issues == ["“Plan.md” is no longer shared with you. Your changes to it stay on this device."])
         expectNoViolations()
     }
 

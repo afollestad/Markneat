@@ -49,7 +49,7 @@ extension WorkspaceSync {
             transport: transport,
             directory: app.services.profile.syncDirectory,
             trash: app.services.profile.trash,
-            macName: "Test Mac",
+            deviceName: "Test Mac",
             monitorFactory: nil,
             sleep: { _ in throw CancellationError() },
             sharedTransport: sharedTransport

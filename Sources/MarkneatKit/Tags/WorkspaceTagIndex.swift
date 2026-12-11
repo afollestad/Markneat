@@ -200,7 +200,7 @@ public final class WorkspaceTagIndex {
         }
     }
 
-    /// A window's FSEvents batch: checks the listed files it names, or that are in folders it names.
+    /// A window's batch of change events: checks the listed files it names, or that are in folders it names.
     public func filesChanged(_ events: [WorkspaceFileEvent], in index: WorkspaceFileIndex) {
         guard hasReconciled else {
             return
@@ -227,7 +227,7 @@ public final class WorkspaceTagIndex {
     }
 
     /// Carries the tags of `old`, a file or folder, to `new`, as Markneat moves or renames it. A file not yet read is left
-    /// to the move's FSEvents (`filesChanged(_:in:)`), which every batch must reach.
+    /// to the move's change events (`filesChanged(_:in:)`), which every batch must reach.
     public func itemMoved(from old: String, to new: String) {
         guard old != new else {
             return
@@ -253,7 +253,7 @@ public final class WorkspaceTagIndex {
     }
 
     /// Forgets `path`, a file or folder, and what's inside it, as Markneat moves it out of the workspace, ahead of its
-    /// FSEvents.
+    /// change events.
     public func itemRemoved(_ path: String) {
         let isWithin = { (item: String) in item == path || item.hasPrefix(path + "/") }
         files.removeAll(where: isWithin)

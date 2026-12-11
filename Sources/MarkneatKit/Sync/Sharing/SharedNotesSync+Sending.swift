@@ -196,7 +196,7 @@ extension SharedNotesSync {
                 store.setTooLarge(id, digest: digest)
             }
             let name = store.entry(id).map { ($0.path as NSString).lastPathComponent } ?? "A shared file"
-            sync.report("“\(name)” is too large for iCloud, so your changes to it stay on this Mac.")
+            sync.report("“\(name)” is too large for iCloud, so your changes to it stay on this device.")
         case .failed(_, let message, _):
             failedSends[id] = outgoing?.digest
             if let outgoing {

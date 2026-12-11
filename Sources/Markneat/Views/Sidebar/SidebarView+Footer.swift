@@ -116,7 +116,7 @@ struct SidebarSyncStatus: View {
 
     static func description(of sync: ICloudSyncModel) -> String {
         if !sync.deletionsAwaitingConfirmation.isEmpty {
-            return "A workspace was deleted on another Mac; open Settings to choose what happens here"
+            return "A workspace was deleted on another device; open Settings to choose what happens here"
         }
         switch sync.status {
         case .syncing: return "Syncing with iCloud"
