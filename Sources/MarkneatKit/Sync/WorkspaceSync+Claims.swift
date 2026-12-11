@@ -50,13 +50,41 @@ extension WorkspaceSync {
     /// Another Mac's file arriving where a file no record holds is: beside it when it's claimed, and held (`false`) while
     /// claims can't be known, since one never synced merges with it once they are; `nil` when it isn't claimed.
     func placeBesideClaim(_ place: FilePlacement) -> Bool? {
-        switch isClaimed(place.target, in: place.id.zone) {
-        case nil:
-            false
-        case true?:
-            place.files.write(place.incoming, at: place.files.freePath(beside: place.target), id: place.id)
-        case false?:
-            nil
+        guard let claimed = isClaimed(place.target, in: place.id.zone) else {
+            return false
+        }
+        guard claimed else {
+            return nil
+        }
+        let beside = place.files.freePath(beside: place.target)
+        guard place.files.write(place.incoming, at: beside, id: place.id) else {
+            return false
+        }
+        besideClaims[place.id] = BesideClaim(target: place.target, beside: beside)
+        return true
+    }
+
+    /// Moves each file placed beside a claimed one back to its own path, once a sync's private fetch succeeded and its
+    /// shared one (`sharedFetched`) let go of what's there, as of a lost note's copy here that another Mac kept as the
+    /// person's own: its new name would go to every Mac. Until such a sync, its save waits (`mayGoOut`).
+    func settleBesideClaims(sharedFetched: Bool) {
+        guard let store, !fetchFailed, sharedFetched else {
+            return
+        }
+        for (id, place) in besideClaims {
+            besideClaims[id] = nil
+            guard case .workspace(let here) = id.zone, isClaimed(place.target, in: id.zone) == false, store.entry(id)?.path == place.beside,
+                  let root = registry.intactDirectory(for: here),
+                  WorkspaceScanner.item(at: root.appendingPathComponent(place.target), path: place.target) == nil else {
+                continue
+            }
+            let files = files(store, in: root)
+            // A listing made before the move would take the file back to where it was.
+            appliedGeneration[id.zone, default: 0] += 1
+            if let moved = files.move(place.beside, to: place.target) {
+                files.setEntry(id, path: moved)
+                queueIfDiffering(id)
+            }
         }
     }
 
@@ -199,4 +227,10 @@ extension WorkspaceSync {
         }
         return only
     }
+}
+
+/// Where a file placed beside a claimed one goes, and where it went.
+struct BesideClaim {
+    let target: String
+    let beside: String
 }

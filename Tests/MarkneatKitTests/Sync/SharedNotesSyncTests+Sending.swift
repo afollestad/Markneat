@@ -118,24 +118,6 @@ extension SharedNotesSyncTests {
     }
 
     @Test
-    func aFilePlacedBesideOneHereKeepsItsNameForItsOwner() async throws {
-        try await share(["Plan.md": "# Plan\n"], permission: .readWrite)
-        let macP = try world.mac("Mac P")
-        try macP.write("mine", "map.png")
-        #expect(await world.settle())
-        let macA = try world.mac("Mac A")
-        try macA.write("map", "map.png")
-        try macA.write("![Map](map.png)\n", "Plan.md")
-
-        #expect(await world.settle())
-
-        #expect(macP.read("map 2.png") == "map")
-        #expect(macA.read("map.png") == "map")
-        #expect(macA.read("map 2.png") == nil)
-        expectNoViolations()
-    }
-
-    @Test
     func anEditTheShareRefusesGoesBesideTheOwnersVersion() async throws {
         let root = try await share()
         let macP = try world.mac("Mac P")

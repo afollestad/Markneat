@@ -34,11 +34,10 @@ extension SharedNotesSync {
         }
     }
 
-    /// Moves the notes placed in workspaces kept apart here, which no longer sync, into Notes, or the first workspace that
-    /// syncs should Notes not: shared notes sit only where sync runs. Their placements follow on the account's other Macs.
+    /// Moves the notes placed in workspaces kept apart here, which no longer sync, to `keptApartTarget`: shared notes sit
+    /// only where sync runs. Their placements follow on the account's other Macs.
     func relocateKeptApart() {
-        guard let detached = sync.store?.state.detached, !detached.isEmpty,
-              let target = ([WorkspaceID.notes] + sync.registry.workspaces.map(\.id)).first(where: sync.isSyncable) else {
+        guard let detached = sync.store?.state.detached, !detached.isEmpty, let target = keptApartTarget else {
             return
         }
         var emptied: Set<WorkspaceID> = []
@@ -59,6 +58,11 @@ extension SharedNotesSync {
         for workspace in emptied.sorted(by: { $0.rawValue < $1.rawValue }) {
             sync.report("Notes shared with you in \(name(workspace)) were moved to \(name(target)), which syncs with iCloud.")
         }
+    }
+
+    /// Where shared notes go from workspaces kept apart here: Notes, or the first workspace that syncs should Notes not.
+    var keptApartTarget: WorkspaceID? {
+        ([WorkspaceID.notes] + sync.registry.workspaces.map(\.id)).first(where: sync.isSyncable)
     }
 
     /// The notes placed on this Mac.

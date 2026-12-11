@@ -153,6 +153,10 @@ extension SharedNotesSync {
             records.forEach { held.hold($0) }
             return []
         }
+        guard var touched = makeRoom(for: root, notePath: notePath, records: records, in: placement.workspace, folder: folder) else {
+            records.forEach { held.hold($0) }
+            return []
+        }
         let noteFolder = (notePath as NSString).deletingLastPathComponent
         let agreedFolder = base?.path.map { ($0 as NSString).deletingLastPathComponent }
         // Beside the note as it sits here, which the person may have moved out of the placement's folder.
@@ -161,7 +165,6 @@ extension SharedNotesSync {
             Self.relative(path, to: folder).map { here.isEmpty ? $0 : here + "/" + $0 }
         }
         let files = sync.files(store, in: folder)
-        var touched: Set<WorkspaceID> = []
         for record in records.sorted(by: { ($0.id == root ? 0 : 1, $0.id) < ($1.id == root ? 0 : 1, $1.id) }) {
             guard let path = Self.path(of: record), let target = local(path, noteFolder) else {
                 continue
@@ -189,11 +192,14 @@ extension SharedNotesSync {
         let waiting = held.records.values.filter { heldRoot(of: $0) == root }
         let paths = (records + waiting).compactMap { Self.path(of: $0).flatMap { Self.relative($0, to: noteFolder) } }
         if let agreed = sync.placement(of: root) {
-            guard sync.isSyncable(agreed.workspace), let folder = sync.registry.intactDirectory(for: agreed.workspace) else {
+            // One kept apart here waits where shared notes go from it (`relocateKeptApart`), here alone, until it syncs again (`follow`).
+            let keptApart = sync.store?.state.detached.contains(agreed.workspace) == true
+            guard let target = keptApart ? keptApartTarget.map({ SharePlacement(workspace: $0, folder: "") }) : agreed,
+                  sync.isSyncable(target.workspace), let folder = sync.registry.intactDirectory(for: target.workspace) else {
                 return nil
             }
             // As `follow` puts it; a file no sync holds is taken for its own, as when this Mac lost its records (`placeNew`).
-            let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: agreed, folder: folder, adopting: true)
+            let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: target, folder: folder, adopting: true)
             setPlaced(placement, of: root)
             return (placement, folder)
         }
@@ -210,6 +216,32 @@ extension SharedNotesSync {
         setPlaced(placement, of: root)
         sync.setPlacement(placement, of: root)
         return (placement, folder)
+    }
+
+    /// Moves `root`, placed here already, into a folder named after its note, here alone, should a file of `records` new
+    /// here or moved by its owner land on something beside it, as `place` would; the workspaces whose claims changed, or
+    /// `nil` while one of its files that would move is open with unsaved edits.
+    private func makeRoom(
+        for root: SyncRecordID, notePath: String, records: [SyncRecord], in workspace: WorkspaceID, folder: URL
+    ) -> Set<WorkspaceID>? {
+        guard let store, let entry = store.entry(root) else {
+            return []
+        }
+        let noteFolder = (notePath as NSString).deletingLastPathComponent
+        let arriving = records.filter { store.entry($0.id) == nil || Self.path(of: $0) != store.base($0.id)?.path }
+        let paths = arriving.compactMap { Self.path(of: $0).flatMap { Self.relative($0, to: noteFolder) } }
+        let here = SharePlacement(workspace: workspace, folder: (entry.path as NSString).deletingLastPathComponent)
+        let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: here, folder: folder, adopting: true)
+        guard placement != here else {
+            return []
+        }
+        // Its session would still name where it was as the write that follows checks it (`applyFile`).
+        let moving = members(of: root).compactMap { store.entry($0)?.path }
+        guard !moving.contains(where: { sync.host?.hasUnsavedEdits(at: folder.appendingPathComponent($0)) == true }) else {
+            SyncLog.logger.info("Held a shared note's move until its unsaved edits are saved")
+            return nil
+        }
+        return relocate(root, to: placement)
     }
 
     /// `placement`, or a folder in it named after the note at `notePath` should any of `root`'s files, at `paths`

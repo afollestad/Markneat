@@ -69,10 +69,11 @@ extension WorkspaceSync {
             return
         }
         // After this account's own fetch, which brings where its other Macs put each shared note, should it succeed.
-        await shared?.fetch(placing: !fetchFailed)
+        let sharedFetched = await shared?.fetch(placing: !fetchFailed) ?? true
         guard attempt == connection else {
             return
         }
+        settleBesideClaims(sharedFetched: sharedFetched)
         retryHeld()
         if retryingFailures {
             resendFailures()

@@ -29,6 +29,8 @@ final class SharedNotesSync {
     var refetchFellShort = false
     /// Whether something asked for a whole fetch since the fetch under way began, which that fetch can't have served.
     var refetchAsked = false
+    /// Whether the fetch under way failed.
+    var fetchFailed = false
     /// The workspaces the person picked for notes they accepted here, until each note arrives (`place`).
     var chosen: [SyncRecordID: WorkspaceID] = [:]
     /// What each save under way carries, until its result.
@@ -101,10 +103,11 @@ final class SharedNotesSync {
     }
 
     /// Fetches the shared database, whole when the store asks, then applies again what was held; `placing` lets a note
-    /// no Mac placed yet be placed (`mayPlace`).
-    func fetch(placing: Bool) async {
+    /// no Mac placed yet be placed (`mayPlace`). Whether it fetched.
+    @discardableResult
+    func fetch(placing: Bool) async -> Bool {
         guard let store, isStarted, sync.syncsWorkspaces else {
-            return
+            return false
         }
         if store.state.needsRefetch {
             SyncLog.logger.notice("Fetching shared notes again")
@@ -116,11 +119,12 @@ final class SharedNotesSync {
             follow(root)
         }
         refetchAsked = false
+        fetchFailed = false
         mayPlace = placing
         defer { mayPlace = false }
         await transport.fetchChanges()
         guard store === self.store else {
-            return
+            return false
         }
         retryHeld()
         settleLoss()
@@ -129,6 +133,7 @@ final class SharedNotesSync {
             chosen = chosen.filter { placed($0.key) == nil }
         }
         store.save()
+        return !fetchFailed
     }
 
     /// Whether a sync would bring something here or send something; a whole fetch asked for counts only until one falls
@@ -297,6 +302,7 @@ extension SharedNotesSync: SyncTransportDelegate {
     func transportFetchFailed(_ message: String, lostChanges: Bool, offline: Bool) {
         SyncLog.logger.error("Shared fetch failed: \(message, privacy: .public)")
         deliveredZones = []
+        fetchFailed = true
         if lostChanges {
             requestRefetch()
         }

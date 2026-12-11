@@ -74,7 +74,8 @@ extension SharedNotesSync {
         return [from.workspace, placement.workspace]
     }
 
-    /// Each of `root`'s files' path relative to its note's folder, as its owner keeps them.
+    /// Each of `root`'s files' path relative to its note's folder, as `ownerPath` names it, so a rename made here and
+    /// not yet sent survives a move.
     func relativePaths(of root: SyncRecordID) -> [SyncRecordID: String] {
         guard let store, let notePath = store.base(root)?.path else {
             return [:]
@@ -82,7 +83,9 @@ extension SharedNotesSync {
         let noteFolder = (notePath as NSString).deletingLastPathComponent
         var paths: [SyncRecordID: String] = [:]
         for id in members(of: root) {
-            paths[id] = store.base(id)?.path.flatMap { Self.relative($0, to: noteFolder) }
+            let base = store.base(id)
+            let path = store.entry(id).flatMap { entry in base.flatMap { ownerPath(of: entry, base: $0) } } ?? base?.path
+            paths[id] = path.flatMap { Self.relative($0, to: noteFolder) }
         }
         return paths
     }

@@ -107,6 +107,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var held = HeldRecords()
     /// Set before `start`: a compare without it takes claimed files for this Mac's own, which then never become claimed.
     @ObservationIgnored var claimSource: (any SyncClaimSource)?
+    /// Files another Mac sent that went beside a claimed one (`placeBesideClaim`), by where they go once it's let go.
+    @ObservationIgnored var besideClaims: [SyncRecordID: BesideClaim] = [:]
     /// The notes other people share with this account, synced through their own transport.
     @ObservationIgnored var shared: SharedNotesSync?
     /// What each shared note showed when last read, and the share each medium it shows joins, by zone and record name

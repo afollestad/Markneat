@@ -35,7 +35,7 @@ extension WorkspaceSync {
             if recordID.zone == .library {
                 return libraryRecordMayGoOut(change, recordID, in: store)
             }
-            guard case .workspace(let id) = recordID.zone, isSyncable(id) else {
+            guard case .workspace(let id) = recordID.zone, isSyncable(id), besideClaims[recordID] == nil else {
                 return false
             }
             guard !welcomeWaitsForAFetch(recordID, in: store) else {
