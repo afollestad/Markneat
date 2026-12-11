@@ -8,11 +8,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var powerStateObserver: (any NSObjectProtocol)?
+    /// Whether Markneat should open Markdown files, asked once, at the first launch.
+    private var launchQuestion: Task<Void, Never>?
+    /// Share links opened before launch finished, which wait for that question.
+    private var pendingInvitations: [ShareInvitation]? = []
 
     /// Finder, the Dock icon, and `open` hand over files and folders here; before launch finishes, they also stop the
     /// last session's windows from reopening.
     func application(_ application: NSApplication, open urls: [URL]) {
         services.router.open(urls)
+    }
+
+    /// A share link the person opened, which macOS hands over only while `CKSharingSupported` is set.
+    func application(_ application: NSApplication, userDidAcceptCloudKitShareWith metadata: CloudKitShareMetadata) {
+        guard services.sharesNotes, let shareService = services.iCloud.shareService, let note = shareService.note(in: metadata) else {
+            return
+        }
+        let invitation = ShareInvitation(note: note) {
+            try await shareService.accept(metadata)
+        }
+        if pendingInvitations != nil {
+            pendingInvitations?.append(invitation)
+        } else {
+            receive(invitation)
+        }
+    }
+
+    /// Asks about `invitation` after the launch's own question, so the two never stack.
+    private func receive(_ invitation: ShareInvitation) {
+        Task { [services, launchQuestion] in
+            await launchQuestion?.value
+            await services.router.receive(invitation)
+        }
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -74,9 +101,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos: .utility).async {
             WorkspaceTagIndex.pruneCaches(in: tagCaches, keeping: kept)
         }
-        Task {
+        let defaultApp = Task {
             await DefaultAppPrompt.runIfNeeded(services: services)
+        }
+        launchQuestion = defaultApp
+        let waiting = pendingInvitations ?? []
+        pendingInvitations = nil
+        waiting.forEach(receive)
+        Task {
             // After the default-app question, so a launch never stacks two alerts.
+            await defaultApp.value
             await services.updates.start()
         }
     }

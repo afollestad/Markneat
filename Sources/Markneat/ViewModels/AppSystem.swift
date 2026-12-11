@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatKit
 import UniformTypeIdentifiers
 
 /// What the app asks of macOS beyond its own files: Finder, the Open panel, links, and the default Markdown app.
@@ -48,6 +49,17 @@ protocol AppSystem: AnyObject {
         anchor: SharingAnchor?,
         chose: @escaping (SharingExtra) -> Void
     )
+    /// Asks which of `workspaces` a note shared with the person, titled `title`, goes in, starting at `suggested`, as a sheet
+    /// on `window`; `turningOnSync` says choosing turns on iCloud sync for workspaces. `nil` when they cancel.
+    func chooseWorkspace(
+        forSharedNote title: String?,
+        among workspaces: [InternalWorkspace],
+        suggested: WorkspaceID,
+        turningOnSync: Bool,
+        in window: NSWindow?
+    ) async -> WorkspaceID?
+    /// Tells the person something they can only acknowledge.
+    func showNotice(_ message: String, detail: String)
 }
 
 /// What stands between a closed window's edits and the disk.

@@ -147,6 +147,37 @@ final class FakeSystem: AppSystem {
     ) {
         sharingPickers.append(SharingPickerShown(item: item, extras: extras, chose: chose))
     }
+
+    /// Where a shared note was asked to go: the names offered, the one suggested, and whether choosing turns sync on.
+    struct WorkspaceQuestion: Equatable {
+        let title: String?
+        let offered: [String]
+        let suggested: WorkspaceID
+        let turningOnSync: Bool
+    }
+
+    var workspaceQuestions: [WorkspaceQuestion] = []
+    /// The workspace the person picks, by name; `nil` cancels.
+    var choosesWorkspace: String?
+
+    func chooseWorkspace(
+        forSharedNote title: String?,
+        among workspaces: [InternalWorkspace],
+        suggested: WorkspaceID,
+        turningOnSync: Bool,
+        in window: NSWindow?
+    ) async -> WorkspaceID? {
+        workspaceQuestions.append(
+            WorkspaceQuestion(title: title, offered: workspaces.map(\.name), suggested: suggested, turningOnSync: turningOnSync)
+        )
+        return workspaces.first { $0.name == choosesWorkspace }?.id
+    }
+
+    var notices: [String] = []
+
+    func showNotice(_ message: String, detail: String) {
+        notices.append(message + " " + detail)
+    }
 }
 
 /// App services over a temporary profile, a fake system, and a manual clock, with folder watching off. Pair with

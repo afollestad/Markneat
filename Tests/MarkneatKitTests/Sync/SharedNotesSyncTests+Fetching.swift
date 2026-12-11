@@ -6,6 +6,33 @@ import Testing
 /// How a participant's shared fetch meets what it finds here and what changes while it runs.
 extension SharedNotesSyncTests {
     @Test
+    func anAcceptedNoteArrivesInTheWorkspaceChosenAndSaysWhere() async throws {
+        let macA = await world.addMac("Mac A", account: "owner")
+        let macP = await world.addMac("Mac P", account: "participant")
+        try macA.write("# Plan\n", "Plan.md")
+        let work = try macP.registry.create(named: "Work")
+        #expect(await world.settle())
+        let root = try #require(owner.fileID("Plan.md"))
+        let share = try #require(owner.share(root))
+        owner.invite("participant", to: share, permission: .readOnly)
+        owner.accept(share, by: "participant")
+        let shared = SyncRecordID(zone: .shared(owner: owner.ownerName, workspace: .notes), name: root.name)
+        #expect(Set(macP.sync.sharedNoteWorkspaces) == [.notes, work.id])
+        let link = SharedNoteLink(root: shared, title: "Plan", isOwner: false)
+        #expect(macP.sync.existingPlace(of: link) == nil)
+
+        let received = await macP.sync.receive(link, into: work.id)
+        let own = await macA.sync.receive(SharedNoteLink(root: root, title: "Plan", isOwner: true), into: .notes)
+
+        #expect(received?.standardizedFileURL == macP.folder(work.id).appendingPathComponent("Plan.md").standardizedFileURL)
+        #expect(own?.standardizedFileURL == macA.folder().appendingPathComponent("Plan.md").standardizedFileURL)
+        #expect(macP.read("Plan.md", in: work.id) == "# Plan\n")
+        #expect(macP.sync.existingPlace(of: link) == work.id)
+        #expect(await world.settle())
+        expectNoViolations()
+    }
+
+    @Test
     func workspacesTurnedOffAndOnDuringAWholeFetchKeepItsShares() async throws {
         try await share()
         let macA = try world.mac("Mac A")

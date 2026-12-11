@@ -60,7 +60,8 @@ final class AppServices {
             settings: settings,
             host: syncHost,
             // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
-            macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix
+            macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix,
+            sharesNotes: sharesNotes
         )
         return ICloudSyncModel(
             sync: sync,

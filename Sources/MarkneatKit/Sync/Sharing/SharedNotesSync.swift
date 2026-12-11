@@ -33,6 +33,8 @@ final class SharedNotesSync {
     var fetchFailed = false
     /// The workspaces the person picked for notes they accepted here, until each note arrives (`place`).
     var chosen: [SyncRecordID: WorkspaceID] = [:]
+    /// Those of `chosen` as this account's own fetch began: one chosen since may yet meet a leave that fetch missed.
+    var chosenBeforeFetch: Set<SyncRecordID> = []
     /// What each save under way carries, until its result.
     var sent: [SyncRecordID: SharedSend] = [:]
     /// Files whose change the share refused, whose owner's version comes again over them (`refuse`).
@@ -130,7 +132,7 @@ final class SharedNotesSync {
         settleLoss()
         if placing {
             // `keepsPlacement`.
-            chosen = chosen.filter { placed($0.key) == nil }
+            chosen = chosen.filter { !chosenBeforeFetch.contains($0.key) || placed($0.key) == nil }
         }
         store.save()
         return !fetchFailed
@@ -154,6 +156,10 @@ final class SharedNotesSync {
     func requestRefetch() {
         store?.update { $0.needsRefetch = true }
         refetchAsked = true
+    }
+
+    func ownFetchBegins() {
+        chosenBeforeFetch = Set(chosen.keys)
     }
 
     /// Puts the note `root` in `workspace` once it first arrives, unless another of the account's Macs placed it already.

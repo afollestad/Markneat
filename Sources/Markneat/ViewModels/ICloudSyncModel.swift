@@ -24,6 +24,8 @@ final class ICloudSyncModel {
     /// When this build's provisioning profile expires; `nil` when it has none, as a debug build signed ad hoc.
     @ObservationIgnored private let profileExpiry: Date?
     @ObservationIgnored private let now: () -> Date
+    /// Sync starting at launch, until its first connection and sync end.
+    @ObservationIgnored private(set) var starting: Task<Void, Never>?
 
     init(
         sync: WorkspaceSync?,
@@ -88,7 +90,7 @@ final class ICloudSyncModel {
         guard isOn else {
             return
         }
-        Task {
+        starting = Task {
             // Turned off again before this ran, it stays off.
             if isOn {
                 await sync.start()
@@ -115,17 +117,31 @@ final class ICloudSyncModel {
             return
         }
         Task {
-            // Both toggles can change before this runs.
-            guard isOn else {
-                return
-            }
-            // What a toggle left out while off was skipped by any fetch since, so everything is fetched again.
-            if sync.isStarted {
-                await sync.optionsChanged()
-            } else {
-                await sync.start(refetching: true)
-            }
+            await follow(sync)
         }
+    }
+
+    /// Starts sync, or has it take up what a toggle changed.
+    private func follow(_ sync: WorkspaceSync) async {
+        // Both toggles can change before this runs.
+        guard isOn else {
+            return
+        }
+        // What a toggle left out while off was skipped by any fetch since, so everything is fetched again.
+        if sync.isStarted {
+            await sync.optionsChanged()
+        } else {
+            await sync.start(refetching: true)
+        }
+    }
+
+    /// Turns on syncing workspaces, returning once sync has started with them or taken them up.
+    func turnOnWorkspaceSync() async {
+        guard let sync, !syncsWorkspaces else {
+            return
+        }
+        settings.update { $0.syncsWorkspaces = true }
+        await follow(sync)
     }
 
     /// Coming forward syncs, since macOS delivers CloudKit's pushes lazily to an app in the background.

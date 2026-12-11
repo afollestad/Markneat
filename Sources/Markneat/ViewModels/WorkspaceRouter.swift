@@ -110,6 +110,19 @@ final class WorkspaceRouter {
         show(.folder(location))
     }
 
+    /// Opens the note a share link the person followed names, once they say where it goes (`ICloudSyncModel.receive`),
+    /// suggesting the workspace of the window in front.
+    func receive(_ invitation: ShareInvitation) async {
+        // The window in front once a launch's sync connects, which the question waits for.
+        await services.iCloud.starting?.value
+        // Main, not key: a sheet up on it is key, and is never main.
+        let front = services.windows.models.first { services.windows.window(of: $0)?.isMainWindow == true }
+        let suggested: WorkspaceID? = if case .internal(let id) = front?.workspace { id } else { nil }
+        if let url = await services.iCloud.receive(invitation, suggesting: suggested, in: front.flatMap(services.windows.window(of:))) {
+            open([url])
+        }
+    }
+
     func destination(for url: URL) -> (WorkspaceRef, String?) {
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         for model in services.windows.models {

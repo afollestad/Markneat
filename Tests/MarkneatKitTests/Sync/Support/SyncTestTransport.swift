@@ -182,6 +182,8 @@ final class SyncTestTransport: SyncTransport {
             delegate?.transportDidFinishFetching(wasWhole: false)
             return
         }
+        // Read up to here: what changes from now on, even while this fetch goes on, the next one brings.
+        let reached = cloud.sequence
         reportZoneDeletions(isWhole: isWhole)
         let rank = { (zone: SyncZone) in self.deliversLibraryLast && zone == .library ? 1 : 0 }
         let shares = changedShares(isWhole: isWhole)
@@ -198,7 +200,7 @@ final class SyncTestTransport: SyncTransport {
             ))
         }
         await afterDelivering?()
-        seen = cloud.sequence
+        seen = reached
         delegate?.transport(didUpdateState: Data(String(seen).utf8))
         let countsAsWhole = isWhole && !endsNextWholeAsIncremental
         if isWhole {

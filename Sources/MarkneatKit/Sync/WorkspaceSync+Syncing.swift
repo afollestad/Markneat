@@ -65,6 +65,7 @@ extension WorkspaceSync {
         // This sync sends whatever was queued so far.
         localChangesQueued = false
         SyncLog.logger.info("Syncing\(retryingFailures ? ", retrying failures" : "", privacy: .public)")
+        shared?.ownFetchBegins()
         guard await fetch(into: store, attempt: attempt) else {
             return
         }

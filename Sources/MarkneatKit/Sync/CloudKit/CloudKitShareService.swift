@@ -1,6 +1,9 @@
 import CloudKit
 import Foundation
 
+/// A share link the person opened, as macOS hands it to the app, which leaves CloudKit to the transport.
+public typealias CloudKitShareMetadata = CKShare.Metadata
+
 /// What the share service reads and saves: the private database, or a test's stand-in.
 protocol ShareDatabase: Sendable {
     func record(for recordID: CKRecord.ID) async throws -> CKRecord
@@ -81,18 +84,21 @@ public final class CloudKitShareService: Sendable {
         }
     }
 
-    /// Accepts `metadata`'s share for this account and says what it shares. Its owner opening their own link accepts
-    /// nothing.
-    public func accept(_ metadata: CKShare.Metadata) async throws -> AcceptedShare {
+    /// The note `metadata`'s share holds, read before accepting it; `nil` for any but a note of Markneat's.
+    public func note(in metadata: CKShare.Metadata) -> SharedNoteLink? {
         let isOwner = metadata.participantRole == .owner
-        let rootID = metadata.hierarchicalRootRecordID
-        guard let root = Self.root(of: rootID, in: metadata.containerIdentifier, of: containerIdentifier, isOwner: isOwner) else {
+        let root = Self.root(of: metadata.hierarchicalRootRecordID, in: metadata.containerIdentifier, of: containerIdentifier, isOwner: isOwner)
+        return root.map { SharedNoteLink(root: $0, title: metadata.share[CKShare.SystemFieldKey.title] as? String, isOwner: isOwner) }
+    }
+
+    /// Accepts `metadata`'s share for this account. Its owner opening their own link accepts nothing.
+    public func accept(_ metadata: CKShare.Metadata) async throws {
+        guard let note = note(in: metadata) else {
             throw CloudKitShareError.notANote
         }
-        if !isOwner {
+        if !note.isOwner {
             _ = try await container.accept(metadata)
         }
-        return AcceptedShare(root: root, title: metadata.share[CKShare.SystemFieldKey.title] as? String, isOwner: isOwner)
     }
 
     /// The note a share's metadata names as its root, or `nil` for anything but a note in a workspace's zone of Markneat's

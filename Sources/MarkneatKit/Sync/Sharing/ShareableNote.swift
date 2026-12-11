@@ -15,8 +15,8 @@ public struct ShareableNote: Hashable, Sendable {
     public let title: String
 }
 
-/// A share this person opened, accepted.
-public struct AcceptedShare: Hashable, Sendable {
+/// A share link this person opened: the note its share holds.
+public struct SharedNoteLink: Hashable, Sendable {
     /// The note it shares, in its owner's zone.
     let root: SyncRecordID
     /// The note's name, as its share was last titled.

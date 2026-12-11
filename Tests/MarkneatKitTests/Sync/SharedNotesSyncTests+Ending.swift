@@ -318,6 +318,31 @@ extension SharedNotesSyncTests {
     }
 
     @Test
+    func aNoteAcceptedAgainAfterASyncsOwnFetchOutlivesALeaveThatFetchMissed() async throws {
+        let root = try await share()
+        let macP = try world.mac("Mac P")
+        let macQ = await world.addMac("Mac Q", account: "participant")
+        #expect(await world.settle())
+        let shareName = try #require(owner.record(root)?.shareName)
+        world.expectedTrash = ["Mac P": ["Plan.md"]]
+        macQ.transport.afterDelivering = { [owner, macP, macQ] in
+            macQ.transport.afterDelivering = nil
+            macP.sync.leaveSharedNote(at: macP.folder().appendingPathComponent("Plan.md"))
+            await macP.sync()
+            owner.invite("participant", to: shareName)
+            macQ.accept(root, of: owner, into: .notes)
+            owner.accept(shareName, by: "participant")
+        }
+        await macQ.sync()
+
+        #expect(await world.settle())
+
+        #expect(macQ.read("Plan.md") == "# Plan\n")
+        #expect(macP.read("Plan.md") == "# Plan\n")
+        expectNoViolations()
+    }
+
+    @Test
     func aLeaveAfterAcceptingAHeldNoteAgainTakesIt() async throws {
         let root = try await share()
         let macP = try world.mac("Mac P")
