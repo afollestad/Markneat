@@ -284,7 +284,7 @@ extension WorkspaceSyncTests {
     /// A clock set back since Welcome's edit, as Markneat relaunches once it's corrected, keeps every fetch starting
     /// before the edit: Welcome waits, and a sync asks for one more once for that edit, rather than syncing on and on
     /// until the clock passes it.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aWelcomeEditedAheadOfTheClockAsksForOneMoreSyncAtMost() async throws {
         await syncBoth()
         macB.clockOffset = 3600

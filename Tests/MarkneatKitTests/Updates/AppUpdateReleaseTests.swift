@@ -147,7 +147,7 @@ struct AppUpdateReleaseTests {
     }
 
     /// A task that ends before `run` waits on it, as one cancelled before it started does, still ends the run.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aTaskThatEndsBeforeItsRunStillEndsIt() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

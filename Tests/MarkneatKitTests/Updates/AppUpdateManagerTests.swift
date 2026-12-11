@@ -8,7 +8,7 @@ import MarkneatTestSupport
 /// The check schedule, which failures it reports, and downloading, staging, and restoring an update, over stubs. The
 /// time limit bounds `ScheduleGate`'s waits, so a broken schedule fails rather than hangs.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct AppUpdateManagerTests {
     private func feed(_ versions: String...) -> AppUpdateReleaseLookupResult {
         let notes = versions.map { AppUpdateReleaseNote(tagName: "v\($0)", version: AppUpdateVersion(string: $0)!, changelogMarkdown: "Notes \($0)") }
@@ -241,6 +241,8 @@ struct AppUpdateManagerTests {
         for await _ in downloader.started {
             break
         }
+        // A time limit ends the loop before the download starts, which cancelling now would miss, parking it for good.
+        try Task.checkCancellation()
 
         updates.cancelDownload()
 

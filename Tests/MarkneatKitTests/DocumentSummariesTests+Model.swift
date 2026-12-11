@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Synchronization
 import Testing
 
@@ -206,10 +207,47 @@ extension DocumentSummariesTests {
         watch.end()
         model.release(.summary("Late."))
     }
+
+    @Test(arguments: [false, true])
+    func waitingForRunsAndForQuietEndsWhenCancelled(whileWaiting: Bool) async throws {
+        let summaries = makeSummaries()
+        model.isHeld = true
+        reader.set("/w/A.md", text: "Excerpt.", model: "Body A")
+        let (_, watch) = try shown(summaries, "A.md")
+        await model.waitForRuns(1)
+        let ended = EndedWaits()
+        let waits = [
+            Task { await summaries.settled(); ended.count += 1 },
+            Task { await self.model.waitForRuns(2); ended.count += 1 }
+        ]
+        if whileWaiting {
+            // The quiet wait, made first, waits by the time the runs' does. The count isn't observable.
+            for _ in 0..<1_000 where model.runWaiterCount == 0 {
+                await Task.yield()
+            }
+            try #require(model.runWaiterCount == 1)
+        }
+        waits.forEach { $0.cancel() }
+        try await waitUntil { ended.count == 2 }
+        watch.end()
+        model.release(.summary("Late."))
+    }
+}
+
+@MainActor
+@Observable
+private final class EndedWaits {
+    var count = 0
 }
 
 /// A model answering "Line for <text>", or held until `release(_:)`.
 final class FakeSummarizer: DocumentSummarizer {
+    private struct RunWaiter {
+        let id: Int
+        let count: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
     private struct State {
         var isOn = true
         var isHeld = false
@@ -217,7 +255,9 @@ final class FakeSummarizer: DocumentSummarizer {
         var answer: SummaryOutcome?
         var runs: [String] = []
         var held: [CheckedContinuation<SummaryOutcome, Never>] = []
-        var runWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
+        var runWaiters: [RunWaiter] = []
+        var nextRunWaiter = 0
+        var cancelledRunWaiters: Set<Int> = []
     }
 
     private let state = Mutex(State())
@@ -259,6 +299,10 @@ final class FakeSummarizer: DocumentSummarizer {
         state.withLock { $0.runs }
     }
 
+    var runWaiterCount: Int {
+        state.withLock { $0.runWaiters.count }
+    }
+
     func summarize(_ text: String) async -> SummaryOutcome {
         let (isHeld, answer, woken) = state.withLock { state in
             state.runs.append(text)
@@ -276,19 +320,35 @@ final class FakeSummarizer: DocumentSummarizer {
         }
     }
 
-    /// Returns once `count` runs have started.
+    /// Returns once `count` runs have started, or once the task is cancelled, as by a test's time limit.
     func waitForRuns(_ count: Int) async {
-        await withCheckedContinuation { continuation in
-            let isDone = state.withLock { state in
-                guard state.runs.count < count else {
-                    return true
+        let id = state.withLock { state in
+            defer { state.nextRunWaiter += 1 }
+            return state.nextRunWaiter
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let isDone = state.withLock { state in
+                    guard state.cancelledRunWaiters.remove(id) == nil, state.runs.count < count else {
+                        return true
+                    }
+                    state.runWaiters.append(RunWaiter(id: id, count: count, continuation: continuation))
+                    return false
                 }
-                state.runWaiters.append((count, continuation))
-                return false
+                if isDone {
+                    continuation.resume()
+                }
             }
-            if isDone {
-                continuation.resume()
+        } onCancel: {
+            let waiter = state.withLock { state -> CheckedContinuation<Void, Never>? in
+                guard let index = state.runWaiters.firstIndex(where: { $0.id == id }) else {
+                    // Not waiting yet, it sees this as it would wait, and doesn't.
+                    state.cancelledRunWaiters.insert(id)
+                    return nil
+                }
+                return state.runWaiters.remove(at: index).continuation
             }
+            waiter?.resume()
         }
     }
 

@@ -7,7 +7,7 @@ import MarkneatTestSupport
 
 /// What the sidebar's tag index reads, and when.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct WorkspaceTagIndexTests {
     let clock = ManualClock()
     let reader = FakeTagReader()

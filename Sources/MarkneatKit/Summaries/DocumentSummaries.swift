@@ -73,7 +73,8 @@ public final class DocumentSummaries {
     private var requests: [String] = []
     private var isReading = false
     private var quietChecks: [String: Task<Void, Never>] = [:]
-    private var settledWaiters: [CheckedContinuation<Void, Never>] = []
+    private var settledWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var nextSettledWaiter = 0
     /// Model texts to summarize by digest, and their digests, most recently asked for last.
     var modelTexts: [String: String] = [:]
     var modelOrder: [String] = []
@@ -270,12 +271,27 @@ public final class DocumentSummaries {
         quietChecks.count
     }
 
-    /// Returns once no read or model run is queued or under way, but for runs a hold keeps.
+    /// Returns once no read or model run is queued or under way, but for runs a hold keeps, or once the task is
+    /// cancelled, as by a test's time limit, which can't end a wait on a run nothing will finish.
     func settled() async {
         guard !isIdle else {
             return
         }
-        await withCheckedContinuation { settledWaiters.append($0) }
+        let id = nextSettledWaiter
+        nextSettledWaiter += 1
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume()
+                    return
+                }
+                settledWaiters[id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.settledWaiters.removeValue(forKey: id)?.resume()
+            }
+        }
     }
 
     private var isIdle: Bool {
@@ -286,8 +302,8 @@ public final class DocumentSummaries {
         guard isIdle else {
             return
         }
-        let waiters = settledWaiters
-        settledWaiters = []
+        let waiters = settledWaiters.values
+        settledWaiters = [:]
         waiters.forEach { $0.resume() }
     }
 

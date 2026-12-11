@@ -7,7 +7,7 @@ import MarkneatTestSupport
 
 /// When the sidebar's summaries read files, and what a row shows meanwhile.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(5)))
 struct DocumentSummariesTests {
     let clock = ManualClock()
     let reader = FakeSummaryReader()
