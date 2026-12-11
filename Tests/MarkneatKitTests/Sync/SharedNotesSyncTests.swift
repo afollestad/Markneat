@@ -207,6 +207,7 @@ final class SharedNotesSyncTests {
 
         #expect(macP.claimedPaths() == ["Plan.md", "map.png"])
         #expect(macP.read("map.png") == "map")
+        #expect(macP.sync.issues == ["“Plan.md” is shared with you, so it comes back from iCloud. To remove it, choose Leave Shared Note."])
         expectNoViolations()
     }
 

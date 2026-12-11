@@ -4,7 +4,7 @@ import Foundation
 /// A share link the person opened, as macOS hands it to the app, which leaves CloudKit to the transport.
 public typealias CloudKitShareMetadata = CKShare.Metadata
 
-/// What the share service reads and saves: the private database, or a test's stand-in.
+/// What the share service reads and saves: the private or shared database, or a test's stand-in.
 protocol ShareDatabase: Sendable {
     func record(for recordID: CKRecord.ID) async throws -> CKRecord
     func modifyRecords(
@@ -25,15 +25,19 @@ public final class CloudKitShareService: Sendable {
 
     public let containerIdentifier: String
     private let database: any ShareDatabase
+    /// Where the shares of notes others share with this account are.
+    private let sharedDatabase: any ShareDatabase
 
     /// Only where sync can run (`SyncAvailability.isEntitled`), since `CKContainer` traps elsewhere.
     public convenience init(containerIdentifier: String = SyncAvailability.containerIdentifier) {
-        self.init(containerIdentifier: containerIdentifier, database: CKContainer(identifier: containerIdentifier).privateCloudDatabase)
+        let container = CKContainer(identifier: containerIdentifier)
+        self.init(containerIdentifier: containerIdentifier, database: container.privateCloudDatabase, sharedDatabase: container.sharedCloudDatabase)
     }
 
-    init(containerIdentifier: String, database: any ShareDatabase) {
+    init(containerIdentifier: String, database: any ShareDatabase, sharedDatabase: any ShareDatabase) {
         self.containerIdentifier = containerIdentifier
         self.database = database
+        self.sharedDatabase = sharedDatabase
     }
 
     public var container: CKContainer {
@@ -70,6 +74,14 @@ public final class CloudKitShareService: Sendable {
             return saved
         }
         throw CloudKitShareError.notSaved
+    }
+
+    /// The share `id` names in another person's zone, which this account takes part in.
+    func receivedShare(_ id: SyncRecordID) async throws -> CKShare {
+        guard let share = try await sharedDatabase.record(for: CloudKitRecords.recordID(id)) as? CKShare else {
+            throw CloudKitShareError.notANote
+        }
+        return share
     }
 
     /// Ends `note`'s share: whoever it reached loses the note.

@@ -11,6 +11,8 @@ extension SyncTestCloud {
 
     enum Role {
         case privateUser
+        /// Invited by name, and may invite others.
+        case administrator
         /// Joined through the link, so the link's permission is theirs.
         case publicUser
     }
@@ -92,7 +94,7 @@ extension SyncTestCloud {
             return false
         }
         change(share) { share in
-            if share.participants[account]?.role == .privateUser {
+            if let role = share.participants[account]?.role, role != .publicUser {
                 share.participants[account]?.state = .accepted
             } else {
                 share.participants[account] = Participant(permission: permission, role: .publicUser, state: .accepted)
@@ -103,6 +105,15 @@ extension SyncTestCloud {
 
     func setPermission(_ permission: Permission, of account: String, in share: String) {
         change(share) { $0.participants[account]?.permission = permission }
+    }
+
+    /// Lets `account` invite others to `share`, or stops it.
+    func letInvite(_ invites: Bool, by account: String, in share: String) {
+        change(share) { share in
+            if share.participants[account]?.role != .publicUser {
+                share.participants[account]?.role = invites ? .administrator : .privateUser
+            }
+        }
     }
 
     /// Turns the link on with `permission`, or off, which removes everyone who joined through it.

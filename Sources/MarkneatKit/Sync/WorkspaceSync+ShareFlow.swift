@@ -36,6 +36,23 @@ extension WorkspaceSync {
         return .available
     }
 
+    /// Whether the note at `path` in `workspace` can be shared with people now: as any of the workspace's, but for one
+    /// another person shares with this account, which only one they let invite may share on.
+    public func sharingAvailability(ofNoteAt path: String, in workspace: WorkspaceID) -> NoteSharingAvailability {
+        let availability = sharingAvailability(in: workspace)
+        guard availability == .available, let received = receivedNote(at: path, in: workspace) else {
+            return availability
+        }
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        if received.isDetached {
+            return .unavailable("iCloud no longer lists “\(name)” as shared with you, so it can't be shared on.")
+        }
+        guard received.canInvite else {
+            return .unavailable("Only \(received.ownerName ?? "the person who shared it with you") can invite people to “\(name)”.")
+        }
+        return .available
+    }
+
     /// Shares the note at `path` through `share`, which makes its share or finds the one it has
     /// (`CloudKitShareService.prepareShare`), refusing a note the server holds otherwise. Not yet shared, the note is
     /// compared and synced, then gets copies of the images its share can't hold as they are

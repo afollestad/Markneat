@@ -5,7 +5,7 @@ import Testing
 
 @testable import MarkneatKit
 
-/// Making, finding, and ending a note's share against a stand-in for the private database (`CloudKitShareService`).
+/// Making, finding, and ending a note's share, and finding another person's, against stand-ins for both databases (`CloudKitShareService`).
 struct CloudKitShareServiceTests {
     /// The server's records, saved only as `.ifServerRecordUnchanged` would let them be: `conflicts` saves are refused
     /// as though another Mac saved the note first.
@@ -57,9 +57,10 @@ struct CloudKitShareServiceTests {
 
     private let rootID = SyncRecordID(zone: .workspace(.notes), name: "file-plan")
     private let database = Database()
+    private let sharedDatabase = Database()
 
     private var service: CloudKitShareService {
-        CloudKitShareService(containerIdentifier: SyncAvailability.containerIdentifier, database: database)
+        CloudKitShareService(containerIdentifier: SyncAvailability.containerIdentifier, database: database, sharedDatabase: sharedDatabase)
     }
 
     private func note(editor: String? = "Aidan", digest: String = "abc", title: String = "Plan") -> ShareableNote {
@@ -79,6 +80,18 @@ struct CloudKitShareServiceTests {
     private func serverRoot() throws -> SyncRecord {
         let record = try #require(database.state.withLock { $0.records[CloudKitRecords.recordID(rootID)] })
         return try #require(CloudKitRecords.syncRecord(record, scope: .private, staging: nil))
+    }
+
+    @Test
+    func aShareAnotherPersonOwnsIsReadFromTheSharedDatabase() async throws {
+        let zone = SyncZone.shared(owner: "_owner", workspace: .notes)
+        let root = CKRecord(recordType: SyncRecordType.file.rawValue, recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-plan")))
+        let share = CKShare(rootRecord: root)
+        sharedDatabase.state.withLock { $0.records[share.recordID] = share }
+
+        let found = try await service.receivedShare(SyncRecordID(zone: zone, name: share.recordID.recordName))
+
+        #expect(found.recordID == share.recordID)
     }
 
     @Test

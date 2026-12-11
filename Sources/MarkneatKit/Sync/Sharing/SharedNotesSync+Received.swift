@@ -1,0 +1,79 @@
+import Foundation
+
+/// A note another person shares with this account, and what they let it do.
+public struct ReceivedNote: Hashable, Sendable {
+    /// The owner's name as their Apple Account gives it; `nil` when CloudKit gives none.
+    public let ownerName: String?
+    public let isReadOnly: Bool
+    /// Whether this account may invite others to it.
+    public let canInvite: Bool
+    /// Whether a whole fetch missed it, so nothing of it is sent (`SharedNotesSync.isDetached`).
+    public let isDetached: Bool
+    /// Its share's record, in the owner's zone.
+    let share: SyncRecordID
+}
+
+extension WorkspaceSync {
+    /// The note another person shares with this account at `path` in `workspace`, ignoring case as the volume does.
+    public func receivedNote(at path: String, in workspace: WorkspaceID) -> ReceivedNote? {
+        guard let notes = receivedNotes[workspace] else {
+            return nil
+        }
+        return notes[path] ?? notes.first { $0.key.lowercased() == path.lowercased() }?.value
+    }
+}
+
+extension SharedNotesSync {
+    /// Keeps what the shares `fetched` brought say; a whole one drops those it didn't bring. Their name for this
+    /// account is what its shared records name as their editor (`outgoingRecord`).
+    func keepShares(of fetched: SyncFetchedZone) {
+        guard let store else {
+            return
+        }
+        if let name = fetched.shares.values.lazy.compactMap({ $0?.userName }).first, sync.store?.state.userName != name {
+            sync.store?.update { $0.userName = name }
+        }
+        if fetched.isWhole {
+            for name in store.shares(in: fetched.zone).keys where fetched.shares[SyncRecordID(zone: fetched.zone, name: name)] == nil {
+                store.setShare(SyncRecordID(zone: fetched.zone, name: name), nil)
+            }
+        }
+        for (id, info) in fetched.shares {
+            store.setShare(id, info.map { info in
+                SyncBaseStore.Share(
+                    participantCount: info.participantCount,
+                    byLink: info.byLink,
+                    title: info.title,
+                    ownerName: info.ownerName,
+                    isReadOnly: info.access.permission == .readOnly,
+                    canInvite: info.access.canInvite
+                )
+            })
+        }
+    }
+
+    /// Mirrors the notes placed here, for `WorkspaceSync.receivedNotes`: only where they sync, as `sharedNote(at:)` finds them,
+    /// which the private store says.
+    func publishReceivedNotes() {
+        var notes: [WorkspaceID: [String: ReceivedNote]] = [:]
+        if let store {
+            for root in placedRoots {
+                guard let workspace = placed(root)?.workspace, sync.isSyncable(workspace),
+                      let path = store.entry(root)?.path, let name = store.base(root)?.shareName else {
+                    continue
+                }
+                let share = store.shares(in: root.zone)[name]
+                notes[workspace, default: [:]][path] = ReceivedNote(
+                    ownerName: share?.ownerName,
+                    isReadOnly: share?.isReadOnly ?? false,
+                    canInvite: share?.canInvite ?? false,
+                    isDetached: isDetached(root),
+                    share: SyncRecordID(zone: root.zone, name: name)
+                )
+            }
+        }
+        if notes != sync.receivedNotes {
+            sync.receivedNotes = notes
+        }
+    }
+}

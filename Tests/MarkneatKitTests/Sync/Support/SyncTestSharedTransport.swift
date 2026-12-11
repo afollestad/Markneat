@@ -23,6 +23,9 @@ final class SyncTestSharedTransport: SyncTransport {
     private(set) var pending: [SyncPendingChange] = []
     /// The change tag of each record the last fetch delivered, by ID as this account sees it; `nil` before the first.
     private var delivered: [SyncRecordID: String]?
+    /// What the shares the last fetch delivered said then, so one that changed or ended since comes again, as its
+    /// record would; kept in the state with `delivered`.
+    private var deliveredShares: [SyncRecordID: String] = [:]
     /// How a zone this account no longer reaches anything in goes: a zone that still holds another share's records loses
     /// the rest as record deletions whatever this says.
     var lossArrives = Loss.both
@@ -63,7 +66,9 @@ final class SyncTestSharedTransport: SyncTransport {
 
     /// As `CKSyncEngine` does, starts from the persisted state alone.
     func start(with state: Data?, account: String) {
-        delivered = state.flatMap(Self.decode)
+        let decoded = state.flatMap(Self.decode)
+        delivered = decoded?.records
+        deliveredShares = decoded?.shares ?? [:]
         pending = []
     }
 
@@ -116,24 +121,34 @@ final class SyncTestSharedTransport: SyncTransport {
                 delegate?.transport(didDeleteZone: zone, reason: .deleted)
             }
         }
-        let zones = before == nil ? Set(now.keys.map(\.zone)) : Set(changed.keys).union(deleted.keys)
+        let shares = shares(of: Array(now.values))
+        var changedShares: [SyncRecordID: SyncShareInfo?] = shares.filter { before == nil || deliveredShares[$0.key] != Self.fingerprint($0.value) }
+        if before != nil {
+            // As its records' deletions do.
+            for id in deliveredShares.keys where shares[id] == nil && (!lostZones.contains(id.zone) || lossArrives != .zoneDeletion) {
+                changedShares[id] = .some(nil)
+            }
+        }
+        let zones = before == nil ? Set(now.keys.map(\.zone)) : Set(changed.keys).union(deleted.keys).union(changedShares.keys.map(\.zone))
         for zone in zones.sorted(by: { $0.storageKey < $1.storageKey }) {
             delegate?.transport(didFetch: SyncFetchedZone(
                 zone: zone,
                 changed: ordered(changed[zone] ?? []).map { $0.staged(in: staging) },
                 deleted: (deleted[zone] ?? []).sorted(),
-                shares: shares(of: changed[zone] ?? []),
+                shares: changedShares.filter { $0.key.zone == zone },
                 isWhole: before == nil
             ))
             afterDelivering?()
         }
         delivered = now.mapValues { $0.changeTag ?? "" }
-        delegate?.transport(didUpdateState: Self.encode(delivered ?? [:]))
+        deliveredShares = shares.mapValues(Self.fingerprint)
+        delegate?.transport(didUpdateState: Self.encode(delivered ?? [:], shares: deliveredShares))
         delegate?.transportDidFinishFetching(wasWhole: before == nil)
     }
 
     func resetState() {
         delivered = nil
+        deliveredShares = [:]
     }
 
     /// The records this account reaches, as its shared database names them.
@@ -151,8 +166,8 @@ final class SyncTestSharedTransport: SyncTransport {
     }
 
     /// The shares of the notes among `records`, as this account takes part in each.
-    private func shares(of records: [SyncRecord]) -> [SyncRecordID: SyncShareInfo?] {
-        var shares: [SyncRecordID: SyncShareInfo?] = [:]
+    private func shares(of records: [SyncRecord]) -> [SyncRecordID: SyncShareInfo] {
+        var shares: [SyncRecordID: SyncShareInfo] = [:]
         for record in records {
             guard let name = record.shareName, let (owner, _) = owner(of: record.id), let share = owner.shares[name],
                   let permission = owner.permission(of: account, in: share) else {
@@ -161,7 +176,7 @@ final class SyncTestSharedTransport: SyncTransport {
             let id = SyncRecordID(zone: record.id.zone, name: name)
             shares[id] = SyncShareInfo(
                 id: id,
-                access: .init(isOwner: false, permission: permission, canInvite: false),
+                access: .init(isOwner: false, permission: permission, canInvite: share.participants[account]?.role == .administrator),
                 participantCount: share.participants.values.filter { $0.state != .left }.count,
                 byLink: share.publicPermission != nil,
                 ownerName: owner.userName,
@@ -266,22 +281,31 @@ final class SyncTestSharedTransport: SyncTransport {
         return (owner, SyncRecordID(zone: .workspace(workspace), name: id.name))
     }
 
-    private static func encode(_ delivered: [SyncRecordID: String]) -> Data {
-        let rows = delivered.map { [$0.key.zone.storageKey, $0.key.name, $0.value] }.sorted { $0.joined() < $1.joined() }
-        return (try? JSONEncoder().encode(rows)) ?? Data()
+    private static func fingerprint(_ share: SyncShareInfo) -> String {
+        "\(share.access) \(share.participantCount) \(share.byLink) \(share.title ?? "") \(share.ownerName ?? "")"
     }
 
-    private static func decode(_ state: Data) -> [SyncRecordID: String]? {
+    /// Rows of zone, name and change tag, then a share's rows, marked as one, with its fingerprint.
+    private static func encode(_ delivered: [SyncRecordID: String], shares: [SyncRecordID: String]) -> Data {
+        let records = delivered.map { [$0.key.zone.storageKey, $0.key.name, $0.value] }
+        let shares = shares.map { ["share", $0.key.zone.storageKey, $0.key.name, $0.value] }
+        return (try? JSONEncoder().encode((records + shares).sorted { $0.joined() < $1.joined() })) ?? Data()
+    }
+
+    private static func decode(_ state: Data) -> (records: [SyncRecordID: String], shares: [SyncRecordID: String])? {
         guard let rows = try? JSONDecoder().decode([[String]].self, from: state) else {
             return nil
         }
         var delivered: [SyncRecordID: String] = [:]
-        for row in rows where row.count == 3 {
-            if let zone = SyncZone(storageKey: row[0]) {
+        var shares: [SyncRecordID: String] = [:]
+        for row in rows {
+            if row.count == 3, let zone = SyncZone(storageKey: row[0]) {
                 delivered[SyncRecordID(zone: zone, name: row[1])] = row[2]
+            } else if row.count == 4, row[0] == "share", let zone = SyncZone(storageKey: row[1]) {
+                shares[SyncRecordID(zone: zone, name: row[2])] = row[3]
             }
         }
-        return delivered
+        return (delivered, shares)
     }
 }
 

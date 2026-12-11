@@ -76,11 +76,15 @@ extension SyncBaseStore {
         }
     }
 
-    /// A share of one of a zone's notes as the last fetch of it said, which only its owner's Macs keep.
+    /// A share of one of a zone's notes as the last fetch of it said: by its owner's Macs, and by a participant's in the
+    /// shared database's store, which keep whose it is and what it lets this account do too.
     struct Share: Codable, Equatable {
         var participantCount: Int
         var byLink: Bool
         var title: String?
+        var ownerName: String?
+        var isReadOnly: Bool?
+        var canInvite: Bool?
     }
 
     /// One zone's records as this Mac keeps them, by record name (`SyncRecordID.name`), saved as a file of their own.

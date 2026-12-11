@@ -109,6 +109,8 @@ extension SharedNotesSyncTests {
         #expect(macP.claimedPaths().isSuperset(of: ["Plan.md", "map.png"]))
         #expect(macP.cloud.files(in: .notes).keys.sorted() == ["Welcome.md"], "None goes up as the participant's own")
         #expect(macP.sync.shared?.isDetached(sharedRoot) == true)
+        #expect(macP.sync.sharingAvailability(ofNoteAt: "Plan.md", in: .notes)
+            == .unavailable("iCloud no longer lists “Plan” as shared with you, so it can't be shared on."))
         #expect(macP.sync.issues.isEmpty)
         #expect(macP.sync.assetClaim(for: macP.folder().appendingPathComponent("Plan.md")) == nil, "Nothing joins it")
         try macP.write("# Mine\n", "Plan.md")
@@ -121,6 +123,7 @@ extension SharedNotesSyncTests {
         #expect(await world.settle())
 
         #expect(macP.sync.shared?.isDetached(sharedRoot) == false)
+        #expect(macP.sync.receivedNotes[.notes]?["Plan.md"]?.isDetached == false)
         #expect(owner.files(in: .notes)["Plan.md"] == "# Mine\n")
         expectNoViolations()
     }

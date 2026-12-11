@@ -23,6 +23,8 @@ public final class WorkspaceSync {
     public internal(set) var detachedWorkspaces: Set<WorkspaceID> = []
     /// The notes this person shares, by workspace and path relative to its folder.
     public internal(set) var sharedNotes: [WorkspaceID: [String: ShareAudience]] = [:]
+    /// The notes other people share with this account, by the workspace and path they're placed at here.
+    public internal(set) var receivedNotes: [WorkspaceID: [String: ReceivedNote]] = [:]
 
     @ObservationIgnored let registry: InternalWorkspaceRegistry
     @ObservationIgnored let settings: SettingsStore
@@ -266,6 +268,7 @@ public final class WorkspaceSync {
         guard isRunning else {
             return
         }
+        shared?.publishReceivedNotes()
         guard let store else {
             // Not connected yet, as while signed out: the connection that comes fetches everything.
             refetchesOnConnect = true
@@ -325,6 +328,8 @@ public final class WorkspaceSync {
             store.reset(keepingChoices: true)
         }
         self.store = store
+        // Once the store says which workspaces sync.
+        shared?.publishReceivedNotes()
         status = .syncing
         removeStaging()
         guard await prepare(store, choosing: choice, attempt: attempt) else {

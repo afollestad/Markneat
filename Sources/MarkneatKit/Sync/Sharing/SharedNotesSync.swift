@@ -94,6 +94,7 @@ final class SharedNotesSync {
         failedSends = [:]
         unconfirmed = [:]
         _ = imports.take()
+        publishReceivedNotes()
     }
 
     /// Writes the store. Records held only in memory are fetched again whole next time.
@@ -351,7 +352,9 @@ extension SharedNotesSync: SyncClaimSource {
         for (id, entry) in found {
             if let entry {
                 store.setEntry(id, entry)
-                root(of: id).map { touched.insert($0) }
+                if let root = root(of: id) {
+                    touched.insert(root)
+                }
             } else if let root = root(of: id), isDetached(root) {
                 letGo(id, of: root, in: workspace)
             } else if isNew(id) {
@@ -361,14 +364,19 @@ extension SharedNotesSync: SyncClaimSource {
                     store.setEntry(id, nil)
                     store.removeBase(id)
                 }
-            } else if store.base(id)?.changeTag != nil {
+            } else if let base = store.base(id), base.changeTag != nil {
                 // Asked once: one a whole fetch can't write again, as outside its note's folder now, would ask at every compare.
+                if base.shareName != nil, let path = store.entry(id)?.path {
+                    sync.report("“\((path as NSString).lastPathComponent)” is shared with you, so it comes back from iCloud. To remove it, "
+                        + "choose Leave Shared Note.")
+                }
                 store.forgetChangeTag(of: id)
                 requestRefetch()
                 refetchFellShort = false
             }
         }
         followMovedNotes(touched, in: workspace, placing: movedHere)
+        publishReceivedNotes()
     }
 
     /// Notes moved with their files, as in a folder moved here or in Finder: where their files go follows them, on each

@@ -8,7 +8,7 @@ extension SharedNotesSync {
         guard let store, case .shared = fetched.zone else {
             return
         }
-        noteUserName(from: fetched.shares)
+        keepShares(of: fetched)
         for record in fetched.changed {
             newer[record.id] = record.schemaVersion > SyncBaseStore.version ? heldRoot(of: record) : nil
         }
@@ -66,13 +66,6 @@ extension SharedNotesSync {
         return touched
     }
 
-    /// What this account's shared records name as their editor (`outgoingRecord`).
-    private func noteUserName(from shares: [SyncRecordID: SyncShareInfo?]) {
-        if let name = shares.values.lazy.compactMap({ $0?.userName }).first, sync.store?.state.userName != name {
-            sync.store?.update { $0.userName = name }
-        }
-    }
-
     /// Ends a fetch: one whole tells which zones are gone, and makes what's claimed known again.
     func finishFetching(wasWhole: Bool) {
         guard let store else {
@@ -101,31 +94,8 @@ extension SharedNotesSync {
         store.save()
     }
 
-    /// The workspaces where a record held back since records were lost, or skipped as from a newer Markneat, may have a
-    /// file this Mac wrote before, which stays unclaimed until it applies: where its note is placed, by this Mac or
-    /// another of the account's.
-    func workspacesAwaitingHeld() -> Set<WorkspaceID> {
-        guard let store else {
-            return []
-        }
-        let waiting = held.records.values.map { ($0.id, heldRoot(of: $0)) } + newer.map { ($0.key, $0.value) }
-        return Set(waiting.compactMap { id, root in
-            store.entry(id) == nil ? (placed(root) ?? sync.placement(of: root))?.workspace : nil
-        })
-    }
-
-    /// Ends the loss of records once nothing held back since may have a file unclaimed (`workspacesAwaitingHeld`).
-    func settleLoss() {
-        guard let store, lossAwaitsHeld, workspacesAwaitingHeld().isEmpty else {
-            return
-        }
-        lossAwaitsHeld = false
-        store.update { $0.recordsLost = false }
-        // Each compare meanwhile recorded nothing new.
-        claimsChanged(in: Set(sync.registry.workspaces.map(\.id)))
-    }
-
     func claimsChanged(in workspaces: Set<WorkspaceID>) {
+        publishReceivedNotes()
         for workspace in workspaces.sorted(by: { $0.rawValue < $1.rawValue }) {
             sync.claimsChanged(in: workspace)
         }
@@ -393,7 +363,11 @@ extension SharedNotesSync {
         if local == arrival.digest {
             written = true
         } else if refused.contains(arrival.id) {
-            written = keepBeside(path, files: files, label: "Your Changes") && files.write(arrival.incoming, at: path, id: arrival.id)
+            let name = (path as NSString).lastPathComponent
+            let kept = keepBeside(path, files: files, label: "Your Changes") { copy in
+                "You can only view “\(name)” now, so your changes to it were saved as “\((copy as NSString).lastPathComponent)”."
+            }
+            written = kept && files.write(arrival.incoming, at: path, id: arrival.id)
         } else if arrival.digest == agreed || arrival.ours {
             // Only the copy here changed: it goes out.
             written = true
@@ -472,15 +446,21 @@ extension SharedNotesSync {
     }
 
     /// Keeps the file at `path` beside it as "Name (label)", unless one an attempt whose write then failed kept is there
-    /// already.
-    private func keepBeside(_ path: String, files: SyncFileWriter, label: String) -> Bool {
+    /// already; a copy made tells the person its `notice`.
+    private func keepBeside(_ path: String, files: SyncFileWriter, label: String, notice: ((String) -> String)? = nil) -> Bool {
         guard let data = try? Data(contentsOf: files.root.appendingPathComponent(path)) else {
             return false
         }
         if files.hasCopy(of: SyncDigest.of(data), beside: path, labeled: label) {
             return true
         }
-        return files.writeCopy(data, beside: path, labeled: label) != nil
+        guard let copy = files.writeCopy(data, beside: path, labeled: label) else {
+            return false
+        }
+        if let notice {
+            sync.report(notice(copy))
+        }
+        return true
     }
 
     private static func path(of record: SyncRecord) -> String? {

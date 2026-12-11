@@ -132,6 +132,7 @@ extension SharedNotesSyncTests {
         #expect(macP.cloud.fileID("Plan (Your Changes).md") != nil)
         #expect(owner.record(root)?.content?.data() == Data("# Plan\n".utf8))
         #expect(macP.sharedTransport?.refused.count == 1, "Refused once")
+        #expect(macP.sync.issues == ["You can only view “Plan.md” now, so your changes to it were saved as “Plan (Your Changes).md”."])
         expectNoViolations()
     }
 

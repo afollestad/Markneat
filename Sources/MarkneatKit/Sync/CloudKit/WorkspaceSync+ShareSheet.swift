@@ -16,7 +16,8 @@ public struct SharingDocuments: Sendable {
 extension WorkspaceSync {
     /// Puts the note at `path`'s share on `provider` for the system's share sheet: the share it has, fetched now so the
     /// sheet manages it, or one made once the person picks how to share it, as making it may copy images and sync.
-    /// `documents` runs just before that.
+    /// `documents` runs just before that. A note shared with this account offers its owner's share, which only one who
+    /// may invite gets this far (`sharingAvailability(ofNoteAt:in:)`).
     public func registerShare(
         ofNoteAt path: String,
         in workspace: WorkspaceID,
@@ -24,6 +25,13 @@ extension WorkspaceSync {
         through service: CloudKitShareService,
         documents: @escaping @MainActor @Sendable () async -> SharingDocuments
     ) async throws {
+        if let received = receivedNote(at: path, in: workspace) {
+            // Whom it reaches and what they may do are its owner's: one who may only view invites others to view.
+            let permissions: CKSharingParticipantPermissionOption = received.isReadOnly ? .readOnly : .any
+            let options = CKAllowedSharingOptions(allowedParticipantPermissionOptions: permissions, allowedParticipantAccessOptions: .any)
+            provider.registerCKShare(try await service.receivedShare(received.share), container: service.container, allowedSharingOptions: options)
+            return
+        }
         let options = CKAllowedSharingOptions(allowedParticipantPermissionOptions: .any, allowedParticipantAccessOptions: .any)
         options.allowsParticipantsToInviteOthers = true
         if let share = try await knownShare(at: path, in: workspace, through: service.prepareShare) {

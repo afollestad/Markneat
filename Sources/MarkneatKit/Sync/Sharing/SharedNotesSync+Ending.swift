@@ -136,6 +136,30 @@ extension SharedNotesSync {
         return touched
     }
 
+    /// The workspaces where a record held back since records were lost, or skipped as from a newer Markneat, may have a
+    /// file this Mac wrote before, which stays unclaimed until it applies: where its note is placed, by this Mac or
+    /// another of the account's.
+    func workspacesAwaitingHeld() -> Set<WorkspaceID> {
+        guard let store else {
+            return []
+        }
+        let waiting = held.records.values.map { ($0.id, heldRoot(of: $0)) } + newer.map { ($0.key, $0.value) }
+        return Set(waiting.compactMap { id, root in
+            store.entry(id) == nil ? (placed(root) ?? sync.placement(of: root))?.workspace : nil
+        })
+    }
+
+    /// Ends the loss of records once nothing held back since may have a file unclaimed (`workspacesAwaitingHeld`).
+    func settleLoss() {
+        guard let store, lossAwaitsHeld, workspacesAwaitingHeld().isEmpty else {
+            return
+        }
+        lossAwaitsHeld = false
+        store.update { $0.recordsLost = false }
+        // Each compare meanwhile recorded nothing new.
+        claimsChanged(in: Set(sync.registry.workspaces.map(\.id)))
+    }
+
     /// The owner stopped sharing `root` with this account, or deleted it: it goes, telling the person why, unless another
     /// of the account's Macs ended it (left or lost it), which took its placement.
     func loseShare(of root: SyncRecordID) -> Set<WorkspaceID> {
