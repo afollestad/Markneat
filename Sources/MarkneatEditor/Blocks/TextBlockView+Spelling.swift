@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Spelling and grammar in a block, in editable prose only: a paragraph's, a heading's, or a table row's cells, never

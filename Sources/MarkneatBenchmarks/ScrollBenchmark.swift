@@ -1,5 +1,6 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Drives the rendered view through scroll scenarios in an off-screen window, one paced frame at a time, timing each

@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Going between a footnote's markers and its note: ⌘-click on a marker, a click on a rendered note's link back, and
 /// VoiceOver pressing a marker or a note's opening.

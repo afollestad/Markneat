@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Where the selection was in the block that last had the keyboard, once that block's view has gone back to the pool (it

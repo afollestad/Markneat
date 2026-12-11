@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A selection across blocks at its edges: where it starts against a block it shows nothing of, a drag from below a
 /// divider, ⌘↑ and ⌘↓, and a paste over selected blocks.

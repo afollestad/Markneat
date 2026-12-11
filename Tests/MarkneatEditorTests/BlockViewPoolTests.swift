@@ -2,6 +2,7 @@ import AppKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 @MainActor
 struct BlockViewPoolTests {

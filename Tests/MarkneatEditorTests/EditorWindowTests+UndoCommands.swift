@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Keys over a selection as one undo step, the blocks commands act on, and what typing carries after a deletion.
 extension EditorWindowTests {

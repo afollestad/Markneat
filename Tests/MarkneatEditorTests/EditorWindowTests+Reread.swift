@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A save that read the file back as other blocks than the view showed (`DocumentSession.rereadGeneration`): the view
 /// shows them, and undo goes on, each step from before the save putting back the whole document it kept.

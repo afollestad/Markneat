@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Format ▸'s inline styles over the selection, or the caret's next typing; the Markdown typed inline that converts as

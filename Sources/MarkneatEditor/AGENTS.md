@@ -2,11 +2,9 @@
 
 - **Use TextKit 1 for every text view here.** TextKit 2 keeps layout for everything a view has shown, so keystroke latency and memory grow with every page scrolled.
 - **Hold no app state.** The editor takes a document, a theme, and callbacks; workspaces, settings storage, and file sessions belong to the app or `MarkneatKit`.
-- **Keep spacing, column, and text-scale constants in `EditorMetrics` (`Sources/MarkneatKit/Style/EditorMetrics.swift`)**, in em where they are gaps, so the editor, export, Quick Look previews, and print stay in step with one source.
-- **Give every layout manager that lays out a block's rendered text `FootnoteLineBreaks.shared` for its delegate** (`Blocks/FootnoteCell.swift`), as `BlockLayoutManager` and `BlockMeasurer` do: without it a marker wraps apart from its word, so measured and drawn heights disagree.
-- **Run `./scripts/benchmark.sh scroll` at `--size 1`, `10`, and `100`, and `--fixture code`, `paragraph`, and `table`, after changing `List/`, `Blocks/`, or `Tables/`**, keeping every artifact count at zero and checking its gates.
+- **Give every layout manager that lays out a block's rendered text `FootnoteLineBreaks.shared` for its delegate** (`Sources/MarkneatEditorCore/Blocks/FootnoteCell.swift`), as `BlockLayoutManager` and `BlockMeasurer` do: without it a marker wraps apart from its word, so measured and drawn heights disagree.
+- `Sources/MarkneatEditorCore/AGENTS.md` holds rules that bind code here too: `EditorMetrics` constants, scroll benchmarks after changing `List/`, `Blocks/`, or `Tables/`, `SemanticAttributes` keys for inline styles, `nonisolated` for what AppKit calls off the main thread, and web images only once allowed.
 - **Run `./scripts/benchmark.sh edit` after changing typing, commands, find, list numbering, or saving, here or in `MarkneatKit`**, and check its gates.
-- **Give every inline style a `SemanticAttributes` key and derive its look in `BlockRenderer.applyPresentation`.** `InlineExtractor` rebuilds an edited block's Markdown from those keys alone, so a font or color set without one vanishes on the next keystroke.
 - **Change the rendered document only through `BlockListView`'s `commitEdit` and `commitStructural`, recording the step in `EditHistory` once the commit lands:** the app's session may refuse it. Block views report no `undoManager`, so AppKit's typing undo never replays into a recycled view.
 - **Call `BlockListView.commitMarkedText()` before a command reads or changes the document, or shows a mounted block afresh.** Marked text isn't in the model, so a re-render drops it; carry a place found before the commit through `commitMarkedText(carrying:)`.
 - **Finish updating `BlockListView`'s `document`, index, and `mounted` before moving the keyboard or pooling the caret's view, and go on afterwards only if `document?.leaves.isIdentical(to:)` the leaves you committed:** an input method turns the run loop there, where a reload can land.
@@ -23,10 +21,7 @@
 - **Change what a copy puts on the pasteboard, or how a paste reads it back (`Clipboard/`, `BlockListView.copiedContent()`), together with the copy fuzz's `randomCopy` and `throughPasteboard`** (`Tests/MarkneatKitTests/DocumentEditFuzzTests+Copies.swift`), which stand in for them from Kit tests.
 - **Put back any temporary foreground color you set on a block's layout manager.** Code's syntax colors live there (`Blocks/CodeHighlighting.swift`), and removing the attribute wipes them.
 - **Clamp scroll positions to `BlockListView.scrollLimits`, never to zero.** The find bar's top inset starts them above the canvas, and a zero clamp hides the document's top under the bar.
-- **Mark anything AppKit or TextKit calls off the main thread `nonisolated`, reading only immutable state.** The target defaults to main-actor isolation, and a main-actor method invoked from TextKit's layout or a finder's background search traps at runtime.
 
 ## Images
 
-- **Draw every image through `ImageCell` (`Images/`), never an `NSCell` or `NSTextAttachment` subclass:** blocks render off the main actor, where an `NSCell` can't be made, and macOS never calls `NSTextAttachment` overrides.
-- **Load a web image only once its document is allowed them** (`BlockListView.allowsRemoteImages`): loading one tells its site the file was opened.
 - **Resize only through `MarkdownDocument.resizeImage`** (`Sources/MarkneatKit/Editing/DocumentEdit+Images.swift`): an `<img>` tag written into a paragraph reads back as an HTML block, so saving rereads the file.

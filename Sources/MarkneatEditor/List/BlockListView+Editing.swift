@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Editing: typing, the keys that cross a block's edges, and the caret moving between blocks. Every change goes to the

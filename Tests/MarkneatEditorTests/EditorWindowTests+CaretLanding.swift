@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Keys whose caret would land where none can go (a divider, rendered HTML) leave it in a block that takes it, so typing
 /// goes on rather than nowhere.

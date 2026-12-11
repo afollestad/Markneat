@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Footnotes shown in place: rendered (their label's marker, what they say, a link back) until the caret goes into one,
 /// which shows its source to edit until the keyboard goes elsewhere, as HTML blocks do.

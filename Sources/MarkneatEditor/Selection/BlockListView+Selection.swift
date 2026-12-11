@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Selecting: the list's own selection across blocks (`DocumentSelection`), which the canvas draws and holds the

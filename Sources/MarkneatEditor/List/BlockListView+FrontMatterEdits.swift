@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Editing front matter in its header (`FrontMatter/`): a value commits as its input's editing ends, each change one

@@ -5,6 +5,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Code, front matter, dividers, and HTML in the rendered view: highlighted code on its panel with a line too long to
 /// wrap, front matter as its header (tag pills, then fields, a nested value dimmed), a divider's rule, and HTML shown as

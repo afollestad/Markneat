@@ -5,6 +5,7 @@ import SwiftUI
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Editing in a table's cells as in a paragraph's text: links (⌘K, a click's card, an address pasted over text), typed
 /// Markdown, the slash menu, and images; and the keys that keep to a cell (⌥⌫ and ⌥⌦ at its edges, a line break inside raw

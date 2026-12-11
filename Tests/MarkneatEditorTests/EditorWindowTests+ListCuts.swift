@@ -1,5 +1,6 @@
 import AppKit
 @testable import MarkneatKit
+import MarkneatEditorCore
 import Testing
 
 @_spi(Benchmarks) @testable import MarkneatEditor

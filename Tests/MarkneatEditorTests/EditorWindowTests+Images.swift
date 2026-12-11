@@ -4,6 +4,7 @@ import MarkneatTestSupport
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Images: decoding one, its block taking its size once it loads, the handle over it, resizing it to a tag and back in
 /// one undo step, a pasted image saved beside the file, and web images held back until the document is allowed them.

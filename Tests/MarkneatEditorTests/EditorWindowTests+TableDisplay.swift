@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Tables as they show while they change: the caret's row as its table comes to overflow, rows off screen as their
 /// table's columns change, a table's sideways scroll through a reload, and a selection's end beside a table with no body.

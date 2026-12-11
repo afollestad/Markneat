@@ -5,6 +5,7 @@ import PDFKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Print and Export as PDF: the document laid out at the page's width, broken into pages between blocks, with a header
 /// and footer.

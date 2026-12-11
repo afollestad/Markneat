@@ -23,7 +23,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 
 - Targets and folders: `DEVELOPMENT.md` (Layout).
 - **Launch only through `./scripts/run.sh`:** only the bundle `scripts/build.sh` assembles has the Info.plist, icon, accent, and signing.
-- `MarkneatEditor` and `Markneat` default to main-actor isolation, and a `nonisolated` async function runs on its caller's actor: mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated`.
+- `MarkneatEditorCore`, `MarkneatEditor`, and `Markneat` default to main-actor isolation, and a `nonisolated` async function runs on its caller's actor: mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated`.
 - Pin dependencies exactly and commit `Package.resolved`; never edit dependency sources under `.build/`.
 - **Derive every path Markneat writes for itself from `AppStorageProfile`** (`Sources/MarkneatKit/Storage/`), so the dev build never touches release data.
 - Change the debug identity (`com.afollestad.markneat.debug`) in `scripts/build.sh` and `Config/CodeSigning/MarkneatDebugTCC.requirements` together.

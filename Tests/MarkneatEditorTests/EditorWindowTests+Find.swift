@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Find and Replace over the rendered text, through the find client AppKit's find bar reads.
 extension EditorWindowTests {

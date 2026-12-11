@@ -24,7 +24,8 @@ let package = Package(
     platforms: [.macOS(.v26), .iOS(.v26)],
     products: [
         .executable(name: "Markneat", targets: ["Markneat"]),
-        .library(name: "MarkneatKit", targets: ["MarkneatKit"])
+        .library(name: "MarkneatKit", targets: ["MarkneatKit"]),
+        .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
@@ -47,15 +48,22 @@ let package = Package(
             exclude: guidanceFiles(in: ""),
             swiftSettings: upcomingFeatures
         ),
+        // The editor's rendering, measuring, and drawing both apps share; its one `#if os` lives in `Platform.swift`.
+        .target(
+            name: "MarkneatEditorCore",
+            dependencies: ["MarkneatKit"],
+            exclude: guidanceFiles(in: ""),
+            swiftSettings: mainActorByDefault
+        ),
         .target(
             name: "MarkneatEditor",
-            dependencies: ["MarkneatKit"],
+            dependencies: ["MarkneatKit", "MarkneatEditorCore"],
             exclude: guidanceFiles(in: ""),
             swiftSettings: mainActorByDefault
         ),
         .executableTarget(
             name: "Markneat",
-            dependencies: ["MarkneatKit", "MarkneatKitMac", "MarkneatEditor"],
+            dependencies: ["MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor"],
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
@@ -69,14 +77,14 @@ let package = Package(
         ),
         .executableTarget(
             name: "MarkneatQuickLookThumbnail",
-            dependencies: ["MarkneatKit", "MarkneatEditor"],
+            dependencies: ["MarkneatKit", "MarkneatEditorCore", "MarkneatEditor"],
             swiftSettings: upcomingFeatures + [.unsafeFlags(["-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
         ),
         // `scripts/benchmark.sh`: the scroll, source-mode, and edit benchmarks, checked against Markneat's performance targets.
         .executableTarget(
             name: "MarkneatBenchmarks",
-            dependencies: ["MarkneatKit", "MarkneatEditor"],
+            dependencies: ["MarkneatKit", "MarkneatEditorCore", "MarkneatEditor"],
             swiftSettings: mainActorByDefault
         ),
         // Clocks, folders, and waits every test target shares.
@@ -97,13 +105,18 @@ let package = Package(
             swiftSettings: upcomingFeatures
         ),
         .testTarget(
+            name: "MarkneatEditorCoreTests",
+            dependencies: ["MarkneatEditorCore"],
+            swiftSettings: mainActorByDefault
+        ),
+        .testTarget(
             name: "MarkneatEditorTests",
-            dependencies: ["MarkneatEditor", "MarkneatTestSupport"],
+            dependencies: ["MarkneatEditorCore", "MarkneatEditor", "MarkneatTestSupport"],
             swiftSettings: mainActorByDefault
         ),
         .testTarget(
             name: "MarkneatBenchmarksTests",
-            dependencies: ["MarkneatBenchmarks", "MarkneatEditor"],
+            dependencies: ["MarkneatBenchmarks", "MarkneatEditorCore", "MarkneatEditor"],
             swiftSettings: mainActorByDefault
         ),
         .testTarget(

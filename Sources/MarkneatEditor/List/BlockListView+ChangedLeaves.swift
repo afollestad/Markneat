@@ -1,3 +1,4 @@
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Which leaves an edit changed, as `apply` shows them: afresh, or, where only their list changed, keeping their blocks.

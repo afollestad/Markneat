@@ -5,6 +5,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The rendered view's formatting surfaces: a link's card, and the slash menu narrowed to nothing yet.
 extension SnapshotTests {

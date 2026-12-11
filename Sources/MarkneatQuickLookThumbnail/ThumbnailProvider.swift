@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 import QuickLookThumbnailing
 

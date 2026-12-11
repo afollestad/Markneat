@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// A table row's text view: its cells are paragraphs of one storage, each ended by a `cellEnd` break

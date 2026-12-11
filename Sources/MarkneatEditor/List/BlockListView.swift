@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The rendered document: a scrolling list that mounts a pooled `TextBlockView` for each display item near the visible

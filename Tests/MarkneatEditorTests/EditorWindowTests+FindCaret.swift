@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The selection after Find's Replace and Replace All: the match replaced is a caret after what replaced it, and
 /// anything else stays on its text, with either the document or the find bar holding the keyboard.

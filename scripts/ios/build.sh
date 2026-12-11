@@ -20,7 +20,7 @@ done
 xcsift_flags+=(-q)
 
 # The package's libraries both apps link, built for the simulator so a Mac-only API in them fails here, not on iOS.
-shared_schemes=(MarkneatKit)
+shared_schemes=(MarkneatKit MarkneatEditorCore)
 for scheme in "${shared_schemes[@]}"; do
   run_filtered "ios-build-$scheme" xcodebuild build -scheme "$scheme" \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$repo_root/.build/ios"

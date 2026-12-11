@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Tables in a window: rows laid out in shared columns, typing in cells, Tab, Return, and the arrows between cells and
 /// rows, selections across rows, a paste into a cell, Format ▸ Table's commands, and a wide table scrolling as one.

@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Copy, Cut, and Paste in the rendered view, through a pasteboard of the test's own; and Find's view of the document.
 extension EditorWindowTests {

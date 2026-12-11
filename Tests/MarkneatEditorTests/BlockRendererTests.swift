@@ -4,6 +4,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// What each block renders as: its text and the presentation its Markdown asked for.
 @MainActor

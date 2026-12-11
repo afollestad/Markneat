@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Moving blocks. ⌥⌘↑ and ⌥⌘↓ (Format ▸ Move Block Up and Down) step the caret's block, or the selected ones, past the

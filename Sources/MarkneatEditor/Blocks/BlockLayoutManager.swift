@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 
 /// A block view's layout manager (`TextBlockView`), which redraws a table row whole wherever TextKit would redraw part of
 /// it, and finds the glyph under a point in one on the line under it.

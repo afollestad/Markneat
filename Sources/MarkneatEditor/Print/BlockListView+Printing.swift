@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// A list laid out for print (`DocumentPrintView`): every item measured at the page's width before pages are cut, with

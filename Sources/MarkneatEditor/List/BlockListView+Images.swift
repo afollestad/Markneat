@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Images in the list's blocks. Blocks render with `ImageCell`s that read each image's size from `ImageStore` as they're

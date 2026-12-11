@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The canvas's text area (`BlockListCanvas+Accessibility.swift`), answered from the model: offsets are `DocumentText`'s,
@@ -328,7 +329,7 @@ extension BlockListView {
            !(leafIndex > 0 && document.leaves[leafIndex - 1].containers.frames.contains { $0.id == item.itemID }) {
             let depth = leaf.containers.frames.count { $0.listItem != nil } - 1
             let number = item.marker.isOrdered ? displayNumber(of: item, atDepth: leaf.containers.depth - 1, leaf: leafIndex) : nil
-            let prefix = item.task.map { $0 ? "checked" : "unchecked" } ?? Self.marker(for: item, depth: depth, number: number)
+            let prefix = item.task.map { $0 ? "checked" : "unchecked" } ?? BlockRenderer.marker(for: item, depth: depth, number: number)
             let first = NSRange(location: shift, length: min(max(length(ofLeaf: leafIndex), 1), string.length - shift))
             string.addAttribute(.accessibilityListItemPrefix, value: NSAttributedString(string: prefix), range: first)
             string.addAttribute(.accessibilityListItemLevel, value: depth, range: first)

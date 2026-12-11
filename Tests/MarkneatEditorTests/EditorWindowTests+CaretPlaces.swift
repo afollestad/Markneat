@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Where the caret and the selection go: ↑ and ↓ from the end of a wrapped line, a delete through the document's end,
 /// undo putting a selection back, and selections and clicks beside blocks that take no caret.

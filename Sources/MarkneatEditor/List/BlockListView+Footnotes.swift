@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Going between a footnote's markers and its note: ⌘-click on a marker shows its note, selected whole, so it stays

@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// What idle measuring remembers it found measured (`BlockListView.idleMeasured`), through edits.
 extension EditorWindowTests {

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Front matter `FrontMatterFields` reads shows as a header (`FrontMatter/`) rather than its YAML: leaf 0's view is

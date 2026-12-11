@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Input methods in the rendered view: a composition stays out of the model while marked, lands once when committed
 /// (whatever commits it: the input method, a key, undo, the view going), and is reported to the app while open.

@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Code blocks, dividers, HTML blocks, and blocks too large to show whole: Return after a fence or a rule, leaving code,
 /// code's sideways scrolling, rendered HTML showing its source to edit, and segments.

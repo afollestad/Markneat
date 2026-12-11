@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Places in a block showing more than its model counts (`BlockListView+ShownOffsets.swift`): spaces a save dropped, as a
 /// block past what a commit takes back shows, and a leaf the parser measured short of its text.

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Resizing images: the pointer over a loaded image in a paragraph, a heading, or an HTML block shown rendered shows an

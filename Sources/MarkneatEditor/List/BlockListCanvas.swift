@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The list's document view: it holds the mounted block views and draws their container chrome (quote bars and list
@@ -436,8 +437,7 @@ extension BlockListCanvas {
 }
 
 extension BlockListCanvas {
-    /// The selection, behind the blocks, as a text view draws its own: emphasized while the canvas has the keyboard in
-    /// the key window.
+    /// The selection, behind the blocks, as a text view draws its own: emphasized while the key window's canvas has the keyboard.
     fileprivate func drawHighlight(in dirtyRect: NSRect) {
         let isActive = window?.isKeyWindow == true && window?.firstResponder === self
         switch highlight {

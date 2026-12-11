@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Reloads (the file changed on disk) landing in the middle of what the view is doing, views made afresh for the same
 /// file, and what each block shows after an edit near it.

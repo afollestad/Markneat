@@ -1,5 +1,6 @@
 import AppKit
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 import MarkneatKit
 import MarkneatTestSupport
 import Testing

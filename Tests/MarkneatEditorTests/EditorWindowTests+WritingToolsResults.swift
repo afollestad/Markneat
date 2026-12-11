@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// What Writing Tools and Services hand back, as it goes in: plain text that keeps the styles of the words it keeps, no
 /// step for a change that changes nothing, a session a reload ends, and Services text read and taken whole.

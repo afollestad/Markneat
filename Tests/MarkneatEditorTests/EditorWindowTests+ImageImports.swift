@@ -5,6 +5,7 @@ import Observation
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Images brought in by paste, drop, or Insert ▸ Image: what a pasteboard holding images and text pastes as, and the
 /// copies taken back when the images don't go in.

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Measuring off the main actor: blocks near the view ahead of a scroll, then, while the view is left alone, further

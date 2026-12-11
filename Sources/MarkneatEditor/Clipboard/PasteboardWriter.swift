@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Puts a copy on the pasteboard: Markdown as the plain text and as Markdown, the same Markdown as Markneat's own type

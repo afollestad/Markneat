@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The keys that act on a selection: Shift with a move extends it across blocks, and typing, Return, or Delete replace

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Code's colors: each kind of token `CodeTokenizer` finds in a color of its own (Xcode's default theme's, light and

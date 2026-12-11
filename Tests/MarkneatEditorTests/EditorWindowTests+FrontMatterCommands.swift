@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Insert ▸ Tags and Front Matter, and `/tags` and `/frontmatter`: the header's new tag or field input, which writes
 /// nothing until it commits, above the first block when there's no front matter yet.

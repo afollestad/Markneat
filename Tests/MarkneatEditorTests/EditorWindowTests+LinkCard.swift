@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A link's card and the keyboard: a click shows it leaving the keyboard in the text, ⌘K gives it the keyboard, and
 /// its block stays while it shows.

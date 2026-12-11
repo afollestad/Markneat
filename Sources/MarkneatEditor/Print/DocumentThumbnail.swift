@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// A file's thumbnail: the first page of its document as it prints (`DocumentPrintView`), on a smaller sheet than

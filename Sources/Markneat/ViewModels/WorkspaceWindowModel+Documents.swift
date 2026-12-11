@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Opening, switching, and closing the window's file, and what can be done about its state on disk.

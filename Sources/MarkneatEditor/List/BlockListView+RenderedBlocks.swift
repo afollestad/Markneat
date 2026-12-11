@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// HTML blocks show what their HTML renders to (`HTMLDisplay`), and footnotes their notes, until the caret goes into one,

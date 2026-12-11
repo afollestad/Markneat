@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Commits for edits that change more than the leaves from one place on: structural steps of their own, scattered

@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Formatting in the rendered view: Markdown typed inline that converts as it closes, Format ▸'s styles over a
 /// selection and at the caret, block styles and Insert ▸, the slash menu, and links (their card, ⌘-click, a URL

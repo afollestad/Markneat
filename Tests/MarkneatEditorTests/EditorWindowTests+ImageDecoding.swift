@@ -6,6 +6,7 @@ import Synchronization
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Decoding images as cheaply as showing them allows: at the size they show at, read off Swift's shared threads, a vector
 /// image's size read on the main actor only when it's small, and an inline image kept under a short key.

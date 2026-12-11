@@ -3,6 +3,7 @@ import AppKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// What the app asks of the rendered view for the outline, the status bar, and workspace search: a heading brought to
 /// the top, the selection's words counted as it moves, and a range selected.

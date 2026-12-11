@@ -4,6 +4,7 @@ import MarkneatTestSupport
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A file's thumbnail: the first page of its print layout on a small white sheet, at whatever size is asked for, with
 /// no image read.

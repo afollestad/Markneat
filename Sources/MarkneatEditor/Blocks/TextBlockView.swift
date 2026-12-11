@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// One block's text: a TextKit 1 view over a small storage of its own, which `BlockListView` reuses from a pool as

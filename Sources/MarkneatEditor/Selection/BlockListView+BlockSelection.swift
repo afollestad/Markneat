@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Block selection: Esc selects the caret's block whole, ⇧↑ and ⇧↓ extend it, ↑ and ↓ move it, Delete removes the

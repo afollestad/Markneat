@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Tables' columns: one `TableLayout` per table, which every row of it is laid out in, so the rows (each a block of its

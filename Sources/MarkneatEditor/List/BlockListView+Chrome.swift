@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// What the canvas draws beside the mounted blocks (`BlockChrome`): quote bars, list markers, and task boxes.
@@ -49,7 +50,8 @@ extension BlockListView {
                         result.append(.checkbox(box, checked: checked, leaf: block.leaf, depth: depth))
                     } else {
                         let number = item.marker.isOrdered ? displayNumber(of: item, atDepth: depth, leaf: block.leaf) : nil
-                        result.append(.marker(Self.marker(for: item, depth: listDepth, number: number), trailing: trailing, baseline: baseline))
+                        let marker = BlockRenderer.marker(for: item, depth: listDepth, number: number)
+                        result.append(.marker(marker, trailing: trailing, baseline: baseline))
                     }
                 }
                 listDepth += 1
@@ -63,19 +65,5 @@ extension BlockListView {
         let size = (theme.pointsPerEm * EditorMetrics.checkboxSize).rounded()
         let center = baseline - theme.bodyFont.xHeight / 2
         return NSRect(x: trailing - size, y: (center - size / 2).rounded(), width: size, height: size)
-    }
-
-    /// The marker an item shows: a bullet by depth, a task box's glyph, or an ordered item's `number` (what it shows,
-    /// `displayNumber`), or the number written when that's unknown.
-    nonisolated static func marker(for item: ListItemFrame, depth: Int, number: Int? = nil) -> String {
-        if let task = item.task {
-            return task ? "☑" : "☐"
-        }
-        switch item.marker {
-        case .bullet:
-            return ["•", "◦", "▪"][depth % 3]
-        case let .ordered(_, written, delimiter):
-            return "\(number ?? written)\(UnicodeScalar(delimiter))"
-        }
     }
 }

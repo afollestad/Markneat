@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The rendered view's undo: one step per structural edit (Return, a merge), and one per run of typing in a block.

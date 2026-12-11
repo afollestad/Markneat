@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// A document laid out on paper, for File ▸ Print… and Export as PDF…: the rendered view's blocks less its front matter

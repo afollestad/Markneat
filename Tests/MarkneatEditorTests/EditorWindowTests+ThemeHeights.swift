@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Heights through a change of line spacing, fonts, text size, or column width: blocks off screen, measured or only
 /// estimated, follow the new look at once (`TextScales`), and, as each lays text out anew, are measured again around the

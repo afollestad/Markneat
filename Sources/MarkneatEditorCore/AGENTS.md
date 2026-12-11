@@ -1,0 +1,12 @@
+## MarkneatEditorCore
+
+- **Write code here once for both apps; put whatever AppKit and UIKit spell differently in `Platform.swift`, the target's one `#if os`.** Mac-only code stays in `MarkneatEditor`.
+- **Keep spacing, column, and text-scale constants in `EditorMetrics` (`Sources/MarkneatKit/Style/EditorMetrics.swift`)**, in em where they are gaps, so the editor, export, Quick Look previews, and print stay in step with one source.
+- **Run `./scripts/benchmark.sh scroll` at `--size 1`, `10`, and `100`, and `--fixture code`, `paragraph`, and `table`, after changing `List/`, `Blocks/`, or `Tables/` here or in `Sources/MarkneatEditor/`**, keeping every artifact count at zero and checking its gates.
+- **Give every inline style a `SemanticAttributes` key and derive its look in `BlockRenderer.applyPresentation`.** `InlineExtractor` rebuilds an edited block's Markdown from those keys alone, so a font or color set without one vanishes on the next keystroke.
+- **Mark anything AppKit, UIKit, or TextKit calls off the main thread `nonisolated`, reading only immutable state,** here and in `Sources/MarkneatEditor/`. A main-actor method invoked from TextKit's layout or a finder's background search traps at runtime.
+
+## Images
+
+- **Draw every attachment through an `AttachmentCell` (`Platform.swift`), never an `NSCell` or an `NSTextAttachment` subclass of its own:** blocks render off the main actor, where an `NSCell` can't be made, and macOS never calls `NSTextAttachment` overrides.
+- **Load a web image only once its document is allowed them** (`ImageContext.allowsRemote`): loading one tells its site the file was opened.

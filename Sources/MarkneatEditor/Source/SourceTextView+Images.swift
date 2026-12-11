@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Insert ▸ Image… in source mode: the files chosen are brought beside the file as the rendered view brings them

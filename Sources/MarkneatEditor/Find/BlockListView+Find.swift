@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Find and Replace over the rendered text (`MarkdownFindClient`), with the find bar above the list. A match is

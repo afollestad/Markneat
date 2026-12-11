@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Places in the list to come back to: the leaf at the top, and how far into it, through a reload or a switch of files.

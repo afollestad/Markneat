@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Typing in a block, settled before `BlockListView` reads the text back into the model: which spans typed text joins,

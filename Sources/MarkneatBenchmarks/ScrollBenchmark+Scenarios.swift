@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 @_spi(Benchmarks) import MarkneatEditor
 
 /// The scroll scenarios: the ways people move through a long document, each a few seconds of 120 Hz frames.

@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The rendered document as VoiceOver reads it: one text area over every block's text, mounted or not, with the caret
 /// and selection in its offsets, lines, places on screen, a Headings rotor, and actions at the caret.

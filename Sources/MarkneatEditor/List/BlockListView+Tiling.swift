@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Mounting, measuring, and placing the items near the visible rect. One pass: note the anchor, mount what's in range

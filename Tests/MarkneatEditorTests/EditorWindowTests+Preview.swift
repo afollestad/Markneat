@@ -3,6 +3,7 @@ import AppKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A large file's start shown while the rest parses (`BlockListView.setDocument(_:keepingPlace:wholeFileBytes:)`), then the
 /// whole file in its place.

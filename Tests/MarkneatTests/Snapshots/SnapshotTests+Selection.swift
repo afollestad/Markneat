@@ -5,6 +5,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The rendered view's selections: one across blocks, through the gaps between them, with find's matches outlined; and
 /// whole blocks selected.

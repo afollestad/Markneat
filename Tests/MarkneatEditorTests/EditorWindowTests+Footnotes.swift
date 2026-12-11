@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Footnote markers in the rendered view: typed as `[^label]`, shown anew as a note comes to be defined, typed beside,
 /// and read by Services and VoiceOver as what they are.

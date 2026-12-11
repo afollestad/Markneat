@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Typing in the rendered view, and the keys that cross blocks, in a window: each change reaches the model, and the
 /// caret goes where it should.

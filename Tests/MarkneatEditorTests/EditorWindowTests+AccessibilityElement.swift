@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The canvas as VoiceOver and assistive apps use it: the keyboard its focus takes back, its menu, its value set, and text
 /// put in through it.

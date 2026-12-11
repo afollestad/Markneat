@@ -1,4 +1,5 @@
 import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 

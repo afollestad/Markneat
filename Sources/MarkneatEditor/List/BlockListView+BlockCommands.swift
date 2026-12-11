@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Format ▸ Block Style, the list and quote commands, and Insert ▸ over the blocks the caret or selection is in

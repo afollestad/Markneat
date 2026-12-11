@@ -1,6 +1,6 @@
 ## MarkneatKit
 
-- **Import neither AppKit nor SwiftUI.** Anything that needs `NSImage`, `NSFont`, or a view lives in `MarkneatEditor` or the app; Kit takes plain values (paths, strings, sRGB components) instead.
+- **Import neither AppKit nor SwiftUI.** Anything that needs `NSImage`, `NSFont`, or a view lives in `MarkneatEditorCore`, `MarkneatEditor`, or the app; Kit takes plain values (paths, strings, sRGB components) instead.
 - **Keep Kit building for iOS (`scripts/ios/build.sh`) without `#if os`:** put a Mac-only API in `MarkneatKitMac` and have the app pass Kit its result, as `SyncMachine` does for sync.
 - **Never import `FoundationModels` here:** the Quick Look extensions link Kit. The model runs in the app, behind `DocumentSummarizer` (`Sources/Markneat/ViewModels/SystemModelSummarizer.swift`).
 - Inject the file system, clock, and other machine state that tests must not touch (`Tests/AGENTS.md`).
@@ -24,7 +24,7 @@
 - **After an edit that changes leaves' containers, keep lists as Markdown reads them:** cut one a block now separates (`splitList`), and join lists that end up adjacent with the same bullet or delimiter (`joinAdjacentLists`); otherwise saving reparses and reloads the view.
 - **Keep where a footnote marker may stand the same in `InputRules`' `nests`, `InlineContent.reading` (`Editing/DocumentEdit+FootnoteMarkers.swift`), and the serializer (`FootnoteEscapes`, `InlineSerializer.htmlCode`):** a marker one allows and another writes as text rereads the file on every save.
 - **Never put a task item inside a quote** (a move, a typed shortcut, a paste): cmark-gfm finds a task box only on a line that starts with its item's marker, so the box reads back as text.
-- **When adding a `LeafKind` or `InlineStyle`, or changing what one means, update every renderer of the model:** `HTML/HTMLRenderer.swift` (with its style sheet, `Export/ExportStyle.swift`), `HTML/HTMLImporter.swift` where pasted HTML can express it, and `Sources/MarkneatEditor/Clipboard/RichTextRenderer.swift`; their fallbacks copy it as plain text or nothing.
+- **When adding a `LeafKind` or `InlineStyle`, or changing what one means, update every renderer of the model:** `HTML/HTMLRenderer.swift` (with its style sheet, `Export/ExportStyle.swift`), `HTML/HTMLImporter.swift` where pasted HTML can express it, and `Sources/MarkneatEditorCore/Clipboard/RichTextRenderer.swift`; their fallbacks copy it as plain text or nothing.
 - **Number an output's footnotes only through `MarkdownDocument.footnoteNotes(keepingUnreferenced:sources:)` (`Export/FootnoteNotes.swift`), never by counting markers yourself:** outputs that number apart show a marker one number and its note another.
 
 ## Files and Sessions

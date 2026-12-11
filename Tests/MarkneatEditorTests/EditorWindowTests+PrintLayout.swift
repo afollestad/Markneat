@@ -5,6 +5,7 @@ import PDFKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Print's layout on paper: pages cut again for paper the print panel changed, code and wide tables kept inside the
 /// page, a tall table row cut between its lines, and the images every page draws loaded at once and held.

@@ -6,6 +6,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Images in the rendered view: one in a line of text, one wider than the column scaled to fit it, one sized by its
 /// tag, a missing file's placeholder, and a web image held back until the document is allowed them.

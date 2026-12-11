@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Insert ▸ Tags and Front Matter, and `/tags` and `/frontmatter`: the header opens its new tag's or new field's input,

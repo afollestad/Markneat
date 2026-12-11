@@ -4,6 +4,7 @@ import MarkneatTestSupport
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Check Document Now (⌘;), Show Spelling and Grammar, and the spelling panel's Find Next, Change, and Ignore, over the
 /// whole document in either mode: the next misspelling a view marks, from the selection's end and around.

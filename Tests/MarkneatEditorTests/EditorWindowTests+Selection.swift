@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Selecting across blocks: dragging, Shift with the arrows, ⌘A, and typing or deleting over what's selected; and
 /// selecting whole blocks with Esc.

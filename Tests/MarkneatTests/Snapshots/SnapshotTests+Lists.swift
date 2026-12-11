@@ -5,6 +5,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Lists and quotes in the rendered view: nested bullets, task boxes, an ordered list numbered from its start whatever's
 /// written, a list in a quote, a block's handle as the pointer rests on it, and the line where a dragged block would drop.

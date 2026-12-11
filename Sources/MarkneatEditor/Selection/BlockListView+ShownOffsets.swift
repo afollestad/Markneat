@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Offsets in a block's text as find and VoiceOver count them, to its summary's length (`DocumentText`); in its content,

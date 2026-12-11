@@ -4,6 +4,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A footnote's marker as the view shows it: its label smaller and raised in the accent, never making its line taller,
 /// measured alike wherever it renders.

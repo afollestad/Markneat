@@ -6,6 +6,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Tables in the rendered view: a header and its rows in shared columns, aligned as the delimiter row says, styled text
 /// and a line break in cells, a column narrowed until its text wraps, and a table wider than the column, cut off at its
