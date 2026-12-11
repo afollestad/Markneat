@@ -106,13 +106,13 @@ extension EditorWindowTests {
         let editing = Editing(long + "\n\n[^1]: A note.\n")
         defer { editing.close() }
         let id = editing.document.leaves[0].id
-        #expect(try #require(editing.list.segmented[id]).segment(0).hasPrefix("\u{FFFC} word"))
+        #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("\u{FFFC} word"))
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: 13))
         editing.list.deleteSelection(named: "Delete")
         #expect(!editing.document.references.definesFootnote("1"))
-        #expect(try #require(editing.list.segmented[id]).segment(0).hasPrefix("[^1] word"))
+        #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
         editing.list.undo()
-        #expect(try #require(editing.list.segmented[id]).segment(0).hasPrefix("\u{FFFC} word"))
+        #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("\u{FFFC} word"))
     }
 
     /// A paragraph shown in segments that a block put in above has moved down is still found as its note goes, and shows
@@ -129,7 +129,7 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 3, offset: 0), focus: DocumentPosition(index: 3, offset: 13))
         editing.list.deleteSelection(named: "Delete")
         #expect(!editing.document.references.definesFootnote("1"))
-        #expect(try #require(editing.list.segmented[id]).segment(0).hasPrefix("[^1] word"))
+        #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
     }
 
     /// Two paragraphs shown in segments, whose markers go back to text as Replace relabels their note, giving each
@@ -141,9 +141,9 @@ extension EditorWindowTests {
         let editing = Editing(long + "\n\n" + long + "\n\n[^1]: A note.\n")
         defer { editing.close() }
         let ids = editing.document.leaves.elements(in: 0..<2).map(\.id)
-        let counts = try ids.map { try #require(editing.list.segmented[$0]).segmentCount }
-        editing.list.scroll(toLeaf: 1, segment: 1)
-        let before = try #require(editing.list.topPlace())
+        let counts = try ids.map { try #require(editing.list.engine.segmented[$0]).segmentCount }
+        editing.list.engine.scroll(toLeaf: 1, segment: 1)
+        let before = try #require(editing.list.engine.topPlace())
         #expect(before.leaf == 1 && before.segment == 1)
         let client = editing.list.findClient
         let match = NSRange(location: DocumentText(editing.document).start(ofLeaf: 2) + 2, length: 1)
@@ -151,10 +151,10 @@ extension EditorWindowTests {
         client.replaceCharacters(in: match, with: "2")
         client.didReplaceCharacters()
         #expect(editing.document.references.definesFootnote("2"))
-        #expect(try ids.map { try #require(editing.list.segmented[$0]).segmentCount } != counts)
-        let after = try #require(editing.list.topPlace())
+        #expect(try ids.map { try #require(editing.list.engine.segmented[$0]).segmentCount } != counts)
+        let after = try #require(editing.list.engine.topPlace())
         #expect(after.leaf == 1 && after.segment == 1)
-        let shown = editing.list.mounted.filter { editing.list.index.leaf(ofItem: $0.key) == 1 }.map { $0.value.view.string }
+        let shown = editing.list.engine.mounted.filter { editing.list.engine.index.leaf(ofItem: $0.key) == 1 }.map { $0.value.view.textBlock.string }
         #expect(!shown.isEmpty && shown.allSatisfy { $0.contains("w[^1] ") && !$0.contains("\u{FFFC}") })
     }
 

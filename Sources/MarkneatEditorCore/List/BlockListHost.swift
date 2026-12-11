@@ -1,0 +1,124 @@
+import MarkneatKit
+
+/// The list view an app shows `BlockListEngine` in: it owns the scrolling viewport, the canvas the blocks sit on, the
+/// pool of block views, and the keyboard, and hears what the engine changed.
+package protocol BlockListHost: AnyObject {
+    /// What shows, in the canvas's coordinates, and how far the viewport's edges are inset over it (the find bar's height,
+    /// while it shows over the top).
+    var viewport: CGRect { get }
+    var viewportInsets: (top: CGFloat, bottom: CGFloat) { get }
+    var canvasHeight: CGFloat { get }
+    /// Whether the person drags the scroller's knob, which anchor correction mustn't fight.
+    var isTrackingScroller: Bool { get }
+    /// Scrolls the viewport's top to `y` and tiles, as a scroll by the person does.
+    func scrollViewport(toY top: CGFloat)
+    func sizeCanvas(_ size: CGSize)
+
+    /// A view from the pool for a block that scrolls sideways (`hosted`) or wraps, and one going back to it.
+    func dequeue(hosted: Bool) -> any BlockTextHosting
+    func enqueue(_ view: any BlockTextHosting)
+    /// Puts `view` (or its sideways host) on the canvas, showing this list's blocks.
+    func attach(_ view: any BlockTextHosting)
+    /// Frames the sideways host `view` lives in, its text `contentWidth` wide and scrolled to `scrollX` when given.
+    func placeHost(of view: any BlockTextHosting, at frame: CGRect, contentWidth: CGFloat, scrollX: CGFloat?)
+
+    func hasKeyboard(_ view: any BlockTextHosting) -> Bool
+    func giveKeyboard(to view: any BlockTextHosting)
+    func giveKeyboardToCanvas()
+
+    /// Takes an edit to the document (the app's session may refuse it, returning nil), and whether it changes the file.
+    var commitHandler: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: () -> Bool) -> MarkdownDocument?)? { get }
+    func didEdit()
+    /// The person is about to change the text, which ends a Writing Tools session's hold on its offsets.
+    func personWillEdit()
+    /// Commits an input method's composition, which isn't in the model, before the document is read or shown afresh.
+    func commitMarkedText()
+
+    func documentWillChange()
+    func documentDidChange()
+    /// The document is about to be replaced: finishes what's open over its blocks, and returns whether the keyboard was
+    /// in the list.
+    func documentWillBeReplaced() -> Bool
+    func listSelectionDidChange()
+    func blockSelectionPresenceDidChange(_ present: Bool)
+    func editabilityWillChange()
+    func editabilityDidChange()
+    func writingToolsEditabilityDidChange()
+    /// Every mounted view is going back to the pool.
+    func blocksWillUnmount()
+    /// The quote bars, list markers, and task boxes to draw beside the mounted blocks.
+    func setChrome(_ chrome: [BlockChrome])
+    /// The mounted blocks were framed: what's drawn or placed over them follows.
+    func didPlaceBlocks(_ geometry: ColumnGeometry)
+    /// Moves table row `view`, which has the keyboard, into a sideways host as it is.
+    func moveIntoHost(_ view: any BlockTextHosting)
+
+    // Selection and the caret.
+    func caretPosition() -> DocumentPosition?
+    func keyboardBlockSelection() -> DocumentSelection?
+    func placeCaret(at position: DocumentPosition, takingKeyboard: Bool)
+    /// Puts the caret `offset` into `view`'s text.
+    func placeCaret(_ offset: Int, in view: any BlockTextHosting)
+    func selectBlocks(_ blocks: BlockSelection, revealing: Bool)
+    func snapped(_ position: DocumentPosition) -> DocumentPosition
+    func length(ofLeaf leafIndex: Int) -> Int
+    func contentPosition(ofShown position: DocumentPosition) -> DocumentPosition
+    func heldPlaces(inLeaf leafIndex: Int, of view: any BlockTextHosting) -> HeldPlaces?
+    func placeHeld(_ held: HeldPlaces, inLeaf leafIndex: Int, in view: any BlockTextHosting)
+    @discardableResult
+    func takeModelText(into document: inout MarkdownDocument) -> Bool
+    func keepPlace(acrossReload reload: Bool)
+    func takeKeptPlace(of leaf: Leaf, into view: any BlockTextHosting)
+    func recordStructural(_ snapshot: EditSnapshot, named name: String)
+
+    // What's shown over the blocks.
+    var linkCardLeaf: Int? { get }
+    func closeClickedLinkCard()
+    func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor?
+    var frontMatterHeaderHasKeyboard: Bool { get }
+    func syncPendingFrontMatterGap(_ geometry: ColumnGeometry)
+    func finishFrontMatterEditing(discarding: Bool)
+    func forgetFrontMatterHeader(ifShowing block: BlockID)
+    func caretPastFrontMatterHeader(_ position: DocumentPosition) -> DocumentPosition
+    func checkSpelling(of view: any BlockTextHosting)
+    func noteImages(in text: NSAttributedString, width: CGFloat)
+    func refreshImageTarget()
+}
+
+/// A mounted block's text view: a TextKit 1 view over a storage of its own, reused from the host's pool.
+package protocol BlockTextHosting: AnyObject {
+    /// Whether the view sits in a host that scrolls it sideways (code, and the rows of a table wider than its block).
+    var isHosted: Bool { get }
+    /// How wide the text is laid out, padding included.
+    var contentWidth: CGFloat { get }
+    var firstBaseline: CGFloat { get }
+    var frame: CGRect { get set }
+    /// The block's frame in the canvas: its sideways host's, when it has one.
+    var frameInList: CGRect { get }
+    var isEditable: Bool { get }
+    var isInline: Bool { get set }
+    var awaitsReadBack: Bool { get }
+    var tableLook: TableRowLook? { get set }
+    var blockStorage: NSTextStorage? { get }
+    /// A table row's cells' ranges in its text.
+    var cellRanges: [NSRange] { get }
+    /// Draws the view again without laying its text out first.
+    func redrawWithoutLayout()
+    /// Notes whether a table row is its table's last, which draws the table's bottom edge and its host's scroller; nil
+    /// for a block that's no table row.
+    func markLastTableRow(_ isLast: Bool?)
+    func hasMarkedText() -> Bool
+    func show(_ block: RenderedBlock, width: CGFloat, editable: Bool) -> (height: CGFloat, firstLine: CGFloat)
+    func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat)
+    func followTextChecking(editable: Bool)
+}
+
+extension BlockListHost {
+    package func placeCaret(at position: DocumentPosition) {
+        placeCaret(at: position, takingKeyboard: true)
+    }
+
+    package func selectBlocks(_ blocks: BlockSelection) {
+        selectBlocks(blocks, revealing: true)
+    }
+}

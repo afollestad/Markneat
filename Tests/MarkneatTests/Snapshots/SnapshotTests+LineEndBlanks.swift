@@ -30,7 +30,7 @@ extension SnapshotTests {
                 let next = try #require(hosted.host.firstResponder as? TextBlockView)
                 next.insertText("X", replacementRange: next.selectedRange())
             }
-            try #require(list.mounted[list.index.firstItem(ofLeaf: 0)]?.view.string == "abc  def ghi")
+            try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: 0)]?.view.textBlock.string == "abc  def ghi")
             return (hosted, list)
         } catch {
             hosted.close()
@@ -104,7 +104,7 @@ extension SnapshotTests {
         let (hosted, list) = try await Self.typedBlank(state)
         defer { hosted.close() }
         let session = try #require(hosted.window.document?.session)
-        let found = (DocumentText(try #require(list.document)).text(ofLeaf: 0) as NSString).range(of: "def")
+        let found = (DocumentText(try #require(list.engine.document)).text(ofLeaf: 0) as NSString).range(of: "def")
         list.replaceFound(found, with: "XYZ")
         await session.save()
         #expect(String(utf8: try #require(session.document).source.bytes).hasPrefix("abc\nXYZ ghi\n\n"))
@@ -121,7 +121,7 @@ extension SnapshotTests {
         let session = try #require(hosted.window.document?.session)
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
-        let next = try #require(list.document).content(at: 1).length
+        let next = try #require(list.engine.document).content(at: 1).length
         list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: next))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
@@ -189,11 +189,11 @@ extension SnapshotTests {
     func theFirstEditAfterASaveKeepsTheBlankItsBlockShows() async throws {
         let (hosted, list) = try await Self.typedBlank(.saved)
         defer { hosted.close() }
-        let before = DocumentText(try #require(list.document)).start(ofLeaf: 1)
+        let before = DocumentText(try #require(list.engine.document)).start(ofLeaf: 1)
         list.placeCaret(at: DocumentPosition(index: 1, offset: 5))
         let next = try #require(hosted.host.firstResponder as? TextBlockView)
         next.insertText("X", replacementRange: next.selectedRange())
-        let text = DocumentText(try #require(list.document))
+        let text = DocumentText(try #require(list.engine.document))
         #expect(text.text(ofLeaf: 0) == "abc  def ghi")
         #expect(text.start(ofLeaf: 1) == before)
         await hosted.window.deactivate()
@@ -215,7 +215,7 @@ extension SnapshotTests {
         block.insertText(" ", replacementRange: block.selectedRange())
         await session.save()
         try #require(!session.hasUnsavedChanges)
-        list.clickedBelowLastBlock()
+        list.engine.clickedBelowLastBlock()
         #expect(session.hasUnsavedChanges)
 
         list.placeCaret(at: DocumentPosition(index: 0, offset: 9))
@@ -254,7 +254,7 @@ extension SnapshotTests {
         list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         let next = try #require(hosted.host.firstResponder as? TextBlockView)
         next.insertText("X", replacementRange: next.selectedRange())
-        try #require(list.document.map { PlainTextProjection.text(of: $0.content(at: 0)).utf16.count } == end + 8)
+        try #require(list.engine.document.map { PlainTextProjection.text(of: $0.content(at: 0)).utf16.count } == end + 8)
 
         list.placeCaret(at: DocumentPosition(index: 0, offset: end + 6))
         await hosted.window.toggleSource()
@@ -301,7 +301,7 @@ extension SnapshotTests {
         await session.save()
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
-        let next = try #require(list.document).content(at: 1).length
+        let next = try #require(list.engine.document).content(at: 1).length
         list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: next))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
@@ -330,7 +330,7 @@ extension SnapshotTests {
         await session.save()
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
-        let last = try #require(list.document).content(at: 1).length
+        let last = try #require(list.engine.document).content(at: 1).length
         list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: last))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
@@ -350,7 +350,7 @@ extension SnapshotTests {
     /// the view's document); a single match as Replace.
     @MainActor
     private static func replaceAll(in list: BlockListView, _ target: String, with string: String) throws {
-        let document = try #require(list.document)
+        let document = try #require(list.engine.document)
         let text = DocumentText(document)
         var ranges: [NSRange] = []
         for leaf in 0..<document.leaves.count {

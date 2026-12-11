@@ -32,10 +32,10 @@ extension EditorWindowTests {
         Self.type("z", in: window)
         #expect(file.text(2) == "zyAfter.")
         // A step made after the save puts back its block alone, as any does, not the whole document.
-        let shownDocuments = list.generation
+        let shownDocuments = list.engine.generation
         file.controller.undoManager.undo()
         #expect(file.text(2) == "yAfter.")
-        #expect(list.generation == shownDocuments)
+        #expect(list.engine.generation == shownDocuments)
         Self.expectShows(file, in: list)
 
         file.controller.undoManager.undo()
@@ -153,16 +153,16 @@ extension EditorWindowTests {
 
     /// The view shows the file's blocks: one item each, the mounted ones as the renderer shows their leaves.
     private static func expectShows(_ file: RereadFile, in list: BlockListView, sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(list.document?.leaves.isIdentical(to: file.document.leaves) == true, sourceLocation: sourceLocation)
-        #expect(list.index.leafCount == file.document.leaves.count, sourceLocation: sourceLocation)
-        #expect(!list.mounted.isEmpty, sourceLocation: sourceLocation)
-        for (item, block) in list.mounted {
-            let leafIndex = list.index.leaf(ofItem: item)
+        #expect(list.engine.document?.leaves.isIdentical(to: file.document.leaves) == true, sourceLocation: sourceLocation)
+        #expect(list.engine.index.leafCount == file.document.leaves.count, sourceLocation: sourceLocation)
+        #expect(!list.engine.mounted.isEmpty, sourceLocation: sourceLocation)
+        for (item, block) in list.engine.mounted {
+            let leafIndex = list.engine.index.leaf(ofItem: item)
             let leaf = file.document.leaves[leafIndex]
             let rendered = BlockRenderer.render(
-                leaf, segment: 0, segments: 1, in: file.document, theme: list.theme, revealsSource: leaf.id == list.revealedBlock
+                leaf, segment: 0, segments: 1, in: file.document, theme: list.theme, revealsSource: leaf.id == list.engine.revealedBlock
             )
-            #expect(block.view.string == rendered.text.string, "leaf \(leafIndex)", sourceLocation: sourceLocation)
+            #expect(block.view.textBlock.string == rendered.text.string, "leaf \(leafIndex)", sourceLocation: sourceLocation)
         }
     }
 }

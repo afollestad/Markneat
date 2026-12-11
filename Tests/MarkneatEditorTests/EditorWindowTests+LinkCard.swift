@@ -29,7 +29,7 @@ extension EditorWindowTests {
         try editing.settleLinkCard()
         try editing.key(53, "\u{1b}")
         #expect(editing.list.linkCard == nil)
-        #expect(editing.list.blockSelection == nil)
+        #expect(editing.list.engine.blockSelection == nil)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 7))
 
         try editing.clickText(0, 6)
@@ -78,30 +78,30 @@ extension EditorWindowTests {
         editing.place(0, 6)
         editing.list.editLink()
         try editing.settleLinkCard()
-        editing.list.scroll(toLeaf: 60)
+        editing.list.engine.scroll(toLeaf: 60)
         #expect(editing.list.linkCardHasKeyboard)
-        #expect(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 0)] != nil)
+        #expect(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 0)] != nil)
         let frame = try #require(editing.list.linkCard?.host.frame)
         #expect(editing.list.contentView.frame.contains(frame))
 
         try editing.key(53, "\u{1b}")
         #expect(editing.list.linkCard == nil)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
-        #expect(editing.list.mounted[0] != nil)
+        #expect(editing.list.engine.mounted[0] != nil)
         try editing.clickText(0, 6)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
         #expect(editing.list.isLinkCardPassive)
-        editing.list.scroll(toLeaf: 60)
+        editing.list.engine.scroll(toLeaf: 60)
         #expect(editing.list.linkCard == nil)
 
         // Clicked into, it holds what's typed there as one from ⌘K does, wherever the keyboard goes next.
-        editing.list.scroll(toLeaf: 0)
+        editing.list.engine.scroll(toLeaf: 0)
         try editing.clickText(0, 6)
         try editing.focusLinkCard()
-        editing.list.scroll(toLeaf: 60)
+        editing.list.engine.scroll(toLeaf: 60)
         #expect(editing.list.linkCardHasKeyboard)
         editing.window.makeFirstResponder(nil)
-        editing.list.scroll(toLeaf: 30)
+        editing.list.engine.scroll(toLeaf: 30)
         #expect(editing.list.linkCard != nil)
     }
 
@@ -116,7 +116,7 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 12))
         editing.list.editLink()
         try editing.settleLinkCard()
-        editing.list.scroll(toLeaf: 60)
+        editing.list.engine.scroll(toLeaf: 60)
         try editing.key(53, "\u{1b}")
         let view = try #require(editing.focused)
         #expect(view.selectedRange() == NSRange(location: 4, length: 8))
@@ -174,7 +174,7 @@ extension EditorWindowTests {
         tall.list.select(anchor: DocumentPosition(index: 0, offset: end - 4), focus: DocumentPosition(index: 0, offset: end))
         tall.list.editLink()
         try tall.settleLinkCard()
-        tall.list.scroll(toLeaf: 0)
+        tall.list.engine.scroll(toLeaf: 0)
         try tall.key(53, "\u{1b}")
         let view = try #require(tall.focused)
         #expect(view.selectedRange() == NSRange(location: end - 4, length: 4))
@@ -213,7 +213,7 @@ extension EditorWindowTests.Editing {
 
     /// A click at `point`, in the window, on leaf `leaf`'s block's view, as `clickText(_:_:ticks:slip:)`.
     func clickText(_ leaf: Int, at point: NSPoint, ticks: Int = 0, slip: CGFloat = 0) throws {
-        let view = try #require(list.mounted[list.index.firstItem(ofLeaf: leaf)]?.view)
+        let view = try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock)
         let released = NSPoint(x: point.x + slip, y: point.y)
         let event = { (type: NSEvent.EventType, location: NSPoint) throws -> NSEvent in
             try #require(NSEvent.mouseEvent(

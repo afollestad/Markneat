@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 
 /// One block's text: a TextKit 1 view over a small storage of its own, which `BlockListView` reuses from a pool as
@@ -18,10 +18,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     weak var host: CodeBlockHost?
     /// How wide the text is laid out, padding included: the block's width, or for code, which doesn't wrap, its longest
     /// line's, which its host scrolls across.
-    private(set) var contentWidth: CGFloat = 0
+    package private(set) var contentWidth: CGFloat = 0
     /// Whether the block is a paragraph or heading, whose text is inline content rather than plain text: line breaks and
     /// typed styles follow it (`TextBlockView+Typing.swift`).
-    var isInline = false
+    package var isInline = false
     /// What the edit under way inserts, for `didChangeText` to settle its line breaks, and in place of how many
     /// characters, for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:)`).
     var pendingInsertion: NSRange?
@@ -41,7 +41,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// loop (`readBackEmptiedComposition()`); the block counts as composing meanwhile. An edit beginning there takes it up
     /// again (`resumesEmptiedComposition(at:)`).
     var emptiedCompositionEnd: Int?
-    var awaitsReadBack: Bool {
+    package var awaitsReadBack: Bool {
         emptiedCompositionEnd != nil
     }
     /// The end of the selection that stays put as Shift-moves extend it: where the caret was when it began. The list
@@ -61,8 +61,8 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// had the mark not joined (a style turned off at the caret stays off), as the mark took that character's
     /// (`TextBlockView+Typing.swift`).
     var typingAfterJoining: [NSAttributedString.Key: Any]?
-    /// A table row's columns and role, as its text is laid out now (`BlockListView+Tables.swift`); `nil` for other blocks.
-    var tableLook: TableRowLook?
+    /// A table row's columns and role, as its text is laid out now (`BlockListEngine+Tables.swift`); `nil` for other blocks.
+    package var tableLook: TableRowLook?
     /// The edit across a table row's cells just spliced (`spliceCells`), which AppKit can ask about again.
     var splicedEdit: (range: NSRange, replacement: String)?
     /// How many times the view's characters have changed, typed or shown anew: what's worked out from them holds while
@@ -135,7 +135,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
 
     /// Shows `block`, laid out `width` points wide, and returns its height and the height of its first line. An
     /// `editable` block takes the caret and typing.
-    func show(_ block: RenderedBlock, width: CGFloat, editable: Bool = false) -> (height: CGFloat, firstLine: CGFloat) {
+    package func show(_ block: RenderedBlock, width: CGFloat, editable: Bool = false) -> (height: CGFloat, firstLine: CGFloat) {
         rendered = block
         tableLook = block.table
         // Each setter does AppKit work (drag types) even when nothing changes, and most mounts change nothing. Typing
@@ -164,16 +164,16 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     /// The block's frame in the list's canvas: its host's, for code.
-    var frameInList: NSRect {
+    package var frameInList: NSRect {
         host?.frame ?? frame
     }
 
     /// Lays the shown block out `width` points wide; the same calculation `BlockMeasurer` makes off the main actor.
-    func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
+    package func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
         guard let rendered, let layoutManager, let textContainer else {
             return (0, 0)
         }
-        list?.counters.layouts += 1
+        list?.engine.counters.layouts += 1
         layoutVersion += 1
         guard rendered.appearance != .tableDelimiter, rendered.appearance != .frontMatterHeader else {
             contentWidth = width
@@ -262,7 +262,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     /// Where the first line's baseline sits in the view, for the list marker beside it.
-    var firstBaseline: CGFloat {
+    package var firstBaseline: CGFloat {
         guard let layoutManager, layoutManager.numberOfGlyphs > 0 else {
             let font = (typingAttributes[.font] as? NSFont) ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
             return textContainerOrigin.y + font.ascender

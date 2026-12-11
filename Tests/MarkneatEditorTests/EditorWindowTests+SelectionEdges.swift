@@ -15,16 +15,16 @@ extension EditorWindowTests {
         let editing = Editing("First words.\n\nSecond words.\n\nThird words.\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 1, offset: 4))
-        #expect(editing.list.selection != nil)
+        #expect(editing.list.engine.selection != nil)
         let selector = toEnd ? #selector(NSResponder.moveToEndOfDocument(_:)) : #selector(NSResponder.moveToBeginningOfDocument(_:))
         editing.list.canvas.doCommand(by: selector)
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.caret == (toEnd ? DocumentPosition(index: 2, offset: 12) : DocumentPosition(index: 0, offset: 0)))
 
         // Blocks selected (Esc) go too, rather than stay selected off screen for the next key to delete.
         editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
         editing.list.canvas.doCommand(by: selector)
-        #expect(editing.list.blockSelection == nil)
+        #expect(editing.list.engine.blockSelection == nil)
         #expect(editing.caret == (toEnd ? DocumentPosition(index: 2, offset: 12) : DocumentPosition(index: 0, offset: 0)))
     }
 
@@ -36,7 +36,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: endOffset))
         editing.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        #expect(editing.list.blockSelection?.range == selected)
+        #expect(editing.list.engine.blockSelection?.range == selected)
     }
 
     /// A selection starting before the end of all a block shows, past its model's end, takes the block in for Esc, as
@@ -48,7 +48,7 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: 1)?.string == "abc  def ghi")
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 11), focus: DocumentPosition(index: 2, offset: 3))
         editing.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        #expect(editing.list.blockSelection?.range == 1..<3)
+        #expect(editing.list.engine.blockSelection?.range == 1..<3)
     }
 
     /// ⌥⌘↓ with a selection starting at a block's very end moves only the blocks it shows selected, and the selection
@@ -60,7 +60,7 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 3))
         editing.list.moveBlock(down: true)
         #expect(editing.markdown == "First.\n\nThird.\n\nSecond.\n")
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 3))
     }
 
@@ -73,7 +73,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let below = try Self.belowTheDivider(in: editing)
         try editing.drag(from: below, through: [try editing.point(2, 5)])
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 5))
 
         if upward {
@@ -81,7 +81,7 @@ extension EditorWindowTests {
         } else {
             try editing.drag(from: try editing.point(0, 3), through: [below])
         }
-        #expect(editing.list.selection?.end == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.list.engine.selection?.end == DocumentPosition(index: 1, offset: 0))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "Int\n\nAfter words.\n")
     }
@@ -111,17 +111,17 @@ extension EditorWindowTests {
         }
         defer { editing.list.dragEvents = nil }
         editing.list.trackSelection(from: try mouse(.leftMouseDown, at: below), extending: true)
-        #expect(editing.list.selection?.end == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.list.engine.selection?.end == DocumentPosition(index: 1, offset: 0))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "Int\n\nAfter words.\n")
     }
 
     /// In the window, a point in the gap between `editing`'s divider (leaf 1) and the paragraph after it.
     private static func belowTheDivider(in editing: Editing) throws -> NSPoint {
-        let item = editing.list.index.firstItem(ofLeaf: 2)
-        try #require(editing.list.index.gap(ofItem: item) > 2)
-        let top = editing.list.columnGeometry().top + editing.list.index.y(ofItem: item) + 1
-        return editing.list.canvas.convert(NSPoint(x: editing.list.columnGeometry().leading + 4, y: top), to: nil)
+        let item = editing.list.engine.index.firstItem(ofLeaf: 2)
+        try #require(editing.list.engine.index.gap(ofItem: item) > 2)
+        let top = editing.list.engine.columnGeometry().top + editing.list.engine.index.y(ofItem: item) + 1
+        return editing.list.canvas.convert(NSPoint(x: editing.list.engine.columnGeometry().leading + 4, y: top), to: nil)
     }
 
     /// A paste over a selection from a divider to the end of a table with no body rows, the document's last, lands in

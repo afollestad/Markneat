@@ -23,7 +23,7 @@ extension EditorWindowTests {
         let point = try editing.point(leaf, offset)
         let view = try #require(Self.view(editing, leaf: leaf))
         editing.window.makeFirstResponder(view)
-        let now = try #require(editing.list.item(of: view).map { editing.list.index.leaf(ofItem: $0) })
+        let now = try #require(editing.list.engine.item(of: view).map { editing.list.engine.index.leaf(ofItem: $0) })
         try editing.clickText(now, at: point, slip: slip)
     }
 
@@ -32,7 +32,7 @@ extension EditorWindowTests {
         let host = try Self.host(editing)
         let first = try #require(Self.view(editing, leaf: 0), sourceLocation: sourceLocation)
         #expect(!host.isHidden && host.content.isPending, sourceLocation: sourceLocation)
-        #expect(host.frame.minY == editing.list.columnGeometry().top && host.frame.height > 0, sourceLocation: sourceLocation)
+        #expect(host.frame.minY == editing.list.engine.columnGeometry().top && host.frame.height > 0, sourceLocation: sourceLocation)
         #expect(first.frame.minY > host.frame.maxY, sourceLocation: sourceLocation)
     }
 
@@ -192,7 +192,7 @@ extension EditorWindowTests {
         await Self.settle()
         #expect(editing.markdown.hasPrefix("---\ntags: [travel]\n---\n"))
         let selected = DocumentSelection(anchor: DocumentPosition(index: 1, offset: 2), focus: DocumentPosition(index: 2, offset: 4))
-        #expect(editing.list.selection == selected)
+        #expect(editing.list.engine.selection == selected)
     }
 
     /// A press on a block's handle with a pending tag typed: run from the run loop, as the app's presses are, so the
@@ -230,7 +230,7 @@ extension EditorWindowTests {
         }
         await Self.settle()
         #expect(editing.markdown == "---\ntags: [travel]\n---\n\n" + Self.plain)
-        #expect(editing.list.blockSelection == BlockSelection(anchor: 2, focus: 2))
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 2, focus: 2))
     }
 
     /// Edit YAML takes the keyboard from a new tag's or field's input, which commits first, before its YAML shows.
@@ -319,7 +319,7 @@ extension EditorWindowTests {
         let match = (editing.markdown as NSString).range(of: "More")
         editing.list.selectFound(match)
         #expect(editing.markdown == "---\ntags: [travel]\n---\n\n" + Self.plain)
-        #expect(editing.list.selection == nil && editing.caret == nil)
+        #expect(editing.list.engine.selection == nil && editing.caret == nil)
     }
 
     /// Opening a field from the tag's pill keeps the place the first command came from.
@@ -381,7 +381,7 @@ extension EditorWindowTests {
         let editing = Editing("---\ntitle: Trip\n---\n\n\(body)\n")
         defer { editing.close() }
         editing.place(80, 0)
-        #expect(editing.list.mounted[0] == nil)
+        #expect(editing.list.engine.mounted[0] == nil)
         editing.list.insertBlock(command)
         let host = try Self.host(editing)
         #expect(try Self.editingInput(editing) == (command == .tags ? .newTag : .newField))

@@ -20,13 +20,13 @@ extension BlockListView {
 
     /// A `/` typed (not pasted) as an empty paragraph's, or table cell's, whole text opens the menu.
     func typedSlash(in view: TextBlockView) {
-        guard isEditable, !isPastingText, selection == nil, let document, let item = item(of: view) else {
+        guard isEditable, !engine.isPastingText, engine.selection == nil, let document = engine.document, let item = engine.item(of: view) else {
             return
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
         let caret = Self.modelOffset(view.selectedRange().location, in: view)
-        guard kind == .paragraph || Self.holdsCells(kind), let text = document.inlineText(at: leafIndex, covering: caret..<caret),
+        guard kind == .paragraph || BlockListEngine.holdsCells(kind), let text = document.inlineText(at: leafIndex, covering: caret..<caret),
               text.content.text == "/", text.content.spans.isEmpty else {
             return
         }
@@ -42,7 +42,7 @@ extension BlockListView {
     /// The paragraph the menu was opened in changed: the menu narrows to what's typed after the `/`, or closes once the
     /// text no longer starts with it, holds a space, or matches nothing.
     func slashMenuTextDidChange(in view: TextBlockView) {
-        guard let menu = slashMenu, let document, let item = item(of: view), index.leaf(ofItem: item) == menu.leaf,
+        guard let menu = slashMenu, let document = engine.document, let item = engine.item(of: view), engine.index.leaf(ofItem: item) == menu.leaf,
               let content = document.inlineText(at: menu.leaf, column: menu.column)?.content else {
             return
         }
@@ -93,7 +93,7 @@ extension BlockListView {
         }
         let view = window?.firstResponder as? TextBlockView
         let caret = view?.selectedRange()
-        if let view, let caret, caret.length == 0 || view.hasMarkedText(), item(of: view).map({ index.leaf(ofItem: $0) }) == menu.leaf,
+        if let view, let caret, caret.length == 0 || view.hasMarkedText(), engine.item(of: view).map({ engine.index.leaf(ofItem: $0) }) == menu.leaf,
            view.cell(at: caret.location)?.column == column {
             return
         }
@@ -113,8 +113,8 @@ extension BlockListView {
         guard let menu = slashMenu else {
             return
         }
-        guard let document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
-              let view = mounted[index.firstItem(ofLeaf: menu.leaf)]?.view else {
+        guard let document = engine.document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
+              let view = engine.mounted[engine.index.firstItem(ofLeaf: menu.leaf)]?.view.textBlock else {
             closeSlashMenu()
             return
         }
@@ -132,7 +132,7 @@ extension BlockListView {
     }
 
     private func refreshSlashMenu(query: String) {
-        guard var menu = slashMenu, let document else {
+        guard var menu = slashMenu, let document = engine.document else {
             return
         }
         let items = SlashItem.all.filter { item in
@@ -176,14 +176,14 @@ extension BlockListView {
         closeSlashMenu()
         let item = menu.items[row]
         // Still the `/` and its word: a Replace from the find bar can change the paragraph under the menu.
-        guard let document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
+        guard let document = engine.document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
               let text = document.inlineText(at: menu.leaf, column: menu.column), text.content.text.hasPrefix("/"),
               !text.content.text.contains(where: \.isWhitespace) else {
             return
         }
         let leafIndex = menu.leaf
         var caret: DocumentPosition? = DocumentPosition(index: leafIndex, offset: text.start)
-        let committed = commitStructural(touching: leafIndex, named: item.title, diffing: true) { document in
+        let committed = engine.commitStructural(touching: leafIndex, named: item.title, diffing: true) { document in
             document.replaceInlineText(text, at: leafIndex, with: .empty)
             // Where the cell starts in the document committed to: a save since the `/` can have trimmed a cell before it.
             caret = DocumentPosition(index: leafIndex, offset: document.inlineText(at: leafIndex, column: menu.column)?.start ?? text.start)

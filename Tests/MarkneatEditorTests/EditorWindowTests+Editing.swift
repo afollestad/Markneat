@@ -31,7 +31,7 @@ extension EditorWindowTests {
             list.tile()
         }
 
-        var document: MarkdownDocument { list.document ?? MarkdownParser.parse(SourceBuffer("")) }
+        var document: MarkdownDocument { list.engine.document ?? MarkdownParser.parse(SourceBuffer("")) }
 
         func text(_ leaf: Int) -> String {
             PlainTextProjection.text(of: document.content(at: leaf))
@@ -250,7 +250,7 @@ extension EditorWindowTests {
         let view = try #require(editing.focused)
         editing.list.contentView.scroll(to: NSPoint(x: 0, y: editing.list.canvas.frame.height / 2))
         editing.list.reflectScrolledClipView(editing.list.contentView)
-        #expect(editing.list.mounted[0]?.view === view)
+        #expect(editing.list.engine.mounted[0]?.view.textBlock === view)
         #expect(editing.window.firstResponder === view)
 
         editing.type("Early ")
@@ -262,7 +262,7 @@ extension EditorWindowTests {
     func aClickBelowTrailingCodeMakesAParagraph() {
         let editing = Editing("Intro.\n\n```\ncode\n```\n")
         defer { editing.close() }
-        editing.list.clickedBelowLastBlock()
+        editing.list.engine.clickedBelowLastBlock()
         #expect(editing.document.leaves.count == 3)
         #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
         editing.type("After")
@@ -307,7 +307,7 @@ extension EditorWindowTests {
         #expect(editing.text(1) == "world.")
         editing.list.undo()
         #expect(editing.text(0) == "Hello world.")
-        #expect(editing.list.mounted.values.contains { $0.view.string == "Hello world." })
+        #expect(editing.list.engine.mounted.values.contains { $0.view.textBlock.string == "Hello world." })
         editing.place(0, 12)
         editing.type("!")
         #expect(editing.text(0) == "Hello world.!")
@@ -323,7 +323,7 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         let leaves = editing.document.leaves.count
-        editing.list.clickedBelowLastBlock()
+        editing.list.engine.clickedBelowLastBlock()
         #expect(editing.document.leaves.count == leaves + 1)
         editing.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(editing.document.leaves.count == leaves)

@@ -1,8 +1,7 @@
-import MarkneatEditorCore
 import MarkneatKit
 
 /// Which leaves an edit changed, as `apply` shows them: afresh, or, where only their list changed, keeping their blocks.
-extension BlockListView {
+extension BlockListEngine {
     /// The leaves `new` changed from `old` from leaf `start` (and through `end`, which a caller knows changed): those to
     /// show afresh, `start..<shownEnd` in `old`, then those whose list alone changed (`relabeled`), up to `old`'s first
     /// leaf past them that `new` left as it was (`unchanged`), `relabeledEnd`; and the gaps of `new`'s leaves the relabeling
@@ -12,7 +11,7 @@ extension BlockListView {
     ///
     /// A list cut in two or joined (`MarkdownDocument.relabelList`) relabels every item past the cut, which show the
     /// same, their heights measured or not: shown afresh, each would be estimated and drawn again.
-    func changedLeaves(from old: MarkdownDocument, to new: MarkdownDocument, start: Int, through end: Int?) -> ChangedLeaves {
+    package func changedLeaves(from old: MarkdownDocument, to new: MarkdownDocument, start: Int, through end: Int?) -> ChangedLeaves {
         let delta = new.leaves.count - old.leaves.count
         // The leaf that ends up at `start` is shown afresh whatever its identity: an undo putting back a block that a
         // split kept the identity of (the text of a selection deleted with it) changes its text, which `unchanged`
@@ -63,14 +62,14 @@ extension BlockListView {
     /// beyond where it changed, and which a save's re-basing changes without changing what's shown. So are its items'
     /// written numbers and the indents past them, which a save renumbering a list changes (`ListNumbering`) on every
     /// item after an edit: an item shows the number it has in its list (`displayNumber`), and no block shows indents.
-    nonisolated static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
+    nonisolated package static func unchanged(_ old: Leaf, _ new: Leaf) -> Bool {
         old.id == new.id && old.kind == new.kind && (old.containers === new.containers || showsSame(old.containers, new.containers))
     }
 
     /// Whether a leaf after an edit is the same block, laid out the same way, but for the lists its items are in: a list
     /// cut in two or joined to another (`MarkdownDocument.relabelList`). Those show their numbers as their list counts
     /// them (`displayNumber`), and sit apart from another list's items (`BlockEstimator.gapEm`).
-    nonisolated static func relabeled(_ old: Leaf, _ new: Leaf) -> Bool {
+    nonisolated package static func relabeled(_ old: Leaf, _ new: Leaf) -> Bool {
         old.id == new.id && old.kind == new.kind && showsSame(old.containers, new.containers, inAnyList: true)
     }
 
@@ -95,8 +94,8 @@ extension BlockListView {
 
 /// `BlockListView.changedLeaves`: leaves `start..<shownEnd` of the old document to show afresh, then those whose list
 /// alone changed, up to `relabeledEnd`, and the gaps of the new document's leaves (by index, in em) the relabeling changed.
-struct ChangedLeaves {
-    let shownEnd: Int
-    let relabeledEnd: Int
-    let gaps: [(leaf: Int, gap: Double)]
+package struct ChangedLeaves {
+    package let shownEnd: Int
+    package let relabeledEnd: Int
+    package let gaps: [(leaf: Int, gap: Double)]
 }

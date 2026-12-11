@@ -1,13 +1,11 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// What the canvas draws beside the mounted blocks (`BlockChrome`): quote bars, list markers, and task boxes.
-extension BlockListView {
+extension BlockListEngine {
     /// One bar per run of a quote's blocks: each block's piece meets the next one's, and drawn apart, their rounded ends
     /// would notch the bar at every gap.
-    static func joiningQuoteBars(_ chrome: [BlockChrome]) -> [BlockChrome] {
-        var bars: [NSRect] = []
+    package static func joiningQuoteBars(_ chrome: [BlockChrome]) -> [BlockChrome] {
+        var bars: [CGRect] = []
         var others: [BlockChrome] = []
         for item in chrome {
             if case .quoteBar(let rect) = item {
@@ -17,7 +15,7 @@ extension BlockListView {
             }
         }
         bars.sort { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
-        var joined: [NSRect] = []
+        var joined: [CGRect] = []
         for bar in bars {
             if let last = joined.last, last.minX == bar.minX, bar.minY <= last.maxY + 0.5 {
                 joined[joined.count - 1] = last.union(bar)
@@ -28,7 +26,7 @@ extension BlockListView {
         return joined.map(BlockChrome.quoteBar) + others
     }
 
-    func chrome(for block: MountedBlock, slotTop: CGFloat, frame: NSRect, geometry: ColumnGeometry) -> [BlockChrome] {
+    package func chrome(for block: MountedBlock, slotTop: CGFloat, frame: CGRect, geometry: ColumnGeometry) -> [BlockChrome] {
         var result: [BlockChrome] = []
         var edge = geometry.leading
         var listDepth = 0
@@ -38,7 +36,7 @@ extension BlockListView {
                 let barX = edge + (theme.pointsPerEm * EditorMetrics.quoteBarInset).rounded()
                 let barTop = block.continues[depth] ? slotTop : frame.minY
                 let width = max((theme.pointsPerEm * EditorMetrics.quoteBarWidth).rounded(), 2)
-                result.append(.quoteBar(NSRect(x: barX, y: barTop, width: width, height: frame.maxY - barTop)))
+                result.append(.quoteBar(CGRect(x: barX, y: barTop, width: width, height: frame.maxY - barTop)))
                 edge += (theme.pointsPerEm * EditorMetrics.quoteIndent).rounded()
             case .listItem(let item):
                 edge += (theme.pointsPerEm * EditorMetrics.listIndent).rounded()
@@ -61,9 +59,9 @@ extension BlockListView {
     }
 
     /// A task box ending at `trailing`, centered on the body text's x-height above `baseline`.
-    private func checkboxRect(trailing: CGFloat, baseline: CGFloat) -> NSRect {
+    private func checkboxRect(trailing: CGFloat, baseline: CGFloat) -> CGRect {
         let size = (theme.pointsPerEm * EditorMetrics.checkboxSize).rounded()
         let center = baseline - theme.bodyFont.xHeight / 2
-        return NSRect(x: trailing - size, y: (center - size / 2).rounded(), width: size, height: size)
+        return CGRect(x: trailing - size, y: (center - size / 2).rounded(), width: size, height: size)
     }
 }

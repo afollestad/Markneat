@@ -7,14 +7,14 @@ extension BlockListView {
     /// Commits an input method's composition in the block that has one, as before undo, a theme change, or a mode
     /// switch: marked text never reaches the model, so it would be lost. A reload drops it instead (`setDocument`).
     public func commitMarkedText() {
-        for block in mounted.values where block.view.hasMarkedText() {
-            block.view.unmarkText()
+        for block in engine.mounted.values where block.view.textBlock.hasMarkedText() {
+            block.view.textBlock.unmarkText()
             // The input method lets go of the composition too, or it would send it again with the next key.
-            block.view.inputContext?.discardMarkedText()
+            block.view.textBlock.inputContext?.discardMarkedText()
         }
         // And what one emptied left, not yet read back.
-        for block in mounted.values where block.view.awaitsReadBack {
-            block.view.readBackEmptiedComposition()
+        for block in engine.mounted.values where block.view.textBlock.awaitsReadBack {
+            block.view.textBlock.readBackEmptiedComposition()
         }
     }
 
@@ -25,7 +25,7 @@ extension BlockListView {
     /// around the text they style, and one landing in an empty block takes its placeholder out after it.
     func commitMarkedText(carrying position: DocumentPosition) -> (position: DocumentPosition, carry: ((Int) -> Int)?) {
         let leafIndex = position.index
-        guard let view = mounted.values.first(where: { $0.leaf == leafIndex && $0.view.hasMarkedText() })?.view else {
+        guard let view = engine.mounted.values.first(where: { $0.leaf == leafIndex && $0.view.textBlock.hasMarkedText() })?.view.textBlock else {
             commitMarkedText()
             return (position, nil)
         }
@@ -33,7 +33,8 @@ extension BlockListView {
         let before = NSString(string: view.string)
         commitMarkedText()
         let after = NSString(string: view.string)
-        guard mounted.values.contains(where: { $0.leaf == leafIndex && $0.view === view }), !after.isEqual(to: before as String) else {
+        guard engine.mounted.values.contains(where: { $0.leaf == leafIndex && $0.view.textBlock === view }),
+              !after.isEqual(to: before as String) else {
             return (position, nil)
         }
         let carry = { Self.carry($0, from: before, to: after) }
@@ -73,7 +74,7 @@ extension BlockListView {
     /// Whether an input method is composing in any block, or one just emptied left a change not yet read back
     /// (`TextBlockView.awaitsReadBack`): either way the view holds text the document doesn't.
     var isComposing: Bool {
-        mounted.values.contains { $0.view.hasMarkedText() || $0.view.awaitsReadBack }
+        engine.mounted.values.contains { $0.view.textBlock.hasMarkedText() || $0.view.textBlock.awaitsReadBack }
     }
 
     /// Tells the app whether an input method is composing in any block, which keeps a reload from taking the
@@ -86,16 +87,16 @@ extension BlockListView {
         if view.hasMarkedText() {
             closeClickedLinkCard()
         }
-        guard let item = item(of: view), let block = mounted[item] else {
+        guard let item = engine.item(of: view), let block = engine.mounted[item] else {
             return
         }
         let widthBefore = view.contentWidth
         let measured = view.layOut(width: block.width)
         // Code doesn't wrap: a composition past its edge widens it instead.
         if abs(measured.height - block.height) > 0.25 || (view.host != nil && view.contentWidth != widthBefore) {
-            index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
-            mounted[item]?.height = measured.height
-            tileBlocks()
+            engine.index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
+            engine.mounted[item]?.height = measured.height
+            engine.tileBlocks()
         }
     }
 }

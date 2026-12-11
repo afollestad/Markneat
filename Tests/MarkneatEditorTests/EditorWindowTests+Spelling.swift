@@ -13,15 +13,15 @@ extension EditorWindowTests {
     private static func checking(_ markdown: String) -> (Editing, SpellingMarks) {
         let editing = Editing(markdown)
         let marks = SpellingMarks()
-        for block in editing.list.mounted.values {
-            block.view.delegate = marks
+        for block in editing.list.engine.mounted.values {
+            block.view.textBlock.delegate = marks
         }
         editing.list.checkText(spelling: true, grammar: false)
         return (editing, marks)
     }
 
     private static func view(_ leaf: Int, _ editing: Editing) throws -> TextBlockView {
-        try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: leaf)]?.view)
+        try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock)
     }
 
     /// The words `view` shows marked misspelled.
@@ -84,7 +84,7 @@ extension EditorWindowTests {
         heading.setSpellingState(0, range: NSRange(location: 0, length: heading.string.utf16.count))
         #expect(Self.misspelled(in: heading) == ["headng"])
         editing.list.checkText(spelling: false, grammar: false)
-        #expect(editing.list.mounted.values.allSatisfy { Self.misspelled(in: $0.view).isEmpty })
+        #expect(editing.list.engine.mounted.values.allSatisfy { Self.misspelled(in: $0.view.textBlock).isEmpty })
     }
 
     @Test

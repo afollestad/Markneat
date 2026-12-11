@@ -175,7 +175,7 @@ extension EditorWindowTests {
         let long = String(repeating: "word ", count: BlockRenderer.paragraphSegmentThreshold / 5 + 100) + "end."
         let editing = Editing("Short.\n\n" + long + "\n")
         defer { editing.close() }
-        #expect(editing.list.segmented[editing.document.leaves[1].id] != nil)
+        #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         let canvas = try #require(editing.window.firstResponder?.validRequestor(forSendType: .string, returnType: .string) as? BlockListCanvas)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.tests.services.long"))
@@ -183,7 +183,7 @@ extension EditorWindowTests {
         pasteboard.setString("Brief.\n", forType: .string)
         #expect(canvas.readSelection(from: pasteboard))
         #expect(editing.markdown == "Brief.\n\n" + long + "\n")
-        #expect(editing.list.segmented[editing.document.leaves[1].id] != nil)
+        #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
     }
 
     /// A service reads a long paragraph's image, and a paragraph with a reference to a defined footnote, as their

@@ -60,7 +60,7 @@ extension SnapshotTests {
         defer { pane.close() }
         window.attach(host)
         let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
-        try await waitUntil { list.document != nil }
+        try await waitUntil { list.engine.document != nil }
         list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         try await waitUntil { window.keyboard == .rendered }
         #expect(window.takesEditorCommands)
@@ -133,7 +133,7 @@ extension SnapshotTests {
         let (window, host) = (pane.window, pane.host)
         defer { pane.close() }
         let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
-        try await waitUntil { list.document != nil }
+        try await waitUntil { list.engine.document != nil }
         list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         #expect(MenuCommand.bold.isValid(in: host))
         #expect(MenuCommand.moveBlockDown.isValid(in: host))

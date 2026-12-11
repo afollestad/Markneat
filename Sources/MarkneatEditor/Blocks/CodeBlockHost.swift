@@ -6,7 +6,7 @@ import AppKit
 /// another (`adopt(_:)`).
 final class CodeBlockHost: NSScrollView {
     private(set) var textView: TextBlockView
-    /// How wide the list last placed its text view (`BlockListView+Tiling.swift`'s `place`). Tiling the host again, as
+    /// How wide the list last placed its text view (`BlockListEngine+Tiling.swift`'s `place`). Tiling the host again, as
     /// hiding a table row's scroller does (`markLastTableRow`), narrowed its text to the block's width on macOS 27.0 with
     /// scroll bars always shown, and AppKit tiles it outside the list's tiles too, as the system's scroller style changes
     /// (`tile()`): the clip view then scrolls back within the narrowed text, which is no scroll of the block's to keep.

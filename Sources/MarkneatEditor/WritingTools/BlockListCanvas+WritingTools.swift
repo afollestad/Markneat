@@ -52,14 +52,14 @@ extension BlockListView {
     /// Whether a right-click on `view` falls inside what the list has selected: its selection across blocks, or its
     /// whole blocks.
     func selectionHolds(_ event: NSEvent, in view: TextBlockView) -> Bool {
-        guard let item = item(of: view) else {
+        guard let item = engine.item(of: view) else {
             return false
         }
-        let leafIndex = index.leaf(ofItem: item)
-        if let blockSelection {
+        let leafIndex = engine.index.leaf(ofItem: item)
+        if let blockSelection = engine.blockSelection {
             return blockSelection.range.contains(leafIndex)
         }
-        guard let selection, !selection.isEmpty else {
+        guard let selection = engine.selection, !selection.isEmpty else {
             return false
         }
         let offset = view.characterIndex(under: event).map { Self.modelOffset($0, in: view) } ?? 0

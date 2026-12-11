@@ -50,7 +50,7 @@ extension EditorWindowTests {
             printInfo: info
         )
         let store = ImageStore()
-        view.list.imageStore = store
+        view.list.engine.imageStore = store
         var reported: [Double] = []
         try await view.prepare { reported.append($0) }
         #expect(reported.last == 1)
@@ -166,10 +166,10 @@ extension EditorWindowTests {
             """
         let view = Self.printView(markdown, info: Self.paper())
         try await view.prepare()
-        let document = try #require(view.list.document)
+        let document = try #require(view.list.engine.document)
         let rule = try #require(document.leaves.enumerated().first { $0.element.id == view.notesRule }?.offset)
         #expect(document.leaves[rule].kind == .thematicBreak)
-        #expect(BlockListView.printItemsNow(of: view.list.index, in: document, keepingWithNext: view.notesRule).map(\.keepsWithNext)
+        #expect(BlockListView.printItemsNow(of: view.list.engine.index, in: document, keepingWithNext: view.notesRule).map(\.keepsWithNext)
             == document.leaves.indices.map { $0 == 0 || $0 == rule })
         let printed = try Self.printedPDF(view.operation(savingPDFTo: folder.url.appendingPathComponent("Notes.pdf")))
         #expect(printed.pageCount == 1)
@@ -204,7 +204,7 @@ extension EditorWindowTests {
             #expect(!found.isEmpty && found.allSatisfy { $0 >= 72 }, "\(number) \(found)")
         }
         // A list no longer than 9 leaves the column where it was.
-        #expect(Self.printView("1. One\n2. Two\n", info: Self.paper()).list.columnGeometry().leading == 0)
+        #expect(Self.printView("1. One\n2. Two\n", info: Self.paper()).list.engine.columnGeometry().leading == 0)
     }
 
     /// A file with nothing to print, empty or front matter alone, prints one page holding only its header and footer, on

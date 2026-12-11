@@ -44,7 +44,7 @@ extension EditorWindowTests {
         #expect(client.firstSelectedRange == NSRange(location: start + 1, length: 5))
         // Blocks selected whole (Esc) are where it goes on from, not the caret before.
         editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
-        try #require(editing.list.blockSelection != nil)
+        try #require(editing.list.engine.blockSelection != nil)
         try Self.focusFindBar(editing)
         #expect(client.firstSelectedRange == NSRange(location: 0, length: 8))
     }
@@ -61,7 +61,7 @@ extension EditorWindowTests {
         editing.list.selectFound(Self.match("foo", inLeaf: 1, editing))
         #expect(Self.view(editing, leaf: 0)?.string == "foo bar")
         // With nothing selected, as before any match is found.
-        editing.list.selection = nil
+        editing.list.engine.selection = nil
         #expect(editing.list.findClient.firstSelectedRange == NSRange(location: 0, length: 0))
     }
 
@@ -96,7 +96,7 @@ extension EditorWindowTests {
         let editing = Editing(source)
         defer { editing.close() }
         let codeLeaf = 5
-        try #require(editing.list.segmented[editing.document.leaves[codeLeaf].id] != nil)
+        try #require(editing.list.engine.segmented[editing.document.leaves[codeLeaf].id] != nil)
         var session = editing.document
         var commits = 0
         editing.controller.commit = { change, _ in
@@ -208,7 +208,7 @@ extension EditorWindowTests {
         editing.list.isFindBarVisible = false
         #expect(Self.view(editing, leaf: 1)?.string == "foo bar foo")
         let end = DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1))
-        #expect(editing.list.selection == DocumentSelection(anchor: DocumentPosition(index: 1, offset: 0), focus: end))
+        #expect(editing.list.engine.selection == DocumentSelection(anchor: DocumentPosition(index: 1, offset: 0), focus: end))
     }
 
     /// Closing the find bar over a read-only match deep in a tall HTML source, the view's top inside it, keeps the block
@@ -225,8 +225,8 @@ extension EditorWindowTests {
         editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
         let source = try #require(Self.view(editing, leaf: html))
         // Not scrolled away, the view's top is further into the source than the block shows rendered, below the bar.
-        editing.list.scroll(toTop: scrolledAway ? source.frameInList.maxY + 600 : source.frameInList.maxY - 100)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toTop: scrolledAway ? source.frameInList.maxY + 600 : source.frameInList.maxY - 100)
+        editing.list.engine.tileBlocks()
         editing.list.isFindBarVisible = false
         let shown = Self.view(editing, leaf: html)
         #expect(shown.map { $0.string == "foo" } ?? scrolledAway)
@@ -275,14 +275,14 @@ extension EditorWindowTests {
         let html = 30
         try Self.focusFindBar(editing)
         editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
-        editing.list.scroll(toLeaf: html)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: html)
+        editing.list.engine.tileBlocks()
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
         let below = try #require(Self.view(editing, leaf: html + 1))
-        let shown = below.frameInList.minY - editing.list.visibleTop
+        let shown = below.frameInList.minY - editing.list.engine.visibleTop
         editing.list.selectFound(Self.match("foo", inLeaf: html + 1, editing))
         #expect(Self.view(editing, leaf: html)?.string == "foo")
-        #expect(abs(below.frameInList.minY - editing.list.visibleTop - shown) < 0.5)
+        #expect(abs(below.frameInList.minY - editing.list.engine.visibleTop - shown) < 0.5)
     }
 
     /// Replace All that empties the paragraph between two numbered lists joins them (`settleLists`): the later list's
@@ -305,7 +305,7 @@ extension EditorWindowTests {
             guard case .listItem(let item) = editing.document.leaves[leaf].containers.frames.first else {
                 return nil
             }
-            return editing.list.displayNumber(of: item, atDepth: 0, leaf: leaf)
+            return editing.list.engine.displayNumber(of: item, atDepth: 0, leaf: leaf)
         }
         #expect(number(2) == 2 && number(3) == 3)
         editing.controller.undoManager.undo()
@@ -325,14 +325,14 @@ extension EditorWindowTests {
         let editing = Editing(filler + "\n\n<p align=\"center\"><a href=\"\(link)\">foo</a></p>\n\n" + after + "\n")
         defer { editing.close() }
         let html = 30
-        editing.list.scroll(toLeaf: html - 2)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: html - 2)
+        editing.list.engine.tileBlocks()
         editing.list.isEditable = false
         editing.window.makeFirstResponder(editing.list.canvas)
         editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
         let clicked = try #require(Self.view(editing, leaf: html + 2))
-        let shown = clicked.frameInList.minY - editing.list.visibleTop
+        let shown = clicked.frameInList.minY - editing.list.engine.visibleTop
         let point = editing.list.canvas.convert(NSPoint(x: clicked.frameInList.minX + 4, y: clicked.frameInList.midY), to: nil)
         if extending {
             let down = try #require(NSEvent.mouseEvent(
@@ -347,8 +347,8 @@ extension EditorWindowTests {
         }
         try editing.click(at: point)
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == false)
-        #expect(abs(clicked.frameInList.minY - editing.list.visibleTop - shown) < 0.5)
-        #expect(editing.list.selection.map { $0.anchor.index == $0.focus.index } ?? true)
+        #expect(abs(clicked.frameInList.minY - editing.list.engine.visibleTop - shown) < 0.5)
+        #expect(editing.list.engine.selection.map { $0.anchor.index == $0.focus.index } ?? true)
     }
 
     /// In a read-only file, a click on a divider below rendered HTML find showed the source of selects the divider: the
@@ -360,18 +360,18 @@ extension EditorWindowTests {
         let editing = Editing(filler + "\n\n<p align=\"center\"><a href=\"\(link)\">foo</a></p>\n\n---\n\nAfter.\n")
         defer { editing.close() }
         let html = 30
-        editing.list.scroll(toLeaf: html - 2)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: html - 2)
+        editing.list.engine.tileBlocks()
         editing.list.isEditable = false
         editing.window.makeFirstResponder(editing.list.canvas)
         editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
         // The source at the top, where the click's conceal holds the divider still by scrolling.
-        editing.list.scroll(toLeaf: html)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: html)
+        editing.list.engine.tileBlocks()
         let divider = try #require(Self.view(editing, leaf: html + 1))
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: divider.frameInList.midX, y: divider.frameInList.midY), to: nil))
-        #expect(editing.list.blockSelection == BlockSelection(anchor: html + 1, focus: html + 1))
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: html + 1, focus: html + 1))
     }
 
     /// A scattered in-place commit (`commitStructural(changing:)`, as formatting across blocks makes) whose run above the
@@ -386,28 +386,28 @@ extension EditorWindowTests {
         defer { editing.close() }
         let list = editing.list
         let huge = editing.document.leaves[1].id
-        #expect(try #require(list.segmented[huge]).segmentCount > 2)
-        list.scroll(toLeaf: 2, offset: 60)
-        list.tileBlocks()
+        #expect(try #require(list.engine.segmented[huge]).segmentCount > 2)
+        list.engine.scroll(toLeaf: 2, offset: 60)
+        list.engine.tileBlocks()
         editing.place(2, 300)
-        list.tileBlocks()
+        list.engine.tileBlocks()
         func top() -> (leaf: Int, offset: Double) {
-            let shown = Double(list.contentView.bounds.minY + list.contentView.contentInsets.top - list.columnGeometry().top)
-            let item = list.index.item(at: shown)
-            return (list.index.leaf(ofItem: item), shown - list.index.y(ofItem: item))
+            let shown = Double(list.contentView.bounds.minY + list.contentView.contentInsets.top - list.engine.columnGeometry().top)
+            let item = list.engine.index.item(at: shown)
+            return (list.engine.index.leaf(ofItem: item), shown - list.engine.index.y(ofItem: item))
         }
         let before = top()
         #expect(before.leaf == 2)
-        let committed = list.commitStructural(touching: 1, named: "Edit", changing: [1, 3]) { document in
+        let committed = list.engine.commitStructural(touching: 1, named: "Edit", changing: [1, 3]) { document in
             document.replaceText(in: 0..<2, ofLeaf: 3, with: "AF")
             document.replaceText(in: 0..<2, ofLeaf: 1, with: "WW")
         }
-        #expect(committed && list.segmented[huge] == nil)
+        #expect(committed && list.engine.segmented[huge] == nil)
         let committedTop = top()
         #expect(committedTop.leaf == before.leaf && abs(committedTop.offset - before.offset) < 0.5)
         Self.expectTiled(list)
         editing.controller.undoManager.undo()
-        #expect(list.segmented[huge] != nil)
+        #expect(list.engine.segmented[huge] != nil)
         let undoneTop = top()
         #expect(undoneTop.leaf == before.leaf && abs(undoneTop.offset - committedTop.offset) < 0.5)
         Self.expectTiled(list)
@@ -420,13 +420,13 @@ extension EditorWindowTests {
         let editing = Editing((1...200).map { "Paragraph \($0) of filler text." }.joined(separator: "\n\n") + "\n")
         defer { editing.close() }
         let list = editing.list
-        list.scroll(toLeaf: 100, offset: 4)
-        list.tileBlocks()
+        list.engine.scroll(toLeaf: 100, offset: 4)
+        list.engine.tileBlocks()
         func top() -> (leaf: Int, offset: Double) {
-            let geometry = list.columnGeometry()
+            let geometry = list.engine.columnGeometry()
             let shown = Double(list.contentView.bounds.minY + list.contentView.contentInsets.top - geometry.top)
-            let item = list.index.item(at: shown)
-            return (list.index.leaf(ofItem: item), shown - list.index.y(ofItem: item))
+            let item = list.engine.index.item(at: shown)
+            return (list.engine.index.leaf(ofItem: item), shown - list.engine.index.y(ofItem: item))
         }
         let before = top()
         try Self.focusFindBar(editing)

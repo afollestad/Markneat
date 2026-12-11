@@ -143,10 +143,10 @@ private struct BlockDocument: NSViewRepresentable {
         let document = MarkdownParser.parse(SourceBuffer(markdown))
         list.setDocument(document)
         if revealsFirstNote, let note = document.leaves.indices.first(where: { document.leaves[$0].kind == .raw(.footnoteDefinition) }) {
-            list.revealSource(ofLeaf: note)
+            list.engine.revealSource(ofLeaf: note)
         }
         if revealsFrontMatter {
-            list.revealSource(ofLeaf: 0)
+            list.engine.revealSource(ofLeaf: 0)
         }
         if addsToFrontMatter {
             list.beginAddingFrontMatterTag()

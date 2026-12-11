@@ -14,7 +14,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         try editing.drag(from: editing.point(0, 2), through: [editing.point(1, 4), editing.point(2, 3)])
         let expected = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 2, offset: 3))
-        #expect(editing.list.selection == expected)
+        #expect(editing.list.engine.selection == expected)
         #expect(editing.window.firstResponder === editing.list.canvas)
         guard case .text(let rects) = editing.list.canvas.highlight else {
             Issue.record("No highlight")
@@ -32,7 +32,7 @@ extension EditorWindowTests {
         let editing = Editing("A first paragraph.\n\nThe second one.\n")
         defer { editing.close() }
         try editing.drag(from: editing.point(0, 2), through: [editing.point(1, 4), editing.point(0, 7)])
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 2, length: 5))
     }
 
@@ -44,7 +44,7 @@ extension EditorWindowTests {
         let below = NSPoint(x: 100, y: -40)
         try editing.drag(from: editing.point(0, 3), through: [below], ticks: 10)
         #expect(editing.list.contentView.bounds.minY > 100)
-        let focus = try #require(editing.list.selection?.focus)
+        let focus = try #require(editing.list.engine.selection?.focus)
         #expect(focus.index > 5)
     }
 
@@ -60,11 +60,11 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange() == NSRange(location: 10, length: 2))
         editing.press(#selector(NSResponder.moveRightAndModifySelection(_:)))
         let crossed = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 10), focus: DocumentPosition(index: 1, offset: 0))
-        #expect(editing.list.selection == crossed)
+        #expect(editing.list.engine.selection == crossed)
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveWordRightAndModifySelection(_:)))
-        #expect(editing.list.selection?.focus == DocumentPosition(index: 1, offset: 6))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 6))
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveToBeginningOfDocumentAndModifySelection(_:)))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 10))
         #expect(editing.focused?.anchorLocation == 10)
     }
@@ -77,9 +77,9 @@ extension EditorWindowTests {
         editing.place(0, 8)
         let fromX = try #require(editing.focused.map { editing.list.caretRect(in: $0).minX })
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
-        let focus = try #require(editing.list.selection?.focus)
+        let focus = try #require(editing.list.engine.selection?.focus)
         #expect(focus.index == 1)
-        let below = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let below = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         // As near as the next line's characters allow: within half a character of where it was.
         #expect(abs(editing.list.caretRect(in: below, at: focus.offset).minX - fromX) < 5)
     }
@@ -92,7 +92,7 @@ extension EditorWindowTests {
         editing.place(1, 1)
         editing.focused?.selectAll(nil)
         let all = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 6))
-        #expect(editing.list.selection == all)
+        #expect(editing.list.engine.selection == all)
         editing.list.typeOverSelection("X", event: nil)
         editing.type("y")
         #expect(editing.document.leaves.count == 1)
@@ -101,7 +101,7 @@ extension EditorWindowTests {
 
         editing.controller.undoManager.undo()
         #expect(editing.document.leaves.count == 3)
-        #expect(editing.list.selection == all)
+        #expect(editing.list.engine.selection == all)
         #expect(!editing.controller.undoManager.canUndo)
     }
 
@@ -153,10 +153,10 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 2)
         editing.focused?.cancelOperation(nil)
-        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
         #expect(editing.window.firstResponder === editing.list.canvas)
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveDownAndModifySelection(_:)))
-        #expect(editing.list.blockSelection?.range == 0..<2)
+        #expect(editing.list.engine.blockSelection?.range == 0..<2)
         guard case .blocks = editing.list.canvas.highlight else {
             Issue.record("No block highlight")
             return
@@ -166,9 +166,9 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "Three.")
         editing.controller.undoManager.undo()
         #expect(editing.document.leaves.count == 3)
-        #expect(editing.list.blockSelection?.range == 0..<2)
+        #expect(editing.list.engine.blockSelection?.range == 0..<2)
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        #expect(editing.list.blockSelection == nil)
+        #expect(editing.list.engine.blockSelection == nil)
         #expect(editing.caret == DocumentPosition(index: 1, offset: 4))
     }
 
@@ -180,7 +180,7 @@ extension EditorWindowTests {
         editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         editing.list.canvas.duplicate(nil)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "- one\n- one\n- two\n\nAfter.\n")
-        #expect(editing.list.blockSelection?.range == 1..<2)
+        #expect(editing.list.engine.blockSelection?.range == 1..<2)
     }
 
     /// A selection's end blocks stay mounted while it lasts, but not every piece of a block too large to show whole,
@@ -191,19 +191,19 @@ extension EditorWindowTests {
         let editing = Editing("Before.\n\n```\n\(lines)\n```\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 10))
-        #expect(editing.list.selection != nil)
+        #expect(editing.list.engine.selection != nil)
         for top in stride(from: 0, to: editing.list.canvas.frame.height, by: 2_000) {
             editing.list.contentView.scroll(to: NSPoint(x: 0, y: top))
-            editing.list.tileBlocks()
+            editing.list.engine.tileBlocks()
         }
-        #expect(editing.list.mounted.count < 10)
+        #expect(editing.list.engine.mounted.count < 10)
     }
 }
 
 extension EditorWindowTests.Editing {
     /// Where `offset` in leaf `leaf` is, in the window.
     func point(_ leaf: Int, _ offset: Int) throws -> NSPoint {
-        let view = try #require(list.mounted[list.index.firstItem(ofLeaf: leaf)]?.view)
+        let view = try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock)
         let caret = list.caretRect(in: view, at: offset)
         return list.canvas.convert(NSPoint(x: caret.minX + 0.5, y: caret.midY), to: nil)
     }

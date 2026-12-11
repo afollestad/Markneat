@@ -209,7 +209,7 @@ extension SnapshotTests {
 
     /// Whether the view shows the session's document, as SwiftUI's update leaves it.
     private static func shows(_ session: DocumentSession, in list: BlockListView) -> Bool {
-        guard let shown = list.document, let document = session.document else {
+        guard let shown = list.engine.document, let document = session.document else {
             return false
         }
         return shown.leaves.isIdentical(to: document.leaves)

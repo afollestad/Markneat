@@ -13,12 +13,12 @@ extension EditorWindowTests {
         let long = String(repeating: "word ", count: 60)
         let editing = Editing("```\n\(long)\nshort\n```\n\nAfter.\n")
         defer { editing.close() }
-        let view = try #require(editing.list.mounted[0]?.view)
+        let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         let width = view.contentWidth
         #expect(width > view.host?.frame.width ?? .infinity)
         editing.place(0, (long as NSString).length + 6)
         editing.type("x")
-        let edited = try #require(editing.list.mounted[0]?.view)
+        let edited = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         #expect(edited.contentWidth == width)
         #expect(edited.frame.width == width)
     }
@@ -32,7 +32,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, (long as NSString).length)
         editing.type("abcd")
-        let view = try #require(editing.list.mounted[0]?.view)
+        let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         let host = try #require(view.host)
         let layout = try #require(view.layoutManager)
         let container = try #require(view.textContainer)

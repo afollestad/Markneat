@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import Testing
 
@@ -66,7 +67,7 @@ extension EditorWindowTests {
         let end = editing.document.leaves.count
         switch route {
         case .clickBelow:
-            editing.list.clickedBelowLastBlock()
+            editing.list.engine.clickedBelowLastBlock()
         case .downArrow:
             editing.place(end - 1, Int.max)
             editing.press(#selector(NSResponder.moveDown(_:)))
@@ -124,7 +125,7 @@ extension EditorWindowTests {
         let told = ToldEditing("")
         let editing = told.editing
         defer { editing.close() }
-        editing.list.clickedBelowLastBlock()
+        editing.list.engine.clickedBelowLastBlock()
         #expect(editing.document.leaves.count == 1)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 0))
         #expect(told.changesFile == [false])
@@ -145,12 +146,12 @@ extension EditorWindowTests {
         editing.place(0, 0)
         editing.type("x")
         let key = RenderKey(block: editing.document.leaves[1].id, segment: 0)
-        let second = try #require(editing.list.renderCache[key]?.text)
-        editing.list.clickedBelowLastBlock()
+        let second = try #require(editing.list.engine.renderCache[key]?.text)
+        editing.list.engine.clickedBelowLastBlock()
         editing.list.undo()
         editing.list.undo()
         #expect(editing.text(0) == "First.")
         #expect(editing.document.leaves.count == 4)
-        #expect(editing.list.renderCache[key]?.text === second)
+        #expect(editing.list.engine.renderCache[key]?.text === second)
     }
 }

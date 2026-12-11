@@ -70,7 +70,7 @@ private struct ImageDocument: NSViewRepresentable {
     func makeNSView(context: Context) -> BlockListView {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
         list.isEditable = true
-        list.imageStore = store
+        list.engine.imageStore = store
         list.setImageSource(directory: folder, allowsRemote: false)
         list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
         return list

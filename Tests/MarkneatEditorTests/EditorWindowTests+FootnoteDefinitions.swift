@@ -19,7 +19,7 @@ extension EditorWindowTests {
     func aNoteShowsRenderedUntilTheCaretGoesIntoIt() throws {
         let editing = Editing("A claim[^1].\n\n[^1]: The *note*.\n\nAfter.\n")
         defer { editing.close() }
-        #expect(editing.list.showsRendered(editing.document.leaves[1]))
+        #expect(editing.list.engine.showsRendered(editing.document.leaves[1]))
         #expect(shown(editing, leaf: 1) == "\u{FFFC}\tThe note. \u{21A9}\u{FE0E}")
         let view = try #require(Self.view(editing, leaf: 1))
         #expect(!view.isEditable)
@@ -29,11 +29,11 @@ extension EditorWindowTests {
         #expect(storage.attribute(SemanticAttributes.footnoteBacklink, at: storage.length - 3, effectiveRange: nil) == nil)
         editing.place(1, 6)
         #expect(shown(editing, leaf: 1) == "[^1]: The *note*.")
-        #expect(editing.list.revealedBlock == editing.document.leaves[1].id)
+        #expect(editing.list.engine.revealedBlock == editing.document.leaves[1].id)
         editing.type("x")
         #expect(editing.text(1) == "[^1]: xThe *note*.")
         editing.place(2, 0)
-        #expect(editing.list.revealedBlock == nil)
+        #expect(editing.list.engine.revealedBlock == nil)
         #expect(shown(editing, leaf: 1) == "\u{FFFC}\txThe note. \u{21A9}\u{FE0E}")
         #expect(editing.markdown == "A claim[^1].\n\n[^1]: xThe *note*.\n\nAfter.\n")
     }
@@ -87,7 +87,7 @@ extension EditorWindowTests {
     func aNoteHoldingWhatTheEditorDoesntRenderShowsItsSource(_ note: String) throws {
         let editing = Editing("Text[^1].\n\n" + note)
         defer { editing.close() }
-        #expect(!editing.list.showsRendered(editing.document.leaves[1]))
+        #expect(!editing.list.engine.showsRendered(editing.document.leaves[1]))
         let view = try #require(Self.view(editing, leaf: 1))
         #expect(view.isEditable)
         #expect(view.string.hasPrefix("[^1]: Note."))

@@ -83,16 +83,16 @@ public final class DocumentPrintView: NSView {
         notesRule = gathered.rule
         super.init(frame: NSRect(origin: .zero, size: page))
         appearance = NSAppearance(named: .aqua)
-        list.isPrintLayout = true
+        list.engine.isPrintLayout = true
         list.hasVerticalScroller = false
         list.drawsBackground = false
         list.frame = NSRect(origin: .zero, size: page)
         // Before the list takes the document, whose first blocks it shows, and loads the images of, at once.
         if let images {
-            list.imageStore = images
+            list.engine.imageStore = images
         }
         list.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-        list.printLeading = BlockListView.markerOverhang(in: gathered.document, theme: list.theme)
+        list.engine.printLeading = BlockListView.markerOverhang(in: gathered.document, theme: list.theme)
         list.setDocument(gathered.document, keepingPlace: false)
         addSubview(list)
     }
@@ -118,13 +118,13 @@ public final class DocumentPrintView: NSView {
     /// document's progress; throws `CancellationError` when its task is cancelled.
     public func prepare(progress: (Double) -> Void = { _ in }) async throws {
         images = try await list.measureEverything { progress(0.9 * $0) }
-        guard let document = list.document, list.index.count > 0 else {
+        guard let document = list.engine.document, list.engine.index.count > 0 else {
             pages = []
             isPrepared = true
             return
         }
         let height = laidOutPage.height
-        let items = await BlockListView.printItems(of: list.index, in: document, keepingWithNext: notesRule)
+        let items = await BlockListView.printItems(of: list.engine.index, in: document, keepingWithNext: notesRule)
         try Task.checkCancellation()
         let breaking = items.indices.filter { PrintPagination.breaksBetweenLines(items[$0], pageHeight: height) }
         let lines = try await list.lineBottoms(ofItems: breaking)
@@ -156,11 +156,11 @@ public final class DocumentPrintView: NSView {
         if widthChanged {
             list.measureEverythingNow()
         }
-        guard let document = list.document, list.index.count > 0 else {
+        guard let document = list.engine.document, list.engine.index.count > 0 else {
             pages = []
             return
         }
-        let items = BlockListView.printItemsNow(of: list.index, in: document, keepingWithNext: notesRule)
+        let items = BlockListView.printItemsNow(of: list.engine.index, in: document, keepingWithNext: notesRule)
         let breaking = items.indices.filter { PrintPagination.breaksBetweenLines(items[$0], pageHeight: page.height) }
         let lines = list.lineBottomsNow(ofItems: breaking)
         pages = PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: page.height, lineBottoms: { lines[$0] ?? [] })

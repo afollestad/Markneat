@@ -7,7 +7,7 @@ extension BlockListView: NSAccessibilityCustomRotorItemSearchDelegate {
         _ rotor: NSAccessibilityCustomRotor,
         resultFor searchParameters: NSAccessibilityCustomRotor.SearchParameters
     ) -> NSAccessibilityCustomRotor.ItemResult? {
-        guard let document else {
+        guard let document = engine.document else {
             return nil
         }
         let text = DocumentText(document)

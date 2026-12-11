@@ -7,7 +7,7 @@ import MarkneatKit
 /// nothing typed or deleted takes one away, and text typed in a cell keeps that cell's paragraph style (its column).
 extension TextBlockView {
     /// The characters of each cell's text, without its break.
-    var cellRanges: [NSRange] {
+    package var cellRanges: [NSRange] {
         guard let storage = textStorage else {
             return []
         }

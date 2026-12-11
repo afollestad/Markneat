@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The Services requestor for the whole document, whichever of its views has the keyboard: the selected text goes out,
@@ -60,7 +61,7 @@ extension BlockListView {
     /// an image or a footnote marker as its Markdown and a hard break as a line feed, never the characters standing in for
     /// them, in a table's cells too.
     func servicesText() -> String? {
-        guard let document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
+        guard let document = engine.document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
               var (leafIndex, start) = text.leaf(containing: range.lowerBound) else {
             return nil
         }
@@ -85,18 +86,18 @@ extension BlockListView {
     /// block, or a hard break's U+2028; never a block selection's, which doesn't take the break after its last block,
     /// nor one ending at an empty block, which it holds whole).
     var selectionBreaks: (typed: Bool, ending: Character?) {
-        guard let document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
+        guard let document = engine.document, let text = accessibleText, let range = Range(accessibilitySelectedRange()), !range.isEmpty,
               let first = text.leaf(containing: range.lowerBound)?.index else {
             return (false, nil)
         }
         let last = text.leaf(containing: range.upperBound)?.index ?? document.leaves.count - 1
-        guard first <= last, (first...last).allSatisfy({ Self.isInline(document.leaves[$0].kind) }) else {
+        guard first <= last, (first...last).allSatisfy({ BlockListEngine.isInline(document.leaves[$0].kind) }) else {
             return (false, nil)
         }
         // Whole blocks never take the break after the last: one there is the break before an empty last block. A
         // selection ending at an empty block's start holds it whole too (its start is its end).
         let endsAtEmpty = range.upperBound == text.start(ofLeaf: last) && length(ofLeaf: last) == 0
-        let ending = blockSelection == nil && !endsAtEmpty ? text.string(in: (range.upperBound - 1)..<range.upperBound).first : nil
+        let ending = engine.blockSelection == nil && !endsAtEmpty ? text.string(in: (range.upperBound - 1)..<range.upperBound).first : nil
         return (true, ending?.isNewline == true ? ending : nil)
     }
 
@@ -106,7 +107,7 @@ extension BlockListView {
         // a paragraph too long to show styled shows its text alone (`BlockRenderer.paragraphSegmentThreshold`). Others
         // hold no inline parts, so their content isn't read.
         let leaf = document.leaves[leafIndex]
-        let inline = (Self.isInline(leaf.kind) || Self.holdsCells(leaf.kind)) && segmented[leaf.id] == nil
+        let inline = (BlockListEngine.isInline(leaf.kind) || BlockListEngine.holdsCells(leaf.kind)) && engine.segmented[leaf.id] == nil
         let parts = inline ? Self.inlineParts(of: document.content(at: leafIndex)) : []
         guard let last = parts.last, last.start + last.content.length == units.count else {
             return String(decoding: units[local], as: UTF16.self)

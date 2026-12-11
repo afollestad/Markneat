@@ -34,7 +34,7 @@ extension EditorWindowTests {
         editing.place(1, 0)
         editing.press(#selector(NSResponder.moveToEndOfLineAndModifySelection(_:)))
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange().location == 0)
         #expect((editing.focused?.selectedRange().length ?? 0) > wrap)
 
@@ -62,9 +62,9 @@ extension EditorWindowTests {
             try editing.click(at: editing.point(1, wrap))
         default:
             editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
-            #expect(editing.list.selection?.focus == DocumentPosition(index: 1, offset: wrap))
+            #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: wrap))
             editing.list.canvas.doCommand(by: #selector(NSResponder.moveUpAndModifySelection(_:)))
-            #expect(editing.list.selection?.focus == DocumentPosition(index: 1, offset: 0))
+            #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 0))
             return
         }
         #expect(editing.caret == DocumentPosition(index: 1, offset: wrap))
@@ -81,8 +81,8 @@ extension EditorWindowTests {
     func aCaretAimedPastAWrappedLinesEndShowsOnThatLine(clicked: Bool) throws {
         let editing = Editing("lantern harbor maple lantern harbor maple lantern harbor mapl\n\n\(Self.wrappedShort)\n\nNext.\n")
         defer { editing.close() }
-        let above = try #require(editing.list.mounted[0]?.view)
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let above = try #require(editing.list.engine.mounted[0]?.view.textBlock)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         let layout = try #require(view.layoutManager)
         var first = NSRange()
         layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: &first)
@@ -111,7 +111,7 @@ extension EditorWindowTests {
                 try editing.drag(from: editing.point(1, 0), through: through)
                 #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: wrap))
                 editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
-                #expect(editing.list.selection == nil)
+                #expect(editing.list.engine.selection == nil)
                 #expect((editing.focused?.selectedRange().length ?? 0) > wrap)
             }
         }
@@ -125,8 +125,8 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(1, 0)
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
-        #expect(editing.list.selection?.anchor == DocumentPosition(index: 1, offset: 0))
-        #expect(editing.list.selection?.focus == DocumentPosition(index: 2, offset: 0))
+        #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 2, offset: 0))
         editing.list.moveBlock(down: true)
         #expect(editing.markdown == "First paragraph.\n\nLast paragraph.\n\nSecond paragraph.\n")
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 17))
@@ -219,7 +219,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == "world.\n\nSecond.\n")
         editing.list.undo()
         #expect(editing.markdown == "Hello world.\n\nSecond.\n")
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 6))
 
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 0, offset: 11))
@@ -275,7 +275,7 @@ extension EditorWindowTests {
         // Back at the top, the code block still mounted.
         editing.place(0, 0)
         editing.list.undo()
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         let start = editing.list.caretRect(in: view, at: line.location)
         #expect(editing.list.contentView.documentVisibleRect.contains(NSPoint(x: start.midX, y: start.midY)))
     }
@@ -291,15 +291,15 @@ extension EditorWindowTests {
         editing.type("\n" + lines)
         try #require(editing.list.holdsCaret(1))
         // Saved: the document is re-based on what was written.
-        editing.list.document = MarkdownSerializer.serialize(editing.document).document
+        editing.list.engine.document = MarkdownSerializer.serialize(editing.document).document
         editing.list.history.breakTypingRun()
         let found = (editing.text(1) as NSString).range(of: "let line1500 = 1500")
         editing.list.select(anchor: DocumentPosition(index: 1, offset: found.location), focus: DocumentPosition(index: 1, offset: NSMaxRange(found)))
         editing.type("Q")
         editing.list.undo()
-        try #require(editing.list.segmented[editing.document.leaves[1].id] != nil)
+        try #require(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
         let markdown = editing.markdown
-        #expect(editing.list.selection == nil || editing.list.selection?.isEmpty == true)
+        #expect(editing.list.engine.selection == nil || editing.list.engine.selection?.isEmpty == true)
         editing.list.canvas.insertText("Z")
         #expect(editing.markdown == markdown)
     }
@@ -318,10 +318,10 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 1, offset: there.location), focus: DocumentPosition(index: 1, offset: NSMaxRange(there)))
         editing.list.cutSelection()
         editing.place(2, 0)
-        #expect(editing.list.revealedBlock == nil)
+        #expect(editing.list.engine.revealedBlock == nil)
         editing.list.undo()
-        #expect(editing.list.revealedBlock == editing.document.leaves[1].id)
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.revealedBlock == editing.document.leaves[1].id)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == there)
     }
 
@@ -335,8 +335,8 @@ extension EditorWindowTests {
         editing.place(70, 0)
         editing.list.undo()
         let selection = DocumentSelection(anchor: DocumentPosition(index: 1, offset: 3), focus: DocumentPosition(index: 2, offset: 4))
-        #expect(editing.list.selection == selection)
-        let start = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view.frameInList)
+        #expect(editing.list.engine.selection == selection)
+        let start = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock.frameInList)
         #expect(editing.list.contentView.documentVisibleRect.intersects(start))
     }
 
@@ -347,7 +347,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro\n\n\(Self.hugeCode)\n\nAfter\n")
         defer { editing.close() }
         let code = editing.document.leaves[1]
-        #expect(editing.list.segmented[code.id] != nil)
+        #expect(editing.list.engine.segmented[code.id] != nil)
         if endingAtItsStart {
             editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
         } else {
@@ -374,13 +374,13 @@ extension EditorWindowTests {
         let editing = Editing("A\n\n---\n\n\(String(repeating: "lantern harbor maple ", count: 60))\n", height: 160)
         defer { editing.close() }
         editing.list.isEditable = editable
-        let divider = try #require(editing.list.mounted[1]?.view.frameInList)
-        let below = try #require(editing.list.mounted[2]?.view.frameInList)
+        let divider = try #require(editing.list.engine.mounted[1]?.view.textBlock.frameInList)
+        let below = try #require(editing.list.engine.mounted[2]?.view.textBlock.frameInList)
         try #require(below.minY - divider.maxY > 4)
         try #require(below.maxY > editing.list.contentView.documentVisibleRect.maxY)
         let shown = editing.list.contentView.documentVisibleRect
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: divider.midX, y: (divider.maxY + below.minY) / 2), to: nil))
-        #expect(editing.list.blockSelection == nil)
+        #expect(editing.list.engine.blockSelection == nil)
         #expect(editing.list.contentView.documentVisibleRect == shown)
         #expect(editing.caret == (editable ? DocumentPosition(index: 2, offset: 0) : nil))
     }
@@ -391,9 +391,9 @@ extension EditorWindowTests {
         let editing = Editing("Intro\n\n\(Self.hugeCode)\n\nAfter\n")
         defer { editing.close() }
         editing.place(2, 3)
-        let last = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 2) - 1]?.view)
+        let last = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 2) - 1]?.view.textBlock)
         let box = last.host?.frame.maxY ?? last.frameInList.maxY
-        let after = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 2)]?.view.frameInList)
+        let after = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 2)]?.view.textBlock.frameInList)
         try #require(after.minY - box > 2)
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: after.midX, y: (box + after.minY) / 2), to: nil))
         #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
@@ -407,7 +407,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 2)
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
-        #expect(editing.list.selection?.focus == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 0))
         editing.list.moveBlock(down: true)
         #expect(editing.markdown == "> q1\n>\n> q2\n\nPara\n\nTail\n")
 

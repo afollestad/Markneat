@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 import Testing
 
@@ -96,7 +96,7 @@ extension EditorWindowTests {
         editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 3))
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
         #expect(editing.markdown == "- P\n- x1\n- x2\n- x3\n")
-        #expect(editing.list.blockSelection?.range == 1..<4)
+        #expect(editing.list.engine.blockSelection?.range == 1..<4)
 
         let long = Editing((1...300).map { "- item \($0)" }.joined(separator: "\n") + "\n", height: 300)
         defer { long.close() }
@@ -340,7 +340,7 @@ extension EditorWindowTests {
         editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         editing.list.moveBlock(down: true)
         #expect(editing.markdown == "- c\n- a\n- b\n")
-        #expect(editing.list.blockSelection?.range == 1..<2)
+        #expect(editing.list.engine.blockSelection?.range == 1..<2)
         editing.controller.undoManager.undo()
         #expect(editing.markdown == "- a\n- c\n- b\n")
     }
@@ -353,7 +353,7 @@ extension EditorWindowTests {
         let below = try editing.point(2, 6)
         try editing.drag(from: handle, through: [NSPoint(x: handle.x, y: below.y - 4), NSPoint(x: handle.x, y: below.y - 12)])
         #expect(editing.markdown == "Second.\n\nThird.\n\nFirst.\n")
-        #expect(editing.list.blockSelection?.range == 2..<3)
+        #expect(editing.list.engine.blockSelection?.range == 2..<3)
     }
 
     /// Dragged right, past an item's edge, a block goes into it.
@@ -414,7 +414,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let handle = try editing.handle(0)
         try editing.drag(from: handle, through: [handle])
-        #expect(editing.list.blockSelection?.range == 0..<2)
+        #expect(editing.list.engine.blockSelection?.range == 0..<2)
         #expect(editing.markdown == "- a\n  - b\n- c\n")
     }
 
@@ -426,7 +426,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(1, 0)
         editing.focused?.cancelOperation(nil)
-        #expect(editing.list.blockSelection?.range == 1..<2)
+        #expect(editing.list.engine.blockSelection?.range == 1..<2)
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "- a\n  - [ ] c\n")
         editing.list.undo()
@@ -451,7 +451,7 @@ extension EditorWindowTests.Editing {
 
     /// The middle of the handle of leaf `leaf`'s block, shown as the pointer comes over it, in the window.
     func handle(_ leaf: Int) throws -> NSPoint {
-        let view = try #require(list.mounted[list.index.firstItem(ofLeaf: leaf)]?.view)
+        let view = try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock)
         list.updateHandle(at: NSPoint(x: view.frameInList.midX, y: view.frameInList.midY))
         let rect = try #require(list.canvas.handle?.rect)
         return list.canvas.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)

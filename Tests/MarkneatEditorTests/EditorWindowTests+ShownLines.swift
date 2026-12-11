@@ -33,10 +33,10 @@ extension EditorWindowTests {
         let lines = (0..<1_000).map { "key\($0): a value long enough to count" }.joined(separator: "\n")
         let large = Editing("---\n\(lines)\n---\n\nAfter.\n")
         defer { large.close() }
-        let segments = try #require(large.list.segmented[large.document.leaves[0].id]).segmentCount
-        let lastItem = large.list.index.firstItem(ofLeaf: 0) + segments - 1
-        large.list.reveal(lastItem)
-        let last = try #require(large.list.mounted[lastItem]?.view)
+        let segments = try #require(large.list.engine.segmented[large.document.leaves[0].id]).segmentCount
+        let lastItem = large.list.engine.index.firstItem(ofLeaf: 0) + segments - 1
+        large.list.engine.reveal(lastItem)
+        let last = try #require(large.list.engine.mounted[lastItem]?.view.textBlock)
         #expect(last.string.hasSuffix("\n---"))
         last.setSelectedRange(NSRange(location: (last.string as NSString).length, length: 0))
         last.doCommand(by: #selector(NSResponder.insertNewline(_:)))

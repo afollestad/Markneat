@@ -88,13 +88,13 @@ extension BlockListView {
     /// The mounted blocks whose text wraps, in the document's order: blocks shown whole that hold a caret, not code (whose
     /// lines never wrap) nor a table's rows, whose lines run across cells.
     func wrappedLeaves() -> [WrappedLeaf] {
-        guard let document else {
+        guard let document = engine.document else {
             return []
         }
         var leaves: [WrappedLeaf] = []
-        for (item, block) in mounted {
-            let leafIndex = index.leaf(ofItem: item)
-            let view = block.view
+        for (item, block) in engine.mounted {
+            let leafIndex = engine.index.leaf(ofItem: item)
+            let view = block.view.textBlock
             guard leafIndex < document.leaves.count, holdsCaret(leafIndex), view.tableLook == nil, view.rendered?.wraps == true,
                   let starts = lineStarts(of: view, leaf: leafIndex) else {
                 continue
@@ -109,7 +109,7 @@ extension BlockListView {
 
     /// Where each of the lines `view` lays its text out on starts, in leaf `leafIndex`'s offsets in `DocumentText`.
     private func lineStarts(of view: TextBlockView, leaf leafIndex: Int) -> [Int]? {
-        guard let document, let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
+        guard let document = engine.document, let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
             return nil
         }
         let id = document.leaves[leafIndex].id

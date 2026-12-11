@@ -28,13 +28,13 @@ extension SnapshotTests {
             hosted.close()
         }
         let list = try await hosted.list()
-        #expect(await hosted.settle { list.document != nil && !list.isComplete })
+        #expect(await hosted.settle { list.engine.document != nil && !list.isComplete })
 
         releasing.finish()
         let session = try #require(hosted.window.document?.session)
         try await waitUntil { session.phase == .ready }
-        #expect(await hosted.settle { list.isComplete && list.document?.leaves.count == 300 })
-        #expect(list.mounted.isEmpty == false)
+        #expect(await hosted.settle { list.isComplete && list.engine.document?.leaves.count == 300 })
+        #expect(list.engine.mounted.isEmpty == false)
         await hosted.window.deactivate()
     }
 }

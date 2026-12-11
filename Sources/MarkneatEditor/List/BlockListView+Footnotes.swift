@@ -16,7 +16,8 @@ extension BlockListView {
         if isEditable {
             writingTools.personWillEdit()
         }
-        guard let leafIndex = linkableLeaf(), let offset = commandRange()?.end.offset, let new = document?.newFootnote(forMarkerIn: leafIndex) else {
+        guard let leafIndex = linkableLeaf(), let offset = commandRange()?.end.offset,
+              let new = engine.document?.newFootnote(forMarkerIn: leafIndex) else {
             NSSound.beep()
             return
         }
@@ -24,14 +25,14 @@ extension BlockListView {
         var place = DocumentPosition(index: leafIndex, offset: offset)
         var landed = false
         history.asOneStep {
-            let noted = commitStructural(touching: new.index, named: InsertCommand.footnote.title) {
+            let noted = engine.commitStructural(touching: new.index, named: InsertCommand.footnote.title) {
                 // The offset is the view's, and the note makes a `[^1]` typed before it a marker, a character.
                 reconcile([leafIndex], in: &$0)
                 let text = Array(PlainTextProjection.text(of: $0.content(at: leafIndex)).utf16)
                 caret = $0.insertFootnoteDefinition(labelled: new.label, at: new.index)
                 place = $0.position(of: place, relinkedFrom: text)
             }
-            landed = noted && commitStructural(touching: leafIndex, named: InsertCommand.footnote.title, changing: [leafIndex]) {
+            landed = noted && engine.commitStructural(touching: leafIndex, named: InsertCommand.footnote.title, changing: [leafIndex]) {
                 $0.insertFootnoteMarker(labelled: new.label, at: place.offset, inLeaf: leafIndex)
             }
         }
@@ -53,11 +54,11 @@ extension BlockListView {
     /// a caret would show its source instead. Returns whether a note defines it.
     func showFootnote(_ label: String) -> Bool {
         commitMarkedText()
-        guard let document, let leaf = document.footnoteDefinition(of: label) else {
+        guard let document = engine.document, let leaf = document.footnoteDefinition(of: label) else {
             return false
         }
         caretMovedByHand()
-        reveal(index.firstItem(ofLeaf: leaf))
+        engine.reveal(engine.index.firstItem(ofLeaf: leaf))
         select(anchor: DocumentPosition(index: leaf, offset: 0), focus: DocumentPosition(index: leaf, offset: length(ofLeaf: leaf)))
         return true
     }
@@ -65,7 +66,8 @@ extension BlockListView {
     /// A plain click at `point` in the canvas, in leaf `leafIndex`'s block: on a rendered note's link back, goes to the
     /// first marker naming the note (`showFirstReference(to:)`). Returns whether it went anywhere.
     func followBacklink(at point: NSPoint, inLeaf leafIndex: Int) -> Bool {
-        guard leafIndex >= 0, leafIndex < index.leafCount, let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view,
+        guard leafIndex >= 0, leafIndex < engine.index.leafCount,
+              let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock,
               let offset = view.characterIndex(at: view.convert(point, from: canvas)), let label = view.backlinkLabel(at: offset) else {
             return false
         }
@@ -76,13 +78,13 @@ extension BlockListView {
     /// no caret goes, selects it. Returns whether anything names the note.
     func showFirstReference(to label: String) -> Bool {
         commitMarkedText()
-        guard let document, let place = document.firstFootnoteReference(to: label) else {
+        guard let document = engine.document, let place = document.firstFootnoteReference(to: label) else {
             return false
         }
         caretMovedByHand()
         // Mounted, so the place counts in what its block shows (`BlockListView+ShownOffsets.swift`).
-        let item = index.firstItem(ofLeaf: place.index)
-        reveal(item)
+        let item = engine.index.firstItem(ofLeaf: place.index)
+        engine.reveal(item)
         let after = shownPosition(ofContent: place)
         if isEditable, holdsCaret(place.index) {
             placeCaret(at: after)
@@ -91,7 +93,7 @@ extension BlockListView {
         let before = DocumentPosition(index: after.index, offset: max(after.offset - 1, 0))
         select(anchor: before, focus: after, natively: false)
         // `reveal` shows the block's top, and the marker may be far down a tall one.
-        if holdsCaret(place.index), let view = mounted[item]?.view {
+        if holdsCaret(place.index), let view = engine.mounted[item]?.view.textBlock {
             let start = Self.viewLocation(before.offset, in: view)
             view.scrollRangeToVisible(NSRange(location: start, length: Self.viewLocation(after.offset, in: view) - start))
         }

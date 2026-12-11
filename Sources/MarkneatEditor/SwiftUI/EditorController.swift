@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The app's handle on the rendered view, one per open file: it carries the file's undo history and remembers its place
@@ -72,7 +73,7 @@ public final class EditorController {
     /// Where the view's top was in a preview's stand-in for the rest of the file, past every block, when it was last
     /// shown: no block to come back to, only how far down.
     private var restTop: CGFloat?
-    /// Where `restorePlace(in:)` put the view showing the file (`BlockListView.topPlace()`), to tell whether the person
+    /// Where `restorePlace(in:)` put the view showing the file (`BlockListEngine.topPlace()`), to tell whether the person
     /// has scrolled since (`placeWaitingCaret(_:waited:in:)`).
     private var placeShown: BlockListPlace?
     /// Whether `pendingCaret`, and `pendingFocusCaret`, waited while a large file's start showed
@@ -216,10 +217,10 @@ public final class EditorController {
     /// view, putting the caret at its start. Returns whether the block was found.
     @discardableResult
     public func jump(toBlock id: BlockID, near leaf: Int) -> Bool {
-        guard let view = listView, let document = view.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
+        guard let view = listView, let document = view.engine.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
             return false
         }
-        view.scroll(toLeaf: found)
+        view.engine.scroll(toLeaf: found)
         if view.isEditable {
             view.placeCaretOrTakeKeyboard(at: DocumentPosition(index: found, offset: 0))
         } else {
@@ -238,7 +239,7 @@ public final class EditorController {
         }
         // A preview's blocks stop short of the file, where the caret or selection may be.
         guard pendingCaret != nil || pendingSelection != nil, let view = listView, view.window != nil, view.isComplete,
-              let document = view.document else {
+              let document = view.engine.document else {
             return
         }
         if let range = pendingSelection {
@@ -264,25 +265,25 @@ public final class EditorController {
                         self?.applyPendingCaret(lookingAgain: false)
                     }
                 } else {
-                    view.reveal(view.index.firstItem(ofLeaf: start.index))
+                    view.engine.reveal(view.engine.index.firstItem(ofLeaf: start.index))
                 }
                 return
             }
             // Its blocks mounted first: their views can show spaces a save dropped.
             view.placeCaret(at: start)
-            view.mountingInPlace(ofLeaf: end.index) {
+            view.engine.mountingInPlace(ofLeaf: end.index) {
                 let shownStart = view.shownPosition(ofContent: start)
                 view.select(anchor: shownStart, focus: end == start ? shownStart : view.shownPosition(ofContent: end, endingRange: true))
             }
-            view.reveal(view.index.firstItem(ofLeaf: end.index))
-            view.reveal(view.index.firstItem(ofLeaf: start.index))
+            view.engine.reveal(view.engine.index.firstItem(ofLeaf: end.index))
+            view.engine.reveal(view.engine.index.firstItem(ofLeaf: start.index))
             return
         }
         guard let caret = pendingCaret, view.isEditable else {
             return
         }
         pendingCaret = nil
-        view.ensureABlock()
+        view.engine.ensureABlock()
         placeWaitingCaret(caret, waited: caretWaited, in: view)
         caretWaited = false
     }
@@ -291,7 +292,7 @@ public final class EditorController {
     /// since the view showed the file (through a large file's start while the rest parsed): then at the start of the
     /// first block in view, where they're reading, with no scroll back (`BlockListView.placeCaretInView()`).
     private func placeWaitingCaret(_ caret: DocumentPosition, waited: Bool, in view: BlockListView) {
-        if waited, let shown = placeShown, let top = view.topPlace(),
+        if waited, let shown = placeShown, let top = view.engine.topPlace(),
            top.leaf != shown.leaf || top.segment != shown.segment || abs(top.offset - shown.offset) >= 1 {
             view.placeCaretInView()
         } else {
@@ -371,12 +372,12 @@ public final class EditorController {
             return
         }
         pendingFocus = false
-        if let caret = pendingFocusCaret, view.isEditable, let shown = view.document {
+        if let caret = pendingFocusCaret, view.isEditable, let shown = view.engine.document {
             var position = caret.position
             if let given = caret.document {
                 // Where the block shows it, a space or two along from the model's text after a save.
                 let carried = shown.position(of: position, in: given)
-                view.mountingInPlace(ofLeaf: carried.index) {
+                view.engine.mountingInPlace(ofLeaf: carried.index) {
                     position = view.shownPosition(ofContent: carried)
                 }
             }
@@ -399,8 +400,8 @@ public final class EditorController {
         view.finishFrontMatterEditing(discarding: false)
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
         view.writingTools.personWillEdit()
-        place = view.topPlace()
-        restTop = view.isInRest ? view.contentView.bounds.minY : nil
+        place = view.engine.topPlace()
+        restTop = view.engine.isInRest ? view.contentView.bounds.minY : nil
         placeShown = nil
         listView = nil
     }
@@ -409,10 +410,10 @@ public final class EditorController {
     /// its top when it hasn't been.
     func restorePlace(in view: BlockListView) {
         if let restTop {
-            view.scroll(toTop: restTop)
+            view.engine.scroll(toTop: restTop)
         } else {
-            view.scroll(to: place)
+            view.engine.scroll(to: place)
         }
-        placeShown = view.topPlace()
+        placeShown = view.engine.topPlace()
     }
 }

@@ -30,7 +30,7 @@ extension EditorWindowTests {
     func forwardDeleteBeforeADividerStartingTheDocumentGoesPastIt() {
         let editing = Editing("Intro\n\n---\n\nAfter\n")
         defer { editing.close() }
-        editing.list.commitEdit(touching: 0) { $0.replaceContent(at: 0, with: .inline(.empty)) }
+        editing.list.engine.commitEdit(touching: 0) { $0.replaceContent(at: 0, with: .inline(.empty)) }
         editing.place(0, 0)
         editing.press(#selector(NSResponder.deleteForward(_:)))
         #expect(editing.document.leaves.map(\.kind) == [.thematicBreak, .paragraph])
@@ -61,11 +61,11 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(backward ? 2 : 0, 3)
         editing.press(backward ? #selector(NSResponder.moveUpAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:)))
-        #expect(editing.list.selection != nil)
+        #expect(editing.list.engine.selection != nil)
         editing.list.canvas.doCommand(by: backward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.caret == caret)
-        #expect((editing.list.revealedBlock == editing.document.leaves[1].id) == isHTML)
+        #expect((editing.list.engine.revealedBlock == editing.document.leaves[1].id) == isHTML)
     }
 
     /// Code too large to show whole, which takes no caret.
@@ -86,13 +86,13 @@ extension EditorWindowTests {
     ) {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\nAfter.\n")
         defer { editing.close() }
-        #expect(editing.list.segmented[editing.document.leaves[1].id] != nil)
+        #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
         let end = DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1))
-        editing.list.reveal(editing.list.index.firstItem(ofLeaf: anchor.index))
+        editing.list.engine.reveal(editing.list.engine.index.firstItem(ofLeaf: anchor.index))
         editing.list.select(anchor: anchor, focus: focus.offset == Int.max ? end : focus)
         let shown = editing.list.contentView.bounds.minY
         editing.list.canvas.doCommand(by: backward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.caret == caret)
         #expect(editing.list.contentView.bounds.minY == shown)
     }
@@ -106,7 +106,7 @@ extension EditorWindowTests {
         editing.place(upward ? 2 : 0, 3)
         editing.press(upward ? #selector(NSResponder.moveUpAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:)))
         let edge = upward ? 0 : editing.list.length(ofLeaf: 1)
-        #expect(editing.list.selection?.focus == DocumentPosition(index: 1, offset: edge))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: edge))
         editing.list.canvas.doCommand(by: upward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
         #expect(editing.caret == (upward ? DocumentPosition(index: 0, offset: 6) : DocumentPosition(index: 2, offset: 0)))
     }
@@ -118,13 +118,13 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\n---\n\nAfter.\n")
         defer { editing.close() }
         if forwardDelete {
-            editing.list.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
+            editing.list.engine.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
             editing.place(2, 0)
             editing.press(#selector(NSResponder.deleteForward(_:)))
         } else {
             editing.place(3, 3)
             editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
-            #expect(editing.list.selection?.focus == DocumentPosition(index: 2, offset: 0))
+            #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 2, offset: 0))
             editing.list.canvas.doCommand(by: #selector(NSResponder.moveLeft(_:)))
         }
         #expect(editing.document.leaves.count == 4)
@@ -137,7 +137,7 @@ extension EditorWindowTests {
     func backspaceAfterAHugeBlockStaysOnItsSide(blockAfter: Bool) {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n" + (blockAfter ? "\nAfter.\n" : ""))
         defer { editing.close() }
-        editing.list.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
+        editing.list.engine.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
         editing.place(2, 0)
         let shown = editing.list.contentView.bounds.minY
         editing.press(#selector(NSResponder.deleteBackward(_:)))
@@ -152,7 +152,7 @@ extension EditorWindowTests {
     func backspaceInAnEmptyHeadingAfterAHugeBlockMakesItAParagraph() {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n")
         defer { editing.close() }
-        editing.list.commitEdit(touching: 2) {
+        editing.list.engine.commitEdit(touching: 2) {
             $0.insert([(kind: .heading(level: 2, style: .atx(closed: false)), content: .inline(.empty))], at: 2, containers: .root)
         }
         editing.place(2, 0)
@@ -173,9 +173,9 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("Some **bold** text", forType: .string)
-        let frame = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view.frameInList)
+        let frame = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock.frameInList)
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.midX, y: frame.minY + 20), to: nil))
-        #expect(editing.list.selection != nil)
+        #expect(editing.list.engine.selection != nil)
         editing.list.paste(asPlainText: false)
         #expect(editing.markdown == markdown)
     }
@@ -188,7 +188,7 @@ extension EditorWindowTests {
         editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(editing.caret == DocumentPosition(index: 1, offset: Self.html.utf16.count))
-        #expect(editing.list.revealedBlock == editing.document.leaves[1].id)
+        #expect(editing.list.engine.revealedBlock == editing.document.leaves[1].id)
     }
 
     /// Backspace in an empty paragraph after rendered HTML, which it can't join, shows the HTML's source for the caret
@@ -197,17 +197,17 @@ extension EditorWindowTests {
     func aRefusedBackspaceAfterHTMLLeavesItRendered() {
         let editing = Editing("Intro.\n\n\(Self.html)\n\nAfter.\n")
         defer { editing.close() }
-        editing.list.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
+        editing.list.engine.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
         editing.place(2, 0)
         editing.controller.commit = { _, _ in nil }
         editing.press(#selector(NSResponder.deleteBackward(_:)))
-        #expect(editing.list.revealedBlock == nil)
+        #expect(editing.list.engine.revealedBlock == nil)
         #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
 
         editing.controller.commit = nil
         editing.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(editing.document.leaves.count == 3)
-        #expect(editing.list.revealedBlock == editing.document.leaves[1].id)
+        #expect(editing.list.engine.revealedBlock == editing.document.leaves[1].id)
         #expect(editing.caret == DocumentPosition(index: 1, offset: Self.html.utf16.count))
     }
 }

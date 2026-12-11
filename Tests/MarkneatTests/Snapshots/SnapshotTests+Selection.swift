@@ -50,8 +50,8 @@ private struct SelectedDocument: NSViewRepresentable {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
         list.isEditable = true
         list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
-        list.selection = selection
-        list.blockSelection = blocks
+        list.engine.selection = selection
+        list.engine.blockSelection = blocks
         list.findMatches = matches
         return list
     }

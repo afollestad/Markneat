@@ -17,7 +17,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": "Some brwn text.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        let block = try #require(list.mounted.values.first { $0.leaf == 0 }?.view)
+        let block = try #require(list.engine.mounted.values.first { $0.leaf == 0 }?.view.textBlock)
         let settings = hosted.app.services.settings
         #expect(block.isContinuousSpellCheckingEnabled)
         settings.update { $0.checksSpelling = false }

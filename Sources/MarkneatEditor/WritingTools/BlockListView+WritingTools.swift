@@ -20,7 +20,7 @@ extension BlockListView {
     }
 
     /// Writing Tools runs while the document can be edited; when it can't, any session ends.
-    func writingToolsEditabilityDidChange() {
+    package func writingToolsEditabilityDidChange() {
         guard let coordinator = canvas.writingToolsCoordinator else {
             return
         }
@@ -33,13 +33,13 @@ extension BlockListView {
     /// Whether Writing Tools can change leaf `leafIndex`'s text: inline text shown whole. Others are in its contexts
     /// only as excluded text.
     func takesWritingTools(_ leafIndex: Int) -> Bool {
-        guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
+        guard let document = engine.document, leafIndex >= 0, leafIndex < document.leaves.count else {
             return false
         }
         let leaf = document.leaves[leafIndex]
         switch leaf.kind {
         case .paragraph, .heading, .empty:
-            return segmented[leaf.id] == nil
+            return engine.segmented[leaf.id] == nil
         default:
             return false
         }
@@ -51,7 +51,7 @@ extension BlockListView {
     /// selection as its range, or the blocks on screen, or the whole document (as for a caret alone, which Writing
     /// Tools works through whole).
     func writingToolsContext(for scope: NSWritingToolsCoordinator.ContextScope) -> (context: NSWritingToolsCoordinator.Context, first: Int)? {
-        guard let document, index.count > 0 else {
+        guard let document = engine.document, engine.index.count > 0 else {
             return nil
         }
         let text = DocumentText(document)
@@ -86,7 +86,7 @@ extension BlockListView {
     /// text around it), and a paragraph's images, footnote markers, code spans, and source shown as written. Runs that
     /// touch are one.
     func writingToolsKeptRuns(in context: Range<Int>) -> [Range<Int>] {
-        guard let document, !context.isEmpty, let (first, _) = DocumentText(document).leaf(containing: context.lowerBound) else {
+        guard let document = engine.document, !context.isEmpty, let (first, _) = DocumentText(document).leaf(containing: context.lowerBound) else {
             return []
         }
         let text = DocumentText(document)
@@ -128,7 +128,8 @@ extension BlockListView {
 
     /// `range` of the document's text cut where blocks end: each piece in one block's text and the break after it.
     func blockRanges(in range: NSRange) -> [NSRange] {
-        guard let document, range.length > 0, var (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
+        guard let document = engine.document, range.length > 0,
+              var (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
             return [range]
         }
         var pieces: [NSRange] = []
@@ -172,7 +173,7 @@ extension BlockListView {
     /// Shows again what the animation `key` hid, with the colors it had (code's syntax colors among them).
     func showHiddenForWritingTools(key: HiddenText.Key) {
         for text in writingTools.hidden.removeValue(forKey: key) ?? [] {
-            guard let view = mounted.values.first(where: { blockID(of: $0.view) == text.block })?.view,
+            guard let view = engine.mounted.values.first(where: { blockID(of: $0.view.textBlock) == text.block })?.view.textBlock,
                   let layoutManager = view.layoutManager else {
                 // Shown afresh since, without the color.
                 continue
@@ -195,7 +196,7 @@ extension BlockListView {
     /// Tools to animate in its place; `nil` when none of it is.
     func writingToolsPreviews(of range: NSRange) -> [NSTextPreview]? {
         let previews = blockRanges(in: range).compactMap { piece -> NSTextPreview? in
-            laidOutText(piece).flatMap { preview(of: $0.local, in: $0.view) }
+            laidOutText(piece).flatMap { preview(of: $0.local, in: $0.view.textBlock) }
         }
         return previews.isEmpty ? nil : previews
     }
@@ -215,8 +216,8 @@ extension BlockListView {
     /// `piece`, in one block, as a range of the view showing it, where that block is laid out with the caret's text: a
     /// space or two along from the model's text, when the view shows spaces a save dropped.
     private func laidOutText(_ piece: NSRange) -> (view: TextBlockView, local: NSRange)? {
-        guard let document, let (leafIndex, start) = DocumentText(document).leaf(containing: piece.location), holdsCaret(leafIndex),
-              let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view else {
+        guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: piece.location), holdsCaret(leafIndex),
+              let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock else {
             return nil
         }
         let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: piece.location - start)).offset
@@ -228,7 +229,7 @@ extension BlockListView {
     }
 
     private func blockID(of view: TextBlockView) -> BlockID? {
-        item(of: view).flatMap { item in document.map { $0.leaves[index.leaf(ofItem: item)].id } }
+        engine.item(of: view).flatMap { item in engine.document.map { $0.leaves[engine.index.leaf(ofItem: item)].id } }
     }
 
     /// The lines `local` of `view`'s text is on, in `view`.

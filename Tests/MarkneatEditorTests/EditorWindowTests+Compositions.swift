@@ -104,20 +104,20 @@ extension EditorWindowTests {
         let view = try #require(window.firstResponder as? TextBlockView)
         view.insertText("!", replacementRange: view.selectedRange())
         func shown(_ leaf: Int) -> String? {
-            list.document.map { PlainTextProjection.text(of: $0.content(at: leaf)) }
+            list.engine.document.map { PlainTextProjection.text(of: $0.content(at: leaf)) }
         }
         var seen: [String?] = []
         window.onTurn = {
             seen.append(shown(1))
-            list.tileBlocks()
+            list.engine.tileBlocks()
         }
         list.undo()
         #expect(!seen.isEmpty)
         #expect(seen.allSatisfy { $0 == "Two" })
         #expect(shown(1) == "Two")
         Self.expectTiled(list)
-        for (_, block) in list.mounted {
-            #expect(block.view.string == shown(block.leaf))
+        for (_, block) in list.engine.mounted {
+            #expect(block.view.textBlock.string == shown(block.leaf))
         }
     }
 
@@ -151,7 +151,7 @@ extension EditorWindowTests {
 
         editing.list.contentView.scroll(to: NSPoint(x: 0, y: editing.list.canvas.frame.height / 2))
         editing.list.reflectScrolledClipView(editing.list.contentView)
-        #expect(editing.list.mounted[0]?.view === view)
+        #expect(editing.list.engine.mounted[0]?.view.textBlock === view)
         editing.list.commitMarkedText()
         #expect(!view.hasMarkedText())
         #expect(editing.text(0) == "かなParagraph 0.")

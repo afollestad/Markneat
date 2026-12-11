@@ -26,13 +26,13 @@ extension SnapshotTests {
         let session = try #require(hosted.window.document?.session)
         try coordinatedWrite("Zero.\n\nOne.\n\nTwo.\n\nThree.\n", to: session.url)
         await session.checkDisk()
-        #expect(await hosted.settle { list.document?.leaves.count == 4 })
+        #expect(await hosted.settle { list.engine.document?.leaves.count == 4 })
         hosted.window.closeQuickOpen()
         #expect(await hosted.settle { !hosted.quickOpenHasKeyboard && hosted.host.firstResponder !== hosted.host })
 
         if let block = hosted.host.firstResponder as? TextBlockView {
             let caret = try #require(list.caretPosition(in: block))
-            #expect(list.document.map { PlainTextProjection.text(of: $0.content(at: caret.index)) } == "Three.")
+            #expect(list.engine.document.map { PlainTextProjection.text(of: $0.content(at: caret.index)) } == "Three.")
         } else {
             #expect(hosted.host.firstResponder === list.canvas)
         }
@@ -53,16 +53,16 @@ extension SnapshotTests {
         hosted.window.showQuickOpen()
         #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
         // The code block alone fills the view at the end, so no block takes the paragraph's view from the pool.
-        list.scroll(toTop: list.scrollLimits.upper)
-        list.tileBlocks()
+        list.engine.scroll(toTop: list.engine.scrollLimits.upper)
+        list.engine.tileBlocks()
         try #require(block.isHiddenOrHasHiddenAncestor)
-        let top = list.visibleTop
+        let top = list.engine.visibleTop
         hosted.window.closeQuickOpen()
         #expect(await hosted.settle { !hosted.quickOpenHasKeyboard && hosted.host.firstResponder !== hosted.host })
         let focused = try #require(hosted.host.firstResponder as? TextBlockView)
         #expect(list.caretPosition(in: focused)?.index == 0 && focused.selectedRange() == NSRange(location: 6, length: 5))
         #expect(focused.anchorLocation == 11)
-        #expect(list.visibleTop == top)
+        #expect(list.engine.visibleTop == top)
         await hosted.window.deactivate()
     }
 
@@ -350,7 +350,7 @@ struct HostedWorkspace {
         var found: BlockListView?
         _ = await settle {
             found = host.contentView.flatMap { Self.find(BlockListView.self, in: $0) }
-            return found?.document != nil && found?.controller === window.document?.renderedEditor
+            return found?.engine.document != nil && found?.controller === window.document?.renderedEditor
         }
         return try #require(found)
     }

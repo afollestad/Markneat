@@ -9,36 +9,36 @@ extension BlockListView {
     /// Whether leaf `index`'s block shows its text as the model holds it, so a selection can start or end anywhere in it:
     /// an editable kind shown whole. A selection takes any other block whole.
     func holdsCaret(_ leafIndex: Int) -> Bool {
-        guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
+        guard let document = engine.document, leafIndex >= 0, leafIndex < document.leaves.count else {
             return false
         }
         let leaf = document.leaves[leafIndex]
-        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsRendered(leaf)
+        return BlockListEngine.isEditable(leaf.kind) && engine.segmented[leaf.id] == nil && !engine.showsRendered(leaf)
     }
 
     /// Whether a selection takes `leaf` whole or not at all, by the side of it an end is on, as its highlight shows:
     /// a rendered block, which shows other than its text, and a block too large to show whole, with no caret to end one
     /// inside it. Deleting from a block before to the start of one, which would join it, leaves it be.
     func selectsWhole(_ leaf: Leaf) -> Bool {
-        showsRendered(leaf) || segmented[leaf.id] != nil
+        engine.showsRendered(leaf) || engine.segmented[leaf.id] != nil
     }
 
     /// Whether leaf `index`'s block can be given the caret: one that holds it, or a rendered block, which shows its source
     /// to take it (`placeCaret(at:)`, while the list is editable). A divider, a table's delimiter row, and a block too
     /// large to show whole take none; nor does the front matter header, whose YAML shows only when asked for.
     func takesCaret(_ leafIndex: Int) -> Bool {
-        guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
+        guard let document = engine.document, leafIndex >= 0, leafIndex < document.leaves.count else {
             return false
         }
         let leaf = document.leaves[leafIndex]
-        return Self.isEditable(leaf.kind) && segmented[leaf.id] == nil && !showsFrontMatterHeader(leaf)
+        return BlockListEngine.isEditable(leaf.kind) && engine.segmented[leaf.id] == nil && !engine.showsFrontMatterHeader(leaf)
     }
 
     /// The nearest leaf past `leafIndex` in the direction of `step` that `takesCaret`, found without showing anything:
     /// HTML shown as its source before an edit that's then refused would stay so with the caret elsewhere. Unless
     /// `crossingHuge`, a block too large to show whole ends the search, so a caret found never takes the view past one.
     func caretLeaf(from leafIndex: Int, step: Int, crossingHuge: Bool = true) -> Int? {
-        guard let document else {
+        guard let document = engine.document else {
             return nil
         }
         var candidate = leafIndex + step
@@ -46,7 +46,7 @@ extension BlockListView {
             if takesCaret(candidate) {
                 return candidate
             }
-            if !crossingHuge, segmented[document.leaves[candidate].id] != nil {
+            if !crossingHuge, engine.segmented[document.leaves[candidate].id] != nil {
                 return nil
             }
             candidate += step
@@ -64,11 +64,11 @@ extension BlockListView {
             placeCaret(at: position)
             return
         }
-        guard let document, position.index >= 0, position.index < document.leaves.count else {
+        guard let document = engine.document, position.index >= 0, position.index < document.leaves.count else {
             return
         }
         let steps: [Int]
-        if segmented[document.leaves[position.index].id] != nil {
+        if engine.segmented[document.leaves[position.index].id] != nil {
             if position.offset <= 0 {
                 steps = [-1]
             } else if position.offset >= length(ofLeaf: position.index) {
@@ -91,9 +91,9 @@ extension BlockListView {
     /// start, or else its end, as `caretLine` draws it, so what Delete or Copy takes is what's highlighted. (An offset
     /// inside it comes from its source, shown while it was edited.) Other blocks that hold no caret keep theirs: a
     /// table row's or a segment's are in text they show, where Find steps on from a match.
-    func snapped(_ position: DocumentPosition) -> DocumentPosition {
-        guard position.offset != 0, let document, position.index >= 0, position.index < document.leaves.count,
-              showsRendered(document.leaves[position.index]) else {
+    package func snapped(_ position: DocumentPosition) -> DocumentPosition {
+        guard position.offset != 0, let document = engine.document, position.index >= 0, position.index < document.leaves.count,
+              engine.showsRendered(document.leaves[position.index]) else {
             return position
         }
         return DocumentPosition(index: position.index, offset: length(ofLeaf: position.index))
@@ -103,15 +103,15 @@ extension BlockListView {
     /// where the selection starts there and to its end where it ends there, as the highlight shows it and Delete and Copy
     /// take it. (Within one row, the selection is the row's own text view's, cell text and all.)
     func rowsWhole(anchor: DocumentPosition, focus: DocumentPosition) -> (anchor: DocumentPosition, focus: DocumentPosition) {
-        guard let document, anchor.index != focus.index else {
+        guard let document = engine.document, anchor.index != focus.index else {
             return (anchor, focus)
         }
         func whole(_ position: DocumentPosition, atStart: Bool) -> DocumentPosition {
-            guard position.index < document.leaves.count, Self.isTableRow(document.leaves[position.index].kind) else {
+            guard position.index < document.leaves.count, BlockListEngine.isTableRow(document.leaves[position.index].kind) else {
                 return position
             }
             // The end as the row shows it: a save can read a cell back without spaces at its ends that the view keeps.
-            let shown = mounted[index.firstItem(ofLeaf: position.index)]?.view.textStorage.map { max($0.length - 1, 0) } ?? 0
+            let shown = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock.textStorage.map { max($0.length - 1, 0) } ?? 0
             return DocumentPosition(index: position.index, offset: atStart ? 0 : max(length(ofLeaf: position.index), shown))
         }
         let forward = anchor < focus
@@ -119,8 +119,8 @@ extension BlockListView {
     }
 
     /// The length of leaf `index`'s text, without reading it.
-    func length(ofLeaf leafIndex: Int) -> Int {
-        document?.leaves[leafIndex].summary.displayLength ?? 0
+    package func length(ofLeaf leafIndex: Int) -> Int {
+        engine.document?.leaves[leafIndex].summary.displayLength ?? 0
     }
 
     /// A model offset as a location in `view`, where an empty block's placeholder is no text.
@@ -139,21 +139,21 @@ extension BlockListView {
 
     /// Hands the canvas the highlight of whatever's selected, from where the blocks are now.
     func updateSelectionOverlay() {
-        guard index.count > 0, let document else {
+        guard engine.index.count > 0, let document = engine.document else {
             canvas.highlight = .none
             return
         }
-        let geometry = columnGeometry()
+        let geometry = engine.columnGeometry()
         let leading = geometry.leading
         let trailing = geometry.leading + geometry.width
-        if let blockSelection, blockSelection.range.upperBound <= document.leaves.count {
+        if let blockSelection = engine.blockSelection, blockSelection.range.upperBound <= document.leaves.count {
             let range = blockSelection.range
             let top = blockTop(ofLeaf: range.lowerBound, geometry)
             let bottom = blockBottom(ofLeaf: range.upperBound - 1, geometry)
             let inset = (theme.pointsPerEm * 0.4).rounded()
             let rect = NSRect(x: leading - inset, y: top - inset / 2, width: trailing - leading + 2 * inset, height: bottom - top + inset)
             canvas.highlight = .blocks(rect)
-        } else if let selection, !selection.isEmpty, selection.end.index < document.leaves.count {
+        } else if let selection = engine.selection, !selection.isEmpty, selection.end.index < document.leaves.count {
             // Within one row (a match Find selects while its bar has the keyboard), the row's own text is selected.
             let wholeRows = selection.start.index != selection.end.index
             let start = caretLine(at: selection.start, isEnd: false, wholeRows: wholeRows, geometry)
@@ -165,19 +165,19 @@ extension BlockListView {
     }
 
     func blockTop(ofLeaf leafIndex: Int, _ geometry: ColumnGeometry) -> CGFloat {
-        let item = index.firstItem(ofLeaf: leafIndex)
-        if let block = mounted[item] {
-            return block.view.frameInList.minY
+        let item = engine.index.firstItem(ofLeaf: leafIndex)
+        if let block = engine.mounted[item] {
+            return block.view.textBlock.frameInList.minY
         }
-        return geometry.top + CGFloat(index.y(ofItem: item) + index.gap(ofItem: item))
+        return geometry.top + CGFloat(engine.index.y(ofItem: item) + engine.index.gap(ofItem: item))
     }
 
     func blockBottom(ofLeaf leafIndex: Int, _ geometry: ColumnGeometry) -> CGFloat {
-        let item = leafIndex + 1 < index.leafCount ? index.firstItem(ofLeaf: leafIndex + 1) - 1 : index.count - 1
-        if let block = mounted[item] {
-            return block.view.frameInList.maxY
+        let item = leafIndex + 1 < engine.index.leafCount ? engine.index.firstItem(ofLeaf: leafIndex + 1) - 1 : engine.index.count - 1
+        if let block = engine.mounted[item] {
+            return block.view.textBlock.frameInList.maxY
         }
-        return geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item))
+        return geometry.top + CGFloat(engine.index.y(ofItem: item) + engine.index.height(ofItem: item))
     }
 
     /// Where a selection starting (or, `isEnd`, ending) at `position` meets its line, in the canvas. A block that can't
@@ -188,13 +188,13 @@ extension BlockListView {
         let trailing = geometry.leading + geometry.width
         let top = blockTop(ofLeaf: position.index, geometry)
         let bottom = blockBottom(ofLeaf: position.index, geometry)
-        let isWholeRow = wholeRows && (document.map { Self.isTableRow($0.leaves[position.index].kind) } ?? false)
+        let isWholeRow = wholeRows && (engine.document.map { BlockListEngine.isTableRow($0.leaves[position.index].kind) } ?? false)
         guard holdsCaret(position.index), !isWholeRow else {
             let length = length(ofLeaf: position.index)
             let isWhole = position.offset == 0 && !(isEnd && length == 0)
             return CaretLine(caretX: isWhole ? leading : trailing, top: top, bottom: bottom)
         }
-        guard let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
+        guard let view = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock else {
             return position.offset == 0 ? CaretLine(caretX: leading, top: top, bottom: top) : CaretLine(caretX: trailing, top: bottom, bottom: bottom)
         }
         let location = Self.viewLocation(position.offset, in: view)
@@ -215,29 +215,29 @@ extension BlockListView {
     /// a block, or, `belowDivider`, at the start of that block where it holds a caret and the one before is a divider
     /// (`position(at:movingFrom:)`).
     func position(at point: NSPoint, belowDivider: Bool = false) -> DocumentPosition? {
-        guard let document, index.count > 0 else {
+        guard let document = engine.document, engine.index.count > 0 else {
             return nil
         }
-        let geometry = columnGeometry()
+        let geometry = engine.columnGeometry()
         let offsetY = Double(point.y - geometry.top)
         let lastLeaf = lastShownLeaf(in: document)
         guard offsetY >= 0 else {
             return DocumentPosition(index: 0, offset: 0)
         }
         // A block's end where its view shows it, past spaces a save dropped: the blocks beside the point are mounted.
-        guard offsetY < index.totalHeight else {
+        guard offsetY < engine.index.totalHeight else {
             return DocumentPosition(index: lastLeaf, offset: shownLength(ofLeaf: lastLeaf))
         }
-        let item = index.item(at: offsetY)
-        let leafIndex = index.leaf(ofItem: item)
-        let isFirstItem = index.firstItem(ofLeaf: leafIndex) == item
-        if isFirstItem, leafIndex > 0, offsetY < index.y(ofItem: item) + index.gap(ofItem: item) {
+        let item = engine.index.item(at: offsetY)
+        let leafIndex = engine.index.leaf(ofItem: item)
+        let isFirstItem = engine.index.firstItem(ofLeaf: leafIndex) == item
+        if isFirstItem, leafIndex > 0, offsetY < engine.index.y(ofItem: item) + engine.index.gap(ofItem: item) {
             if belowDivider, !holdsCaret(leafIndex - 1), length(ofLeaf: leafIndex - 1) == 0, holdsCaret(leafIndex) {
                 return DocumentPosition(index: leafIndex, offset: 0)
             }
             return DocumentPosition(index: leafIndex - 1, offset: shownLength(ofLeaf: leafIndex - 1))
         }
-        if holdsCaret(leafIndex), let view = mounted[item]?.view {
+        if holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
             let location = view.characterIndexForInsertion(at: view.convert(point, from: canvas))
             return DocumentPosition(index: leafIndex, offset: Self.modelOffset(location, in: view))
         }
@@ -272,13 +272,13 @@ extension BlockListView {
     /// allows, with `affinity` (the start of the next line where a line wraps, unless a pointer aimed at the line
     /// before), otherwise as the list's selection, with the canvas taking the keyboard, its ends `snapped`.
     func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, affinity: NSSelectionAffinity = .downstream) {
-        blockSelection = nil
+        engine.blockSelection = nil
         if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
-           let view = mounted[index.firstItem(ofLeaf: anchor.index)]?.view, view.isEditable {
+           let view = engine.mounted[engine.index.firstItem(ofLeaf: anchor.index)]?.view.textBlock, view.isEditable {
             if window?.firstResponder !== view {
                 window?.makeFirstResponder(view)
             }
-            selection = nil
+            engine.selection = nil
             let anchorLocation = Self.viewLocation(anchor.offset, in: view)
             let focusLocation = Self.viewLocation(focus.offset, in: view)
             let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
@@ -287,7 +287,7 @@ extension BlockListView {
             return
         }
         let (anchor, focus) = rowsWhole(anchor: snapped(anchor), focus: snapped(focus))
-        selection = DocumentSelection(anchor: anchor, focus: focus)
+        engine.selection = DocumentSelection(anchor: anchor, focus: focus)
         collapseBlockSelections()
         if window?.firstResponder !== canvas {
             window?.makeFirstResponder(canvas)
@@ -298,9 +298,9 @@ extension BlockListView {
     /// selection a drag or Shift-move started with before it left the block. So too one kept for a block whose view was
     /// pooled (`keptPlace`), which it would show again as it scrolls back.
     func collapseBlockSelections() {
-        for block in mounted.values where block.view.selectedRange().length > 0 {
-            let range = block.view.selectedRange()
-            block.view.setSelectedRange(NSRange(location: range.location, length: 0))
+        for block in engine.mounted.values where block.view.textBlock.selectedRange().length > 0 {
+            let range = block.view.textBlock.selectedRange()
+            block.view.textBlock.setSelectedRange(NSRange(location: range.location, length: 0))
         }
         if let kept = keptPlace {
             let start = min(kept.anchor, kept.focus)
@@ -311,18 +311,18 @@ extension BlockListView {
     /// Where the selection being made started: the list's anchor, or the anchor of the selection or caret in the block
     /// with the keyboard.
     func selectionAnchorPosition() -> DocumentPosition? {
-        if let selection {
+        if let selection = engine.selection {
             return selection.anchor
         }
-        guard let view = window?.firstResponder as? TextBlockView, let item = item(of: view) else {
+        guard let view = window?.firstResponder as? TextBlockView, let item = engine.item(of: view) else {
             return nil
         }
-        return DocumentPosition(index: index.leaf(ofItem: item), offset: Self.modelOffset(view.anchorLocation, in: view))
+        return DocumentPosition(index: engine.index.leaf(ofItem: item), offset: Self.modelOffset(view.anchorLocation, in: view))
     }
 
     /// The selected range of the document, or the caret's: what Copy, Find, and Paste act on.
     func selectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
-        if let selection {
+        if let selection = engine.selection {
             return (selection.start, selection.end)
         }
         return (window?.firstResponder as? TextBlockView).flatMap(selectedRange(in:))
@@ -330,10 +330,10 @@ extension BlockListView {
 
     /// The selection or caret in `view`, a mounted block's.
     func selectedRange(in view: TextBlockView) -> (start: DocumentPosition, end: DocumentPosition)? {
-        guard let item = item(of: view) else {
+        guard let item = engine.item(of: view) else {
             return nil
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         let range = view.selectedRange()
         return (
             DocumentPosition(index: leafIndex, offset: Self.modelOffset(range.location, in: view)),
@@ -370,18 +370,21 @@ extension BlockListView {
         keyboardWillMove(to: view)
         // A Shift-click extends from the HTML source being edited, which stays showing for it.
         if !Self.isShiftClick(NSApp.currentEvent) {
-            concealSource(keepingStill: view)
+            engine.concealSource(keepingStill: view)
         }
-        selection = nil
-        blockSelection = nil
+        engine.selection = nil
+        engine.blockSelection = nil
     }
 
     /// Notes, as a Shift-click moves the keyboard to `responder`, the anchor it extends from: the list's selection's, or
     /// that of the block that had the keyboard.
     func keyboardWillMove(to responder: NSResponder) {
         if Self.isShiftClick(NSApp.currentEvent) {
-            shiftClickAnchor = selection?.anchor ?? keyboardBlock.flatMap { block in
-                item(of: block).map { DocumentPosition(index: index.leaf(ofItem: $0), offset: Self.modelOffset(block.anchorLocation, in: block)) }
+            shiftClickAnchor = engine.selection?.anchor ?? keyboardBlock.flatMap { block in
+                engine.item(of: block).map { DocumentPosition(
+                    index: engine.index.leaf(ofItem: $0),
+                    offset: Self.modelOffset(block.anchorLocation, in: block)
+                ) }
             }
         }
         if let block = responder as? TextBlockView {
@@ -397,14 +400,14 @@ extension BlockListView {
 
     /// Selects the whole document: in its one block's own text view, or as the list's selection.
     func selectAll() {
-        guard let document, !document.leaves.isEmpty else {
+        guard let document = engine.document, !document.leaves.isEmpty else {
             return
         }
         commitMarkedText()
         let last = document.leaves.count - 1
         // Its last block mounted where it is, so the selection ends where that shows its text's end.
         reportingSelectionChange(AccessibilityTextChange(kind: .extend, granularity: .all)) {
-            mountingInPlace(ofLeaf: last) {
+            engine.mountingInPlace(ofLeaf: last) {
                 select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
             }
         }

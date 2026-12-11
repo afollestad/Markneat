@@ -6,6 +6,12 @@
 - **Give every inline style a `SemanticAttributes` key and derive its look in `BlockRenderer.applyPresentation`.** `InlineExtractor` rebuilds an edited block's Markdown from those keys alone, so a font or color set without one vanishes on the next keystroke.
 - **Mark anything AppKit, UIKit, or TextKit calls off the main thread `nonisolated`, reading only immutable state,** here and in `Sources/MarkneatEditor/`. A main-actor method invoked from TextKit's layout or a finder's background search traps at runtime.
 
+## Block List
+
+- **Finish updating `BlockListEngine`'s `document`, index, and `mounted` before moving the keyboard or pooling the caret's view, and go on afterwards only if `document?.leaves.isIdentical(to:)` the leaves you committed:** an input method turns the run loop there, where a reload can land.
+- **Size a table row's columns only through `BlockListEngine.tableLayout(ofLeaf:width:)`**, rendering, measuring, and refitting alike: each row is its own block, so rows given widths any other way stop lining up.
+- **Clamp scroll positions to `BlockListEngine.scrollLimits`, never to zero.** The find bar's top inset starts them above the canvas, and a zero clamp hides the document's top under the bar.
+
 ## Images
 
 - **Draw every attachment through an `AttachmentCell` (`Platform.swift`), never an `NSCell` or an `NSTextAttachment` subclass of its own:** blocks render off the main actor, where an `NSCell` can't be made, and macOS never calls `NSTextAttachment` overrides.

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import Testing
 
@@ -24,7 +25,7 @@ extension EditorWindowTests {
         func expectShown() {
             Self.expectViewsMatchModel(editing)
             editing.place(editing.document.leaves.count - 3, 0)
-            list.tileBlocks()
+            list.engine.tileBlocks()
             Self.expectViewsMatchModel(editing)
             Self.expectTiled(list)
             editing.place(0, 0)
@@ -52,8 +53,8 @@ extension EditorWindowTests {
         list.replaceAll(matches, with: "pin")
         #expect(editing.markdown == source.replacingOccurrences(of: "needle", with: "pin"))
         Self.expectViewsMatchModel(editing)
-        list.scroll(toLeaf: editing.document.leaves.count - 1)
-        list.tileBlocks()
+        list.engine.scroll(toLeaf: editing.document.leaves.count - 1)
+        list.engine.tileBlocks()
         Self.expectViewsMatchModel(editing)
         Self.expectTiled(list)
         editing.controller.undoManager.undo()
@@ -93,20 +94,20 @@ extension EditorWindowTests {
         var session = editing.document
         var filesChanged: [Bool] = []
         session = MarkdownSerializer.serialize(session).document
-        #expect(editing.list.document?.leaves.isIdentical(to: session.leaves) == false)
+        #expect(editing.list.engine.document?.leaves.isIdentical(to: session.leaves) == false)
         editing.controller.commit = { change, changesFile in
             change(&session)
             filesChanged.append(changesFile())
             return session
         }
         var changed: [Int]?
-        let committed = editing.list.commitStructural(touching: 0, named: "Bold", changing: changed ?? []) { _ in
+        let committed = editing.list.engine.commitStructural(touching: 0, named: "Bold", changing: changed ?? []) { _ in
             changed = []
         }
         #expect(!committed)
         #expect(filesChanged == [false])
         #expect(!editing.controller.undoManager.canUndo)
-        #expect(editing.list.document?.leaves.isIdentical(to: session.leaves) == true)
+        #expect(editing.list.engine.document?.leaves.isIdentical(to: session.leaves) == true)
         #expect(editing.markdown == "One.\n\nTwo.\n")
     }
 
@@ -114,11 +115,11 @@ extension EditorWindowTests {
     /// block on screen, whose measured height would go back to an estimate).
     @Test
     func runsJoinOnlyAcrossAFewLeavesNotShown() {
-        #expect(BlockListView.joinedGap == 8)
+        #expect(BlockListEngine.joinedGap == 8)
         // Gaps of 8, 9, and 18 leaves.
         let runs = [0..<2, 10..<11, 20..<22, 40..<41]
-        #expect(BlockListView.joined(runs, across: { _ in true }) == [0..<11, 20..<22, 40..<41])
-        #expect(BlockListView.joined(runs, across: { !$0.contains(5) }) == runs)
+        #expect(BlockListEngine.joined(runs, across: { _ in true }) == [0..<11, 20..<22, 40..<41])
+        #expect(BlockListEngine.joined(runs, across: { !$0.contains(5) }) == runs)
     }
 
     /// The span a command changed, found skipping the leaves both documents share, is the one a walk over every leaf
@@ -139,14 +140,14 @@ extension EditorWindowTests {
                 default: edited.replaceText(in: 0..<1, ofLeaf: leaf, with: "Z")
                 }
             }
-            #expect(BlockListView.changedSpan(from: base, to: edited) == Self.walkedChangedSpan(from: base, to: edited), "step \(step)")
+            #expect(BlockListEngine.changedSpan(from: base, to: edited) == Self.walkedChangedSpan(from: base, to: edited), "step \(step)")
         }
-        #expect(BlockListView.changedSpan(from: base, to: base) == nil)
+        #expect(BlockListEngine.changedSpan(from: base, to: base) == nil)
     }
 
     /// `changedSpan` as it was, comparing every leaf of each document.
     private static func walkedChangedSpan(from old: MarkdownDocument, to new: MarkdownDocument) -> Range<Int>? {
-        let same: (Leaf, Leaf) -> Bool = BlockListView.same
+        let same: (Leaf, Leaf) -> Bool = BlockListEngine.same
         var start = 0
         for (before, after) in zip(old.leaves, new.leaves) {
             guard same(before, after) else {

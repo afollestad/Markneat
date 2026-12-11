@@ -24,7 +24,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
         #expect(try pixelsWide(store.image(for: key)) == 256)
@@ -65,7 +65,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: nil, allowsRemote: true)
         try await waitUntil { loads.count == 1 }
         #expect(try pixelsWide(store.image(for: reference.key)) == 2_000)
@@ -86,7 +86,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
         #expect(store.entry(for: key)?.failed == true)
@@ -109,10 +109,10 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
-        let view = try #require(editing.list.mounted.values.first { $0.leaf == 0 }).view
+        let view = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }).view.textBlock
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         #expect(store.entry(for: key)?.isLoading == false)
@@ -132,11 +132,11 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
-        let row = try #require(editing.list.mounted.values.first { $0.leaf == 2 })
-        let columns = try #require(row.view.tableLook?.layout.columns)
+        let row = try #require(editing.list.engine.mounted.values.first { $0.leaf == 2 })
+        let columns = try #require(row.view.textBlock.tableLook?.layout.columns)
         let scale = editing.window.backingScaleFactor
         #expect(try pixelsWide(store.image(for: key)) <= ImageDecoder.decodedSide(for: Int((columns.max() ?? 0) * scale)))
         #expect(try pixelsWide(store.image(for: key)) < ImageDecoder.decodedSide(for: Int(row.width * scale)))
@@ -157,14 +157,14 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
         let narrow = try pixelsWide(store.image(for: key))
         editing.window.setContentSize(NSSize(width: 1_400, height: 400))
         editing.window.layoutIfNeeded()
         editing.list.tile()
-        let view = try #require(editing.list.mounted.values.first { $0.leaf == 0 }).view
+        let view = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }).view.textBlock
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try await waitUntil { loads.count == 2 }

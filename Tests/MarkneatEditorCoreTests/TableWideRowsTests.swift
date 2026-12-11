@@ -1,8 +1,7 @@
-import AppKit
 import MarkneatKit
 import Testing
 
-@testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// A long table's wide rows (`TableWideRows`), as rows past its sample are offered to them.
 @MainActor
@@ -15,7 +14,7 @@ struct TableWideRowsTests {
         let leaves = MarkdownParser.parse(SourceBuffer(markdown)).leaves
         let rows = leaves.elements(in: 2..<252)
         let width = { (leaf: Leaf) in [CGFloat(leaf.summary.displayLength)] }
-        let limit = BlockListView.wideTableRows
+        let limit = BlockListEngine.wideTableRows
         var wide = TableWideRows(columns: 1, rows: [(rows[0], width(rows[0]))], shortest: rows[0].summary.displayLength)
         // A row taken in whatever its length (an image's) stays through the cut.
         let taken = leaves[252]

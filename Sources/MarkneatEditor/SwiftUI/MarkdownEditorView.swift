@@ -87,8 +87,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.generation = generation
             // The view's own edit, committed through `EditorController.commit`, arrives here as a new generation of
             // the document it already shows, as does a document the app replaced, shown as it was (`showReplacement`).
-            if let document, let shown = view.document, document.leaves.isIdentical(to: shown.leaves) {
-                view.document = document
+            if let document, let shown = view.engine.document, document.leaves.isIdentical(to: shown.leaves) {
+                view.engine.document = document
             } else {
                 // A document the view wasn't shown as the app took it: the whole of a file whose start showed, or a
                 // reload, which the history's steps don't fit; or a save the file read back differently from, which they

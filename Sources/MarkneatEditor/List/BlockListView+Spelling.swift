@@ -14,9 +14,9 @@ extension BlockListView {
         // Checked anew below, in any language the spell checker changed to.
         _ = self.spelling.languageChanged()
         self.spelling.forgetChecks()
-        for block in mounted.values {
-            block.view.followTextChecking(editable: block.view.isEditable)
-            checkSpelling(of: block.view)
+        for block in engine.mounted.values {
+            block.view.textBlock.followTextChecking(editable: block.view.textBlock.isEditable)
+            checkSpelling(of: block.view.textBlock)
         }
     }
 
@@ -47,7 +47,7 @@ extension BlockListView {
             return false
         case #selector(NSText.checkSpelling(_:)), #selector(NSText.showGuessPanel(_:)):
             // Over the whole document (`BlockListView+CheckDocument.swift`), which a read-only file's blocks don't check.
-            return isEditable && document != nil
+            return isEditable && engine.document != nil
         default:
             return nil
         }
@@ -64,7 +64,7 @@ extension BlockListView {
         // Every block shown is checked again, this one too once it's among them (as it's shown, it may not be yet).
         if spelling.languageChanged() {
             spellingFileDidChange()
-            if mounted.values.contains(where: { $0.view === view }) {
+            if engine.mounted.values.contains(where: { $0.view.textBlock === view }) {
                 return
             }
         }
@@ -162,9 +162,9 @@ extension BlockListView {
         // A language change is taken up here, rather than by each block checked below, which would check all again.
         _ = spelling.languageChanged()
         spelling.forgetChecks()
-        for block in mounted.values where block.view.isContinuousSpellCheckingEnabled {
-            block.view.takeIgnoredWords()
-            checkSpelling(of: block.view)
+        for block in engine.mounted.values where block.view.textBlock.isContinuousSpellCheckingEnabled {
+            block.view.textBlock.takeIgnoredWords()
+            checkSpelling(of: block.view.textBlock)
         }
     }
 }

@@ -20,7 +20,7 @@ extension EditorWindowTests {
         let heading = 45
         let id = editing.document.leaves[heading].id
         #expect(editing.controller.jump(toBlock: id, near: heading - 3))
-        #expect(editing.list.topPlace()?.leaf == heading)
+        #expect(editing.list.engine.topPlace()?.leaf == heading)
         #expect(editing.caret == DocumentPosition(index: heading, offset: 0))
         #expect(!editing.controller.jump(toBlock: BlockID(rawValue: 999_999), near: 0))
     }
@@ -39,11 +39,11 @@ extension EditorWindowTests {
         // "five words." in leaf 1, then all of leaf 2, then "Paragraph" in leaf 3.
         editing.controller.select(from: DocumentPosition(index: 1, offset: 16), to: DocumentPosition(index: 3, offset: 9))
         #expect(moves > before)
-        #expect(editing.list.selection != nil)
+        #expect(editing.list.engine.selection != nil)
         #expect(editing.controller.selectedWordCount() == 2 + 5 + 1)
         // Within one block, the block's own selection.
         editing.controller.select(from: DocumentPosition(index: 2, offset: 0), to: DocumentPosition(index: 2, offset: 9))
-        #expect(editing.list.selection == nil && editing.controller.selectedWordCount() == 1)
+        #expect(editing.list.engine.selection == nil && editing.controller.selectedWordCount() == 1)
     }
 
     /// The words counted are those that show selected, with the keyboard elsewhere too (the find bar, the sidebar), and
@@ -70,7 +70,7 @@ extension EditorWindowTests {
         editing.window.makeFirstResponder(nil)
         #expect(editing.controller.selectedWordCount() == 1)
         before = moves
-        editing.list.scroll(toLeaf: 55)
+        editing.list.engine.scroll(toLeaf: 55)
         editing.list.tile()
         #expect(moves > before)
         #expect(editing.controller.selectedWordCount() == nil)

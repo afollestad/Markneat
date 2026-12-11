@@ -28,7 +28,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == after)
         editing.list.undo()
         #expect(editing.markdown == source)
-        #expect(editing.list.selection == selection)
+        #expect(editing.list.engine.selection == selection)
         #expect(!editing.controller.undoManager.canUndo)
         editing.list.redo()
         #expect(editing.markdown == after)
@@ -89,7 +89,7 @@ extension EditorWindowTests {
         list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         (window.firstResponder as? TextBlockView)?.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         list.undo()
-        #expect(list.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Alpha\n\ndelta.\n")
+        #expect(list.engine.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Alpha\n\ndelta.\n")
     }
 
     /// A Writing Tools rewrite still under way when a key replaces a selection stays its own step: one undo takes back
@@ -284,13 +284,13 @@ extension EditorWindowTests {
         defer { escaped.close() }
         escaped.list.select(anchor: reaching.anchor, focus: reaching.focus)
         escaped.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        #expect(escaped.list.blockSelection?.range == 0..<1)
+        #expect(escaped.list.engine.blockSelection?.range == 0..<1)
 
         let selected = Editing(source)
         defer { selected.close() }
         selected.list.select(anchor: reaching.anchor, focus: reaching.focus)
         selected.list.selectBlock()
-        #expect(selected.list.blockSelection?.range == 0..<1)
+        #expect(selected.list.engine.blockSelection?.range == 0..<1)
 
         let styled = Editing(source)
         defer { styled.close() }

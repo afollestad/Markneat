@@ -16,7 +16,7 @@ extension TextBlockView {
     /// Checks as the list says when the block is `editable` prose (`isInline`, which the list sets first), with the
     /// words its file ignores: as the block is shown, before its text goes in, and as the settings change. Takes the
     /// view's marks off first, which the list's check shows again.
-    func followTextChecking(editable: Bool) {
+    package func followTextChecking(editable: Bool) {
         let spelling = editable && isInline && list?.spelling.checksSpelling == true
         let grammar = spelling && list?.spelling.checksGrammar == true
         if spelling {

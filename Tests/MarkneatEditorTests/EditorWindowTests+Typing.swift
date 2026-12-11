@@ -104,11 +104,11 @@ extension EditorWindowTests {
         let editing = Editing("```\n\(lines)\n```\n\nAfter.\n")
         defer { editing.close() }
         let code = try #require(editing.document.leaves.first)
-        #expect(editing.list.segmented[code.id] != nil)
+        #expect(editing.list.engine.segmented[code.id] != nil)
         editing.place(1, 0)
         editing.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(editing.document.leaves.count == 2)
-        #expect(editing.list.segmented[code.id] != nil)
+        #expect(editing.list.engine.segmented[code.id] != nil)
     }
 
     /// A composition in an empty block stays out of the model while it's marked, and lands once, without the empty
@@ -199,11 +199,11 @@ extension EditorWindowTests {
         editing.place(0, 3)
         editing.list.contentView.scroll(to: NSPoint(x: 0, y: editing.list.canvas.frame.height / 2))
         editing.list.reflectScrolledClipView(editing.list.contentView)
-        let top = editing.list.topPlace()
+        let top = editing.list.engine.topPlace()
         let reloaded = MarkdownParser.parse(SourceBuffer(markdown + "\nAppended.\n")).adoptingIdentities(from: editing.document)
         editing.list.setDocument(reloaded)
         // The same text at the top: blocks measured before go back to estimates, so the scroll offset itself moves.
-        let after = editing.list.topPlace()
+        let after = editing.list.engine.topPlace()
         #expect(after?.leaf == top?.leaf)
         #expect(abs((after?.offset ?? -1) - (top?.offset ?? 1)) < 1)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 3))
@@ -222,7 +222,7 @@ extension EditorWindowTests {
 
         let blank = Editing("```\nfoo\n\n```\n")
         defer { blank.close() }
-        #expect(blank.list.mounted.values.first?.view.string == "foo\n")
+        #expect(blank.list.engine.mounted.values.first?.view.textBlock.string == "foo\n")
         blank.place(0, 4)
         blank.type("z")
         #expect(Self.markdown(blank) == "```\nfoo\nz\n```\n")
@@ -369,7 +369,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         var drifted = editing.document
         drifted.replaceContent(at: 0, with: .inline(InlineContent(text: "abcdef")))
-        editing.list.document = drifted
+        editing.list.engine.document = drifted
         editing.place(0, 4)
         editing.press(#selector(NSResponder.insertNewline(_:)))
         #expect(editing.text(0) == "abc ")
@@ -387,7 +387,7 @@ extension EditorWindowTests {
         #expect(editing.text(1) == " world")
         var drifted = editing.document
         drifted.replaceContent(at: 1, with: .inline(InlineContent(text: "world")))
-        editing.list.document = drifted
+        editing.list.engine.document = drifted
         editing.place(1, 0)
         editing.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(editing.text(0) == "hello world")

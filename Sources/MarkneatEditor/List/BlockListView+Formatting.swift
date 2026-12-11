@@ -10,7 +10,7 @@ extension BlockListView {
     /// caret in the block with the keyboard. In what the blocks show, as a selection counts: blocks selected whole end
     /// past all the last shows, which can be more than its model holds (`shownLength(ofLeaf:)`).
     func commandRange() -> (start: DocumentPosition, end: DocumentPosition)? {
-        if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
+        if let blockSelection = engine.blockSelection, let document = engine.document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1
             let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
             return (start, DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
@@ -33,7 +33,7 @@ extension BlockListView {
         // Asked first up to the first text that takes it, and toggled once, in the commit: over ⌘A in a large file, a
         // trial toggle before it read and styled every block a second time. The offsets are the views' (`reconcile`).
         let leaves = range.start.index..<(range.end.index + 1)
-        guard var shown = document else {
+        guard var shown = engine.document else {
             return
         }
         reconcile(leaves, in: &shown)
@@ -41,12 +41,18 @@ extension BlockListView {
             NSSound.beep()
             return
         }
-        let selection = selection
-        let blocks = blockSelection
+        let selection = engine.selection
+        let blocks = engine.blockSelection
         let name = format.style.undoName
         // Set by the change, and read once it's made (`changing` is an autoclosure).
         var changed: [Int]?
-        let committed = commitStructural(touching: range.start.index, named: name, selection: selection, blocks: blocks, changing: changed ?? []) {
+        let committed = engine.commitStructural(
+            touching: range.start.index,
+            named: name,
+            selection: selection,
+            blocks: blocks,
+            changing: changed ?? []
+        ) {
             reconcile(leaves, in: &$0)
             changed = $0.toggle(format, from: range.start, to: range.end)
         }
@@ -77,7 +83,7 @@ extension BlockListView {
         guard range.start.index == range.end.index else {
             return true
         }
-        guard let document else {
+        guard let document = engine.document else {
             return false
         }
         // Only a paragraph's, a heading's, or a table row's text takes a style: a code block's isn't read at all, nor
@@ -104,7 +110,7 @@ extension BlockListView {
         if case .tableRow = kind {
             return true
         }
-        return isInline(kind)
+        return BlockListEngine.isInline(kind)
     }
 
     /// At a caret, the text typed next takes `format`, or, when it would have it, doesn't. Code isn't typed this way:
@@ -125,16 +131,17 @@ extension BlockListView {
     /// after it), whose text up to the caret the rule leaves as it is, the caret after it.
     func typedClosingCharacter(in view: TextBlockView, endingAt end: Int? = nil) {
         // The view is still the caret's: a space that made the paragraph another block can have pooled it.
-        guard isEditable, !isPastingText, selection == nil, window?.firstResponder === view, let document, let item = item(of: view),
+        guard isEditable, !engine.isPastingText, engine.selection == nil, window?.firstResponder === view, let document = engine.document,
+              let item = engine.item(of: view),
               view.selectedRange().length == 0 else {
             return
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
         let caret = Self.modelOffset(end ?? view.selectedRange().location, in: view)
         let after = Self.modelOffset(view.selectedRange().location, in: view) - caret
         // A paragraph's or heading's text, or the table cell's the caret is in.
-        guard Self.isInline(kind) || Self.holdsCells(kind), segmented[document.leaves[leafIndex].id] == nil,
+        guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind), engine.segmented[document.leaves[leafIndex].id] == nil,
               let text = document.inlineText(at: leafIndex, covering: caret..<caret), let storage = view.textStorage else {
             return
         }
@@ -148,7 +155,7 @@ extension BlockListView {
         guard let match = InputRules.match(text.content, caret: caret - text.start, untouched: untouched, references: document.references) else {
             return
         }
-        let committed = commitStructural(touching: leafIndex, named: match.style.undoName) { document in
+        let committed = engine.commitStructural(touching: leafIndex, named: match.style.undoName) { document in
             document.replaceInlineText(text, at: leafIndex, with: match.content)
         }
         guard committed else {
@@ -198,17 +205,18 @@ extension BlockListView {
         guard let string = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !string.contains(where: \.isWhitespace), case .web = LinkTarget(destination: string, document: nil),
               let range = selectedRange(), range.start.index == range.end.index, range.start.offset < range.end.offset,
-              let document else {
+              let document = engine.document else {
             return false
         }
         let kind = document.leaves[range.start.index].kind
         let offsets = range.start.offset..<range.end.offset
-        guard Self.isInline(kind) || Self.holdsCells(kind), let text = shownInlineText(of: range.start.index, covering: offsets),
+        guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind),
+              let text = shownInlineText(of: range.start.index, covering: offsets),
               !text.content.isAddress(text.local(offsets)) else {
             return false
         }
-        let selection = selection
-        let committed = commitStructural(touching: range.start.index, named: "Link", selection: selection, changing: [range.start.index]) {
+        let selection = engine.selection
+        let committed = engine.commitStructural(touching: range.start.index, named: "Link", selection: selection, changing: [range.start.index]) {
             // The selection's offsets are the view's.
             reconcile([range.start.index], in: &$0)
             $0.setLink(string, in: offsets, at: range.start.index)

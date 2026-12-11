@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The keys a block hands the list (`TextBlockView.doCommand(by:)`): the ones that cross its edges, as model edits, and
@@ -7,20 +8,20 @@ extension BlockListView {
     /// Handles `selector` for `view`, returning whether it did. Vertical moves keep the caret's horizontal place
     /// (`stickyX`) from one block to the next; anything else lets it go.
     func perform(_ selector: Selector, in view: TextBlockView) -> Bool {
-        stickyX = Self.verticalMoves.contains(selector) ? stickyX : nil
+        engine.stickyX = Self.verticalMoves.contains(selector) ? engine.stickyX : nil
         // A composition still marked in another block (its view no longer has the keyboard) lands first, rather than
         // reaching the model raw through a split or merge that reads that block's text.
         commitMarkedText()
         if performSlashMenuKey(selector) {
             return true
         }
-        guard let document, let item = item(of: view) else {
+        guard let document = engine.document, let item = engine.item(of: view) else {
             return false
         }
         if let move = Self.selectionMove(for: selector) {
             return extendSelection(move, in: view, item: item)
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
         let selection = view.selectedRange()
         let caret = Self.modelOffset(selection.location, in: view)
@@ -38,7 +39,7 @@ extension BlockListView {
             mergeBackward(leafIndex)
         case #selector(NSResponder.deleteForward(_:)) where selection.length == 0 && caret == Self.endOffset(of: view):
             mergeForward(leafIndex)
-        case #selector(NSResponder.insertTab(_:)) where Self.isInline(kind) && caret == 0:
+        case #selector(NSResponder.insertTab(_:)) where BlockListEngine.isInline(kind) && caret == 0:
             // A tab at a paragraph's start would make it code; lists and tables take Tab for themselves.
             break
         case #selector(NSResponder.moveUp(_:)) where isOnFirstLine(view):
@@ -69,7 +70,7 @@ extension BlockListView {
     /// after it. At the very start of an HTML or raw block, where the file would read a blank line as the gap before it,
     /// Return pushes the block down; front matter, which nothing can go before, refuses it.
     private func pressedReturn(in leafIndex: Int, kind: LeafKind, selection: NSRange, caret: Int, view: TextBlockView) -> Bool {
-        guard Self.isInline(kind) else {
+        guard BlockListEngine.isInline(kind) else {
             if selection.location == 0, selection.length == 0, Self.holdsNoLeadingBlankLine(kind) {
                 if kind == .frontMatter {
                     NSSound.beep()
@@ -79,7 +80,7 @@ extension BlockListView {
                 return true
             }
             guard kind == .frontMatter, caret == Self.endOffset(of: view), Self.endsOnCloser(view.string),
-                  let id = document?.leaves[leafIndex].id, segmented[id] == nil else {
+                  let id = engine.document?.leaves[leafIndex].id, engine.segmented[id] == nil else {
                 return false
             }
             leaveBlock(at: leafIndex)
@@ -97,7 +98,7 @@ extension BlockListView {
     /// marker away, joining it into the empty item as a second block, and an HTML or raw block, of the other sort, would
     /// only see the empty block go, not its separator come back. Returns whether it did.
     private func takeBackPushDown(_ selector: Selector, at leafIndex: Int, caret: Int, in view: TextBlockView) -> Bool {
-        guard let document, let pushed = document.blockPushedDownByLastSplit else {
+        guard let document = engine.document, let pushed = document.blockPushedDownByLastSplit else {
             return false
         }
         switch selector {
@@ -110,7 +111,7 @@ extension BlockListView {
         }
         var joined: DocumentPosition?
         // Only where the edit landed and still shows: `joined` is a place in its document.
-        let landed = commitStructural(touching: pushed - 1) { document in
+        let landed = engine.commitStructural(touching: pushed - 1) { document in
             reconcile([leafIndex], in: &document)
             joined = document.mergeWithPrevious(at: pushed)
         }
@@ -165,7 +166,7 @@ extension BlockListView {
         let end = Self.modelOffset(NSMaxRange(selection), in: view)
         var created: Int?
         let place = listPlace(ofLeaf: leafIndex)
-        let landed = commitStructural(touching: leafIndex) { document in
+        let landed = engine.commitStructural(touching: leafIndex) { document in
             // The offsets are the view's.
             reconcile([leafIndex], in: &document)
             if end > start {
@@ -190,20 +191,22 @@ extension BlockListView {
     /// whole; with neither, it stays (`emptyBlockStays`).
     private func mergeBackward(_ leafIndex: Int) {
         // A table row's cells join nothing: the row would lose them.
-        guard let document, leafIndex > 0, !Self.isTableRow(document.leaves[leafIndex].kind) else {
+        guard let document = engine.document, leafIndex > 0, !BlockListEngine.isTableRow(document.leaves[leafIndex].kind) else {
             return
         }
         let previous = document.leaves[leafIndex - 1]
-        let otherSort = (Self.isInline(previous.kind) != Self.isInline(document.leaves[leafIndex].kind) || showsRendered(previous))
+        let otherSort = (BlockListEngine.isInline(previous.kind) != BlockListEngine.isInline(document.leaves[leafIndex].kind)
+            || engine.showsRendered(previous))
             && previous.kind != .thematicBreak
-        if otherSort, !Self.isTableRow(previous.kind), segmented[previous.id] == nil, document.content(at: leafIndex - 1).length == 0 {
-            if commitStructural(touching: leafIndex - 1, { $0.delete((leafIndex - 1)..<leafIndex) }) {
+        if otherSort, !BlockListEngine.isTableRow(previous.kind), engine.segmented[previous.id] == nil,
+           document.content(at: leafIndex - 1).length == 0 {
+            if engine.commitStructural(touching: leafIndex - 1, { $0.delete((leafIndex - 1)..<leafIndex) }) {
                 placeCaret(at: DocumentPosition(index: leafIndex - 1, offset: 0))
             }
             return
         }
-        guard !otherSort, !Self.isTableRow(previous.kind), segmented[previous.id] == nil else {
-            let item = index.firstItem(ofLeaf: leafIndex)
+        guard !otherSort, !BlockListEngine.isTableRow(previous.kind), engine.segmented[previous.id] == nil else {
+            let item = engine.index.firstItem(ofLeaf: leafIndex)
             guard document.content(at: leafIndex).length == 0 else {
                 moveHorizontally(from: item, backward: true)
                 return
@@ -221,7 +224,7 @@ extension BlockListView {
                 emptyBlockStays(leafIndex)
                 return
             }
-            if commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }) {
+            if engine.commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }) {
                 placeCaret(at: target)
             }
             return
@@ -229,7 +232,7 @@ extension BlockListView {
         var joined: DocumentPosition?
         // Taking a split back puts back the block Return was pressed in, which may stand above the one before.
         let start = min(leafIndex - 1, document.splitPress(undoneByJoiningAt: leafIndex) ?? leafIndex)
-        let landed = commitStructural(touching: start) { document in
+        let landed = engine.commitStructural(touching: start) { document in
             reconcile([leafIndex - 1, leafIndex], in: &document)
             joined = document.mergeWithPrevious(at: leafIndex)
         }
@@ -243,9 +246,9 @@ extension BlockListView {
     /// as Format ▸ Paragraph makes one (an empty one between two items of a list writes nothing, so they're one list
     /// again); a paragraph stays.
     private func emptyBlockStays(_ leafIndex: Int) {
-        switch document?.leaves[leafIndex].kind {
+        switch engine.document?.leaves[leafIndex].kind {
         case .heading, .code:
-            if commitStructural(touching: leafIndex, { $0.apply(.paragraph, to: leafIndex..<(leafIndex + 1)) }) {
+            if engine.commitStructural(touching: leafIndex, { $0.apply(.paragraph, to: leafIndex..<(leafIndex + 1)) }) {
                 placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
             }
         default:
@@ -258,17 +261,19 @@ extension BlockListView {
     /// nobody sees; an empty one of the other sort simply goes. An empty block before a divider goes (`mergeWithPrevious`),
     /// the caret going to the end of the block before, where Return made it.
     private func mergeForward(_ leafIndex: Int) {
-        guard let document, leafIndex + 1 < document.leaves.count else {
+        guard let document = engine.document, leafIndex + 1 < document.leaves.count else {
             return
         }
         let next = document.leaves[leafIndex + 1]
-        guard !Self.isTableRow(document.leaves[leafIndex].kind), !Self.isTableRow(next.kind), segmented[next.id] == nil else {
+        guard !BlockListEngine.isTableRow(document.leaves[leafIndex].kind), !BlockListEngine.isTableRow(next.kind),
+              engine.segmented[next.id] == nil else {
             return
         }
-        if Self.isInline(next.kind) != Self.isInline(document.leaves[leafIndex].kind) || showsRendered(next), next.kind != .thematicBreak {
+        if BlockListEngine.isInline(next.kind) != BlockListEngine.isInline(document.leaves[leafIndex].kind) || engine.showsRendered(next),
+           next.kind != .thematicBreak {
             if document.content(at: leafIndex + 1).length == 0 {
                 let caret = caretPosition()
-                if commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
+                if engine.commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
                     placeCaret(at: caret)
                 }
             }
@@ -277,7 +282,7 @@ extension BlockListView {
         var joined: DocumentPosition?
         // Taking a split back puts back the block Return was pressed in, before this one.
         let start = min(leafIndex, document.splitPress(undoneByJoiningAt: leafIndex + 1) ?? leafIndex)
-        let landed = commitStructural(touching: start) { document in
+        let landed = engine.commitStructural(touching: start) { document in
             reconcile([leafIndex, leafIndex + 1], in: &document)
             joined = document.mergeWithPrevious(at: leafIndex + 1)
         }
@@ -292,13 +297,14 @@ extension BlockListView {
     /// or first line, as near the same horizontal place as that line allows. Past the document's ends it goes to the
     /// start or end of the block it's in, as in a text view.
     private func moveVertically(from item: Int, in view: TextBlockView, upward: Bool) {
-        let caretX = stickyX ?? caretX(in: view, at: view.selectedRange().location)
-        stickyX = caretX
-        guard let target = editableItem(from: item, step: upward ? -1 : 1), let targetView = mounted[target]?.view else {
+        let caretX = engine.stickyX ?? caretX(in: view, at: view.selectedRange().location)
+        engine.stickyX = caretX
+        guard let target = editableItem(from: item, step: upward ? -1 : 1), let targetView = engine.mounted[target]?.view.textBlock else {
             // ↓ on the last line of the last block, when it's code (or other text that isn't a paragraph), goes on to a
             // paragraph made after it.
-            let leafIndex = index.leaf(ofItem: item)
-            if !upward, isEditable, let document, leafIndex == document.leaves.count - 1, !Self.isInline(document.leaves[leafIndex].kind) {
+            let leafIndex = engine.index.leaf(ofItem: item)
+            if !upward, isEditable, let document = engine.document, leafIndex == document.leaves.count - 1,
+               !BlockListEngine.isInline(document.leaves[leafIndex].kind) {
                 leaveBlock(at: leafIndex)
                 return
             }
@@ -324,7 +330,7 @@ extension BlockListView {
     /// ⌘↑ or ⌘↓: the caret goes to the start of the first block that takes typing, or the end of the last, and the view
     /// to the document's start or end, past any block that doesn't.
     func moveToDocumentEdge(end: Bool) {
-        guard let document else {
+        guard let document = engine.document else {
             return
         }
         let step = end ? -1 : 1
@@ -351,20 +357,20 @@ extension BlockListView {
         }
         history.breakTypingRun()
         // The end as the block shows it (`placeCaret` clamps to its text), which a save may have read back shorter.
-        placeCaret(at: DocumentPosition(index: index.leaf(ofItem: target), offset: backward ? Int.max : 0))
+        placeCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: target), offset: backward ? Int.max : 0))
     }
 
     /// The item of the nearest leaf past `item`'s in the direction of `step` that takes typing, mounted and scrolled
     /// into view. It steps by leaf, so a segmented block's items are passed over at once.
     private func editableItem(from item: Int, step: Int) -> Int? {
-        guard let leafIndex = caretLeaf(from: index.leaf(ofItem: item), step: step) else {
+        guard let leafIndex = caretLeaf(from: engine.index.leaf(ofItem: item), step: step) else {
             return nil
         }
         // A rendered block shows its source to take the caret.
-        revealSource(ofLeaf: leafIndex)
-        let candidate = index.firstItem(ofLeaf: leafIndex)
-        reveal(candidate)
-        return mounted[candidate] == nil ? nil : candidate
+        engine.revealSource(ofLeaf: leafIndex)
+        let candidate = engine.index.firstItem(ofLeaf: leafIndex)
+        engine.reveal(candidate)
+        return engine.mounted[candidate] == nil ? nil : candidate
     }
 
     /// The caret's rect in the canvas, or where it would be at `location`.

@@ -18,14 +18,14 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         list.placeCaret(at: DocumentPosition(index: 0, offset: 0))
-        let text = DocumentText(try #require(list.document))
+        let text = DocumentText(try #require(list.engine.document))
         let found = (text.text(ofLeaf: 1) as NSString).range(of: "fox")
         let fox = NSRange(location: text.start(ofLeaf: 1) + found.location, length: found.length)
         list.findClient.selectedRanges = [NSValue(range: fox)]
-        let html = try #require(list.document?.leaves[1].id)
-        try #require(list.revealedBlock == html)
+        let html = try #require(list.engine.document?.leaves[1].id)
+        try #require(list.engine.revealedBlock == html)
         list.findClient.replaceCharacters(in: fox, with: "cat")
-        #expect(list.revealedBlock == html)
+        #expect(list.engine.revealedBlock == html)
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
         #expect(block.string == "<div class=\"note\">a cat here</div>")
         #expect(block.selectedRange() == NSRange(location: ("<div class=\"note\">a cat" as NSString).length, length: 0))
@@ -48,11 +48,11 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         list.placeCaret(at: DocumentPosition(index: 0, offset: 0))
-        let text = DocumentText(try #require(list.document))
+        let text = DocumentText(try #require(list.engine.document))
         let found = (text.text(ofLeaf: 1) as NSString).range(of: "fox")
         let fox = NSRange(location: text.start(ofLeaf: 1) + found.location, length: found.length)
         list.findClient.selectedRanges = [NSValue(range: fox)]
-        list.scroll(toLeaf: 1, offset: 400)
+        list.engine.scroll(toLeaf: 1, offset: 400)
         _ = await hosted.settle { false }
         let top = list.contentView.bounds.minY
         list.findClient.replaceCharacters(in: fox, with: "cat")

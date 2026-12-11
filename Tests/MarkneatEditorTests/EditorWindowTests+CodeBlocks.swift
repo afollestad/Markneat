@@ -70,19 +70,19 @@ extension EditorWindowTests {
         let long = String(repeating: "word ", count: 60)
         let editing = Editing("```\n\(long)\nshort\n```\n\nShort code:\n\n```\nx\n```\n")
         defer { editing.close() }
-        let view = try #require(editing.list.mounted[0]?.view)
+        let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         let host = try #require(view.host)
         #expect(view.frame.width > host.frame.width)
         #expect(host.frame.height < 80)
         #expect(host.scrollsSideways(try Self.scrollEvent(deltaX: -40, deltaY: 0)))
         #expect(!host.scrollsSideways(try Self.scrollEvent(deltaX: -10, deltaY: -40)))
         // Code that fits has nowhere to go.
-        let short = try #require(editing.list.mounted[2]?.view.host)
+        let short = try #require(editing.list.engine.mounted[2]?.view.textBlock.host)
         #expect(!short.scrollsSideways(try Self.scrollEvent(deltaX: -40, deltaY: 0)))
         host.scroll(toX: 60)
-        #expect(editing.list.codeScrollOffsets[editing.document.leaves[0].id] == 60)
+        #expect(editing.list.engine.codeScrollOffsets[editing.document.leaves[0].id] == 60)
         editing.list.setDocument(editing.document)
-        #expect(editing.list.mounted[0]?.view.host?.contentView.bounds.minX == 60)
+        #expect(editing.list.engine.mounted[0]?.view.textBlock.host?.contentView.bounds.minX == 60)
     }
 
     /// A tile landing while code bounces past either edge (idle measuring, an image loading) leaves it to spring back,
@@ -91,18 +91,18 @@ extension EditorWindowTests {
     func aTileLeavesASidewaysBounceToSpringBack() throws {
         let editing = Editing("```\n\(String(repeating: "word ", count: 60))\n```\n\nAfter.\n")
         defer { editing.close() }
-        let host = try #require(editing.list.mounted[0]?.view.host)
+        let host = try #require(editing.list.engine.mounted[0]?.view.textBlock.host)
         let clip = ElasticClipView()
         clip.drawsBackground = false
         host.contentView = clip
         host.documentView = host.textView
-        editing.list.tileBlocks()
+        editing.list.engine.tileBlocks()
         let limit = host.textView.frame.width - clip.bounds.width
         #expect(limit > 20)
         for overshoot in [-20, limit + 20] {
             clip.scroll(to: NSPoint(x: overshoot, y: 0))
             host.reflectScrolledClipView(clip)
-            editing.list.tileBlocks()
+            editing.list.engine.tileBlocks()
             #expect(clip.bounds.minX == overshoot)
         }
     }
@@ -116,14 +116,14 @@ extension EditorWindowTests {
         let editing = Editing("```\n\(minified)\n```\n\n```\n\(long)\n```\n")
         defer { editing.close() }
         let list = editing.list
-        #expect(list.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
-        let estimates = BlockEstimator.build(editing.document, pointsPerEm: list.theme.pointsPerEm, width: list.columnGeometry().width).index
-        let last = list.index.count - 1
-        list.scroll(toTop: .greatestFiniteMagnitude)
-        list.tileBlocks()
+        #expect(list.engine.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
+        let estimates = BlockEstimator.build(editing.document, pointsPerEm: list.theme.pointsPerEm, width: list.engine.columnGeometry().width).index
+        let last = list.engine.index.count - 1
+        list.engine.scroll(toTop: .greatestFiniteMagnitude)
+        list.engine.tileBlocks()
         for item in [0, last] {
-            #expect(list.index.isMeasured(item))
-            let (estimated, measured) = (estimates.height(ofItem: item), list.index.height(ofItem: item))
+            #expect(list.engine.index.isMeasured(item))
+            let (estimated, measured) = (estimates.height(ofItem: item), list.engine.index.height(ofItem: item))
             #expect(estimated / measured > 0.8 && estimated / measured < 1.25, "item \(item): \(estimated) estimated, \(measured) measured")
         }
     }
@@ -136,13 +136,13 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
         defer { editing.close() }
         let list = editing.list
-        #expect(list.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
-        list.scroll(toLeaf: 1, segment: 1, offset: offset)
-        let place = try #require(list.topPlace())
+        #expect(list.engine.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
+        list.engine.scroll(toLeaf: 1, segment: 1, offset: offset)
+        let place = try #require(list.engine.topPlace())
         #expect(place.leaf == 1 && place.segment == 1 && abs(place.offset - offset) < 0.5)
         list.setDocument(editing.document)
-        let item = list.index.firstItem(ofLeaf: 1) + 1
-        let shown = Double(list.visibleTop - list.columnGeometry().top) - list.index.y(ofItem: item)
+        let item = list.engine.index.firstItem(ofLeaf: 1) + 1
+        let shown = Double(list.engine.visibleTop - list.engine.columnGeometry().top) - list.engine.index.y(ofItem: item)
         #expect(abs(shown - offset) < 0.5)
     }
 
@@ -157,13 +157,13 @@ extension EditorWindowTests {
         editing.place(1, 0)
         editing.type((0..<700).map { "line \($0) = compute(\($0)) // more" }.joined(separator: "\n") + "\n")
         list.tile()
-        #expect(list.segmented[editing.document.leaves[1].id] == nil)
-        let item = list.index.firstItem(ofLeaf: 1)
-        list.scroll(toLeaf: 1, offset: list.index.height(ofItem: item) * fraction)
+        #expect(list.engine.segmented[editing.document.leaves[1].id] == nil)
+        let item = list.engine.index.firstItem(ofLeaf: 1)
+        list.engine.scroll(toLeaf: 1, offset: list.engine.index.height(ofItem: item) * fraction)
         let before = try #require(Self.lineAtTop(of: list))
         let saved = MarkdownParser.parse(SourceBuffer(editing.markdown))
         list.setDocument(saved)
-        #expect(list.segmented[saved.leaves[1].id]?.segmentCount == 3)
+        #expect(list.engine.segmented[saved.leaves[1].id]?.segmentCount == 3)
         let after = try #require(Self.lineAtTop(of: list))
         #expect(abs(after - before) <= 2, "line \(before) at the top before, \(after) after")
     }
@@ -181,8 +181,8 @@ extension EditorWindowTests {
         editing.place(0, 4)
         editing.type((0..<800).map { "line \($0) \(words)" }.joined(separator: "\n") + "\n")
         list.tile()
-        #expect(list.segmented[editing.document.leaves[0].id] == nil)
-        list.scroll(toLeaf: 0, offset: list.index.height(ofItem: 0) * fraction)
+        #expect(list.engine.segmented[editing.document.leaves[0].id] == nil)
+        list.engine.scroll(toLeaf: 0, offset: list.engine.index.height(ofItem: 0) * fraction)
         let before = try #require(Self.lineAtTop(of: list))
         // As `MarkdownEditorView` shows source mode's caret back in a new view: the caret in the block, which takes none
         // once split, leaves the view where it was put back.
@@ -194,7 +194,7 @@ extension EditorWindowTests {
         shown.setDocument(saved)
         editing.controller.attach(shown)
         editing.controller.restorePlace(in: shown)
-        #expect(shown.segmented[saved.leaves[0].id]?.segmentCount == 3)
+        #expect(shown.engine.segmented[saved.leaves[0].id]?.segmentCount == 3)
         editing.window.makeFirstResponder(nil)
         editing.window.contentView = shown
         editing.window.layoutIfNeeded()
@@ -202,7 +202,7 @@ extension EditorWindowTests {
         let after = try #require(Self.lineAtTop(of: shown))
         #expect(abs(after - before) <= 2, "line \(before) at the top before, \(after) after")
         // The segments it measured on the way stand as tall as they lay out at the view's width.
-        let measured = try Self.offScreenRows(shown).filter { shown.index.isMeasured($0.item) }
+        let measured = try Self.offScreenRows(shown).filter { shown.engine.index.isMeasured($0.item) }
         #expect(measured.allSatisfy { abs($0.indexed - $0.laidOut) <= 1 })
     }
 
@@ -214,20 +214,21 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
         defer { editing.close() }
         let list = editing.list
-        list.scroll(toLeaf: 1, segment: 2, offset: 100)
+        list.engine.scroll(toLeaf: 1, segment: 2, offset: 100)
         let before = try #require(Self.lineAtTop(of: list))
         let more = lines + (lines.count..<(lines.count + BlockRenderer.segmentLines * 2)).map { "line \($0) = compute(\($0))" }
         list.setDocument(MarkdownParser.parse(SourceBuffer("Intro.\n\n```\n\(more.joined(separator: "\n"))\n```\n\nAfter.\n")))
-        #expect(list.segmented[try #require(list.document).leaves[1].id]?.segmentCount == 5)
+        #expect(list.engine.segmented[try #require(list.engine.document).leaves[1].id]?.segmentCount == 5)
         #expect(Self.lineAtTop(of: list) == before)
-        let first = list.index.firstItem(ofLeaf: 1)
-        #expect(!list.index.isMeasured(first))
+        let first = list.engine.index.firstItem(ofLeaf: 1)
+        #expect(!list.engine.index.isMeasured(first))
     }
 
     /// The number of the `line N` at the top of the view.
     private static func lineAtTop(of list: BlockListView) -> Int? {
-        let top = list.visibleTop + 1
-        guard let view = list.mounted.values.map(\.view).first(where: { $0.frameInList.minY <= top && $0.frameInList.maxY > top }) else {
+        let top = list.engine.visibleTop + 1
+        let views = list.engine.mounted.values.map(\.view.textBlock)
+        guard let view = views.first(where: { $0.frameInList.minY <= top && $0.frameInList.maxY > top }) else {
             return nil
         }
         let text = view.string as NSString
@@ -243,7 +244,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n<p align=\"center\"><b>Hi</b> there</p>\n\nAfter.\n")
         defer { editing.close() }
         func shown() throws -> TextBlockView {
-            try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+            try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         }
         #expect(try shown().string == "Hi there")
         #expect(try !shown().isEditable)
@@ -301,7 +302,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n<p align=\"center\">Hi</p>\n\nAfter text.\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 2, offset: 6))
-        #expect(editing.list.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1)))
+        #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1)))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "Intro.\n\n<p align=\"center\">Hi</p>\n\ntext.\n")
     }
@@ -378,7 +379,7 @@ extension EditorWindowTests {
         let editing = Editing(source)
         defer { editing.close() }
         func shown(_ leaf: Int) throws -> String {
-            try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: leaf)]?.view).string
+            try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock).string
         }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 2, offset: 4), natively: false)
         editing.list.deleteSelected()
@@ -421,7 +422,7 @@ extension EditorWindowTests {
         let html = DocumentText(editing.document).start(ofLeaf: 2)
         editing.list.selectFound(NSRange(location: html + 18, length: 3))
         #expect(editing.list.findSelectedRange() == NSRange(location: html + 18, length: 3))
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 2)]?.view)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 2)]?.view.textBlock)
         #expect(view.string.hasPrefix("<p align"))
     }
 
@@ -430,7 +431,7 @@ extension EditorWindowTests {
     func rightToLeftCodeStaysInReach() throws {
         let editing = Editing("```\nשלום עולם\nabc\n```\n")
         defer { editing.close() }
-        let view = try #require(editing.list.mounted[0]?.view)
+        let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         let host = try #require(view.host)
         #expect(view.contentWidth < host.frame.width)
     }
@@ -439,9 +440,9 @@ extension EditorWindowTests {
     func clickingADividerSelectsIt() throws {
         let editing = Editing("A\n\n---\n\nB\n")
         defer { editing.close() }
-        let frame = try #require(editing.list.mounted[1]?.view.frame)
+        let frame = try #require(editing.list.engine.mounted[1]?.view.textBlock.frame)
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil))
-        #expect(editing.list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 1, focus: 1))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "A\n\nB\n")
     }
@@ -452,7 +453,7 @@ extension EditorWindowTests {
         let words = String(repeating: "lantern harbor maple ", count: 14_000)
         let editing = Editing("Intro.\n\n\(words)\n")
         defer { editing.close() }
-        let segments = try #require(editing.list.segmented[editing.document.leaves[1].id])
+        let segments = try #require(editing.list.engine.segmented[editing.document.leaves[1].id])
         #expect(segments.segmentCount > 4)
         #expect(!editing.list.holdsCaret(1))
         // Segments end after a space: no word is cut in two.

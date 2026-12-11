@@ -68,7 +68,7 @@ extension BlockListView {
     /// whole: splitting none (a line feed only in code's, raw HTML's, or front matter's text), in one cell of a table's
     /// row, overlapping no image or footnote marker, and, unless it only deletes, retyping no part of a style.
     private func replaceInBlock(_ range: Range<Int>, with replacement: [UInt16], old: [UInt16], text: DocumentText) -> Bool {
-        guard let document, let (leafIndex, start) = text.leaf(containing: range.lowerBound) else {
+        guard let document = engine.document, let (leafIndex, start) = text.leaf(containing: range.lowerBound) else {
             return false
         }
         // Whole characters: a place inside one takes it whole, and the new text with it, as what's outside matches.
@@ -133,7 +133,7 @@ extension BlockListView {
     private func typeValueText(_ range: NSRange, _ string: String) {
         // The keyboard elsewhere, or the canvas holding it with nothing selected, where nothing would go in.
         let inDocument = documentHasKeyboard
-        if !inDocument || (caretPosition() == nil && selection == nil && blockSelection == nil) {
+        if !inDocument || (caretPosition() == nil && engine.selection == nil && engine.blockSelection == nil) {
             takeKeyboardForAccessibility()
         }
         selectAccessibilityRange(range)
@@ -141,8 +141,8 @@ extension BlockListView {
             NSSound.beep()
             return
         }
-        isPastingText = true
-        defer { isPastingText = false }
+        engine.isPastingText = true
+        defer { engine.isPastingText = false }
         insertOverSelection(string, keepingOffsets: true)
     }
 
@@ -150,7 +150,7 @@ extension BlockListView {
     /// before them (from a leaf's end to another's), or every leaf (from the first's start to the last's end, the
     /// document cleared): `nil` for any other range.
     private func wholeLeaves(_ range: Range<Int>, in text: DocumentText) -> Range<Int>? {
-        guard let document, let (first, firstStart) = text.leaf(containing: range.lowerBound),
+        guard let document = engine.document, let (first, firstStart) = text.leaf(containing: range.lowerBound),
               let (last, lastStart) = text.leaf(containing: range.upperBound), last > first else {
             return nil
         }
@@ -171,12 +171,12 @@ extension BlockListView {
     /// caret where they were.
     private func deleteLeaves(_ leaves: Range<Int>) -> Bool {
         commitMarkedText()
-        guard commitStructural(touching: leaves.lowerBound, named: "Delete", { $0.deleteBlocks(leaves) }) else {
+        guard engine.commitStructural(touching: leaves.lowerBound, named: "Delete", { $0.deleteBlocks(leaves) }) else {
             return false
         }
         // An emptied document gets its one block first.
-        ensureABlock()
-        guard let document else {
+        engine.ensureABlock()
+        guard let document = engine.document else {
             return true
         }
         let target = min(leaves.lowerBound, document.leaves.count - 1)

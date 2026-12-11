@@ -56,19 +56,19 @@ extension EditorWindowTests {
         let whole = hosted.whole
         defer { hosted.window.close() }
         #expect(!list.isComplete)
-        #expect(list.restHeight > 0)
+        #expect(list.engine.restHeight > 0)
         let previewHeight = list.canvas.frame.height
         let previewLeaves = preview.leaves.count
-        list.scroll(toLeaf: previewLeaves / 2, offset: 4)
-        let place = try #require(list.topPlace())
+        list.engine.scroll(toLeaf: previewLeaves / 2, offset: 4)
+        let place = try #require(list.engine.topPlace())
         let block = preview.leaves[place.leaf].id
 
         list.setDocument(whole)
         #expect(list.isComplete)
-        #expect(list.restHeight == 0)
+        #expect(list.engine.restHeight == 0)
         let wholeHeight = list.canvas.frame.height
         #expect(abs(wholeHeight - previewHeight) < wholeHeight * 0.5)
-        let after = try #require(list.topPlace())
+        let after = try #require(list.engine.topPlace())
         #expect(whole.leaves[after.leaf].id == block)
         #expect(abs(after.offset - place.offset) < 0.5)
     }
@@ -85,13 +85,13 @@ extension EditorWindowTests {
         let preview = hosted.preview
         let whole = hosted.whole
         defer { hosted.window.close() }
-        #expect(list.restHeight > 0)
-        list.scroll(toLeaf: 1, segment: 10, offset: 4)
-        let place = try #require(list.topPlace())
+        #expect(list.engine.restHeight > 0)
+        list.engine.scroll(toLeaf: 1, segment: 10, offset: 4)
+        let place = try #require(list.engine.topPlace())
         #expect(place.leaf == 1 && place.segment == 10)
 
         list.setDocument(whole)
-        let after = try #require(list.topPlace())
+        let after = try #require(list.engine.topPlace())
         #expect(whole.leaves[after.leaf].id == preview.leaves[1].id)
         #expect(after.segment == place.segment)
         #expect(abs(after.offset - place.offset) < 0.5)
@@ -105,7 +105,7 @@ extension EditorWindowTests {
         let list = hosted.list
         let whole = hosted.whole
         defer { hosted.window.close() }
-        let target = list.contentBottom + list.restHeight / 2
+        let target = list.engine.contentBottom + list.engine.restHeight / 2
         list.contentView.scroll(to: NSPoint(x: 0, y: target))
         list.reflectScrolledClipView(list.contentView)
         // A tile there doesn't pull the view back to the start's last block.
@@ -113,7 +113,7 @@ extension EditorWindowTests {
         #expect(abs(list.contentView.bounds.minY - target) < 1)
 
         list.setDocument(whole)
-        let limits = list.scrollLimits
+        let limits = list.engine.scrollLimits
         #expect(abs(list.contentView.bounds.minY - min(target, limits.upper)) < 1)
         Self.expectTiled(list)
     }
@@ -202,11 +202,11 @@ extension EditorWindowTests {
         let hosted = try Self.hostPreview()
         let list = hosted.list
         defer { hosted.window.close() }
-        list.contentView.scroll(to: NSPoint(x: 0, y: list.scrollLimits.upper))
+        list.contentView.scroll(to: NSPoint(x: 0, y: list.engine.scrollLimits.upper))
         list.reflectScrolledClipView(list.contentView)
 
         list.setDocument(hosted.whole)
-        #expect(abs(list.contentView.bounds.minY - list.scrollLimits.upper) < 1)
+        #expect(abs(list.contentView.bounds.minY - list.engine.scrollLimits.upper) < 1)
     }
 
     /// The keyboard and a caret asked for as the file opens (Quick Open's) wait for the whole file: a preview takes
@@ -240,21 +240,21 @@ extension EditorWindowTests {
         controller.attach(list)
         controller.restorePlace(in: list)
         controller.focus(at: DocumentPosition(index: 0, offset: 0))
-        list.scroll(toLeaf: hosted.preview.leaves.count / 2, offset: 6)
-        let place = try #require(list.topPlace())
+        list.engine.scroll(toLeaf: hosted.preview.leaves.count / 2, offset: 6)
+        let place = try #require(list.engine.topPlace())
 
         list.isEditable = true
         list.setDocument(hosted.whole)
         controller.attach(list)
-        let after = try #require(list.topPlace())
+        let after = try #require(list.engine.topPlace())
         #expect(after.leaf == place.leaf)
         #expect(abs(after.offset - place.offset) < 0.5)
         let caret = try #require(list.caretPosition())
         #expect(caret.offset == 0)
         let view = try #require(hosted.window.firstResponder as? TextBlockView)
-        #expect(view.frameInList.minY >= list.visibleTop)
-        let above = list.mounted.values.filter { $0.leaf < caret.index && list.holdsCaret($0.leaf) }
-        #expect(above.allSatisfy { $0.view.frameInList.minY < list.visibleTop })
+        #expect(view.frameInList.minY >= list.engine.visibleTop)
+        let above = list.engine.mounted.values.filter { $0.leaf < caret.index && list.holdsCaret($0.leaf) }
+        #expect(above.allSatisfy { $0.view.textBlock.frameInList.minY < list.engine.visibleTop })
     }
 
     /// A caret asked for while the view stays where it was put (source mode's, as the rendered view comes back) goes
@@ -292,8 +292,8 @@ extension EditorWindowTests {
         let small = window(height: 40, showing: shown)
         defer { small.close() }
         controller.attach(shown)
-        shown.scroll(toLeaf: 1)
-        #expect(shown.topPlace()?.leaf == 1)
+        shown.engine.scroll(toLeaf: 1)
+        #expect(shown.engine.topPlace()?.leaf == 1)
         controller.detach(shown)
 
         let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
@@ -303,7 +303,7 @@ extension EditorWindowTests {
         controller.restorePlace(in: list)
         let large = window(height: 400, showing: list)
         defer { large.close() }
-        #expect(list.topPlace()?.leaf == 0)
+        #expect(list.engine.topPlace()?.leaf == 0)
         controller.focus(at: DocumentPosition(index: 2, offset: 3))
         #expect(list.caretPosition() == DocumentPosition(index: 2, offset: 3))
     }
@@ -324,11 +324,11 @@ extension EditorWindowTests {
         let hosted = try Self.hostPreview()
         let list = hosted.list
         defer { hosted.window.close() }
-        let wide = list.restHeight
+        let wide = list.engine.restHeight
         hosted.window.setContentSize(NSSize(width: 360, height: 400))
         hosted.window.layoutIfNeeded()
         list.tile()
-        #expect(list.restHeight > wide)
+        #expect(list.engine.restHeight > wide)
     }
 
     /// Shown elsewhere (source mode) while scrolled into the stand-in for the rest, the file comes back as far down, in
@@ -340,7 +340,7 @@ extension EditorWindowTests {
         defer { hosted.window.close() }
         let controller = EditorController()
         controller.attach(list)
-        let target = list.contentBottom + list.restHeight / 2
+        let target = list.engine.contentBottom + list.engine.restHeight / 2
         list.contentView.scroll(to: NSPoint(x: 0, y: target))
         list.reflectScrolledClipView(list.contentView)
         controller.detach(list)
@@ -352,6 +352,6 @@ extension EditorWindowTests {
         controller.attach(next)
         controller.restorePlace(in: next)
         // Within a screenful: blocks measured there hold the view on them as their estimates are replaced.
-        #expect(abs(next.contentView.bounds.minY - min(target, next.scrollLimits.upper)) < next.contentView.bounds.height)
+        #expect(abs(next.contentView.bounds.minY - min(target, next.engine.scrollLimits.upper)) < next.contentView.bounds.height)
     }
 }

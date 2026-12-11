@@ -17,7 +17,7 @@ extension BlockListView {
 
     /// The document's text as VoiceOver reads it, through the cache that keeps a long block's text between queries.
     var accessibleText: DocumentText? {
-        document.map { DocumentText($0, cache: accessibilityTextCache) }
+        engine.document.map { DocumentText($0, cache: accessibilityTextCache) }
     }
 
     /// The document's text up to `accessibilityValueLimit`, or to the first block too long to read on each edit
@@ -26,7 +26,7 @@ extension BlockListView {
         if let accessibilityValueCache {
             return accessibilityValueCache
         }
-        guard let document else {
+        guard let document = engine.document else {
             return ""
         }
         var end = 0
@@ -45,10 +45,10 @@ extension BlockListView {
     /// What's selected, in the text's offsets: whole blocks (`blockSelection`), the list's selection, or a block's own
     /// selection or caret.
     func accessibilitySelectedRange() -> NSRange {
-        guard let document else {
+        guard let document = engine.document else {
             return NSRange(location: 0, length: 0)
         }
-        if let blockSelection, blockSelection.range.upperBound <= document.leaves.count {
+        if let blockSelection = engine.blockSelection, blockSelection.range.upperBound <= document.leaves.count {
             let text = DocumentText(document)
             let start = text.start(ofLeaf: blockSelection.range.lowerBound)
             let last = blockSelection.range.upperBound - 1
@@ -60,7 +60,7 @@ extension BlockListView {
     /// The end of the selection that moves as it's extended, whose line VoiceOver reads.
     func accessibilityInsertionPoint() -> Int {
         let range = accessibilitySelectedRange()
-        if let selection {
+        if let selection = engine.selection {
             return selection.focus < selection.anchor ? range.location : NSMaxRange(range)
         }
         if let view = window?.firstResponder as? TextBlockView, view.selectedRange().length > 0,
@@ -75,20 +75,20 @@ extension BlockListView {
     /// had the keyboard takes it back, with what it shows selected, while it shows on screen; or the caret goes to the
     /// first block on screen, where a person who scrolled away since is reading.
     func takeKeyboardForAccessibility() {
-        guard document != nil, index.count > 0 else {
+        guard engine.document != nil, engine.index.count > 0 else {
             window?.makeFirstResponder(canvas)
             return
         }
-        if let selection {
+        if let selection = engine.selection {
             select(anchor: selection.anchor, focus: selection.focus)
             return
         }
-        if blockSelection != nil {
+        if engine.blockSelection != nil {
             window?.makeFirstResponder(canvas)
             return
         }
-        if let block = keyboardBlock, item(of: block) != nil,
-           block.frameInList.maxY > visibleTop, block.frameInList.minY < contentView.bounds.maxY {
+        if let block = keyboardBlock, engine.item(of: block) != nil,
+           block.frameInList.maxY > engine.visibleTop, block.frameInList.minY < contentView.bounds.maxY {
             if block.isEditable {
                 window?.makeFirstResponder(block)
             } else if let caret = caretPosition(in: block) {
@@ -100,17 +100,18 @@ extension BlockListView {
         placeCaretInView()
         // No block's top on screen: the block filling the view takes it, at its first character there, when it shows
         // its text (a rendered block would show its source instead, the reader's place moving).
-        let item = index.item(at: Double(visibleTop - columnGeometry().top))
-        guard isEditable, window?.firstResponder === canvas, holdsCaret(index.leaf(ofItem: item)), let view = mounted[item]?.view else {
+        let item = engine.index.item(at: Double(engine.visibleTop - engine.columnGeometry().top))
+        guard isEditable, window?.firstResponder === canvas, holdsCaret(engine.index.leaf(ofItem: item)),
+              let view = engine.mounted[item]?.view.textBlock else {
             return
         }
-        let top = view.convert(NSPoint(x: view.textContainerOrigin.x, y: visibleTop), from: canvas)
-        restoreCaret(at: DocumentPosition(index: index.leaf(ofItem: item), offset: view.characterIndexForInsertion(at: top)))
+        let top = view.convert(NSPoint(x: view.textContainerOrigin.x, y: engine.visibleTop), from: canvas)
+        engine.restoreCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: item), offset: view.characterIndexForInsertion(at: top)))
     }
 
     /// Selects `range` of the text, or puts the caret at its start, as VoiceOver asks (a heading the rotor found).
     func selectAccessibilityRange(_ range: NSRange) {
-        guard let document, range.location != NSNotFound else {
+        guard let document = engine.document, range.location != NSNotFound else {
             return
         }
         let current = accessibilitySelectedRange()
@@ -127,16 +128,16 @@ extension BlockListView {
         // Shown and mounted first, so a range in one block is selected in it, which keeps the keyboard in text, where the
         // view shows it: a space or two along from the model's text, when it shows spaces a save dropped. A block can be
         // mounted off screen, kept for a selection's end; one partly on screen stays where it is.
-        let item = index.firstItem(ofLeaf: start.index)
-        if mounted[item].map({ !contentView.bounds.intersects($0.view.frameInList) }) ?? true {
-            reveal(item)
+        let item = engine.index.firstItem(ofLeaf: start.index)
+        if engine.mounted[item].map({ !contentView.bounds.intersects($0.view.textBlock.frameInList) }) ?? true {
+            engine.reveal(item)
         }
         if range.length == 0 {
             placeCaretOrTakeKeyboard(at: shownPosition(ofModel: start))
         } else {
             // Its other end too, where it is.
             // Empty once clamped to the document's end, it's empty where that shows (`selectFound`).
-            mountingInPlace(ofLeaf: end.index) {
+            engine.mountingInPlace(ofLeaf: end.index) {
                 let shownStart = shownPosition(ofModel: start)
                 select(anchor: shownStart, focus: end == start ? shownStart : shownPosition(ofModel: end, endingRange: true))
             }
@@ -171,37 +172,42 @@ extension BlockListView {
         let string = string.replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .replacingOccurrences(of: "\u{2029}", with: "\n")
-        guard let document else {
+        guard let document = engine.document else {
             return false
         }
-        if selection == nil, blockSelection == nil, let view = window?.firstResponder as? TextBlockView,
+        if engine.selection == nil, engine.blockSelection == nil, let view = window?.firstResponder as? TextBlockView,
            !string.contains("\n") || !view.isInline || view.tableLook != nil {
             view.insertText(string, replacementRange: view.selectedRange())
             return true
         }
-        guard let (start, end) = blockSelection.map({ blocks in
+        guard let (start, end) = engine.blockSelection.map({ blocks in
             (DocumentPosition(index: blocks.range.lowerBound, offset: 0),
              DocumentPosition(index: blocks.range.upperBound - 1, offset: length(ofLeaf: blocks.range.upperBound - 1)))
         }) ?? selectedRange() else {
             return false
         }
         // A selection's ends count in the text the views show (`reconcile`); whole blocks', in the document's.
-        let shownEnds = blockSelection == nil ? [start.index, end.index] : []
+        let shownEnds = engine.blockSelection == nil ? [start.index, end.index] : []
         var trial = document
         reconcile(shownEnds, in: &trial)
         guard trial.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets) != nil else {
             // Typing over it takes the selection whole; the text then goes in where it was.
-            if !keepingOffsets, selection != nil, replaceSelection() != nil, selection == nil {
+            if !keepingOffsets, engine.selection != nil, replaceSelection() != nil, engine.selection == nil {
                 return insertOverSelection(lines: string, keepingOffsets: false)
             }
             NSSound.beep()
             return false
         }
         var caret: DocumentPosition?
-        let committed = commitStructural(touching: start.index, selection: selection, blocks: blockSelection, diffing: true) { document in
+        let committed = engine.commitStructural(
+            touching: start.index,
+            selection: engine.selection,
+            blocks: engine.blockSelection,
+            diffing: true
+        ) { document in
             reconcile(shownEnds, in: &document)
             // Whole blocks' end counts in this view's document, which the committed one can lack blanks of.
-            if blockSelection != nil {
+            if engine.blockSelection != nil {
                 takeModelText(ofLeaves: [end.index], into: &document)
             }
             caret = document.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets)
@@ -225,7 +231,7 @@ extension BlockListView {
 
     /// Where `range` of the text shows, in the canvas (`accessibilityScreenFrame(for:)`); `nil` with no document.
     func canvasRect(for range: NSRange) -> NSRect? {
-        guard let document, range.location != NSNotFound, index.count > 0 else {
+        guard let document = engine.document, range.location != NSNotFound, engine.index.count > 0 else {
             return nil
         }
         let text = DocumentText(document)
@@ -245,19 +251,19 @@ extension BlockListView {
     /// shown whole, and past the break after its text for an item past its last segment.
     func segmentStart(ofItem item: Int, inLeaf leafIndex: Int) -> Int {
         let length = length(ofLeaf: leafIndex)
-        guard let document, let segments = segmented[document.leaves[leafIndex].id] else {
-            return item > index.firstItem(ofLeaf: leafIndex) ? length + 1 : 0
+        guard let document = engine.document, let segments = engine.segmented[document.leaves[leafIndex].id] else {
+            return item > engine.index.firstItem(ofLeaf: leafIndex) ? length + 1 : 0
         }
-        let segment = item - index.firstItem(ofLeaf: leafIndex)
+        let segment = item - engine.index.firstItem(ofLeaf: leafIndex)
         return segment >= segments.segmentCount ? length + 1 : min(segments.utf16Offset(ofSegment: segment), length)
     }
 
     /// Where `local`, a range of leaf `leafIndex`'s text, shows in the canvas.
     private func canvasRect(ofLeaf leafIndex: Int, local: NSRange) -> NSRect {
-        let geometry = columnGeometry()
+        let geometry = engine.columnGeometry()
         let top = blockTop(ofLeaf: leafIndex, geometry)
         let whole = NSRect(x: geometry.leading, y: top, width: geometry.width, height: blockBottom(ofLeaf: leafIndex, geometry) - top)
-        guard holdsCaret(leafIndex), let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view,
+        guard holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock,
               let layoutManager = view.layoutManager, let container = view.textContainer, layoutManager.numberOfGlyphs > 0 else {
             return whole
         }
@@ -283,14 +289,14 @@ extension BlockListView {
     /// The character at a point on screen, as a range of the text: in a block laid out with the caret's text, the one
     /// there; elsewhere, its block's first.
     func accessibilityRange(atScreenPoint point: NSPoint) -> NSRange {
-        guard let window, let document, index.count > 0 else {
+        guard let window, let document = engine.document, engine.index.count > 0 else {
             return NSRange(location: NSNotFound, length: 0)
         }
         let local = canvas.convert(window.convertPoint(fromScreen: point), from: nil)
-        let item = index.item(at: Double(local.y - columnGeometry().top))
-        let leafIndex = index.leaf(ofItem: item)
+        let item = engine.index.item(at: Double(local.y - engine.columnGeometry().top))
+        let leafIndex = engine.index.leaf(ofItem: item)
         var offset = 0
-        if holdsCaret(leafIndex), let view = mounted[item]?.view {
+        if holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
             let shown = Self.modelOffset(view.characterIndexForInsertion(at: view.convert(local, from: canvas)), in: view)
             offset = modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
         }
@@ -302,7 +308,7 @@ extension BlockListView {
     /// `range` of the text with what VoiceOver says about it: a list item's marker (a task's box, as checked or not),
     /// and the links, images, footnote markers and notes' openings in it, as elements of their own.
     func accessibilityAttributedText(in range: NSRange) -> NSAttributedString? {
-        guard let document, let text = accessibleText, let bounds = Range(range) else {
+        guard let document = engine.document, let text = accessibleText, let bounds = Range(range) else {
             return nil
         }
         let result = NSMutableAttributedString(string: text.string(in: bounds))
@@ -328,7 +334,7 @@ extension BlockListView {
         if shift >= 0, case .listItem(let item) = leaf.containers.frames.last,
            !(leafIndex > 0 && document.leaves[leafIndex - 1].containers.frames.contains { $0.id == item.itemID }) {
             let depth = leaf.containers.frames.count { $0.listItem != nil } - 1
-            let number = item.marker.isOrdered ? displayNumber(of: item, atDepth: leaf.containers.depth - 1, leaf: leafIndex) : nil
+            let number = item.marker.isOrdered ? engine.displayNumber(of: item, atDepth: leaf.containers.depth - 1, leaf: leafIndex) : nil
             let prefix = item.task.map { $0 ? "checked" : "unchecked" } ?? BlockRenderer.marker(for: item, depth: depth, number: number)
             let first = NSRange(location: shift, length: min(max(length(ofLeaf: leafIndex), 1), string.length - shift))
             string.addAttribute(.accessibilityListItemPrefix, value: NSAttributedString(string: prefix), range: first)
@@ -410,7 +416,8 @@ extension BlockListView {
     /// What VoiceOver's Actions menu offers at the caret: checking its task item, and its table's row and column
     /// commands.
     func accessibilityActions() -> [NSAccessibilityCustomAction] {
-        guard isEditable, let document, let caret = caretPosition() ?? selection?.focus, caret.index < document.leaves.count else {
+        guard isEditable, let document = engine.document, let caret = caretPosition() ?? engine.selection?.focus,
+              caret.index < document.leaves.count else {
             return []
         }
         var actions: [NSAccessibilityCustomAction] = []
@@ -429,7 +436,7 @@ extension BlockListView {
                 return true
             })
         }
-        if Self.isTableRow(leaf.kind) {
+        if BlockListEngine.isTableRow(leaf.kind) {
             for command in TableCommand.allCases where canApplyTableCommand(command) {
                 actions.append(NSAccessibilityCustomAction(name: command.title) { [weak self] in
                     self?.applyTableCommand(command)

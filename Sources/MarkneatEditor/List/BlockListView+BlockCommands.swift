@@ -8,7 +8,7 @@ extension BlockListView {
     /// The leaves the block commands act on: the blocks selected whole, or those of the list's selection, or the
     /// caret's block (`selectedLeaves()`).
     func commandLeaves() -> Range<Int>? {
-        guard let leaves = selectedLeaves(), let document, leaves.upperBound <= document.leaves.count else {
+        guard let leaves = selectedLeaves(), let document = engine.document, leaves.upperBound <= document.leaves.count else {
             return nil
         }
         return leaves
@@ -17,20 +17,27 @@ extension BlockListView {
     /// `reconcile` over the leaves a command covers, which can be every leaf of a large file (⌘A): only the mounted ones
     /// show text, so only they're read.
     func reconcile(_ leaves: Range<Int>, in document: inout MarkdownDocument) {
-        reconcile(Set(mounted.values.map(\.leaf)).filter(leaves.contains).sorted(), in: &document)
+        reconcile(Set(engine.mounted.values.map(\.leaf)).filter(leaves.contains).sorted(), in: &document)
     }
 
     func applyBlockStyle(_ style: BlockStyle) {
         // A composition lands first, as it may change the blocks the style goes on.
         commitMarkedText()
-        guard isEditable, let leaves = commandLeaves(), let range = commandRange(), let document, document.canApply(style, to: leaves) else {
+        guard isEditable, let leaves = commandLeaves(), let range = commandRange(), let document = engine.document,
+              document.canApply(style, to: leaves) else {
             NSSound.beep()
             return
         }
-        let blocks = blockSelection
+        let blocks = engine.blockSelection
         var styled: Range<Int>?
         let name = style.title
-        let committed = commitStructural(touching: leaves.lowerBound, named: name, selection: selection, blocks: blocks, diffing: true) {
+        let committed = engine.commitStructural(
+            touching: leaves.lowerBound,
+            named: name,
+            selection: engine.selection,
+            blocks: blocks,
+            diffing: true
+        ) {
             // The offsets are the views'.
             reconcile(leaves, in: &$0)
             styled = $0.apply(style, to: leaves)
@@ -57,7 +64,7 @@ extension BlockListView {
     }
 
     func canApplyBlockStyle(_ style: BlockStyle) -> Bool {
-        guard isEditable, let leaves = commandLeaves(), let document else {
+        guard isEditable, let leaves = commandLeaves(), let document = engine.document else {
             return false
         }
         // The menu doesn't read thousands of blocks to say so (⌘A in a large file): the command beeps if none take it.
@@ -69,7 +76,7 @@ extension BlockListView {
     /// or an image embedded as data, which shows little but is all parsed). The menu then says the command would act,
     /// and it beeps if it can't.
     func isTooLongToValidate(_ index: Int) -> Bool {
-        guard let leaf = document?.leaves[index] else {
+        guard let leaf = engine.document?.leaves[index] else {
             return false
         }
         switch leaf.body {
@@ -104,13 +111,13 @@ extension BlockListView {
             return
         }
         commitMarkedText()
-        guard isEditable, let leaves = commandLeaves(), let document, document.canInsert(command, at: leaves.upperBound - 1) else {
+        guard isEditable, let leaves = commandLeaves(), let document = engine.document, document.canInsert(command, at: leaves.upperBound - 1) else {
             NSSound.beep()
             return
         }
         let leafIndex = leaves.upperBound - 1
         var caret: DocumentPosition?
-        let committed = commitStructural(touching: leafIndex, named: command.title, diffing: true) {
+        let committed = engine.commitStructural(touching: leafIndex, named: command.title, diffing: true) {
             reconcile([leafIndex], in: &$0)
             caret = $0.insert(command, at: leafIndex)
         }
@@ -130,7 +137,7 @@ extension BlockListView {
         if command == .frontMatter || command == .tags {
             return canBeginFrontMatter(command)
         }
-        guard isEditable, let leaves = commandLeaves(), let document else {
+        guard isEditable, let leaves = commandLeaves(), let document = engine.document else {
             return false
         }
         // A task list reads the block's content, to tell an empty task item it would only repeat.

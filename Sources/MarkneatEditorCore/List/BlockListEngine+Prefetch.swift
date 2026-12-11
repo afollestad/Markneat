@@ -1,26 +1,24 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// Measuring off the main actor: blocks near the view ahead of a scroll, then, while the view is left alone, further
 /// out.
-extension BlockListView {
+extension BlockListEngine {
     /// How many unmeasured items past the mounted ones are measured off the main actor after each tile.
-    static let prefetchItems = 24
+    package static let prefetchItems = 24
     /// How far the near batch looks each way, in items, so near either end of the document the other doesn't wander on
     /// to measure everything.
-    static let nearReach = prefetchItems * 4
+    package static let nearReach = prefetchItems * 4
     /// How far measuring goes on past the near prefetch while the view is left alone, each way, in items: enough for the
     /// scroller to be right around where the person reads, without measuring the whole of a huge file.
-    static let idleReach = 2_000
+    package static let idleReach = 2_000
     /// How long the view must be left alone before each idle batch.
-    static let idleDelay = Duration.milliseconds(250)
+    package static let idleDelay = Duration.milliseconds(250)
 
     /// Measures, off the main actor, the unmeasured items just past each end of the visible range, so they're exact
     /// before they scroll into view, as after a jump. Once those are, it goes on measuring further out while the view is
     /// left alone (`idleReach`), a batch at a time once nothing has tiled for `idleDelay`, so the scroller is right around
     /// where the person reads without taking time from a scroll or a keystroke.
-    func schedulePrefetch(_ document: MarkdownDocument, _ geometry: ColumnGeometry) {
+    package func schedulePrefetch(_ document: MarkdownDocument, _ geometry: ColumnGeometry) {
         guard index.count > 0 else {
             return
         }
@@ -39,7 +37,11 @@ extension BlockListView {
             isIdlePrefetch = false
             let generation = generation
             prefetch = Task { [weak self] in
-                await self?.measure(near, document, geometry, generation: generation)
+                guard let batch = self?.batch(near, document, geometry, generation: generation) else {
+                    return
+                }
+                let results = await Self.measure(batch.requests, in: document, theme: batch.theme, images: batch.images)
+                self?.take(results, of: batch)
             }
             return
         }
@@ -57,29 +59,38 @@ extension BlockListView {
                     return
                 }
             }
-            guard let self, !Task.isCancelled, let document = self.document else {
+            guard let batch = self?.idleBatch() else {
                 return
             }
-            if measuresResizedTables(document) {
-                return
-            }
-            let geometry = columnGeometry()
-            let shown = visibleItems(geometry)
-            let items = unmeasured(around: shown, from: Self.nearReach + 1, to: Self.idleReach)
-            guard !items.isEmpty else {
-                prefetch = nil
-                idleMeasured = IdleMeasured(key: idleKey, items: idleStretch(around: shown))
-                return
-            }
-            await measure(items, document, geometry, generation: generation)
+            let results = await Self.measure(batch.requests, in: batch.document, theme: batch.theme, images: batch.images)
+            self?.take(results, of: batch)
         }
+    }
+
+    /// The next idle batch around wherever the view is now, if anything's left to measure there.
+    private func idleBatch() -> PrefetchBatch? {
+        guard !Task.isCancelled, let document else {
+            return nil
+        }
+        if measuresResizedTables(document) {
+            return nil
+        }
+        let geometry = columnGeometry()
+        let shown = visibleItems(geometry)
+        let items = unmeasured(around: shown, from: Self.nearReach + 1, to: Self.idleReach)
+        guard !items.isEmpty else {
+            prefetch = nil
+            idleMeasured = IdleMeasured(key: idleKey, items: idleStretch(around: shown))
+            return nil
+        }
+        return batch(items, document, geometry, generation: generation)
     }
 
     /// Stops a measurement in flight, and forgets the stretch idle measuring found measured when an edited block was off
     /// screen (`forgettingMeasured`): one on screen is measured again as the view tiles (typing never forgets it), but
     /// any other is an estimate until idle measuring comes back to it. An edit that adds or takes items forgets it
     /// anyway (`IdleMeasured.Key`).
-    func stopMeasuringForEdit(forgettingMeasured: Bool) {
+    package func stopMeasuringForEdit(forgettingMeasured: Bool) {
         prefetch?.cancel()
         prefetch = nil
         if forgettingMeasured {
@@ -153,24 +164,34 @@ extension BlockListView {
         return firstLeaf..<(index.leaf(ofItem: min(shown.upperBound + Self.idleReach, index.count - 1)) + 1)
     }
 
-    /// Measures `items` off the main actor and applies their heights, unless the document, theme, or width changed since
-    /// `generation` and `geometry`, when they were asked for (a batch can start after a resize tiled), when the next
-    /// batch starts instead, as after a tile: the change's own tile found this one under way and left measuring to it.
-    /// A cancelled measurement leaves `prefetch` to whatever replaced it.
-    private func measure(_ items: [Int], _ document: MarkdownDocument, _ geometry: ColumnGeometry, generation: Int) async {
+    /// What `items` are measured from, off the main actor, as of `generation` and `geometry`. A prefetch task holds the
+    /// engine only weakly across that wait: a view closed meanwhile takes the host the engine reaches with it.
+    private func batch(_ items: [Int], _ document: MarkdownDocument, _ geometry: ColumnGeometry, generation: Int) -> PrefetchBatch? {
         // Cancelled before it started (an edit or another document in the same turn), its items count in an index that
         // no longer goes with `document`.
         guard !Task.isCancelled else {
-            return
+            return nil
         }
-        let requests = items.map { prefetchRequest(for: $0, document, geometry) }
-        let results = await Self.measure(requests, in: document, theme: theme, images: imageContext)
+        return PrefetchBatch(
+            requests: items.map { prefetchRequest(for: $0, document, geometry) },
+            document: document,
+            geometry: geometry,
+            generation: generation,
+            theme: theme,
+            images: imageContext
+        )
+    }
+
+    /// Applies a batch's heights, unless the document, theme, or width changed since it was asked for (a batch can start
+    /// after a resize tiled), when the next batch starts instead, as after a tile: the change's own tile found this one
+    /// under way and left measuring to it. A cancelled measurement leaves `prefetch` to whatever replaced it.
+    private func take(_ results: [BlockMeasurer.Result], of batch: PrefetchBatch) {
         guard !Task.isCancelled else {
             return
         }
         prefetch = nil
-        guard self.generation == generation, abs(index.width - Double(geometry.width)) <= 0.25 else {
-            if let document = self.document {
+        guard generation == batch.generation, abs(index.width - Double(batch.geometry.width)) <= 0.25 else {
+            if let document {
                 schedulePrefetch(document, columnGeometry())
             }
             return
@@ -180,8 +201,8 @@ extension BlockListView {
 
     /// The items on screen, and an overscan's worth either side: not the mounted range, which a block pinned far away
     /// (the caret's) would stretch.
-    func visibleItems(_ geometry: ColumnGeometry) -> ClosedRange<Int> {
-        let visible = contentView.bounds
+    package func visibleItems(_ geometry: ColumnGeometry) -> ClosedRange<Int> {
+        let visible = host.viewport
         let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
         let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
         return first...last
@@ -233,7 +254,7 @@ extension BlockListView {
         IdleMeasured.Key(generation: generation, width: index.width, count: index.count)
     }
 
-    func prefetchRequest(for item: Int, _ document: MarkdownDocument, _ geometry: ColumnGeometry) -> PrefetchRequest {
+    package func prefetchRequest(for item: Int, _ document: MarkdownDocument, _ geometry: ColumnGeometry) -> PrefetchRequest {
         let leafIndex = index.leaf(ofItem: item)
         let leaf = document.leaves[leafIndex]
         let text = segmented[leaf.id]
@@ -277,18 +298,18 @@ extension BlockListView {
 }
 
 /// What the measurer needs to render one item off the main actor.
-struct PrefetchRequest: Sendable {
-    let item: Int
-    let leaf: Leaf
-    let segment: Int
-    let text: SegmentedText?
-    let width: CGFloat
-    let revealsSource: Bool
-    let table: TableLayout?
-    let isPrintLayout: Bool
+nonisolated package struct PrefetchRequest: Sendable {
+    package let item: Int
+    package let leaf: Leaf
+    package let segment: Int
+    package let text: SegmentedText?
+    package let width: CGFloat
+    package let revealsSource: Bool
+    package let table: TableLayout?
+    package let isPrintLayout: Bool
 
     /// The item's block as its mounted view would show it, on any thread.
-    nonisolated func render(in document: MarkdownDocument, theme: EditorTheme, images: ImageContext) -> RenderedBlock {
+    nonisolated package func render(in document: MarkdownDocument, theme: EditorTheme, images: ImageContext) -> RenderedBlock {
         var block = BlockRenderer.render(
             leaf,
             segment: segment,
@@ -308,13 +329,22 @@ struct PrefetchRequest: Sendable {
 }
 
 /// A stretch of items found all measured, and what it held for: while those stay the same, nothing has unmeasured any.
-struct IdleMeasured {
-    struct Key: Equatable {
-        let generation: Int
-        let width: Double
-        let count: Int
+package struct IdleMeasured {
+    package struct Key: Equatable {
+        package let generation: Int
+        package let width: Double
+        package let count: Int
     }
 
-    let key: Key
-    let items: ClosedRange<Int>
+    package let key: Key
+    package let items: ClosedRange<Int>
+}
+
+private struct PrefetchBatch {
+    let requests: [PrefetchRequest]
+    let document: MarkdownDocument
+    let geometry: ColumnGeometry
+    let generation: Int
+    let theme: EditorTheme
+    let images: ImageContext
 }

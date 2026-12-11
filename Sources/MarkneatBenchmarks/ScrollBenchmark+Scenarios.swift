@@ -77,7 +77,7 @@ extension ScrollBenchmark {
             settle(from: start)
             start = DispatchTime.now()
             frame(.jumped) {
-                list.scroll(toLeaf: target)
+                list.engine.scroll(toLeaf: target)
             }
             settle(from: start)
             start = DispatchTime.now()

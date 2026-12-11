@@ -45,8 +45,8 @@ extension BlockListView {
         select(anchor: anchor, focus: start, natively: natively, affinity: affinity(at: pressed, for: start))
         let press = event.locationInWindow
         var point = press
-        var shown = document?.leaves
-        let anchorBlock = document.flatMap { anchor.index < $0.leaves.count ? $0.leaves[anchor.index].id : nil }
+        var shown = engine.document?.leaves
+        let anchorBlock = engine.document.flatMap { anchor.index < $0.leaves.count ? $0.leaves[anchor.index].id : nil }
         // Each event of the drag, until the button comes up: returns whether to go on. A reload (the file changed on disk,
         // or a large file's rest arrived) replaces the blocks the anchor is a place in: the drag goes on from its block
         // where that is now, by identity, which a reload keeps for blocks it didn't change, or ends with it gone.
@@ -54,12 +54,12 @@ extension BlockListView {
             guard event.type != .leftMouseUp else {
                 return false
             }
-            if let blocks = shown, document?.leaves.isIdentical(to: blocks) != true {
-                guard let moved = anchorBlock.flatMap({ leafIndex(of: $0) }) else {
+            if let blocks = shown, engine.document?.leaves.isIdentical(to: blocks) != true {
+                guard let moved = anchorBlock.flatMap({ engine.leafIndex(of: $0) }) else {
                     return false
                 }
                 anchor.index = moved
-                shown = document?.leaves
+                shown = engine.document?.leaves
             }
             if event.type == .periodic {
                 autoscroll(toward: canvas.convert(point, from: nil))
@@ -110,10 +110,10 @@ extension BlockListView {
     /// The drag's button came up at `point` in the canvas: a selection in one block becomes its own, and a plain click
     /// that selected nothing places the caret (`clicked(at:pressed:)`).
     private func endDrag(at point: NSPoint, pressed: NSPoint, extending: Bool) {
-        if let selection, selection.anchor.index == selection.focus.index {
+        if let selection = engine.selection, selection.anchor.index == selection.focus.index {
             select(anchor: selection.anchor, focus: selection.focus, affinity: affinity(at: point, for: selection.focus))
         }
-        if !extending, let selection, selection.isEmpty {
+        if !extending, let selection = engine.selection, selection.isEmpty {
             clicked(at: selection.anchor, pressed: pressed)
         }
     }
@@ -124,27 +124,27 @@ extension BlockListView {
     /// canvas now: held still by scrolling, the clicked block is elsewhere in it, and the gap below a divider is measured
     /// from there.
     private func concealing(forClickAt found: DocumentPosition, _ event: NSEvent) -> NSPoint {
-        concealSource(unlessShowing: found.index, keepingStill: mounted.values.first { $0.leaf == found.index }?.view)
+        engine.concealSource(unlessShowing: found.index, keepingStill: engine.mounted.values.first { $0.leaf == found.index }?.view.textBlock)
         return canvas.convert(event.locationInWindow, from: nil)
     }
 
     /// A plain click that left the list's own caret at `place`, pressed at `pressed` in the canvas: in a block that shows
     /// other than its text (`clickedWholeBlock(at:)`, or a rendered note's link back), or the gap below one.
     private func clicked(at place: DocumentPosition, pressed: NSPoint) {
-        if !takesCaret(place.index), pressed.y > blockBottom(ofLeaf: place.index, columnGeometry()) {
+        if !takesCaret(place.index), pressed.y > blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
             // In the gap below a divider (or a block too large to show whole), which the click didn't touch: nothing
             // of it is selected, and the caret goes to the start of the block below, where the gap is, as a click
             // into text puts it, without scrolling (where that block takes one, and the list is editable).
-            restoreCaret(at: DocumentPosition(index: place.index + 1, offset: 0))
+            engine.restoreCaret(at: DocumentPosition(index: place.index + 1, offset: 0))
         } else if !followBacklink(at: pressed, inLeaf: place.index) {
-            clickedWholeBlock(at: place)
+            engine.clickedWholeBlock(at: place)
         }
     }
 
     /// The affinity for a caret or selection end at `position`, found under `point` in the canvas, in its block's view
     /// (`affinity(of:aimedAtY:in:)`).
     private func affinity(at point: NSPoint, for position: DocumentPosition) -> NSSelectionAffinity {
-        guard holdsCaret(position.index), let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
+        guard holdsCaret(position.index), let view = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock else {
             return .downstream
         }
         return Self.affinity(of: Self.viewLocation(position.offset, in: view), aimedAtY: view.convert(point, from: canvas).y, in: view)
@@ -175,8 +175,8 @@ extension BlockListView {
     func autoscroll(toward point: NSPoint) {
         let visible = contentView.bounds
         var distance: CGFloat = 0
-        if point.y < visibleTop {
-            distance = point.y - visibleTop
+        if point.y < engine.visibleTop {
+            distance = point.y - engine.visibleTop
         } else if point.y > visible.maxY {
             distance = point.y - visible.maxY
         }
@@ -184,7 +184,7 @@ extension BlockListView {
             return
         }
         let step = min(max(distance / 2, -Self.autoscrollStep), Self.autoscrollStep)
-        let limits = scrollLimits
+        let limits = engine.scrollLimits
         let target = min(max(visible.minY + (step.magnitude < 4 ? 4 * step.sign() : step), limits.lower), limits.upper)
         guard abs(target - visible.minY) > 0.01 else {
             return

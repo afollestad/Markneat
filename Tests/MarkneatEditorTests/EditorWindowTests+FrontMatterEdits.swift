@@ -370,7 +370,7 @@ extension EditorWindowTests {
         try Self.type("Trip to Portugal", into: Self.valueInput(editing, "title"), editing)
         editing.list.selectFound(match)
         #expect(editing.markdown.contains("title: Trip to Portugal\n"))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)
         // One below the front matter keeps its place, and is selected straight away.
         let below = Self.match("text", inLeaf: 1, editing)
@@ -401,8 +401,8 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         try Self.type("Porto", into: Self.valueInput(editing, "title"), editing)
-        editing.list.scroll(toLeaf: 70)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 70)
+        editing.list.engine.tileBlocks()
         if byReturn {
             try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
         } else {
@@ -410,7 +410,7 @@ extension EditorWindowTests {
         }
         #expect(editing.markdown.contains("title: Porto\n"))
         let host = try Self.host(editing)
-        #expect(!host.isHidden && editing.list.mounted[0] != nil)
+        #expect(!host.isHidden && editing.list.engine.mounted[0] != nil)
         #expect(try Self.editingInput(editing) == (byReturn ? Self.valueInput(editing, "city") : Self.valueInput(editing, "title")))
     }
 
@@ -422,9 +422,9 @@ extension EditorWindowTests {
         defer { editing.close() }
         try Self.type("Porto", into: Self.valueInput(editing, "title"), editing)
         let field = try #require(try Self.host(editing).editingField)
-        editing.list.scroll(toLeaf: 70)
+        editing.list.engine.scroll(toLeaf: 70)
         editing.window.makeFirstResponder(nil)
-        editing.list.tileBlocks()
+        editing.list.engine.tileBlocks()
         await Self.settle()
         #expect(field.isHiddenOrHasHiddenAncestor)
         #expect(editing.controller.keyboardReturn(for: field) === editing.list.canvas)
@@ -487,8 +487,8 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         try Self.type("Porto", into: Self.valueInput(editing, "title"), editing)
-        editing.list.scroll(toLeaf: 80)
-        #expect(editing.list.mounted[0] != nil)
+        editing.list.engine.scroll(toLeaf: 80)
+        #expect(editing.list.engine.mounted[0] != nil)
         #expect(try Self.editingInput(editing) == Self.valueInput(editing, "title"))
         #expect(editing.list.documentHasKeyboard == false)
     }

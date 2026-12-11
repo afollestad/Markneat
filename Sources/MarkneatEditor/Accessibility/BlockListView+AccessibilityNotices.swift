@@ -16,11 +16,11 @@ extension BlockListView {
             return body()
         }
         accessibilityChange = change
-        let leaves = document?.leaves
+        let leaves = engine.document?.leaves
         let notices = selectionNotices.count
         let result = body()
         accessibilityChange = nil
-        if change?.kind == .edit, !composing, selectionNotices.count != notices, let leaves, document?.leaves.isIdentical(to: leaves) == true {
+        if change?.kind == .edit, !composing, selectionNotices.count != notices, let leaves, engine.document?.leaves.isIdentical(to: leaves) == true {
             postSelectionNotice()
         }
         return result
@@ -48,7 +48,7 @@ extension BlockListView {
     /// Where leaf `leafIndex` sits among lists and quotes, which VoiceOver doesn't read from the text (it passes over
     /// `AXListItemPrefix`), so a key that changes only that tells it (`announceListChange(from:at:)`). `nil` past the end.
     func listPlace(ofLeaf leafIndex: Int) -> ListPlace? {
-        guard let document, leafIndex >= 0, leafIndex < document.leaves.count else {
+        guard let document = engine.document, leafIndex >= 0, leafIndex < document.leaves.count else {
             return nil
         }
         let frames = document.leaves[leafIndex].containers.frames
@@ -62,7 +62,7 @@ extension BlockListView {
         if let task = item.task {
             marker = task ? "Checked" : "Unchecked"
         } else if item.marker.isOrdered {
-            marker = displayNumber(of: item, atDepth: depth, leaf: leafIndex).map { "\($0)" } ?? "Number"
+            marker = engine.displayNumber(of: item, atDepth: depth, leaf: leafIndex).map { "\($0)" } ?? "Number"
         } else {
             marker = "Bullet"
         }

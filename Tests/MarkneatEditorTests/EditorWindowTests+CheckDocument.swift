@@ -117,7 +117,7 @@ extension EditorWindowTests {
         let filler = (0..<16).map { "Filler paragraph \($0) spelled right." }.joined(separator: "\n\n")
         let (editing, _) = Self.checkingDocument("\(filler)\n\nSome brwn text.\n")
         defer { editing.close() }
-        let shown = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 16)]?.view)
+        let shown = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 16)]?.view.textBlock)
         #expect(!editing.list.documentVisibleRect.contains(shown.frameInList))
         try await Self.checkDocumentNow(editing)
         #expect(Self.selectedText(editing) == "brwn")
@@ -131,7 +131,7 @@ extension EditorWindowTests {
         let long = "brwn " + String(repeating: "word ", count: BlockRenderer.paragraphSegmentThreshold / 5 + 1_000)
         let (editing, _) = Self.checkingDocument("Spelled right.\n\n\(long)\n\nSome qwrt here.\n")
         defer { editing.close() }
-        #expect(editing.list.segmented[editing.document.leaves[1].id] != nil)
+        #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
         try await Self.checkDocumentNow(editing)
         #expect(Self.selectedText(editing) == "qwrt")
         try await Self.checkDocumentNow(editing)

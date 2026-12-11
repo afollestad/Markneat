@@ -1,4 +1,3 @@
-import AppKit
 import MarkneatKit
 
 /// Which of a table's rows its columns are sized from: its first `sampledTableRows` (its sample), and the
@@ -10,9 +9,9 @@ import MarkneatKit
 /// The wide rows are picked by their display text's length, which the document keeps for every leaf, so only those
 /// picked are measured, and they're kept up to date row by row: an edit past the sample measures the row it changed,
 /// and only when it's one of them or runs longer than they did, so typing there costs what it does in a short table.
-extension BlockListView {
+extension BlockListEngine {
     /// How wide each of `table`'s columns' text runs over its sample and its wide rows. `leafIndex` is one of its rows.
-    func naturalColumnWidths(of table: TableShape, near leafIndex: Int, in document: MarkdownDocument) -> [CGFloat] {
+    package func naturalColumnWidths(of table: TableShape, near leafIndex: Int, in document: MarkdownDocument) -> [CGFloat] {
         let columns = table.alignments.count
         if let cached = tableColumnWidths[table.id], cached.count == columns {
             return cached
@@ -31,7 +30,7 @@ extension BlockListView {
     /// After an edit changed or added row `leafIndex` of `table`, past its sample: measures it again when it's one of
     /// the wide rows or runs longer than they did, forgetting the columns if that changes them. The first row past the
     /// sample, or one after the wide rows were let go, has them picked afresh as the columns are next sized.
-    func takeRowPastSample(_ leafIndex: Int, of table: UInt64, in document: MarkdownDocument) {
+    package func takeRowPastSample(_ leafIndex: Int, of table: UInt64, in document: MarkdownDocument) {
         guard var sampling = tableSampling[table] else {
             return
         }
@@ -111,35 +110,35 @@ extension BlockListView {
     }
 
     /// Widens `widths` to `other`'s, column by column.
-    static func widen(_ widths: inout [CGFloat], to other: [CGFloat]) {
+    package static func widen(_ widths: inout [CGFloat], to other: [CGFloat]) {
         for (column, width) in other.enumerated() where column < widths.count {
             widths[column] = max(widths[column], width)
         }
     }
 }
 
-/// How a table's columns are sized (`BlockListView+TableSampling.swift`).
-struct TableSampling {
+/// How a table's columns are sized (`BlockListEngine+TableSampling.swift`).
+package struct TableSampling {
     /// How wide its columns' text runs over its sample: `nil` once an edit there, a row taken away, or an image loading
     /// forgets it.
-    var sample: [CGFloat]?
+    package var sample: [CGFloat]?
     /// Whether it has rows past its sample, as of when the sample was measured or a row was added past it.
-    var hasRowsPast = false
-    var wide: TableWideRows?
+    package var hasRowsPast = false
+    package var wide: TableWideRows?
     /// How many rows edits added inside the sample since it was measured, each pushing one past it: the wide rows take
     /// those in as it's measured again, or are picked afresh after more than `wideTableRows`.
-    var pushed = 0
+    package var pushed = 0
 }
 
-/// A table's wide rows (`BlockListView+TableSampling.swift`): those picked as the longest past its sample, any edited to
+/// A table's wide rows (`BlockListEngine+TableSampling.swift`): those picked as the longest past its sample, any edited to
 /// run longer since, and any an image loaded or a link was relinked in.
-struct TableWideRows {
+package struct TableWideRows {
     /// One of them: its display text's length when it was last measured, how wide each of its cells runs, and whether
     /// it was taken in whatever its length (`take(_:widths:)`), which keeps it through a cut.
-    struct Row {
-        let length: Int
-        let widths: [CGFloat]
-        let pinned: Bool
+    package struct Row {
+        package let length: Int
+        package let widths: [CGFloat]
+        package let pinned: Bool
     }
 
     private(set) var rows: [BlockID: Row] = [:]
@@ -150,7 +149,7 @@ struct TableWideRows {
     /// How wide each column's text runs over them.
     private(set) var widths: [CGFloat]
 
-    init(columns: Int, rows: [(leaf: Leaf, widths: [CGFloat])], shortest: Int?) {
+    package init(columns: Int, rows: [(leaf: Leaf, widths: [CGFloat])], shortest: Int?) {
         widths = Array(repeating: 0, count: columns)
         self.rows = Dictionary(rows.map { ($0.leaf.id, Row(length: $0.leaf.summary.displayLength, widths: $0.widths, pinned: false)) }) { first, _ in
             first
@@ -163,7 +162,7 @@ struct TableWideRows {
     /// in for their length are cut back to the longest `wideTableRows` once there are twice that. Returns whether
     /// `widths` changed.
     @discardableResult
-    mutating func offer(_ leaf: Leaf, measure: () -> [CGFloat]) -> Bool {
+    package mutating func offer(_ leaf: Leaf, measure: () -> [CGFloat]) -> Bool {
         if let row = rows[leaf.id] {
             rows[leaf.id] = Row(length: leaf.summary.displayLength, widths: measure(), pinned: row.pinned)
         } else if leaf.summary.displayLength > shortest ?? Int.min {
@@ -178,20 +177,20 @@ struct TableWideRows {
     /// Takes `leaf`, whose cells run `widths` wide, in whatever its length, and keeps it through a cut: a row whose image
     /// loaded or link was relinked, which its text's length doesn't tell. Returns whether `widths` changed.
     @discardableResult
-    mutating func take(_ leaf: Leaf, widths: [CGFloat]) -> Bool {
+    package mutating func take(_ leaf: Leaf, widths: [CGFloat]) -> Bool {
         rows[leaf.id] = Row(length: leaf.summary.displayLength, widths: widths, pinned: true)
         return measureWidths()
     }
 
     /// Lets row `block` go, as it's taken away. Returns whether `widths` changed.
     @discardableResult
-    mutating func remove(_ block: BlockID) -> Bool {
+    package mutating func remove(_ block: BlockID) -> Bool {
         rows.removeValue(forKey: block) != nil && measureWidths()
     }
 
     /// Cuts the rows taken in for their length back to the longest `wideTableRows`, once there are twice that.
     private mutating func cutBack() {
-        let limit = BlockListView.wideTableRows
+        let limit = BlockListEngine.wideTableRows
         let byLength = rows.filter { !$0.value.pinned }
         guard byLength.count >= 2 * limit else {
             return
@@ -207,7 +206,7 @@ struct TableWideRows {
     private mutating func measureWidths() -> Bool {
         var widths = Array(repeating: CGFloat(0), count: self.widths.count)
         for row in rows.values {
-            BlockListView.widen(&widths, to: row.widths)
+            BlockListEngine.widen(&widths, to: row.widths)
         }
         defer { self.widths = widths }
         return widths != self.widths

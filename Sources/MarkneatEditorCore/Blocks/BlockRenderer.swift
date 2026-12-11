@@ -20,7 +20,7 @@ nonisolated package struct RenderedBlock: @unchecked Sendable {
     package var table: TableRowLook?
 
     /// Wraps code's lines too, as a page can't scroll sideways and would cut them off at its edge. A table row's are laid
-    /// out in its columns, which print fits to the page (`BlockListView.tableLayout(ofLeaf:width:)`).
+    /// out in its columns, which print fits to the page (`BlockListEngine.tableLayout(ofLeaf:width:)`).
     package mutating func wrapForPaper() {
         if table == nil {
             wraps = true

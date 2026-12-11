@@ -1,6 +1,6 @@
 import AppKit
 @testable import MarkneatKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import Testing
 
 @_spi(Benchmarks) @testable import MarkneatEditor
@@ -16,19 +16,19 @@ extension EditorWindowTests {
         editing.place(3, 6)
         editing.press(#selector(NSResponder.insertNewline(_:)))
         editing.press(#selector(NSResponder.insertNewline(_:)))
-        let items = (5..<9).map { editing.list.index.firstItem(ofLeaf: $0) }
-        #expect(items.allSatisfy { editing.list.mounted[$0] != nil && editing.list.index.isMeasured($0) })
+        let items = (5..<9).map { editing.list.engine.index.firstItem(ofLeaf: $0) }
+        #expect(items.allSatisfy { editing.list.engine.mounted[$0] != nil && editing.list.engine.index.isMeasured($0) })
         let mounts = editing.list.statistics.mounts
         editing.type("x")
         let items1to4 = (1...4).map { "\(marker == "-" ? "-" : "\($0).") item \($0)" }.joined(separator: "\n")
         let items5to8 = (5...8).map { "\(marker == "-" ? "-" : "\($0).") item \($0)" }.joined(separator: "\n")
         #expect(editing.markdown == items1to4 + "\n\nx\n\n" + items5to8 + "\n")
         #expect(editing.list.statistics.mounts == mounts)
-        #expect(items.allSatisfy { editing.list.mounted[$0] != nil && editing.list.index.isMeasured($0) })
+        #expect(items.allSatisfy { editing.list.engine.mounted[$0] != nil && editing.list.engine.index.isMeasured($0) })
         #expect(markers(editing) == (marker == "-" ? [] : Array(1...8)))
         editing.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(editing.list.statistics.mounts == mounts)
-        #expect(items.allSatisfy { editing.list.mounted[$0] != nil && editing.list.index.isMeasured($0) })
+        #expect(items.allSatisfy { editing.list.engine.mounted[$0] != nil && editing.list.engine.index.isMeasured($0) })
         #expect(markers(editing) == (marker == "-" ? [] : Array(1...8)))
         #expect(editing.document.leaves[0].containers.listItem?.listID == editing.document.leaves[5].containers.listItem?.listID)
     }
@@ -64,11 +64,11 @@ extension EditorWindowTests {
         let lists = try (1...4).map { try #require(editing.document.leaves[$0].containers.listItem?.listID) }
         #expect(lists[1] != lists[2])
         // In points, as the index gives them.
-        let pointsPerEm = editing.list.index.pointsPerEm
+        let pointsPerEm = editing.list.engine.index.pointsPerEm
         let paragraphGap = Double(EditorMetrics.paragraphGap) * pointsPerEm
-        #expect(editing.list.index.gap(ofItem: editing.list.index.firstItem(ofLeaf: 3)) == paragraphGap)
+        #expect(editing.list.engine.index.gap(ofItem: editing.list.engine.index.firstItem(ofLeaf: 3)) == paragraphGap)
         // `b` joins `c`'s list, shown no differently, after `a`, shown afresh.
-        editing.list.commitEdit(touching: 1) { document in
+        editing.list.engine.commitEdit(touching: 1) { document in
             document.rewriteContainers(in: 2..<3) { frames in
                 guard case .listItem(let item) = frames[0] else {
                     return frames
@@ -76,7 +76,7 @@ extension EditorWindowTests {
                 return [.listItem(item.relisted(lists[2], start: nil))]
             }
         }
-        let gap = editing.list.index.gap(ofItem: editing.list.index.firstItem(ofLeaf: 3))
+        let gap = editing.list.engine.index.gap(ofItem: editing.list.engine.index.firstItem(ofLeaf: 3))
         #expect(gap == BlockEstimator.gapEm(after: editing.document.leaves[2], before: editing.document.leaves[3]) * pointsPerEm)
         #expect(gap != paragraphGap)
     }

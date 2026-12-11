@@ -17,7 +17,7 @@ extension EditorWindowTests {
         try editing.drag(from: editing.point(3, 2), through: [editing.point(2, 1), editing.point(0, 2)]) {
             editing.list.setDocument(MarkdownParser.parse(SourceBuffer("One.\n")))
         }
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.document.leaves.count == 1)
     }
 
@@ -32,7 +32,7 @@ extension EditorWindowTests {
         try editing.drag(from: editing.point(3, 2), through: [editing.point(2, 1), editing.point(1, 2)]) {
             editing.list.setDocument(grown)
         }
-        let selection = try #require(editing.list.selection)
+        let selection = try #require(editing.list.engine.selection)
         #expect(selection.anchor == DocumentPosition(index: 4, offset: 2))
         #expect(selection.focus.index < 4)
     }
@@ -48,7 +48,7 @@ extension EditorWindowTests {
         list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
         (window.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-        #expect(list.document?.leaves.count == 4)
+        #expect(list.engine.document?.leaves.count == 4)
         #expect(!controller.undoManager.canUndo)
         // Not where the join met in the edit's document.
         #expect(list.caretPosition() == nil)
@@ -65,10 +65,10 @@ extension EditorWindowTests {
         defer { window.close() }
         list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         (window.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-        #expect(list.document?.leaves.count == 1)
+        #expect(list.engine.document?.leaves.count == 1)
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
         list.undo()
-        #expect(list.document?.leaves.count == 4)
+        #expect(list.engine.document?.leaves.count == 4)
         #expect(!controller.undoManager.canUndo)
         #expect(!controller.undoManager.canRedo)
         #expect(list.caretPosition() == nil)
@@ -84,10 +84,10 @@ extension EditorWindowTests {
         defer { window.close() }
         list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        #expect(list.document?.leaves.count == 2)
+        #expect(list.engine.document?.leaves.count == 2)
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
         list.undo()
-        #expect(list.document?.leaves.count == 4)
+        #expect(list.engine.document?.leaves.count == 4)
         #expect(!controller.undoManager.canUndo)
         #expect(!controller.undoManager.canRedo)
         Self.expectTiled(list)
@@ -102,13 +102,13 @@ extension EditorWindowTests {
         defer { window.close() }
         list.placeCaret(at: DocumentPosition(index: 2, offset: 0))
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
-        list.commitEdit(changing: [0, 2]) { document in
+        list.engine.commitEdit(changing: [0, 2]) { document in
             for leaf in [0, 2] {
                 document.replaceText(in: 6..<7, ofLeaf: leaf, with: "y")
             }
         }
-        #expect(list.document?.leaves.count == 4)
-        #expect(list.mounted[0]?.view.string == "One.")
+        #expect(list.engine.document?.leaves.count == 4)
+        #expect(list.engine.mounted[0]?.view.textBlock.string == "One.")
         Self.expectTiled(list)
     }
 
@@ -130,8 +130,8 @@ extension EditorWindowTests {
         editing.controller.adopt(generation: 1)
         editing.controller.attach(next)
         next.undo()
-        #expect(next.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Hello")
-        #expect(next.mounted[0]?.view.string == "Hello")
+        #expect(next.engine.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Hello")
+        #expect(next.engine.mounted[0]?.view.textBlock.string == "Hello")
         #expect(editing.text(0) == "Hello!")
     }
 
@@ -141,12 +141,12 @@ extension EditorWindowTests {
     func theCaretsTableRowKeepsItsViewAsTheTableOutgrowsTheColumn() throws {
         let editing = Editing("| Fruit name | Count | Notes |\n| --- | --- | --- |\n| Apples | 3 | Crisp |\n")
         defer { editing.close() }
-        #expect(editing.list.mounted[2]?.view.host == nil)
+        #expect(editing.list.engine.mounted[2]?.view.textBlock.host == nil)
         editing.place(2, 2)
         let view = try #require(editing.focused)
         editing.list.setTheme(EditorTheme(textSize: 40, accent: Self.accent))
-        #expect(editing.list.mounted[0]?.view.host != nil)
-        #expect(editing.list.mounted[2]?.view === view)
+        #expect(editing.list.engine.mounted[0]?.view.textBlock.host != nil)
+        #expect(editing.list.engine.mounted[2]?.view.textBlock === view)
         #expect(editing.focused === view)
         editing.type("x")
         #expect(editing.text(2).hasPrefix("Apxples"))
@@ -158,11 +158,11 @@ extension EditorWindowTests {
     func theBlockAfterAnEditShowsItsNewPlaceInItsContainers() throws {
         let editing = Editing("> One.\n>\n> Two.\n")
         defer { editing.close() }
-        #expect(editing.list.mounted[1]?.continues == [true])
+        #expect(editing.list.engine.mounted[1]?.continues == [true])
         editing.place(0, 0)
         editing.list.applyBlockStyle(.quote)
         #expect(editing.document.leaves[0].containers.isEmpty)
-        let below = try #require(editing.list.mounted[1])
+        let below = try #require(editing.list.engine.mounted[1])
         #expect(below.continues == [false])
         #expect(below.opens == [true])
     }
@@ -178,7 +178,7 @@ extension EditorWindowTests {
         forward.press(#selector(NSResponder.insertLineBreak(_:)))
         forward.press(#selector(NSResponder.insertNewline(_:)))
         forward.press(#selector(NSResponder.deleteForward(_:)))
-        #expect(forward.list.mounted[0]?.view.string == forward.text(0))
+        #expect(forward.list.engine.mounted[0]?.view.textBlock.string == forward.text(0))
         forward.place(0, 1)
         forward.type("x")
         #expect(forward.text(0) == "axbc\u{2028}")
@@ -192,7 +192,7 @@ extension EditorWindowTests {
         nested.place(3, 0)
         nested.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(nested.document.leaves.count == 3)
-        #expect(nested.list.mounted[0]?.view.string == nested.text(0))
+        #expect(nested.list.engine.mounted[0]?.view.textBlock.string == nested.text(0))
         nested.place(0, 1)
         nested.type("x")
         #expect(nested.text(0) == "axbc\u{2028}")

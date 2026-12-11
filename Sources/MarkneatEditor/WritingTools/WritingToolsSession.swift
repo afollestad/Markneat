@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Writing Tools over the rendered document, through the canvas's `NSWritingToolsCoordinator`: the block views' own
@@ -42,7 +43,7 @@ final class WritingToolsSession: NSObject {
 
     /// Where `range` of `context`'s text is in the document's text (`DocumentText`).
     func documentRange(of range: NSRange, in context: NSWritingToolsCoordinator.Context) -> NSRange? {
-        guard let list, let document = list.document, let found = contexts[context.identifier],
+        guard let list, let document = list.engine.document, let found = contexts[context.identifier],
               found.first < document.leaves.count, NSMaxRange(range) <= found.length else {
             return nil
         }
@@ -60,7 +61,7 @@ final class WritingToolsSession: NSObject {
         // A composition lands first, as an edit of the person's own, which ends the session; its offsets are then the
         // text's before the composition, which no longer fit.
         list.commitMarkedText()
-        guard let document = list.document, let found = contexts[context.identifier], let target = documentRange(of: range, in: context),
+        guard let document = list.engine.document, let found = contexts[context.identifier], let target = documentRange(of: range, in: context),
               let bounds = Range(target), let first = DocumentText(document).leaf(containing: target.location)?.index else {
             return nil
         }
@@ -78,13 +79,13 @@ final class WritingToolsSession: NSObject {
             return nil
         }
         if before == nil {
-            before = EditSnapshot(document: document, start: first, caret: list.caretPosition(), selection: list.selection)
+            before = EditSnapshot(document: document, start: first, caret: list.caretPosition(), selection: list.engine.selection)
         }
         isApplying = true
         defer { isApplying = false }
         var applied = false
         let last = max(DocumentText(document).leaf(containing: base + max(found.length - 1, 0))?.index ?? found.first, found.first)
-        guard let committed = list.commitEdit(diffing: { document in
+        guard let committed = list.engine.commitEdit(diffing: { document in
             // In the document the change lands in, which can hold less than the view's: its context's blocks with the text
             // they were read with (`takeModelText(ofLeaves:into:)`), counted from where the first starts there, past
             // blocks before it that lack blanks the view's hold.
@@ -97,7 +98,7 @@ final class WritingToolsSession: NSObject {
         }
         // A reload landed as the change went in (an input method turning the run loop as the keyboard moved), whose
         // blocks the session's step, made against the ones before, would put back over: the session ends without one.
-        guard list.document?.leaves.isIdentical(to: committed.document.leaves) == true else {
+        guard list.engine.document?.leaves.isIdentical(to: committed.document.leaves) == true else {
             (before, changed, isApplying) = (nil, nil, false)
             personWillEdit()
             return nil
@@ -137,7 +138,7 @@ final class WritingToolsSession: NSObject {
             before = nil
             changed = nil
         }
-        guard let list, var snapshot = before, let changed, let document = list.document else {
+        guard let list, var snapshot = before, let changed, let document = list.engine.document else {
             return
         }
         snapshot.diffs = true

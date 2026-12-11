@@ -14,7 +14,7 @@ extension EditorWindowTests {
         if barHasKeyboard {
             let start = DocumentPosition(index: leaf, offset: range.location)
             let end = DocumentPosition(index: leaf, offset: NSMaxRange(range))
-            #expect(editing.list.selection == DocumentSelection(anchor: start, focus: end))
+            #expect(editing.list.engine.selection == DocumentSelection(anchor: start, focus: end))
             editing.list.isFindBarVisible = false
         }
         #expect(editing.caret?.index == leaf && editing.focused?.selectedRange() == range)
@@ -105,8 +105,8 @@ extension EditorWindowTests {
             try Self.focusFindBar(editing)
         }
         client.selectedRanges = [NSValue(range: Self.match("cat", inLeaf: 0, editing))]
-        list.scroll(toLeaf: 100, offset: 0)
-        list.tileBlocks()
+        list.engine.scroll(toLeaf: 100, offset: 0)
+        list.engine.tileBlocks()
         let top = list.contentView.bounds.minY
         let ranges = [Self.match("cat", inLeaf: 110, editing), Self.match("cat", inLeaf: 100, editing), Self.match("cat", inLeaf: 0, editing)]
         #expect(client.shouldReplaceCharacters(inRanges: ranges.map { NSValue(range: $0) }, with: ["dog", "dog", "dog"]))
@@ -127,12 +127,12 @@ extension EditorWindowTests {
             client.replaceCharacters(in: range, with: "owl")
         }
         client.didReplaceCharacters()
-        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 2) && list.selection == nil)
+        #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 2) && list.engine.selection == nil)
         // Undo and redo put them back selected alike.
         editing.controller.undoManager.undo()
-        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 2))
+        #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 2))
         editing.controller.undoManager.redo()
-        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 2))
+        #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 2))
     }
 
     /// Replace All touching nothing in the block with the keyboard (its All button leaves the keyboard there) leaves its

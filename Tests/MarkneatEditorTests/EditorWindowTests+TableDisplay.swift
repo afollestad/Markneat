@@ -25,7 +25,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.sixColumnTable)
         defer { editing.close() }
         let rows = [0, 2, 3, 4]
-        #expect(rows.allSatisfy { editing.list.mounted[$0]?.view.host == nil })
+        #expect(rows.allSatisfy { editing.list.engine.mounted[$0]?.view.textBlock.host == nil })
         let word = "abcdefghijkl"
         editing.place(3, 2)
         switch overflowing {
@@ -45,14 +45,14 @@ extension EditorWindowTests {
             editing.list.setTheme(EditorTheme(textSize: 24, accent: Self.accent))
         }
         let view = try #require(editing.focused)
-        #expect(rows.allSatisfy { editing.list.mounted[$0]?.view.host != nil })
-        #expect(editing.list.mounted[3]?.view === view)
+        #expect(rows.allSatisfy { editing.list.engine.mounted[$0]?.view.textBlock.host != nil })
+        #expect(editing.list.engine.mounted[3]?.view.textBlock === view)
         let typed = overflowing == .typing ? word : ""
         #expect(editing.caret == DocumentPosition(index: 3, offset: 2 + typed.utf16.count))
         editing.type("!")
         #expect(editing.text(3).hasPrefix("v1" + typed + "!"))
         // It scrolls as one with the other rows.
-        try #require(editing.list.mounted[2]?.view.host).scroll(toX: 40)
+        try #require(editing.list.engine.mounted[2]?.view.textBlock.host).scroll(toX: 40)
         #expect(view.host?.contentView.bounds.minX == 40)
         Self.expectTiled(editing.list)
     }
@@ -76,28 +76,28 @@ extension EditorWindowTests {
         }
         list.contentView.scroll(to: .zero)
         list.reflectScrolledClipView(list.contentView)
-        #expect((0..<list.index.count).allSatisfy(list.index.isMeasured))
+        #expect((0..<list.engine.index.count).allSatisfy(list.engine.index.isMeasured))
 
         // The first column, widened, narrows the second, whose text wraps onto more lines.
         editing.place(2, 2)
         editing.type(String(repeating: "wide", count: 12))
-        list.scroll(toLeaf: 40)
-        #expect(list.mounted[2] != nil && list.contentView.bounds.minY > 400)
+        list.engine.scroll(toLeaf: 40)
+        #expect(list.engine.mounted[2] != nil && list.contentView.bounds.minY > 400)
         if changingAccent {
             list.setTheme(EditorTheme(textSize: 14, accent: .systemTeal))
         }
         #expect(try Self.offScreenRows(list).filter { abs($0.indexed - $0.laidOut) > 1 }.count > 40)
         // Once the view is left alone, out from the view, a batch at a time.
         for _ in 0..<50 {
-            guard let batch = list.prefetch else {
+            guard let batch = list.engine.prefetch else {
                 break
             }
             await batch.value
         }
-        #expect(list.prefetch == nil)
+        #expect(list.engine.prefetch == nil)
         let measured = try Self.offScreenRows(list)
         #expect(measured.count > 50)
-        #expect(measured.allSatisfy { list.index.isMeasured($0.item) && abs($0.indexed - $0.laidOut) <= 1 })
+        #expect(measured.allSatisfy { list.engine.index.isMeasured($0.item) && abs($0.indexed - $0.laidOut) <= 1 })
     }
 
     /// Rows measured off screen in columns that fit are measured again once the view is left alone after a larger text
@@ -117,11 +117,11 @@ extension EditorWindowTests {
             list.reflectScrolledClipView(list.contentView)
             position += 200
         }
-        list.scroll(toLeaf: farBelow ? 0 : 40)
-        #expect((0..<list.index.count).allSatisfy(list.index.isMeasured))
+        list.engine.scroll(toLeaf: farBelow ? 0 : 40)
+        #expect((0..<list.engine.index.count).allSatisfy(list.engine.index.isMeasured))
         let first = farBelow ? 300 : 0
         func tableRows() throws -> [OffScreenHeight] {
-            try Self.offScreenRows(list).filter { list.index.leaf(ofItem: $0.item) >= first }
+            try Self.offScreenRows(list).filter { list.engine.index.leaf(ofItem: $0.item) >= first }
         }
         #expect(try tableRows().allSatisfy { abs($0.indexed - $0.laidOut) <= 1 })
 
@@ -134,15 +134,15 @@ extension EditorWindowTests {
         }
         #expect(try tableRows().filter { abs($0.indexed - $0.laidOut) > 1 }.count > 40)
         for _ in 0..<50 {
-            guard let batch = list.prefetch else {
+            guard let batch = list.engine.prefetch else {
                 break
             }
             await batch.value
         }
-        #expect(list.prefetch == nil)
+        #expect(list.engine.prefetch == nil)
         let measured = try tableRows()
         #expect(measured.count > 50)
-        #expect(measured.allSatisfy { list.index.isMeasured($0.item) && abs($0.indexed - $0.laidOut) <= 1 })
+        #expect(measured.allSatisfy { list.engine.index.isMeasured($0.item) && abs($0.indexed - $0.laidOut) <= 1 })
     }
 
     /// An unmounted item's height in the index, and as it lays out now.
@@ -153,13 +153,17 @@ extension EditorWindowTests {
     }
 
     static func offScreenRows(_ list: BlockListView) throws -> [OffScreenHeight] {
-        let document = try #require(list.document)
-        let geometry = list.columnGeometry()
-        return (0..<list.index.count).filter { list.mounted[$0] == nil }.map { item in
-            let request = list.prefetchRequest(for: item, document, geometry)
-            let block = request.render(in: document, theme: list.theme, images: list.imageContext)
+        let document = try #require(list.engine.document)
+        let geometry = list.engine.columnGeometry()
+        return (0..<list.engine.index.count).filter { list.engine.mounted[$0] == nil }.map { item in
+            let request = list.engine.prefetchRequest(for: item, document, geometry)
+            let block = request.render(in: document, theme: list.theme, images: list.engine.imageContext)
             let laidOut = Double(BlockMeasurer.measure(block, width: request.width).height)
-            return OffScreenHeight(item: item, indexed: list.index.height(ofItem: item) - list.index.gap(ofItem: item), laidOut: laidOut)
+            return OffScreenHeight(
+                item: item,
+                indexed: list.engine.index.height(ofItem: item) - list.engine.index.gap(ofItem: item),
+                laidOut: laidOut
+            )
         }
     }
 
@@ -172,24 +176,24 @@ extension EditorWindowTests {
             + "\n| " + (1...8).map { "value \($0)" }.joined(separator: " | ") + " |\n"
         let editing = Editing("Intro.\n\n" + wide)
         defer { editing.close() }
-        let host = try #require(editing.list.mounted[1]?.view.host)
+        let host = try #require(editing.list.engine.mounted[1]?.view.textBlock.host)
         host.scroll(toX: 80)
         host.textView.setFrameSize(NSSize(width: host.frame.width, height: host.textView.frame.height))
         let reloaded = MarkdownParser.parse(SourceBuffer("- item\n\nIntro.\n\n" + wide)).adoptingIdentities(from: editing.document)
         editing.list.setDocument(reloaded)
-        #expect(editing.list.mounted[2]?.view.host?.contentView.bounds.minX == 80)
-        #expect(editing.list.mounted[4]?.view.host?.contentView.bounds.minX == 80)
-        editing.list.unmountAll()
-        editing.list.tileBlocks()
-        #expect(editing.list.mounted[2]?.view.host?.contentView.bounds.minX == 80)
-        #expect(editing.list.mounted[4]?.view.host?.contentView.bounds.minX == 80)
+        #expect(editing.list.engine.mounted[2]?.view.textBlock.host?.contentView.bounds.minX == 80)
+        #expect(editing.list.engine.mounted[4]?.view.textBlock.host?.contentView.bounds.minX == 80)
+        editing.list.engine.unmountAll()
+        editing.list.engine.tileBlocks()
+        #expect(editing.list.engine.mounted[2]?.view.textBlock.host?.contentView.bounds.minX == 80)
+        #expect(editing.list.engine.mounted[4]?.view.textBlock.host?.contentView.bounds.minX == 80)
 
         let end = (editing.text(4) as NSString).length
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 4, offset: end))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "- item\n\nIntro.\n")
         editing.list.undo()
-        #expect(editing.list.mounted[2]?.view.host?.contentView.bounds.minX == 80)
+        #expect(editing.list.engine.mounted[2]?.view.textBlock.host?.contentView.bounds.minX == 80)
     }
 
     /// A selection extended to the document's end, or past it, ends at the end of a last table's header rather than on
@@ -200,7 +204,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 0)
         editing.press(#selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)))
-        #expect(editing.list.selection?.focus == DocumentPosition(index: 1, offset: 3))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 3))
         let below = NSPoint(x: 100, y: editing.list.canvas.frame.height - 1)
         #expect(editing.list.position(at: below) == DocumentPosition(index: 1, offset: 3))
     }
@@ -216,8 +220,8 @@ extension EditorWindowTests {
         let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
         defer { editing.close() }
         let list = editing.list
-        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
-        let natural = { (leaf: Int) in list.rowWidths(ofLeaf: leaf, in: editing.document)[1] }
+        let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
+        let natural = { (leaf: Int) in list.engine.rowWidths(ofLeaf: leaf, in: editing.document)[1] }
         let wide = try column()
         #expect(wide >= natural(122) && natural(122) > natural(100) + 40)
 
@@ -236,12 +240,12 @@ extension EditorWindowTests {
     @Test
     func rowsAddedOrTakenAwayResampleALongTable() throws {
         // The sample's last body row: the header is one of its rows.
-        let last = BlockListView.sampledTableRows - 2
+        let last = BlockListEngine.sampledTableRows - 2
         let rows = (0..<250).map { "| r\($0) | \($0 == last ? "the widest cell of all" : "v") |\n" }.joined()
         let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
         defer { editing.close() }
         let list = editing.list
-        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let wide = try column()
         editing.place(7, 0)
         list.applyTableCommand(.addRowAbove)
@@ -260,25 +264,25 @@ extension EditorWindowTests {
         #expect(editing.text(201) == "\t")
         editing.place(201, 1)
         editing.type("typed far down the table")
-        #expect(try column() >= list.rowWidths(ofLeaf: 201, in: editing.document)[1])
+        #expect(try column() >= list.engine.rowWidths(ofLeaf: 201, in: editing.document)[1])
         #expect(try column() > narrow + 40)
     }
 
     /// A table whose rows its sample holds all of, given one more below them, sizes its columns from that row too.
     @Test
     func aRowAddedPastAFullSampleSizesItsColumn() throws {
-        let count = BlockListView.sampledTableRows - 1
+        let count = BlockListEngine.sampledTableRows - 1
         let rows = (0..<count).map { "| r\($0) | v |\n" }.joined()
         let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
         defer { editing.close() }
         let list = editing.list
-        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let narrow = try column()
         editing.place(count + 1, 0)
         list.applyTableCommand(.addRowBelow)
         editing.place(count + 2, 1)
         editing.type("typed past the sample")
-        #expect(try column() >= list.rowWidths(ofLeaf: count + 2, in: editing.document)[1])
+        #expect(try column() >= list.engine.rowWidths(ofLeaf: count + 2, in: editing.document)[1])
         #expect(try column() > narrow + 40)
     }
 
@@ -286,12 +290,12 @@ extension EditorWindowTests {
     /// text goes: the sample measures it, and its old widths go with it.
     @Test
     func aWideRowBackInTheSampleNarrowsItsColumnAsItShortens() throws {
-        let last = BlockListView.sampledTableRows - 2
+        let last = BlockListEngine.sampledTableRows - 2
         let rows = (0..<250).map { "| r\($0) | \($0 == last ? "the widest cell of all" : "v") |\n" }.joined()
         let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
         defer { editing.close() }
         let list = editing.list
-        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let wide = try column()
         editing.place(7, 0)
         list.applyTableCommand(.addRowAbove)
@@ -311,13 +315,13 @@ extension EditorWindowTests {
     /// rows they push past the sample land below those put back there, and one of them may run longest.
     @Test
     func rowsPutBackOnBothSidesOfTheSampleResampleALongTable() throws {
-        let sampled = BlockListView.sampledTableRows
+        let sampled = BlockListEngine.sampledTableRows
         let widest = sampled + 10
         let rows = (0..<250).map { "| r\($0) | \($0 == widest ? "the widest cell of all" : "v") |\n" }.joined()
         let editing = Editing("| a | b |\n| --- | --- |\n" + rows)
         defer { editing.close() }
         let list = editing.list
-        let column = { try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width)).columns[1] }
+        let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let wide = try column()
         // Rows from below the sample's edge to past it go, taking the widest row into the sample.
         let firstGone = sampled - 3

@@ -11,13 +11,15 @@ extension BlockListView {
 
     /// Shows the handle for the image under `point` (in the canvas), or hides it when there's none.
     func updateImageTarget(at point: NSPoint?) {
-        guard let point, isEditable, imageOverlay?.preview == nil, let document else {
+        guard let point, isEditable, imageOverlay?.preview == nil, let document = engine.document else {
             setImageTarget(nil)
             return
         }
-        for block in mounted.values where block.view.frameInList.insetBy(dx: -8, dy: -8).contains(point) {
+        for block in engine.mounted.values where block.view.textBlock.frameInList.insetBy(dx: -8, dy: -8).contains(point) {
             let kind = document.leaves[block.leaf].kind
-            let resizable = Self.isInline(kind) ? block.view.isEditable : kind == .htmlBlock && showsRendered(document.leaves[block.leaf])
+            let resizable = BlockListEngine.isInline(kind)
+            ? block.view.isEditable
+            : kind == .htmlBlock && engine.showsRendered(document.leaves[block.leaf])
             guard resizable, let target = imageTarget(in: block, at: point, document), canResize(target, kind: kind) else {
                 continue
             }
@@ -29,7 +31,7 @@ extension BlockListView {
 
     /// Finds the image under the pointer again once blocks have moved or been shown afresh (an edit, an undo, a
     /// scroll), so the outline never stays where an image was, or under a block mounted over it.
-    func refreshImageTarget() {
+    package func refreshImageTarget() {
         #if DEBUG
         if controller?.showsImageHandle == true, imageOverlay?.preview == nil {
             showFirstImageHandle()
@@ -45,14 +47,14 @@ extension BlockListView {
     #if DEBUG
     /// The handle on the first loaded image on screen, for a demo's screenshot.
     private func showFirstImageHandle() {
-        guard let document else {
+        guard let document = engine.document else {
             return
         }
-        for item in mounted.keys.sorted() {
-            guard let block = mounted[item], let frame = Self.firstImageFrame(in: block.view) else {
+        for item in engine.mounted.keys.sorted() {
+            guard let block = engine.mounted[item], let frame = Self.firstImageFrame(in: block.view.textBlock) else {
                 continue
             }
-            let point = block.view.convert(NSPoint(x: frame.midX, y: frame.midY), to: canvas)
+            let point = block.view.textBlock.convert(NSPoint(x: frame.midX, y: frame.midY), to: canvas)
             if let target = imageTarget(in: block, at: point, document) {
                 setImageTarget(target)
                 return
@@ -92,10 +94,10 @@ extension BlockListView {
         }
         let start = canvas.convert(event.locationInWindow, from: nil)
         let aspect = target.rect.height / max(target.rect.width, 1)
-        let pressedGeneration = generation
+        let pressedGeneration = engine.generation
         var width = target.rect.width
         followPress({ [self] event in
-            guard event.type != .leftMouseUp, generation == pressedGeneration else {
+            guard event.type != .leftMouseUp, engine.generation == pressedGeneration else {
                 return false
             }
             guard event.type != .periodic else {
@@ -111,7 +113,7 @@ extension BlockListView {
             return true
         }, then: { [self] in
             overlay.preview = nil
-            guard generation == pressedGeneration, abs(width - target.rect.width) >= 1 else {
+            guard engine.generation == pressedGeneration, abs(width - target.rect.width) >= 1 else {
                 return
             }
             resizeImage(target, width: Int(width), height: Int(Self.height(width, aspect)))
@@ -125,7 +127,7 @@ extension BlockListView {
         guard target.htmlImage == nil else {
             return true
         }
-        guard case .inline(let content) = shownContent(of: target.leaf), let document else {
+        guard case .inline(let content) = shownContent(of: target.leaf), let document = engine.document else {
             return false
         }
         return content.canResizeImage(at: target.offset, in: kind, opensTaskItem: document.opensTaskItem(at: target.leaf))
@@ -141,12 +143,12 @@ extension BlockListView {
     /// image in a block that can't hold one once it's resized (rendered HTML) selects its block, as redo does, and undo
     /// too where it couldn't before: the caret they otherwise leave at a block's start would show its source.
     func resizeImage(_ target: ImageResizeTarget, width: Int, height: Int) {
-        guard let document, target.leaf < document.leaves.count, document.leaves[target.leaf].id == target.block else {
+        guard let document = engine.document, target.leaf < document.leaves.count, document.leaves[target.leaf].id == target.block else {
             NSSound.beep()
             return
         }
         let caret = caretPosition()
-        let blocks = blockSelection
+        let blocks = engine.blockSelection
         let alone = BlockSelection(anchor: target.leaf, focus: target.leaf)
         // What undo selects: the blocks selected, or with no caret, the image's block if it can't hold one as it is now.
         let noted = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil)
@@ -157,7 +159,7 @@ extension BlockListView {
                 NSSound.beep()
                 return
             }
-            resized = commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
+            resized = engine.commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
                 document.resizeImage(number: number, source: target.source, inHTMLBlockAt: target.leaf, width: width, height: height)
             }
         } else {
@@ -165,7 +167,7 @@ extension BlockListView {
                 NSSound.beep()
                 return
             }
-            resized = commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
+            resized = engine.commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
                 // The target's offset is in the view's offsets.
                 reconcile([target.leaf], in: &document)
                 document.resizeImage(at: target.offset, inLeaf: target.leaf, width: width, height: height)
@@ -176,7 +178,7 @@ extension BlockListView {
         }
         if let caret, caret.index == target.leaf {
             keepKeyboard(at: caret)
-        } else if blockSelection == nil, let selected = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil) {
+        } else if engine.blockSelection == nil, let selected = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil) {
             // Read again: an image alone in its paragraph is an HTML block now.
             selectBlocks(selected, revealing: false)
         }
@@ -187,9 +189,9 @@ extension BlockListView {
     /// (an image alone, now an HTML block's tag), the block is selected, as a click on a divider selects it. Either way,
     /// the next ↑ or ↓ starts from where the caret is now, as after any edit, not the column a run of them kept.
     private func keepKeyboard(at caret: DocumentPosition) {
-        stickyX = nil
+        engine.stickyX = nil
         if holdsCaret(caret.index) {
-            restoreCaret(at: caret)
+            engine.restoreCaret(at: caret)
         } else {
             selectBlocks(BlockSelection(anchor: caret.index, focus: caret.index), revealing: false)
         }
@@ -220,7 +222,7 @@ extension BlockListView {
 
     /// The loaded image in `block` under `point`, with room around it for the handle.
     private func imageTarget(in block: MountedBlock, at point: NSPoint, _ document: MarkdownDocument) -> ImageResizeTarget? {
-        let view = block.view
+        let view = block.view.textBlock
         guard let storage = view.textStorage, let container = view.textContainer else {
             return nil
         }

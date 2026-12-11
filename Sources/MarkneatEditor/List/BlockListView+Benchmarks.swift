@@ -1,4 +1,5 @@
 import AppKit
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 
 /// What the scroll benchmark (`Sources/MarkneatBenchmarks`) reads to time frames and catch layout artifacts. Behind an
@@ -28,19 +29,6 @@ public struct BlockListLayout {
     public let measuredCount: Int
 }
 
-/// Running totals since the view was made.
-@_spi(Benchmarks)
-public struct BlockListStatistics {
-    /// Views filled with a block, and blocks laid out on the main actor: fills, re-wraps, and the block an edit, a
-    /// composition, or an image changed, measured where it is (`TextBlockView.layOut(width:)` counts them all).
-    public internal(set) var mounts = 0
-    public internal(set) var layouts = 0
-    /// Front matter headers measured (`BlockListView.frontMatterHeaderHeight(width:)`).
-    public internal(set) var frontMatterMeasures = 0
-    /// Whether a prefetch batch near the view is still measuring off the main actor.
-    public internal(set) var prefetching = false
-}
-
 @_spi(Benchmarks)
 extension BlockListView {
     /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for typing and commands, checking spelling
@@ -54,15 +42,15 @@ extension BlockListView {
     /// Puts the caret at the end of the first paragraph on screen (with none, of the first table row's last cell),
     /// returning whether there was one.
     public func placeCaretInVisibleParagraph() -> Bool {
-        guard let document else {
+        guard let document = engine.document else {
             return false
         }
         let visible = contentView.bounds
-        let shown = mounted.sorted { $0.key < $1.key }.map(\.value).filter { block in
-            block.view.frameInList.intersects(visible) && block.view.isEditable
+        let shown = engine.mounted.sorted { $0.key < $1.key }.map(\.value).filter { block in
+            block.view.textBlock.frameInList.intersects(visible) && block.view.textBlock.isEditable
         }
         // A table's row, its last cell's end, where a table fills the view.
-        let paragraph = shown.first { document.leaves[$0.leaf].kind == .paragraph } ?? shown.first { $0.view.tableLook != nil }
+        let paragraph = shown.first { document.leaves[$0.leaf].kind == .paragraph } ?? shown.first { $0.view.textBlock.tableLook != nil }
         guard let paragraph else {
             return false
         }
@@ -99,7 +87,7 @@ extension BlockListView {
 
     /// Puts the caret `offset` into `leaf` (at most its end), scrolled into view, returning whether a block took it.
     public func placeCaret(inLeaf leaf: Int, offset: Int) -> Bool {
-        guard let document, leaf < document.leaves.count else {
+        guard let document = engine.document, leaf < document.leaves.count else {
             return false
         }
         placeCaret(at: DocumentPosition(index: leaf, offset: min(offset, document.content(at: leaf).length)))
@@ -134,7 +122,7 @@ extension BlockListView {
 
     /// Every match for `target` in the text find searches, block by block, as the find bar finds them.
     public func findMatches(of target: String) -> [NSRange] {
-        guard let document else {
+        guard let document = engine.document else {
             return []
         }
         let text = DocumentText(document)
@@ -173,19 +161,19 @@ extension BlockListView {
     /// Takes leaf `leaf`'s block by its handle, as `trackHandle` does once the pointer has moved, or `nil` with no
     /// document or no such leaf.
     public func pressHandle(ofLeaf leaf: Int) -> HandleDrag? {
-        guard let document, leaf < document.leaves.count else {
+        guard let document = engine.document, leaf < document.leaves.count else {
             return nil
         }
         let unit = document.moveUnit(at: leaf)
         beginDragging(unit)
-        return HandleDrag(unit: unit, facts: document.dragFacts(for: unit), startX: columnGeometry().leading)
+        return HandleDrag(unit: unit, facts: document.dragFacts(for: unit), startX: engine.columnGeometry().leading)
     }
 
     /// A step of `drag`, the pointer `fraction` of the way down the document, where scrolling past the view's edge takes
     /// it: returns whether there's somewhere to drop.
     public func dragHandle(_ drag: HandleDrag, toFraction fraction: Double) -> Bool {
-        let geometry = columnGeometry()
-        let point = NSPoint(x: drag.startX, y: geometry.top + CGFloat(index.totalHeight * fraction))
+        let geometry = engine.columnGeometry()
+        let point = NSPoint(x: drag.startX, y: geometry.top + CGFloat(engine.index.totalHeight * fraction))
         return dragStep(drag.unit, to: point, startX: drag.startX, facts: drag.facts) != nil
     }
 
@@ -196,42 +184,42 @@ extension BlockListView {
 
     /// The document as the view has it now, edits included.
     public var shownDocument: MarkdownDocument? {
-        document
+        engine.document
     }
 
     public var statistics: BlockListStatistics {
-        var statistics = counters
+        var statistics = engine.counters
         // Only measuring near the view: an idle batch can wait a while, and isn't what settling a jump waits for.
-        statistics.prefetching = prefetch != nil && !isIdlePrefetch
+        statistics.prefetching = engine.prefetch != nil && !engine.isIdlePrefetch
         return statistics
     }
 
     public func layoutSnapshot() -> BlockListLayout {
-        let geometry = columnGeometry()
-        let items = mounted.keys.sorted().compactMap { item -> BlockListLayout.Item? in
-            guard let block = mounted[item] else {
+        let geometry = engine.columnGeometry()
+        let items = engine.mounted.keys.sorted().compactMap { item -> BlockListLayout.Item? in
+            guard let block = engine.mounted[item] else {
                 return nil
             }
             return BlockListLayout.Item(
                 item: item,
-                frame: block.view.frameInList,
-                slotTop: geometry.top + CGFloat(index.y(ofItem: item)),
-                slotBottom: geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item)),
-                isMeasured: index.isMeasured(item),
-                view: ObjectIdentifier(block.view)
+                frame: block.view.textBlock.frameInList,
+                slotTop: geometry.top + CGFloat(engine.index.y(ofItem: item)),
+                slotBottom: geometry.top + CGFloat(engine.index.y(ofItem: item) + engine.index.height(ofItem: item)),
+                isMeasured: engine.index.isMeasured(item),
+                view: ObjectIdentifier(block.view.textBlock)
             )
         }
         var measured = 0
-        for entry in index.entries where index.isMeasured(entry) {
+        for entry in engine.index.entries where engine.index.isMeasured(entry) {
             measured += 1
         }
         return BlockListLayout(
             visible: contentView.bounds,
             documentHeight: canvas.frame.height,
             contentTop: geometry.top,
-            contentBottom: geometry.top + CGFloat(index.totalHeight),
+            contentBottom: geometry.top + CGFloat(engine.index.totalHeight),
             items: items,
-            itemCount: index.count,
+            itemCount: engine.index.count,
             measuredCount: measured
         )
     }

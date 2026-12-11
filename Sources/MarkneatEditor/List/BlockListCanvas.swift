@@ -69,7 +69,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     /// The document takes the keyboard when clicked, so the scroll keys move through it.
     override var acceptsFirstResponder: Bool { true }
 
-    /// A click below the last block puts the caret there (`BlockListView.clickedBelowLastBlock()`); anywhere else,
+    /// A click below the last block puts the caret there (`BlockListEngine.clickedBelowLastBlock()`); anywhere else,
     /// as in a block that doesn't take typing, starts a selection from the nearest place (`trackSelection`), or takes
     /// the keyboard for scrolling unless a block has it.
     override func mouseDown(with event: NSEvent) {
@@ -87,14 +87,14 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             list.toggleTask(atLeaf: box.leaf, depth: box.depth)
             return
         }
-        if list.isEditable, point.y > list.contentBottom, !event.modifierFlags.contains(.shift) {
-            list.clickedBelowLastBlock()
+        if list.isEditable, point.y > list.engine.contentBottom, !event.modifierFlags.contains(.shift) {
+            list.engine.clickedBelowLastBlock()
             return
         }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         // A repeat press keeps the caret the first one placed: taken by the canvas, typing would go nowhere.
         let keepsCaret = event.clickCount > 1 && modifiers.isEmpty && (window?.firstResponder as? TextBlockView)?.list === list
-        if event.clickCount == 1, modifiers.isEmpty, list.document != nil {
+        if event.clickCount == 1, modifiers.isEmpty, list.engine.document != nil {
             list.trackSelection(from: event, extending: event.modifierFlags.contains(.shift))
         } else if !keepsCaret {
             window?.makeFirstResponder(self)
@@ -234,7 +234,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     /// While the canvas has the keyboard (a selection across blocks, whole blocks), its menu is the Format and Insert
     /// items, the clipboard's, and Writing Tools'.
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard list?.selection != nil || list?.blockSelection != nil else {
+        guard list?.engine.selection != nil || list?.engine.blockSelection != nil else {
             return nil
         }
         let menu = NSMenu()
@@ -300,12 +300,12 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             doCommand(by: #selector(NSResponder.insertNewline(_:)))
             return
         }
-        if let list, list.selection?.isEmpty == false {
+        if let list, list.engine.selection?.isEmpty == false {
             let text = (insertString as? String) ?? (insertString as? NSAttributedString)?.string ?? ""
             list.typeOverSelection(text, event: NSApp.currentEvent)
             return
         }
-        guard (insertString as? String) == " ", list?.blockSelection == nil else {
+        guard (insertString as? String) == " ", list?.engine.blockSelection == nil else {
             NSSound.beep()
             return
         }
@@ -359,7 +359,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             return
         }
         let clip = list.contentView
-        let limits = list.scrollLimits
+        let limits = list.engine.scrollLimits
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(position, limits.lower), limits.upper)))
         list.reflectScrolledClipView(clip)
     }
@@ -473,28 +473,4 @@ extension BlockListCanvas {
             outline.stroke()
         }
     }
-}
-
-/// What the canvas highlights: the list's text selection, or its selected blocks.
-enum SelectionHighlight: Equatable {
-    case none
-    case text([NSRect])
-    case blocks(NSRect)
-
-    var rects: [NSRect] {
-        switch self {
-        case .none: []
-        case .text(let rects): rects
-        case .blocks(let rect): [rect]
-        }
-    }
-}
-
-/// One piece of container chrome, in canvas coordinates.
-enum BlockChrome: Equatable {
-    case quoteBar(NSRect)
-    /// A list marker, drawn to end at `trailing` with its baseline on the item's first line.
-    case marker(String, trailing: CGFloat, baseline: CGFloat)
-    /// A task item's box, which a click checks or unchecks: the item at `depth` in leaf `leaf`'s path.
-    case checkbox(NSRect, checked: Bool, leaf: Int, depth: Int)
 }

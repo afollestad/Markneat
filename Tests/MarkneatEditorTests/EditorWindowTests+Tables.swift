@@ -16,12 +16,12 @@ extension EditorWindowTests {
     func tableRowsShareTheirColumns() throws {
         let editing = Editing(Self.tableMarkdown)
         defer { editing.close() }
-        let rows = [1, 3, 4].compactMap { editing.list.mounted[$0]?.view }
+        let rows = [1, 3, 4].compactMap { editing.list.engine.mounted[$0]?.view.textBlock }
         #expect(rows.count == 3)
         let layouts = Set(rows.compactMap { $0.tableLook.map { "\($0.layout.columns)" } })
         #expect(layouts.count == 1)
         #expect(rows[0].tableLook?.isHeader == true && rows[1].tableLook?.isHeader == false)
-        let delimiter = try #require(editing.list.mounted[2])
+        let delimiter = try #require(editing.list.engine.mounted[2])
         #expect(delimiter.height == 0)
         #expect(abs(rows[0].frameInList.maxY - rows[1].frameInList.minY) < 0.5)
         #expect(rows.last?.isLastTableRow == true && rows.first?.isLastTableRow == false)
@@ -129,21 +129,21 @@ extension EditorWindowTests {
         editing.place(4, 8)
         editing.press(#selector(NSResponder.moveRightAndModifySelection(_:)))
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveRightAndModifySelection(_:)))
-        let selection = try #require(editing.list.selection)
+        let selection = try #require(editing.list.engine.selection)
         #expect(selection.start == DocumentPosition(index: 4, offset: 0))
         #expect(selection.end == DocumentPosition(index: 5, offset: 1))
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveLeftAndModifySelection(_:)))
-        #expect(editing.list.selection?.end == DocumentPosition(index: 5, offset: 0))
+        #expect(editing.list.engine.selection?.end == DocumentPosition(index: 5, offset: 0))
         // Back over the row, which was taken whole from its start: nothing's left selected.
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveLeftAndModifySelection(_:)))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         // Up through the table, row by row, past the delimiter row, which shows nothing to stop on.
         editing.place(5, 0)
         editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
         var starts: [Int] = []
         for _ in 0..<3 {
             editing.list.canvas.doCommand(by: #selector(NSResponder.moveUpAndModifySelection(_:)))
-            starts.append(editing.list.selection?.start.index ?? -1)
+            starts.append(editing.list.engine.selection?.start.index ?? -1)
         }
         #expect(starts == [3, 1, 0])
     }
@@ -221,7 +221,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.tableMarkdown)
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 4, offset: 2), focus: DocumentPosition(index: 3, offset: 2), natively: false)
-        let selection = try #require(editing.list.selection)
+        let selection = try #require(editing.list.engine.selection)
         #expect(selection.start == DocumentPosition(index: 3, offset: 0))
         #expect(selection.end == DocumentPosition(index: 4, offset: 8))
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 3, offset: 1), natively: false)
@@ -314,19 +314,19 @@ extension EditorWindowTests {
     func columnsWidenAndAWideTableScrollsAsOne() throws {
         let editing = Editing(Self.tableMarkdown)
         defer { editing.close() }
-        let before = try #require(editing.list.mounted[4]?.view.tableLook?.layout.columns.first)
+        let before = try #require(editing.list.engine.mounted[4]?.view.textBlock.tableLook?.layout.columns.first)
         editing.place(3, 6)
         editing.type(" and more apples")
-        let after = try #require(editing.list.mounted[4]?.view.tableLook?.layout.columns.first)
+        let after = try #require(editing.list.engine.mounted[4]?.view.textBlock.tableLook?.layout.columns.first)
         #expect(after > before)
-        #expect(editing.list.mounted[3]?.view.tableLook?.layout.columns.first == after)
+        #expect(editing.list.engine.mounted[3]?.view.textBlock.tableLook?.layout.columns.first == after)
 
         let wide = "| " + (1...8).map { "Column \($0)" }.joined(separator: " | ") + " |\n|" + String(repeating: " --- |", count: 8) + "\n| "
             + (1...8).map { "value \($0)" }.joined(separator: " | ") + " |\n"
         let table = Editing(wide)
         defer { table.close() }
-        let header = try #require(table.list.mounted[0]?.view.host)
-        let body = try #require(table.list.mounted[2]?.view.host)
+        let header = try #require(table.list.engine.mounted[0]?.view.textBlock.host)
+        let body = try #require(table.list.engine.mounted[2]?.view.textBlock.host)
         #expect(header.textView.frame.width > header.frame.width)
         header.scroll(toX: 80)
         #expect(body.contentView.bounds.minX == 80)

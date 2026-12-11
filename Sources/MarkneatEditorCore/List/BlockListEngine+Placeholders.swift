@@ -1,12 +1,11 @@
-import AppKit
 import MarkneatKit
 
 /// The empty paragraph the caret gets at the document's end where no block there takes it: in an empty document, and
 /// after code, a table, a divider, or an image (a click below it, ↓ or ⌘Return out of it, `leaveBlock(at:)`).
-extension BlockListView {
+extension BlockListEngine {
     /// Gives an empty document a paragraph, so the caret has a block to go to: no undo step, which would leave the
     /// document no block for the caret, and nothing in the file until it's typed in.
-    func ensureABlock() {
+    package func ensureABlock() {
         guard let document, document.leaves.isEmpty else {
             return
         }
@@ -22,7 +21,7 @@ extension BlockListView {
     /// The containers are read in the document the edit is made to, not this view's: after a save, which renumbers lists
     /// (an item's text column moving), the view's still has them as they were.
     @discardableResult
-    func addPlaceholder(inLastBlock: Bool, named name: String) -> Int? {
+    package func addPlaceholder(inLastBlock: Bool, named name: String) -> Int? {
         guard let document else {
             return nil
         }
@@ -36,7 +35,7 @@ extension BlockListView {
 
     /// A click below the last block: the caret goes to its end, or, after a block that doesn't take typing at its end
     /// (code, a table, a divider, an image), to a paragraph made there (`addPlaceholder(inLastBlock:named:)`).
-    func clickedBelowLastBlock() {
+    package func clickedBelowLastBlock() {
         ensureABlock()
         guard let document, let last = document.leaves.last else {
             return
@@ -45,11 +44,11 @@ extension BlockListView {
         // An image alone in its paragraph shows as a block of its own, which typing after would join.
         let isImageBlock = if case .inline(let content) = document.content(at: lastIndex) { content.isLoneImage } else { false }
         if Self.isInline(last.kind), !isImageBlock {
-            placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
+            host.placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
             return
         }
         if let added = addPlaceholder(inLastBlock: false, named: "Typing") {
-            placeCaret(at: DocumentPosition(index: added, offset: 0))
+            host.placeCaret(at: DocumentPosition(index: added, offset: 0))
         }
     }
 }

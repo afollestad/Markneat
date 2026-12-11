@@ -198,7 +198,7 @@ extension EditorWindowTests {
         let afterEscape = try #require(editing.list.insert([.file(slow)]))
         try await waitUntil { hold.state.holding == 3 }
         editing.list.escape(in: try #require(editing.focused))
-        #expect(editing.list.blockSelection != nil)
+        #expect(editing.list.engine.blockSelection != nil)
         hold.letGo()
         #expect(await afterEscape.value)
         #expect(editing.markdown == "Before ![slow](assets/slow-2.png)![slow](assets/slow.png)![near](near.png)after.\n\n```\ncode\n```\n")

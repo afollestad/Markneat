@@ -56,7 +56,7 @@ extension EditBenchmark {
     }
 
     /// A table of `tableRows` rows whose columns have room to widen in the window, its fourth row's last cell its
-    /// column's widest (leaf 6), among the rows its columns are sized from (`BlockListView.sampledTableRows`): each key
+    /// column's widest (leaf 6), among the rows its columns are sized from (`BlockListEngine.sampledTableRows`): each key
     /// typed there widens the column, and every row on screen with it.
     private static func widestCellTable() -> String {
         let rows = (0..<tableRows).map { $0 == 3 ? "| Row 3 | The widest value |" : "| Row \($0) | Value \($0) |" }

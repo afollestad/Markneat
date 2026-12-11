@@ -20,7 +20,7 @@ extension EditorWindowTests {
         let bar = try #require(editing.list.findBarView)
         let search = try #require(Self.firstView(NSTextField.self, in: bar))
         try #require(editing.window.makeFirstResponder(search))
-        try #require(editing.list.selection == nil)
+        try #require(editing.list.engine.selection == nil)
     }
 
     /// A search from the find bar goes on from the selection in the block that last had the keyboard once that block has
@@ -31,8 +31,8 @@ extension EditorWindowTests {
         defer { editing.close() }
         let start = DocumentText(editing.document).start(ofLeaf: 1)
         try Self.selectThenFind(editing)
-        editing.list.scroll(toLeaf: 59)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 59)
+        editing.list.engine.tileBlocks()
         #expect(Self.view(editing, leaf: 1) == nil)
         #expect(editing.list.findClient.firstSelectedRange == NSRange(location: start + 1, length: 5))
         #expect(editing.controller.lastCaret() == DocumentPosition(index: 1, offset: 1))
@@ -68,18 +68,18 @@ extension EditorWindowTests {
             let reloaded = MarkdownParser.parse(SourceBuffer("Added.\n\n" + Self.paragraphs(60))).adoptingIdentities(from: editing.document)
             editing.list.setDocument(reloaded)
         } else {
-            editing.list.scroll(toLeaf: 59)
-            editing.list.tileBlocks()
+            editing.list.engine.scroll(toLeaf: 59)
+            editing.list.engine.tileBlocks()
             #expect(Self.view(editing, leaf: 1) == nil)
         }
-        let top = editing.list.visibleTop
+        let top = editing.list.engine.visibleTop
         editing.window.makeFirstResponder(nil)
         // Given the keyboard as Quick Open's give-back does: a view the pool gave back to the same block is returned as it is.
         let returned = editing.controller.keyboardReturn(for: responder)
         #expect(editing.window.makeFirstResponder(returned))
         #expect(editing.caret?.index == (reloading ? 2 : 1) && editing.focused?.selectedRange() == NSRange(location: 1, length: 5))
         #expect(editing.focused?.anchorLocation == 6)
-        #expect(editing.list.visibleTop == top)
+        #expect(editing.list.engine.visibleTop == top)
     }
 
     /// Replace with nothing found (AppKit replaces the selected range) over a selection scrolled away replaces it once,
@@ -91,13 +91,13 @@ extension EditorWindowTests {
         let editing = Editing(Self.paragraphs(60))
         defer { editing.close() }
         try Self.selectThenFind(editing)
-        editing.list.scroll(toLeaf: 59)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 59)
+        editing.list.engine.tileBlocks()
         let client = editing.list.findClient
         client.replaceCharacters(in: client.firstSelectedRange, with: "X")
         #expect(editing.text(1) == "PXaph 1 of filler text.")
         if reloading {
-            editing.list.setDocument(editing.list.document)
+            editing.list.setDocument(editing.list.engine.document)
         }
         client.replaceCharacters(in: client.firstSelectedRange, with: "Y")
         #expect(editing.text(1) == (reloading ? "PXaph 1 of filler text." : "PXYaph 1 of filler text."))
@@ -110,11 +110,11 @@ extension EditorWindowTests {
         let editing = Editing(Self.paragraphs(60))
         defer { editing.close() }
         try Self.selectThenFind(editing)
-        editing.list.scroll(toLeaf: 59)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 59)
+        editing.list.engine.tileBlocks()
         #expect(editing.controller.selectedWordCount() == nil)
-        editing.list.scroll(toLeaf: 0)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 0)
+        editing.list.engine.tileBlocks()
         let view = try #require(Self.view(editing, leaf: 1))
         #expect(editing.list.keyboardBlock === view)
         #expect(view.selectedRange() == NSRange(location: 1, length: 5) && view.anchorLocation == 6)
@@ -128,11 +128,11 @@ extension EditorWindowTests {
         let editing = Editing(Self.paragraphs(60))
         defer { editing.close() }
         try Self.selectThenFind(editing)
-        editing.list.scroll(toLeaf: 59)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 59)
+        editing.list.engine.tileBlocks()
         editing.list.selectFound(Self.match("filler", inLeaf: 55, editing))
-        editing.list.scroll(toLeaf: 0)
-        editing.list.tileBlocks()
+        editing.list.engine.scroll(toLeaf: 0)
+        editing.list.engine.tileBlocks()
         #expect(Self.view(editing, leaf: 1)?.selectedRange() == NSRange(location: 1, length: 0))
     }
 }

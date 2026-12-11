@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Copy, Cut, and Paste over whatever's selected: selected blocks, the list's selection across blocks, or a block's own
@@ -14,14 +15,14 @@ extension BlockListView {
 
     /// What Copy would copy now, or `nil` with nothing selected.
     func copiedContent() -> Copied? {
-        guard var document else {
+        guard var document = engine.document else {
             return nil
         }
-        if let blocks = blockSelection {
+        if let blocks = engine.blockSelection {
             return .fragment(document.fragment(blocks: blocks.range))
         }
         let range: (start: DocumentPosition, end: DocumentPosition)?
-        if let selection {
+        if let selection = engine.selection {
             range = selection.deletable(in: document, shownWhole: selectsWhole)
         } else {
             range = selectedRange().flatMap { $0.start < $0.end ? $0 : nil }
@@ -32,7 +33,7 @@ extension BlockListView {
         // The offsets are the views'.
         reconcile([range.start.index, range.end.index], in: &document)
         let kind = document.leaves[range.start.index].kind
-        if range.start.index == range.end.index, !Self.isInline(kind), kind.holdsText {
+        if range.start.index == range.end.index, !BlockListEngine.isInline(kind), kind.holdsText {
             return .text(document.content(at: range.start.index).asText.utf16Slice(range.start.offset..<range.end.offset))
         }
         return .fragment(document.fragment(from: range.start, to: range.end))
@@ -41,10 +42,10 @@ extension BlockListView {
     /// Whether something's selected to copy, found without building the copy, which for ⌘A in a large file is the
     /// whole document.
     var hasCopyableSelection: Bool {
-        if blockSelection != nil {
+        if engine.blockSelection != nil {
             return true
         }
-        if let selection {
+        if let selection = engine.selection {
             return !selection.isEmpty
         }
         return selectedRange().map { $0.start < $0.end } ?? false
@@ -79,9 +80,9 @@ extension BlockListView {
             return
         }
         copySelection()
-        if blockSelection != nil {
+        if engine.blockSelection != nil {
             deleteBlocks(named: "Cut")
-        } else if selection != nil {
+        } else if engine.selection != nil {
             deleteSelection(named: "Cut")
         } else if let range = selectedRange() {
             deleteRange(from: range.start, to: range.end, named: "Cut")
@@ -90,9 +91,9 @@ extension BlockListView {
 
     /// Edit ▸ Delete: the selected blocks, or the list's selection. (A block's own selection its text view deletes.)
     func deleteSelected() {
-        if blockSelection != nil {
+        if engine.blockSelection != nil {
             deleteBlocks(named: "Delete")
-        } else if selection != nil {
+        } else if engine.selection != nil {
             deleteSelection(named: "Delete")
         }
     }
@@ -100,7 +101,7 @@ extension BlockListView {
     /// Deletes from `start` to `end` as one undo step, with the caret where they were.
     private func deleteRange(from start: DocumentPosition, to end: DocumentPosition, named name: String) {
         var caret: DocumentPosition?
-        let committed = commitStructural(touching: start.index, named: name) { document in
+        let committed = engine.commitStructural(touching: start.index, named: name) { document in
             reconcile([start.index, end.index], in: &document)
             caret = document.delete(from: start, to: end)
         }
@@ -112,7 +113,7 @@ extension BlockListView {
     /// Paste: what's selected goes, and what's pasted goes in its place, as blocks that split the one they land in
     /// (`DocumentEdit.paste`). In a code block, or as Paste and Match Style (`asPlainText`), the text goes in as typed.
     func paste(asPlainText: Bool) {
-        guard isEditable, let document else {
+        guard isEditable, let document = engine.document else {
             NSSound.beep()
             return
         }
@@ -122,10 +123,10 @@ extension BlockListView {
                 NSSound.beep()
                 return
             }
-            restoreCaret(at: below)
+            engine.restoreCaret(at: below)
         }
         commitMarkedText()
-        if blockSelection != nil {
+        if engine.blockSelection != nil {
             guard let fragment = PasteboardReader.fragment(from: pasteboard) else {
                 NSSound.beep()
                 return
@@ -147,13 +148,13 @@ extension BlockListView {
             return
         }
         let kind = document.leaves[target.start.index].kind
-        if Self.isTableRow(kind), target.start.index == target.end.index {
+        if BlockListEngine.isTableRow(kind), target.start.index == target.end.index {
             if asPlainText || !pasteImages() {
                 pasteIntoCell(target, asPlainText: asPlainText)
             }
             return
         }
-        if asPlainText || (!Self.isInline(kind) && kind.holdsText) {
+        if asPlainText || (!BlockListEngine.isInline(kind) && kind.holdsText) {
             pasteText(asPlainText: asPlainText)
             return
         }
@@ -169,7 +170,7 @@ extension BlockListView {
 
     /// Where a paste goes: over the selection, or at the caret.
     func pasteTarget(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
-        selection.map { $0.deletable(in: document, shownWhole: selectsWhole) ?? ($0.start, $0.start) } ?? selectedRange()
+        engine.selection.map { $0.deletable(in: document, shownWhole: selectsWhole) ?? ($0.start, $0.start) } ?? selectedRange()
     }
 
     /// `fragment`'s blocks in place of the selection, or at the caret, or over `given` (`pasteTarget(in:)`'s form), as
@@ -181,14 +182,19 @@ extension BlockListView {
         _ fragment: DocumentFragment, named name: String, over given: (start: DocumentPosition, end: DocumentPosition)? = nil,
         takingKeyboard: Bool = true, refused: (() -> Void)? = nil
     ) -> Bool {
-        guard let document, let target = given ?? pasteTarget(in: document) else {
+        guard let document = engine.document, let target = given ?? pasteTarget(in: document) else {
             refused?()
             NSSound.beep()
             return false
         }
         var end: DocumentPosition?
-        let whole = shownWhole(target)
-        let committed = commitStructural(touching: target.start.index, named: name, selection: selection, refused: refused) { document in
+        let whole = engine.shownWhole(target)
+        let committed = engine.commitStructural(
+            touching: target.start.index,
+            named: name,
+            selection: engine.selection,
+            refused: refused
+        ) { document in
             reconcile([target.start.index, target.end.index], in: &document)
             // A deletion that took the document's last blocks whole (a table, a divider) leaves an empty paragraph there.
             let position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
@@ -254,7 +260,7 @@ extension BlockListView {
         refused: (() -> Void)? = nil, content: (MarkdownDocument) -> InlineContent
     ) -> Bool {
         let row = target.start.index
-        guard var shown = document else {
+        guard var shown = engine.document else {
             refused?()
             return false
         }
@@ -266,7 +272,7 @@ extension BlockListView {
             return false
         }
         var end: DocumentPosition?
-        let committed = commitStructural(touching: row, named: name, refused: refused) { document in
+        let committed = engine.commitStructural(touching: row, named: name, refused: refused) { document in
             reconcile([row], in: &document)
             end = document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: inserted)
         }
@@ -282,7 +288,7 @@ extension BlockListView {
             NSSound.beep()
             return
         }
-        if selection != nil, replaceSelection() == nil {
+        if engine.selection != nil, replaceSelection() == nil {
             return
         }
         guard let view = window?.firstResponder as? TextBlockView else {
@@ -297,19 +303,19 @@ extension BlockListView {
             }
         }
         // Pasted, a space isn't typed Markdown's end (`typedSpace`).
-        isPastingText = true
-        defer { isPastingText = false }
+        engine.isPastingText = true
+        defer { engine.isPastingText = false }
         view.insertText(text, replacementRange: view.selectedRange())
     }
 
     /// Paste over selected blocks: the pasted blocks take their place, in their containers (`paste(_:overBlocks:)`).
     private func pasteOverBlocks(_ fragment: DocumentFragment) {
-        guard let blocks = blockSelection else {
+        guard let blocks = engine.blockSelection else {
             return
         }
         let range = blocks.range
         var end: DocumentPosition?
-        let committed = commitStructural(touching: range.lowerBound, named: "Paste", blocks: blocks) { document in
+        let committed = engine.commitStructural(touching: range.lowerBound, named: "Paste", blocks: blocks) { document in
             end = document.paste(fragment, overBlocks: range)
         }
         if committed, let end {
@@ -325,16 +331,16 @@ extension BlockListView {
         case #selector(NSText.cut(_:)):
             return isEditable && hasCopyableSelection
         case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:)):
-            return isEditable && PasteboardReader.canRead(pasteboard) && (blockSelection != nil || selectedRange() != nil)
+            return isEditable && PasteboardReader.canRead(pasteboard) && (engine.blockSelection != nil || selectedRange() != nil)
                 && (!keyboardAtFrontMatterHeader || caretBelowFrontMatterHeader() != nil)
         case #selector(NSText.delete(_:)):
-            return inBlock ? nil : isEditable && (blockSelection != nil || selection?.isEmpty == false)
+            return inBlock ? nil : isEditable && (engine.blockSelection != nil || engine.selection?.isEmpty == false)
         case #selector(NSText.selectAll(_:)):
-            return document.map { !$0.leaves.isEmpty } ?? false
+            return engine.document.map { !$0.leaves.isEmpty } ?? false
         case #selector(MarkdownEditorActions.selectBlock(_:)):
-            return blockSelection == nil && selectedRange() != nil
+            return engine.blockSelection == nil && selectedRange() != nil
         case #selector(MarkdownEditorActions.duplicate(_:)):
-            return isEditable && blockSelection != nil
+            return isEditable && engine.blockSelection != nil
         case #selector(MarkdownEditorActions.indentListItem(_:)), #selector(MarkdownEditorActions.outdentListItem(_:)):
             return canShiftSelectedItems(outward: item.action == #selector(MarkdownEditorActions.outdentListItem(_:)))
         case #selector(MarkdownEditorActions.moveBlockUp(_:)), #selector(MarkdownEditorActions.moveBlockDown(_:)):

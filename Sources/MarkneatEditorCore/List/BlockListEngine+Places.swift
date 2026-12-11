@@ -1,9 +1,7 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// Places in the list to come back to: the leaf at the top, and how far into it, through a reload or a switch of files.
-extension BlockListView {
+extension BlockListEngine {
     /// The leaf at the top of the view, which of its segments (a long block shows in several), and how far into that
     /// segment the view is scrolled, to come back to (`scroll(to:leaf:)`): by segment, since the heights of the ones
     /// before it are estimates again once the document is shown afresh.
@@ -38,7 +36,7 @@ extension BlockListView {
         }
         defer {
             // Made but not yet shown (⌘/ back from source mode), the view lays its blocks out in the narrowest column.
-            pendingPlace = contentView.bounds.width < 1 ? (place, leaf) : nil
+            pendingPlace = host.viewport.width < 1 ? (place, leaf) : nil
         }
         let leaf = min(max(leaf ?? place.leaf, 0), index.leafCount - 1)
         let segments = segmentCount(ofLeaf: leaf)
@@ -55,7 +53,7 @@ extension BlockListView {
         while item < first + segments - 1 {
             // Measured as the walk goes, not estimated: a segment of lines that wrap can stand several times taller than
             // estimated, which would put the place many lines off. No costlier than the block laid out whole was.
-            if contentView.bounds.width >= 1, let document {
+            if host.viewport.width >= 1, let document {
                 measureNow(item, document, geometry)
             }
             guard offset >= index.height(ofItem: item) else {
@@ -78,7 +76,7 @@ extension BlockListView {
     /// Scrolls `item`, leaf `leafIndex`'s first, into view for a caret in that leaf (`placeCaret(at:)`), unless the leaf
     /// shows in segments, which take no caret, and some of it is in view already: where ⌘/ back from source mode put the
     /// view, it stays, rather than going up to the block's top.
-    func revealForCaret(_ item: Int, ofLeaf leafIndex: Int) {
+    package func revealForCaret(_ item: Int, ofLeaf leafIndex: Int) {
         guard document.map({ segmented[$0.leaves[leafIndex].id] != nil }) == true, showsPart(ofLeaf: leafIndex) else {
             reveal(item)
             return
@@ -91,7 +89,7 @@ extension BlockListView {
         let first = index.firstItem(ofLeaf: leafIndex)
         let end = leafIndex + 1 < index.leafCount ? index.firstItem(ofLeaf: leafIndex + 1) : index.count
         let shownFirst = index.item(at: Double(visibleTop - geometry.top))
-        let shownLast = index.item(at: Double(contentView.bounds.maxY - geometry.top))
+        let shownLast = index.item(at: Double(host.viewport.maxY - geometry.top))
         return first <= shownLast && end > shownFirst
     }
 
@@ -114,19 +112,19 @@ extension BlockListView {
     }
 }
 
-/// A place in a document's view to come back to (`BlockListView.topPlace()`): the leaf at the view's top, which of its
+/// A place in a document's view to come back to (`BlockListEngine.topPlace()`): the leaf at the view's top, which of its
 /// segments (a long block shows in several), and how far into that segment the view is scrolled.
 public struct BlockListPlace: Sendable, Equatable {
     public let leaf: Int
     public let segment: Int
     public let offset: Double
     /// Whether the leaf showed whole, `offset` then being how far below its top the view was, to come back by once it
-    /// shows in segments (`BlockListView.scroll(to:leaf:)`).
-    let wasWhole: Bool
+    /// shows in segments (`BlockListEngine.scroll(to:leaf:)`).
+    package let wasWhole: Bool
 }
 
 /// A place in the list to hold still: an item and how far the top of the view is into its slot.
-struct Anchor {
-    let item: Int
-    let offset: Double
+package struct Anchor {
+    package let item: Int
+    package let offset: Double
 }

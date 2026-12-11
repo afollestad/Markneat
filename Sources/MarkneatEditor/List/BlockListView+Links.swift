@@ -48,14 +48,15 @@ extension BlockListView {
     /// link can be in. Finding the cell reads the row, which a menu asks about as it opens: past `isTooLongToValidate`,
     /// it says a link can go there, and ⌘K beeps if it can't.
     func linkableLeaf() -> Int? {
-        guard isEditable, blockSelection == nil, let document, let range = commandRange(), range.start.index == range.end.index,
-              segmented[document.leaves[range.start.index].id] == nil else {
+        guard isEditable, engine.blockSelection == nil, let document = engine.document, let range = commandRange(),
+              range.start.index == range.end.index,
+              engine.segmented[document.leaves[range.start.index].id] == nil else {
             return nil
         }
         let leafIndex = range.start.index
         let kind = document.leaves[leafIndex].kind
-        guard Self.isInline(kind)
-            || (Self.holdsCells(kind)
+        guard BlockListEngine.isInline(kind)
+            || (BlockListEngine.holdsCells(kind)
                 && (isTooLongToValidate(leafIndex) || shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
             return nil
         }
@@ -66,12 +67,12 @@ extension BlockListView {
     /// the keyboard in the text (`isLinkCardPassive`).
     func clickedLink(in view: TextBlockView, at offset: Int) {
         guard isEditable, window?.firstResponder === view, view.selectedRange().length == 0, view.link(at: offset) != nil,
-              let document, let item = item(of: view) else {
+              let document = engine.document, let item = engine.item(of: view) else {
             return
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         // A split block's card would follow its first segment.
-        guard segmented[document.leaves[leafIndex].id] == nil, let text = shownInlineText(of: leafIndex, covering: offset..<offset),
+        guard engine.segmented[document.leaves[leafIndex].id] == nil, let text = shownInlineText(of: leafIndex, covering: offset..<offset),
               let found = text.content.link(at: offset - text.start), found.range.contains(offset - text.start) else {
             return
         }
@@ -91,7 +92,8 @@ extension BlockListView {
         guard let card = linkCard, isLinkCardPassive else {
             return
         }
-        guard let view = window?.firstResponder as? TextBlockView, let item = item(of: view), index.leaf(ofItem: item) == card.leaf else {
+        guard let view = window?.firstResponder as? TextBlockView, let item = engine.item(of: view),
+              engine.index.leaf(ofItem: item) == card.leaf else {
             closeLinkCard()
             return
         }
@@ -105,7 +107,7 @@ extension BlockListView {
 
     /// A card a click showed goes as an edit lands (`apply`): it's over the text as it was. One with the keyboard stays,
     /// and refuses its change if the text under it changed (`applyLink`).
-    func closeClickedLinkCard() {
+    package func closeClickedLinkCard() {
         if isLinkCardPassive {
             closeLinkCard()
         }
@@ -131,7 +133,7 @@ extension BlockListView {
     /// Leaf `leafIndex`'s content as its view shows it, where the view's offsets count (`reconcile`): a save can leave a
     /// block showing a space its model lacks.
     func shownContent(of leafIndex: Int) -> LeafContent? {
-        guard var shown = document, leafIndex >= 0, leafIndex < shown.leaves.count else {
+        guard var shown = engine.document, leafIndex >= 0, leafIndex < shown.leaves.count else {
             return nil
         }
         reconcile([leafIndex], in: &shown)
@@ -141,7 +143,7 @@ extension BlockListView {
     /// The inline text of leaf `leafIndex` that `range`, in its view's offsets, lies in (`MarkdownDocument.inlineText`),
     /// as the view shows it (`shownContent(of:)`).
     func shownInlineText(of leafIndex: Int, covering range: Range<Int>) -> InlineText? {
-        guard var shown = document, leafIndex >= 0, leafIndex < shown.leaves.count else {
+        guard var shown = engine.document, leafIndex >= 0, leafIndex < shown.leaves.count else {
             return nil
         }
         reconcile([leafIndex], in: &shown)
@@ -159,7 +161,7 @@ extension BlockListView {
 
     private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?, selected: Range<Int>, takingKeyboard: Bool) {
         closeLinkCard()
-        guard let document, let shown = shownInlineText(of: leafIndex, covering: range) else {
+        guard let document = engine.document, let shown = shownInlineText(of: leafIndex, covering: range) else {
             return
         }
         let content = shown.content
@@ -238,8 +240,8 @@ extension BlockListView {
         guard let card = linkCard else {
             return
         }
-        guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
-              let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view else {
+        guard let document = engine.document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
+              let view = engine.mounted[engine.index.firstItem(ofLeaf: card.leaf)]?.view.textBlock else {
             let hadKeyboard = linkCardHasKeyboard
             closeLinkCard()
             if hadKeyboard {
@@ -285,12 +287,12 @@ extension BlockListView {
                 placeCaret(at: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound))
             } else {
                 // Scrolled into view, as `placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
-                reveal(index.firstItem(ofLeaf: card.leaf))
+                engine.reveal(engine.index.firstItem(ofLeaf: card.leaf))
                 select(
                     anchor: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
                     focus: DocumentPosition(index: card.leaf, offset: card.selected.upperBound)
                 )
-                if let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view {
+                if let view = engine.mounted[engine.index.firstItem(ofLeaf: card.leaf)]?.view.textBlock {
                     view.scrollRangeToVisible(view.selectedRange())
                 }
             }
@@ -311,7 +313,7 @@ extension BlockListView {
                 window?.makeFirstResponder(canvas)
             }
         }
-        guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
+        guard let document = engine.document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
               let shown = shownInlineText(of: card.leaf, covering: card.range), shown.content.text == card.text,
               shown.start == card.textStart else {
             refuse()
@@ -335,7 +337,7 @@ extension BlockListView {
             placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
             return
         }
-        commitStructural(touching: card.leaf, named: "Link", changing: [card.leaf]) { document in
+        engine.commitStructural(touching: card.leaf, named: "Link", changing: [card.leaf]) { document in
             // The card's range is in the view's offsets.
             reconcile([card.leaf], in: &document)
             guard !address.isEmpty else {
@@ -402,34 +404,38 @@ extension BlockListView {
     /// for apart from links': `[ ^x]: /u` defines a link under a note's key. A block shown in segments is shown afresh, as
     /// an edit would show it (`apply`): its segments come from its text, read once. Returns `anchor` shifted past the
     /// items that changes.
-    func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor? {
+    package func reshowRelinked(
+        from old: MarkdownDocument,
+        to new: MarkdownDocument,
+        holding anchor: MarkneatEditorCore.Anchor?
+    ) -> MarkneatEditorCore.Anchor? {
         let changed = ChangedLabels(new.references, from: old.references)
         guard !changed.isEmpty else {
             return anchor
         }
-        renderCache.removeAll()
+        engine.renderCache.removeAll()
         // A segmented block's items share one leaf, read once. A block already waiting to be shown afresh is gone
         // through too: its table's columns stay as they were until forgotten.
         var checked: [Int: Bool] = [:]
-        for (item, block) in mounted {
-            let leaf = index.leaf(ofItem: item)
+        for (item, block) in engine.mounted {
+            let leaf = engine.index.leaf(ofItem: item)
             let named = checked[leaf] ?? new.names(changed, at: leaf)
             checked[leaf] = named
             if named {
-                mounted[item]?.generation = -1
+                engine.mounted[item]?.generation = -1
                 // A row's cells may run wider or narrower now, and its table's columns with them.
-                _ = forgetTableColumns(ofRow: block)
+                _ = engine.forgetTableColumns(ofRow: block)
             }
         }
-        guard !segmented.isEmpty else {
+        guard !engine.segmented.isEmpty else {
             return anchor
         }
         let named = segmentedLeaves(in: new).filter { leaf in
             checked[leaf] ?? new.names(changed, at: leaf)
         }
         var anchor = anchor
-        for leaf in named.reversed() where document?.leaves.isIdentical(to: new.leaves) == true {
-            anchor = apply(new, from: new, start: leaf, through: leaf + 1, holding: .some(anchor))
+        for leaf in named.reversed() where engine.document?.leaves.isIdentical(to: new.leaves) == true {
+            anchor = engine.apply(new, from: new, start: leaf, through: leaf + 1, holding: .some(anchor))
         }
         return anchor
     }
@@ -440,8 +446,8 @@ extension BlockListView {
     private func segmentedLeaves(in document: MarkdownDocument) -> [Int] {
         var leaves: [Int] = []
         var lost: Set<BlockID> = []
-        for id in segmented.keys {
-            if let hint = segmentedLeafHints[id], hint < document.leaves.count, document.leaves[hint].id == id {
+        for id in engine.segmented.keys {
+            if let hint = engine.segmentedLeafHints[id], hint < document.leaves.count, document.leaves[hint].id == id {
                 leaves.append(hint)
             } else {
                 lost.insert(id)
@@ -450,7 +456,7 @@ extension BlockListView {
         if !lost.isEmpty {
             for (leafIndex, leaf) in document.leaves.enumerated() where lost.contains(leaf.id) {
                 leaves.append(leafIndex)
-                segmentedLeafHints[leaf.id] = leafIndex
+                engine.segmentedLeafHints[leaf.id] = leafIndex
             }
         }
         return leaves.sorted()

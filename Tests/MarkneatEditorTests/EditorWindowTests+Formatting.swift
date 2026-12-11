@@ -251,13 +251,13 @@ extension EditorWindowTests {
     /// restyled whole, front matter put first) left no view showing an old one.
     static func expectViewsMatchModel(_ editing: Editing, sourceLocation: SourceLocation = #_sourceLocation) {
         let list = editing.list
-        for (item, block) in list.mounted {
-            let leafIndex = list.index.leaf(ofItem: item)
+        for (item, block) in list.engine.mounted {
+            let leafIndex = list.engine.index.leaf(ofItem: item)
             let leaf = editing.document.leaves[leafIndex]
-            let rendered = list.showsFrontMatterHeader(leaf)
+            let rendered = list.engine.showsFrontMatterHeader(leaf)
                 ? BlockRenderer.frontMatterHeader(theme: list.theme)
                 : BlockRenderer.render(leaf, segment: 0, segments: 1, in: editing.document, theme: list.theme)
-            #expect(block.view.string == rendered.text.string, "leaf \(leafIndex)", sourceLocation: sourceLocation)
+            #expect(block.view.textBlock.string == rendered.text.string, "leaf \(leafIndex)", sourceLocation: sourceLocation)
             #expect(block.containers == leaf.containers, "leaf \(leafIndex)", sourceLocation: sourceLocation)
         }
     }
@@ -388,7 +388,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         var opened: [String] = []
         editing.controller.onOpenLink = { opened.append($0) }
-        let view = try #require(editing.list.mounted[0]?.view)
+        let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         let rect = editing.list.caretRect(in: view, at: 3)
         let point = editing.list.canvas.convert(NSPoint(x: rect.midX + 2, y: rect.midY), to: nil)
         let event = try #require(NSEvent.mouseEvent(

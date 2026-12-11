@@ -59,9 +59,9 @@ extension EditorWindowTests {
         #expect(!isShown(editing, leaf: note))
         try commandClick(editing, leaf: 0, at: 3)
         #expect(isShown(editing, leaf: note))
-        #expect(editing.list.showsRendered(editing.document.leaves[note]))
+        #expect(editing.list.engine.showsRendered(editing.document.leaves[note]))
         let end = DocumentPosition(index: note, offset: editing.list.length(ofLeaf: note))
-        #expect(editing.list.selection == DocumentSelection(anchor: DocumentPosition(index: note, offset: 0), focus: end))
+        #expect(editing.list.engine.selection == DocumentSelection(anchor: DocumentPosition(index: note, offset: 0), focus: end))
         #expect(editing.window.firstResponder === editing.list.canvas)
     }
 
@@ -75,22 +75,22 @@ extension EditorWindowTests {
         let editing = Editing("\(naming)\n\n\(Self.filler)\n\n[^1]: The note.\n")
         defer { editing.close() }
         let note = editing.document.leaves.count - 1
-        editing.list.scroll(toLeaf: note)
+        editing.list.engine.scroll(toLeaf: note)
         editing.list.tile()
         #expect(!isShown(editing, leaf: leaf))
         try clickBacklink(editing, leaf: note)
         #expect(isShown(editing, leaf: leaf))
         #expect(editing.caret == DocumentPosition(index: leaf, offset: offset))
-        #expect(editing.list.revealedBlock == nil)
+        #expect(editing.list.engine.revealedBlock == nil)
         // ⌘ held, as on a link, goes back too.
-        editing.list.scroll(toLeaf: note)
+        editing.list.engine.scroll(toLeaf: note)
         editing.list.tile()
         try commandClick(editing, leaf: note, at: try backlinkPoint(editing, leaf: note))
         #expect(editing.caret == DocumentPosition(index: leaf, offset: offset))
-        editing.list.scroll(toLeaf: note)
+        editing.list.engine.scroll(toLeaf: note)
         editing.list.tile()
         try editing.clickText(note, 3)
-        #expect(editing.list.revealedBlock == editing.document.leaves[note].id)
+        #expect(editing.list.engine.revealedBlock == editing.document.leaves[note].id)
     }
 
     /// In a read-only file, where no caret goes, the link back selects the marker; a note nothing names shows its source
@@ -100,17 +100,17 @@ extension EditorWindowTests {
         let editing = Editing("First[^1].\n\n\(Self.filler)\n\n[^1]: The note.\n\n[^2]: Unnamed.\n")
         defer { editing.close() }
         let unnamed = editing.document.leaves.count - 1
-        editing.list.scroll(toLeaf: unnamed)
+        editing.list.engine.scroll(toLeaf: unnamed)
         editing.list.tile()
         try clickBacklink(editing, leaf: unnamed)
-        #expect(editing.list.revealedBlock == editing.document.leaves[unnamed].id)
+        #expect(editing.list.engine.revealedBlock == editing.document.leaves[unnamed].id)
         editing.list.isEditable = false
-        editing.list.concealSource(unlessShowing: nil)
+        editing.list.engine.concealSource(unlessShowing: nil)
         #expect(!isShown(editing, leaf: 0))
         try clickBacklink(editing, leaf: unnamed - 1)
         #expect(isShown(editing, leaf: 0))
         let marker = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 0, offset: 6))
-        #expect(editing.list.selection == marker)
+        #expect(editing.list.engine.selection == marker)
     }
 
     /// A marker far down a paragraph taller than the window is scrolled to where the link back can only select it, and
@@ -121,11 +121,11 @@ extension EditorWindowTests {
         let editing = Editing("\(tall) End[^1].\n\n[^1]: The note.\n")
         defer { editing.close() }
         editing.list.isEditable = false
-        editing.list.scroll(toLeaf: 1)
+        editing.list.engine.scroll(toLeaf: 1)
         editing.list.tile()
         try clickBacklink(editing, leaf: 1)
         let view = try #require(Self.view(editing, leaf: 0))
-        let offset = try #require(editing.list.selection?.focus.offset)
+        let offset = try #require(editing.list.engine.selection?.focus.offset)
         let marker = editing.list.caretRect(in: view, at: offset)
         #expect(editing.list.contentView.bounds.intersects(marker))
 
@@ -155,7 +155,7 @@ extension EditorWindowTests {
         #expect(covered == opening)
         #expect(back.accessibilityLabel() == "Back to reference")
         #expect(marker.accessibilityPerformPress())
-        #expect(editing.list.selection?.anchor == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: 0))
         #expect(back.accessibilityPerformPress())
         #expect(editing.caret == DocumentPosition(index: 0, offset: 4))
         // A second note in the block, indented, has its own.

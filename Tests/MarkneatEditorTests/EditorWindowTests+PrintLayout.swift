@@ -61,7 +61,7 @@ extension EditorWindowTests {
         operation.printInfo.paperSize = NSSize(width: 792, height: 612)
         let turned = try Self.printedPDF(operation)
         // Measured whole at the new width: idle measuring has no table rows to take back to estimates.
-        #expect(!upright.list.columnChanges.everyTable && upright.list.columnChanges.resized.isEmpty)
+        #expect(!upright.list.engine.columnChanges.everyTable && upright.list.engine.columnChanges.resized.isEmpty)
 
         let sideways = Self.printView(markdown, info: Self.paper(landscape: true))
         try await sideways.prepare()
@@ -146,7 +146,7 @@ extension EditorWindowTests {
         )
         try await view.prepare()
         let height = DocumentPrintView.pageSize(of: info).height
-        #expect((0..<view.list.index.count).contains { view.list.index.height(ofItem: $0) < height }, "no segment fits a page")
+        #expect((0..<view.list.engine.index.count).contains { view.list.engine.index.height(ofItem: $0) < height }, "no segment fits a page")
         let short = view.pages.dropLast().filter { $0.upperBound - $0.lowerBound < height - 20 }
         #expect(view.pages.count > 2 && short.isEmpty, "\(short.count) of \(view.pages.count) pages end short")
     }
@@ -162,7 +162,7 @@ extension EditorWindowTests {
         let names = ["a.png", "b.png", "c.png"]
         let markdown = filler + "\n\n" + names.map { "![\($0)](\(host.url($0).absoluteString))" }.joined(separator: "\n\n") + "\n"
         let view = Self.printView(markdown, info: Self.paper(), remoteImages: true)
-        let store = view.list.imageStore
+        let store = view.list.engine.imageStore
         let first = ImageReference.remote(host.url("a.png"))
         // The screen started on one before ⌘P.
         store.load(first)
@@ -173,7 +173,7 @@ extension EditorWindowTests {
         try await preparing.value
         #expect(host.requests == 3)
         // The pages draw from the print's own copy of the images, whose cache can let them go too.
-        let printed = view.list.imageStore
+        let printed = view.list.engine.imageStore
         store.evict(first.key)
         printed.evict(first.key)
         #expect(printed.image(for: first.key) != nil)
@@ -193,13 +193,13 @@ extension EditorWindowTests {
         try await view.prepare()
         let list = view.list
         // Not taken for a resize, which idle measuring would answer by taking its rows back to estimates.
-        #expect(list.columnChanges.resized.isEmpty)
-        let layout = try #require(list.tableLayout(ofLeaf: 0, width: list.columnGeometry().width))
+        #expect(list.engine.columnChanges.resized.isEmpty)
+        let layout = try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width))
         // Wider than its 36-point placeholder, though squeezed beside the notes.
         #expect(try #require(layout.columns.first) > 50)
-        let heights = (0..<list.index.count).map { list.index.height(ofItem: $0) }
-        list.forgetTableWidths()
+        let heights = (0..<list.engine.index.count).map { list.engine.index.height(ofItem: $0) }
+        list.engine.forgetTableWidths()
         list.measureEverythingNow()
-        #expect((0..<list.index.count).map { list.index.height(ofItem: $0) } == heights)
+        #expect((0..<list.engine.index.count).map { list.engine.index.height(ofItem: $0) } == heights)
     }
 }

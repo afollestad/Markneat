@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Keys and commands in a table: Tab and ⇧Tab step through the cells (Tab past the last makes a row), Return goes down a
@@ -58,13 +59,13 @@ extension BlockListView {
             selectCell(column, ofRow: below, caretAtEnd: true)
             return
         }
-        guard let document, case .tableRow(let row) = document.leaves[leafIndex].kind, row.role == .body,
+        guard let document = engine.document, case .tableRow(let row) = document.leaves[leafIndex].kind, row.role == .body,
               view.cellRanges.allSatisfy({ $0.length == 0 }) else {
             addRow(below: leafIndex, column: column)
             return
         }
         var target: Int?
-        let committed = commitStructural(touching: leafIndex, named: "Typing") { document in
+        let committed = engine.commitStructural(touching: leafIndex, named: "Typing") { document in
             document.delete(leafIndex..<(leafIndex + 1))
             target = document.emptyParagraph(after: leafIndex - 1) ?? document.insertParagraph(after: leafIndex - 1)
         }
@@ -76,7 +77,7 @@ extension BlockListView {
     private func addRow(below leafIndex: Int, column: Int) {
         let caret = DocumentPosition(index: leafIndex, offset: 0)
         var target: DocumentPosition?
-        let committed = commitStructural(touching: leafIndex, named: TableCommand.addRowBelow.title) { document in
+        let committed = engine.commitStructural(touching: leafIndex, named: TableCommand.addRowBelow.title) { document in
             reconcile([leafIndex], in: &document)
             target = document.apply(.addRowBelow, at: caret)
         }
@@ -88,7 +89,7 @@ extension BlockListView {
     /// The header or body row before or after `leafIndex` in its table, past the delimiter row: found among its
     /// neighbors, never by walking a long table.
     private func adjacentRow(to leafIndex: Int, forward: Bool) -> Int? {
-        guard let document, let table = Self.tableID(of: document.leaves[leafIndex].kind) else {
+        guard let document = engine.document, let table = BlockListEngine.tableID(of: document.leaves[leafIndex].kind) else {
             return nil
         }
         var row = leafIndex + (forward ? 1 : -1)
@@ -105,7 +106,7 @@ extension BlockListView {
     /// row's view as it shows.
     private func selectCell(_ column: Int, ofRow leafIndex: Int, caretAtEnd: Bool = false) {
         placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
-        guard let view = window?.firstResponder as? TextBlockView, item(of: view).map({ index.leaf(ofItem: $0) }) == leafIndex else {
+        guard let view = window?.firstResponder as? TextBlockView, engine.item(of: view).map({ engine.index.leaf(ofItem: $0) }) == leafIndex else {
             return
         }
         let ranges = view.cellRanges
@@ -123,13 +124,13 @@ extension BlockListView {
     /// Format ▸ Table: `command` on the table the caret or selection starts in.
     func applyTableCommand(_ command: TableCommand) {
         commitMarkedText()
-        guard isEditable, let range = commandRange(), let document, shownCanApply(command, at: range.start, in: document),
+        guard isEditable, let range = commandRange(), let document = engine.document, shownCanApply(command, at: range.start, in: document),
               let rows = document.tableRows(around: range.start.index) else {
             NSSound.beep()
             return
         }
         var target: DocumentPosition?
-        let committed = commitStructural(touching: rows.lowerBound, named: command.title, diffing: true) { document in
+        let committed = engine.commitStructural(touching: rows.lowerBound, named: command.title, diffing: true) { document in
             reconcile([range.start.index], in: &document)
             target = document.apply(command, at: range.start)
         }
@@ -139,7 +140,7 @@ extension BlockListView {
     }
 
     func canApplyTableCommand(_ command: TableCommand) -> Bool {
-        guard isEditable, let range = commandRange(), let document else {
+        guard isEditable, let range = commandRange(), let document = engine.document else {
             return false
         }
         // Aligning reads the row's cells, a parse of the whole row (`isTooLongToValidate`), asked as any menu opens: past
@@ -158,7 +159,7 @@ extension BlockListView {
     /// Whether `command` acts at `position`, an offset in its row as the row shows it: aligning reads the caret's column
     /// there, which a save can leave counted differently in the model (a cell's spaces at its ends, `reconcile`).
     private func shownCanApply(_ command: TableCommand, at position: DocumentPosition, in document: MarkdownDocument) -> Bool {
-        guard command.alignsColumn, Self.holdsCells(document.leaves[position.index].kind) else {
+        guard command.alignsColumn, BlockListEngine.holdsCells(document.leaves[position.index].kind) else {
             return document.canApply(command, at: position)
         }
         var shown = document

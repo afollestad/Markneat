@@ -20,7 +20,7 @@ extension EditorWindowTests {
         height: Int = 80
     ) throws -> ImageStore {
         let store = ImageStore()
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder, allowsRemote: false)
         let data = try png(width: width, height: height)
         try data.write(to: folder.appendingPathComponent(name))
@@ -48,10 +48,10 @@ extension EditorWindowTests {
         let editing = Editing("| Picture | Name |\n| --- | --- |\n| ![a](a.png) | Red |\n")
         defer { editing.close() }
         try Self.loadImage(in: editing, folder: folder.url)
-        let header = try #require(editing.list.mounted.values.first { $0.leaf == 0 }?.view.tableLook)
-        let row = try #require(editing.list.mounted.values.first { $0.leaf == 2 })
-        #expect((row.view.tableLook?.layout.columns.first ?? 0) >= 120)
-        #expect(header.layout == row.view.tableLook?.layout)
+        let header = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }?.view.textBlock.tableLook)
+        let row = try #require(editing.list.engine.mounted.values.first { $0.leaf == 2 })
+        #expect((row.view.textBlock.tableLook?.layout.columns.first ?? 0) >= 120)
+        #expect(header.layout == row.view.textBlock.tableLook?.layout)
         #expect(row.height > 80)
     }
 
@@ -64,10 +64,10 @@ extension EditorWindowTests {
         let rows = (0..<300).map { "| \($0 == 120 ? "![a](a.png)" : "r\($0)") | words in a cell |\n" }.joined()
         let editing = Editing("| Picture | Name |\n| --- | --- |\n" + rows)
         defer { editing.close() }
-        editing.list.scroll(toLeaf: 122)
-        #expect(editing.list.mounted.values.contains { $0.leaf == 122 })
+        editing.list.engine.scroll(toLeaf: 122)
+        #expect(editing.list.engine.mounted.values.contains { $0.leaf == 122 })
         try Self.loadImage(in: editing, folder: folder.url)
-        let layout = try #require(editing.list.tableLayout(ofLeaf: 0, width: editing.list.columnGeometry().width))
+        let layout = try #require(editing.list.engine.tableLayout(ofLeaf: 0, width: editing.list.engine.columnGeometry().width))
         #expect(layout.columns[0] >= 120)
     }
 
@@ -79,14 +79,14 @@ extension EditorWindowTests {
         defer { folder.cleanUp() }
         let editing = Editing("![a](a.png)\n\nAfter.\n")
         defer { editing.close() }
-        let before = try #require(editing.list.mounted.values.first { $0.leaf == 0 }).height
+        let before = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }).height
         try Self.loadImage(in: editing, folder: folder.url)
-        let block = try #require(editing.list.mounted.values.first { $0.leaf == 0 })
+        let block = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 })
         #expect(before < 40)
         #expect(abs(block.height - 80) < 1)
-        let frame = try #require(block.view.imageFrame(atCharacter: 0))
+        let frame = try #require(block.view.textBlock.imageFrame(atCharacter: 0))
         #expect(frame.size == CGSize(width: 120, height: 80))
-        editing.list.updateImageTarget(at: block.view.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas))
+        editing.list.updateImageTarget(at: block.view.textBlock.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas))
         #expect(editing.list.imageOverlay?.target?.source == "a.png")
         editing.list.updateImageTarget(at: nil)
         #expect(editing.list.imageOverlay?.target == nil)
@@ -102,9 +102,9 @@ extension EditorWindowTests {
         let editing = Editing("![b](b.png)\n")
         defer { editing.close() }
         let store = ImageStore()
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
-        #expect(abs(try #require(editing.list.mounted.values.first { $0.leaf == 0 }).height - 60) < 1)
+        #expect(abs(try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }).height - 60) < 1)
         #expect(store.image(for: ImageReference.file(folder.url.appendingPathComponent("b.png").standardizedFileURL).key) == nil)
     }
 
@@ -123,15 +123,15 @@ extension EditorWindowTests {
                               source: "a.png", maxWidth: 400)
         }
         editing.window.makeFirstResponder(editing.list.canvas)
-        #expect(editing.caret == nil && editing.list.blockSelection == nil)
+        #expect(editing.caret == nil && editing.list.engine.blockSelection == nil)
         editing.list.resizeImage(target(leaf: 0, offset: 0), width: 60, height: 40)
-        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
         let undoManager = editing.controller.undoManager
         undoManager.undo()
         undoManager.redo()
-        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
-        #expect(editing.list.revealedBlock == nil)
-        editing.list.blockSelection = nil
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.engine.revealedBlock == nil)
+        editing.list.engine.blockSelection = nil
         editing.list.resizeImage(target(leaf: 1, offset: 4), width: 30, height: 20)
         #expect(editing.document.leaves[0].kind == .htmlBlock)
         #expect(editing.markdown == """
@@ -142,14 +142,14 @@ extension EditorWindowTests {
             """)
         let html = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0,
                                      source: "a.png", maxWidth: 400)
-        #expect(editing.caret == nil && editing.list.blockSelection == nil)
+        #expect(editing.caret == nil && editing.list.engine.blockSelection == nil)
         editing.list.resizeImage(html, width: 90, height: 60)
         #expect(editing.markdown.hasPrefix("<img src=\"a.png\" alt=\"a\" width=\"90\" height=\"60\">\n"))
         for step in [{ undoManager.undo() }, { undoManager.redo() }, { undoManager.undo() }] {
-            #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+            #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
             step()
-            #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
-            #expect(editing.list.revealedBlock == nil)
+            #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
+            #expect(editing.list.engine.revealedBlock == nil)
         }
         for _ in 0..<2 {
             undoManager.undo()
@@ -172,11 +172,11 @@ extension EditorWindowTests {
         editing.list.resizeImage(html, width: 60, height: 45)
         #expect(editing.markdown.contains(#"width="60" height="45""#))
         #expect(editing.caret == DocumentPosition(index: 1, offset: 3))
-        #expect(editing.list.blockSelection == nil)
+        #expect(editing.list.engine.blockSelection == nil)
         editing.controller.undoManager.undo()
         #expect(editing.markdown.contains(#"width="40" height="30""#))
         #expect(editing.caret == DocumentPosition(index: 1, offset: 3))
-        #expect(editing.list.blockSelection == nil)
+        #expect(editing.list.engine.blockSelection == nil)
     }
 
     /// Resizing the image in the caret's block keeps the keyboard there without scrolling: the caret goes back where it
@@ -191,7 +191,7 @@ extension EditorWindowTests {
         try Self.loadImage(in: editing, folder: folder.url, named: "t.png", width: 200, height: 1200)
         let list = editing.list
         editing.place(0, 0)
-        let top = try #require(list.mounted.values.first { $0.leaf == 0 }).view.frameInList.minY
+        let top = try #require(list.engine.mounted.values.first { $0.leaf == 0 }).view.textBlock.frameInList.minY
         list.contentView.scroll(to: NSPoint(x: 0, y: top + 900))
         list.reflectScrolledClipView(list.contentView)
         list.tile()
@@ -209,18 +209,18 @@ extension EditorWindowTests {
                                       source: "a.png", maxWidth: 400)
         list.resizeImage(alone, width: 60, height: 40)
         #expect(editing.document.leaves[1].kind == .htmlBlock)
-        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 1))
         #expect(editing.window.firstResponder === list.canvas)
         // Sized again at once, it stays selected.
         let tag = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: 0,
                                     source: "a.png", maxWidth: 400)
         list.resizeImage(tag, width: 30, height: 20)
         #expect(editing.markdown.contains(#"<img src="a.png" alt="a" width="30" height="20">"#))
-        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 1))
         editing.controller.undoManager.undo()
         #expect(editing.markdown.contains(#"<img src="a.png" alt="a" width="60" height="40">"#))
-        #expect(list.blockSelection == BlockSelection(anchor: 1, focus: 1))
-        #expect(list.revealedBlock == nil)
+        #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 1))
+        #expect(list.engine.revealedBlock == nil)
     }
 
     /// After a resize in the caret's block, ↓ goes on from where the caret now is, not the column the ↓ presses before
@@ -276,7 +276,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n")
         defer { editing.close() }
         let store = ImageStore()
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.controller.onBlockedRemoteImages = { blocked += 1 }
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![r](https://example.invalid/r.png)\n")))
         #expect(blocked > 0)

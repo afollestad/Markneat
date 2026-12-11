@@ -82,14 +82,15 @@ private final class HoverHost: NSView {
         super.layout()
         list.frame = bounds
         list.tile()
-        guard let view = list.mounted[list.index.firstItem(ofLeaf: hoveredLeaf)]?.view, let document = list.document else {
+        guard let view = list.engine.mounted[list.engine.index.firstItem(ofLeaf: hoveredLeaf)]?.view.textBlock,
+              let document = list.engine.document else {
             return
         }
         list.updateHandle(at: NSPoint(x: view.frame.midX, y: view.frame.midY))
         if let handle = list.canvas.handle {
             list.updateHandle(at: NSPoint(x: handle.rect.midX, y: handle.rect.midY))
         }
-        let below = list.mounted[list.index.firstItem(ofLeaf: dropSlot)]?.view.frame ?? .zero
+        let below = list.engine.mounted[list.engine.index.firstItem(ofLeaf: dropSlot)]?.view.textBlock.frame ?? .zero
         let target = list.dropTarget(for: document.moveUnit(at: 0), at: NSPoint(x: 0, y: below.minY - 2), startX: 0)
         list.canvas.dropIndicator = target?.indicator
     }

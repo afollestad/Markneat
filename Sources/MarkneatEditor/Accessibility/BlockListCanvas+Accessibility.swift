@@ -156,7 +156,7 @@ extension BlockListCanvas {
             view.showContextMenuForSelection(nil)
             return true
         }
-        guard window?.firstResponder === self, list?.selection != nil || list?.blockSelection != nil else {
+        guard window?.firstResponder === self, list?.engine.selection != nil || list?.engine.blockSelection != nil else {
             return false
         }
         showContextMenuForSelection(nil)

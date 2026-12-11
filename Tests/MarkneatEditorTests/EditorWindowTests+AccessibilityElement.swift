@@ -34,12 +34,12 @@ extension EditorWindowTests {
             editing.place(0, 4)
         }
         editing.window.makeFirstResponder(nil)
-        list.scroll(toLeaf: 5)
+        list.engine.scroll(toLeaf: 5)
         // Off screen, but still mounted.
-        let first = try #require(list.mounted[list.index.firstItem(ofLeaf: 0)]?.view)
-        #expect(first.frameInList.maxY <= list.visibleTop)
+        let first = try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: 0)]?.view.textBlock)
+        #expect(first.frameInList.maxY <= list.engine.visibleTop)
         let shown = list.contentView.bounds.origin
-        let top = try #require(list.mounted.values.filter { $0.view.frameInList.minY >= list.visibleTop - 0.5 }.map(\.leaf).min())
+        let top = try #require(list.engine.mounted.values.filter { $0.view.frameInList.minY >= list.engine.visibleTop - 0.5 }.map(\.leaf).min())
         list.canvas.setAccessibilityFocused(true)
         #expect(editing.caret == DocumentPosition(index: top, offset: 0))
         #expect(list.contentView.bounds.origin == shown)
@@ -53,7 +53,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let list = editing.list
         editing.window.makeFirstResponder(nil)
-        list.scroll(toLeaf: 0, offset: 1_000)
+        list.engine.scroll(toLeaf: 0, offset: 1_000)
         let shown = list.contentView.bounds.origin
         list.canvas.setAccessibilityFocused(true)
         #expect(list.contentView.bounds.origin == shown)
@@ -69,12 +69,12 @@ extension EditorWindowTests {
         let editing = Editing("<p align=\"center\">\(words)</p>\n\nAfter.\n")
         defer { editing.close() }
         let list = editing.list
-        #expect(list.showsRendered(editing.document.leaves[0]))
+        #expect(list.engine.showsRendered(editing.document.leaves[0]))
         editing.window.makeFirstResponder(nil)
-        list.scroll(toLeaf: 0, offset: 1_000)
+        list.engine.scroll(toLeaf: 0, offset: 1_000)
         let shown = list.contentView.bounds.origin
         list.canvas.setAccessibilityFocused(true)
-        #expect(list.showsRendered(editing.document.leaves[0]))
+        #expect(list.engine.showsRendered(editing.document.leaves[0]))
         #expect(list.contentView.bounds.origin == shown)
         #expect(editing.window.firstResponder === list.canvas)
     }
@@ -106,9 +106,9 @@ extension EditorWindowTests {
         try Self.focusFindBar(editing)
         let match = Self.match("leave", inLeaf: 1, editing)
         editing.list.selectFound(match)
-        #expect(editing.list.selection != nil)
+        #expect(editing.list.engine.selection != nil)
         editing.list.canvas.setAccessibilityFocused(true)
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 3, length: 5))
         #expect(editing.list.canvas.accessibilitySelectedTextRange() == match)
     }
@@ -179,7 +179,7 @@ extension EditorWindowTests {
         editing.list.canvas.setAccessibilityValue("Start Body.")
         #expect(editing.markdown == "Start Body.\n")
         editing.window.makeFirstResponder(editing.list.canvas)
-        #expect(editing.list.selection == nil && editing.caret == nil)
+        #expect(editing.list.engine.selection == nil && editing.caret == nil)
         editing.list.canvas.setAccessibilityValue("Now Start Body.")
         #expect(editing.markdown == "Now Start Body.\n")
     }
@@ -225,7 +225,7 @@ extension EditorWindowTests {
         let markdown = "Intro.\n\n```\n" + code.joined(separator: "\n") + "\n```\n"
         let editing = Editing(markdown)
         defer { editing.close() }
-        #expect(editing.list.segmented[editing.document.leaves[1].id] != nil)
+        #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 1, offset: 9))
         editing.list.canvas.setAccessibilitySelectedText("X")
         #expect(editing.markdown == markdown.replacingOccurrences(of: "line 0 of the", with: "line X the"))

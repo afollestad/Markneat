@@ -1,4 +1,5 @@
 import AppKit
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 import Testing
 
@@ -145,10 +146,10 @@ extension EditorWindowTests {
         let field = try #require(host.field(for: title))
         let (headerHeight, fieldHeight) = (host.frame.height, field.frame.height)
         let view = try #require(Self.view(editing, leaf: 0))
-        let measures = editing.list.counters.frontMatterMeasures
+        let measures = editing.list.engine.counters.frontMatterMeasures
         try Self.type("Trips", into: title, editing)
         await Self.settle()
-        #expect(editing.list.counters.frontMatterMeasures == measures)
+        #expect(editing.list.engine.counters.frontMatterMeasures == measures)
         try Self.type(String(repeating: "A long way to go. ", count: 30), into: title, editing)
         await Self.settle()
         host.layoutSubtreeIfNeeded()

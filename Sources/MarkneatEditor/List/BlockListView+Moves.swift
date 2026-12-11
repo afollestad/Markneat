@@ -18,7 +18,7 @@ extension BlockListView {
 
     /// What a keyboard move takes: the selected blocks, or the blocks the list's selection or the caret is in.
     private func unitToMove() -> MoveUnit? {
-        guard let document, let range = selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
+        guard let document = engine.document, let range = selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
             return nil
         }
         return document.moveUnit(covering: range)
@@ -30,7 +30,8 @@ extension BlockListView {
     /// matter, or with front matter in them (`isMovable`), which its edges tell; anywhere else they can, unless what
     /// moves reaches an edge itself (an item whose nested list ends the file), and the command beeps.
     func canMoveBlock(down: Bool) -> Bool {
-        guard isEditable, let document, let range = selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
+        guard isEditable, let document = engine.document, let range = selectedLeaves(), !range.isEmpty,
+              range.upperBound <= document.leaves.count else {
             return false
         }
         // Front matter only opens a document, so it's in the selection only as its first block.
@@ -45,13 +46,13 @@ extension BlockListView {
 
     /// ⌥⌘↑ or ⌥⌘↓: the blocks move past the one beside them, and what was selected (or the caret) goes along.
     func moveBlock(down: Bool) {
-        guard isEditable, let document, let unit = unitToMove(), let step = document.step(unit, down: down) else {
+        guard isEditable, let document = engine.document, let unit = unitToMove(), let step = document.step(unit, down: down) else {
             NSSound.beep()
             return
         }
         commitMarkedText()
-        let blocks = blockSelection
-        let selected = selection.map { ($0.anchor, $0.focus) } ?? selectedRange().map { ($0.start, $0.end) }
+        let blocks = engine.blockSelection
+        let selected = engine.selection.map { ($0.anchor, $0.focus) } ?? selectedRange().map { ($0.start, $0.end) }
         guard let landed = commitMove(unit, to: step.slot, in: step.parent) else {
             return
         }
@@ -72,7 +73,7 @@ extension BlockListView {
                 return DocumentPosition(index: landed.upperBound - 1, offset: length(ofLeaf: landed.upperBound - 1))
             }
             let focus = moved(focus)
-            reveal(index.firstItem(ofLeaf: focus.index))
+            engine.reveal(engine.index.firstItem(ofLeaf: focus.index))
             select(anchor: moved(anchor), focus: focus)
         }
     }
@@ -82,7 +83,12 @@ extension BlockListView {
         var landed: Range<Int>?
         // The leaf before the slot can change too (an empty item's block there settles, `move`).
         let start = max(min(unit.range.lowerBound, slot) - 1, 0)
-        let committed = commitStructural(touching: start, named: "Move", selection: selection, blocks: blockSelection) { document in
+        let committed = engine.commitStructural(
+            touching: start,
+            named: "Move",
+            selection: engine.selection,
+            blocks: engine.blockSelection
+        ) { document in
             landed = document.move(unit, to: slot, in: parent)
         }
         return committed ? landed : nil
@@ -94,20 +100,20 @@ extension BlockListView {
     /// under it, without walking a long list or table: what the handle moves is worked out once it's pressed
     /// (`trackHandle`).
     func updateHandle(at point: NSPoint?) {
-        guard let point, isEditable, canvas.draggedUnit == nil, let document, index.count > 0 else {
+        guard let point, isEditable, canvas.draggedUnit == nil, let document = engine.document, engine.index.count > 0 else {
             canvas.handle = nil
             return
         }
-        let geometry = columnGeometry()
+        let geometry = engine.columnGeometry()
         let offsetY = Double(point.y - geometry.top)
         // The find bar lies over the canvas's top: a pointer on it is over no block.
-        guard offsetY >= 0, offsetY < index.totalHeight, point.y >= visibleTop else {
+        guard offsetY >= 0, offsetY < engine.index.totalHeight, point.y >= engine.visibleTop else {
             canvas.handle = nil
             return
         }
         // Front matter can't move, nor can the header that stands in for it before it's written (`pendingGap`).
         let header = frontMatterHeader.map(\.host).flatMap { $0.isHidden ? nil : $0.frame }
-        let anchor = handleAnchor(forLeaf: index.leaf(ofItem: index.item(at: offsetY)), in: document)
+        let anchor = handleAnchor(forLeaf: engine.index.leaf(ofItem: engine.index.item(at: offsetY)), in: document)
         guard header.map({ point.y >= $0.maxY }) ?? true, document.leaves[anchor.leaves.lowerBound].kind != .frontMatter else {
             canvas.handle = nil
             return
@@ -139,13 +145,13 @@ extension BlockListView {
     /// marker), centered on the block, but kept on screen beside a block taller than the view. The block's own ends win
     /// over the screen's: past them, the pointer going to it would be over a neighbouring block and show that one's instead.
     private func handleRect(beside leaves: ClosedRange<Int>, outside outer: [ContainerFrame], _ geometry: ColumnGeometry) -> NSRect {
-        let edge = geometry.leading + indent(of: ContainerPath(outer))
+        let edge = geometry.leading + engine.indent(of: ContainerPath(outer))
         let width = (theme.pointsPerEm * EditorMetrics.handleWidth).rounded()
         let height = (theme.pointsPerEm * 1.25).rounded()
         let top = blockTop(ofLeaf: leaves.lowerBound, geometry)
         let bottom = blockBottom(ofLeaf: leaves.upperBound, geometry)
         let middle = (top + bottom) / 2
-        let shown = min(max(middle, visibleTop + height / 2), contentView.bounds.maxY - height / 2)
+        let shown = min(max(middle, engine.visibleTop + height / 2), contentView.bounds.maxY - height / 2)
         let placed = min(max(shown, min(top + height / 2, middle)), max(bottom - height / 2, middle))
         let gap = (theme.pointsPerEm * EditorMetrics.handleGap).rounded()
         return NSRect(x: edge - gap - width, y: (placed - height / 2).rounded(), width: width, height: height)
@@ -156,7 +162,7 @@ extension BlockListView {
     /// (the file changed on disk, a save read back differently) ends it with nothing moved: the block it took is the old
     /// document's.
     func trackHandle(from event: NSEvent, leaf: Int) {
-        guard isEditable, let document, leaf < document.leaves.count else {
+        guard isEditable, let document = engine.document, leaf < document.leaves.count else {
             return
         }
         let unit = document.moveUnit(at: leaf)
@@ -165,8 +171,8 @@ extension BlockListView {
         var point = start
         var target: DropTarget?
         var facts: DragFacts?
-        let pressedGeneration = generation
-        var isCurrent: Bool { generation == pressedGeneration && self.document?.leaves.count == document.leaves.count }
+        let pressedGeneration = engine.generation
+        var isCurrent: Bool { engine.generation == pressedGeneration && self.engine.document?.leaves.count == document.leaves.count }
         canvas.handle = nil
         followPress({ [self] event in
             guard event.type != .leftMouseUp, isCurrent else {
@@ -196,7 +202,7 @@ extension BlockListView {
                 selectBlocks(BlockSelection(anchor: unit.range.lowerBound, focus: unit.range.upperBound - 1))
                 return
             }
-            guard let target, let current = self.document, !isInPlace(unit, target, in: current),
+            guard let target, let current = self.engine.document, !isInPlace(unit, target, in: current),
                   let landed = commitMove(unit, to: target.slot, in: target.parent) else {
                 return
             }
@@ -212,16 +218,16 @@ extension BlockListView {
 
     func beginDragging(_ unit: MoveUnit) {
         canvas.draggedUnit = unit
-        for block in mounted.values where unit.range.contains(block.leaf) {
-            block.view.alphaValue = 0.4
+        for block in engine.mounted.values where unit.range.contains(block.leaf) {
+            block.view.textBlock.alphaValue = 0.4
         }
     }
 
     func endDragging() {
         canvas.draggedUnit = nil
         canvas.dropIndicator = nil
-        for block in mounted.values {
-            block.view.alphaValue = 1
+        for block in engine.mounted.values {
+            block.view.textBlock.alphaValue = 1
         }
     }
 
@@ -238,14 +244,14 @@ extension BlockListView {
     /// carried along by the pointer's horizontal travel, reaches. A drag passes its `facts` (`MarkdownDocument.dragFacts`),
     /// read once as it starts, so no step walks the unit.
     func dropTarget(for unit: MoveUnit, at point: NSPoint, startX: CGFloat, facts: DragFacts? = nil) -> DropTarget? {
-        guard let document, index.count > 0 else {
+        guard let document = engine.document, engine.index.count > 0 else {
             return nil
         }
         let facts = facts ?? document.dragFacts(for: unit)
         guard facts.isMovable else {
             return nil
         }
-        let geometry = columnGeometry()
+        let geometry = engine.columnGeometry()
         let leafCount = document.leaves.count
         var slot = nearestSlot(to: point.y, geometry, leafCount: leafCount)
         if slot > unit.range.lowerBound, slot < unit.range.upperBound {
@@ -277,9 +283,9 @@ extension BlockListView {
             return nil
         }
         let own = ContainerPath(Array(document.leaves[unit.range.lowerBound].containers.frames.prefix(unit.depth)))
-        let reach = geometry.leading + indent(of: own) + (point.x - startX) + (theme.pointsPerEm * EditorMetrics.listIndent / 2)
-        let parent = parents.last { geometry.leading + indent(of: ContainerPath($0)) <= reach } ?? parents[0]
-        let edge = geometry.leading + indent(of: ContainerPath(parent))
+        let reach = geometry.leading + engine.indent(of: own) + (point.x - startX) + (theme.pointsPerEm * EditorMetrics.listIndent / 2)
+        let parent = parents.last { geometry.leading + engine.indent(of: ContainerPath($0)) <= reach } ?? parents[0]
+        let edge = geometry.leading + engine.indent(of: ContainerPath(parent))
         let lineY = slotY(slot, geometry, leafCount: leafCount)
         let indicator = NSRect(x: edge, y: lineY - 1, width: geometry.leading + geometry.width - edge, height: 2)
         return DropTarget(slot: slot, parent: parent, indicator: indicator)
@@ -292,10 +298,10 @@ extension BlockListView {
         guard offsetY >= 0 else {
             return 0
         }
-        guard offsetY < index.totalHeight else {
+        guard offsetY < engine.index.totalHeight else {
             return leafCount
         }
-        let leaf = index.leaf(ofItem: index.item(at: offsetY))
+        let leaf = engine.index.leaf(ofItem: engine.index.item(at: offsetY))
         return pointY < (blockTop(ofLeaf: leaf, geometry) + blockBottom(ofLeaf: leaf, geometry)) / 2 ? leaf : leaf + 1
     }
 

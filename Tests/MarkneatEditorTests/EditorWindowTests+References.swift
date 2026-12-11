@@ -12,7 +12,7 @@ extension EditorWindowTests {
     func typingInADefinitionRelinksWhatShows() {
         let editing = Editing("[foo]: /url\n\nSee [foo] here.\n")
         defer { editing.close() }
-        let shown = { editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view.string }
+        let shown = { editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock.string }
         #expect(shown() == "See foo here.")
         editing.place(0, 4)
         editing.type("d")
@@ -29,18 +29,18 @@ extension EditorWindowTests {
         let editing = Editing("[foo]: /url\n\n" + filler + "See [foo] here.\n")
         defer { editing.close() }
         let last = editing.document.leaves.count - 1
-        let item = editing.list.index.firstItem(ofLeaf: last)
-        editing.list.reveal(item)
+        let item = editing.list.engine.index.firstItem(ofLeaf: last)
+        editing.list.engine.reveal(item)
         editing.list.tile()
-        #expect(editing.list.mounted[item]?.view.string == "See foo here.")
-        editing.list.reveal(0)
+        #expect(editing.list.engine.mounted[item]?.view.textBlock.string == "See foo here.")
+        editing.list.engine.reveal(0)
         editing.list.tile()
-        #expect(editing.list.mounted[item] == nil)
+        #expect(editing.list.engine.mounted[item] == nil)
         editing.place(0, 4)
         editing.type("d")
-        editing.list.reveal(item)
+        editing.list.engine.reveal(item)
         editing.list.tile()
-        #expect(editing.list.mounted[item]?.view.string == "See [foo] here.")
+        #expect(editing.list.engine.mounted[item]?.view.textBlock.string == "See [foo] here.")
     }
 
     /// A table row re-shown for its definition's change gets columns sized for what it shows now, as opening the file
@@ -51,7 +51,7 @@ extension EditorWindowTests {
         let editing = Editing("[foo]: /url\n\n" + table)
         defer { editing.close() }
         let last = editing.document.leaves.count - 1
-        let layout = { (editing: Editing) in editing.list.mounted.values.first { $0.leaf == last }?.view.tableLook?.layout }
+        let layout = { (editing: Editing) in editing.list.engine.mounted.values.first { $0.leaf == last }?.view.textBlock.tableLook?.layout }
         let linked = try #require(layout(editing))
         editing.place(0, 4)
         editing.type("d")

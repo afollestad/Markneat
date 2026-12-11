@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 import Testing
@@ -107,7 +107,7 @@ extension EditorWindowTests {
         #expect(view.isHidden && view.rendered?.appearance == .frontMatterHeader)
         #expect(!header.host.isHidden && header.host.frame == view.frame)
         let list = editing.list
-        #expect(abs(list.index.height(ofItem: 0) - list.index.gap(ofItem: 0) - Double(view.frame.height)) < 0.5)
+        #expect(abs(list.engine.index.height(ofItem: 0) - list.engine.index.gap(ofItem: 0) - Double(view.frame.height)) < 0.5)
         try Self.expectSlotFitsHeader(editing)
         let content = header.host.content
         #expect(content.tags == ["lisbon", "food"])
@@ -142,7 +142,7 @@ extension EditorWindowTests {
         #expect(try !Self.header(editing).host.isHidden)
         #expect(editing.window.firstResponder === editing.list.canvas)
         let start = DocumentPosition(index: 0, offset: 0)
-        #expect(editing.list.selection == DocumentSelection(anchor: start, focus: start))
+        #expect(editing.list.engine.selection == DocumentSelection(anchor: start, focus: start))
         editing.list.canvas.doCommand(by: key)
         if withBody {
             #expect(editing.focused === Self.view(editing, leaf: 1))
@@ -207,7 +207,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.editFrontMatterSource()
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
-        editing.list.scroll(toLeaf: 100)
+        editing.list.engine.scroll(toLeaf: 100)
         let before = editing.list.contentView.bounds.minY
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveDown(_:)))
         #expect(editing.list.contentView.bounds.minY > before)
@@ -220,7 +220,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.tagged + "\n" + body + "\n")
         defer { editing.close() }
         editing.list.isEditable = false
-        let geometry = editing.list.columnGeometry()
+        let geometry = editing.list.engine.columnGeometry()
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: geometry.leading + 20, y: geometry.top - 2), to: nil))
         let before = editing.list.contentView.bounds.minY
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveDown(_:)))
@@ -235,7 +235,7 @@ extension EditorWindowTests {
         editing.place(0, 4)
         editing.type("oops\n")
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
-        #expect(editing.list.blockSelection == BlockSelection(anchor: 0, focus: 0))
+        #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
     }
 
     /// An edit to the YAML, and undoing it once the header shows again, show in the header.
@@ -270,7 +270,7 @@ extension EditorWindowTests {
             editing.press(#selector(NSResponder.moveDown(_:)))
             #expect(editing.caret?.index == 1)
         } else {
-            editing.list.clickedWholeBlock(at: DocumentPosition(index: 1, offset: 0))
+            editing.list.engine.clickedWholeBlock(at: DocumentPosition(index: 1, offset: 0))
             #expect(editing.caret?.index == 1)
         }
         try Self.expectSlotFitsHeader(editing)
@@ -304,7 +304,7 @@ extension EditorWindowTests {
         editing.list.editFrontMatterSource()
         editing.list.selectFound(try #require(editing.list.findMatches(of: "Trip").first))
         #expect(editing.focused === Self.view(editing, leaf: 1))
-        #expect(editing.list.selection == nil)
+        #expect(editing.list.engine.selection == nil)
         try Self.expectSlotFitsHeader(editing)
     }
 
@@ -367,11 +367,11 @@ extension EditorWindowTests {
     func typingElsewhereLeavesTheHeaderMeasured() throws {
         let editing = Editing(Self.tagged)
         defer { editing.close() }
-        let measures = editing.list.counters.frontMatterMeasures
+        let measures = editing.list.engine.counters.frontMatterMeasures
         try #require(measures > 0)
         editing.place(1, 0)
         editing.type("More ")
-        #expect(editing.list.counters.frontMatterMeasures == measures)
+        #expect(editing.list.engine.counters.frontMatterMeasures == measures)
     }
 
     /// Prefetch would measure the header as its hidden view's one empty line.
@@ -381,18 +381,18 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         let list = editing.list
-        list.scroll(toLeaf: 60)
-        while let batch = list.prefetch, !list.isIdlePrefetch {
+        list.engine.scroll(toLeaf: 60)
+        while let batch = list.engine.prefetch, !list.engine.isIdlePrefetch {
             await batch.value
         }
-        try #require(list.mounted[0] == nil && (1..<list.index.count).allSatisfy(list.index.isMeasured))
-        list.index.forgetMeasured(in: 0..<1)
-        list.prefetch?.cancel()
-        list.prefetch = nil
-        list.tileBlocks()
-        let batch = try #require(list.prefetch)
+        try #require(list.engine.mounted[0] == nil && (1..<list.engine.index.count).allSatisfy(list.engine.index.isMeasured))
+        list.engine.index.forgetMeasured(in: 0..<1)
+        list.engine.prefetch?.cancel()
+        list.engine.prefetch = nil
+        list.engine.tileBlocks()
+        let batch = try #require(list.engine.prefetch)
         await batch.value
-        #expect(!list.index.isMeasured(0))
+        #expect(!list.engine.index.isMeasured(0))
     }
 
     @Test(arguments: [
@@ -402,7 +402,7 @@ extension EditorWindowTests {
     func frontMatterTheHeaderCantShowStaysYAML(markdown: String) throws {
         let editing = Editing(markdown)
         defer { editing.close() }
-        let view = try #require(editing.list.mounted[0]?.view)
+        let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         #expect(!view.isHidden && view.rendered?.appearance == .panel)
         #expect(editing.list.frontMatterHeader?.host.isHidden ?? true)
         #expect(editing.list.takesCaret(0))

@@ -22,7 +22,7 @@ extension EditorWindowTests {
         #expect(canvas.accessibilityValue() as? String == text.string(in: 0..<text.length))
         #expect(canvas.accessibilityNumberOfCharacters() == text.length)
         #expect(canvas.accessibilityString(for: NSRange(location: 0, length: 13)) == "Trip\nWe leave")
-        #expect(editing.list.mounted.values.allSatisfy { !$0.view.isAccessibilityElement() })
+        #expect(editing.list.engine.mounted.values.allSatisfy { !$0.view.textBlock.isAccessibilityElement() })
         #expect(canvas.accessibilityChildren()?.isEmpty == true)
         // The text area is what has focus while a block has the keyboard.
         editing.place(1, 3)
@@ -43,7 +43,7 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 2, offset: 1))
         canvas.setAccessibilitySelectedTextRange(NSRange(location: 2, length: text.start(ofLeaf: 1) + 2 - 2))
         let selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 2))
-        #expect(editing.list.selection == selection)
+        #expect(editing.list.engine.selection == selection)
         #expect(canvas.accessibilitySelectedText() == "ip\nWe")
         #expect(canvas.isAccessibilityFocused())
     }
@@ -58,7 +58,7 @@ extension EditorWindowTests {
         let text = DocumentText(editing.document)
         let line = canvas.accessibilityLine(for: text.start(ofLeaf: 1) + 4)
         #expect(canvas.accessibilityRange(forLine: line) == NSRange(location: text.start(ofLeaf: 1), length: text.text(ofLeaf: 1).utf16.count + 1))
-        let paragraph = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let paragraph = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         let shown = editing.window.convertToScreen(paragraph.convert(paragraph.bounds, to: nil))
         let word = canvas.accessibilityFrame(for: NSRange(location: text.start(ofLeaf: 1) + 3, length: 5))
         #expect(!word.isEmpty && shown.insetBy(dx: -1, dy: -1).contains(word))
@@ -127,23 +127,23 @@ extension EditorWindowTests {
         editing.type(" ")
         // Away and back, so its view goes and its render, with the space, is kept; then up to the start.
         editing.place(last, 0)
-        editing.list.tileBlocks()
+        editing.list.engine.tileBlocks()
         editing.place(drifted + 1, 0)
-        editing.list.tileBlocks()
+        editing.list.engine.tileBlocks()
         Self.readBackAsSaved(editing, leaf: drifted)
         editing.place(0, 0)
-        editing.list.tileBlocks()
-        #expect((editing.list.mounted[editing.list.index.firstItem(ofLeaf: drifted)] == nil) == (fillerAbove > 0))
+        editing.list.engine.tileBlocks()
+        #expect((editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: drifted)] == nil) == (fillerAbove > 0))
 
         let text = DocumentText(editing.document)
         let range = NSRange(location: 6, length: text.start(ofLeaf: drifted) + 8 - 6)
         editing.list.canvas.setAccessibilitySelectedTextRange(range)
-        #expect(editing.list.selection?.focus == DocumentPosition(index: drifted, offset: 9))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: drifted, offset: 9))
         if fillerAbove > 0 {
             editing.list.canvas.setAccessibilitySelectedText("Z")
         } else {
-            editing.list.scroll(toLeaf: last)
-            editing.list.tileBlocks()
+            editing.list.engine.scroll(toLeaf: last)
+            editing.list.engine.tileBlocks()
             editing.list.canvas.setAccessibilitySelectedText("")
         }
         #expect(DocumentText(editing.document).text(ofLeaf: 0) == (fillerAbove > 0 ? "Start Zghi" : "Start ghi"))
@@ -159,10 +159,10 @@ extension EditorWindowTests {
         let text = DocumentText(editing.document)
         editing.place(0, 0)
         canvas.setAccessibilitySelectedTextRange(NSRange(location: 2, length: text.start(ofLeaf: 150) + 3 - 2))
-        let kept = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 150)]?.view)
+        let kept = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 150)]?.view.textBlock)
         #expect(!editing.list.contentView.bounds.intersects(kept.frameInList))
         canvas.setAccessibilitySelectedTextRange(NSRange(location: text.start(ofLeaf: 150) + 1, length: 3))
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 150)]?.view)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 150)]?.view.textBlock)
         #expect(editing.list.contentView.bounds.intersects(view.frameInList))
         #expect(view.selectedRange() == NSRange(location: 1, length: 3))
 
@@ -170,8 +170,8 @@ extension EditorWindowTests {
         let tall = Editing(Array(repeating: "Words in one long paragraph.", count: 400).joined(separator: " ") + "\n\nAfter.\n")
         defer { tall.close() }
         tall.place(1, 0)
-        tall.list.scroll(toLeaf: 0, offset: 2_000)
-        tall.list.tileBlocks()
+        tall.list.engine.scroll(toLeaf: 0, offset: 2_000)
+        tall.list.engine.tileBlocks()
         let shown = tall.list.contentView.bounds
         let middle = tall.window.convertToScreen(tall.list.canvas.convert(NSRect(x: shown.midX, y: shown.midY, width: 1, height: 1), to: nil))
         let inView = tall.list.canvas.accessibilityRange(for: middle.origin)
@@ -318,8 +318,8 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n```\n\(lines.joined(separator: "\n"))\n```\n\nAfter.\n")
         defer { editing.close() }
         let list = editing.list
-        #expect(list.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
-        list.scroll(toLeaf: 1, segment: 1, offset: 100)
+        #expect(list.engine.segmented[editing.document.leaves[1].id]?.segmentCount == 3)
+        list.engine.scroll(toLeaf: 1, segment: 1, offset: 100)
         let text = DocumentText(editing.document)
         let visible = list.canvas.accessibilityVisibleCharacterRange()
         let block = NSRange(location: text.start(ofLeaf: 1), length: text.text(ofLeaf: 1).utf16.count)

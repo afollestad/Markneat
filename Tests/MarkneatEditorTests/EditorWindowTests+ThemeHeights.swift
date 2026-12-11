@@ -55,13 +55,13 @@ extension EditorWindowTests {
 
     /// Each unmounted item's `Height`.
     private static func offScreenHeights(_ list: BlockListView) throws -> [Height] {
-        let document = try #require(list.document)
-        let geometry = list.columnGeometry()
-        return (0..<list.index.count).filter { list.mounted[$0] == nil }.map { item in
-            let request = list.prefetchRequest(for: item, document, geometry)
-            let block = request.render(in: document, theme: list.theme, images: list.imageContext)
+        let document = try #require(list.engine.document)
+        let geometry = list.engine.columnGeometry()
+        return (0..<list.engine.index.count).filter { list.engine.mounted[$0] == nil }.map { item in
+            let request = list.engine.prefetchRequest(for: item, document, geometry)
+            let block = request.render(in: document, theme: list.theme, images: list.engine.imageContext)
             let laidOut = Double(BlockMeasurer.measure(block, width: request.width).height)
-            return Height(item: item, indexed: list.index.height(ofItem: item) - list.index.gap(ofItem: item), laidOut: laidOut)
+            return Height(item: item, indexed: list.engine.index.height(ofItem: item) - list.engine.index.gap(ofItem: item), laidOut: laidOut)
         }
     }
 
@@ -85,7 +85,7 @@ extension EditorWindowTests {
         let (window, list) = Self.hostThemed(EditorTheme(textSize: 14, accent: Self.accent))
         defer { window.close() }
         Self.measureEverything(list)
-        #expect((0..<list.index.count).allSatisfy(list.index.isMeasured))
+        #expect((0..<list.engine.index.count).allSatisfy(list.engine.index.isMeasured))
 
         list.setTheme(EditorTheme(textSize: 14, accent: Self.accent, lineSpacing: change.lineSpacing))
         let heights = try Self.offScreenHeights(list)
@@ -104,11 +104,11 @@ extension EditorWindowTests {
         let (window, list) = Self.hostThemed(EditorTheme(textSize: 14, accent: Self.accent))
         defer { window.close() }
         Self.measureEverything(list)
-        let document = try #require(list.document)
+        let document = try #require(list.engine.document)
 
         list.setTheme(EditorTheme(textSize: 14, accent: Self.accent, headingFont: .family("Zapfino"), codeFont: .family("Courier New")))
         let unwrapped = try Self.offScreenHeights(list).filter { height in
-            switch document.leaves[list.index.leaf(ofItem: height.item)].kind {
+            switch document.leaves[list.engine.index.leaf(ofItem: height.item)].kind {
             case .heading(level: 2, _), .code: true
             default: false
             }
@@ -146,7 +146,7 @@ extension EditorWindowTests {
         func heights(_ theme: EditorTheme) throws -> (estimated: Double, laidOut: Double) {
             let (window, list) = Self.hostThemed(theme)
             defer { window.close() }
-            let unmeasured = try Self.offScreenHeights(list).filter { !list.index.isMeasured($0.item) }
+            let unmeasured = try Self.offScreenHeights(list).filter { !list.engine.index.isMeasured($0.item) }
             return (unmeasured.reduce(0) { $0 + $1.indexed }, unmeasured.reduce(0) { $0 + $1.laidOut })
         }
         let normal = try heights(EditorTheme(textSize: 14, accent: Self.accent))
@@ -163,15 +163,15 @@ extension EditorWindowTests {
         defer { window.close() }
         Self.measureEverything(list)
         list.setTheme(EditorTheme(textSize: 14, accent: .systemTeal))
-        #expect((0..<list.index.count).allSatisfy(list.index.isMeasured))
+        #expect((0..<list.engine.index.count).allSatisfy(list.engine.index.isMeasured))
 
         list.setTheme(change.theme(accent: Self.accent))
-        let offScreen = (0..<list.index.count).filter { list.mounted[$0] == nil }
-        #expect(offScreen.allSatisfy { !list.index.isMeasured($0) })
-        #expect(list.mounted.keys.allSatisfy(list.index.isMeasured))
-        let next = try #require(list.mounted.keys.max()) + 1
-        await list.prefetch?.value
-        #expect(list.index.isMeasured(next))
+        let offScreen = (0..<list.engine.index.count).filter { list.engine.mounted[$0] == nil }
+        #expect(offScreen.allSatisfy { !list.engine.index.isMeasured($0) })
+        #expect(list.engine.mounted.keys.allSatisfy(list.engine.index.isMeasured))
+        let next = try #require(list.engine.mounted.keys.max()) + 1
+        await list.engine.prefetch?.value
+        #expect(list.engine.index.isMeasured(next))
     }
 
     /// Code measured at one width and off screen through a resize keeps its height: its lines don't wrap, so nothing of
@@ -181,13 +181,13 @@ extension EditorWindowTests {
         let (window, list) = Self.hostThemed(EditorTheme(textSize: 14, accent: Self.accent))
         defer { window.close() }
         Self.measureEverything(list)
-        let document = try #require(list.document)
+        let document = try #require(list.engine.document)
 
         window.setContentSize(NSSize(width: width, height: 400))
         window.layoutIfNeeded()
         list.tile()
         let code = try Self.offScreenHeights(list).filter { height in
-            if case .code = document.leaves[list.index.leaf(ofItem: height.item)].kind { true } else { false }
+            if case .code = document.leaves[list.engine.index.leaf(ofItem: height.item)].kind { true } else { false }
         }
         #expect(code.count > 5)
         let worst = code.max { abs($0.indexed - $0.laidOut) < abs($1.indexed - $1.laidOut) }

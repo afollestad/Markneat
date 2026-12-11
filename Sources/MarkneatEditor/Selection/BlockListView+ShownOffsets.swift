@@ -32,7 +32,7 @@ extension BlockListView {
     /// `position`, an offset in what its block's view shows, as an offset in its leaf's content
     /// (`MarkdownDocument.content(at:)`), where a document position counts. Reads the content: for a place carried once
     /// (⌘/, a reload), not per keystroke.
-    func contentPosition(ofShown position: DocumentPosition) -> DocumentPosition {
+    package func contentPosition(ofShown position: DocumentPosition) -> DocumentPosition {
         guard let drift = contentDrift(ofLeaf: position.index) else {
             return position
         }
@@ -66,7 +66,7 @@ extension BlockListView {
             modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: Self.modelOffset(offset, in: view))).offset
         }
         var held = HeldPlaces(shown: storage.string)
-        if let selection, selection.anchor.index == leafIndex || selection.focus.index == leafIndex {
+        if let selection = engine.selection, selection.anchor.index == leafIndex || selection.focus.index == leafIndex {
             let inModel = { (position: DocumentPosition) in position.index == leafIndex ? self.modelPosition(ofShown: position) : position }
             held.selection = DocumentSelection(anchor: inModel(selection.anchor), focus: inModel(selection.focus))
         }
@@ -96,7 +96,7 @@ extension BlockListView {
                 }
                 return DocumentPosition(index: leafIndex, offset: shown(position.offset, isEnd: isEnd && !kept.isEmpty))
             }
-            selection = DocumentSelection(anchor: placed(kept.anchor, isEnd: !forward), focus: placed(kept.focus, isEnd: forward))
+            engine.selection = DocumentSelection(anchor: placed(kept.anchor, isEnd: !forward), focus: placed(kept.focus, isEnd: forward))
         }
         if let own = held.own, window?.firstResponder === view || keyboardBlock === view {
             let forward = own.anchor <= own.focus
@@ -123,8 +123,8 @@ extension BlockListView {
     /// lands in a document holding less than the view's: an edit at offsets read in the view's takes back the blocks it
     /// changes whatever the bounds (`takeModelText(ofLeaves:into:)`), counting from where they start there.
     @discardableResult
-    func takeModelText(into document: inout MarkdownDocument) -> Bool {
-        guard let model = self.document, model.leaves.count == document.leaves.count else {
+    package func takeModelText(into document: inout MarkdownDocument) -> Bool {
+        guard let model = self.engine.document, model.leaves.count == document.leaves.count else {
             return false
         }
         let count = model.leaves.count
@@ -167,7 +167,7 @@ extension BlockListView {
     /// must count alike in both documents. Each is read once, however many edits land in it.
     func takeModelText(ofLeaves leaves: some Sequence<Int>, into document: inout MarkdownDocument) {
         // Most often the two hold the same text, which their totals tell without a look at any block.
-        guard let model = self.document, model.leaves.count == document.leaves.count,
+        guard let model = self.engine.document, model.leaves.count == document.leaves.count,
               model.leaves.summary.displayLength != document.leaves.summary.displayLength else {
             return
         }
@@ -200,11 +200,11 @@ extension BlockListView {
     /// `nil` where it shows the same, or isn't mounted. A block can mount showing such spaces, from a render made before
     /// the save, so callers mount it before mapping.
     private func shownDrift(ofLeaf leafIndex: Int) -> LeafTextDrift? {
-        guard let document, leafIndex >= 0, leafIndex < document.leaves.count, leafIndex < index.leafCount else {
+        guard let document = engine.document, leafIndex >= 0, leafIndex < document.leaves.count, leafIndex < engine.index.leafCount else {
             return nil
         }
         let leaf = document.leaves[leafIndex]
-        guard segmented[leaf.id] == nil, let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view, view.isEditable,
+        guard engine.segmented[leaf.id] == nil, let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock, view.isEditable,
               let storage = view.textStorage,
               // Only text the model lacks shifts offsets, and the view's text is read only then.
               Self.modelOffset(storage.length, in: view) > leaf.summary.displayLength else {
@@ -215,7 +215,7 @@ extension BlockListView {
             return known.drift
         }
         // The model's text as long as its summary, as find and VoiceOver count it (`DocumentText`).
-        let drift = shownContent(of: view, kind: leaf.kind, storage: storage).flatMap { shown in
+        let drift = engine.shownContent(of: view, kind: leaf.kind, storage: storage).flatMap { shown in
             LeafTextDrift(fewer: document.content(at: leafIndex), fewerLength: leaf.summary.displayLength, more: shown)
         }
         shownDrifts[leaf.id] = KnownDrift(view: view, textVersion: view.textVersion, drift: drift)
@@ -227,11 +227,11 @@ extension BlockListView {
     /// How leaf `leafIndex`'s view shows more than its leaf's content (`shownDrift(ofLeaf:)` without the summary's
     /// length); `nil` where it shows the same, or isn't mounted.
     private func contentDrift(ofLeaf leafIndex: Int) -> LeafTextDrift? {
-        guard let document, leafIndex >= 0, leafIndex < document.leaves.count, leafIndex < index.leafCount else {
+        guard let document = engine.document, leafIndex >= 0, leafIndex < document.leaves.count, leafIndex < engine.index.leafCount else {
             return nil
         }
         let leaf = document.leaves[leafIndex]
-        guard segmented[leaf.id] == nil, let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view, view.isEditable,
+        guard engine.segmented[leaf.id] == nil, let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock, view.isEditable,
               let storage = view.textStorage else {
             return nil
         }
@@ -244,19 +244,8 @@ extension BlockListView {
         guard shownLength > content.length else {
             return nil
         }
-        return shownContent(of: view, kind: leaf.kind, storage: storage).flatMap { LeafTextDrift(fewer: content, more: $0) }
+        return engine.shownContent(of: view, kind: leaf.kind, storage: storage).flatMap { LeafTextDrift(fewer: content, more: $0) }
     }
-}
-
-/// Places in a block counted in what its view shows, held as offsets in the model's text while the block is shown
-/// afresh (`BlockListView.heldPlaces(inLeaf:of:)`).
-struct HeldPlaces {
-    /// What the view showed.
-    let shown: String
-    /// The list's selection, its ends in the block in the model's text.
-    var selection: DocumentSelection?
-    /// The view's own selection, while it has the keyboard or had it last: where it started, and where it was moved to.
-    var own: (anchor: Int, focus: Int)?
 }
 
 /// How a mounted block's view lines up with the document, worked out for the text it showed then.

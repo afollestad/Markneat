@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Check Document Now (⌘;), Show Spelling and Grammar (⌘:), and the spelling panel's Find Next, over the whole document,
@@ -9,11 +10,11 @@ extension BlockListView {
     /// Selects the next misspelling from the selection's end, or, `fromStart`, its start (a misspelled word selected is
     /// the panel's to show), and shows it in the spelling panel.
     func checkSpellingInDocument(fromStart: Bool = false) {
-        guard isEditable, document != nil else {
+        guard isEditable, engine.document != nil else {
             return
         }
         commitMarkedText()
-        guard let document else {
+        guard let document = engine.document else {
             return
         }
         let check = spelling.documentCheck
@@ -28,8 +29,8 @@ extension BlockListView {
         } else {
             NSSpellChecker.shared.setIgnoredWords([], inSpellDocumentWithTag: tag)
         }
-        let text = DocumentSpellingText(text: DocumentText(document), segmented: Set(segmented.keys)) { [weak self] in
-            self?.document?.leaves.isIdentical(to: document.leaves) == true
+        let text = DocumentSpellingText(text: DocumentText(document), segmented: Set(engine.segmented.keys)) { [weak self] in
+            self?.engine.document?.leaves.isIdentical(to: document.leaves) == true
         }
         let search = SpellingSearch(text: text, tag: tag, grammar: spelling.checksSpelling && spelling.checksGrammar)
         // The keyboard leaving for the find bar or the sidebar is going on too (the spelling panel takes none from it).
@@ -49,7 +50,7 @@ extension BlockListView {
 
     /// Show Spelling and Grammar: the spelling panel, and the misspelling selected or the next in it.
     func showSpellingPanel() {
-        guard isEditable, document != nil else {
+        guard isEditable, engine.document != nil else {
             return
         }
         spelling.documentCheck.panel.show()
@@ -172,7 +173,7 @@ struct DocumentSpellingText: SpellingSearchText {
         if case .tableRow(let row) = leaf.kind {
             return row.role != .delimiter
         }
-        return BlockListView.isInline(leaf.kind) && !segmented.contains(leaf.id)
+        return BlockListEngine.isInline(leaf.kind) && !segmented.contains(leaf.id)
     }
 
     /// The leaf's text, a table row's cells each a paragraph of its own, as its view shows them and the list checks them.

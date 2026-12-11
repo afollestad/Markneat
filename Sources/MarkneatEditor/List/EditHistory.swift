@@ -71,7 +71,7 @@ final class EditHistory {
             // Unless undo was forgotten meanwhile (`EditorController.resetUndo()`, as the keyboard moved), which closed it.
             if joinsOneStep == true, undoManager.groupingLevel > 0 {
                 undoManager.endUndoGrouping()
-                list?.controller?.undoMemory.trim(undoManager, current: list?.document)
+                list?.controller?.undoMemory.trim(undoManager, current: list?.engine.document)
             }
             joinsOneStep = nil
         }
@@ -116,7 +116,7 @@ final class EditHistory {
             undoManager.endUndoGrouping()
             // Once the step is whole: `asOneStep` trims as it closes its group.
             if joinsOneStep == nil {
-                controller.undoMemory.trim(undoManager, current: list?.document)
+                controller.undoMemory.trim(undoManager, current: list?.engine.document)
             }
         }
     }
@@ -134,12 +134,12 @@ final class EditHistory {
         defer { isRestoring = false }
         list.commitMarkedText()
         typingRun = nil
-        guard let current = list.document else {
+        guard let current = list.engine.document else {
             return
         }
         let caret = list.caretPosition()
-        let selection = list.selection
-        let blocks = list.blockSelection
+        let selection = list.engine.selection
+        let blocks = list.engine.blockSelection
         let ownSelection = list.keyboardBlockSelection()
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
         // Across a re-read, either way (`EditorController.takeUndo(from:to:reread:)`).
@@ -148,19 +148,19 @@ final class EditHistory {
         var shown = snapshot.span
         let committed: MarkdownDocument?
         if showsWhole {
-            committed = list.commitEdit(replacingWhole: { $0 = snapshot.document })
+            committed = list.engine.commitEdit(replacingWhole: { $0 = snapshot.document })
         } else if snapshot.diffs {
-            let result = list.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)
+            let result = list.engine.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)
             committed = result?.document
             shown = result?.span
         } else if let touched = snapshot.touched {
-            committed = list.commitEdit(changing: touched) { $0 = snapshot.document }
+            committed = list.engine.commitEdit(changing: touched) { $0 = snapshot.document }
         } else {
-            committed = list.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
+            committed = list.engine.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
         }
         // A reload that landed as the step was shown (`BlockListView.apply`) forgot undo, and the opposite step would put
         // back what it replaced.
-        guard let committed, list.document?.leaves.isIdentical(to: committed.leaves) == true else {
+        guard let committed, list.engine.document?.leaves.isIdentical(to: committed.leaves) == true else {
             return
         }
         var reverse = EditSnapshot(
@@ -176,7 +176,7 @@ final class EditHistory {
         reverse.showsWhole = showsWhole
         reverse.changesFile = snapshot.changesFile
         // The same leaves, as they stand in the document this put back.
-        reverse.span = shown.map { BlockListView.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
+        reverse.span = shown.map { BlockListEngine.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
         register(reverse, named: name)
         selectAgain(snapshot, in: list)
     }
@@ -186,7 +186,7 @@ final class EditHistory {
     private func selectAgain(_ snapshot: EditSnapshot, in list: BlockListView) {
         if let blocks = snapshot.blocks {
             list.selectBlocks(blocks)
-        } else if let selection = snapshot.selection, selection.end.index == 0, list.showsFrontMatterHeader(at: 0) {
+        } else if let selection = snapshot.selection, selection.end.index == 0, list.engine.showsFrontMatterHeader(at: 0) {
             // Reselected, it would snap into the YAML the header hides again and collapse to no caret.
             list.placeCaretOrTakeKeyboard(at: list.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if let selection = snapshot.selection {
@@ -323,44 +323,16 @@ final class UndoMemory {
     }
 }
 
-/// What the history remembers about an edit. One that changed scattered leaves in place (Replace All) lists them in
-/// `touched`, so putting it back refreshes those alone.
-struct EditSnapshot {
-    let document: MarkdownDocument
-    let start: Int
-    let caret: DocumentPosition?
-    /// The list's selection.
-    var selection: DocumentSelection?
-    /// The selection in the text view of the block that had the keyboard, where the list had none.
-    var ownSelection: DocumentSelection?
-    var blocks: BlockSelection?
-    var touched: [Int]?
-    /// Whether the edit could change leaves anywhere, so putting it back finds them by comparing documents
-    /// (`BlockListView.commitEdit(diffing:)`).
-    var diffs = false
-    /// For an edit that `diffs`, the leaves putting it back shows afresh, in the document it's put back over: found once,
-    /// as the edit was made, since a save in between would make comparing the documents find every leaf changed.
-    var span: Range<Int>?
-    /// `EditorController.rereads` when the step was recorded (`EditorController.takeUndo(from:to:reread:)`).
-    var rereads = 0
-    /// Whether putting the step back shows the document afresh whole: the opposite of one that was.
-    var showsWhole = false
-    /// Whether the edit changed what the file holds: putting back one that didn't
-    /// (`BlockListView.addPlaceholder(inLastBlock:named:)`), or its opposite, doesn't either, so the file isn't marked
-    /// edited for it (`EditorController.commit`).
-    var changesFile = true
-}
-
 /// Edit ▸ Undo and Redo, and the selections putting a step back selects again.
 extension BlockListView {
     /// `view`'s own selection, when it has one rather than a caret, as places in the list: what undoing an edit that
     /// replaces it selects again.
     func ownSelection(in view: TextBlockView) -> DocumentSelection? {
         let range = view.selectedRange()
-        guard range.length > 0, let item = item(of: view) else {
+        guard range.length > 0, let item = engine.item(of: view) else {
             return nil
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         let anchor = view.anchorLocation == NSMaxRange(range) ? NSMaxRange(range) : range.location
         let focus = anchor == range.location ? NSMaxRange(range) : range.location
         return DocumentSelection(
@@ -369,7 +341,7 @@ extension BlockListView {
         )
     }
 
-    func keyboardBlockSelection() -> DocumentSelection? {
+    package func keyboardBlockSelection() -> DocumentSelection? {
         (window?.firstResponder as? TextBlockView).flatMap(ownSelection(in:))
     }
 
@@ -380,23 +352,23 @@ extension BlockListView {
     /// which isn't one: a selection the list held there would be out of sight, yet typing would replace it.
     func reselect(_ selection: DocumentSelection, inItsBlock: Bool) {
         // Put back, not moved up or down: the next ↑ or ↓ starts from here.
-        stickyX = nil
+        engine.stickyX = nil
         if inItsBlock {
-            revealSource(ofLeaf: selection.anchor.index)
+            engine.revealSource(ofLeaf: selection.anchor.index)
             guard holdsCaret(selection.anchor.index) else {
                 placeCaretOrTakeKeyboard(at: selection.start)
                 return
             }
         }
-        let start = index.firstItem(ofLeaf: selection.start.index)
-        if mounted[start] == nil {
-            reveal(start)
+        let start = engine.index.firstItem(ofLeaf: selection.start.index)
+        if engine.mounted[start] == nil {
+            engine.reveal(start)
         }
         select(anchor: selection.anchor, focus: selection.focus)
-        if holdsCaret(selection.start.index), let view = mounted[start]?.view {
+        if holdsCaret(selection.start.index), let view = engine.mounted[start]?.view.textBlock {
             view.scrollRangeToVisible(NSRange(location: Self.viewLocation(selection.start.offset, in: view), length: 0))
         } else {
-            reveal(start)
+            engine.reveal(start)
         }
     }
 

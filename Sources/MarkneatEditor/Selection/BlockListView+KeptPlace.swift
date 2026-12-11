@@ -12,12 +12,12 @@ extension BlockListView {
     /// bar counts: not a selection kept once its block's view was pooled (`keptPlace`), which shows nowhere. In what the
     /// blocks show, as `commandRange()` is.
     func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
-        if let blockSelection, let document, blockSelection.range.upperBound <= document.leaves.count {
+        if let blockSelection = engine.blockSelection, let document = engine.document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1
             let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
             return (start, DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
         }
-        guard let block = keyboardBlock, let item = item(of: block), holdsCaret(index.leaf(ofItem: item)) else {
+        guard let block = keyboardBlock, let item = engine.item(of: block), holdsCaret(engine.index.leaf(ofItem: item)) else {
             return nil
         }
         return selectedRange(in: block)
@@ -26,10 +26,10 @@ extension BlockListView {
     /// Keeps the selection in `view`, the keyboard's last block, as it goes back to the pool; nothing when it's no longer
     /// mounted to say which block it shows (a reload keeps it first, `keepPlace(acrossReload:)`).
     func keepPlace(of view: TextBlockView) {
-        guard let document, let item = item(of: view) else {
+        guard let document = engine.document, let item = engine.item(of: view) else {
             return
         }
-        let leafIndex = index.leaf(ofItem: item)
+        let leafIndex = engine.index.leaf(ofItem: item)
         guard leafIndex < document.leaves.count, holdsCaret(leafIndex) else {
             return
         }
@@ -49,7 +49,7 @@ extension BlockListView {
     /// Before `setDocument` shows another document: keeps the selection in the keyboard's last block, while its blocks
     /// are still the ones the view shows, to be found by identity among the new document's (`reload`), or forgets it for
     /// another file's, whose blocks count identities from the same start.
-    func keepPlace(acrossReload reload: Bool) {
+    package func keepPlace(acrossReload reload: Bool) {
         if !reload {
             keptPlace = nil
         } else if let block = keyboardBlock {
@@ -60,11 +60,11 @@ extension BlockListView {
     /// `keptPlace` where its block is now, in what the block shows: found by identity, which a reload keeps for blocks
     /// it didn't change; `nil` once the block is gone or takes no caret (HTML shown rendered).
     func keptSelection() -> DocumentSelection? {
-        guard let kept = keptPlace, let document else {
+        guard let kept = keptPlace, let document = engine.document else {
             return nil
         }
         let leaves = document.leaves
-        guard let leafIndex = kept.leaf < leaves.count && leaves[kept.leaf].id == kept.block ? kept.leaf : leafIndex(of: kept.block) else {
+        guard let leafIndex = kept.leaf < leaves.count && leaves[kept.leaf].id == kept.block ? kept.leaf : engine.leafIndex(of: kept.block) else {
             // Gone, so no later look searches every block for it again.
             keptPlace = nil
             return nil
@@ -86,7 +86,7 @@ extension BlockListView {
     /// Replace replaces shows selected, as before its view was pooled. Checked by identity first, as every mount asks.
     func takeKeptPlace(of leaf: Leaf, into view: TextBlockView) {
         guard keptPlace?.block == leaf.id, let place = keptSelection(),
-              item(of: view).map({ index.leaf(ofItem: $0) }) == place.anchor.index else {
+              engine.item(of: view).map({ engine.index.leaf(ofItem: $0) }) == place.anchor.index else {
             return
         }
         let anchor = Self.viewLocation(place.anchor.offset, in: view)
@@ -100,10 +100,11 @@ extension BlockListView {
     /// its view, or, once that was pooled, the block mounted where it is, which takes `keptPlace` back
     /// (`takeKeptPlace(of:into:)`). Returns whether a block took the keyboard.
     func restoreKeptPlace() -> Bool {
-        guard isEditable, let leafIndex = keyboardBlock.flatMap(item(of:)).map(index.leaf(ofItem:)) ?? keptSelection()?.anchor.index else {
+        guard isEditable,
+              let leafIndex = keyboardBlock.flatMap(engine.item(of:)).map(engine.index.leaf(ofItem:)) ?? keptSelection()?.anchor.index else {
             return false
         }
-        mountingInPlace(ofLeaf: leafIndex) {
+        engine.mountingInPlace(ofLeaf: leafIndex) {
             // Before the tile, which would pool it again off screen without the keyboard.
             if let view = keyboardBlock, view.isEditable, holdsCaret(leafIndex) {
                 window?.makeFirstResponder(view)

@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 import MarkneatTestSupport
 import Observation
@@ -24,11 +24,11 @@ extension EditorWindowTests {
         let loads = ImageLoads(store)
         let editing = Editing("Intro.\n")
         defer { editing.close() }
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![a](a.png)\n")))
         try await waitUntil { loads.count > 0 && store.entry(for: key)?.failed == true }
-        let placeholder = try #require(editing.list.mounted.values.first?.height)
+        let placeholder = try #require(editing.list.engine.mounted.values.first?.height)
 
         func comeBack(until met: @escaping @MainActor () -> Bool) async throws {
             let before = loads.count
@@ -37,11 +37,11 @@ extension EditorWindowTests {
         }
         try Self.png(width: 120, height: 80).write(to: file)
         try await comeBack { store.image(for: key)?.size == CGSize(width: 120, height: 80) }
-        let grown = try #require(editing.list.mounted.values.first?.height)
+        let grown = try #require(editing.list.engine.mounted.values.first?.height)
         #expect(grown > placeholder)
         try Self.png(width: 60, height: 40).write(to: file)
         try await comeBack { store.image(for: key)?.size == CGSize(width: 60, height: 40) }
-        #expect(try #require(editing.list.mounted.values.first?.height) < grown - 20)
+        #expect(try #require(editing.list.engine.mounted.values.first?.height) < grown - 20)
         try FileManager.default.removeItem(at: file)
         try await comeBack { store.entry(for: key)?.failed == true }
         #expect(store.image(for: key) == nil)
@@ -103,13 +103,13 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         // None is there yet: each loads, fails, and shows as a placeholder.
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == names.count }
         editing.list.layOutLoadedImages()
         func height(ofLeaf leaf: Int) throws -> CGFloat {
-            try #require(editing.list.mounted.values.first { $0.leaf == leaf }).height
+            try #require(editing.list.engine.mounted.values.first { $0.leaf == leaf }).height
         }
         let placeholders = (try height(ofLeaf: 0), try height(ofLeaf: 1))
         let layouts = editing.list.statistics.layouts
@@ -147,11 +147,11 @@ extension EditorWindowTests {
             )
         }
         let early = printView()
-        let store = early.list.imageStore
+        let store = early.list.engine.imageStore
         try await early.prepare()
         #expect(store.entry(for: key)?.failed == true)
-        let document = try #require(early.list.document)
-        let bottom = try #require(BlockListView.printItemsNow(of: early.list.index, in: document, keepingWithNext: nil).last?.bottom)
+        let document = try #require(early.list.engine.document)
+        let bottom = try #require(BlockListView.printItemsNow(of: early.list.engine.index, in: document, keepingWithNext: nil).last?.bottom)
         try Self.png(width: 400, height: 300).write(to: file)
         // The panel's preview draws the pages; the print's own blocks load nothing afresh.
         for page in 1...early.pages.count {
@@ -162,11 +162,11 @@ extension EditorWindowTests {
         // Another print tries it again, and the file's window, under the panel, shows it afresh.
         let late = printView()
         try await late.prepare()
-        #expect(late.list.imageStore.image(for: key)?.size == CGSize(width: 400, height: 300))
+        #expect(late.list.engine.imageStore.image(for: key)?.size == CGSize(width: 400, height: 300))
         let loads = ImageLoads(store)
         let editing = Editing("Intro.\n")
         defer { editing.close() }
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![late](late.png)\n")))
         try Self.png(width: 600, height: 450).write(to: file)
@@ -179,7 +179,7 @@ extension EditorWindowTests {
         let pdf = try Self.printedPDF(early.operation(savingPDFTo: folder.url.appendingPathComponent("Early.pdf")))
         let text = (0..<pdf.pageCount).compactMap { pdf.page(at: $0)?.string }.joined(separator: "\n")
         #expect(text.contains("Zebra closing words"))
-        #expect(BlockListView.printItemsNow(of: early.list.index, in: document, keepingWithNext: nil).last?.bottom == bottom)
+        #expect(BlockListView.printItemsNow(of: early.list.engine.index, in: document, keepingWithNext: nil).last?.bottom == bottom)
     }
 
     /// A file there that couldn't be read (here for want of permission, as for an iCloud download not finished or an I/O

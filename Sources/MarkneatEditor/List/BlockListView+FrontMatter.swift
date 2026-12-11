@@ -1,11 +1,11 @@
 import AppKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 
 /// Front matter `FrontMatterFields` reads shows as a header (`FrontMatter/`) rather than its YAML: leaf 0's view is
 /// hidden (`BlockAppearance.frontMatterHeader`), its slot takes the header's height, and the header is drawn over it
 /// from a host on the canvas, so it scrolls and clips with the text. Edit YAML, or find, shows the YAML in its place as a
-/// rendered block's source (`BlockListView+RenderedBlocks.swift`) until the keyboard goes to another block.
+/// rendered block's source (`BlockListEngine+RenderedBlocks.swift`) until the keyboard goes to another block.
 extension BlockListView {
     final class FrontMatterHeaderSession {
         let host: FrontMatterHeaderHost
@@ -43,22 +43,14 @@ extension BlockListView {
         }
     }
 
-    func showsFrontMatterHeader(_ leaf: Leaf) -> Bool {
-        leaf.kind == .frontMatter && showsRendered(leaf)
-    }
-
-    func showsFrontMatterHeader(at leafIndex: Int) -> Bool {
-        document.map { $0.leaves.indices.contains(leafIndex) && showsFrontMatterHeader($0.leaves[leafIndex]) } ?? false
-    }
-
     /// The header's height `width` points wide, measured on the main actor only (prefetch skips it), and again only when
     /// what it shows or the width changes.
     func frontMatterHeaderHeight(width: CGFloat) -> CGFloat {
-        guard let document, let leaf = document.leaves.first else {
+        guard let document = engine.document, let leaf = document.leaves.first else {
             return 0
         }
         let header = frontMatterHeaderSession()
-        if header.shown?.block != leaf.id || header.shown?.generation != generation {
+        if header.shown?.block != leaf.id || header.shown?.generation != engine.generation {
             let pending = header.isPending(in: document)
             let fields = pending ? nil : document.frontMatterFields()
             guard pending || fields != nil else {
@@ -75,13 +67,13 @@ extension BlockListView {
             if header.host.show(content) {
                 header.measured = nil
             }
-            header.shown = (leaf.id, generation)
+            header.shown = (leaf.id, engine.generation)
             header.fields = fields
         }
         if let measured = header.measured, abs(measured.width - width) <= 0.25 {
             return measured.height
         }
-        counters.frontMatterMeasures += 1
+        engine.counters.frontMatterMeasures += 1
         // Never 0: the index takes a block of no height for one with no lines (`BlockHeightIndex.setMeasured`).
         let height = max(header.host.height(fittingWidth: width), 1)
         header.measured = (width, height)
@@ -89,7 +81,7 @@ extension BlockListView {
     }
 
     /// Leaf `block` changed: the header reads it again as it's next shown.
-    func forgetFrontMatterHeader(ifShowing block: BlockID) {
+    package func forgetFrontMatterHeader(ifShowing block: BlockID) {
         if frontMatterHeader?.shown?.block == block {
             frontMatterHeader?.shown = nil
         }
@@ -101,7 +93,7 @@ extension BlockListView {
         let frame: NSRect
         if let header = frontMatterHeader, header.pendingGap != nil, let measured = header.measured {
             frame = NSRect(x: geometry.leading, y: geometry.top, width: geometry.width, height: measured.height)
-        } else if let view = mounted[0]?.view, view.rendered?.appearance == .frontMatterHeader {
+        } else if let view = engine.mounted[0]?.view.textBlock, view.rendered?.appearance == .frontMatterHeader {
             frame = view.frame
         } else {
             frontMatterHeader?.host.isHidden = true
@@ -119,9 +111,9 @@ extension BlockListView {
     /// `position`, unless it's at either end of the front matter while the header shows (the document's start, or source
     /// mode's blank line below it): then the start of the block after the header, as neither asks for the YAML. Where
     /// nothing follows the header but a block too large to show, its YAML takes the caret.
-    func caretPastFrontMatterHeader(_ position: DocumentPosition) -> DocumentPosition {
-        guard position.index == 0, position.offset == 0 || position.offset >= length(ofLeaf: 0), let leaf = document?.leaves.first,
-              showsFrontMatterHeader(leaf), let next = caretLeaf(from: 0, step: 1, crossingHuge: false) else {
+    package func caretPastFrontMatterHeader(_ position: DocumentPosition) -> DocumentPosition {
+        guard position.index == 0, position.offset == 0 || position.offset >= length(ofLeaf: 0), let leaf = engine.document?.leaves.first,
+              engine.showsFrontMatterHeader(leaf), let next = caretLeaf(from: 0, step: 1, crossingHuge: false) else {
             return position
         }
         return DocumentPosition(index: next, offset: 0)
@@ -131,7 +123,7 @@ extension BlockListView {
     func editFrontMatterSource() {
         commitMarkedText()
         finishFrontMatterEditing(discarding: false)
-        guard isEditable, let document, let leaf = document.leaves.first, showsFrontMatterHeader(leaf) else {
+        guard isEditable, let document = engine.document, let leaf = document.leaves.first, engine.showsFrontMatterHeader(leaf) else {
             return
         }
         placeCaretAtFrontMatterEnd()
@@ -140,27 +132,28 @@ extension BlockListView {
     /// The header shows in place of its YAML, the keyboard staying at it (`keyboardAtFrontMatterHeader`). Returns whether
     /// the YAML showed and can show as the header.
     func concealFrontMatterSource() -> Bool {
-        guard let leaf = document?.leaves.first, leaf.kind == .frontMatter, leaf.id == revealedBlock, rendersConcealed(leaf) else {
+        guard let leaf = engine.document?.leaves.first, leaf.kind == .frontMatter, leaf.id == engine.revealedBlock,
+              engine.rendersConcealed(leaf) else {
             return false
         }
         // First, as the YAML's view hides with the keyboard in it.
         window?.makeFirstResponder(canvas)
-        concealSource(unlessShowing: nil)
+        engine.concealSource(unlessShowing: nil)
         let start = DocumentPosition(index: 0, offset: 0)
-        selection = DocumentSelection(anchor: start, focus: start)
+        engine.selection = DocumentSelection(anchor: start, focus: start)
         // Taller, the YAML may have been scrolled past its top, where the header would now sit out of view.
-        reveal(0)
+        engine.reveal(0)
         return true
     }
 
     /// The canvas has the keyboard at the header, with nothing selected: the header holds no caret of its own.
     var keyboardAtFrontMatterHeader: Bool {
-        selection.map { $0.isEmpty && showsFrontMatterHeader(at: $0.focus.index) } ?? false
+        engine.selection.map { $0.isEmpty && engine.showsFrontMatterHeader(at: $0.focus.index) } ?? false
     }
 
     /// Where the caret goes on from the keyboard at the header, as ↓ takes it: the block below, or nil where none takes it.
     func caretBelowFrontMatterHeader() -> DocumentPosition? {
-        guard keyboardAtFrontMatterHeader, let focus = selection?.focus else {
+        guard keyboardAtFrontMatterHeader, let focus = engine.selection?.focus else {
             return nil
         }
         let below = caretPastFrontMatterHeader(focus)
@@ -175,9 +168,9 @@ extension BlockListView {
               contentView.bounds.intersects(host.frame), let below = caretBelowFrontMatterHeader() else {
             return false
         }
-        restoreCaret(at: below)
+        engine.restoreCaret(at: below)
         // Past a header taller than the view, the caret would land out of sight.
-        reveal(index.firstItem(ofLeaf: below.index))
+        engine.reveal(engine.index.firstItem(ofLeaf: below.index))
         return true
     }
 
@@ -189,7 +182,7 @@ extension BlockListView {
 
     /// The end of the front matter's last line before its closing fence.
     func frontMatterEnd() -> DocumentPosition? {
-        guard let document, document.leaves.first?.kind == .frontMatter, case .text(let text) = document.content(at: 0) else {
+        guard let document = engine.document, document.leaves.first?.kind == .frontMatter, case .text(let text) = document.content(at: 0) else {
             return nil
         }
         let closer = (text as NSString).range(of: "\n", options: .backwards).location

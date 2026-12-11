@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatEditorCore
+@_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 import Testing
@@ -29,7 +29,7 @@ extension EditorWindowTests {
         let editing = Editing((0..<200).map { "Paragraph \($0) of a long document." }.joined(separator: "\n\n"))
         defer { editing.close() }
         let before = editing.list.statistics
-        editing.list.scroll(toLeaf: 150)
+        editing.list.engine.scroll(toLeaf: 150)
         let after = editing.list.statistics
         #expect(after.mounts > before.mounts)
         #expect(after.layouts - before.layouts == after.mounts - before.mounts)
@@ -77,16 +77,26 @@ extension EditorWindowTests {
     /// Mounted blocks cover the visible rect, in order, without overlapping, each measured.
     static func expectTiled(_ list: BlockListView, sourceLocation: SourceLocation = #_sourceLocation) {
         let visible = list.contentView.bounds
-        let blocks = list.mounted.sorted { $0.key < $1.key }
+        let blocks = list.engine.mounted.sorted { $0.key < $1.key }
         #expect(!blocks.isEmpty, sourceLocation: sourceLocation)
         for (previous, next) in zip(blocks, blocks.dropFirst()) {
             #expect(next.key == previous.key + 1, "mounted items are contiguous", sourceLocation: sourceLocation)
-            #expect(next.value.view.frameInList.minY >= previous.value.view.frameInList.maxY - 0.01, "no overlap", sourceLocation: sourceLocation)
+            #expect(
+                next.value.view.textBlock.frameInList.minY >= previous.value.view.textBlock.frameInList.maxY - 0.01,
+                "no overlap",
+                sourceLocation: sourceLocation
+            )
         }
-        #expect(blocks.allSatisfy { list.index.isMeasured($0.key) }, sourceLocation: sourceLocation)
+        #expect(blocks.allSatisfy { list.engine.index.isMeasured($0.key) }, sourceLocation: sourceLocation)
         if let first = blocks.first, let last = blocks.last {
-            #expect(first.value.view.frameInList.minY <= max(visible.minY, list.columnGeometry().top), sourceLocation: sourceLocation)
-            #expect(last.value.view.frameInList.maxY >= visible.maxY || last.key == list.index.count - 1, sourceLocation: sourceLocation)
+            #expect(
+                first.value.view.textBlock.frameInList.minY <= max(visible.minY, list.engine.columnGeometry().top),
+                sourceLocation: sourceLocation
+            )
+            #expect(
+                last.value.view.textBlock.frameInList.maxY >= visible.maxY || last.key == list.engine.index.count - 1,
+                sourceLocation: sourceLocation
+            )
         }
     }
 
@@ -112,9 +122,9 @@ extension EditorWindowTests {
             position += 150
         }
         let views = list.canvas.subviews.count
-        #expect(list.index.count > 250)
+        #expect(list.engine.index.count > 250)
         #expect(views < 80)
-        #expect(list.mounted.count < 40)
+        #expect(list.engine.mounted.count < 40)
         Self.scroll(list, to: 0)
         #expect(list.canvas.subviews.count == views)
     }
@@ -126,13 +136,13 @@ extension EditorWindowTests {
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.6)
         let top = list.contentView.bounds.minY
-        let item = try #require(list.mounted.keys.filter { list.mounted[$0]!.view.frameInList.minY >= top }.min())
-        let before = try #require(list.mounted[item]).view.frameInList.minY - top
-        let unmeasuredAbove = (0..<item).filter { !list.index.isMeasured($0) }.count
+        let item = try #require(list.engine.mounted.keys.filter { list.engine.mounted[$0]!.view.frameInList.minY >= top }.min())
+        let before = try #require(list.engine.mounted[item]).view.textBlock.frameInList.minY - top
+        let unmeasuredAbove = (0..<item).filter { !list.engine.index.isMeasured($0) }.count
         #expect(unmeasuredAbove > 0)
 
         Self.scroll(list, to: top - 300)
-        let after = try #require(list.mounted[item]).view.frameInList.minY - list.contentView.bounds.minY
+        let after = try #require(list.engine.mounted[item]).view.textBlock.frameInList.minY - list.contentView.bounds.minY
         #expect(abs(after - (before + 300)) < 0.5)
     }
 
@@ -145,10 +155,10 @@ extension EditorWindowTests {
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.6)
         let target = list.contentView.bounds.minY - 300
-        let reached = list.index.item(at: Double(target - list.columnGeometry().top))
-        let estimated = list.index.y(ofItem: reached)
+        let reached = list.engine.index.item(at: Double(target - list.engine.columnGeometry().top))
+        let estimated = list.engine.index.y(ofItem: reached)
         let during = try Self.dragKnob(of: list, in: window, to: target)
-        #expect(abs(list.index.y(ofItem: reached) - estimated) > 1, "the blocks above where the knob went measured other than estimated")
+        #expect(abs(list.engine.index.y(ofItem: reached) - estimated) > 1, "the blocks above where the knob went measured other than estimated")
         #expect(abs(during - target) < 0.01)
         list.tile()
         #expect(abs(list.contentView.bounds.minY - target) < 0.01)
@@ -161,9 +171,9 @@ extension EditorWindowTests {
         let (window, list) = Self.hostList()
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.6)
-        let end = list.scrollLimits.upper
+        let end = list.engine.scrollLimits.upper
         let during = try Self.dragKnob(of: list, in: window, to: end)
-        #expect(list.scrollLimits.upper > end + 1, "the tail measured taller than estimated")
+        #expect(list.engine.scrollLimits.upper > end + 1, "the tail measured taller than estimated")
         #expect(abs(during - end) < 0.01)
     }
 
@@ -193,15 +203,15 @@ extension EditorWindowTests {
         let (window, list) = Self.hostList()
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.4)
-        let anchor = try #require(list.captureAnchor(list.columnGeometry()))
+        let anchor = try #require(list.engine.captureAnchor(list.engine.columnGeometry()))
 
         window.setContentSize(NSSize(width: 360, height: 400))
         window.layoutIfNeeded()
         list.tile()
-        let moved = try #require(list.captureAnchor(list.columnGeometry()))
+        let moved = try #require(list.engine.captureAnchor(list.engine.columnGeometry()))
         #expect(moved.item == anchor.item)
         #expect(abs(moved.offset - anchor.offset) < 0.5)
-        #expect(list.mounted.values.allSatisfy { $0.width <= list.columnGeometry().width })
+        #expect(list.engine.mounted.values.allSatisfy { $0.width <= list.engine.columnGeometry().width })
         Self.expectTiled(list)
     }
 
@@ -211,13 +221,13 @@ extension EditorWindowTests {
         let (window, list) = Self.hostList()
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.5)
-        let anchor = try #require(list.captureAnchor(list.columnGeometry()))
+        let anchor = try #require(list.engine.captureAnchor(list.engine.columnGeometry()))
 
         list.setTheme(EditorTheme(textSize: 20, accent: Self.accent))
-        let moved = try #require(list.captureAnchor(list.columnGeometry()))
+        let moved = try #require(list.engine.captureAnchor(list.engine.columnGeometry()))
         #expect(moved.item == anchor.item)
         Self.expectTiled(list)
-        let font = list.mounted.values.first?.view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        let font = list.engine.mounted.values.first?.view.textBlock.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         #expect((font?.pointSize ?? 0) >= 17)
     }
 
@@ -227,22 +237,22 @@ extension EditorWindowTests {
     func aSliverAtTheTopDoesntHoldThePlace() throws {
         let (window, list) = Self.hostList()
         defer { window.close() }
-        let document = try #require(list.document)
+        let document = try #require(list.engine.document)
         let leaf = try #require((0..<document.leaves.count).first { leaf in
             PlainTextProjection.text(of: document.content(at: leaf)).hasPrefix("Paragraph 8:")
         })
-        let item = list.index.firstItem(ofLeaf: leaf)
-        list.scroll(toLeaf: leaf)
-        let geometry = list.columnGeometry()
-        Self.scroll(list, to: geometry.top + CGFloat(list.index.y(ofItem: item + 1)) - 0.2)
-        let anchor = try #require(list.captureAnchor(list.columnGeometry()))
+        let item = list.engine.index.firstItem(ofLeaf: leaf)
+        list.engine.scroll(toLeaf: leaf)
+        let geometry = list.engine.columnGeometry()
+        Self.scroll(list, to: geometry.top + CGFloat(list.engine.index.y(ofItem: item + 1)) - 0.2)
+        let anchor = try #require(list.engine.captureAnchor(list.engine.columnGeometry()))
         #expect(anchor.item == item + 1)
-        let height = list.index.height(ofItem: item)
+        let height = list.engine.index.height(ofItem: item)
         window.setContentSize(NSSize(width: 360, height: 400))
         window.layoutIfNeeded()
         list.tile()
-        #expect(list.index.height(ofItem: item) > height)
-        let shown = Double(list.visibleTop - list.columnGeometry().top) - list.index.y(ofItem: item + 1)
+        #expect(list.engine.index.height(ofItem: item) > height)
+        let shown = Double(list.engine.visibleTop - list.engine.columnGeometry().top) - list.engine.index.y(ofItem: item + 1)
         #expect(abs(shown + 0.2) < 0.5)
     }
 
@@ -252,10 +262,10 @@ extension EditorWindowTests {
         let (window, list) = Self.hostList()
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height * 0.5)
-        let place = try #require(list.topPlace())
+        let place = try #require(list.engine.topPlace())
 
         list.setDocument(Self.longDocument)
-        let reloaded = try #require(list.topPlace())
+        let reloaded = try #require(list.engine.topPlace())
         #expect(reloaded.leaf == place.leaf)
         Self.expectTiled(list)
     }
@@ -267,7 +277,7 @@ extension EditorWindowTests {
         defer { window.close() }
         // Straight to the block: the test process is never the active app, so a click through the window would only
         // activate it, as a first click on any inactive window does.
-        let block = try #require(list.mounted[1]?.view)
+        let block = try #require(list.engine.mounted[1]?.view.textBlock)
         // A click: released before any drag (a test mustn't post the release, `BlockListView.dragEvents`).
         list.dragEvents = { _ in }
         block.mouseDown(with: try #require(NSEvent.mouseEvent(
@@ -294,9 +304,9 @@ extension EditorWindowTests {
         defer { window.close() }
         Self.scroll(list, to: list.canvas.frame.height / 3)
         Self.scroll(list, to: 0)
-        let document = try #require(list.document)
+        let document = try #require(list.engine.document)
         let last = document.leaves.count - 1
-        #expect(list.mounted.values.allSatisfy { $0.leaf < last })
+        #expect(list.engine.mounted.values.allSatisfy { $0.leaf < last })
         let text = DocumentText(document)
         let lastRange = NSRange(location: text.start(ofLeaf: last), length: text.text(ofLeaf: last).utf16.count)
         #expect(list.canvas.accessibilityString(for: lastRange) == text.text(ofLeaf: last))
@@ -310,11 +320,11 @@ extension EditorWindowTests {
         let (window, list) = Self.hostList()
         defer { window.close() }
         for leaf in stride(from: 40, to: 400, by: 37) {
-            list.scroll(toLeaf: leaf)
+            list.engine.scroll(toLeaf: leaf)
             window.setContentSize(NSSize(width: leaf.isMultiple(of: 2) ? 380 : 520, height: 400))
             window.layoutIfNeeded()
             list.tile()
-            #expect(list.topPlace()?.leaf == leaf)
+            #expect(list.engine.topPlace()?.leaf == leaf)
         }
     }
 
@@ -343,18 +353,18 @@ extension EditorWindowTests {
         settle()
         let host = try #require(window.contentView)
         let list = try #require(Self.listView(in: host))
-        #expect(abs(list.contentView.bounds.minY - list.scrollLimits.lower) < 0.5)
-        list.scroll(toLeaf: 40)
-        let firstPlace = try #require(list.topPlace())
+        #expect(abs(list.contentView.bounds.minY - list.engine.scrollLimits.lower) < 0.5)
+        list.engine.scroll(toLeaf: 40)
+        let firstPlace = try #require(list.engine.topPlace())
 
         model.showsSecond = true
         settle()
-        let shown = list.mounted.min { $0.key < $1.key }?.value.view.string ?? ""
+        let shown = list.engine.mounted.min { $0.key < $1.key }?.value.view.textBlock.string ?? ""
         #expect(shown.hasPrefix("Second file"))
-        #expect(abs(list.contentView.bounds.minY - list.scrollLimits.lower) < 0.5)
+        #expect(abs(list.contentView.bounds.minY - list.engine.scrollLimits.lower) < 0.5)
         model.showsSecond = false
         settle()
-        #expect(list.topPlace()?.leaf == firstPlace.leaf)
+        #expect(list.engine.topPlace()?.leaf == firstPlace.leaf)
     }
 
     /// End goes all the way to the end, though the blocks there turn out much taller than estimated: the view stays at

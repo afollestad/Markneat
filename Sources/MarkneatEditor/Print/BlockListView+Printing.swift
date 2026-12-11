@@ -21,14 +21,14 @@ extension BlockListView {
     /// Returns the images, which the caller holds until the pages are drawn: the store's cache may let go of any of them
     /// as the rest load (`ImageStore.loadNow(_:)`), and a page would draw a placeholder for it.
     func measureEverything(progress: (Double) -> Void) async throws -> [DecodedImage] {
-        guard let document, index.count > 0 else {
+        guard let document = engine.document, engine.index.count > 0 else {
             return []
         }
-        let geometry = columnGeometry()
-        if abs(index.width - Double(geometry.width)) > 0.25 {
-            index.width = Double(geometry.width)
+        let geometry = engine.columnGeometry()
+        if abs(engine.index.width - Double(geometry.width)) > 0.25 {
+            engine.index.width = Double(geometry.width)
         }
-        let count = index.count
+        let count = engine.index.count
         var withImages: [Int] = []
         var references: Set<ImageReference> = []
         var start = 0
@@ -45,14 +45,14 @@ extension BlockListView {
         let images = try await loadForPrint(Array(references)) { progress(0.9 + 0.1 * $0) }
         // From here on the pages are cut around these sizes, which another window showing an image afresh mustn't change
         // (`ImageStore.load(_:key:afresh:side:fit:)`); blocks rendered so far drew from the shared store.
-        imageStore = imageStore.snapshot(of: references)
-        renderCache.removeAll()
+        engine.imageStore = engine.imageStore.snapshot(of: references)
+        engine.renderCache.removeAll()
         if !withImages.isEmpty {
-            apply(await measureForPrint(withTheirTables(withImages, in: document), document, geometry))
+            apply(await measureForPrint(engine.withTheirTables(withImages, in: document), document, geometry))
         }
         try Task.checkCancellation()
-        generation += 1
-        unmountAll()
+        engine.generation += 1
+        engine.unmountAll()
         progress(1)
         return images
     }
@@ -61,24 +61,24 @@ extension BlockListView {
     /// as it showed, and asks for the pages at once (`DocumentPrintView.knowsPageRange(_:)`). The images are loaded and
     /// held since `measureEverything(progress:)`, so their sizes are known.
     func measureEverythingNow() {
-        guard let document, index.count > 0 else {
+        guard let document = engine.document, engine.index.count > 0 else {
             return
         }
-        let geometry = columnGeometry()
-        if abs(index.width - Double(geometry.width)) > 0.25 {
-            index.width = Double(geometry.width)
+        let geometry = engine.columnGeometry()
+        if abs(engine.index.width - Double(geometry.width)) > 0.25 {
+            engine.index.width = Double(geometry.width)
         }
-        let requests = (0..<index.count).map { prefetchRequest(for: $0, document, geometry) }
-        apply(Self.measuredForPrint(requests, in: document, theme: theme, images: imageContext))
-        generation += 1
-        unmountAll()
+        let requests = (0..<engine.index.count).map { engine.prefetchRequest(for: $0, document, geometry) }
+        apply(Self.measuredForPrint(requests, in: document, theme: theme, images: engine.imageContext))
+        engine.generation += 1
+        engine.unmountAll()
         // The new width marked every table resized (`matchIndexWidth`), but every row was just measured in it.
-        columnChanges = TableColumnChanges()
+        engine.columnChanges = TableColumnChanges()
     }
 
     /// Loads `references`, `printImageLoads` at a time, reporting the share loaded. Returns those that loaded.
     private func loadForPrint(_ references: [ImageReference], progress: (Double) -> Void) async throws -> [DecodedImage] {
-        let store = imageStore
+        let store = engine.imageStore
         var loaded: [DecodedImage] = []
         await withTaskGroup(of: DecodedImage?.self) { group in
             var next = 0
@@ -188,26 +188,31 @@ extension BlockListView {
     /// (`PrintPagination.breaksBetweenLines`). Rendered and laid out off the main actor a run at a time; throws
     /// `CancellationError` when cancelled.
     func lineBottoms(ofItems items: [Int]) async throws -> [Int: [CGFloat]] {
-        guard let document else {
+        guard let document = engine.document else {
             return [:]
         }
-        let geometry = columnGeometry()
+        let geometry = engine.columnGeometry()
         var bottoms: [Int: [CGFloat]] = [:]
         for start in stride(from: 0, to: items.count, by: Self.printMeasureRun) {
             try Task.checkCancellation()
-            let requests = items[start..<min(start + Self.printMeasureRun, items.count)].map { prefetchRequest(for: $0, document, geometry) }
-            bottoms.merge(await Self.lineBottoms(requests, in: document, theme: theme, images: imageContext)) { first, _ in first }
+            let requests = items[start..<min(start + Self.printMeasureRun, items.count)].map { engine.prefetchRequest(for: $0, document, geometry) }
+            bottoms.merge(await Self.lineBottoms(requests, in: document, theme: theme, images: engine.imageContext)) { first, _ in first }
         }
         return bottoms
     }
 
     /// `lineBottoms(ofItems:)`, on the main actor (`measureEverythingNow()`).
     func lineBottomsNow(ofItems items: [Int]) -> [Int: [CGFloat]] {
-        guard let document else {
+        guard let document = engine.document else {
             return [:]
         }
-        let geometry = columnGeometry()
-        return Self.lineBottomsNow(items.map { prefetchRequest(for: $0, document, geometry) }, in: document, theme: theme, images: imageContext)
+        let geometry = engine.columnGeometry()
+        return Self.lineBottomsNow(
+            items.map { engine.prefetchRequest(for: $0, document, geometry) },
+            in: document,
+            theme: theme,
+            images: engine.imageContext
+        )
     }
 
     @concurrent
@@ -234,12 +239,17 @@ extension BlockListView {
     }
 
     private func measureForPrint(_ items: [Int], _ document: MarkdownDocument, _ geometry: ColumnGeometry) async -> PrintMeasurement {
-        await Self.measureForPrint(items.map { prefetchRequest(for: $0, document, geometry) }, in: document, theme: theme, images: imageContext)
+        await Self.measureForPrint(
+            items.map { engine.prefetchRequest(for: $0, document, geometry) },
+            in: document,
+            theme: theme,
+            images: engine.imageContext
+        )
     }
 
     private func apply(_ measured: PrintMeasurement) {
-        for result in measured.results where result.item < index.count {
-            index.setMeasured(item: result.item, blockHeight: Double(result.height), firstLine: Double(result.firstLine))
+        for result in measured.results where result.item < engine.index.count {
+            engine.index.setMeasured(item: result.item, blockHeight: Double(result.height), firstLine: Double(result.firstLine))
         }
     }
 

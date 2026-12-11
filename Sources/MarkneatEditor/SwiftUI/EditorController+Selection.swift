@@ -39,11 +39,11 @@ extension EditorController {
     /// (`MarkdownDocument.position(of:in:endingRange:)`). Taken from what its block shows into that document first, for
     /// a block showing blanks past what a commit takes back into it (`BlockListView.takeModelText(into:)`).
     public func shownPlace() -> (position: DocumentPosition, document: MarkdownDocument)? {
-        guard let view = listView, let document = view.document, let start = (view.selectedRange() ?? view.lastSelectedRange())?.start else {
+        guard let view = listView, let document = view.engine.document, let start = (view.selectedRange() ?? view.lastSelectedRange())?.start else {
             return nil
         }
         var position = start
-        view.mountingInPlace(ofLeaf: start.index) {
+        view.engine.mountingInPlace(ofLeaf: start.index) {
             position = view.contentPosition(ofShown: start)
         }
         return (position, document)
@@ -56,7 +56,7 @@ extension EditorController {
         guard let view = listView else {
             return nil
         }
-        guard let range = view.selectedRange() ?? view.lastSelectedRange(), range.start != range.end, let document = view.document else {
+        guard let range = view.selectedRange() ?? view.lastSelectedRange(), range.start != range.end, let document = view.engine.document else {
             // A long block's text is kept for a selection growing in it, not past the selection's end.
             view.selectionTextCache.removeAll()
             return nil

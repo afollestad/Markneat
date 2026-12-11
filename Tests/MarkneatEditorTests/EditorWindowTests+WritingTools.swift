@@ -187,7 +187,7 @@ extension EditorWindowTests {
         let editing = Editing(filler + "\n\nA cat ![cat](cat.png) here\n\nNext one.\n")
         defer { editing.close() }
         let leaf = 120
-        #expect(editing.list.mounted.values.allSatisfy { $0.leaf != leaf })
+        #expect(editing.list.engine.mounted.values.allSatisfy { $0.leaf != leaf })
         // Counted two short, its image's span runs past where its text ends.
         var document = editing.document
         var measured = document.leaves[leaf]
@@ -222,7 +222,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.rewriteMarkdown)
         defer { editing.close() }
         let canvas = editing.list.canvas
-        let paragraph = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let paragraph = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 1, offset: 8))
         let anchor = canvas.selectionAnchorRect
         #expect(!anchor.isEmpty && paragraph.frameInList.insetBy(dx: -1, dy: -1).contains(anchor))

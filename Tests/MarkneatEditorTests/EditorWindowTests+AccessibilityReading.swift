@@ -35,11 +35,11 @@ extension EditorWindowTests {
         #expect(list.selectionNotices.count > placed && list.selectionNotices.last == .edit)
         editing.focused?.unmarkText()
         // Over a selection across blocks, the canvas has the keyboard.
-        list.selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 1), focus: DocumentPosition(index: 2, offset: 1))
+        list.engine.selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 1), focus: DocumentPosition(index: 2, offset: 1))
         list.canvas.doCommand(by: #selector(NSResponder.moveRight(_:)))
-        #expect(list.selection == nil && editing.caret == DocumentPosition(index: 2, offset: 1))
+        #expect(list.engine.selection == nil && editing.caret == DocumentPosition(index: 2, offset: 1))
         #expect(list.selectionNotices.last == AccessibilityTextChange(kind: .move, direction: .next, granularity: .character))
-        list.selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 1), focus: DocumentPosition(index: 2, offset: 1))
+        list.engine.selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 1), focus: DocumentPosition(index: 2, offset: 1))
         // Every notice as it's posted: typing over the selection takes it first, an edit too.
         var told: [AccessibilityTextChange] = []
         var seen = list.selectionNotices.count
@@ -93,7 +93,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let canvas = editing.list.canvas
         let text = DocumentText(editing.document)
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         let wraps = Self.lineStarts(of: view)
         try #require(wraps.count > 2)
         let start = text.start(ofLeaf: 1)
@@ -138,7 +138,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let canvas = editing.list.canvas
         let start = DocumentText(editing.document).start(ofLeaf: 1)
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         let wraps = Self.lineStarts(of: view)
         func read() -> [Int] {
             (0..<Self.lineStarts(of: view).count).map { canvas.accessibilityRange(forLine: 1 + $0).location - start }
@@ -157,14 +157,14 @@ extension EditorWindowTests {
         editing.window.setContentSize(NSSize(width: 360, height: 400))
         editing.window.layoutIfNeeded()
         editing.list.tile()
-        try #require(Self.lineStarts(of: view).count > wraps.count && editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view === view)
+        try #require(Self.lineStarts(of: view).count > wraps.count && Self.view(editing, leaf: 1) === view)
         #expect(read() == Self.lineStarts(of: view))
         editing.window.setContentSize(NSSize(width: 520, height: 400))
         editing.window.layoutIfNeeded()
         editing.list.tile()
         editing.list.setTheme(EditorTheme(textSize: 20, accent: EditorWindowTests.accent))
         editing.list.tile()
-        try #require(Self.lineStarts(of: view).count > wraps.count && editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view === view)
+        try #require(Self.lineStarts(of: view).count > wraps.count && Self.view(editing, leaf: 1) === view)
         #expect(read() == Self.lineStarts(of: view))
     }
 
@@ -179,14 +179,14 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         let loads = ImageLoads(store)
-        editing.list.imageStore = store
+        editing.list.engine.imageStore = store
         // Not there yet: it loads, fails, and shows as a placeholder.
         editing.list.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
         editing.list.layOutLoadedImages()
         let canvas = editing.list.canvas
         let start = DocumentText(editing.document).start(ofLeaf: 1)
-        let view = try #require(editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view)
+        let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         func read() -> [Int] {
             (0..<Self.lineStarts(of: view).count).map { canvas.accessibilityRange(forLine: 1 + $0).location - start }
         }
@@ -196,7 +196,7 @@ extension EditorWindowTests {
         store.finish(ImageReference.file(folder.url.appendingPathComponent("a.png").standardizedFileURL).key, decoded)
         try await waitUntil { loads.count == 2 }
         editing.list.layOutLoadedImages()
-        try #require(Self.lineStarts(of: view) != placeholder && editing.list.mounted[editing.list.index.firstItem(ofLeaf: 1)]?.view === view)
+        try #require(Self.lineStarts(of: view) != placeholder && Self.view(editing, leaf: 1) === view)
         #expect(read() == Self.lineStarts(of: view))
     }
 
@@ -238,7 +238,7 @@ extension EditorWindowTests {
         let canvas = editing.list.canvas
         let text = DocumentText(editing.document)
         let last = editing.document.leaves.count - 1
-        #expect(editing.list.mounted[editing.list.index.firstItem(ofLeaf: last)] == nil)
+        #expect(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: last)] == nil)
         let line = canvas.accessibilityLine(for: text.start(ofLeaf: last) + 40)
         let whole = NSRange(location: text.start(ofLeaf: last), length: text.text(ofLeaf: last).utf16.count + 1)
         #expect(canvas.accessibilityRange(forLine: line) == whole)

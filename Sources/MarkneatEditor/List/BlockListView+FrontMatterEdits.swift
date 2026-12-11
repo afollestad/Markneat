@@ -5,7 +5,7 @@ import MarkneatKit
 /// Editing front matter in its header (`FrontMatter/`): a value commits as its input's editing ends, each change one
 /// undo step in the document's history, while typing in an input undoes in `fieldsUndoManager`.
 extension BlockListView {
-    var frontMatterHeaderHasKeyboard: Bool {
+    package var frontMatterHeaderHasKeyboard: Bool {
         guard let host = frontMatterHeader?.host, let responder = window?.firstResponder as? NSView else {
             return false
         }
@@ -28,7 +28,7 @@ extension BlockListView {
     func commitFrontMatter(_ edit: FrontMatterEdit, named name: String) -> Bool {
         commitMarkedText()
         // No fields shown while the header waits for its first: the edit makes the front matter.
-        guard isEditable, let document, let header = frontMatterHeader, document.frontMatterFields() == header.fields else {
+        guard isEditable, let document = engine.document, let header = frontMatterHeader, document.frontMatterFields() == header.fields else {
             return false
         }
         if document.leaves.first?.kind != .frontMatter {
@@ -37,14 +37,14 @@ extension BlockListView {
             guard tried.editFrontMatter(edit) else {
                 return false
             }
-            return commitStructural(touching: 0, named: name, diffing: true) {
+            return engine.commitStructural(touching: 0, named: name, diffing: true) {
                 $0.editFrontMatter(edit)
             }
         }
         // Set by the change, and read once it's made (`changing` is an autoclosure): an edit that changes nothing records
         // no step.
         var changed: [Int]?
-        return commitStructural(touching: 0, named: name, changing: changed ?? []) {
+        return engine.commitStructural(touching: 0, named: name, changing: changed ?? []) {
             changed = $0.editFrontMatter(edit) ? [0] : []
         }
     }
@@ -91,7 +91,7 @@ extension BlockListView {
 
     /// Ends the header's editing as it hides or shows other front matter: what's typed in an input commits, unless
     /// `discarding`, and the canvas takes the keyboard it had; the new tag's and new field's inputs go.
-    func finishFrontMatterEditing(discarding: Bool) {
+    package func finishFrontMatterEditing(discarding: Bool) {
         guard let header = frontMatterHeader else {
             return
         }
@@ -114,7 +114,7 @@ extension BlockListView {
             header.addsTag = false
             header.addsField = false
             header.shown = nil
-            mounted[0]?.generation = -1
+            engine.mounted[0]?.generation = -1
         }
     }
 
@@ -137,9 +137,9 @@ extension BlockListView {
     func frontMatterInputTookKeyboard() {
         closeLinkCard()
         closeSlashMenu()
-        concealSource(unlessShowing: nil)
-        selection = nil
-        blockSelection = nil
+        engine.concealSource(unlessShowing: nil)
+        engine.selection = nil
+        engine.blockSelection = nil
         // Holding what the header was measured with: nothing's typed yet.
         let field = frontMatterHeader?.host.editingField
         frontMatterHeader?.inputFit = field.flatMap { field in
@@ -212,11 +212,11 @@ extension BlockListView {
             header.addsField = false
         }
         header.shown = nil
-        mounted[0]?.generation = -1
+        engine.mounted[0]?.generation = -1
         let edit: FrontMatterEdit = input == .newTag ? .addTag(text) : .addField(name: text, value: value)
         // What the press selected across blocks, or whole, stays, past the front matter the commit can make.
-        let (selected, blocks) = (selection, blockSelection)
-        let count = document?.leaves.count ?? 0
+        let (selected, blocks) = (engine.selection, engine.blockSelection)
+        let count = engine.document?.leaves.count ?? 0
         if text.isEmpty || !commitFrontMatter(edit, named: input == .newTag ? "Add Tag" : "Add Field") {
             if !text.isEmpty || !value.isEmpty {
                 NSSound.beep()
@@ -224,11 +224,11 @@ extension BlockListView {
             refreshFrontMatterHeader()
             return
         }
-        let shift = (document?.leaves.count ?? count) - count
+        let shift = (engine.document?.leaves.count ?? count) - count
         let shifted = { (place: DocumentPosition) in DocumentPosition(index: place.index + shift, offset: place.offset) }
-        if let selected, selection == nil {
+        if let selected, engine.selection == nil {
             select(anchor: shifted(selected.anchor), focus: shifted(selected.focus))
-        } else if let blocks, blockSelection == nil {
+        } else if let blocks, engine.blockSelection == nil {
             selectBlocks(BlockSelection(anchor: blocks.anchor + shift, focus: blocks.focus + shift), revealing: false)
         }
     }
@@ -298,7 +298,7 @@ extension BlockListView {
     /// Opens `input`, from the header's own button, or `scrolling` to the header from a command.
     func beginAdding(_ input: FrontMatterInput, scrolling: Bool = false) {
         commitMarkedText()
-        guard isEditable, let first = document?.leaves.first, first.kind != .frontMatter || showsFrontMatterHeader(first) else {
+        guard isEditable, let first = engine.document?.leaves.first, first.kind != .frontMatter || engine.showsFrontMatterHeader(first) else {
             return
         }
         let header = frontMatterHeaderSession()
@@ -308,7 +308,7 @@ extension BlockListView {
         // Not given the keyboard again when it has it: that would end its editing, as leaving it.
         if hasKeyboard(input, in: header) {
             if scrolling {
-                scroll(to: nil)
+                engine.scroll(to: nil)
             }
             return
         }
@@ -329,8 +329,8 @@ extension BlockListView {
         }
         if scrolling {
             header.shown = nil
-            mounted[0]?.generation = -1
-            scroll(to: nil)
+            engine.mounted[0]?.generation = -1
+            engine.scroll(to: nil)
         } else {
             refreshFrontMatterHeader()
         }
@@ -427,7 +427,7 @@ extension BlockListView {
             return
         }
         let below = caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0))
-        if below.index > 0 || document?.leaves.first?.kind != .frontMatter {
+        if below.index > 0 || engine.document?.leaves.first?.kind != .frontMatter {
             placeCaretOrTakeKeyboard(at: below)
         } else {
             window?.makeFirstResponder(canvas)
@@ -440,8 +440,8 @@ extension BlockListView {
             return
         }
         header.shown = nil
-        mounted[0]?.generation = -1
-        tileBlocks(keeping: captureAnchor(columnGeometry()))
+        engine.mounted[0]?.generation = -1
+        engine.tileBlocks(keeping: engine.captureAnchor(engine.columnGeometry()))
     }
 }
 
