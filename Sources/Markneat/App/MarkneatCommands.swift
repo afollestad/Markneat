@@ -161,7 +161,7 @@ private struct FileCommands: View {
             }
         }
         .disabled(window?.selectedPath == nil && window?.openFile == nil)
-        Button(MenuCommand.moveToTrash.title) {
+        Button(window?.trashTitle(for: window?.selectedPath) ?? MenuCommand.moveToTrash.title) {
             if let path = window?.selectedPath {
                 window?.confirmMoveToTrash(path)
             }

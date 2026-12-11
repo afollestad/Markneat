@@ -38,6 +38,8 @@ public final class DocumentSession {
     /// parse whole straight away.
     public private(set) var preview: ParsePreview?
     public internal(set) var readOnlyReason: ReadOnlyReason?
+    /// Why the note can't be changed here though its file can be written (`lock(_:)`).
+    public internal(set) var shareLock: ShareLock?
     /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice.
     public var hasUnsavedChanges: Bool {
         hasUnsavedEdits || hasUncommittedEdits
@@ -73,6 +75,8 @@ public final class DocumentSession {
     /// Why the file stopped being writable, found while edits were uncommitted: editing goes on until they land
     /// (`turnReadOnly(_:)`).
     @ObservationIgnored var heldReadOnlyReason: ReadOnlyReason?
+    /// A share's lock that arrived while edits were uncommitted, as `heldReadOnlyReason`.
+    @ObservationIgnored var heldShareLock: ShareLock?
     /// An autosave came due while edits were uncommitted, and waits for them.
     private(set) var isAutosaveWaiting = false
     /// Edits in the document that aren't on disk yet, or a conflict that awaits a choice.
@@ -90,7 +94,7 @@ public final class DocumentSession {
 
     /// Not reading `document`, which a ready session always has, so views that ask aren't redrawn at each edit.
     public var isEditable: Bool {
-        phase == .ready && readOnlyReason == nil
+        phase == .ready && readOnlyReason == nil && shareLock == nil
     }
 
     @ObservationIgnored let state: SessionState
@@ -320,6 +324,9 @@ public final class DocumentSession {
         }
         if let reason = heldReadOnlyReason {
             turnReadOnly(reason)
+        }
+        if let lock = heldShareLock {
+            self.lock(lock)
         }
         if let held = heldReparse {
             heldReparse = nil

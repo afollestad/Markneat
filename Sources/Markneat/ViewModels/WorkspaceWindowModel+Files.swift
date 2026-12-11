@@ -65,6 +65,9 @@ extension WorkspaceWindowModel {
     /// Starts renaming `path` in place. Auto-naming waits: it would rename the file out from under the field. The tag
     /// filters go when they don't list it, which would leave the field nowhere to show.
     func beginRename(_ path: String) {
+        guard !refusesRenamingReceived(path) else {
+            return
+        }
         if searchQuery.isEmpty, !tagFilters.isEmpty, filteredFile(at: path) == nil {
             clearTagFilters()
         }
@@ -117,7 +120,8 @@ extension WorkspaceWindowModel {
         openFile.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
     }
 
-    /// Moves `path` to the Trash, letting go of the open file first when it's inside.
+    /// Moves `path` to the Trash, letting go of the open file first when it's inside, and leaving the notes in it other
+    /// people share with this account.
     func moveToTrash(_ path: String) async {
         // Its confirmation asked whether to stop sharing what it holds.
         let answer = trashStopsSharing(path) == nil ? nil : services.iCloud.letTrashStopSharing(at: path, in: workspace)
@@ -126,6 +130,9 @@ extension WorkspaceWindowModel {
             do {
                 // Edits that won't save keep the open file: discarding them, should the person choose to, goes on to
                 // trash it (`trashItem`).
+                guard await leaveSharedNotes(at: path) else {
+                    return nil
+                }
                 let step = try await trashItem(path, answering: answer)
                 trashed = step != nil
                 if let answer, trashed {

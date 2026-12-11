@@ -164,6 +164,11 @@ struct DocumentBanners: View {
                 DocumentBanner(systemImage: "lock", tint: .secondary, message: message(for: reason)) {
                     EmptyView()
                 }
+            } else if let lock = session.shareLock {
+                let message = "Read-only: " + WorkspaceWindowModel.message(for: lock, startingSentence: false)
+                DocumentBanner(systemImage: "lock", tint: .secondary, message: message) {
+                    EmptyView()
+                }
             }
             if model.document?.blocksRemoteImages == true, !model.showsSource, !model.allowsRemoteImages {
                 DocumentBanner(

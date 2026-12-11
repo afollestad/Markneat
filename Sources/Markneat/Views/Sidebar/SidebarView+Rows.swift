@@ -30,7 +30,7 @@ struct SidebarNodeRow: View, Equatable {
                 depth: depth,
                 summary: model.summary(for: node),
                 tags: model.tags(for: node),
-                audience: model.sharedAudience(for: node),
+                mark: model.sharedMark(for: node),
                 model: model
             )
         }
@@ -81,7 +81,7 @@ struct SidebarFileRow: View, Equatable {
     let depth: Int
     let summary: FileSummary?
     let tags: FileTags?
-    let audience: ShareAudience?
+    let mark: SharedMark?
     /// Shown dimmed after the name, in a list of notes from all over the workspace; `nil` in the tree.
     var folder: String?
     let model: WorkspaceWindowModel
@@ -91,15 +91,15 @@ struct SidebarFileRow: View, Equatable {
 
     static func == (lhs: SidebarFileRow, rhs: SidebarFileRow) -> Bool {
         lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.summary === rhs.summary && lhs.tags === rhs.tags
-            && lhs.audience == rhs.audience && lhs.folder == rhs.folder && lhs.model === rhs.model
+            && lhs.mark == rhs.mark && lhs.folder == rhs.folder && lhs.model === rhs.model
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             // The pill centers on the name alone, in line with the folder toggles, never across both lines.
             HStack(spacing: SidebarNodeRow.pillSpacing) {
-                if let audience {
-                    SidebarSharedPill(audience: audience)
+                if let mark {
+                    SidebarSharedPill(mark: mark)
                 } else {
                     SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
                         Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
@@ -176,7 +176,7 @@ private struct SidebarItemMenu: View {
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)
         SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
         Divider()
-        Button(MenuCommand.moveToTrash.title) { model.confirmMoveToTrash(node.relativePath) }
+        Button(model.trashTitle(for: node.relativePath)) { model.confirmMoveToTrash(node.relativePath) }
     }
 }
 
@@ -242,20 +242,26 @@ struct SidebarPill<Content: View>: View {
 }
 
 private struct SidebarSharedPill: View {
-    let audience: ShareAudience
+    let mark: SharedMark
     @Environment(\.appAccent) private var accent
 
     var body: some View {
-        let tint = Color(nsColor: accent)
-        let words = audience.description.map { "Shared with \($0)" } ?? "Shared"
+        let tint = isDetached ? Color.secondary : Color(nsColor: accent)
         SidebarPill(tint: tint) {
-            Image(systemName: "person.2.fill")
+            Image(systemName: isDetached ? "person.2.slash.fill" : "person.2.fill")
                 .font(.system(size: 7, weight: .semibold))
                 .foregroundStyle(BadgeTint(color: tint))
         }
-        .help(words)
+        .help(mark.label)
         .accessibilityElement()
-        .accessibilityLabel(words)
+        .accessibilityLabel(mark.label)
+    }
+
+    private var isDetached: Bool {
+        if case .received(let note) = mark {
+            return note.isDetached
+        }
+        return false
     }
 }
 
