@@ -1,6 +1,7 @@
 ## MarkneatKit
 
 - **Import neither AppKit nor SwiftUI.** Anything that needs `NSImage`, `NSFont`, or a view lives in `MarkneatEditor` or the app; Kit takes plain values (paths, strings, sRGB components) instead.
+- **Keep Kit building for iOS (`scripts/ios/build.sh`) without `#if os`:** put a Mac-only API in `MarkneatKitMac` and have the app pass Kit its result, as `SyncMachine` does for sync.
 - **Never import `FoundationModels` here:** the Quick Look extensions link Kit. The model runs in the app, behind `DocumentSummarizer` (`Sources/Markneat/ViewModels/SystemModelSummarizer.swift`).
 - Inject the file system, clock, and other machine state that tests must not touch (`Tests/AGENTS.md`).
 - Run the edit benchmark after changing edits, find, or saving here (`Sources/MarkneatEditor/AGENTS.md`).
@@ -32,9 +33,3 @@
 - **Move and delete workspace items only through `Storage/CoordinatedFiles.swift`;** otherwise an open `DocumentSession` and sync learn of the change only after the fact, and other apps' file presenters never do.
 - **Read many of a workspace's files on a dispatch queue, never in tasks, and skip evicted ones** (`Search/WorkspaceSearcher.swift`): reads stuck on a slow volume hold every Swift shared thread, and reading a file a cloud provider evicted downloads it.
 - **Keep the Welcome note (`Workspace/WelcomeTemplate.swift`) to a few essentials:** update it when a change alters what it describes, never to list a new feature; menus and the README cover those.
-
-## App Updates
-
-- **Keep the release contract in `DEVELOPMENT.md` (Releases) in step with `Updates/GitHubAppUpdateReleaseClient.swift`, the stager, the download buttons in the README and on the website (`#release-link` in `index.html` on the `gh-pages` branch), and `scripts/ci/`'s release scripts.**
-- **Never give the release client a token or a `gh` path:** releases stay public, and credentials would ship in the app.
-- **Never let an automatic check download or install.** Installing quits Markneat, so only the person starts it.

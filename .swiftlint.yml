@@ -33,7 +33,7 @@ custom_rules:
     message: Only Sources/MarkneatKit/Parse/ imports cmark_gfm; use MarkneatKit's document model elsewhere.
     severity: error
   # `CKContainer` traps in a process without the iCloud entitlement (ad hoc builds, tests), so everything but the
-  # transport goes through `SyncTransport` and checks `SyncAvailability` first.
+  # transport goes through `SyncTransport` and checks `SyncMachine.isEntitled` first.
   cloudkit_import:
     name: CloudKit Import
     included: /Sources/

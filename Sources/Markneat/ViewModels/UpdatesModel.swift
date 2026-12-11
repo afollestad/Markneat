@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatKitMac
 import Observation
 import Synchronization
 

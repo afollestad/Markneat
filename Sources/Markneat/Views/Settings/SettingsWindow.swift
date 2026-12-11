@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatKitMac
 import SwiftUI
 
 /// The Settings window (⌘,, or the toolbar's gear): one for the app, whatever workspace window is in front.

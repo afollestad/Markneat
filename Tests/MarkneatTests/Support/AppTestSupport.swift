@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 @testable import MarkneatKit
+import MarkneatKitMac
 import MarkneatTestSupport
 
 @testable import Markneat

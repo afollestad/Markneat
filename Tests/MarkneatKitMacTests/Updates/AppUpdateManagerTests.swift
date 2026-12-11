@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 
 @testable import MarkneatKit
+@testable import MarkneatKitMac
 import MarkneatTestSupport
 
 /// The check schedule, which failures it reports, and downloading, staging, and restoring an update, over stubs. The

@@ -21,9 +21,10 @@ let mainActorByDefault: [SwiftSetting] = upcomingFeatures + [.defaultIsolation(M
 
 let package = Package(
     name: "Markneat",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [
-        .executable(name: "Markneat", targets: ["Markneat"])
+        .executable(name: "Markneat", targets: ["Markneat"]),
+        .library(name: "MarkneatKit", targets: ["MarkneatKit"])
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
@@ -39,6 +40,13 @@ let package = Package(
             exclude: guidanceFiles(in: "", "Sync"),
             swiftSettings: upcomingFeatures
         ),
+        // What only the Mac app runs: app updates, FSEvents, and the entitlement and provisioning profile checks.
+        .target(
+            name: "MarkneatKitMac",
+            dependencies: ["MarkneatKit"],
+            exclude: guidanceFiles(in: ""),
+            swiftSettings: upcomingFeatures
+        ),
         .target(
             name: "MarkneatEditor",
             dependencies: ["MarkneatKit"],
@@ -47,7 +55,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Markneat",
-            dependencies: ["MarkneatKit", "MarkneatEditor"],
+            dependencies: ["MarkneatKit", "MarkneatKitMac", "MarkneatEditor"],
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
@@ -84,6 +92,11 @@ let package = Package(
             swiftSettings: upcomingFeatures
         ),
         .testTarget(
+            name: "MarkneatKitMacTests",
+            dependencies: ["MarkneatKitMac", "MarkneatTestSupport"],
+            swiftSettings: upcomingFeatures
+        ),
+        .testTarget(
             name: "MarkneatEditorTests",
             dependencies: ["MarkneatEditor", "MarkneatTestSupport"],
             swiftSettings: mainActorByDefault
@@ -98,6 +111,7 @@ let package = Package(
             dependencies: [
                 "Markneat",
                 "MarkneatKit",
+                "MarkneatKitMac",
                 "MarkneatTestSupport",
                 .product(name: "SnapshotTesting", package: "swift-snapshot-testing")
             ],

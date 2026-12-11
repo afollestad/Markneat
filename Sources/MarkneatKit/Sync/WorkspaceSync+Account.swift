@@ -3,16 +3,16 @@ import Foundation
 /// The iCloud account sync runs as: which one this Mac last synced with, the copy taken before an account first syncs
 /// here, and what a new account or a reset of the account's data does.
 extension WorkspaceSync {
-    /// Syncs through the signed-in iCloud account, or `nil` in a build that can't use iCloud (`SyncAvailability`), such
-    /// as an ad hoc one, where `CKContainer` would trap, or in an ephemeral profile, which must never reach iCloud.
+    /// Syncs through the signed-in iCloud account, or `nil` in a build that can't use iCloud (`SyncMachine.isEntitled`),
+    /// such as an ad hoc one, where `CKContainer` would trap, or in an ephemeral profile, which must never reach iCloud.
     public static func iCloud(
         profile: AppStorageProfile,
         registry: InternalWorkspaceRegistry,
         settings: SettingsStore,
         host: any WorkspaceSyncHost,
-        macName: @autoclosure () -> String
+        machine: SyncMachine
     ) -> WorkspaceSync? {
-        guard !profile.isEphemeral, SyncAvailability.isEntitled else {
+        guard !profile.isEphemeral, machine.isEntitled else {
             return nil
         }
         let staging = profile.syncDirectory.appendingPathComponent("Staging", isDirectory: true)
@@ -23,9 +23,9 @@ extension WorkspaceSync {
             transport: CloudKitSyncTransport(stagingDirectory: staging),
             directory: profile.syncDirectory,
             trash: profile.trash,
-            macName: macName(),
-            personName: NSFullUserName().isEmpty ? nil : NSFullUserName(),
-            monitorFactory: FSEventsWorkspaceMonitor.factory,
+            macName: machine.macName(),
+            personName: machine.personName,
+            monitorFactory: machine.monitorFactory,
             sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared)
         )
     }

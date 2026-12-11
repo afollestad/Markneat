@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatKit
+import MarkneatKitMac
 import Synchronization
 
 @testable import Markneat

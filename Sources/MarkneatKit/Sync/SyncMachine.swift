@@ -1,0 +1,24 @@
+import Foundation
+
+/// What each app knows of the machine sync runs on, which Kit can't read the same way on every platform.
+public struct SyncMachine {
+    /// Whether the process carries the iCloud container entitlement; `CKContainer` traps without it.
+    public var isEntitled: Bool
+    /// Read only once sync will run.
+    public var macName: () -> String
+    /// The login account's name, for shared edits iCloud leaves unnamed (`WorkspaceSync.sharingName`).
+    public var personName: String?
+    public var monitorFactory: WorkspaceChangeMonitorFactory?
+
+    public init(
+        isEntitled: Bool,
+        macName: @escaping () -> String,
+        personName: String?,
+        monitorFactory: WorkspaceChangeMonitorFactory?
+    ) {
+        self.isEntitled = isEntitled
+        self.macName = macName
+        self.personName = personName
+        self.monitorFactory = monitorFactory
+    }
+}

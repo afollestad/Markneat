@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 
 @testable import MarkneatKit
+@testable import MarkneatKitMac
 
 // The updater stand-ins `AppUpdateManagerTests` drives the manager with.
 

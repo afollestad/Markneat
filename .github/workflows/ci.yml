@@ -88,3 +88,43 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
+
+  ios:
+    name: iOS
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+
+      - name: Cache Swift packages
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.swiftpm/cache
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-ios-swiftpm-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-swiftpm-
+
+      - name: Setup
+        run: ./scripts/setup.sh
+
+      - name: Build
+        run: ./scripts/ios/build.sh
+
+      - name: Upload build logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-logs
+          path: .build/logs
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7

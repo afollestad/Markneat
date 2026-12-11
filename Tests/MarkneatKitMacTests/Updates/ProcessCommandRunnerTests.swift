@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 
 import MarkneatKit
+@testable import MarkneatKitMac
 import MarkneatTestSupport
 
 /// The real runner against `/bin/sh`, `/bin/echo`, and `/bin/sleep`, which every macOS install has. The sleeps run far

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+@testable import MarkneatKitMac
 import MarkneatTestSupport
 
 @MainActor

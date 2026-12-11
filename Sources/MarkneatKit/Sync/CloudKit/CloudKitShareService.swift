@@ -28,7 +28,7 @@ public final class CloudKitShareService: Sendable {
     /// Where the shares of notes others share with this account are.
     private let sharedDatabase: any ShareDatabase
 
-    /// Only where sync can run (`SyncAvailability.isEntitled`), since `CKContainer` traps elsewhere.
+    /// Only where `WorkspaceSync.iCloud` made a sync, since `CKContainer` traps elsewhere.
     public convenience init(containerIdentifier: String = SyncAvailability.containerIdentifier) {
         let container = CKContainer(identifier: containerIdentifier)
         self.init(containerIdentifier: containerIdentifier, database: container.privateCloudDatabase, sharedDatabase: container.sharedCloudDatabase)

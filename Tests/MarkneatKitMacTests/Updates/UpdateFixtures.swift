@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 
 @testable import MarkneatKit
+@testable import MarkneatKitMac
 
 /// Answers requests through per-host responders and records each request it sees, redirects included. Every test
 /// registers its own random host, so suites can run in parallel.

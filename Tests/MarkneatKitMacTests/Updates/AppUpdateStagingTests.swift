@@ -3,6 +3,7 @@ import Synchronization
 import Testing
 
 @testable import MarkneatKit
+@testable import MarkneatKitMac
 import MarkneatTestSupport
 
 /// Staging and installing against fake bundles in a temporary folder, with every `ditto`, `codesign`, and `spctl`

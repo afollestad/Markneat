@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+@testable import MarkneatKitMac
 import MarkneatTestSupport
 
 /// Reading GitHub's release list, and downloading and verifying the chosen asset, against `StubURLProtocol`.

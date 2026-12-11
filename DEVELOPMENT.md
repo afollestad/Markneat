@@ -19,6 +19,7 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 | `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
 | `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
 | `./scripts/benchmark.sh <scroll\|source\|edit> [--size MB]` | Times the rendered view or source mode over a generated document, or edits and commands that grow with a block or the document, checks the rendered view's layout, and checks each against Markneat's performance targets |
+| `./scripts/ios/build.sh` | Builds the libraries the iOS app shares for the iOS Simulator |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 | `./scripts/set-certificate-secrets.sh [--dry-run] [identities.p12]`, `./scripts/set-provisioning-profile-secret.sh [--dry-run] <profile>` | Checks the release's signing certificate and provisioning profile, then stores them as the repository secrets the release workflow signs with ([RELEASING.md](RELEASING.md#secrets)) |
@@ -29,7 +30,8 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync and sharing, and the updater |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync and sharing; it builds for iOS too |
+| `Sources/MarkneatKitMac` | What only the Mac app runs: the updater, the FSEvents workspace monitor, and the iCloud entitlement and provisioning profile checks |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |
@@ -185,7 +187,7 @@ Settings live in the bundle ID's preferences domain. A file that won't decode is
 
 ## CI
 
-`.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` on a GitHub-hosted macOS runner for every pull request and push to `main`, then fails if they changed the checkout. `test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
+`.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` on a GitHub-hosted macOS runner for every pull request and push to `main`, then fails if they changed the checkout; a parallel job runs `scripts/ios/build.sh`. `test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
 
 ## Releases
 

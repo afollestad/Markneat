@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatKit
+import MarkneatKitMac
 import SystemConfiguration
 
 /// Everything the app's windows share, made once at launch. Tests build their own over a temporary profile, a fake
@@ -55,8 +56,13 @@ final class AppServices {
             registry: workspaces,
             settings: settings,
             host: syncHost,
-            // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
-            macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix
+            machine: SyncMachine(
+                isEntitled: SyncAvailability.isEntitled,
+                // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
+                macName: { [macNameSuffix] in (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix },
+                personName: NSFullUserName().isEmpty ? nil : NSFullUserName(),
+                monitorFactory: monitorFactory
+            )
         )
         return ICloudSyncModel(
             sync: sync,
