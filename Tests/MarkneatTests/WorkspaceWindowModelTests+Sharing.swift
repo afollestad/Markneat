@@ -219,4 +219,38 @@ extension WorkspaceWindowModelTests {
         #expect(sync.trashAnswers.values.map(\.path).sorted() == ["trips/plan.md"], "A trash that didn't ask answers nothing")
         await window.deactivate()
     }
+
+    @Test
+    func theOpenNotesShareStatusFollowsItsShareAndEditsEitherWayShared() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let sync = WorkspaceSync.stubbed(for: app)
+        app.services.iCloud = ICloudSyncModel(
+            sync: sync, settings: app.services.settings, registry: app.services.workspaces, system: app.system, profileExpiry: nil, now: { now }
+        )
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        for name in ["Mine", "Theirs", "Plain"] {
+            try Data("# \(name)\n".utf8).write(to: root.appendingPathComponent(name + ".md"))
+        }
+        let share = SyncRecordID(zone: .shared(owner: "owner", workspace: .notes), name: "share")
+        sync.sharedNotes = [.notes: ["Mine.md": ShareAudience(people: 2, byLink: false)]]
+        let theirs = ReceivedNote(ownerName: "Ann", isReadOnly: true, canInvite: false, isDetached: false, share: share)
+        sync.receivedNotes = [.notes: ["Theirs.md": theirs]]
+        let window = await app.window(.internal(.notes))
+
+        await window.open("Mine.md")
+        #expect(window.openNoteShareStatus()?.line == "Shared with 2 people")
+        sync.sharedNoteEdits = [.notes: ["Mine.md": [ShareEdit(name: nil, isCurrentUser: true, date: now - 60)]]]
+        #expect(window.openNoteShareStatus()?.line == "Shared with 2 people · You edited 1 min ago")
+
+        await window.open("Theirs.md")
+        #expect(window.openNoteShareStatus()?.line == "Shared by Ann · view only")
+        sync.receivedNoteEdits = [.notes: ["theirs.md": [ShareEdit(name: "Ann", isCurrentUser: false, date: now)]]]
+        #expect(window.openNoteShareStatus()?.line == "Shared by Ann · view only · Ann edited just now")
+
+        await window.open("Plain.md")
+        #expect(window.openNoteShareStatus() == nil)
+        await window.deactivate()
+    }
 }

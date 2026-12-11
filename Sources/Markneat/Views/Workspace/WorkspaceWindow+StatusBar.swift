@@ -2,8 +2,9 @@ import MarkneatKit
 import SwiftUI
 
 /// The line under the open file: how many words it has, and how many of them are selected while the rendered view has
-/// a selection. Code doesn't count.
+/// a selection (code doesn't count), and beside them, a shared note's share.
 struct DocumentStatusBar: View {
+    let model: WorkspaceWindowModel
     let document: OpenDocument
     let session: DocumentSession
     let showsSource: Bool
@@ -12,14 +13,15 @@ struct DocumentStatusBar: View {
         let total = session.document.map(DocumentOutline.wordCount(of:)) ?? 0
         let selected = showsSource ? nil : document.selectedWords
         BottomBar {
+            NoteShareStatusButton(model: model)
             Spacer(minLength: 0)
             // A large file's start shows while the rest parses: there's no count of the whole yet.
             Text(session.phase == .ready ? Self.words(total, selected: selected) : "Opening…")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+                .fixedSize()
         }
-        .accessibilityElement(children: .combine)
     }
 
     static func words(_ total: Int, selected: Int?) -> String {

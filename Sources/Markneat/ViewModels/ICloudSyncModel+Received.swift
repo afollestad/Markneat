@@ -11,6 +11,17 @@ extension ICloudSyncModel {
         return sync?.receivedNote(at: path, in: id)
     }
 
+    /// The share of the note at `path` in `workspace`, shared either way, as of now.
+    func shareStatus(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteShareStatus? {
+        guard case .internal(let id) = workspace, let sync else {
+            return nil
+        }
+        if let note = sync.receivedNote(at: path, in: id) {
+            return NoteShareStatus(note, edits: sync.shareEdits(ofNoteAt: path, in: id), now: now())
+        }
+        return sharedAudience(of: path, in: workspace).map { NoteShareStatus($0, edits: sync.shareEdits(ofNoteAt: path, in: id), now: now()) }
+    }
+
     /// The paths of the notes at or below `path` in `workspace` other people share with this account.
     func receivedNotes(at path: String, in workspace: WorkspaceRef) -> [String] {
         guard case .internal(let id) = workspace, let notes = sync?.receivedNotes[id] else {

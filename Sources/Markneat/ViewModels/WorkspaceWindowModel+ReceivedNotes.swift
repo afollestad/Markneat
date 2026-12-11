@@ -14,10 +14,8 @@ enum SharedMark: Equatable {
         switch self {
         case .sharing(let audience):
             audience.description.map { "Shared with \($0)" } ?? "Shared"
-        case .received(let note) where note.isDetached:
-            "No longer shared with you"
         case .received(let note):
-            (note.ownerName.map { "Shared by \($0)" } ?? "Shared with you") + (note.isReadOnly ? " · view only" : "")
+            NoteShareStatus.receivedSummary(ownerName: note.ownerName, isReadOnly: note.isReadOnly, isDetached: note.isDetached)
         }
     }
 }
@@ -37,6 +35,11 @@ extension WorkspaceWindowModel {
             return .received(note)
         }
         return sharedAudience(for: node).map(SharedMark.sharing)
+    }
+
+    /// The open note's share, when it's shared either way.
+    func openNoteShareStatus() -> NoteShareStatus? {
+        openFile.flatMap { services.iCloud.shareStatus(ofNoteAt: $0, in: workspace) }
     }
 
     /// Move to Trash's title for `path`: leaving it, for a note another person shares.

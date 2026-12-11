@@ -23,7 +23,7 @@ final class ICloudSyncModel {
     @ObservationIgnored let system: any AppSystem
     /// When this build's provisioning profile expires; `nil` when it has none, as a debug build signed ad hoc.
     @ObservationIgnored private let profileExpiry: Date?
-    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored let now: () -> Date
     @ObservationIgnored let clock: any Clock<Duration>
     /// Sync starting at launch, until its first connection and sync end.
     @ObservationIgnored private(set) var starting: Task<Void, Never>?
