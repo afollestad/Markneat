@@ -19,7 +19,7 @@ extension WorkspaceWindowModel {
                 action: "Leave"
             )
         }
-        let leaving = services.sharesNotes ? services.iCloud.receivedNotes(at: path, in: workspace).count : 0
+        let leaving = services.iCloud.receivedNotes(at: path, in: workspace).count
         let leaves = switch leaving {
         case 0: ""
         case 1: " You'll also leave the note in it that's shared with you, which moves to the Trash on all your Macs."
@@ -39,7 +39,7 @@ extension WorkspaceWindowModel {
 
     /// What deleting the iCloud workspace `id` does.
     func deleteWorkspaceMessage(_ id: WorkspaceID) -> String {
-        let leaving = services.sharesNotes ? services.iCloud.receivedNoteCount(in: id) : 0
+        let leaving = services.iCloud.receivedNoteCount(in: id)
         let leaves = switch leaving {
         case 0: ""
         case 1: " You'll also leave the note in it that's shared with you."

@@ -5,13 +5,13 @@ import MarkneatKit
 extension WorkspaceWindowModel {
     /// Whom the note at `node` is shared with, for its mark in the sidebar.
     func sharedAudience(for node: FileTreeNode) -> ShareAudience? {
-        services.sharesNotes ? services.iCloud.sharedAudience(of: node.relativePath, in: workspace) : nil
+        services.iCloud.sharedAudience(of: node.relativePath, in: workspace)
     }
 
     /// What moving `path` to the Trash asks instead of whether to, when it holds notes this person shares: whether to stop
     /// sharing them, which is all sync would ask next.
     func trashStopsSharing(_ path: String) -> (message: String, detail: String)? {
-        let shared = services.sharesNotes ? services.iCloud.sharedNotes(at: path, in: workspace) : [:]
+        let shared = services.iCloud.sharedNotes(at: path, in: workspace)
         guard let first = shared.first else {
             return nil
         }

@@ -184,7 +184,7 @@ extension ICloudSyncModelTests {
 
     @Test
     func theOwnersLinkOpensTheirNote() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let sync = WorkspaceSync.stubbed(for: app)
         app.services.iCloud = model(app, sync: sync)

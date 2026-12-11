@@ -44,7 +44,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNoteMovesThroughItsShareWithItsImageItsLinksAsWritten() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let mine = notes.appendingPathComponent("Mine.md")
@@ -83,7 +83,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNotesOwnLinkToItsImageStaysAsWritten() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try Data("![[Trips/assets/p.png]]\n".utf8).write(to: notes.appendingPathComponent("Trips/Plan.md"))
@@ -97,7 +97,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aNoteMovedLeavesLinksInASharedNoteAsWritten() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try Data("[m](../Mine.md)\n".utf8).write(to: notes.appendingPathComponent("Trips/Plan.md"))
@@ -114,7 +114,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNoteRedoneIntoAFolderDeletedSinceStaysWhereItIs() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let window = await app.window(.internal(.notes))
@@ -135,7 +135,7 @@ extension WorkspaceWindowModelTests {
     /// `Inbox` and `Fresh` are made once sync started, so no sync holds them as the move and its undo leave them.
     @Test
     func aSharedNoteLeavesTheFolderItWasInButNotItsOwnFolders() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try FileManager.default.createDirectory(at: notes.appendingPathComponent("Inbox"), withIntermediateDirectories: true)
@@ -164,7 +164,7 @@ extension WorkspaceWindowModelTests {
     /// The undo puts it in a folder named after it.
     @Test
     func aSharedNoteUndoneOntoItsTakenPlaceIsFollowedAndRedoneFromWhereItWent() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let mine = notes.appendingPathComponent("Mine.md")
@@ -191,7 +191,7 @@ extension WorkspaceWindowModelTests {
     /// once though it can't follow the note or its image.
     @Test
     func aSharedNoteMoveReportsOnceANoteItCantFollow() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         // An image whose name `Mine.md` doesn't hold.
         let (sync, notes) = try await placeSharedNote(in: app, image: "map")
@@ -224,7 +224,7 @@ extension WorkspaceWindowModelTests {
     /// Back from another workspace into a folder named after it, as its place was taken, it's remembered there.
     @Test
     func aSharedNoteBackFromAnotherWorkspaceKeepsWhatWasRememberedOfIt() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let work = try app.services.workspaces.create(named: "Work")
@@ -247,7 +247,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aFolderHoldingASharedNoteTakesItsPlacementAlongButStaysInItsWorkspace() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let work = try app.services.workspaces.create(named: "Work")
@@ -274,7 +274,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNoteMovesToAnotherICloudWorkspaceButNotAFolderWorkspace() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let work = try app.services.workspaces.create(named: "Work")
@@ -311,7 +311,7 @@ extension WorkspaceWindowModelTests {
     /// workspace, finds them where they went.
     @Test
     func aNoteDroppedWithASharedNoteFindsItsFilesWhereTheyWent() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try Data("![p](Trips/assets/p.png) [plan](Trips/Plan.md)\n".utf8).write(to: notes.appendingPathComponent("Mine.md"))
@@ -335,7 +335,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func imagesBroughtIntoASharedNoteGoIntoItsShare() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try Data("# Mine\n".utf8).write(to: notes.appendingPathComponent("Mine.md"))

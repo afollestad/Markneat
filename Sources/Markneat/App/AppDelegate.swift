@@ -19,9 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.router.open(urls)
     }
 
-    /// A share link the person opened, which macOS hands over only while `CKSharingSupported` is set.
+    /// A share link the person opened; macOS hands one over only to an app whose Info.plist sets `CKSharingSupported`.
     func application(_ application: NSApplication, userDidAcceptCloudKitShareWith metadata: CloudKitShareMetadata) {
-        guard services.sharesNotes, let shareService = services.iCloud.shareService, let note = shareService.note(in: metadata) else {
+        guard let shareService = services.iCloud.shareService, let note = shareService.note(in: metadata) else {
             return
         }
         let invitation = ShareInvitation(note: note) {

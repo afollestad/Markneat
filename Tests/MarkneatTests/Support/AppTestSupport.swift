@@ -199,8 +199,7 @@ struct TestApp {
     init(
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
-        summarizer: any DocumentSummarizer = UnavailableSummarizer(),
-        sharesNotes: Bool = false
+        summarizer: any DocumentSummarizer = UnavailableSummarizer()
     ) {
         services = AppServices(
             profile: profile,
@@ -211,8 +210,7 @@ struct TestApp {
             updates: updates,
             updateHelper: updateHelper,
             fontChanges: fontChanges,
-            summarizer: summarizer,
-            sharesNotes: sharesNotes
+            summarizer: summarizer
         )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }

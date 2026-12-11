@@ -28,7 +28,7 @@
 
 ## Files and Sessions
 
-- **Move and copy items people pick through `Transfer/AssetAwareMover.swift`**, never `FileOperations.move(_:into:)` or `copy(_:into:)` alone, which carry no images and rewrite no links.
+- **Move and copy items people pick through `Transfer/AssetAwareMover.swift`**, never `FileOperations.move(_:into:)` or `copy(_:into:)` alone, which carry no images and rewrite no links; a note another person shares moves only through `WorkspaceSync.moveSharedNote`, whose share carries its media.
 - **Move and delete workspace items only through `Storage/CoordinatedFiles.swift`;** otherwise an open `DocumentSession` and sync learn of the change only after the fact, and other apps' file presenters never do.
 - **Read many of a workspace's files on a dispatch queue, never in tasks, and skip evicted ones** (`Search/WorkspaceSearcher.swift`): reads stuck on a slow volume hold every Swift shared thread, and reading a file a cloud provider evicted downloads it.
 - **Keep the Welcome note (`Workspace/WelcomeTemplate.swift`) to a few essentials:** update it when a change alters what it describes, never to list a new feature; menus and the README cover those.

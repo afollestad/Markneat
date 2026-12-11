@@ -66,7 +66,7 @@ Release builds run as `com.afollestad.markneat`, with your real workspaces and s
 
 Deploy the schema before anyone opens a canary or release. Debug builds create record types in CloudKit's Development environment; canaries and releases use Production, which has only what CloudKit Console → Schema → **Deploy Schema Changes…** promotes. Deploy again whenever a commit adds a record type or field, before opening a build of it. Production can never lose either.
 
-Development holds only what Markneat Dev has saved, so before deploying, check it lists every record type in `SyncRecordType` and every field in `CloudKitRecords.swift`: a workspace tombstone appears once a debug build removes a syncing workspace, and the `asset` field once one syncs a file too large to send inline, over 500 KB (`SyncFileReader.inlineLimit`).
+Development holds only what Markneat Dev has saved, so before deploying, check it lists every record type in `SyncRecordType`, plus `cloudkit.share`, and every field in `CloudKitRecords.swift`: a workspace tombstone appears once a debug build removes a syncing workspace, the `asset` field once one syncs a file too large to send inline, over 500 KB (`SyncFileReader.inlineLimit`), the share type once one shares a note, and `Placement` once one opens another account's share ([DEVELOPMENT.md](DEVELOPMENT.md#trying-sharing)).
 
 ## Secrets
 

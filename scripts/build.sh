@@ -102,8 +102,6 @@ if [ "$configuration" = debug ]; then
     -c "Set :CFBundleDisplayName Markneat Dev" \
     -c "Set :CFBundleName Markneat Dev" \
     "$app/Contents/Info.plist"
-  # Opening a note's share link reaches Markneat only with this; release builds get it once sharing ships.
-  /usr/libexec/PlistBuddy -c "Add :CKSharingSupported bool true" "$app/Contents/Info.plist"
 else
   # Ship a stripped binary; the dSYM beside the bundle symbolicates its crash reports.
   mkdir -p "$dsyms"

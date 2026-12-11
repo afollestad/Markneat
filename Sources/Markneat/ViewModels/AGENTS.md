@@ -6,5 +6,6 @@
 - **Memoize list shaping behind an `@ObservationIgnored` cache keyed on every input it reads**, and read every observable input before consulting the cache, or the view goes stale.
 - **Keep a path in `WorkspaceWindowModel.renamingFrom` from before Markneat moves or renames it on disk until `WorkspaceStateStore.itemMoved` carries its state** (`WorkspaceWindowModel+FileMarks.swift`), or the window takes it for deleted elsewhere and forgets its marks.
 - **Run each sidebar file operation through `undoably`** (`WorkspaceWindowModel+Undo.swift`), which runs them serially and registers each undo step in ⌘Z's order.
+- **Build every move request through `keepingSharedNotes`, and follow links only in `notesToFollowLinksIn`'s notes** (`WorkspaceWindowModel+SharedMoves.swift`): rewriting a note another person shares changes it for everyone.
 - **Tell `DocumentSummaries` of every item Markneat creates, moves, trashes, or puts back** (`fileCreated`, `itemMoved`, `itemTrashed`, `itemPutBack`), or a trashed note's summary stays in `summaries.json` (`DocumentSummaries.itemTrashed(at:)` says why).
 - **Tell `WorkspaceTagIndex` of every item Markneat moves or renames (`itemMoved`, with its final path), takes out of the workspace (`itemRemoved`), or brings back (`itemsCameBack`),** or its row and the tag filter go stale until its file changes again.

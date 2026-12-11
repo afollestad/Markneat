@@ -11,7 +11,7 @@ extension SnapshotTests {
     @Test
     @MainActor
     func sidebarSharedNotes() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let sync = WorkspaceSync.stubbed(for: app)
         app.services.iCloud = ICloudSyncModel(
@@ -37,7 +37,7 @@ extension SnapshotTests {
     @Test
     @MainActor
     func sidebarReceivedNotes() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let sync = WorkspaceSync.stubbed(for: app)
         app.services.iCloud = ICloudSyncModel(

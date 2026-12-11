@@ -28,7 +28,7 @@ extension WorkspaceWindowModel {
 
     /// The note at `path` another person shares with this account.
     func receivedNote(at path: String) -> ReceivedNote? {
-        services.sharesNotes ? services.iCloud.receivedNote(at: path, in: workspace) : nil
+        services.iCloud.receivedNote(at: path, in: workspace)
     }
 
     /// The mark on the note at `node` in the sidebar, when it's shared either way.
@@ -64,7 +64,7 @@ extension WorkspaceWindowModel {
     /// Locks `document`'s session as the share of its note allows, following the share and the note's renames, for as
     /// long as it's the one open.
     func followShareLock(of document: OpenDocument) {
-        guard services.sharesNotes, let session = document.session else {
+        guard let session = document.session else {
             return
         }
         Task { [weak self, weak document, session] in
@@ -86,7 +86,7 @@ extension WorkspaceWindowModel {
     /// Whether renaming `path` is refused, as a note another person shares that can't change here or one of its files,
     /// telling the person why: the share would refuse it, and the rewrite of the note's links with it.
     func refusesRenamingReceived(_ path: String) -> Bool {
-        guard services.sharesNotes, let root else {
+        guard let root else {
             return false
         }
         var note = path
@@ -111,7 +111,7 @@ extension WorkspaceWindowModel {
     /// file first when it's inside; whether `path` is still there to move to the Trash. Edits that won't save keep the
     /// open file, as in `trashItem`.
     func leaveSharedNotes(at path: String) async -> Bool {
-        let notes = services.sharesNotes ? services.iCloud.receivedNotes(at: path, in: workspace) : []
+        let notes = services.iCloud.receivedNotes(at: path, in: workspace)
         guard !notes.isEmpty, let root else {
             return true
         }

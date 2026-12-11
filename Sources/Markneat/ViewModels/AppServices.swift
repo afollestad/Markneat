@@ -18,10 +18,8 @@ final class AppServices {
         if let device = SyncDevice.current {
             return device.makeServices()
         }
-        return AppServices(profile: .production, system: LiveSystem(), sharesNotes: true)
-        #else
-        return AppServices(profile: .production, system: LiveSystem())
         #endif
+        return AppServices(profile: .production, system: LiveSystem())
     }()
 
     let profile: AppStorageProfile
@@ -42,8 +40,6 @@ final class AppServices {
     let windows = WindowDirectory()
     let menuTracking = MenuTracking()
     let installedFonts: InstalledFonts
-    /// Whether windows offer sharing notes with people, which only a dev build does while sharing is built.
-    let sharesNotes: Bool
     private(set) lazy var router = WorkspaceRouter(services: self)
     private(set) lazy var lifecycle = AppLifecycle(services: self)
     private let updateManager: AppUpdateManager
@@ -60,8 +56,7 @@ final class AppServices {
             settings: settings,
             host: syncHost,
             // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
-            macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix,
-            sharesNotes: sharesNotes
+            macName: (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + macNameSuffix
         )
         return ICloudSyncModel(
             sync: sync,
@@ -92,11 +87,9 @@ final class AppServices {
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         fontChanges: NotificationCenter = .default,
         summarizer: any DocumentSummarizer = SystemModelSummarizer(),
-        macNameSuffix: String = "",
-        sharesNotes: Bool = false
+        macNameSuffix: String = ""
     ) {
         self.profile = profile
-        self.sharesNotes = sharesNotes
         self.macNameSuffix = macNameSuffix
         installedFonts = InstalledFonts(center: fontChanges)
         self.system = system

@@ -29,7 +29,7 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync, and the updater |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync and sharing, and the updater |
 | `Sources/MarkneatEditor` | The block-list editing engine (TextKit 1 per block), source mode, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/Markneat` | The app: lifecycle, view models, and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |
@@ -123,7 +123,7 @@ Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Fi
 
 ## iCloud
 
-iCloud workspaces and settings sync through CloudKit, in the private database of the container `iCloud.com.afollestad.markneat`, with every field end-to-end encrypted. CloudKit needs an entitlement only a provisioning profile grants, so set these up once in the [Apple Developer portal](https://developer.apple.com/account/resources):
+iCloud workspaces and settings sync through CloudKit, in the private database of the container `iCloud.com.afollestad.markneat`, with every field end-to-end encrypted. A shared note stays in its owner's private database, and reaches the people it's shared with through their shared database. CloudKit needs an entitlement only a provisioning profile grants, so set these up once in the [Apple Developer portal](https://developer.apple.com/account/resources):
 
 1. Under Identifiers, register the iCloud container `iCloud.com.afollestad.markneat`.
 2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications.
@@ -152,6 +152,20 @@ CloudKit also logs each operation Markneat Dev starts and each step of its sync 
 ```
 
 The records themselves show in the [CloudKit Console](https://icloud.developer.apple.com/), under the Development environment's private database, once you choose Act as iCloud Account and sign in to the account Markneat Dev uses.
+
+### Trying sharing
+
+Sharing needs a second Apple Account, signed in to iCloud on another Mac with macOS 26 or later; a Managed Apple Account may be kept from iCloud for apps. Add that Mac's Provisioning UDID to the development profile (steps 3 and 4 above), rebuild, copy `.build/app/debug/Markneat.app` to it, and clear the copy's quarantine (`xattr -dr com.apple.quarantine <app>`). There, `open -n <app> --args -SyncDevice 2` opens a second copy as the account's second Mac. Share links reach Markneat only from Messages or Mail: `open` hands one to Safari.
+
+Tests share through a fake cloud (`Tests/MarkneatKitTests/Sync/Support/SyncTestSharedTransport.swift`), so try the cases it can only assume on real iCloud, with the sync log streaming on both Macs:
+
+- **Accepting:** a link from Messages and from Mail asks which workspace, and the note lands there with its images, in the same place on the recipient's second copy. The owner opening their own link only opens the note.
+- **Editing:** text and images either side adds reach the other; a rename on either side renames the note for both; a recipient's move stays on the recipient's Macs.
+- **Access:** view only locks the note, and turning it on while the recipient types keeps their text in a "(Your Changes)" copy. Removing the recipient, stopping sharing, turning the link off for one who joined through it, and the owner deleting the note each move the recipient's copy to the Trash with a notice. Leave Shared Note… moves it there without one, and opening the link again brings it back. Stopping one of two notes shared from one workspace leaves the other.
+- **Inviting:** a recipient the owner lets invite people sees no Anyone with the link, which only the owner may choose, and can't let others invite.
+- **Timing and errors:** how long an edit takes to arrive without Sync Now, and the CloudKit error codes the log shows for refused edits and a full quota.
+
+Where real iCloud differs, make the fake match (`lossArrives`, `deliversChildrenFirst`) and add a case to `SharingScenarioTests.catalog`.
 
 ## App data
 

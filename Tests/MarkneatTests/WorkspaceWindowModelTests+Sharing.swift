@@ -123,7 +123,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNotesMarkFollowsItsMovesHereAtOnce() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let sync = WorkspaceSync.stubbed(for: app)
         let services = app.services
@@ -156,29 +156,8 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
-    func sharedMarksWaitForTheSwitch() async throws {
-        let app = TestApp()
-        defer { app.cleanUp() }
-        let sync = WorkspaceSync.stubbed(for: app)
-        app.services.iCloud = ICloudSyncModel(
-            sync: sync,
-            settings: app.services.settings,
-            registry: app.services.workspaces,
-            system: app.system,
-            profileExpiry: nil
-        )
-        let root = try #require(app.services.workspaces.directory(for: .notes))
-        try Data("# Plan\n".utf8).write(to: root.appendingPathComponent("Plan.md"))
-        let window = await app.window(.internal(.notes))
-        sync.sharedNotes = [.notes: ["Plan.md": ShareAudience(people: 2, byLink: false)]]
-
-        #expect(window.sharedAudience(for: try #require(window.node(at: "Plan.md"))) == nil)
-        await window.deactivate()
-    }
-
-    @Test
     func trashingSharedNotesAsksOnlyWhetherToStopSharing() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let sync = WorkspaceSync.stubbed(for: app)
         app.services.iCloud = ICloudSyncModel(
@@ -205,7 +184,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aTrashThatAskedKeepsTheAnswerUntilItFailsOrIsUndoneAndRedoTakesItAgain() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let sync = WorkspaceSync.stubbed(for: app)
         app.services.iCloud = ICloudSyncModel(

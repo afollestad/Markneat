@@ -8,7 +8,7 @@ import Testing
 extension WorkspaceWindowModelTests {
     @Test
     func aSharedNoteFollowsARenameOfItsOwnImage() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let window = await app.window(.internal(.notes))
@@ -23,7 +23,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aFolderHoldingASharedNoteRenamedOrMovedLeavesItsLinksAsWritten() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let plan = "![[Trips/assets/p.png]] [m](../Mine.md)\n"
@@ -43,7 +43,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNotesImagesStayWhereItLinksToThem() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let window = await app.window(.internal(.notes))
@@ -61,7 +61,7 @@ extension WorkspaceWindowModelTests {
 
     @Test(arguments: ["Archive", "Trips", ""])
     func aCopyOfASharedNoteTakesCopiesOfItsImages(into folder: String) async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let window = await app.window(.internal(.notes))
@@ -82,7 +82,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNoteRenamedFollowsItsLinksToItself() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try Data("[[Plan#Top]] [s](Plan.md#top)\n".utf8).write(to: notes.appendingPathComponent("Trips/Plan.md"))
@@ -97,7 +97,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aSharedNoteRenamedThatSyncHeardOfStillFollowsItsLinksToItself() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         let (old, new) = (notes.appendingPathComponent("Trips/Plan.md"), notes.appendingPathComponent("Trips/Itinerary.md"))

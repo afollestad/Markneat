@@ -5,14 +5,12 @@ import Foundation
 extension WorkspaceSync {
     /// Syncs through the signed-in iCloud account, or `nil` in a build that can't use iCloud (`SyncAvailability`), such
     /// as an ad hoc one, where `CKContainer` would trap, or in an ephemeral profile, which must never reach iCloud.
-    /// `sharesNotes` syncs the notes other people share with this account too.
     public static func iCloud(
         profile: AppStorageProfile,
         registry: InternalWorkspaceRegistry,
         settings: SettingsStore,
         host: any WorkspaceSyncHost,
-        macName: @autoclosure () -> String,
-        sharesNotes: Bool = false
+        macName: @autoclosure () -> String
     ) -> WorkspaceSync? {
         guard !profile.isEphemeral, SyncAvailability.isEntitled else {
             return nil
@@ -27,9 +25,7 @@ extension WorkspaceSync {
             trash: profile.trash,
             macName: macName(),
             monitorFactory: FSEventsWorkspaceMonitor.factory,
-            sharedTransport: sharesNotes
-                ? CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared)
-                : nil
+            sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared)
         )
     }
 

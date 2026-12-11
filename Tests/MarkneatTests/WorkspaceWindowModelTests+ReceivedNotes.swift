@@ -21,7 +21,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aViewOnlySharedNoteLocksItsEditorAndRefusesRenamingUntilItsShareLetsItChange() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, _) = try await placeSharedNote(in: app)
         try setReadOnly(true, in: sync)
@@ -60,7 +60,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aShareLockWaitsForUncommittedEdits() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, _) = try await placeSharedNote(in: app)
         let window = await app.window(.internal(.notes))
@@ -88,7 +88,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func leavingASharedNoteClosesItAndTrashesItWithItsImageForGood() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try setReadOnly(false, in: sync)
@@ -122,7 +122,7 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func trashingAFolderLeavesTheSharedNotesInItAndUndoBringsBackOnlyTheRest() async throws {
-        let app = TestApp(sharesNotes: true)
+        let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
         try setReadOnly(false, in: sync)
