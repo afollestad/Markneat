@@ -41,7 +41,7 @@ nonisolated package enum BlockAppearance: Sendable, Equatable {
     /// A table's delimiter row, which shows nothing and takes no height: its header's look says what it said.
     case tableDelimiter
     /// Front matter shown as the header: the view draws nothing, and its slot is the header's height
-    /// (`BlockListView+FrontMatter.swift`).
+    /// (`BlockListEngine+FrontMatter.swift`).
     case frontMatterHeader
 }
 

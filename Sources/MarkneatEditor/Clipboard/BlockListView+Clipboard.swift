@@ -117,9 +117,9 @@ extension BlockListView {
             NSSound.beep()
             return
         }
-        if keyboardAtFrontMatterHeader {
+        if engine.keyboardAtFrontMatterHeader {
             // Where ↓ takes the caret.
-            guard let below = caretBelowFrontMatterHeader() else {
+            guard let below = engine.caretBelowFrontMatterHeader() else {
                 NSSound.beep()
                 return
             }
@@ -135,7 +135,7 @@ extension BlockListView {
             return
         }
         // Paste and Match Style puts the address in as text.
-        if !asPlainText, pasteLinkOverSelection() {
+        if !asPlainText, engine.pasteLinkOverSelection(pasteboard.string(forType: .string)) {
             return
         }
         pasteAtTarget(asPlainText: asPlainText, in: document)
@@ -332,7 +332,7 @@ extension BlockListView {
             return isEditable && hasCopyableSelection
         case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:)):
             return isEditable && PasteboardReader.canRead(pasteboard) && (engine.blockSelection != nil || engine.selectedRange() != nil)
-                && (!keyboardAtFrontMatterHeader || caretBelowFrontMatterHeader() != nil)
+                && (!engine.keyboardAtFrontMatterHeader || engine.caretBelowFrontMatterHeader() != nil)
         case #selector(NSText.delete(_:)):
             return inBlock ? nil : isEditable && (engine.blockSelection != nil || engine.selection?.isEmpty == false)
         case #selector(NSText.selectAll(_:)):
@@ -348,9 +348,9 @@ extension BlockListView {
         case #selector(MarkdownEditorActions.exitCodeBlock(_:)):
             return engine.codeBlockWithCaret() != nil
         case #selector(MarkdownEditorActions.formatInline(_:)):
-            return EditorCommandTag.format(item.tag).map(canFormat) ?? false
+            return EditorCommandTag.format(item.tag).map(engine.canFormat) ?? false
         case #selector(MarkdownEditorActions.applyBlockStyle(_:)):
-            return EditorCommandTag.style(item.tag).map(canApplyBlockStyle) ?? false
+            return EditorCommandTag.style(item.tag).map(engine.canApplyBlockStyle) ?? false
         case #selector(MarkdownEditorActions.insertBlock(_:)):
             return EditorCommandTag.insert(item.tag).map(canInsertBlock) ?? false
         case #selector(MarkdownEditorActions.tableCommand(_:)):
@@ -373,13 +373,13 @@ extension BlockListView {
 
     func performFormatInline(_ sender: Any?) {
         if let format = Self.commandTag(of: sender).flatMap(EditorCommandTag.format) {
-            formatInline(format)
+            engine.formatInline(format)
         }
     }
 
     func performBlockStyle(_ sender: Any?) {
         if let style = Self.commandTag(of: sender).flatMap(EditorCommandTag.style) {
-            applyBlockStyle(style)
+            engine.applyBlockStyle(style)
         }
     }
 

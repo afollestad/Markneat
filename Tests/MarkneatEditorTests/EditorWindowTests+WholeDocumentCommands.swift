@@ -19,7 +19,7 @@ extension EditorWindowTests {
         let list = editing.list
         editing.place(0, 0)
         list.pressSelectAll()
-        list.formatInline(.bold)
+        list.engine.formatInline(.bold)
         #expect(editing.markdown == bolded)
         // Where the view is, then at the last paragraph, the caret taken there (a block with the keyboard stays mounted).
         func expectShown() {

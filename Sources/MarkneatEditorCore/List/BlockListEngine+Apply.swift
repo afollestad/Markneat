@@ -150,7 +150,7 @@ extension BlockListEngine {
         segmentedLeafHints[block] = nil
         rendersSource[block] = nil
         tableRowWidths[block] = nil
-        host.forgetFrontMatterHeader(ifShowing: block)
+        forgetFrontMatterHeader(ifShowing: block)
     }
 
     /// The quote bars and list markers beside `item`, whose block may follow another one now.

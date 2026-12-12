@@ -310,7 +310,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         #expect(editing.list.findSelectedRange(orLastCaret: true) == NSRange(location: 0, length: 11))
-        editing.list.formatInline(.bold)
+        editing.list.engine.formatInline(.bold)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes).hasPrefix("**abc\ndef ghi**\n"))
     }
 
@@ -323,7 +323,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("abc  def ") == true)
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 2))
-        editing.list.formatInline(.bold)
+        editing.list.engine.formatInline(.bold)
         let written = String(utf8: MarkdownSerializer.serialize(editing.document).bytes)
         #expect(written.hasPrefix("abc\n**def y"))
         #expect(written.hasSuffix("y**\n\n**Ne**xt.\n"))
@@ -333,7 +333,7 @@ extension EditorWindowTests {
         defer { last.close() }
         let end = (Self.view(last, leaf: 0)?.string as NSString?)?.length ?? 0
         last.list.select(anchor: DocumentPosition(index: 0, offset: end - 1), focus: DocumentPosition(index: 0, offset: end))
-        last.list.formatInline(.bold)
+        last.list.engine.formatInline(.bold)
         #expect(String(utf8: MarkdownSerializer.serialize(last.document).bytes).hasSuffix("yy**y**\n\nNext.\n"))
     }
 

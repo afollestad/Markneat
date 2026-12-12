@@ -17,7 +17,7 @@ extension EditorWindowTests {
         let editing = Editing("---\ntitle: Trip\ntags: [lisbon, food]\n---\n\nBody text.\n")
         defer { editing.close() }
         if revealed {
-            editing.list.editFrontMatterSource()
+            editing.list.engine.editFrontMatterSource()
         }
         let frontMatter = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         #expect(frontMatter.isHidden != revealed)
@@ -31,7 +31,7 @@ extension EditorWindowTests {
         let editing = Editing("Body text.\n")
         defer { editing.close() }
         editing.list.insertBlock(.tags)
-        let header = try #require(editing.list.frontMatterHeader?.host)
+        let header = try #require(editing.list.engine.frontMatterHeader?.host)
         #expect(!header.isHidden)
         #expect(Self.handle(at: header.frame.midY, editing) == nil)
         let body = try #require(editing.list.engine.mounted[0]?.view.textBlock)

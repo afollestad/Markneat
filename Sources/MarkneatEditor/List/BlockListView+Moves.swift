@@ -112,7 +112,7 @@ extension BlockListView {
             return
         }
         // Front matter can't move, nor can the header that stands in for it before it's written (`pendingGap`).
-        let header = frontMatterHeader.map(\.host).flatMap { $0.isHidden ? nil : $0.frame }
+        let header = engine.frontMatterHeader.map(\.host).flatMap { $0.isHidden ? nil : $0.frame }
         let anchor = handleAnchor(forLeaf: engine.index.leaf(ofItem: engine.index.item(at: offsetY)), in: document)
         guard header.map({ point.y >= $0.maxY }) ?? true, document.leaves[anchor.leaves.lowerBound].kind != .frontMatter else {
             canvas.handle = nil

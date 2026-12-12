@@ -241,7 +241,7 @@ extension EditorWindowTests {
         editing.list.insertBlock(command)
         let input: FrontMatterInput = command == .tags ? .newTag : .newField
         try Self.type("date", into: input, editing)
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         #expect(editing.focused?.string == (command == .tags ? "---\ntitle: Trip\ntags: [date]\n---" : "---\ntitle: Trip\ndate:\n---"))
     }
 
@@ -342,7 +342,7 @@ extension EditorWindowTests {
     func aCommandFromRevealedYAMLOpensTheHeader() throws {
         let editing = Editing("---\ntitle: Trip\n---\n\nBody.\n")
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         #expect(editing.list.canInsertBlock(.tags))
         editing.list.insertBlock(.tags)
         #expect(try Self.editingInput(editing) == .newTag)

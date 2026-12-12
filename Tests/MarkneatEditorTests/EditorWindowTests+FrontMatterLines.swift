@@ -80,7 +80,7 @@ extension EditorWindowTests {
     func aNewFieldsValueOverManyLinesIsWrittenAsABlock() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAdding(.newField)
+        editing.list.engine.beginAdding(.newField)
         try Self.insert("notes", editing)
         try Self.press(#selector(NSResponder.insertTab(_:)), editing)
         try Self.insert("One", editing)
@@ -106,7 +106,7 @@ extension EditorWindowTests {
     func aNameOrATagTakesNoLineBreak(input: FrontMatterInput, key: LineBreakKey) throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAdding(input)
+        editing.list.engine.beginAdding(input)
         try Self.insert("food", editing)
         try Self.press(key, editing)
         #expect(try Self.editingInput(editing) == input)
@@ -117,7 +117,7 @@ extension EditorWindowTests {
     func shiftReturnInATagEntersItAsReturnDoes() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAdding(.newTag)
+        editing.list.engine.beginAdding(.newTag)
         try Self.insert("beach", editing)
         try Self.press(.shiftReturn, editing)
         #expect(editing.markdown.contains("tags: [lisbon, food, beach]"))

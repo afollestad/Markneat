@@ -10,8 +10,8 @@ import Testing
 extension EditorWindowTests {
     nonisolated private static let tagged = "---\ntitle: Trip\ntags: [lisbon, food]\nabout: {a: b}\n---\n\nBody text.\n"
 
-    private static func header(_ editing: Editing) throws -> BlockListView.FrontMatterHeaderSession {
-        try #require(editing.list.frontMatterHeader)
+    private static func header(_ editing: Editing) throws -> BlockListEngine.FrontMatterHeaderSession {
+        try #require(editing.list.engine.frontMatterHeader)
     }
 
     /// The header shows the document's front matter as the list shows it now, in a slot as tall as a hosting controller
@@ -34,7 +34,7 @@ extension EditorWindowTests {
     func aTagsRemoveButtonTakesAClickBesideItsGlyph() throws {
         let editing = Editing(Self.tagged)
         defer { editing.close() }
-        let host = try Self.header(editing).host
+        let host = try #require(Self.header(editing).host as? FrontMatterHeaderHost)
         host.layoutSubtreeIfNeeded()
         // The leading button in the tags' row: the first tag's ✕.
         let button = try #require(Self.buttons(in: host).filter { host.convert($0.bounds, from: $0).midY < editing.list.theme.pointsPerEm }.min {
@@ -57,7 +57,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         try Self.expectSlotFitsHeader(editing)
         let one = try #require(Self.view(editing, leaf: 0)).frame.height
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         editing.type("\na: 1\nb: 2\nc: 3")
         editing.place(1, 0)
         try Self.expectSlotFitsHeader(editing)
@@ -121,14 +121,14 @@ extension EditorWindowTests {
     func editYAMLShowsTheSourceUntilTheKeyboardLeaves() throws {
         let editing = Editing(Self.tagged)
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         let yaml = "---\ntitle: Trip\ntags: [lisbon, food]\nabout: {a: b}\n---"
         #expect(editing.focused?.string == yaml)
         #expect(editing.caret == DocumentPosition(index: 0, offset: yaml.utf16.count - 4))
         #expect(try Self.header(editing).host.isHidden)
         editing.place(1, 0)
         let view = try #require(Self.view(editing, leaf: 0))
-        let host = try Self.header(editing).host
+        let host = try #require(Self.header(editing).host as? FrontMatterHeaderHost)
         #expect(view.isHidden && !host.isHidden)
     }
 
@@ -136,7 +136,7 @@ extension EditorWindowTests {
     func escInTheYAMLShowsTheHeaderAgain(withBody: Bool, key: Selector) throws {
         let editing = Editing(withBody ? Self.tagged : "---\ntitle: Trip\n---\n")
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)
         #expect(try !Self.header(editing).host.isHidden)
@@ -160,7 +160,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("Pasted words, ", forType: .string)
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
         let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
         #expect(editing.list.canvas.validateUserInterfaceItem(paste))
@@ -176,7 +176,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("Pasted", forType: .string)
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
         let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
         #expect(!editing.list.canvas.validateUserInterfaceItem(paste))
@@ -188,9 +188,9 @@ extension EditorWindowTests {
         let body = (0..<80).map { "Paragraph \($0)." }.joined(separator: "\n\n")
         let editing = Editing("---\ntitle: Trip\ntags:\n\(tags)\n---\n\n\(body)\n")
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
-        let host = try Self.header(editing).host
+        let host = try #require(Self.header(editing).host as? FrontMatterHeaderHost)
         #expect(!host.isHidden && editing.list.contentView.bounds.intersects(host.frame))
         try #require(host.frame.height > editing.list.contentView.bounds.height)
         // Past the header, taller than the view, to the caret below it.
@@ -205,7 +205,7 @@ extension EditorWindowTests {
         let body = (0..<200).map { "Paragraph \($0)." }.joined(separator: "\n\n")
         let editing = Editing(Self.tagged + "\n" + body + "\n")
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
         editing.list.engine.scroll(toLeaf: 100)
         let before = editing.list.contentView.bounds.minY
@@ -231,7 +231,7 @@ extension EditorWindowTests {
     func escInYAMLTheHeaderCantShowSelectsIt() throws {
         let editing = Editing(Self.tagged)
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         editing.place(0, 4)
         editing.type("oops\n")
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
@@ -243,7 +243,7 @@ extension EditorWindowTests {
     func theHeaderFollowsEditsToItsYAML() throws {
         let editing = Editing(Self.tagged)
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         editing.place(0, 15)
         editing.type(" Home")
         editing.place(1, 0)
@@ -264,7 +264,7 @@ extension EditorWindowTests {
         let below = byKeys ? "[^1]: A note.\n\nBody.[^1]" : "<div>Hi</div>"
         let editing = Editing("---\ntitle: Trip\n---\n\n\(below)\n\nEnd.\n")
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         if byKeys {
             editing.press(#selector(NSResponder.moveDown(_:)))
             editing.press(#selector(NSResponder.moveDown(_:)))
@@ -301,7 +301,7 @@ extension EditorWindowTests {
     func findNextFromTheYAMLToARenderedBlockKeepsTheKeyboard() throws {
         let editing = Editing("---\ntitle: Home\n---\n\n[^1]: Trip note.\n\nBody.[^1]\n")
         defer { editing.close() }
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         editing.list.selectFound(try #require(editing.list.findMatches(of: "Trip").first))
         #expect(editing.focused === Self.view(editing, leaf: 1))
         #expect(editing.list.engine.selection == nil)
@@ -350,7 +350,7 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         let frameView = try #require(editing.window.contentView?.superview)
         let target = try #require(frameView.hitTest(frameView.convert(point, from: nil)))
-        let host = try Self.header(editing).host
+        let host = try #require(Self.header(editing).host as? FrontMatterHeaderHost)
         #expect(above || target.isDescendant(of: host))
         let second = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: editing.window.windowNumber,
@@ -404,7 +404,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         #expect(!view.isHidden && view.rendered?.appearance == .panel)
-        #expect(editing.list.frontMatterHeader?.host.isHidden ?? true)
+        #expect(editing.list.engine.frontMatterHeader?.host.isHidden ?? true)
         #expect(editing.list.engine.takesCaret(0))
     }
 
@@ -414,7 +414,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.isEditable = false
         #expect(try !Self.header(editing).host.content.isEditable)
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)
     }
 }

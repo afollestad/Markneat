@@ -150,7 +150,7 @@ extension BlockListView {
             case .insert(.image):
                 return canInsertImages
             case .insert(let command) where command == .frontMatter || command == .tags:
-                return canBeginFrontMatter(command)
+                return engine.canBeginFrontMatter(command)
             case .insert(let command):
                 return document.canInsert(command, at: menu.leaf)
             }
@@ -205,7 +205,7 @@ extension BlockListView {
         case .insert(.image):
             chooseImagesToInsert()
         case .insert(let command) where command == .frontMatter || command == .tags:
-            beginFrontMatter(command)
+            engine.beginFrontMatter(command)
         default:
             break
         }

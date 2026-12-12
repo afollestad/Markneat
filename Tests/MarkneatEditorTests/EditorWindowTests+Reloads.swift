@@ -160,7 +160,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         #expect(editing.list.engine.mounted[1]?.continues == [true])
         editing.place(0, 0)
-        editing.list.applyBlockStyle(.quote)
+        editing.list.engine.applyBlockStyle(.quote)
         #expect(editing.document.leaves[0].containers.isEmpty)
         let below = try #require(editing.list.engine.mounted[1])
         #expect(below.continues == [false])

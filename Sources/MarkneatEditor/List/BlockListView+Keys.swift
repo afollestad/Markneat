@@ -12,7 +12,7 @@ extension BlockListView {
     /// A key the canvas takes while it holds the list's selection or selected blocks. Returns whether it did.
     func performOnSelection(_ selector: Selector) -> Bool {
         let command = EditorCommand(selector)
-        if engine.blockSelection == nil, engine.selection != nil, moveCaretBelowFrontMatterHeader(for: command) {
+        if engine.blockSelection == nil, engine.selection != nil, engine.moveCaretBelowFrontMatterHeader(for: command) {
             return true
         }
         return engine.performOnSelection(command)

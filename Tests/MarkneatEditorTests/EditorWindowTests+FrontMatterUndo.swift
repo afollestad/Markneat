@@ -33,7 +33,7 @@ extension EditorWindowTests {
         // Validated there too, not left enabled under the document's step's name.
         let validated = try #require(target as? NSUserInterfaceValidations)
         #expect(!validated.validateUserInterfaceItem(UndoItem(action: #selector(FrontMatterHeaderHost.redo(_:)))))
-        editing.list.removeFrontMatter(.removeTag("food"), named: "Remove Tag")
+        editing.list.engine.removeFrontMatter(.removeTag("food"), named: "Remove Tag")
         let item = NSMenuItem(title: "Undo Remove Tag", action: undo, keyEquivalent: "")
         #expect(validated.validateUserInterfaceItem(item) == editing.list.fieldsUndoManager.canUndo)
         #expect(item.title == editing.list.fieldsUndoManager.undoMenuItemTitle)

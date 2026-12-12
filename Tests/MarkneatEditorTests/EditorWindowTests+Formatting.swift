@@ -224,7 +224,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == "Make this bold.\n")
         // At the caret, the next text typed takes it.
         editing.place(0, Int.max)
-        editing.list.formatInline(.italic)
+        editing.list.engine.formatInline(.italic)
         editing.type("!")
         #expect(editing.markdown == "Make this bold.*!*\n")
     }
@@ -268,12 +268,12 @@ extension EditorWindowTests {
         defer { editing.close() }
         // Numbered List from the third item renumbers the whole list.
         editing.place(3, 0)
-        editing.list.applyBlockStyle(.numberedList)
+        editing.list.engine.applyBlockStyle(.numberedList)
         #expect(editing.markdown.hasPrefix("Intro\n\n1. one\n2. two\n3. three\n"))
         Self.expectViewsMatchModel(editing)
         // Paragraph over a mixed selection changes the headings around a paragraph it leaves alone.
         editing.list.selectBlocks(BlockSelection(anchor: 4, focus: 6))
-        editing.list.applyBlockStyle(.paragraph)
+        editing.list.engine.applyBlockStyle(.paragraph)
         #expect(editing.markdown.hasSuffix("A\n\nB\n\nC\n"))
         Self.expectViewsMatchModel(editing)
         // A front matter field from the slash menu, far from the top, written once its row is left.
@@ -309,7 +309,7 @@ extension EditorWindowTests {
         editing.type("x")
         session = MarkdownSerializer.serialize(session).document
         editing.place(3, 0)
-        editing.list.applyBlockStyle(.numberedList)
+        editing.list.engine.applyBlockStyle(.numberedList)
         #expect(editing.markdown == "Ax\n\nB\n\n1. one\n2. two\n\nC\n")
         Self.expectViewsMatchModel(editing)
         editing.controller.undoManager.undo()

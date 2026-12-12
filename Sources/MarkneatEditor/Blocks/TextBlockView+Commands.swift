@@ -45,7 +45,7 @@ extension TextBlockView {
 
     /// AppKit's own Underline (a Touch Bar's, a service's) is Markneat's: an underline span, not a font attribute.
     override func underline(_ sender: Any?) {
-        list?.formatInline(.underline)
+        list?.engine.formatInline(.underline)
     }
 
     /// A right-click inside the list's selection across blocks keeps it, with the canvas's menu for it (Writing Tools

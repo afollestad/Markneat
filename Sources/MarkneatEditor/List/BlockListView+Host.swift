@@ -120,7 +120,7 @@ extension BlockListView: BlockListHost {
     }
 
     package func documentWillBeReplaced() -> Bool {
-        finishFrontMatterEditing(discarding: true)
+        engine.finishFrontMatterEditing(discarding: true)
         // Its blocks are the document's before; the keyboard a link's card had stays in the document.
         let cardHadKeyboard = linkCardHasKeyboard
         closeLinkCard()
@@ -142,7 +142,7 @@ extension BlockListView: BlockListHost {
     package func editabilityWillChange() {
         // Re-showing its block would drop a composition.
         commitMarkedText()
-        finishFrontMatterEditing(discarding: true)
+        engine.finishFrontMatterEditing(discarding: true)
     }
 
     package func editabilityDidChange() {
@@ -152,16 +152,11 @@ extension BlockListView: BlockListHost {
         }
     }
 
-    package func blocksWillUnmount() {
-        frontMatterHeader?.host.isHidden = true
-    }
-
     package func setChrome(_ chrome: [BlockChrome]) {
         canvas.chrome = chrome
     }
 
     package func didPlaceBlocks(_ geometry: ColumnGeometry) {
-        positionFrontMatterHeader(geometry)
         if engine.selection != nil || engine.blockSelection != nil {
             updateSelectionOverlay()
         }
@@ -194,6 +189,28 @@ extension BlockListView: BlockListHost {
 
     package func checkSpelling(of view: any BlockTextHosting) {
         checkSpelling(of: view.textBlock, leaving: false)
+    }
+
+    package func closeOverlays() {
+        closeLinkCard()
+        closeSlashMenu()
+    }
+
+    package func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting {
+        let header = FrontMatterHeaderHost(actions: actions, canvas: canvas) { [weak self] in
+            self?.fieldsUndoManager
+        }
+        header.isHidden = true
+        canvas.addSubview(header)
+        return header
+    }
+
+    package func runAfterPress(_ work: @escaping () -> Void) {
+        if isFollowingPress {
+            afterPress.append(work)
+        } else {
+            work()
+        }
     }
 }
 

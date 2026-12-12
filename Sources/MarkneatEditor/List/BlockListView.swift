@@ -31,8 +31,6 @@ public final class BlockListView: NSScrollView {
     var findMatches: [NSRange] = []
     var linkCard: LinkCardSession?
     var slashMenu: SlashMenuSession?
-    /// The front matter header over item 0, once a document has shown one (`BlockListView+FrontMatter.swift`).
-    var frontMatterHeader: FrontMatterHeaderSession?
     /// Set while a press is followed (`followPress`), which runs `afterPress` once it ends.
     var isFollowingPress = false
     var afterPress: [() -> Void] = []

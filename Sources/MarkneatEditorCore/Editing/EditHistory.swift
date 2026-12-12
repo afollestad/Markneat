@@ -188,14 +188,14 @@ package final class EditHistory {
             engine.host.selectBlocks(blocks)
         } else if let selection = snapshot.selection, selection.end.index == 0, engine.showsFrontMatterHeader(at: 0) {
             // Reselected, it would snap into the YAML the header hides again and collapse to no caret.
-            engine.placeCaretOrTakeKeyboard(at: engine.host.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
+            engine.placeCaretOrTakeKeyboard(at: engine.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if let selection = snapshot.selection {
             engine.reselect(selection, inItsBlock: false)
         } else if let selection = snapshot.ownSelection {
             engine.reselect(selection, inItsBlock: true)
         } else {
             let start = DocumentPosition(index: snapshot.start, offset: 0)
-            engine.placeCaretOrTakeKeyboard(at: snapshot.caret ?? engine.host.caretPastFrontMatterHeader(start))
+            engine.placeCaretOrTakeKeyboard(at: snapshot.caret ?? engine.caretPastFrontMatterHeader(start))
         }
     }
 }

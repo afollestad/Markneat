@@ -31,7 +31,7 @@ extension BlockListView {
     func editLink() {
         commitMarkedText()
         guard let leafIndex = linkableLeaf(), let range = engine.commandRange(),
-              let text = shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) else {
+              let text = engine.shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) else {
             NSSound.beep()
             return
         }
@@ -58,7 +58,7 @@ extension BlockListView {
         guard BlockListEngine.isInline(kind)
             || (BlockListEngine.holdsCells(kind)
                 && (engine.isTooLongToValidate(leafIndex)
-                    || shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
+                    || engine.shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
             return nil
         }
         return leafIndex
@@ -73,7 +73,7 @@ extension BlockListView {
         }
         let leafIndex = engine.index.leaf(ofItem: item)
         // A split block's card would follow its first segment.
-        guard engine.segmented[document.leaves[leafIndex].id] == nil, let text = shownInlineText(of: leafIndex, covering: offset..<offset),
+        guard engine.segmented[document.leaves[leafIndex].id] == nil, let text = engine.shownInlineText(of: leafIndex, covering: offset..<offset),
               let found = text.content.link(at: offset - text.start), found.range.contains(offset - text.start) else {
             return
         }
@@ -131,26 +131,6 @@ extension BlockListView {
         return responder.isDescendant(of: card.host)
     }
 
-    /// Leaf `leafIndex`'s content as its view shows it, where the view's offsets count (`BlockListEngine.reconcile`): a save can leave a
-    /// block showing a space its model lacks.
-    func shownContent(of leafIndex: Int) -> LeafContent? {
-        guard var shown = engine.document, leafIndex >= 0, leafIndex < shown.leaves.count else {
-            return nil
-        }
-        engine.reconcile([leafIndex], in: &shown)
-        return shown.content(at: leafIndex)
-    }
-
-    /// The inline text of leaf `leafIndex` that `range`, in its view's offsets, lies in (`MarkdownDocument.inlineText`),
-    /// as the view shows it (`shownContent(of:)`).
-    func shownInlineText(of leafIndex: Int, covering range: Range<Int>) -> InlineText? {
-        guard var shown = engine.document, leafIndex >= 0, leafIndex < shown.leaves.count else {
-            return nil
-        }
-        engine.reconcile([leafIndex], in: &shown)
-        return shown.inlineText(at: leafIndex, covering: range)
-    }
-
     /// ⌘-click on a link's text in `view`: the app opens it. Returns whether there was a link there.
     func openLink(at offset: Int, in view: TextBlockView) -> Bool {
         guard let link = view.link(at: offset) else {
@@ -162,7 +142,7 @@ extension BlockListView {
 
     private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?, selected: Range<Int>, takingKeyboard: Bool) {
         closeLinkCard()
-        guard let document = engine.document, let shown = shownInlineText(of: leafIndex, covering: range) else {
+        guard let document = engine.document, let shown = engine.shownInlineText(of: leafIndex, covering: range) else {
             return
         }
         let content = shown.content
@@ -315,7 +295,7 @@ extension BlockListView {
             }
         }
         guard let document = engine.document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
-              let shown = shownInlineText(of: card.leaf, covering: card.range), shown.content.text == card.text,
+              let shown = engine.shownInlineText(of: card.leaf, covering: card.range), shown.content.text == card.text,
               shown.start == card.textStart else {
             refuse()
             return

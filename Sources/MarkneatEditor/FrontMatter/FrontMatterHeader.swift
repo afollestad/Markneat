@@ -2,72 +2,7 @@ import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
-/// What the front matter header shows: the tags as pills, then every other field as a row of its name and value.
-struct FrontMatterHeaderContent: Equatable {
-    struct Row: Equatable, Identifiable {
-        let id: FrontMatterFields.FieldID
-        let value: String
-        /// YAML the header shows as written and can't edit (`FrontMatterFields.Value.fixed`).
-        let isFixed: Bool
-    }
-
-    var tags: [String] = []
-    var rows: [Row] = []
-    var isEditable = false
-    var theme = EditorTheme()
-    /// The pill a new tag is typed in shows after the tags, and the row a new field is typed in after the rows.
-    var addsTag = false
-    var addsField = false
-    /// The new tag's input's width (`FrontMatterHeader.newTagWidth(for:theme:)`).
-    var newTagWidth: CGFloat = 0
-    /// `BlockListView.FrontMatterHeaderSession.inputResizes`.
-    var inputResizes = 0
-    /// Shown with no front matter yet (`BlockListView.FrontMatterHeaderSession.isPending`): no YAML to edit, and as tall
-    /// as the header its input's commit makes, so the text below stays put.
-    var isPending = false
-
-    init() {}
-
-    init(pendingWithTheme theme: EditorTheme) {
-        isEditable = true
-        isPending = true
-        self.theme = theme
-    }
-
-    init(fields: FrontMatterFields, isEditable: Bool, theme: EditorTheme) {
-        let tagField = fields.tagField
-        tags = fields.tags
-        rows = fields.fields.filter { $0.id != tagField?.id }.map { field in
-            switch field.value {
-            case .text(let text):
-                Row(id: field.id, value: text, isFixed: false)
-            case .tags(let tags):
-                // A second tags field: only the first is the header's.
-                Row(id: field.id, value: tags.joined(separator: ", "), isFixed: true)
-            case .fixed(let yaml):
-                Row(id: field.id, value: yaml, isFixed: true)
-            }
-        }
-        self.isEditable = isEditable
-        self.theme = theme
-    }
-}
-
-/// What the header's controls do (`BlockListView+FrontMatterEdits.swift`).
-struct FrontMatterHeaderActions {
-    var editYAML: () -> Void = {}
-    var addTag: () -> Void = {}
-    var addField: () -> Void = {}
-    var discardField: () -> Void = {}
-    var removeTag: (String) -> Void = { _ in }
-    var removeField: (FrontMatterFields.FieldID) -> Void = { _ in }
-    var inputTookKeyboard: () -> Void = {}
-    var inputChanged: (FrontMatterInput, String) -> Void = { _, _ in }
-    var inputSelected: () -> Void = {}
-    var inputEnded: (FrontMatterInput, String, FrontMatterInputEnd) -> Void = { _, _, _ in }
-}
-
-/// Front matter as the rendered view shows it, over its block's slot (`BlockListView+FrontMatter.swift`): its
+/// Front matter as the rendered view shows it, over its block's slot (`BlockListEngine+FrontMatter.swift`): its
 /// background stays clear, so the canvas's selection and find highlights show through.
 struct FrontMatterHeader: View {
     let content: FrontMatterHeaderContent
@@ -91,19 +26,7 @@ struct FrontMatterHeader: View {
     }
 
     private var tagFont: NSFont {
-        Self.tagFont(content.theme)
-    }
-
-    /// How wide the new tag's input stands holding `text`: from its least width, as wide as `text` and the caret after it.
-    static func newTagWidth(for text: String, theme: EditorTheme) -> CGFloat {
-        let least = (theme.pointsPerEm * EditorMetrics.frontMatterNewTagLeastWidth).rounded()
-        let typed = (text as NSString).size(withAttributes: [.font: tagFont(theme)]).width
-        // The field's cell insets its text by a few points each side.
-        return max(least, (typed + 8).rounded(.up))
-    }
-
-    private static func tagFont(_ theme: EditorTheme) -> NSFont {
-        theme.bodyFont.withSize((theme.pointsPerEm * EditorMetrics.frontMatterTagScale).rounded())
+        content.theme.frontMatterTagFont
     }
 
     var body: some View {

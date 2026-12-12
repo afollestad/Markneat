@@ -161,7 +161,7 @@ extension BlockListEngine {
     /// Whether the document's text has the keyboard: the canvas or a block, not the header's inputs, which sit on the
     /// canvas too.
     package var documentHasKeyboard: Bool {
-        host.listHasKeyboard && !host.frontMatterHeaderHasKeyboard
+        host.listHasKeyboard && !frontMatterHeaderHasKeyboard
     }
 
     /// Puts the caret at `position`, or, when no block there takes it (a table, a divider), gives the canvas the

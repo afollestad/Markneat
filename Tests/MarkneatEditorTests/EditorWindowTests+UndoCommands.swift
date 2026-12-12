@@ -295,7 +295,7 @@ extension EditorWindowTests {
         let styled = Editing(source)
         defer { styled.close() }
         styled.list.select(anchor: reaching.anchor, focus: reaching.focus)
-        styled.list.applyBlockStyle(.heading(1))
+        styled.list.engine.applyBlockStyle(.heading(1))
         #expect(styled.markdown == "# One.\n\nTwo.\n\nThree.\n")
     }
 

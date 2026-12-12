@@ -41,7 +41,7 @@ extension BlockListEngine {
             return
         }
         if leafIndex == 0 {
-            host.finishFrontMatterEditing(discarding: false)
+            finishFrontMatterEditing(discarding: false)
         }
         let previous = revealedBlock
         revealedBlock = document.leaves[leafIndex].id
@@ -118,7 +118,7 @@ extension BlockListEngine {
         if leaf.kind == .thematicBreak {
             host.selectBlocks(BlockSelection(anchor: position.index, focus: position.index))
         } else if showsFrontMatterHeader(leaf) {
-            restoreCaret(at: host.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
+            restoreCaret(at: caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if isEditable, showsRendered(leaf) {
             revealSource(ofLeaf: position.index)
             placeCaret(at: position)

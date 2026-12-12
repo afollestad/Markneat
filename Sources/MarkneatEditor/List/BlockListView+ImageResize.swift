@@ -127,7 +127,7 @@ extension BlockListView {
         guard target.htmlImage == nil else {
             return true
         }
-        guard case .inline(let content) = shownContent(of: target.leaf), let document = engine.document else {
+        guard case .inline(let content) = engine.shownContent(of: target.leaf), let document = engine.document else {
             return false
         }
         return content.canResizeImage(at: target.offset, in: kind, opensTaskItem: document.opensTaskItem(at: target.leaf))
@@ -163,7 +163,7 @@ extension BlockListView {
                 document.resizeImage(number: number, source: target.source, inHTMLBlockAt: target.leaf, width: width, height: height)
             }
         } else {
-            guard case .inline(let shown) = shownContent(of: target.leaf), shown.image(at: target.offset)?.source == target.source else {
+            guard case .inline(let shown) = engine.shownContent(of: target.leaf), shown.image(at: target.offset)?.source == target.source else {
                 NSSound.beep()
                 return
             }

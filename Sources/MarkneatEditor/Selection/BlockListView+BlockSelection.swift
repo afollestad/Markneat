@@ -20,7 +20,7 @@ extension BlockListView {
             return
         }
         let leafIndex = engine.index.leaf(ofItem: item)
-        if leafIndex == 0, concealFrontMatterSource() {
+        if leafIndex == 0, engine.concealFrontMatterSource() {
             return
         }
         selectBlocks(BlockSelection(anchor: leafIndex, focus: leafIndex))

@@ -59,8 +59,6 @@ package protocol BlockListHost: AnyObject {
     func editabilityWillChange()
     func editabilityDidChange()
     func writingToolsEditabilityDidChange()
-    /// Every mounted view is going back to the pool.
-    func blocksWillUnmount()
     /// The quote bars, list markers, and task boxes to draw beside the mounted blocks.
     func setChrome(_ chrome: [BlockChrome])
     /// The mounted blocks were framed: what's drawn or placed over them follows.
@@ -77,6 +75,8 @@ package protocol BlockListHost: AnyObject {
     func scrollToDocumentEdge(end: Bool)
     /// Hands `command` to the slash menu while it shows, returning whether it was the menu's.
     func performSlashMenuKey(_ command: EditorCommand) -> Bool
+    /// Runs `work` now, or, while a press in the list is followed, once it ends.
+    func runAfterPress(_ work: @escaping () -> Void)
 
     // Selection and the caret.
     func selectBlocks(_ blocks: BlockSelection, revealing: Bool)
@@ -87,16 +87,11 @@ package protocol BlockListHost: AnyObject {
     // What's shown over the blocks.
     var linkCardLeaf: Int? { get }
     func closeClickedLinkCard()
+    /// Closes the link card and the slash menu.
+    func closeOverlays()
     func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor?
-    var frontMatterHeaderHasKeyboard: Bool { get }
-    /// Whether a front matter value being typed differs from the document's.
-    var frontMatterHoldsValue: Bool { get }
-    /// Lands a front matter value being typed, leaving its input the keyboard, and stops holding it even when refused.
-    func commitFrontMatterValue()
-    func syncPendingFrontMatterGap(_ geometry: ColumnGeometry)
-    func finishFrontMatterEditing(discarding: Bool)
-    func forgetFrontMatterHeader(ifShowing block: BlockID)
-    func caretPastFrontMatterHeader(_ position: DocumentPosition) -> DocumentPosition
+    /// A new front matter header on the canvas, hidden, whose controls do `actions`.
+    func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting
     func checkSpelling(of view: any BlockTextHosting)
     func noteImages(in text: NSAttributedString, width: CGFloat)
     func refreshImageTarget()
@@ -116,6 +111,7 @@ package protocol BlockTextHosting: AnyObject {
     var isInline: Bool { get set }
     var awaitsReadBack: Bool { get }
     var tableLook: TableRowLook? { get set }
+    var rendered: RenderedBlock? { get }
     var blockStorage: NSTextStorage? { get }
     /// A table row's cells' ranges in its text.
     var cellRanges: [NSRange] { get }
@@ -160,6 +156,11 @@ package protocol BlockTextHosting: AnyObject {
     func performKey(_ command: EditorCommand)
     /// Types a line break (U+2028) at the selection through the view's own input, as an undoable edit.
     func insertLineBreak()
+    /// Text typed at the caret takes `format`, or stops taking it (Format ▸ with nothing selected).
+    func toggleTypingStyle(_ format: InlineFormat)
+    /// Text typed at the caret doesn't continue `style`, as after the Markdown typed for it converted: the closing
+    /// delimiter ended it.
+    func stopTyping(_ style: InlineStyle)
 
     // TextKit 1 geometry, in the view's coordinates unless said otherwise.
     var blockLayoutManager: NSLayoutManager? { get }

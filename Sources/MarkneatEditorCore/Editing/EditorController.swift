@@ -146,13 +146,13 @@ public final class EditorController {
     /// uncommitted edit, `onComposingChange`.)
     public func finishComposition() {
         engine?.host.commitMarkedText()
-        engine?.host.commitFrontMatterValue()
+        engine?.commitFrontMatterValue()
     }
 
     /// Lands a new tag or field typed in the front matter header, which ends its input, as the file goes: not in
     /// `finishComposition`, as a save or a pause in typing would take the keyboard from it.
     public func finishFrontMatterInput() {
-        engine?.host.finishFrontMatterEditing(discarding: false)
+        engine?.finishFrontMatterEditing(discarding: false)
     }
 
     /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
@@ -195,12 +195,12 @@ public final class EditorController {
     }
 
     /// Whether an input method is composing in the view, or one just emptied left a change not yet in the document
-    /// (`BlockListEngine.isComposing`), or a front matter value being typed differs from it (`BlockListHost.frontMatterHoldsValue`).
+    /// (`BlockListEngine.isComposing`), or a front matter value being typed differs from it (`BlockListEngine.frontMatterHoldsValue`).
     public var isComposing: Bool {
         guard let engine else {
             return false
         }
-        return engine.isComposing || engine.host.frontMatterHoldsValue
+        return engine.isComposing || engine.frontMatterHoldsValue
     }
 
     /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows
@@ -299,7 +299,7 @@ public final class EditorController {
            top.leaf != shown.leaf || top.segment != shown.segment || abs(top.offset - shown.offset) >= 1 {
             engine.placeCaretInView()
         } else {
-            engine.placeCaretOrTakeKeyboard(at: engine.host.caretPastFrontMatterHeader(caret))
+            engine.placeCaretOrTakeKeyboard(at: engine.caretPastFrontMatterHeader(caret))
         }
     }
 
@@ -379,8 +379,8 @@ public final class EditorController {
         // A composition still open, or a front matter value being typed, lands in this file before the view goes: a
         // closing window takes the view down before the app's own commit (`finishComposition`) can reach it.
         engine.host.commitMarkedText()
-        engine.host.commitFrontMatterValue()
-        engine.host.finishFrontMatterEditing(discarding: false)
+        engine.commitFrontMatterValue()
+        engine.finishFrontMatterEditing(discarding: false)
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
         engine.host.personWillEdit()
         place = engine.topPlace()

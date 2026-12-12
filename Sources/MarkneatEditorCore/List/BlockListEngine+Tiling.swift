@@ -23,7 +23,7 @@ extension BlockListEngine {
         let shownTop = lastInsetTop.map { host.viewport.minY + $0 } ?? visibleTop
         let anchor = explicitAnchor ?? captureAnchor(geometry, at: shownTop)
         // After the anchor, which holds its item still as the gap above item 0 changes.
-        host.syncPendingFrontMatterGap(geometry)
+        syncPendingFrontMatterGap(geometry)
         // At the end, the view stays at the end as the blocks there are measured: holding the block at the top still
         // instead would leave the rest of a tail that measured taller than estimated below the view. Exactly at the
         // limit (where End and jumps land), or within a pixel of it and unmoved since the last tile; a scroll up that
@@ -146,7 +146,7 @@ extension BlockListEngine {
         // A link's card follows its block (`positionLinkCard()`), and would close with it, losing what's typed in it, as
         // the header would with what's typed in its inputs.
         let card = host.linkCardLeaf.map { index.firstItem(ofLeaf: $0) }
-        let header = host.frontMatterHeaderHasKeyboard ? 0 : nil
+        let header = frontMatterHeaderHasKeyboard ? 0 : nil
         for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf)
             && item != card && item != header {
             enqueue(block.view)
@@ -388,6 +388,7 @@ extension BlockListEngine {
             chrome.append(contentsOf: self.chrome(for: block, slotTop: slotTop, frame: frame, geometry: geometry))
         }
         host.setChrome(Self.joiningQuoteBars(chrome))
+        positionFrontMatterHeader(geometry)
         host.didPlaceBlocks(geometry)
     }
 

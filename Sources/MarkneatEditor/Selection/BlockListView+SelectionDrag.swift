@@ -20,7 +20,7 @@ extension BlockListView {
     /// (`commitMarkedText(carrying:)`).
     @discardableResult
     func trackSelection(from event: NSEvent, extending: Bool) -> (Int) -> Int {
-        endFrontMatterInputForPress()
+        engine.endFrontMatterInputForPress()
         var pressed = canvas.convert(event.locationInWindow, from: nil)
         // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press,
         // one below a divider too (`pressedBelowDivider`).

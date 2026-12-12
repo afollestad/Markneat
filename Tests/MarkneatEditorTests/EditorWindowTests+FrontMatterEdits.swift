@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import Testing
 
@@ -9,7 +10,7 @@ extension EditorWindowTests {
     nonisolated static let fielded = "---\ntitle: Trip\ntags: [lisbon, food]\ncity: Lisbon\n---\n\nBody text.\n"
 
     static func host(_ editing: Editing) throws -> FrontMatterHeaderHost {
-        try #require(editing.list.frontMatterHeader?.host)
+        try #require(editing.list.engine.frontMatterHeader?.host as? FrontMatterHeaderHost)
     }
 
     static func valueInput(_ editing: Editing, _ key: String) throws -> FrontMatterInput {
@@ -104,11 +105,11 @@ extension EditorWindowTests {
     func removingATagOrAFieldIsOneUndoStep() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.removeFrontMatter(.removeTag("lisbon"), named: "Remove Tag")
+        editing.list.engine.removeFrontMatter(.removeTag("lisbon"), named: "Remove Tag")
         #expect(editing.markdown == Self.fielded.replacingOccurrences(of: "[lisbon, food]", with: "[food]"))
         #expect(try Self.host(editing).content.tags == ["food"])
         let city = try #require(try Self.host(editing).content.rows.first { $0.id.key == "city" })
-        editing.list.removeFrontMatter(.removeField(city.id), named: "Remove Field")
+        editing.list.engine.removeFrontMatter(.removeField(city.id), named: "Remove Field")
         #expect(editing.markdown == "---\ntitle: Trip\ntags: [food]\n---\n\nBody text.\n")
         editing.controller.undoManager.undo()
         editing.controller.undoManager.undo()
@@ -125,7 +126,7 @@ extension EditorWindowTests {
         guard case .value(let id) = city else {
             return
         }
-        editing.list.removeFrontMatter(.removeField(id), named: "Remove Field")
+        editing.list.engine.removeFrontMatter(.removeField(id), named: "Remove Field")
         #expect(editing.markdown == "---\ntitle: Trip\ntags: [lisbon, food]\n---\n\nBody text.\n")
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         editing.controller.undoManager.undo()
@@ -212,7 +213,7 @@ extension EditorWindowTests {
     func aTypedTagLandsAsTheViewGoes(outOfItsWindow: Bool) throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterTag()
+        editing.list.engine.beginAddingFrontMatterTag()
         try Self.type("beach", into: .newTag, editing)
         if outOfItsWindow {
             editing.list.removeFromSuperview()
@@ -225,7 +226,7 @@ extension EditorWindowTests {
     func aNewTagsPillStaysOpenForTheNext() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterTag()
+        editing.list.engine.beginAddingFrontMatterTag()
         #expect(try Self.editingInput(editing) == .newTag)
         try Self.type("beach", into: .newTag, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
@@ -243,7 +244,7 @@ extension EditorWindowTests {
     func aNewTagThatsThereAlreadyBeeps() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterTag()
+        editing.list.engine.beginAddingFrontMatterTag()
         try Self.type("Food", into: .newTag, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
         #expect(editing.markdown == Self.fielded)
@@ -255,7 +256,7 @@ extension EditorWindowTests {
     func leavingANewTagAddsIt() async throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterTag()
+        editing.list.engine.beginAddingFrontMatterTag()
         try Self.type("beach", into: .newTag, editing)
         editing.place(1, 0)
         await Self.settle()
@@ -268,7 +269,7 @@ extension EditorWindowTests {
     func aNewFieldsNameGoesOnToItsValueAndBothWriteOnce(key: Selector) throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         #expect(try Self.editingInput(editing) == .newField)
         try Self.type("date", into: .newField, editing)
         try Self.press(key, editing)
@@ -291,9 +292,9 @@ extension EditorWindowTests {
     func undoInANewFieldsRowKeepsIt() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.removeFrontMatter(.removeTag("food"), named: "Remove Tag")
+        editing.list.engine.removeFrontMatter(.removeTag("food"), named: "Remove Tag")
         let removed = editing.markdown
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         try Self.type("date", into: .newField, editing)
         try Self.press(#selector(NSResponder.insertTab(_:)), editing)
         let host = try Self.host(editing)
@@ -309,7 +310,7 @@ extension EditorWindowTests {
     func shiftTabFromANewFieldsNameAddsItAndGoesToTheRowAbove() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         try Self.type("date", into: .newField, editing)
         try Self.press(#selector(NSResponder.insertBacktab(_:)), editing)
         #expect(editing.markdown.contains("city: Lisbon\ndate:\n---"))
@@ -325,10 +326,10 @@ extension EditorWindowTests {
         editing.list.insertBlock(.frontMatter)
         try Self.type("date", into: .newField, editing)
         try Self.type("today", into: .newFieldValue, editing)
-        editing.list.discardNewFrontMatterField()
+        editing.list.engine.discardNewFrontMatterField()
         await Self.settle()
         #expect(editing.markdown == markdown)
-        #expect(editing.list.frontMatterHeader?.addsField == false)
+        #expect(editing.list.engine.frontMatterHeader?.addsField == false)
         #expect(editing.caret == DocumentPosition(index: pending ? 0 : 1, offset: 2))
     }
 
@@ -336,7 +337,7 @@ extension EditorWindowTests {
     func escInANewFieldsValueWritesNothing() throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         try Self.type("date", into: .newField, editing)
         try Self.type("today", into: .newFieldValue, editing)
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
@@ -349,7 +350,7 @@ extension EditorWindowTests {
     func leavingANewFieldsRowAddsItWithItsValue() async throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         try Self.type("date", into: .newField, editing)
         try Self.type("today", into: .newFieldValue, editing)
         await Self.settle()
@@ -385,7 +386,7 @@ extension EditorWindowTests {
     func theKeyboardComesBackToTheViewOnceANewTagsInputWent() async throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterTag()
+        editing.list.engine.beginAddingFrontMatterTag()
         let field = try #require(try Self.host(editing).field(for: .newTag))
         editing.window.makeFirstResponder(nil)
         await Self.settle()
@@ -434,9 +435,9 @@ extension EditorWindowTests {
     func addFieldAgainKeepsTheRowsInput(input: FrontMatterInput, text: String) async throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         try Self.type(text, into: input, editing)
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         await Self.settle()
         #expect(try Self.editingInput(editing) == input)
         #expect(editing.markdown == Self.fielded)
@@ -446,7 +447,7 @@ extension EditorWindowTests {
     func aNewFieldWithNoNameOrATakenOneWritesNothing(name: String) throws {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
-        editing.list.beginAddingFrontMatterField()
+        editing.list.engine.beginAddingFrontMatterField()
         try Self.type(name, into: .newField, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
         if !name.isEmpty {
@@ -475,7 +476,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
         try Self.type("Porto", into: Self.valueInput(editing, "title"), editing)
-        editing.list.editFrontMatterSource()
+        editing.list.engine.editFrontMatterSource()
         #expect(editing.markdown.contains("title: Porto"))
         #expect(editing.caret?.index == 0)
         #expect(Self.view(editing, leaf: 0)?.isHidden == false)

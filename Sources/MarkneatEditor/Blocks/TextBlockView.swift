@@ -11,7 +11,7 @@ import MarkneatKit
 /// bar, Writing Tools, text substitutions, and completion; document-wide versions replace them. VoiceOver reads the
 /// canvas's text over the whole document instead of this view (`BlockListCanvas+Accessibility.swift`).
 final class TextBlockView: NSTextView, MarkdownEditorActions {
-    private(set) var rendered: RenderedBlock?
+    package private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
     /// The scroll view a code block's or a wide table's row's text sits in (`CodeBlockHost`), which this view lives in
     /// for good unless it took it in (`CodeBlockHost.adopt(_:)`); `nil` for any other block, a subview of the canvas.
@@ -172,7 +172,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         layoutVersion += 1
         guard rendered.appearance != .tableDelimiter, rendered.appearance != .frontMatterHeader else {
             contentWidth = width
-            let header = rendered.appearance == .frontMatterHeader ? list?.frontMatterHeaderHeight(width: width) ?? 0 : 0
+            let header = rendered.appearance == .frontMatterHeader ? list?.engine.frontMatterHeaderHeight(width: width) ?? 0 : 0
             return (header, header)
         }
         var block = rendered

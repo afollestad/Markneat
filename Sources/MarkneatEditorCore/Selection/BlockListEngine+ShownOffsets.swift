@@ -244,6 +244,26 @@ extension BlockListEngine {
         }
         return shownContent(of: view, kind: leaf.kind, storage: storage).flatMap { LeafTextDrift(fewer: content, more: $0) }
     }
+
+    /// Leaf `leafIndex`'s content as its view shows it, where the view's offsets count (`reconcile`): a save can leave a
+    /// block showing a space its model lacks.
+    package func shownContent(of leafIndex: Int) -> LeafContent? {
+        guard var shown = document, leafIndex >= 0, leafIndex < shown.leaves.count else {
+            return nil
+        }
+        reconcile([leafIndex], in: &shown)
+        return shown.content(at: leafIndex)
+    }
+
+    /// The inline text of leaf `leafIndex` that `range`, in its view's offsets, lies in (`MarkdownDocument.inlineText`),
+    /// as the view shows it (`shownContent(of:)`).
+    package func shownInlineText(of leafIndex: Int, covering range: Range<Int>) -> InlineText? {
+        guard var shown = document, leafIndex >= 0, leafIndex < shown.leaves.count else {
+            return nil
+        }
+        reconcile([leafIndex], in: &shown)
+        return shown.inlineText(at: leafIndex, covering: range)
+    }
 }
 
 /// How a mounted block's view lines up with the document, worked out for the text it showed then.

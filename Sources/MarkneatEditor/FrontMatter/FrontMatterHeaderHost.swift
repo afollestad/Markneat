@@ -1,8 +1,9 @@
 import AppKit
+import MarkneatEditorCore
 import SwiftUI
 
 /// The front matter header on the canvas, over its block's slot.
-final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
+final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatterHeaderHosting {
     private let controller: NSHostingController<FrontMatterHeader>
     private let actions: FrontMatterHeaderActions
     /// Where its fields' typing is undone: the canvas it sits in would take it to the document's.
@@ -10,7 +11,7 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     /// The document's undo, for a step its inputs have none of their own to undo before: a tag just entered, its pill
     /// still open for the next.
     private weak var canvas: BlockListCanvas?
-    private(set) var content = FrontMatterHeaderContent()
+    package private(set) var content = FrontMatterHeaderContent()
 
     init(actions: FrontMatterHeaderActions, canvas: BlockListCanvas, fieldsUndo: @escaping () -> UndoManager?) {
         self.actions = actions
@@ -67,7 +68,7 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
         guard let canvas else {
             return
         }
-        canvas.list?.finishFrontMatterEditing(discarding: true)
+        canvas.list?.engine.finishFrontMatterEditing(discarding: true)
         step(canvas)
     }
 
@@ -98,10 +99,9 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     }
 
     /// Shows `content`, as a new root view rather than through observation: an observed change reaches the view only on
-    /// a later turn of the run loop, after `height(fittingWidth:)` would have measured the content before it. Returns
-    /// whether it changed.
+    /// a later turn of the run loop, after `height(fittingWidth:)` would have measured the content before it.
     @discardableResult
-    func show(_ content: FrontMatterHeaderContent) -> Bool {
+    package func show(_ content: FrontMatterHeaderContent) -> Bool {
         guard content != self.content else {
             return false
         }
@@ -111,18 +111,17 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
     }
 
     /// How tall the header stands `width` points wide.
-    func height(fittingWidth width: CGFloat) -> CGFloat {
+    package func height(fittingWidth width: CGFloat) -> CGFloat {
         controller.sizeThatFits(in: NSSize(width: width, height: .greatestFiniteMagnitude)).height.rounded(.up)
     }
 
-    /// The field for `input`, laid out first, as a new row's appears only then.
+    /// The field for `input`, laid out first (`FrontMatterHeaderHosting.text(of:)`).
     func field(for input: FrontMatterInput) -> FrontMatterInputField? {
         layoutSubtreeIfNeeded()
         return Self.fields(in: self).first { $0.input == input }
     }
 
-    /// The inputs in the order Tab goes through them.
-    func inputs() -> [FrontMatterInput] {
+    package func inputs() -> [FrontMatterInput] {
         Self.fields(in: self).compactMap(\.input).sorted { Self.order($0, of: content) < Self.order($1, of: content) }
     }
 
@@ -130,6 +129,67 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations {
         (window?.firstResponder as? NSView).flatMap { responder in
             Self.fields(in: self).first { responder.isDescendant(of: $0) }
         }
+    }
+
+    package var hasKeyboard: Bool {
+        (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
+    }
+
+    package var editingInput: FrontMatterInput? {
+        editingField?.input
+    }
+
+    package var editingText: String? {
+        editingField?.currentEditor()?.string
+    }
+
+    package func text(of input: FrontMatterInput) -> String? {
+        field(for: input)?.stringValue
+    }
+
+    package func setText(_ text: String, of input: FrontMatterInput) {
+        field(for: input)?.stringValue = text
+    }
+
+    package func giveKeyboard(to input: FrontMatterInput) -> Bool {
+        guard let field = field(for: input) else {
+            return false
+        }
+        window?.makeFirstResponder(field)
+        return true
+    }
+
+    package func abortEditing() {
+        _ = editingField?.abortEditing()
+    }
+
+    package func wrappedSize(of input: FrontMatterInput) -> CGSize? {
+        Self.fields(in: self).first { $0.input == input }?.wrappedSize
+    }
+
+    package func followSelection(in input: FrontMatterInput) {
+        guard let field = Self.fields(in: self).first(where: { $0.input == input }), let editor = field.currentEditor() as? NSTextView,
+              let location = field.followedLocation, let caret = Self.caret(in: editor, at: location) else {
+            return
+        }
+        layoutSubtreeIfNeeded()
+        scrollToVisible(convert(caret, from: editor))
+    }
+
+    /// From the field editor's layout: `firstRect(forCharacterRange:actualRange:)` gives only what shows of it. Not
+    /// through `layoutManager`, which would turn the window's shared TextKit 2 field editor into TextKit 1.
+    private static func caret(in editor: NSTextView, at location: Int) -> NSRect? {
+        guard let layout = editor.textLayoutManager, let content = layout.textContentManager,
+              let place = content.location(content.documentRange.location, offsetBy: min(location, (editor.string as NSString).length)) else {
+            return nil
+        }
+        var caret: NSRect?
+        layout.enumerateTextSegments(in: NSTextRange(location: place), type: .standard, options: .rangeNotRequired) { _, frame, _, _ in
+            caret = frame
+            return false
+        }
+        let origin = editor.textContainerOrigin
+        return caret.map { $0.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -1, dy: 0) }
     }
 
     private static func order(_ input: FrontMatterInput, of content: FrontMatterHeaderContent) -> Int {

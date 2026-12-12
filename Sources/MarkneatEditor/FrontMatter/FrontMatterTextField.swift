@@ -1,37 +1,7 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
-
-/// One of the header's inputs: a field's value, the new tag's, or the new field's name and value.
-enum FrontMatterInput: Hashable {
-    case value(FrontMatterFields.FieldID)
-    case newTag
-    case newField
-    case newFieldValue
-
-    var isNewField: Bool {
-        self == .newField || self == .newFieldValue
-    }
-
-    /// Also takes line breaks.
-    var wraps: Bool {
-        switch self {
-        case .value, .newFieldValue:
-            true
-        case .newTag, .newField:
-            false
-        }
-    }
-}
-
-/// How an input's editing ended: by Return, Tab, Shift-Tab or Esc, or by the keyboard going elsewhere.
-enum FrontMatterInputEnd {
-    case returned
-    case tabbed
-    case backtabbed
-    case escaped
-    case left
-}
 
 /// An input in the header, an AppKit field so the list can give it the keyboard (`makeFirstResponder`) and take Return,
 /// Tab and Esc from it before SwiftUI's key equivalents would (`Sources/MarkneatEditor/AGENTS.md`).

@@ -101,11 +101,11 @@ extension BlockListView {
 
     /// A Format menu item over the selection: what its tag reaches through the view with the keyboard.
     public func pressFormat(_ format: InlineFormat) {
-        formatInline(format)
+        engine.formatInline(format)
     }
 
     public func pressBlockStyle(_ style: BlockStyle) {
-        applyBlockStyle(style)
+        engine.applyBlockStyle(style)
     }
 
     /// ⌘C, onto `pasteboard` instead of the system's, which the view puts copies on from then on.

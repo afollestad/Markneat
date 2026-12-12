@@ -116,6 +116,8 @@ package final class BlockListEngine {
     }
     /// The selection the keyboard's last block had as its view went back to the pool (`BlockListEngine+KeptPlace.swift`).
     package var keptPlace: KeptPlace?
+    /// The front matter header over item 0, once a document has shown one (`BlockListEngine+FrontMatter.swift`).
+    package var frontMatterHeader: FrontMatterHeaderSession?
     /// How the mounted blocks whose views show more text than the document holds line up with it, until the document
     /// next changes (`BlockListEngine+ShownOffsets.swift`).
     var shownDrifts: [BlockID: KnownDrift] = [:]
@@ -355,7 +357,7 @@ package final class BlockListEngine {
         // then mustn't find views already in the pool still mounted.
         let views = mounted.values.map(\.view)
         mounted.removeAll()
-        host.blocksWillUnmount()
+        frontMatterHeader?.host.isHidden = true
         for view in views {
             enqueue(view)
         }

@@ -124,7 +124,7 @@ extension BlockListView {
             engine.keyboardBlock = block
         }
         // The document has it again: the header's next input opens from here, or from its own button.
-        frontMatterHeader?.returnTo = nil
+        engine.frontMatterHeader?.returnTo = nil
     }
 
     static func isShiftClick(_ event: NSEvent?) -> Bool {

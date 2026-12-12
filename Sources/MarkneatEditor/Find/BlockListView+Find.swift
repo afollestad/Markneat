@@ -80,11 +80,11 @@ extension BlockListView {
               var last = DocumentText(document).position(at: NSMaxRange(range)) else {
             return
         }
-        if frontMatterHeaderHasKeyboard {
+        if engine.frontMatterHeaderHasKeyboard {
             // What's typed in the header commits as the match takes the keyboard, changing the front matter's text, or
             // making it, a leaf before every other: a match there, or anywhere once it's made, is from the text before,
             // which the commit told the finder changed, so its next action finds it afresh.
-            finishFrontMatterEditing(discarding: false)
+            engine.finishFrontMatterEditing(discarding: false)
             guard let now = self.engine.document?.leaves, now.count == document.leaves.count,
                   first.index > 0 || now.isIdentical(to: document.leaves) else {
                 return

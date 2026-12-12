@@ -129,23 +129,22 @@ extension TextBlockView {
             // Its first character (and a run repeating it) and its last close Markdown, as typed keys (Kotoeri's `。`
             // with more composed after it, a dead key's `` `. ``); the ones between don't (a candidate picked whole).
             if let landed, !hasMarkedText() {
-                list?.typedClosingCharacters(in: self, landed: landed)
+                list?.engine.typedClosingCharacters(in: self, landed: landed)
             }
             return
         }
         if text == " " {
             list?.engine.typedSpace(in: self)
             // A space typed after `_x_` closes it, unless it made the paragraph another block.
-            list?.typedClosingCharacter(in: self)
+            list?.engine.typedClosingCharacter(in: self)
         } else if text == "/" {
             list?.typedSlash(in: self)
         } else if InputRules.mayClose(text) {
-            list?.typedClosingCharacter(in: self)
+            list?.engine.typedClosingCharacter(in: self)
         }
     }
 
-    /// Text typed at the caret takes `format`, or stops taking it (Format ▸ with nothing selected).
-    func toggleTypingStyle(_ format: InlineFormat) {
+    package func toggleTypingStyle(_ format: InlineFormat) {
         var attributes = typingAttributes
         let keys = attributes.keys.filter { key in
             SemanticAttributes.isSpanKey(key) && (attributes[key] as? SpanToken).map { format.matches($0.style) } == true
@@ -165,9 +164,7 @@ extension TextBlockView {
         typingAttributes = list?.engine.presented(attributes, in: self) ?? attributes
     }
 
-    /// Text typed at the caret doesn't continue `style`, as after the Markdown typed for it converted: the closing
-    /// delimiter ended it.
-    func stopTyping(_ style: InlineStyle) {
+    package func stopTyping(_ style: InlineStyle) {
         var attributes = typingAttributes
         for key in attributes.keys where SemanticAttributes.isSpanKey(key) && (attributes[key] as? SpanToken)?.style == style {
             attributes[key] = nil
