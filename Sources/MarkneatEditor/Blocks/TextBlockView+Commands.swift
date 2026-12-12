@@ -12,11 +12,11 @@ extension TextBlockView {
     }
 
     func moveBlockUp(_ sender: Any?) {
-        list?.moveBlock(down: false)
+        list?.engine.moveBlock(down: false)
     }
 
     func moveBlockDown(_ sender: Any?) {
-        list?.moveBlock(down: true)
+        list?.engine.moveBlock(down: true)
     }
 
     func exitCodeBlock(_ sender: Any?) {

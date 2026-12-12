@@ -96,6 +96,12 @@ package protocol BlockListHost: AnyObject {
     func showImageTarget(_ target: ImageResizeTarget?)
     /// Shows the size a drag of the image's handle would give it, drawn from its origin, or stops showing it.
     func showImageResizePreview(_ preview: CGRect?)
+    /// Shows the handle beside the block under the pointer, or none.
+    func showHandle(_ handle: BlockHandle?)
+    /// Fades the blocks of `unit` as a handle lifts them, or shows every block as it is again.
+    func showDragged(_ unit: MoveUnit?)
+    /// Draws the line where dragged blocks would drop, or stops drawing it.
+    func showDropIndicator(_ rect: CGRect?)
     /// Where the pointer rests over the canvas, in its coordinates.
     var pointer: CGPoint? { get }
     /// The display's pixels per point, which images load at.

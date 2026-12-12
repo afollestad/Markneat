@@ -2,6 +2,7 @@ import AppKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 @testable import MarkneatKit
 
 /// Where a block dragged by its handle would drop.
@@ -16,7 +17,7 @@ extension EditorWindowTests {
         #expect(document.tableRows(around: 3) == 1..<7)
         for (row, edge) in [(3, 1), (4, 1), (5, 7), (6, 7)] {
             let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: row)]?.view.textBlock)
-            let target = editing.list.dropTarget(for: unit, at: NSPoint(x: 0, y: view.frameInList.minY + 2), startX: 0)
+            let target = editing.list.engine.dropTarget(for: unit, at: NSPoint(x: 0, y: view.frameInList.minY + 2), startX: 0)
             #expect(target?.slot == edge, "row \(row)")
         }
     }

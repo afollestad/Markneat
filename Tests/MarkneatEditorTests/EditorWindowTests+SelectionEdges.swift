@@ -58,7 +58,7 @@ extension EditorWindowTests {
         let editing = Editing("First.\n\nSecond.\n\nThird.\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 3))
-        editing.list.moveBlock(down: true)
+        editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "First.\n\nThird.\n\nSecond.\n")
         #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 3))

@@ -153,33 +153,32 @@ extension BlockListView {
 
     /// A block taken by its handle (`pressHandle(ofLeaf:)`), as a press past the drag threshold takes it.
     public struct HandleDrag {
-        let unit: MoveUnit
-        let facts: DragFacts
+        var blockDrag: BlockDrag
         let startX: CGFloat
     }
 
-    /// Takes leaf `leaf`'s block by its handle, as `trackHandle` does once the pointer has moved, or `nil` with no
-    /// document or no such leaf.
+    /// Takes leaf `leaf`'s block by its handle, as `trackHandle` does once the pointer has moved, or `nil` where
+    /// `BlockListEngine.beginBlockDrag(ofLeaf:)` takes none.
     public func pressHandle(ofLeaf leaf: Int) -> HandleDrag? {
-        guard let document = engine.document, leaf < document.leaves.count else {
+        guard var drag = engine.beginBlockDrag(ofLeaf: leaf) else {
             return nil
         }
-        let unit = document.moveUnit(at: leaf)
-        beginDragging(unit)
-        return HandleDrag(unit: unit, facts: document.dragFacts(for: unit), startX: engine.columnGeometry().leading)
+        engine.liftBlocks(&drag)
+        return HandleDrag(blockDrag: drag, startX: engine.columnGeometry().leading)
     }
 
     /// A step of `drag`, the pointer `fraction` of the way down the document, where scrolling past the view's edge takes
     /// it: returns whether there's somewhere to drop.
-    public func dragHandle(_ drag: HandleDrag, toFraction fraction: Double) -> Bool {
+    public func dragHandle(_ drag: inout HandleDrag, toFraction fraction: Double) -> Bool {
         let geometry = engine.columnGeometry()
         let point = NSPoint(x: drag.startX, y: geometry.top + CGFloat(engine.index.totalHeight * fraction))
-        return dragStep(drag.unit, to: point, startX: drag.startX, facts: drag.facts) != nil
+        engine.dragBlock(&drag.blockDrag, to: point, startX: drag.startX)
+        return drag.blockDrag.target != nil
     }
 
     /// Lets go of a handle drag without dropping.
     public func releaseHandle() {
-        endDragging()
+        engine.cancelBlockDrag()
     }
 
     /// The document as the view has it now, edits included.

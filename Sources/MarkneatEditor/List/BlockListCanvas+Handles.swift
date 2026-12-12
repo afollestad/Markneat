@@ -18,7 +18,7 @@ extension BlockListCanvas {
         super.mouseMoved(with: event)
         pointerInWindow = event.locationInWindow
         let point = convert(event.locationInWindow, from: nil)
-        list?.updateHandle(at: point)
+        list?.engine.updateHandle(at: point)
         list?.engine.updateImageTarget(at: point)
     }
 

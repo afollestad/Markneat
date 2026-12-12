@@ -24,7 +24,7 @@ extension BlockListView {
         case #selector(MarkdownEditorActions.indentListItem(_:)), #selector(MarkdownEditorActions.outdentListItem(_:)):
             return engine.canShiftSelectedItems(outward: item.action == #selector(MarkdownEditorActions.outdentListItem(_:)))
         case #selector(MarkdownEditorActions.moveBlockUp(_:)), #selector(MarkdownEditorActions.moveBlockDown(_:)):
-            return canMoveBlock(down: item.action == #selector(MarkdownEditorActions.moveBlockDown(_:)))
+            return engine.canMoveBlock(down: item.action == #selector(MarkdownEditorActions.moveBlockDown(_:)))
         case #selector(MarkdownEditorActions.exitCodeBlock(_:)):
             return engine.codeBlockWithCaret() != nil
         case #selector(MarkdownEditorActions.formatInline(_:)):

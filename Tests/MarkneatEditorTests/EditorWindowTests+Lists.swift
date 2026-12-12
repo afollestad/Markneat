@@ -334,11 +334,11 @@ extension EditorWindowTests {
         let editing = Editing("- a\n- b\n- c\n")
         defer { editing.close() }
         editing.place(2, 1)
-        editing.list.moveBlock(down: false)
+        editing.list.engine.moveBlock(down: false)
         #expect(editing.markdown == "- a\n- c\n- b\n")
         #expect(editing.caret == DocumentPosition(index: 1, offset: 1))
         editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
-        editing.list.moveBlock(down: true)
+        editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "- c\n- a\n- b\n")
         #expect(editing.list.engine.blockSelection?.range == 1..<2)
         editing.controller.undoManager.undo()
@@ -393,7 +393,7 @@ extension EditorWindowTests {
         defer { editing.list.dragEvents = nil }
         editing.list.canvas.mouseDown(with: try mouse(.leftMouseDown, handle))
         #expect(editing.markdown == "Only.\n")
-        #expect(editing.list.canvas.draggedUnit == nil)
+        #expect(editing.list.engine.draggedUnit == nil)
     }
 
     /// Format ▸ Indent lands an input method's composition before moving the item, rather than dropping it with the view.
@@ -452,7 +452,7 @@ extension EditorWindowTests.Editing {
     /// The middle of the handle of leaf `leaf`'s block, shown as the pointer comes over it, in the window.
     func handle(_ leaf: Int) throws -> NSPoint {
         let view = try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock)
-        list.updateHandle(at: NSPoint(x: view.frameInList.midX, y: view.frameInList.midY))
+        list.engine.updateHandle(at: NSPoint(x: view.frameInList.midX, y: view.frameInList.midY))
         let rect = try #require(list.canvas.handle?.rect)
         return list.canvas.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
     }

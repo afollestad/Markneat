@@ -357,13 +357,13 @@ enum EditBenchmark {
             let steps = 60
             var targets = 0
             let scenario = benchmark.scenario(name) {
-                guard let drag = benchmark.list.pressHandle(ofLeaf: leaf) else {
+                guard var drag = benchmark.list.pressHandle(ofLeaf: leaf) else {
                     fatalError("\(name): no block to take")
                 }
                 benchmark.startTiming()
                 for step in 0..<steps {
                     benchmark.frame(.edited) {
-                        targets += benchmark.list.dragHandle(drag, toFraction: Double(step + 1) / Double(steps + 1)) ? 1 : 0
+                        targets += benchmark.list.dragHandle(&drag, toFraction: Double(step + 1) / Double(steps + 1)) ? 1 : 0
                     }
                 }
                 benchmark.list.releaseHandle()

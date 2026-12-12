@@ -2,13 +2,14 @@ import AppKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 @testable import MarkneatKit
 
 /// Where a block's handle shows as the pointer comes over the block, and where it doesn't.
 extension EditorWindowTests {
     /// The handle the pointer shows at `y` in the canvas, over the column.
     private static func handle(at pointY: CGFloat, _ editing: Editing) -> BlockHandle? {
-        editing.list.updateHandle(at: NSPoint(x: editing.list.engine.columnGeometry().leading + 20, y: pointY))
+        editing.list.engine.updateHandle(at: NSPoint(x: editing.list.engine.columnGeometry().leading + 20, y: pointY))
         return editing.list.canvas.handle
     }
 

@@ -128,11 +128,11 @@ extension EditorWindowTests {
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
         #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: 0))
         #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 2, offset: 0))
-        editing.list.moveBlock(down: true)
+        editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "First paragraph.\n\nLast paragraph.\n\nSecond paragraph.\n")
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 17))
-        #expect(!editing.list.canMoveBlock(down: true))
-        editing.list.moveBlock(down: false)
+        #expect(!editing.list.engine.canMoveBlock(down: true))
+        editing.list.engine.moveBlock(down: false)
         #expect(editing.markdown == "First paragraph.\n\nSecond paragraph.\n\nLast paragraph.\n")
     }
 
@@ -145,9 +145,9 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 0)
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
-        editing.list.moveBlock(down: true)
+        editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "B para\n\nA para\n\n---\n\nC para\n\nD para\n")
-        editing.list.moveBlock(down: true)
+        editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "B para\n\n---\n\nA para\n\nC para\n\nD para\n")
 
         // Selected upward from the next block's start, which is left behind too.
@@ -155,7 +155,7 @@ extension EditorWindowTests {
         defer { upward.close() }
         upward.place(1, 0)
         upward.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
-        upward.list.moveBlock(down: true)
+        upward.list.engine.moveBlock(down: true)
         #expect(upward.markdown == "B para\n\nA para\n\nC para\n")
         #expect(upward.focused?.selectedRange() == NSRange(location: 0, length: 6))
 
@@ -409,13 +409,13 @@ extension EditorWindowTests {
         editing.place(0, 2)
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
         #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 0))
-        editing.list.moveBlock(down: true)
+        editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "> q1\n>\n> q2\n\nPara\n\nTail\n")
 
         let divided = Editing("Para\n\n---\n\nTail\n\nEnd\n")
         defer { divided.close() }
         divided.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
-        divided.list.moveBlock(down: true)
+        divided.list.engine.moveBlock(down: true)
         #expect(divided.markdown == "Tail\n\nPara\n\n---\n\nEnd\n")
     }
 }

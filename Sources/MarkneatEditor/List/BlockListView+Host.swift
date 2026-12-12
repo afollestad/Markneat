@@ -166,7 +166,7 @@ extension BlockListView: BlockListHost {
         }
         // The blocks moved under a still pointer (a scroll, an edit): the handle follows whichever is there now.
         if canvas.handle != nil || pointer != nil {
-            updateHandle(at: pointer)
+            engine.updateHandle(at: pointer)
         }
         if !findMatches.isEmpty || !canvas.findHighlights.isEmpty {
             updateFindHighlights()

@@ -33,7 +33,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             }
         }
     }
-    /// The handle of the block under the pointer (`BlockListView+Moves.swift`).
+    /// The handle of the block under the pointer (`BlockListEngine+Moves.swift`).
     var handle: BlockHandle? {
         didSet {
             if handle != oldValue {
@@ -46,8 +46,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             }
         }
     }
-    /// The blocks a handle is dragging, and the line where they'd drop.
-    var draggedUnit: MoveUnit?
+    /// The line where the blocks a handle drags would drop.
     var dropIndicator: NSRect? {
         didSet {
             if dropIndicator != oldValue {
@@ -78,7 +77,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             return
         }
         // The handle under the press, even with no move before it to show one (the click that made the window key).
-        list.updateHandle(at: point)
+        list.engine.updateHandle(at: point)
         if let handle, handle.rect.insetBy(dx: -2, dy: -2).contains(point) {
             list.trackHandle(from: event, leaf: handle.leaf)
             return
@@ -199,11 +198,11 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     func moveBlockUp(_ sender: Any?) {
-        list?.moveBlock(down: false)
+        list?.engine.moveBlock(down: false)
     }
 
     func moveBlockDown(_ sender: Any?) {
-        list?.moveBlock(down: true)
+        list?.engine.moveBlock(down: true)
     }
 
     func exitCodeBlock(_ sender: Any?) {
