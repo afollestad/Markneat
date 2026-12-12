@@ -1,29 +1,8 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
-/// An image the pointer is over, in a block whose Markdown can change: its frame in the canvas, and what's needed to
-/// find it in the model again.
-struct ImageResizeTarget: Equatable {
-    let rect: NSRect
-    let leaf: Int
-    let block: BlockID
-    /// The image's character, in the block's view.
-    let offset: Int
-    /// In an HTML block shown rendered, which of its images this is, counting from 0; `nil` in a paragraph or heading.
-    let htmlImage: Int?
-    let source: String
-    /// The widest the image can show in its block.
-    let maxWidth: CGFloat
-
-    static let handleSide: CGFloat = 10
-
-    /// The handle at the image's bottom-right corner, which a drag resizes it from.
-    var handleRect: NSRect {
-        NSRect(x: rect.maxX - Self.handleSide / 2, y: rect.maxY - Self.handleSide / 2, width: Self.handleSide, height: Self.handleSide)
-    }
-}
-
-/// Above the blocks while the pointer is over an image that can be resized (`BlockListView+ImageResize.swift`): an
+/// Above the blocks while the pointer is over an image that can be resized (`BlockListEngine+ImageResize.swift`): an
 /// outline around the image, a handle at its corner, and while that's dragged, the size it would take. It covers the
 /// canvas, but takes only presses on its handle; everything else goes through to the blocks below.
 final class ImageResizeOverlay: NSView {

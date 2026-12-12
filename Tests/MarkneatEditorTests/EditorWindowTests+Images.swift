@@ -21,13 +21,13 @@ extension EditorWindowTests {
     ) throws -> ImageStore {
         let store = ImageStore()
         editing.list.engine.imageStore = store
-        editing.list.setImageSource(directory: folder, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder, allowsRemote: false)
         let data = try png(width: width, height: height)
         try data.write(to: folder.appendingPathComponent(name))
         let key = ImageReference.file(folder.appendingPathComponent(name).standardizedFileURL).key
         store.finish(key, ImageDecoder.decode(data))
         editing.list.imageDidLoad(Notification(name: ImageStore.didLoad, userInfo: [ImageStore.keyInfo: key]))
-        editing.list.layOutLoadedImages()
+        editing.list.engine.layOutLoadedImages()
         return store
     }
 
@@ -86,9 +86,9 @@ extension EditorWindowTests {
         #expect(abs(block.height - 80) < 1)
         let frame = try #require(block.view.textBlock.imageFrame(atCharacter: 0))
         #expect(frame.size == CGSize(width: 120, height: 80))
-        editing.list.updateImageTarget(at: block.view.textBlock.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas))
+        editing.list.engine.updateImageTarget(at: block.view.textBlock.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas))
         #expect(editing.list.imageOverlay?.target?.source == "a.png")
-        editing.list.updateImageTarget(at: nil)
+        editing.list.engine.updateImageTarget(at: nil)
         #expect(editing.list.imageOverlay?.target == nil)
     }
 
@@ -103,7 +103,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let store = ImageStore()
         editing.list.engine.imageStore = store
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         #expect(abs(try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }).height - 60) < 1)
         #expect(store.image(for: ImageReference.file(folder.url.appendingPathComponent("b.png").standardizedFileURL).key) == nil)
     }
@@ -124,7 +124,7 @@ extension EditorWindowTests {
         }
         editing.window.makeFirstResponder(editing.list.canvas)
         #expect(editing.caret == nil && editing.list.engine.blockSelection == nil)
-        editing.list.resizeImage(target(leaf: 0, offset: 0), width: 60, height: 40)
+        editing.list.engine.resizeImage(target(leaf: 0, offset: 0), width: 60, height: 40)
         #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
         let undoManager = editing.controller.undoManager
         undoManager.undo()
@@ -132,7 +132,7 @@ extension EditorWindowTests {
         #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
         #expect(editing.list.engine.revealedBlock == nil)
         editing.list.engine.blockSelection = nil
-        editing.list.resizeImage(target(leaf: 1, offset: 4), width: 30, height: 20)
+        editing.list.engine.resizeImage(target(leaf: 1, offset: 4), width: 30, height: 20)
         #expect(editing.document.leaves[0].kind == .htmlBlock)
         #expect(editing.markdown == """
             <img src="a.png" alt="a" width="60" height="40">
@@ -143,7 +143,7 @@ extension EditorWindowTests {
         let html = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0,
                                      source: "a.png", maxWidth: 400)
         #expect(editing.caret == nil && editing.list.engine.blockSelection == nil)
-        editing.list.resizeImage(html, width: 90, height: 60)
+        editing.list.engine.resizeImage(html, width: 90, height: 60)
         #expect(editing.markdown.hasPrefix("<img src=\"a.png\" alt=\"a\" width=\"90\" height=\"60\">\n"))
         for step in [{ undoManager.undo() }, { undoManager.redo() }, { undoManager.undo() }] {
             #expect(editing.list.engine.blockSelection == BlockSelection(anchor: 0, focus: 0))
@@ -169,7 +169,7 @@ extension EditorWindowTests {
         editing.place(1, 3)
         let html = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0,
                                      source: "a.png", maxWidth: 400)
-        editing.list.resizeImage(html, width: 60, height: 45)
+        editing.list.engine.resizeImage(html, width: 60, height: 45)
         #expect(editing.markdown.contains(#"width="60" height="45""#))
         #expect(editing.caret == DocumentPosition(index: 1, offset: 3))
         #expect(editing.list.engine.blockSelection == nil)
@@ -198,7 +198,7 @@ extension EditorWindowTests {
         let scrolled = list.contentView.bounds.minY
         let tall = ImageResizeTarget(rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 8, htmlImage: nil,
                                      source: "t.png", maxWidth: 400)
-        list.resizeImage(tall, width: 190, height: 1140)
+        list.engine.resizeImage(tall, width: 190, height: 1140)
         #expect(editing.markdown.hasPrefix("Caption\\\n<img src=\"t.png\" alt=\"t\" width=\"190\" height=\"1140\">\n"))
         #expect(editing.caret == DocumentPosition(index: 0, offset: 0))
         #expect(abs(list.contentView.bounds.minY - scrolled) < 1)
@@ -207,14 +207,14 @@ extension EditorWindowTests {
         editing.place(1, 1)
         let alone = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: nil,
                                       source: "a.png", maxWidth: 400)
-        list.resizeImage(alone, width: 60, height: 40)
+        list.engine.resizeImage(alone, width: 60, height: 40)
         #expect(editing.document.leaves[1].kind == .htmlBlock)
         #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 1))
         #expect(editing.window.firstResponder === list.canvas)
         // Sized again at once, it stays selected.
         let tag = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: 0,
                                     source: "a.png", maxWidth: 400)
-        list.resizeImage(tag, width: 30, height: 20)
+        list.engine.resizeImage(tag, width: 30, height: 20)
         #expect(editing.markdown.contains(#"<img src="a.png" alt="a" width="30" height="20">"#))
         #expect(list.engine.blockSelection == BlockSelection(anchor: 1, focus: 1))
         editing.controller.undoManager.undo()
@@ -239,7 +239,7 @@ extension EditorWindowTests {
         let landed = try #require(editing.caret)
         let target = ImageResizeTarget(rect: .zero, leaf: 1, block: editing.document.leaves[1].id, offset: 0, htmlImage: nil,
                                        source: "a.png", maxWidth: 400)
-        editing.list.resizeImage(target, width: 30, height: 20)
+        editing.list.engine.resizeImage(target, width: 30, height: 20)
         #expect(editing.caret == landed)
         editing.press(#selector(NSResponder.moveDown(_:)))
         let after = editing.caret
@@ -255,7 +255,7 @@ extension EditorWindowTests {
         defer { folder.cleanUp() }
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.test." + UUID().uuidString))
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
@@ -263,7 +263,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = pasteboard
         editing.place(0, 7)
         editing.list.engine.paste(asPlainText: false)
-        let wentIn = await editing.list.imageImport?.value
+        let wentIn = await editing.list.engine.imageImport?.value
         #expect(wentIn == true)
         #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets/image.png").path))
         #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
@@ -302,9 +302,9 @@ extension EditorWindowTests {
         defer { folder.cleanUp() }
         let editing = Editing("```\ncode\n```\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.place(0, 2)
-        #expect(editing.list.insert([.data(try Self.png(width: 4, height: 4), pathExtension: "png")]) == nil)
+        #expect(editing.list.engine.insert([.data(try Self.png(width: 4, height: 4), pathExtension: "png")]) == nil)
         #expect(editing.markdown == "```\ncode\n```\n")
     }
 

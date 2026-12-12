@@ -71,7 +71,7 @@ private struct ImageDocument: NSViewRepresentable {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
         list.isEditable = true
         list.engine.imageStore = store
-        list.setImageSource(directory: folder, allowsRemote: false)
+        list.engine.setImageSource(directory: folder, allowsRemote: false)
         list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
         return list
     }

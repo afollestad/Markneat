@@ -151,10 +151,16 @@ package final class BlockListEngine {
     package var imageDirectory: URL?
     /// Where images are kept: every window's, or a test's own.
     package var imageStore = ImageStore.shared
-    /// Images loaded since the mounted blocks last laid out for them (`imageDidLoad(_:)`).
+    /// Images loaded since the mounted blocks last laid out for them (`imageDidLoad(key:)`).
     package var loadedImages: Set<String> = []
     /// Whether this document may load images from the web, which the person allows document by document.
     package var allowsRemoteImages = false
+    /// The images last set coming in (`insert(_:held:)`), which the next wait for, so images go in in the order they came.
+    var imageImport: Task<Bool, Never>?
+    /// The image the pointer is over, whose handle shows.
+    var imageTarget: ImageResizeTarget?
+    /// The size a drag of its handle would give, while one is under way.
+    var imageResizePreview: CGRect?
     /// Set for a list laid out on paper: the column runs the view's width past `printLeading`, with no space above the
     /// first block or below the last, since the page's margins hold the document.
     package var isPrintLayout = false

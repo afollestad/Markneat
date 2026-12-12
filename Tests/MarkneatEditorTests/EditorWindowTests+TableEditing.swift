@@ -145,19 +145,19 @@ extension EditorWindowTests {
         try png.write(to: shot)
         let editing = Editing("| Name | Photo |\n| - | - |\n| apples |  |\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setData(png, forType: .png)
         editing.place(2, 7)
-        #expect(editing.list.takesImages)
+        #expect(editing.list.engine.takesImages)
         editing.list.engine.paste(asPlainText: false)
-        let wentIn = await editing.list.imageImport?.value
+        let wentIn = await editing.list.engine.imageImport?.value
         #expect(wentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png) |\n")
-        editing.list.insertImages([shot, shot])
-        let bothWentIn = await editing.list.imageImport?.value
+        editing.list.engine.insert([shot, shot].map(ImageImport.file))
+        let bothWentIn = await editing.list.engine.imageImport?.value
         #expect(bothWentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png)![shot](shot.png)<br>![shot](shot.png) |\n")
         #expect(editing.document.leaves.count == 3)

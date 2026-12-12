@@ -54,7 +54,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public func makeNSView(context: Context) -> BlockListView {
         let view = BlockListView(theme: theme)
         view.isEditable = isEditable
-        view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
+        view.engine.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
         view.setDocument(document, wholeFileBytes: wholeFileBytes)
         context.coordinator.generation = generation
         controller.adopt(generation: generation)
@@ -76,7 +76,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.controller = controller
             coordinator.generation = generation
             // The new file shows with its own folder's images, rendered once.
-            view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
+            view.engine.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
             view.setDocument(document, keepingPlace: false, wholeFileBytes: wholeFileBytes)
             controller.adopt(generation: generation)
             controller.attach(view.engine)
@@ -100,7 +100,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             controller.documentGeneration = generation
         }
         view.isEditable = isEditable
-        view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
+        view.engine.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
         controller.attach(view.engine)
     }
 

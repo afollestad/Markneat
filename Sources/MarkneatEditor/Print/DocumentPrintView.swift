@@ -91,7 +91,7 @@ public final class DocumentPrintView: NSView {
         if let images {
             list.engine.imageStore = images
         }
-        list.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
+        list.engine.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
         list.engine.printLeading = BlockListView.markerOverhang(in: gathered.document, theme: list.theme)
         list.setDocument(gathered.document, keepingPlace: false)
         addSubview(list)

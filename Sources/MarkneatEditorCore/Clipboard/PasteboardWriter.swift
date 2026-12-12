@@ -8,6 +8,8 @@ package protocol EditorPasteboard: AnyObject {
     func data(ofType type: String) -> Data?
     /// Whether it holds any of `types`, read without their data.
     func holds(anyOf types: [String]) -> Bool
+    /// The images it holds rather than text, or `nil`.
+    func images() -> [ImageImport]?
     /// Replaces what it holds with `item`.
     func write(_ item: PasteboardItem)
 }

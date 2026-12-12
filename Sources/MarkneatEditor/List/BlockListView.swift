@@ -49,9 +49,7 @@ public final class BlockListView: NSScrollView {
     var spelling = BlockListSpelling()
     /// The drag last asked about, by sequence number, and whether it brings images (`dragHoldsImages(_:)`).
     var imageDrag: (sequence: Int, holdsImages: Bool)?
-    /// The images last set coming in (`insert(_:)`), which the next wait for, so images go in in the order they came.
-    var imageImport: Task<Bool, Never>?
-    /// The outline and handle over the image under the pointer, while there's one (`BlockListView+ImageResize.swift`).
+    /// The outline and handle over the image under the pointer, while there's one (`BlockListEngine+ImageResize.swift`).
     var imageOverlay: ImageResizeOverlay?
 
     public var theme: EditorTheme {
@@ -62,7 +60,7 @@ public final class BlockListView: NSScrollView {
         get { engine.isEditable }
         set { engine.isEditable = newValue }
     }
-    /// The open file's folder, which images' relative sources resolve in (`setImageSource`).
+    /// The open file's folder, which images' relative sources resolve in (`BlockListEngine.setImageSource`).
     public var imageDirectory: URL? {
         engine.imageDirectory
     }

@@ -12,7 +12,3 @@
 - **Change source mode's text for a command only through `SourceTextView.apply(_:named:)`, with the edit made by `SourceCommands` (`Sources/MarkneatKit/SourceEditing/`):** it keeps the command one undo step, apart from the typing around it.
 - **Read a mounted block's place in the canvas from `TextBlockView.frameInList`, never its `frame`.** A code block's or table row's view lives in a sideways-scrolling `CodeBlockHost`, so its own frame is in the host's coordinates.
 - **Keep block views and code hosts hidden from accessibility; the canvas is the document's one text area (`Accessibility/`).** A new way to move the caret or select must reach `selectionDidChange()`, inside `reportingSelectionChange(_:composing:_:)` for a key or typing.
-
-## Images
-
-- **Resize only through `MarkdownDocument.resizeImage`** (`Sources/MarkneatKit/Editing/DocumentEdit+Images.swift`): an `<img>` tag written into a paragraph reads back as an HTML block, so saving rereads the file.

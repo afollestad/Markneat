@@ -7,7 +7,7 @@ import Synchronization
 /// actor); drawing reads the decoded image on the main actor. Sizes are kept for good, but decoded images live in a cache
 /// that lets them go under memory pressure, after which drawing one loads it again, unless something still holds it (a
 /// print, `loadNow(_:)`). When a load finishes, lists lay out again the blocks that show it (`didLoad`,
-/// `BlockListView+Images.swift`). One load of an image runs at a time, which everyone asking for it shares.
+/// `BlockListEngine+Images.swift`). One load of an image runs at a time, which everyone asking for it shares.
 ///
 /// Nothing is final: a block shown afresh checks its file's image against the file (`FileStamp.of(_:)`), and tries a
 /// failure again once it may be (`mayRetry(_:)`). A print (`loadNow(_:)`) checks a file's image too, whether a block

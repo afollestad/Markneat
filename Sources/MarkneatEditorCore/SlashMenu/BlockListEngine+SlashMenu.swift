@@ -138,7 +138,7 @@ extension BlockListEngine {
             }
             // A cell holds a line of text, which takes a link or an image.
             if menu.column != nil {
-                return item == .insert(.link) || (item == .insert(.image) && host.canInsertImages)
+                return item == .insert(.link) || (item == .insert(.image) && canInsertImages)
             }
             switch item {
             case .style(let style):
@@ -146,7 +146,7 @@ extension BlockListEngine {
             case .insert(.link):
                 return true
             case .insert(.image):
-                return host.canInsertImages
+                return canInsertImages
             case .insert(let command) where command == .frontMatter || command == .tags:
                 return canBeginFrontMatter(command)
             case .insert(let command):
@@ -197,15 +197,8 @@ extension BlockListEngine {
             return
         }
         placeCaret(at: caret)
-        switch item {
-        case .insert(.link):
-            editLink()
-        case .insert(.image):
-            host.chooseImagesToInsert()
-        case .insert(let command) where command == .frontMatter || command == .tags:
-            beginFrontMatter(command)
-        default:
-            break
+        if case .insert(let command) = item, [.link, .image, .frontMatter, .tags].contains(command) {
+            insertBlock(command)
         }
     }
 }

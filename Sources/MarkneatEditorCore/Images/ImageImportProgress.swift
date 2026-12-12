@@ -1,7 +1,7 @@
 import MarkneatKit
 import Observation
 
-/// Images on their way into a document (`BlockListView.insert(_:)`): the share of their bytes copied, which the app
+/// Images on their way into a document (`BlockListEngine.insert(_:held:)`): the share of their bytes copied, which the app
 /// shows once they take a while (a large file, one a cloud provider has to download first), and a way to stop them.
 @MainActor
 @Observable

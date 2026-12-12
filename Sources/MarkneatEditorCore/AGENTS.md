@@ -21,3 +21,4 @@
 
 - **Draw every attachment through an `AttachmentCell` (`Platform.swift`), never an `NSCell` or an `NSTextAttachment` subclass of its own:** blocks render off the main actor, where an `NSCell` can't be made, and macOS never calls `NSTextAttachment` overrides.
 - **Load a web image only once its document is allowed them** (`ImageContext.allowsRemote`): loading one tells its site the file was opened.
+- **Resize only through `MarkdownDocument.resizeImage`** (`Sources/MarkneatKit/Editing/DocumentEdit+Images.swift`): an `<img>` tag written into a paragraph reads back as an HTML block, so saving rereads the file.

@@ -91,14 +91,15 @@ package protocol BlockListHost: AnyObject {
     /// A new front matter header on the canvas, hidden, whose controls do `actions`.
     func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting
     func checkSpelling(of view: any BlockTextHosting)
-    func noteImages(in text: NSAttributedString, width: CGFloat)
-    func refreshImageTarget()
-    /// Puts the pasteboard's images in at the caret, returning whether it held images, pasted or not.
-    func pasteImages() -> Bool
-    /// Whether Insert ▸ Image… can put images where the caret is.
-    var canInsertImages: Bool { get }
-    /// Asks for image files and puts them in at the caret.
-    func chooseImagesToInsert()
+    /// Shows the outline and handle over the image the pointer is over, or hides them; told the same target again after
+    /// each tile, to stay above blocks attached since.
+    func showImageTarget(_ target: ImageResizeTarget?)
+    /// Shows the size a drag of the image's handle would give it, drawn from its origin, or stops showing it.
+    func showImageResizePreview(_ preview: CGRect?)
+    /// Where the pointer rests over the canvas, in its coordinates.
+    var pointer: CGPoint? { get }
+    /// The display's pixels per point, which images load at.
+    var displayScale: CGFloat { get }
 
     /// Where Copy and Paste go.
     var clipboard: any EditorPasteboard { get }

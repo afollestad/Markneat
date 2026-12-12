@@ -148,7 +148,7 @@ extension BlockListEngine {
         }
         let kind = document.leaves[target.start.index].kind
         if BlockListEngine.isTableRow(kind), target.start.index == target.end.index {
-            if asPlainText || !host.pasteImages() {
+            if asPlainText || !pasteImages() {
                 pasteIntoCell(target, asPlainText: asPlainText)
             }
             return
@@ -157,7 +157,7 @@ extension BlockListEngine {
             pasteText(asPlainText: asPlainText)
             return
         }
-        if host.pasteImages() {
+        if pasteImages() {
             return
         }
         guard let fragment = PasteboardReader.fragment(from: host.clipboard) else {

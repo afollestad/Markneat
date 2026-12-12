@@ -181,9 +181,9 @@ extension EditorWindowTests {
         let loads = ImageLoads(store)
         editing.list.engine.imageStore = store
         // Not there yet: it loads, fails, and shows as a placeholder.
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == 1 }
-        editing.list.layOutLoadedImages()
+        editing.list.engine.layOutLoadedImages()
         let canvas = editing.list.canvas
         let start = DocumentText(editing.document).start(ofLeaf: 1)
         let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
@@ -195,7 +195,7 @@ extension EditorWindowTests {
         let decoded = try #require(ImageDecoder.decode(try Self.png(width: 400, height: 20)))
         store.finish(ImageReference.file(folder.url.appendingPathComponent("a.png").standardizedFileURL).key, decoded)
         try await waitUntil { loads.count == 2 }
-        editing.list.layOutLoadedImages()
+        editing.list.engine.layOutLoadedImages()
         try #require(Self.lineStarts(of: view) != placeholder && Self.view(editing, leaf: 1) === view)
         #expect(read() == Self.lineStarts(of: view))
     }

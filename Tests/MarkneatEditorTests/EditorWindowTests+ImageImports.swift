@@ -24,7 +24,7 @@ extension EditorWindowTests {
         let assets = folder.url.appendingPathComponent("assets", isDirectory: true)
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.place(0, 7)
 
         let gone = elsewhere.url.appendingPathComponent("gone.png")
@@ -56,10 +56,10 @@ extension EditorWindowTests {
         try png.write(to: shot)
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
 
         editing.place(0, 7)
-        let task = try #require(editing.list.insertDropped([.file(shot)]))
+        let task = try #require(editing.list.engine.insertDropped([.file(shot)]))
         try FileManager.default.removeItem(at: shot)
         #expect(await task.value)
         #expect(editing.markdown == "Before ![Screenshot 2026-11-25](assets/Screenshot-2026-11-25.png)after.\n")
@@ -81,10 +81,10 @@ extension EditorWindowTests {
         defer { NSFileCoordinator.removeFilePresenter(editor) }
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
 
         editing.place(0, 7)
-        let task = try #require(editing.list.insertDropped([.file(shot)]))
+        let task = try #require(editing.list.engine.insertDropped([.file(shot)]))
         #expect(await task.value)
         #expect(try Data(contentsOf: folder.url.appendingPathComponent("assets/shot.png")) == edited)
     }
@@ -101,19 +101,19 @@ extension EditorWindowTests {
         try Self.png(width: 4, height: 4).write(to: shot)
         let editing = Editing("Before after.\n\n```\ncode\n```\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
 
         let (held, clones) = ImageIntake.held([.file(shot)], outside: folder.url)
         let into = try #require(clones)
         #expect(held != [.file(shot)] && FileManager.default.fileExists(atPath: into.path))
         editing.place(0, 7)
-        #expect(await editing.list.insert(held, held: into)?.value == true)
+        #expect(await editing.list.engine.insert(held, held: into)?.value == true)
         #expect(!FileManager.default.fileExists(atPath: into.path))
 
         let (refused, refusedClones) = ImageIntake.held([.file(shot)], outside: folder.url)
         let refusedInto = try #require(refusedClones)
         editing.place(1, 1)
-        #expect(editing.list.insert(refused, held: refusedInto) == nil)
+        #expect(editing.list.engine.insert(refused, held: refusedInto) == nil)
         #expect(!FileManager.default.fileExists(atPath: refusedInto.path))
 
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: shot.path)
@@ -132,13 +132,13 @@ extension EditorWindowTests {
         let tiff = try #require(NSBitmapImageRep(data: try Self.png(width: 4, height: 4))?.tiffRepresentation)
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.pasteboard = pasteboard
         pasteboard.clearContents()
         pasteboard.setData(tiff, forType: .tiff)
         editing.place(0, 7)
         editing.list.engine.paste(asPlainText: false)
-        let wentIn = await editing.list.imageImport?.value
+        let wentIn = await editing.list.engine.imageImport?.value
         #expect(wentIn == true)
         #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
         let saved = try Data(contentsOf: folder.url.appendingPathComponent("assets/image.png"))
@@ -156,7 +156,7 @@ extension EditorWindowTests {
         try Self.png(width: 4, height: 4).write(to: shot)
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         let panel = ImagePanel()
         let edits = EditCount()
         // The insert, or not, follows straight on from the panel's answer.
@@ -168,7 +168,7 @@ extension EditorWindowTests {
         editing.controller.onEdit = { edits.count += 1 }
 
         editing.place(0, 7)
-        editing.list.chooseImagesToInsert()
+        editing.list.engine.chooseImagesToInsert()
         try await waitUntil { panel.isOpen }
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Before after.\n")))
         panel.answer([shot])
@@ -176,7 +176,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == "Before ![shot](shot.png)after.\n")
 
         editing.place(0, 7)
-        editing.list.chooseImagesToInsert()
+        editing.list.engine.chooseImagesToInsert()
         try await waitUntil { panel.isOpen }
         let other = EditorController()
         other.attach(editing.list.engine)
@@ -198,7 +198,7 @@ extension EditorWindowTests {
         let png = try Self.png(width: 4, height: 4)
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.pasteboard = pasteboard
 
         pasteboard.clearContents()
@@ -290,9 +290,9 @@ private final class EditCount {
 }
 
 extension EditorWindowTests {
-    /// Whether `images` went in, as `BlockListView.insert(_:)` tells once they're copied; `nil` when refused at once.
+    /// Whether `images` went in, as `BlockListEngine.insert(_:held:)` tells once they're copied; `nil` when refused at once.
     static func wentIn(_ images: [ImageImport], in editing: Editing) async -> Bool? {
-        await editing.list.insert(images)?.value
+        await editing.list.engine.insert(images)?.value
     }
 }
 

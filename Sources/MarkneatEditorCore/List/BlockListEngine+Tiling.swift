@@ -63,7 +63,7 @@ extension BlockListEngine {
         lastTiledTop = host.viewport.minY
         lastInsetTop = inset
         placeMounted(geometry)
-        host.refreshImageTarget()
+        refreshImageTarget()
         schedulePrefetch(document, geometry)
     }
 
@@ -300,7 +300,7 @@ extension BlockListEngine {
         let measured = shown.show(block, width: width, editable: editable)
         host.checkSpelling(of: shown)
         if Self.mayHoldImages(leaf.kind) {
-            host.noteImages(in: block.text, width: Self.imageWidth(in: block.table, width: width))
+            noteImages(in: block.text, width: Self.imageWidth(in: block.table, width: width))
         }
         counters.mounts += 1
         return (shown, measured)

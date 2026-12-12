@@ -156,13 +156,17 @@ extension BlockListView: BlockListHost {
         canvas.chrome = chrome
     }
 
+    package var pointer: CGPoint? {
+        canvas.pointerInWindow.map { canvas.convert($0, from: nil) }
+    }
+
     package func didPlaceBlocks(_ geometry: ColumnGeometry) {
         if engine.selection != nil || engine.blockSelection != nil {
             updateSelectionOverlay()
         }
         // The blocks moved under a still pointer (a scroll, an edit): the handle follows whichever is there now.
-        if canvas.handle != nil || canvas.pointerInWindow != nil {
-            updateHandle(at: canvas.pointerInWindow.map { canvas.convert($0, from: nil) })
+        if canvas.handle != nil || pointer != nil {
+            updateHandle(at: pointer)
         }
         if !findMatches.isEmpty || !canvas.findHighlights.isEmpty {
             updateFindHighlights()

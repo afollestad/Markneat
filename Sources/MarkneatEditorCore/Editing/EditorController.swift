@@ -28,7 +28,7 @@ public final class EditorController {
     public var onBlockedRemoteImages: (() -> Void)?
     /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
     public var chooseImages: (() async -> [URL])?
-    /// Told as images pasted, dropped, or inserted start coming in (`BlockListView.insert(_:)`), which the app shows
+    /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:)`), which the app shows
     /// once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account

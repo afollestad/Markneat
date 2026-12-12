@@ -65,11 +65,21 @@ extension BlockListEngine {
     }
 
     /// Insert ▸: the block `command` makes at the caret's block (an empty paragraph becomes it), the
-    /// caret going into it. A field or tag is typed in the front matter header instead.
+    /// caret going into it. A field or tag is typed in the front matter header instead, a link in its card, and images
+    /// are chosen first.
     package func insertBlock(_ command: InsertCommand) {
-        if command == .frontMatter || command == .tags {
+        switch command {
+        case .frontMatter, .tags:
             beginFrontMatter(command)
             return
+        case .link:
+            editLink()
+            return
+        case .image:
+            chooseImagesToInsert()
+            return
+        default:
+            break
         }
         host.commitMarkedText()
         guard isEditable, let leaves = commandLeaves(), let document, document.canInsert(command, at: leaves.upperBound - 1) else {
@@ -88,8 +98,15 @@ extension BlockListEngine {
     }
 
     package func canInsertBlock(_ command: InsertCommand) -> Bool {
-        if command == .frontMatter || command == .tags {
+        switch command {
+        case .frontMatter, .tags:
             return canBeginFrontMatter(command)
+        case .link:
+            return linkableLeaf() != nil
+        case .image:
+            return canInsertImages
+        default:
+            break
         }
         guard isEditable, let leaves = commandLeaves(), let document else {
             return false

@@ -25,7 +25,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n")
         defer { editing.close() }
         editing.list.engine.imageStore = store
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![a](a.png)\n")))
         try await waitUntil { loads.count > 0 && store.entry(for: key)?.failed == true }
         let placeholder = try #require(editing.list.engine.mounted.values.first?.height)
@@ -105,9 +105,9 @@ extension EditorWindowTests {
         let loads = ImageLoads(store)
         editing.list.engine.imageStore = store
         // None is there yet: each loads, fails, and shows as a placeholder.
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         try await waitUntil { loads.count == names.count }
-        editing.list.layOutLoadedImages()
+        editing.list.engine.layOutLoadedImages()
         func height(ofLeaf leaf: Int) throws -> CGFloat {
             try #require(editing.list.engine.mounted.values.first { $0.leaf == leaf }).height
         }
@@ -167,7 +167,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n")
         defer { editing.close() }
         editing.list.engine.imageStore = store
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![late](late.png)\n")))
         try Self.png(width: 600, height: 450).write(to: file)
         editing.list.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))

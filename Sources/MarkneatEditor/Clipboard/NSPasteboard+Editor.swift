@@ -14,6 +14,10 @@ extension NSPasteboard: EditorPasteboard {
         availableType(from: types.map { PasteboardType($0) }) != nil
     }
 
+    package func images() -> [ImageImport]? {
+        BlockListView.images(on: self)
+    }
+
     package func write(_ item: PasteboardItem) {
         let written = NSPasteboardItem()
         for (type, value) in item.strings {

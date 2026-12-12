@@ -20,7 +20,7 @@ extension EditorWindowTests {
         let claim = ShareClaim(members: ["kept.png"])
         let editing = Editing("Before after.\n")
         defer { editing.close() }
-        editing.list.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.controller.assetClaim = { claim }
         editing.place(0, 7)
 
@@ -31,7 +31,7 @@ extension EditorWindowTests {
         // A file under the note's folder but not in its share is copied, so a drop holds a clone of it.
         let dropped = folder.url.appendingPathComponent("dropped.png")
         try png.write(to: dropped)
-        let task = try #require(editing.list.insertDropped([.file(dropped)]))
+        let task = try #require(editing.list.engine.insertDropped([.file(dropped)]))
         try FileManager.default.removeItem(at: dropped)
         #expect(await task.value)
         #expect(editing.markdown.contains("![dropped](assets/dropped-x1.png)"))
