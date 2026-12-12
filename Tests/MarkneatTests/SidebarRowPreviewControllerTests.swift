@@ -5,6 +5,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatKit
+@testable import MarkneatUI
 
 @MainActor
 struct SidebarRowPreviewControllerTests {

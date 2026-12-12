@@ -1,11 +1,16 @@
 import SwiftUI
 
 /// Something under way the person can stop waiting for, as a share link's note on its way.
-struct WaitSheet: View {
+package struct WaitSheet: View {
     let message: String
     let cancel: () -> Void
 
-    var body: some View {
+    package init(message: String, cancel: @escaping () -> Void) {
+        self.message = message
+        self.cancel = cancel
+    }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(message)
                 .font(.headline)

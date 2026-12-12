@@ -1,0 +1,101 @@
+import MarkneatKit
+import SwiftUI
+
+/// A workspace window's sheets, confirmations, and alerts.
+package struct WorkspacePresentations: ViewModifier {
+    @Bindable var model: WorkspaceWindowModel
+
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package func body(content: Content) -> some View {
+        content
+            .sheet(item: $model.sheet) { sheet in
+                WorkspaceNameSheet(sheet: sheet, model: model)
+            }
+            .confirmationDialog(
+                confirmationTitle,
+                isPresented: Binding(get: { model.confirmation != nil }, set: { if !$0 { model.confirmation = nil } }),
+                presenting: model.confirmation
+            ) { confirmation in
+                WorkspaceConfirmationActions(confirmation: confirmation, model: model)
+            } message: { confirmation in
+                Text(confirmationMessage(confirmation))
+            }
+            .sheet(isPresented: Binding(get: { model.showsExportProgress }, set: { if !$0 { model.cancelExport() } })) {
+                PrintProgressSheet(model: model)
+            }
+            // Dismissed only by its Cancel: one closing as its move ends mustn't cancel the next, still to show.
+            .sheet(isPresented: Binding(
+                get: { model.showsFolderTransfer },
+                set: { if !$0, model.folderTransfer != nil { model.cancelFolderTransfer() } }
+            )) {
+                FolderTransferSheet(model: model)
+            }
+            // Dismissed only by its Cancel: one closing as its import ends mustn't cancel the next, still to show.
+            .sheet(isPresented: Binding(get: { model.imageImport != nil }, set: { if !$0, model.imageImport != nil { model.cancelImageImport() } })) {
+                ImageImportSheet(model: model)
+            }
+            .alert(
+                model.error?.title ?? "",
+                isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }),
+                presenting: model.error
+            ) { _ in
+                Button("OK") {}
+            } message: { error in
+                Text(error.message)
+            }
+    }
+
+    private var confirmationTitle: String {
+        switch model.confirmation {
+        case .deleteICloudWorkspace(let id):
+            "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
+        case .discardUnsavedEdits(let file, _, _):
+            "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
+        case .moveToTrash(let path):
+            model.trashQuestion(path).title
+        case .openLink(let url):
+            "Open “\(url.absoluteString)”?"
+        case nil:
+            ""
+        }
+    }
+
+    private func confirmationMessage(_ confirmation: WorkspaceConfirmation) -> String {
+        switch confirmation {
+        case .deleteICloudWorkspace(let id):
+            model.deleteWorkspaceMessage(id)
+        case .discardUnsavedEdits:
+            model.unsavedReason
+        case .moveToTrash(let path):
+            model.trashQuestion(path).message
+        case .openLink:
+            "This link opens another app."
+        }
+    }
+}
+
+private struct WorkspaceConfirmationActions: View {
+    let confirmation: WorkspaceConfirmation
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        switch confirmation {
+        case .deleteICloudWorkspace(let id):
+            Button("Delete", role: .destructive) { Task { await model.deleteICloudWorkspace(id) } }
+        case .discardUnsavedEdits(_, let next, let trashing):
+            Button("Discard Changes", role: .destructive) {
+                Task { await model.discardUnsavedEdits(then: next, trashing: trashing) }
+            }
+        case .moveToTrash(let path):
+            Button(model.trashQuestion(path).action, role: .destructive) {
+                Task { await model.moveToTrash(path) }
+            }
+        case .openLink(let url):
+            Button("Open") { model.confirmOpenLink(url) }
+        }
+        Button("Cancel", role: .cancel) { model.cancelConfirmation() }
+    }
+}

@@ -20,29 +20,3 @@ struct SidebarFilteredFiles: View {
         }
     }
 }
-
-struct SidebarFilteredEmptyStates: View {
-    let model: WorkspaceWindowModel
-
-    var body: some View {
-        if model.root == nil || model.rootUnreadable {
-            SidebarEmptyStates(model: model)
-        } else if model.filteredFiles().isEmpty {
-            if model.tagIndex?.isComplete == true {
-                EmptyState(
-                    systemImage: "tag",
-                    title: "No Matching Notes",
-                    message: model.tagFilters.count == 1
-                        ? "No note in this workspace is tagged “\(model.tagFilters[0])”."
-                        : "No note in this workspace carries all of these tags."
-                ) {
-                    Button("Clear Filters") { model.clearTagFilters() }
-                }
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Finding tags")
-            }
-        }
-    }
-}

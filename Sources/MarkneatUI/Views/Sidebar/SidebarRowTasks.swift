@@ -2,17 +2,21 @@ import MarkneatKit
 import SwiftUI
 
 /// How many of a note's tasks are checked, on a line of its own under its summary.
-struct SidebarRowTasks: View {
+package struct SidebarRowTasks: View {
     let summary: FileSummary
     @Environment(\.sidebarRowSize) private var rowSize
 
-    var body: some View {
+    package init(summary: FileSummary) {
+        self.summary = summary
+    }
+
+    package var body: some View {
         let tasks = summary.tasks
         if tasks.total > 0 {
             SidebarTasksLabel(tasks: tasks, font: SidebarRowSummary.font(for: rowSize))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.trailing, SidebarNodeRow.trailingGap)
+                .padding(.trailing, SidebarRowMetrics.trailingGap)
         }
     }
 }

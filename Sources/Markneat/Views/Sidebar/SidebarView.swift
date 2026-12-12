@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import SwiftUI
@@ -12,6 +13,7 @@ struct SidebarView: View {
     @State private var preview: SidebarRowPreviewController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appAccent) private var accent
+    @Environment(\.openWindow) private var openWindow
 
     /// `drag` is for tests, which drive the drag and clicks through it: synthesized mouse events never reach a `List`
     /// row.
@@ -76,7 +78,7 @@ struct SidebarView: View {
         // The files and each set of notes the tag filters list share a table, which would keep the offset of the one before.
         .onChange(of: model.tagFilterKeys) { drag.listHost.scrollToTop() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SidebarFooter(model: model)
+            SidebarFooter(model: model) { openWindow(id: SettingsWindow.id) }
         }
     }
 
@@ -168,47 +170,6 @@ struct SidebarFolderContents: View {
     var body: some View {
         ForEach(model.children(of: folder)) { node in
             SidebarNodeRow(node: node, depth: depth, model: model)
-        }
-    }
-}
-
-/// New File and New Folder, in `folder`.
-struct SidebarCreateMenu: View {
-    let folder: String
-    let model: WorkspaceWindowModel
-
-    var body: some View {
-        Button(MenuCommand.newFile.title) { Task { await model.newFile(in: folder) } }
-        Button(MenuCommand.newFolder.title) { Task { await model.newFolder(in: folder) } }
-    }
-}
-
-struct SidebarEmptyStates: View {
-    let model: WorkspaceWindowModel
-
-    var body: some View {
-        if model.root == nil {
-            EmptyState(
-                systemImage: "questionmark.folder",
-                title: "Folder Not Found",
-                message: "This workspace's folder was moved or deleted."
-            ) {
-                Button(MenuCommand.open.title) { Task { await model.chooseAndOpen() } }
-            }
-        } else if model.rootUnreadable {
-            EmptyState(
-                systemImage: "lock.trianglebadge.exclamationmark",
-                title: "Can't Read This Folder",
-                message: "Markneat may need permission to open it. Check Privacy & Security in System Settings."
-            )
-        } else if model.tree?.isLoaded("") == true, model.children(of: "").isEmpty {
-            EmptyState(
-                systemImage: "doc.text",
-                title: "No Markdown Files",
-                message: "Markdown files and folders in this workspace show here."
-            ) {
-                Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
-            }
         }
     }
 }

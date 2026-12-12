@@ -1,5 +1,6 @@
-// The target's one platform switch: the window and keyboard the view models reach, under one set of names.
+// The target's one platform switch: the window, keyboard, colors, and styles the shared code reaches, under one set of names.
 import MarkneatEditorCore
+import SwiftUI
 
 #if os(macOS)
 package typealias PlatformWindow = NSWindow
@@ -53,6 +54,16 @@ extension PlatformWindow {
                 moved()
             }
         }
+    }
+}
+
+extension View {
+    func checkboxToggleStyle() -> some View {
+        toggleStyle(.checkbox)
+    }
+
+    func borderlessMenuStyle() -> some View {
+        menuStyle(.borderlessButton)
     }
 }
 #else
@@ -143,6 +154,24 @@ private final class KeyboardObservation {
 
     isolated deinit {
         tokens.forEach(NotificationCenter.default.removeObserver)
+    }
+}
+
+// The Mac's names for what the shared views read that UIKit names otherwise, or lacks.
+extension PlatformColor {
+    nonisolated static var alternateSelectedControlTextColor: UIColor { .white }
+    nonisolated static var separatorColor: UIColor { .separator }
+}
+
+extension View {
+    /// iOS has no checkbox.
+    func checkboxToggleStyle() -> some View {
+        toggleStyle(.switch)
+    }
+
+    /// A menu's label is already borderless.
+    func borderlessMenuStyle() -> some View {
+        self
     }
 }
 #endif

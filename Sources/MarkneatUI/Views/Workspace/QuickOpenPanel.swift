@@ -1,17 +1,20 @@
-import AppKit
+import MarkneatEditorCore
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// Quick Open (File ▸ Quick Open…, ⇧⌘O): a field over the window that finds the workspace's files by fuzzy name, the
 /// files opened lately first while it's empty. ↑ and ↓ choose, Return opens, Escape or a click outside closes.
-struct QuickOpenPanel: View {
+package struct QuickOpenPanel: View {
     @Bindable var model: WorkspaceWindowModel
     @State private var selection = 0
     @FocusState private var isFieldFocused: Bool
     @Environment(\.appAccent) private var accent
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         let results = model.quickOpenResults
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -50,7 +53,7 @@ struct QuickOpenPanel: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color(nsColor: .separatorColor))
+                .strokeBorder(Color(platform: .separatorColor))
         }
         .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
         .onAppear {
@@ -80,7 +83,7 @@ struct QuickOpenPanel: View {
 private struct QuickOpenList: View {
     let results: [QuickOpenResult]
     let selection: Int
-    let accent: NSColor
+    let accent: PlatformColor
     let open: (String) -> Void
 
     var body: some View {
@@ -112,18 +115,18 @@ private struct QuickOpenList: View {
 private struct QuickOpenRow: View, Equatable {
     let result: QuickOpenResult
     let isSelected: Bool
-    let accent: NSColor
+    let accent: PlatformColor
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "doc.text")
                 .foregroundStyle(isSelected ? Color.white : .secondary)
                 .accessibilityHidden(true)
-            Text(Self.highlighted(result.name, at: result.nameMatches, color: isSelected ? .white : Color(nsColor: accent)))
+            Text(Self.highlighted(result.name, at: result.nameMatches, color: isSelected ? .white : Color(platform: accent)))
                 .foregroundStyle(isSelected ? Color.white : .primary)
                 .lineLimit(1)
             if !result.folder.isEmpty {
-                Text(Self.highlighted(result.folder, at: result.folderMatches, color: isSelected ? .white : Color(nsColor: accent)))
+                Text(Self.highlighted(result.folder, at: result.folderMatches, color: isSelected ? .white : Color(platform: accent)))
                     .font(.callout)
                     .foregroundStyle(isSelected ? Color.white.opacity(0.8) : .secondary)
                     .lineLimit(1)
@@ -133,7 +136,7 @@ private struct QuickOpenRow: View, Equatable {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(isSelected ? Color(nsColor: accent) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(isSelected ? Color(platform: accent) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

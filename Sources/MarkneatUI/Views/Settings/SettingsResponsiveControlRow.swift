@@ -1,12 +1,12 @@
 import SwiftUI
 
-struct SettingsResponsiveControlRow<Control: View>: View {
+package struct SettingsResponsiveControlRow<Control: View>: View {
     let title: String
     private let helpText: String?
     private let horizontalControlSizing: SettingsControlHorizontalSizing
     private let control: Control
 
-    init(
+    package init(
         _ title: String,
         helpText: String? = nil,
         horizontalControlSizing: SettingsControlHorizontalSizing = .fillsAvailableWidth,
@@ -18,7 +18,7 @@ struct SettingsResponsiveControlRow<Control: View>: View {
         self.control = control()
     }
 
-    var body: some View {
+    package var body: some View {
         SettingsResponsiveControlRowLayout(horizontalControlSizing: horizontalControlSizing) {
             SettingsResponsiveControlLabel(title, helpText: helpText)
 
@@ -175,7 +175,7 @@ private enum SettingsResponsiveControlRowPlacement {
 /// only fill once the row stacks. `intrinsicInline` is for a control small enough to stay beside
 /// its label at any width — a switch — so it skips both stacking guards and gives way only when
 /// the label has no room left at all.
-enum SettingsControlHorizontalSizing {
+package enum SettingsControlHorizontalSizing {
     case fillsAvailableWidth
     case intrinsic
     case intrinsicInline

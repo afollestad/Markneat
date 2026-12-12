@@ -1,5 +1,6 @@
 import MarkneatKit
 import MarkneatKitMac
+import MarkneatUI
 import SwiftUI
 
 /// The running version, whether a newer one exists, downloading and installing it, and the notes of what changed.

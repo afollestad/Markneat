@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// An icon, a title, a sentence, and actions, standing in for content that isn't there.
-struct EmptyState<Actions: View>: View {
-    enum Size {
+package struct EmptyState<Actions: View>: View {
+    package enum Size {
         case compact
         case pane
     }
@@ -13,7 +13,7 @@ struct EmptyState<Actions: View>: View {
     let size: Size
     private let actions: Actions
 
-    init(systemImage: String, title: String, message: String, size: Size = .compact, @ViewBuilder actions: () -> Actions) {
+    package init(systemImage: String, title: String, message: String, size: Size = .compact, @ViewBuilder actions: () -> Actions) {
         self.systemImage = systemImage
         self.title = title
         self.message = message
@@ -21,7 +21,7 @@ struct EmptyState<Actions: View>: View {
         self.actions = actions()
     }
 
-    var body: some View {
+    package var body: some View {
         let isPane = size == .pane
         VStack(spacing: 0) {
             Image(systemName: systemImage)
@@ -51,7 +51,7 @@ struct EmptyState<Actions: View>: View {
 }
 
 extension EmptyState where Actions == EmptyView {
-    init(systemImage: String, title: String, message: String, size: Size = .compact) {
+    package init(systemImage: String, title: String, message: String, size: Size = .compact) {
         self.init(systemImage: systemImage, title: title, message: message, size: size) { EmptyView() }
     }
 }

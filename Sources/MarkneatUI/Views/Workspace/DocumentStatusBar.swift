@@ -1,16 +1,22 @@
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// The line under the open file: how many words it has, and how many of them are selected while the rendered view has
 /// a selection (code doesn't count), and beside them, a shared note's share.
-struct DocumentStatusBar: View {
+package struct DocumentStatusBar: View {
     let model: WorkspaceWindowModel
     let document: OpenDocument
     let session: DocumentSession
     let showsSource: Bool
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel, document: OpenDocument, session: DocumentSession, showsSource: Bool) {
+        self.model = model
+        self.document = document
+        self.session = session
+        self.showsSource = showsSource
+    }
+
+    package var body: some View {
         let total = session.document.map(DocumentOutline.wordCount(of:)) ?? 0
         let selected = showsSource ? nil : document.selectedWords
         BottomBar {

@@ -1,13 +1,18 @@
-import AppKit
+import MarkneatEditorCore
 import SwiftUI
 
-/// A folder's pill, which opens and closes it where an outline's caret would (`SidebarNodeRow`): a closed folder on
-/// grey, or an open one on the accent.
-struct SidebarFolderToggle: View {
+/// A folder's pill, which opens and closes it where an outline's caret would: a closed folder on grey, or an open one
+/// on the accent.
+package struct SidebarFolderToggle: View {
     let isExpanded: Bool
     let toggle: @MainActor () -> Void
 
-    var body: some View {
+    package init(isExpanded: Bool, toggle: @escaping @MainActor () -> Void) {
+        self.isExpanded = isExpanded
+        self.toggle = toggle
+    }
+
+    package var body: some View {
         Button(action: toggle) {
             SidebarFolderGlyph(isOpen: isExpanded)
         }
@@ -30,7 +35,7 @@ struct SidebarFolderTile<Content: View>: View {
     var body: some View {
         // Closed, a grey made from the label color: `.secondary`, already half transparent, all but vanished from the
         // sidebar's translucent background in dark mode.
-        let tint = isOpen ? Color(nsColor: accent) : .primary
+        let tint = isOpen ? Color(platform: accent) : .primary
         SidebarPill(tint: tint, fillOpacity: isPressed ? 0.32 : isHovered ? 0.24 : 0.16) {
             content
                 .frame(width: 12, height: 9)

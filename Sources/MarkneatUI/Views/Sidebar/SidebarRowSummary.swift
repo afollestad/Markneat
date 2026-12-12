@@ -2,13 +2,17 @@ import MarkneatKit
 import SwiftUI
 
 /// A Markdown file's one-line summary under its name, dimmer than the name.
-struct SidebarRowSummary: View {
+package struct SidebarRowSummary: View {
     let summary: FileSummary
     @Environment(\.sidebarRowSize) private var rowSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.sidebarSummaryPulses) private var pulses
 
-    var body: some View {
+    package init(summary: FileSummary) {
+        self.summary = summary
+    }
+
+    package var body: some View {
         switch summary.state {
         case .pending:
             Text(verbatim: " ")
@@ -24,7 +28,7 @@ struct SidebarRowSummary: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .padding(.trailing, SidebarNodeRow.trailingGap)
+                .padding(.trailing, SidebarRowMetrics.trailingGap)
         }
     }
 

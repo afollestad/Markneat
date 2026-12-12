@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatUI
 import SwiftUI
 
 extension View {
@@ -25,7 +26,7 @@ private struct SidebarIndentGuides: View {
         if depth > 0 {
             Canvas { context, size in
                 for level in 0..<depth {
-                    let center = SidebarNodeRow.indent(atDepth: level) + SidebarPillMetrics.width / 2
+                    let center = SidebarRowMetrics.indent(atDepth: level) + SidebarRowMetrics.pillWidth / 2
                     context.fill(Path(CGRect(x: center - 0.5, y: 0, width: 1, height: size.height)), with: .color(Color(nsColor: .separatorColor)))
                 }
             }

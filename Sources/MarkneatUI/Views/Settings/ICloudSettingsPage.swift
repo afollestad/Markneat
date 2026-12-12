@@ -1,12 +1,15 @@
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// iCloud sync: what syncs, where it stands, and the choices only the person can make, each shown only while it's open.
-struct ICloudSettingsPage: View {
+package struct ICloudSettingsPage: View {
     let model: ICloudSyncModel
 
-    var body: some View {
+    package init(model: ICloudSyncModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
             SettingsFormSection("iCloud") {
                 SettingsToggleRow(

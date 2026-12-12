@@ -1,23 +1,25 @@
-import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// Picks the tags the sidebar lists only notes carrying all of, in a popover that stays open between picks, as a menu
 /// wouldn't.
-struct SidebarTagFilterButton: View {
+package struct SidebarTagFilterButton: View {
     @Bindable var model: WorkspaceWindowModel
     @Environment(\.appAccent) private var accent
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         let isFiltering = !model.tagFilters.isEmpty
         Button {
             model.showsTagPicker.toggle()
         } label: {
             Image(systemName: isFiltering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 .font(.system(size: 16))
-                .foregroundStyle(isFiltering ? Color(nsColor: accent) : Color.secondary)
+                .foregroundStyle(isFiltering ? Color(platform: accent) : Color.secondary)
                 .frame(width: 24, height: 28)
                 .contentShape(Rectangle())
         }
@@ -119,15 +121,19 @@ private struct SidebarTagPickerRow: View {
                     .accessibilityLabel(tag.count == 1 ? "1 note" : "\(tag.count) notes")
             }
         }
-        .toggleStyle(.checkbox)
+        .checkboxToggleStyle()
     }
 }
 
 /// The tags filtered by, each removed by its ✕.
-struct SidebarFilterChips: View {
+package struct SidebarFilterChips: View {
     let model: WorkspaceWindowModel
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         FlowLayout(spacing: 4) {
             Text("Filtered by")
                 .foregroundStyle(.secondary)

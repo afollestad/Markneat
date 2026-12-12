@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import SwiftUI
@@ -8,11 +9,6 @@ import SwiftUI
 /// beside it. So rows indent themselves by `depth`, the pill opens and closes the folder, and → and ← stand in for the
 /// outline's (`SidebarRowName`).
 struct SidebarNodeRow: View, Equatable {
-    static let indentPerLevel: CGFloat = 20
-    /// Between a row's pill and its name.
-    static let pillSpacing: CGFloat = 8
-    static let trailingGap: CGFloat = 4
-
     let node: FileTreeNode
     let depth: Int
     let model: WorkspaceWindowModel
@@ -37,10 +33,6 @@ struct SidebarNodeRow: View, Equatable {
         }
     }
 
-    static func indent(atDepth depth: Int) -> CGFloat {
-        CGFloat(depth) * indentPerLevel
-    }
-
     static func == (lhs: SidebarNodeRow, rhs: SidebarNodeRow) -> Bool {
         lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.model === rhs.model
     }
@@ -58,15 +50,15 @@ private struct SidebarFolderRow: View, Equatable {
     }
 
     var body: some View {
-        HStack(spacing: SidebarNodeRow.pillSpacing) {
+        HStack(spacing: SidebarRowMetrics.pillSpacing) {
             SidebarFolderToggle(isExpanded: isExpanded) {
                 model.setExpanded(!model.isExpanded(node.relativePath), folder: node.relativePath)
             }
             .disabled(!node.isExpandable)
             SidebarRowName(node: node, model: model)
-            Spacer(minLength: SidebarNodeRow.trailingGap)
+            Spacer(minLength: SidebarRowMetrics.trailingGap)
         }
-        .padding(.leading, SidebarNodeRow.indent(atDepth: depth))
+        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .help(node.isCycle ? "This folder leads back to a folder above it" : node.name)
@@ -98,7 +90,7 @@ struct SidebarFileRow: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             // The pill centers on the name alone, in line with the folder toggles, never across both lines.
-            HStack(spacing: SidebarNodeRow.pillSpacing) {
+            HStack(spacing: SidebarRowMetrics.pillSpacing) {
                 if let mark {
                     SidebarSharedPill(mark: mark)
                 } else {
@@ -119,21 +111,21 @@ struct SidebarFileRow: View, Equatable {
                         .truncationMode(.head)
                         .accessibilityLabel("in \(folder)")
                 }
-                Spacer(minLength: SidebarNodeRow.trailingGap)
+                Spacer(minLength: SidebarRowMetrics.trailingGap)
             }
             if let summary {
                 SidebarRowSummary(summary: summary)
-                    .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
+                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
                 SidebarRowTasks(summary: summary)
-                    .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
+                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
             }
             if let tags {
                 SidebarRowTags(tags: tags)
                     .padding(.top, SidebarRowTags.gapAbove)
-                    .padding(.leading, SidebarPillMetrics.width + SidebarNodeRow.pillSpacing)
+                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
             }
         }
-        .padding(.leading, SidebarNodeRow.indent(atDepth: depth))
+        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .contextMenu {
@@ -226,22 +218,6 @@ extension View {
     }
 }
 
-/// The pill under a file's glyph or a folder's toggle. Every one is the same width, so the names beside them line up.
-struct SidebarPill<Content: View>: View {
-    let tint: Color
-    var fillOpacity = 0.16
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        content
-            .frame(width: SidebarPillMetrics.width, height: 16)
-            .background(
-                RoundedRectangle(cornerRadius: AppMetrics.badgeCornerRadius, style: .continuous)
-                    .fill(BadgeTint(color: tint).opacity(fillOpacity))
-            )
-    }
-}
-
 private struct SidebarSharedPill: View {
     let mark: SharedMark
     @Environment(\.appAccent) private var accent
@@ -264,8 +240,4 @@ private struct SidebarSharedPill: View {
         }
         return false
     }
-}
-
-enum SidebarPillMetrics {
-    static let width: CGFloat = 20
 }

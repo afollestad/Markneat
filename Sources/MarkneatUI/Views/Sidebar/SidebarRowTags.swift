@@ -1,36 +1,41 @@
+import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
 /// A note's tags on one line under its summary: as many as fit, then how many more.
-struct SidebarRowTags: View {
+package struct SidebarRowTags: View {
     /// More never fit beside each other in a sidebar.
     static let maxShown = 12
     static let spacing: CGFloat = 4
     /// Beyond the row's line spacing, so the pills' fill clears the summary's descenders.
-    static let gapAbove: CGFloat = 3
+    package static let gapAbove: CGFloat = 3
+
+    package init(tags: FileTags) {
+        self.tags = tags
+    }
 
     let tags: FileTags
     @Environment(\.sidebarRowSize) private var rowSize
     @Environment(\.appAccent) private var accent
 
-    var body: some View {
+    package var body: some View {
         let names = tags.tags
         if !names.isEmpty {
             let shown = Array(names.prefix(Self.maxShown))
             SidebarTagPillsLayout(pills: shown.count, spacing: Self.spacing) {
                 ForEach(shown.indices, id: \.self) { index in
-                    SidebarTagPill(text: shown[index], accent: Color(nsColor: accent))
+                    SidebarTagPill(text: shown[index], accent: Color(platform: accent))
                 }
                 // One per number of pills that may fit, saying how many more there are: the layout shows one.
                 ForEach(1...shown.count, id: \.self) { fitting in
                     if names.count > fitting {
-                        SidebarTagPill(text: "+\(names.count - fitting)", accent: Color(nsColor: accent))
+                        SidebarTagPill(text: "+\(names.count - fitting)", accent: Color(platform: accent))
                     }
                 }
             }
             .font(Self.font(for: rowSize))
             .clipped()
-            .padding(.trailing, SidebarNodeRow.trailingGap)
+            .padding(.trailing, SidebarRowMetrics.trailingGap)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Tags: \(names.joined(separator: ", "))")
         }

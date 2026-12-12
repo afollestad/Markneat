@@ -1,5 +1,7 @@
 import AppKit
 import MarkneatEditor
+import MarkneatEditorCore
+import MarkneatUI
 import SwiftUI
 
 /// The field behind an in-place rename in the sidebar. AppKit rather than a SwiftUI `TextField`, so it takes first

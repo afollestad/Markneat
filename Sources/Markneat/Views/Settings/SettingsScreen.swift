@@ -5,6 +5,7 @@ import SwiftUI
 /// The Settings window's content. Wide windows list the pages in a full-height sidebar; narrow ones switch to a
 /// scrolling chip strip so every page stays reachable.
 struct SettingsScreen: View {
+    static let sidebarWidth: CGFloat = 180
     private static let sidebarLayoutMinimumWidth: CGFloat = 640
 
     @Bindable var model: SettingsModel
@@ -18,7 +19,7 @@ struct SettingsScreen: View {
                 NavigationSplitView {
                     SettingsSideList(selection: $model.page)
                         .toolbar(removing: .sidebarToggle)
-                        .navigationSplitViewColumnWidth(SettingsScreenLayout.sidebarWidth)
+                        .navigationSplitViewColumnWidth(Self.sidebarWidth)
                 } detail: {
                     SettingsDetail(model: model, mac: mac)
                 }
@@ -64,7 +65,7 @@ struct SettingsDetail: View {
                     .foregroundStyle(.secondary)
                 switch model.page {
                 case .appearance:
-                    AppearanceSettingsPage(model: model)
+                    AppearanceSettingsPage(model: model) { AppearancePreview(settings: $0, fontsGeneration: $1) }
                 case .editing:
                     EditingSettingsPage(model: model)
                 case .general:

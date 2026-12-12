@@ -5,6 +5,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatKit
+@testable import MarkneatUI
 
 /// The sidebar's rows with how many of their notes' tasks are checked.
 extension SnapshotTests {

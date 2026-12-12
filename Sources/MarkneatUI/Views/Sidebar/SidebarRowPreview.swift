@@ -1,17 +1,24 @@
-import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
-/// What a note row's hover popover shows (`SidebarRowPreviewController`).
-struct SidebarRowPreviewContent {
+/// What a note row's hover popover shows.
+package struct SidebarRowPreviewContent {
     let name: String
     let summary: FileSummary?
     let tags: FileTags?
     /// The popover sits outside the list, whose size it would otherwise not follow.
     var rowSize = SidebarRowSize.medium
 
+    package init(name: String, summary: FileSummary?, tags: FileTags?, rowSize: SidebarRowSize = .medium) {
+        self.name = name
+        self.summary = summary
+        self.tags = tags
+        self.rowSize = rowSize
+    }
+
     /// Read when the popover would show, not on hover: a summary still being written then may have arrived.
-    var hasDetails: Bool {
+    package var hasDetails: Bool {
         if case .text = summary?.state {
             return true
         }
@@ -20,13 +27,18 @@ struct SidebarRowPreviewContent {
 }
 
 /// A note's name, its whole summary, and every tag, for a row that shows only what fits.
-struct SidebarRowPreview: View {
+package struct SidebarRowPreview: View {
     static let maxWidth: CGFloat = 280
 
-    let content: SidebarRowPreviewContent
-    let accent: NSColor
+    package init(content: SidebarRowPreviewContent, accent: PlatformColor) {
+        self.content = content
+        self.accent = accent
+    }
 
-    var body: some View {
+    let content: SidebarRowPreviewContent
+    let accent: PlatformColor
+
+    package var body: some View {
         SidebarRowPreviewWidth(maxWidth: Self.maxWidth) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: content.name)
@@ -42,7 +54,7 @@ struct SidebarRowPreview: View {
                 if let names = content.tags?.tags, !names.isEmpty {
                     SidebarTagFlowLayout(spacing: SidebarRowTags.spacing) {
                         ForEach(names.indices, id: \.self) { index in
-                            SidebarTagPill(text: names[index], accent: Color(nsColor: accent))
+                            SidebarTagPill(text: names[index], accent: Color(platform: accent))
                         }
                     }
                     .font(SidebarRowTags.font(for: content.rowSize))

@@ -1,11 +1,10 @@
 #if DEBUG
 import Foundation
 import MarkneatKit
-import MarkneatUI
 
 /// The scenes `scripts/screenshots.sh` captures and `scripts/run.sh --demo` opens. `scripts/lib/demo.sh` lists them
 /// too (`demo_scenes`), and `DemoModeTests` keeps the two lists the same.
-enum DemoScene: String, CaseIterable {
+package enum DemoScene: String, CaseIterable {
     /// `Travel/Kyoto.md` rendered: its front matter, headings, styled text, lists and task boxes, a quote, highlighted
     /// code, a divider, and centered HTML.
     case showcase
@@ -29,8 +28,8 @@ enum DemoScene: String, CaseIterable {
 /// Fills the Notes workspace with a lived-in set of notes and opens the scene's file. Every value is fixed, so the light
 /// and dark captures of a scene match and one description fits both.
 @MainActor
-enum DemoSeed {
-    static func seed(_ scene: DemoScene, into services: AppServices) throws {
+package enum DemoSeed {
+    package static func seed(_ scene: DemoScene, into services: AppServices) throws {
         guard let root = services.workspaces.directory(for: .notes) else {
             throw CocoaError(.fileNoSuchFile)
         }

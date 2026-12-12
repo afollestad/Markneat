@@ -1,14 +1,18 @@
-import AppKit
-import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
-struct AppearanceSettingsPage: View {
+/// `preview` draws a note in the app's own editor with the settings and `InstalledFonts.generation` it's given.
+package struct AppearanceSettingsPage<Preview: View>: View {
     let model: SettingsModel
+    let preview: (AppSettings, Int) -> Preview
 
-    var body: some View {
+    package init(model: SettingsModel, preview: @escaping (AppSettings, Int) -> Preview) {
+        self.model = model
+        self.preview = preview
+    }
+
+    package var body: some View {
         let current = model.settings
         let fonts = model.fonts
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
@@ -61,7 +65,7 @@ struct AppearanceSettingsPage: View {
             }
             SettingsFormSection("Preview") {
                 let shape = RoundedRectangle(cornerRadius: SettingsScreenLayout.settingsSectionCornerRadius, style: .continuous)
-                AppearancePreview(settings: current, fontsGeneration: fonts.generation)
+                preview(current, fonts.generation)
                     .frame(height: 230)
                     .clipShape(shape)
                     // The rendered view's background matches the window's, so without an edge the note floats unframed.
@@ -99,10 +103,14 @@ struct AppearanceSettingsPage: View {
     }
 }
 
-struct EditingSettingsPage: View {
+package struct EditingSettingsPage: View {
     let model: SettingsModel
 
-    var body: some View {
+    package init(model: SettingsModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         SettingsFormSection("Proofing") {
             SettingsToggleRow(
                 "Check spelling while typing",
@@ -136,35 +144,5 @@ enum LineSpacingPreset {
         case 0.75: "Loose"
         default: String(format: "%.2f em", value)
         }
-    }
-}
-
-/// A short note in the rendered view, drawn with the settings being chosen: what the Appearance page changes, live.
-private struct AppearancePreview: NSViewRepresentable {
-    static let markdown = """
-    # Weekend in Lisbon
-
-    Take the **tram** up to the castle early, before the *queues*, and keep `tickets.pdf` handy.
-
-    - Pastéis by the monastery
-    - Sunset from the miradouro
-
-    > Saudade: a longing for what's far away.
-
-    """
-
-    let settings: AppSettings
-    /// `InstalledFonts.generation`: a family installed or removed resolves anew.
-    let fontsGeneration: Int
-    @Environment(\.appAccent) private var accent
-
-    func makeNSView(context: Context) -> BlockListView {
-        let list = BlockListView(theme: EditorTheme(settings, accent: accent))
-        list.setDocument(MarkdownParser.parse(SourceBuffer(Self.markdown)))
-        return list
-    }
-
-    func updateNSView(_ list: BlockListView, context: Context) {
-        list.setTheme(EditorTheme(settings, accent: accent))
     }
 }

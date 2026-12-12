@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatEditor
+import MarkneatUI
 import SwiftUI
 
 /// Opens a note row's popover once the pointer rests on it, then follows the pointer from row to row at once, as

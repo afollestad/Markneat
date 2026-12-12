@@ -1,0 +1,14 @@
+## SwiftUI View Composition
+
+- Prefer extracted `View` types over `some View` extension properties.
+- **Every icon-only interactive control needs `.help(...)` and an `.accessibilityLabel`.** Without visible text, the tooltip is the only discoverable name for sighted users and the label the only one for VoiceOver.
+- **Define every custom color for both light and dark appearances.** Use asset-catalog colors, semantic system colors, or an explicit per-`ColorScheme` palette.
+- **Draw the accent from the `appAccent` environment value, never `Color.accentColor` or `controlAccentColor`,** which render the system blue in tests.
+- **Never hold a setting in `@AppStorage` or `UserDefaults`:** write it through `SettingsStore.update`, which stamps each changed field for iCloud sync.
+- **Keep `body` off the compiler's type-check budget.** Lift long modifier groups (presentation modifiers, observers) into `func …<Content: View>(_ content: Content) -> some View` helpers, or a `ViewModifier` when both apps need them, keeping chain order identical.
+
+## Render Cost
+
+- **Hoist every view-model read above a `GeometryReader`.** Its closure re-runs on each geometry change.
+- **Give list rows an `Equatable` conformance that excludes their closures**, so a parent that re-renders doesn't rebuild every row.
+- **Present a window root's sheet from a model `Bool` (`showsExportProgress`), never `value != nil` of a property that changes while it shows.** The root would redraw at every change, such as each progress step.

@@ -1,3 +1,4 @@
+import MarkneatUI
 import SwiftUI
 
 /// Which app opens Markdown files, and making it Markneat.

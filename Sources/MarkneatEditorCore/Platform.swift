@@ -71,7 +71,7 @@ extension View {
 }
 
 extension Color {
-    init(platform color: PlatformColor) {
+    nonisolated package init(platform color: PlatformColor) {
         self.init(nsColor: color)
     }
 }
@@ -302,7 +302,7 @@ extension View {
 }
 
 extension Color {
-    init(platform color: PlatformColor) {
+    nonisolated package init(platform color: PlatformColor) {
         self.init(uiColor: color)
     }
 }

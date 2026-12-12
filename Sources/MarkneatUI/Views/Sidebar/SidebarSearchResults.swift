@@ -1,14 +1,18 @@
+import MarkneatEditorCore
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// What the sidebar's search found, in place of the files while the field holds something: each file with matches,
 /// and under it each match on its line, which opens the file with the match selected.
-struct SidebarSearchResults: View {
+package struct SidebarSearchResults: View {
     let model: WorkspaceWindowModel
     @Environment(\.appAccent) private var accent
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         let results = model.searchResults
         List {
             ForEach(results) { result in
@@ -86,10 +90,10 @@ private struct SidebarSearchFileHeader: View, Equatable {
 /// One match: its line, the match in bold.
 private struct SidebarSearchMatchRow: View, Equatable {
     let match: WorkspaceSearchMatch
-    let accent: NSColor
+    let accent: PlatformColor
 
     var body: some View {
-        Text(Self.highlighted(match.preview, range: match.highlight, color: Color(nsColor: accent)))
+        Text(Self.highlighted(match.preview, range: match.highlight, color: Color(platform: accent)))
             .font(.callout)
             .lineLimit(2)
             .help("Line \(match.line + 1)")

@@ -8,13 +8,13 @@ import Testing
 /// The Settings window: wide, as its side list and its detail pane, and narrow, with the pages as a strip of chips.
 extension SnapshotTests {
     /// The detail pane's width beside the side list in a default-size window.
-    static let settingsDetailWidth = 760 - SettingsScreenLayout.sidebarWidth
+    static let settingsDetailWidth = 760 - SettingsScreen.sidebarWidth
 
     /// Shown on its own: a `NavigationSplitView`'s sidebar column renders its rows' text in the wrong appearance offscreen.
     @Test
     @MainActor
     func settingsSideList() {
-        let size = CGSize(width: SettingsScreenLayout.sidebarWidth, height: 300)
+        let size = CGSize(width: SettingsScreen.sidebarWidth, height: 300)
         assertBothAppearances(SettingsSideList(selection: .constant(.appearance)), size: size)
     }
 

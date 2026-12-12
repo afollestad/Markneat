@@ -1,24 +1,29 @@
-import AppKit
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// The iCloud Workspaces menu and the Open menu, under the sidebar.
-struct SidebarFooter: View {
+package struct SidebarFooter: View {
     let model: WorkspaceWindowModel
+    /// Shows Settings, which the footer has already turned to iCloud.
+    let openSettings: () -> Void
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel, openSettings: @escaping () -> Void) {
+        self.model = model
+        self.openSettings = openSettings
+    }
+
+    package var body: some View {
         BottomBar {
             SidebarWorkspacesMenu(model: model)
             Spacer(minLength: 8)
-            SidebarSyncStatus(model: model)
+            SidebarSyncStatus(model: model, openSettings: openSettings)
             SidebarOpenMenu(model: model)
         }
     }
 }
 
 /// Every iCloud workspace, with this window's checked, and the commands to add, rename, and delete them.
-struct SidebarWorkspacesMenu: View {
+private struct SidebarWorkspacesMenu: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
@@ -47,7 +52,7 @@ struct SidebarWorkspacesMenu: View {
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
         }
-        .menuStyle(.borderlessButton)
+        .borderlessMenuStyle()
         .fixedSize()
         .help("Open, add, import, rename, export, or delete iCloud workspaces")
         .accessibilityLabel("iCloud Workspaces")
@@ -55,7 +60,7 @@ struct SidebarWorkspacesMenu: View {
 }
 
 /// Open… and Open Recent.
-struct SidebarOpenMenu: View {
+private struct SidebarOpenMenu: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
@@ -73,7 +78,7 @@ struct SidebarOpenMenu: View {
         } label: {
             Image(systemName: "folder")
         }
-        .menuStyle(.borderlessButton)
+        .borderlessMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Open a folder or Markdown files")
@@ -85,7 +90,7 @@ struct SidebarOpenMenu: View {
 /// Settings ▸ iCloud.
 struct SidebarSyncStatus: View {
     let model: WorkspaceWindowModel
-    @Environment(\.openWindow) private var openWindow
+    let openSettings: () -> Void
 
     var body: some View {
         let sync = model.services.iCloud
@@ -93,7 +98,7 @@ struct SidebarSyncStatus: View {
             let description = Self.description(of: sync)
             Button {
                 model.services.settingsWindow.show(.iCloud)
-                openWindow(id: SettingsWindow.id)
+                openSettings()
             } label: {
                 Image(systemName: Self.symbol(for: sync))
             }
