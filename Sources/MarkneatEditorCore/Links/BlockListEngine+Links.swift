@@ -1,20 +1,17 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
-import SwiftUI
 
 /// Links: ⌘K (Insert ▸ Link…) edits the link at the caret or selection, or makes one, in a card over the document
 /// (`LinkCard`), which takes the keyboard; a click on a link shows its card too, leaving the keyboard in the text, and
 /// ⌘-click opens the link itself (`EditorController.onOpenLink`).
-extension BlockListView {
+extension BlockListEngine {
     /// The card being shown: what it edits (leaf `leaf`'s text in `range`, empty at a caret, where a new link's text
     /// goes; the link already there, if any), and its view.
-    struct LinkCardSession {
-        let host: NSView
+    package struct LinkCardSession {
+        package let overlay: any ListOverlay
         let leaf: Int
         let block: BlockID
         let range: Range<Int>
-        let existing: LinkSpec?
+        package let existing: LinkSpec?
         /// The text the link is in as the card opened (its paragraph's, or table cell's, and where that starts), which a
         /// change under it (a Replace from the find bar) leaves stale.
         let text: String
@@ -28,11 +25,11 @@ extension BlockListView {
     }
 
     /// ⌘K: the card for the link at the caret or the selection, or for a new one over the selection (or at the caret).
-    func editLink() {
-        commitMarkedText()
-        guard let leafIndex = linkableLeaf(), let range = engine.commandRange(),
-              let text = engine.shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) else {
-            NSSound.beep()
+    package func editLink() {
+        host.commitMarkedText()
+        guard let leafIndex = linkableLeaf(), let range = commandRange(),
+              let text = shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) else {
+            host.beep()
             return
         }
         let selected = range.start.offset..<range.end.offset
@@ -47,18 +44,18 @@ extension BlockListView {
     /// The paragraph or heading the caret or selection is in, or the table row it's in within one cell: the only text a
     /// link can be in. Finding the cell reads the row, which a menu asks about as it opens: past `isTooLongToValidate`,
     /// it says a link can go there, and ⌘K beeps if it can't.
-    func linkableLeaf() -> Int? {
-        guard isEditable, engine.blockSelection == nil, let document = engine.document, let range = engine.commandRange(),
+    package func linkableLeaf() -> Int? {
+        guard isEditable, blockSelection == nil, let document, let range = commandRange(),
               range.start.index == range.end.index,
-              engine.segmented[document.leaves[range.start.index].id] == nil else {
+              segmented[document.leaves[range.start.index].id] == nil else {
             return nil
         }
         let leafIndex = range.start.index
         let kind = document.leaves[leafIndex].kind
         guard BlockListEngine.isInline(kind)
             || (BlockListEngine.holdsCells(kind)
-                && (engine.isTooLongToValidate(leafIndex)
-                    || engine.shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
+                && (isTooLongToValidate(leafIndex)
+                    || shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
             return nil
         }
         return leafIndex
@@ -66,39 +63,44 @@ extension BlockListView {
 
     /// A click, with no drag, on a link's text in `view`: its card shows, the caret staying where the click put it, and
     /// the keyboard in the text (`isLinkCardPassive`).
-    func clickedLink(in view: TextBlockView, at offset: Int) {
-        guard isEditable, window?.firstResponder === view, view.selectedRange().length == 0, view.link(at: offset) != nil,
-              let document = engine.document, let item = engine.item(of: view) else {
+    package func clickedLink(in view: any BlockTextHosting, at offset: Int) {
+        guard isEditable, host.hasKeyboard(view), view.textSelection.length == 0, view.link(at: offset) != nil,
+              let document, let item = item(of: view) else {
             return
         }
-        let leafIndex = engine.index.leaf(ofItem: item)
+        let leafIndex = index.leaf(ofItem: item)
         // A split block's card would follow its first segment.
-        guard engine.segmented[document.leaves[leafIndex].id] == nil, let text = engine.shownInlineText(of: leafIndex, covering: offset..<offset),
+        guard segmented[document.leaves[leafIndex].id] == nil, let text = shownInlineText(of: leafIndex, covering: offset..<offset),
               let found = text.content.link(at: offset - text.start), found.range.contains(offset - text.start) else {
             return
         }
-        let caret = BlockListEngine.modelOffset(view.selectedRange().location, in: view)
+        let caret = BlockListEngine.modelOffset(view.textSelection.location, in: view)
         showLinkCard(leaf: leafIndex, range: text.leaf(found.range), existing: found.link, selected: caret..<caret, takingKeyboard: false)
     }
 
+    package func closeOverlays() {
+        closeLinkCard()
+        closeSlashMenu()
+    }
+
     /// The link card and the slash menu, over the text, as the caret or selection moves.
-    func overlaysFollowSelection() {
+    package func overlaysFollowSelection() {
         linkCardFollowSelection()
         slashMenuFollowSelection()
     }
 
     /// A card a click showed, which left the keyboard in the text, goes once the caret leaves its link, or a selection
     /// reaches past it.
-    func linkCardFollowSelection() {
+    private func linkCardFollowSelection() {
         guard let card = linkCard, isLinkCardPassive else {
             return
         }
-        guard let view = window?.firstResponder as? TextBlockView, let item = engine.item(of: view),
-              engine.index.leaf(ofItem: item) == card.leaf else {
+        guard let view = host.keyboardView, let item = item(of: view),
+              index.leaf(ofItem: item) == card.leaf else {
             closeLinkCard()
             return
         }
-        let range = view.selectedRange()
+        let range = view.textSelection
         let start = BlockListEngine.modelOffset(range.location, in: view)
         let end = BlockListEngine.modelOffset(NSMaxRange(range), in: view)
         if start < card.range.lowerBound || end > card.range.upperBound {
@@ -116,7 +118,7 @@ extension BlockListView {
 
     /// Whether the card shows as a click leaves it, its fields never having had the keyboard: once one has (⌘K, or a
     /// click into one), the card holds what's typed there, wherever the keyboard goes next.
-    var isLinkCardPassive: Bool {
+    package var isLinkCardPassive: Bool {
         guard let card = linkCard else {
             return false
         }
@@ -124,15 +126,12 @@ extension BlockListView {
     }
 
     /// Whether the card's fields have the keyboard.
-    var linkCardHasKeyboard: Bool {
-        guard let card = linkCard, let responder = window?.firstResponder as? NSView else {
-            return false
-        }
-        return responder.isDescendant(of: card.host)
+    package var linkCardHasKeyboard: Bool {
+        linkCard?.overlay.hasKeyboard == true
     }
 
     /// ⌘-click on a link's text in `view`: the app opens it. Returns whether there was a link there.
-    func openLink(at offset: Int, in view: TextBlockView) -> Bool {
+    package func openLink(at offset: Int, in view: any BlockTextHosting) -> Bool {
         guard let link = view.link(at: offset) else {
             return false
         }
@@ -142,7 +141,7 @@ extension BlockListView {
 
     private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?, selected: Range<Int>, takingKeyboard: Bool) {
         closeLinkCard()
-        guard let document = engine.document, let shown = engine.shownInlineText(of: leafIndex, covering: range) else {
+        guard let document, let shown = shownInlineText(of: leafIndex, covering: range) else {
             return
         }
         let content = shown.content
@@ -166,11 +165,9 @@ extension BlockListView {
             onCancel: { [weak self] in self?.closeLinkCard(returningCaret: true) },
             onFocus: { [weak self] in self?.linkCard?.tookKeyboard = true }
         )
-        let host = NSHostingView(rootView: card)
-        host.setFrameSize(host.fittingSize)
-        addSubview(host)
+        let overlay = host.showOverlay(card)
         linkCard = LinkCardSession(
-            host: host,
+            overlay: overlay,
             leaf: leafIndex,
             block: document.leaves[leafIndex].id,
             range: range,
@@ -183,33 +180,25 @@ extension BlockListView {
             // From here, not the card's own focus as it appears, which SwiftUI was seen not to give (the pointer resting
             // where a card just showed a tooltip): its field is the first, where it takes a new link's text, or else
             // the address.
-            host.layoutSubtreeIfNeeded()
-            let fields = Self.textFields(in: host).filter(\.isEditable)
-            if let field = text.isEmpty ? fields.first : fields.last {
-                window?.makeFirstResponder(field)
-            }
+            overlay.focusField(last: !text.isEmpty)
             // Read before the assignment, which holds `linkCard` while it runs.
             let tookKeyboard = linkCardHasKeyboard
             linkCard?.tookKeyboard = tookKeyboard
         } else {
-            announceCard(host, destination: existing?.destination ?? "")
+            announceCard(overlay, destination: existing?.destination ?? "")
         }
         positionLinkCard()
     }
 
-    /// Tells VoiceOver of the card a click showed, in `host`: its fields are VoiceOver's to find, but the keyboard stayed
+    /// Tells VoiceOver of the card a click showed, `overlay`: its fields are VoiceOver's to find, but the keyboard stayed
     /// in the text. Once the click's own notices are read, while the card still shows.
-    private func announceCard(_ host: NSView, destination: String) {
+    private func announceCard(_ overlay: any ListOverlay, destination: String) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, linkCard?.host === host else {
+            guard let self, linkCard?.overlay === overlay else {
                 return
             }
-            announce(destination.isEmpty ? "Link card. Command-K edits the link." : "Link card, \(destination). Command-K edits the link.")
+            host.announce(destination.isEmpty ? "Link card. Command-K edits the link." : "Link card, \(destination). Command-K edits the link.")
         }
-    }
-
-    private static func textFields(in view: NSView) -> [NSTextField] {
-        (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(textFields(in:))
     }
 
     /// Keeps the card beside its link's text as the blocks move (below it, or above when there's no room). Its block
@@ -221,60 +210,57 @@ extension BlockListView {
         guard let card = linkCard else {
             return
         }
-        guard let document = engine.document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
-              let view = engine.mounted[engine.index.firstItem(ofLeaf: card.leaf)]?.view.textBlock else {
+        guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
+              let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view else {
             let hadKeyboard = linkCardHasKeyboard
             closeLinkCard()
             if hadKeyboard {
-                window?.makeFirstResponder(canvas)
+                host.giveKeyboardToCanvas()
             }
             return
         }
         let location = BlockListEngine.viewLocation(card.range.lowerBound, in: view)
-        let anchor = convert(engine.caretRect(in: view, at: location), from: canvas)
+        let anchor = caretRect(in: view, at: location)
         // What shows is below the find bar, while it's over the top.
-        var visible = contentView.frame
-        visible.size.height -= contentView.contentInsets.top
-        if isFlipped {
-            visible.origin.y += contentView.contentInsets.top
-        }
-        let end = convert(engine.caretRect(in: view, at: BlockListEngine.viewLocation(card.range.upperBound, in: view)), from: canvas)
+        var visible = host.viewport
+        visible.origin.y += host.viewportInsets.top
+        visible.size.height -= host.viewportInsets.top
+        let end = caretRect(in: view, at: BlockListEngine.viewLocation(card.range.upperBound, in: view))
         guard !isLinkCardPassive || anchor.union(end).intersects(visible) else {
             closeLinkCard()
             return
         }
-        let size = card.host.frame.size
+        let size = card.overlay.size
         let gap: CGFloat = 6
-        var origin = NSPoint(x: anchor.minX - 12, y: isFlipped ? anchor.maxY + gap : anchor.minY - gap - size.height)
-        let below = isFlipped ? origin.y + size.height <= visible.maxY : origin.y >= visible.minY
-        if !below {
-            origin.y = isFlipped ? anchor.minY - gap - size.height : anchor.maxY + gap
+        var origin = CGPoint(x: anchor.minX - 12, y: anchor.maxY + gap)
+        if origin.y + size.height > visible.maxY {
+            origin.y = anchor.minY - gap - size.height
         }
-        origin.x = min(max(origin.x, bounds.minX + 8), bounds.maxX - size.width - 8)
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
         origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
-        card.host.setFrameOrigin(origin)
+        host.place(card.overlay, at: CGRect(origin: origin, size: size))
     }
 
     /// Takes the card away; `returningCaret`, the keyboard goes back to the text it was opened from, selecting what
     /// was selected there then.
-    func closeLinkCard(returningCaret: Bool = false) {
+    package func closeLinkCard(returningCaret: Bool = false) {
         guard let card = linkCard else {
             return
         }
         linkCard = nil
-        card.host.removeFromSuperview()
+        card.overlay.removeFromSuperview()
         if returningCaret {
             if card.selected.isEmpty {
-                engine.placeCaret(at: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound))
+                placeCaret(at: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound))
             } else {
                 // Scrolled into view, as `BlockListEngine.placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
-                engine.reveal(engine.index.firstItem(ofLeaf: card.leaf))
-                select(
+                reveal(index.firstItem(ofLeaf: card.leaf))
+                host.select(
                     anchor: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
                     focus: DocumentPosition(index: card.leaf, offset: card.selected.upperBound)
                 )
-                if let view = engine.mounted[engine.index.firstItem(ofLeaf: card.leaf)]?.view.textBlock {
-                    view.scrollRangeToVisible(view.selectedRange())
+                if let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view {
+                    view.scrollListToShow(view.textSelection)
                 }
             }
         }
@@ -289,13 +275,13 @@ extension BlockListView {
         let hadKeyboard = linkCardHasKeyboard
         closeLinkCard()
         let refuse = { [self] in
-            NSSound.beep()
+            host.beep()
             if hadKeyboard {
-                window?.makeFirstResponder(canvas)
+                host.giveKeyboardToCanvas()
             }
         }
-        guard let document = engine.document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
-              let shown = engine.shownInlineText(of: card.leaf, covering: card.range), shown.content.text == card.text,
+        guard let document, card.leaf < document.leaves.count, document.leaves[card.leaf].id == card.block,
+              let shown = shownInlineText(of: card.leaf, covering: card.range), shown.content.text == card.text,
               shown.start == card.textStart else {
             refuse()
             return
@@ -315,12 +301,12 @@ extension BlockListView {
         // Done with nothing changed changes nothing: setting the link would write it afresh, a reference or `<…>` one
         // as an inline link.
         if destination != nil, let existing = card.existing, existing.destination == address, (text ?? "").isEmpty || text == original {
-            engine.placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
+            placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
             return
         }
-        engine.commitStructural(touching: card.leaf, named: "Link", changing: [card.leaf]) { document in
+        commitStructural(touching: card.leaf, named: "Link", changing: [card.leaf]) { document in
             // The card's range is in the view's offsets.
-            engine.reconcile([card.leaf], in: &document)
+            reconcile([card.leaf], in: &document)
             guard !address.isEmpty else {
                 document.setLink(nil, in: card.range, at: card.leaf)
                 return
@@ -333,39 +319,14 @@ extension BlockListView {
                 document.setLink(address, in: card.range, at: card.leaf)
             }
         }
-        engine.placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
+        placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
     }
 }
 
-extension NSTextView {
-    /// The character under `event`'s point, when the point is on one (not past a line's end): a block's, or source
-    /// mode's.
-    func characterIndex(under event: NSEvent) -> Int? {
-        characterIndex(at: convert(event.locationInWindow, from: nil))
-    }
-
-    /// The character drawn at `point`, in the view.
-    func characterIndex(at point: NSPoint) -> Int? {
-        guard let layoutManager, let textContainer, let storage = textStorage, storage.length > 0 else {
-            return nil
-        }
-        var point = point
-        point.x -= textContainerOrigin.x
-        point.y -= textContainerOrigin.y
-        let glyph = layoutManager.glyphIndex(for: point, in: textContainer, fractionOfDistanceThroughGlyph: nil)
-        // Not `numberOfGlyphs`, which would generate a whole long source file's glyphs.
-        guard layoutManager.isValidGlyphIndex(glyph),
-              layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point) else {
-            return nil
-        }
-        return layoutManager.characterIndexForGlyph(at: glyph)
-    }
-}
-
-extension TextBlockView {
+extension BlockTextHosting {
     /// The link the character at `offset` is in.
-    func link(at offset: Int) -> LinkSpec? {
-        guard let storage = textStorage, offset >= 0, offset < storage.length else {
+    package func link(at offset: Int) -> LinkSpec? {
+        guard let storage = blockStorage, offset >= 0, offset < storage.length else {
             return nil
         }
         for (key, value) in storage.attributes(at: offset, effectiveRange: nil) where SemanticAttributes.isSpanKey(key) {
@@ -377,7 +338,7 @@ extension TextBlockView {
     }
 }
 
-extension BlockListView {
+extension BlockListEngine {
     /// After an edit to a link's reference definition (its label, destination, or title), or one defining a note or
     /// leaving one undefined, shows the blocks that name the labels it changed anew, though the edit didn't touch them
     /// (notes too, which show them rendered), and drops kept renders, any of which may show the old links or markers:
@@ -385,38 +346,38 @@ extension BlockListView {
     /// for apart from links': `[ ^x]: /u` defines a link under a note's key. A block shown in segments is shown afresh, as
     /// an edit would show it (`apply`): its segments come from its text, read once. Returns `anchor` shifted past the
     /// items that changes.
-    package func reshowRelinked(
+    func reshowRelinked(
         from old: MarkdownDocument,
         to new: MarkdownDocument,
-        holding anchor: MarkneatEditorCore.Anchor?
-    ) -> MarkneatEditorCore.Anchor? {
+        holding anchor: Anchor?
+    ) -> Anchor? {
         let changed = ChangedLabels(new.references, from: old.references)
         guard !changed.isEmpty else {
             return anchor
         }
-        engine.renderCache.removeAll()
+        renderCache.removeAll()
         // A segmented block's items share one leaf, read once. A block already waiting to be shown afresh is gone
         // through too: its table's columns stay as they were until forgotten.
         var checked: [Int: Bool] = [:]
-        for (item, block) in engine.mounted {
-            let leaf = engine.index.leaf(ofItem: item)
+        for (item, block) in mounted {
+            let leaf = index.leaf(ofItem: item)
             let named = checked[leaf] ?? new.names(changed, at: leaf)
             checked[leaf] = named
             if named {
-                engine.mounted[item]?.generation = -1
+                mounted[item]?.generation = -1
                 // A row's cells may run wider or narrower now, and its table's columns with them.
-                _ = engine.forgetTableColumns(ofRow: block)
+                _ = forgetTableColumns(ofRow: block)
             }
         }
-        guard !engine.segmented.isEmpty else {
+        guard !segmented.isEmpty else {
             return anchor
         }
         let named = segmentedLeaves(in: new).filter { leaf in
             checked[leaf] ?? new.names(changed, at: leaf)
         }
         var anchor = anchor
-        for leaf in named.reversed() where engine.document?.leaves.isIdentical(to: new.leaves) == true {
-            anchor = engine.apply(new, from: new, start: leaf, through: leaf + 1, holding: .some(anchor))
+        for leaf in named.reversed() where document?.leaves.isIdentical(to: new.leaves) == true {
+            anchor = apply(new, from: new, start: leaf, through: leaf + 1, holding: .some(anchor))
         }
         return anchor
     }
@@ -427,8 +388,8 @@ extension BlockListView {
     private func segmentedLeaves(in document: MarkdownDocument) -> [Int] {
         var leaves: [Int] = []
         var lost: Set<BlockID> = []
-        for id in engine.segmented.keys {
-            if let hint = engine.segmentedLeafHints[id], hint < document.leaves.count, document.leaves[hint].id == id {
+        for id in segmented.keys {
+            if let hint = segmentedLeafHints[id], hint < document.leaves.count, document.leaves[hint].id == id {
                 leaves.append(hint)
             } else {
                 lost.insert(id)
@@ -437,7 +398,7 @@ extension BlockListView {
         if !lost.isEmpty {
             for (leafIndex, leaf) in document.leaves.enumerated() where lost.contains(leaf.id) {
                 leaves.append(leafIndex)
-                engine.segmentedLeafHints[leaf.id] = leafIndex
+                segmentedLeafHints[leaf.id] = leafIndex
             }
         }
         return leaves.sorted()

@@ -36,7 +36,7 @@ extension BlockListView {
         case #selector(MarkdownEditorActions.tableCommand(_:)):
             return EditorCommandTag.table(item.tag).map(engine.canApplyTableCommand) ?? false
         case #selector(MarkdownEditorActions.editLink(_:)):
-            return linkableLeaf() != nil
+            return engine.linkableLeaf() != nil
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
             return validateFindAction(item)
         default:

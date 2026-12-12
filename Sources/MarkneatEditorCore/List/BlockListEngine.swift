@@ -118,6 +118,8 @@ package final class BlockListEngine {
     package var keptPlace: KeptPlace?
     /// The front matter header over item 0, once a document has shown one (`BlockListEngine+FrontMatter.swift`).
     package var frontMatterHeader: FrontMatterHeaderSession?
+    package internal(set) var linkCard: LinkCardSession?
+    package internal(set) var slashMenu: SlashMenuSession?
     /// How the mounted blocks whose views show more text than the document holds line up with it, until the document
     /// next changes (`BlockListEngine+ShownOffsets.swift`).
     var shownDrifts: [BlockID: KnownDrift] = [:]

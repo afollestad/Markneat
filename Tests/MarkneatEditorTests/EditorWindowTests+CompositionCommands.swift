@@ -318,7 +318,7 @@ extension EditorWindowTests {
         try editing.clickText(0, ("Say `so` then mor" as NSString).length, ticks: ticks, slip: slip)
         #expect(editing.markdown == "Say `so` then [more](https://e.com).\n")
         #expect(editing.caret == DocumentPosition(index: 0, offset: ("Say so then mor" as NSString).length))
-        #expect(editing.list.linkCard != nil)
+        #expect(editing.list.engine.linkCard != nil)
     }
 
     /// A composition that began an empty block takes the block's placeholder out after it as it lands: a click on the

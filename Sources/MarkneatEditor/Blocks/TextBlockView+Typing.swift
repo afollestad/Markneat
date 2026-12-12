@@ -138,7 +138,7 @@ extension TextBlockView {
             // A space typed after `_x_` closes it, unless it made the paragraph another block.
             list?.engine.typedClosingCharacter(in: self)
         } else if text == "/" {
-            list?.typedSlash(in: self)
+            list?.engine.typedSlash(in: self)
         } else if InputRules.mayClose(text) {
             list?.engine.typedClosingCharacter(in: self)
         }
@@ -208,7 +208,7 @@ extension TextBlockView {
         let composed = landComposition(at: inserted)
         super.didChangeText()
         list?.engine.textDidChange(in: self, inserted: inserted, removed: pendingRemoval, composed: composed)
-        list?.slashMenuTextDidChange(in: self)
+        list?.engine.slashMenuTextDidChange(in: self)
         if !isUnmarking {
             list?.compositionDidChange(in: self)
         }

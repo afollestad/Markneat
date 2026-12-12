@@ -23,8 +23,8 @@ extension EditorWindowTests {
             #expect(editing.caret == DocumentPosition(index: 0, offset: offset))
         }
         try editing.clickText(0, long.utf16.count + 2)
-        #expect(editing.list.linkCard?.existing?.destination == "https://a.example")
-        editing.list.closeLinkCard()
+        #expect(editing.list.engine.linkCard?.existing?.destination == "https://a.example")
+        editing.list.engine.closeLinkCard()
         editing.place(0, 0)
         let view = try #require(editing.focused)
         let layoutManager = try #require(view.layoutManager)

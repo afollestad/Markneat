@@ -36,7 +36,7 @@ extension TextBlockView {
     }
 
     func editLink(_ sender: Any?) {
-        list?.editLink()
+        list?.engine.editLink()
     }
 
     func tableCommand(_ sender: Any?) {

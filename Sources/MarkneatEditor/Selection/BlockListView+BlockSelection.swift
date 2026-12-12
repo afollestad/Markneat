@@ -8,8 +8,8 @@ extension BlockListView {
     /// Esc in a block: what it closes or shows rendered again, nearest first; otherwise the block is selected whole.
     func escape(in view: TextBlockView) {
         // A link's card a click showed, the keyboard still in the text: it goes, the caret staying put.
-        if linkCard != nil {
-            closeLinkCard()
+        if engine.linkCard != nil {
+            engine.closeLinkCard()
             return
         }
         if isFindBarVisible {

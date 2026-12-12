@@ -80,7 +80,7 @@ extension BlockListView {
     /// The caret or selection moved, in a block or across blocks: VoiceOver hears of it (the canvas is the text area it
     /// reads), and so does the app, whose status bar counts what's selected.
     func selectionDidChange() {
-        overlaysFollowSelection()
+        engine.overlaysFollowSelection()
         postSelectionNotice()
         controller?.onSelectionChange?()
     }
@@ -98,8 +98,7 @@ extension BlockListView {
 
     /// A block took the keyboard (a click, the caret placed), so the list's selection is over.
     func blockDidTakeKeyboard(_ view: TextBlockView) {
-        closeLinkCard()
-        closeSlashMenu()
+        engine.closeOverlays()
         keyboardWillMove(to: view)
         // A Shift-click extends from the HTML source being edited, which stays showing for it.
         if !Self.isShiftClick(NSApp.currentEvent) {

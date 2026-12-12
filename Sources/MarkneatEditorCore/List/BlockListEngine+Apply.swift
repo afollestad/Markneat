@@ -57,7 +57,7 @@ extension BlockListEngine {
     ) -> Anchor? {
         selection = nil
         blockSelection = nil
-        host.closeClickedLinkCard()
+        closeClickedLinkCard()
         let delta = new.leaves.count - old.leaves.count
         let changed = changedLeaves(from: old, to: new, start: start, through: end)
         let oldEnd = changed.shownEnd
@@ -106,7 +106,7 @@ extension BlockListEngine {
         refreshChrome(ofItem: oldItems.lowerBound + entries.count, in: new)
         let shiftedAnchor = shifted(anchor, replacing: oldItems, with: entries.count)
         if held == nil {
-            tileBlocks(keeping: host.reshowRelinked(from: old, to: new, holding: shiftedAnchor))
+            tileBlocks(keeping: reshowRelinked(from: old, to: new, holding: shiftedAnchor))
         }
         return shiftedAnchor
     }

@@ -29,8 +29,6 @@ public final class BlockListView: NSScrollView {
     var pendingReplacements: [(range: NSRange, string: String)]?
     /// Incremental search's matches, in find's offsets, sorted: the canvas highlights those on screen.
     var findMatches: [NSRange] = []
-    var linkCard: LinkCardSession?
-    var slashMenu: SlashMenuSession?
     /// Set while a press is followed (`followPress`), which runs `afterPress` once it ends.
     var isFollowingPress = false
     var afterPress: [() -> Void] = []

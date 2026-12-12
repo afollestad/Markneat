@@ -268,7 +268,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         // ⌘-click opens a link, or goes between a footnote's marker and its note, wherever its text is, editable or not.
         if modifiers == .command, let list, let offset = characterIndex(under: event),
-           list.openLink(at: offset, in: self) || list.followFootnote(at: offset, in: self) {
+           list.engine.openLink(at: offset, in: self) || list.followFootnote(at: offset, in: self) {
             return
         }
         if modifiers == .control, showsDocumentMenu(for: event) {
@@ -285,7 +285,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             let carry = list.trackSelection(from: event, extending: extending)
             // A click (no drag) on a link shows its card, the keyboard staying here: found in the text the click saw.
             if !extending, let offset = composing ? composedOver.map(carry) : characterIndex(under: event) {
-                list.clickedLink(in: self, at: offset)
+                list.engine.clickedLink(in: self, at: offset)
             }
             return
         }

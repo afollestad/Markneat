@@ -10,7 +10,7 @@ extension BlockListEngine {
         // A composition still marked in another block (its view no longer has the keyboard) lands first, rather than
         // reaching the model raw through a split or merge that reads that block's text.
         host.commitMarkedText()
-        if host.performSlashMenuKey(command) {
+        if performSlashMenuKey(command) {
             return true
         }
         guard let document = document, let item = item(of: view) else {

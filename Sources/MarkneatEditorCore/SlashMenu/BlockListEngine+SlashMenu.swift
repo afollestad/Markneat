@@ -1,5 +1,3 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
@@ -7,42 +5,42 @@ import SwiftUI
 /// and in an empty table cell, what can go in one (a link, an image). ↑ and ↓ move the choice and Return takes it, the
 /// keyboard staying in the text; Esc, or any other way out of the `/` and its word, closes it. Choosing takes the `/`
 /// and its word away and makes the block, one undo step.
-extension BlockListView {
-    struct SlashMenuSession {
-        let host: NSView
-        let model: SlashMenuModel
+extension BlockListEngine {
+    package struct SlashMenuSession {
+        let overlay: any ListOverlay
+        package let model: SlashMenuModel
         let leaf: Int
         let block: BlockID
         /// The table cell it was opened in.
-        let column: Int?
+        package let column: Int?
         var items: [SlashItem]
     }
 
     /// A `/` typed (not pasted) as an empty paragraph's, or table cell's, whole text opens the menu.
-    func typedSlash(in view: TextBlockView) {
-        guard isEditable, !engine.isPastingText, engine.selection == nil, let document = engine.document, let item = engine.item(of: view) else {
+    package func typedSlash(in view: any BlockTextHosting) {
+        guard isEditable, !isPastingText, selection == nil, let document, let item = item(of: view) else {
             return
         }
-        let leafIndex = engine.index.leaf(ofItem: item)
+        let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
-        let caret = BlockListEngine.modelOffset(view.selectedRange().location, in: view)
+        let caret = BlockListEngine.modelOffset(view.textSelection.location, in: view)
         guard kind == .paragraph || BlockListEngine.holdsCells(kind), let text = document.inlineText(at: leafIndex, covering: caret..<caret),
               text.content.text == "/", text.content.spans.isEmpty else {
             return
         }
         closeSlashMenu()
         let model = SlashMenuModel()
-        let host = NSHostingView(rootView: SlashMenu(model: model, accent: Color(nsColor: theme.accent)))
-        addSubview(host)
-        slashMenu = SlashMenuSession(host: host, model: model, leaf: leafIndex, block: document.leaves[leafIndex].id, column: text.column, items: [])
+        let overlay = host.showOverlay(SlashMenu(model: model, accent: Color(platform: theme.accent)))
+        let id = document.leaves[leafIndex].id
+        slashMenu = SlashMenuSession(overlay: overlay, model: model, leaf: leafIndex, block: id, column: text.column, items: [])
         model.onChoose = { [weak self] row in self?.chooseSlashItem(row) }
         refreshSlashMenu(query: "")
     }
 
     /// The paragraph the menu was opened in changed: the menu narrows to what's typed after the `/`, or closes once the
     /// text no longer starts with it, holds a space, or matches nothing.
-    func slashMenuTextDidChange(in view: TextBlockView) {
-        guard let menu = slashMenu, let document = engine.document, let item = engine.item(of: view), engine.index.leaf(ofItem: item) == menu.leaf,
+    package func slashMenuTextDidChange(in view: any BlockTextHosting) {
+        guard let menu = slashMenu, let document, let item = item(of: view), index.leaf(ofItem: item) == menu.leaf,
               let content = document.inlineText(at: menu.leaf, column: menu.column)?.content else {
             return
         }
@@ -57,7 +55,7 @@ extension BlockListView {
     /// A key while the menu shows: ↑ and ↓ move the choice, Return and Tab take it (in a table cell, Tab is the table's
     /// and closes it), Esc closes the menu. Returns whether the key was the menu's; any other key but Backspace (which
     /// narrows it again) closes it and goes on.
-    package func performSlashMenuKey(_ command: EditorCommand) -> Bool {
+    func performSlashMenuKey(_ command: EditorCommand) -> Bool {
         guard let menu = slashMenu else {
             return false
         }
@@ -90,9 +88,9 @@ extension BlockListView {
         guard let menu = slashMenu, let column = menu.column else {
             return
         }
-        let view = window?.firstResponder as? TextBlockView
-        let caret = view?.selectedRange()
-        if let view, let caret, caret.length == 0 || view.hasMarkedText(), engine.item(of: view).map({ engine.index.leaf(ofItem: $0) }) == menu.leaf,
+        let view = host.keyboardView
+        let caret = view?.textSelection
+        if let view, let caret, caret.length == 0 || view.hasMarkedText(), item(of: view).map({ index.leaf(ofItem: $0) }) == menu.leaf,
            view.cell(at: caret.location)?.column == column {
             return
         }
@@ -104,7 +102,7 @@ extension BlockListView {
             return
         }
         slashMenu = nil
-        menu.host.removeFromSuperview()
+        menu.overlay.removeFromSuperview()
     }
 
     /// Keeps the menu under the paragraph's start as the blocks move, or closes it once the paragraph is gone.
@@ -112,26 +110,26 @@ extension BlockListView {
         guard let menu = slashMenu else {
             return
         }
-        guard let document = engine.document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
-              let view = engine.mounted[engine.index.firstItem(ofLeaf: menu.leaf)]?.view.textBlock else {
+        guard let document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
+              let view = mounted[index.firstItem(ofLeaf: menu.leaf)]?.view else {
             closeSlashMenu()
             return
         }
         let start = menu.column.flatMap { view.cellRanges.indices.contains($0) ? view.cellRanges[$0].location : nil } ?? 0
-        let anchor = convert(engine.caretRect(in: view, at: start), from: canvas)
+        let anchor = caretRect(in: view, at: start)
         let size = SlashMenu.size(rows: menu.model.rows.count)
         let gap: CGFloat = 4
-        var origin = NSPoint(x: anchor.minX, y: isFlipped ? anchor.maxY + gap : anchor.minY - gap - size.height)
-        let fitsBelow = isFlipped ? origin.y + size.height <= bounds.maxY : origin.y >= bounds.minY
-        if !fitsBelow {
-            origin.y = isFlipped ? anchor.minY - gap - size.height : anchor.maxY + gap
+        let bounds = host.viewport
+        var origin = CGPoint(x: anchor.minX, y: anchor.maxY + gap)
+        if origin.y + size.height > bounds.maxY {
+            origin.y = anchor.minY - gap - size.height
         }
         origin.x = min(max(origin.x, bounds.minX + 8), bounds.maxX - size.width - 8)
-        menu.host.frame = NSRect(origin: origin, size: size)
+        host.place(menu.overlay, at: CGRect(origin: origin, size: size))
     }
 
     private func refreshSlashMenu(query: String) {
-        guard var menu = slashMenu, let document = engine.document else {
+        guard var menu = slashMenu, let document else {
             return
         }
         let items = SlashItem.all.filter { item in
@@ -140,7 +138,7 @@ extension BlockListView {
             }
             // A cell holds a line of text, which takes a link or an image.
             if menu.column != nil {
-                return item == .insert(.link) || (item == .insert(.image) && canInsertImages)
+                return item == .insert(.link) || (item == .insert(.image) && host.canInsertImages)
             }
             switch item {
             case .style(let style):
@@ -148,9 +146,9 @@ extension BlockListView {
             case .insert(.link):
                 return true
             case .insert(.image):
-                return canInsertImages
+                return host.canInsertImages
             case .insert(let command) where command == .frontMatter || command == .tags:
-                return engine.canBeginFrontMatter(command)
+                return canBeginFrontMatter(command)
             case .insert(let command):
                 return document.canInsert(command, at: menu.leaf)
             }
@@ -175,14 +173,14 @@ extension BlockListView {
         closeSlashMenu()
         let item = menu.items[row]
         // Still the `/` and its word: a Replace from the find bar can change the paragraph under the menu.
-        guard let document = engine.document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
+        guard let document, menu.leaf < document.leaves.count, document.leaves[menu.leaf].id == menu.block,
               let text = document.inlineText(at: menu.leaf, column: menu.column), text.content.text.hasPrefix("/"),
               !text.content.text.contains(where: \.isWhitespace) else {
             return
         }
         let leafIndex = menu.leaf
         var caret: DocumentPosition? = DocumentPosition(index: leafIndex, offset: text.start)
-        let committed = engine.commitStructural(touching: leafIndex, named: item.title, diffing: true) { document in
+        let committed = commitStructural(touching: leafIndex, named: item.title, diffing: true) { document in
             document.replaceInlineText(text, at: leafIndex, with: .empty)
             // Where the cell starts in the document committed to: a save since the `/` can have trimmed a cell before it.
             caret = DocumentPosition(index: leafIndex, offset: document.inlineText(at: leafIndex, column: menu.column)?.start ?? text.start)
@@ -198,14 +196,14 @@ extension BlockListView {
         guard committed, let caret else {
             return
         }
-        engine.placeCaret(at: caret)
+        placeCaret(at: caret)
         switch item {
         case .insert(.link):
             editLink()
         case .insert(.image):
-            chooseImagesToInsert()
+            host.chooseImagesToInsert()
         case .insert(let command) where command == .frontMatter || command == .tags:
-            engine.beginFrontMatter(command)
+            beginFrontMatter(command)
         default:
             break
         }
@@ -213,17 +211,17 @@ extension BlockListView {
 }
 
 /// What the slash menu offers: the blocks an empty paragraph can become, and those it can make in its place.
-enum SlashItem: Equatable {
+package enum SlashItem: Equatable {
     case style(BlockStyle)
     case insert(InsertCommand)
 
-    static let all: [SlashItem] = [
+    package static let all: [SlashItem] = [
         .style(.heading(1)), .style(.heading(2)), .style(.heading(3)), .style(.bulletedList), .style(.numberedList), .style(.taskList),
         .style(.quote), .style(.codeBlock), .insert(.table), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter),
         .insert(.tags)
     ]
 
-    var title: String {
+    package var title: String {
         switch self {
         case .style(let style):
             style.title
@@ -236,7 +234,7 @@ enum SlashItem: Equatable {
         }
     }
 
-    var symbol: String {
+    package var symbol: String {
         switch self {
         case .style(.heading(let level)):
             ["textformat.size.larger", "textformat.size", "textformat.size.smaller"][min(max(level, 1), 3) - 1]
@@ -257,15 +255,8 @@ enum SlashItem: Equatable {
         }
     }
 
-    var insertCommand: InsertCommand? {
-        if case .insert(let command) = self {
-            return command
-        }
-        return nil
-    }
-
     /// Whether `query`, what's typed after the `/`, names this item: the start of a word of its title or of a keyword.
-    func matches(_ query: String) -> Bool {
+    package func matches(_ query: String) -> Bool {
         let query = query.lowercased()
         guard !query.isEmpty else {
             return true

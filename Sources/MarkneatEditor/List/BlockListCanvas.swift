@@ -102,7 +102,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     override func becomeFirstResponder() -> Bool {
-        list?.closeOverlays()
+        list?.engine.closeOverlays()
         list?.keyboardWillMove(to: self)
         highlightNeedsDisplay()
         return super.becomeFirstResponder()
@@ -223,7 +223,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     func editLink(_ sender: Any?) {
-        list?.editLink()
+        list?.engine.editLink()
     }
 
     func tableCommand(_ sender: Any?) {

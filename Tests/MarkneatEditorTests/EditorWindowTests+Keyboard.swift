@@ -20,8 +20,8 @@ extension EditorWindowTests {
         #expect(editing.controller.keyboard == .text)
 
         editing.place(0, 6)
-        editing.list.editLink()
-        let card = try #require(editing.list.linkCard?.host)
+        editing.list.engine.editLink()
+        let card = try #require(editing.list.engine.linkCard?.overlay as? NSView)
         card.layoutSubtreeIfNeeded()
         let cardField = try #require(Self.firstView(NSTextField.self, in: card))
         #expect(editing.window.makeFirstResponder(cardField))

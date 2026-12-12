@@ -25,23 +25,23 @@ extension EditorWindowTests {
         let editing = Editing("| Name | Site |\n| - | - |\n| apples | shop |\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 2, offset: 7), focus: DocumentPosition(index: 2, offset: 11))
-        editing.list.editLink()
-        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        editing.list.engine.editLink()
+        let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("shop", "https://shop.example")
         #expect(editing.markdown == "| Name | Site |\n| - | - |\n| apples | [shop](https://shop.example) |\n")
 
         editing.place(2, 9)
-        editing.list.editLink()
-        #expect(editing.list.linkCard?.existing?.destination == "https://shop.example")
-        let edit = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        editing.list.engine.editLink()
+        #expect(editing.list.engine.linkCard?.existing?.destination == "https://shop.example")
+        let edit = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         edit.rootView.onApply("store", "https://shop.example")
         #expect(editing.markdown == "| Name | Site |\n| - | - |\n| apples | [store](https://shop.example) |\n")
         try editing.clickText(2, 9)
-        #expect(editing.list.isLinkCardPassive)
-        editing.list.closeLinkCard()
+        #expect(editing.list.engine.isLinkCardPassive)
+        editing.list.engine.closeLinkCard()
 
         editing.list.select(anchor: DocumentPosition(index: 2, offset: 3), focus: DocumentPosition(index: 2, offset: 9))
-        #expect(editing.list.linkableLeaf() == nil)
+        #expect(editing.list.engine.linkableLeaf() == nil)
 
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
@@ -70,8 +70,8 @@ extension EditorWindowTests {
             #expect(view.selectionRange(forProposedRange: NSRange(location: offset, length: 0), granularity: .selectByParagraph) == cells[column])
         }
         view.setSelectedRange(view.selectionRange(forProposedRange: NSRange(location: 2, length: 0), granularity: .selectByParagraph))
-        editing.list.editLink()
-        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        editing.list.engine.editLink()
+        let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("apples", "https://apples.example")
         #expect(editing.markdown == "| [apples](https://apples.example) | shop |\n| - | - |\n")
 
@@ -108,29 +108,29 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(2, 2)
         editing.type("/")
-        let menu = try #require(editing.list.slashMenu)
+        let menu = try #require(editing.list.engine.slashMenu)
         #expect(menu.column == 1)
         #expect(menu.model.rows.map(\.title) == ["Link"])
         editing.press(#selector(NSResponder.insertNewline(_:)))
-        #expect(editing.list.slashMenu == nil)
-        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        #expect(editing.list.engine.slashMenu == nil)
+        let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("site", "https://site.example")
         #expect(editing.markdown == "| a | b |\n| - | - |\n| c | [site](https://site.example) |\n")
 
         editing.place(0, 4)
         editing.press(#selector(NSResponder.deleteBackward(_:)))
         editing.type("/")
-        #expect(editing.list.slashMenu?.column == 1)
+        #expect(editing.list.engine.slashMenu?.column == 1)
         // An input method's clause selected in the cell keeps it; the caret leaving the cell closes it.
         let view = try #require(editing.focused)
         let none = NSRange(location: NSNotFound, length: 0)
         view.setMarkedText("りんく", selectedRange: NSRange(location: 0, length: 3), replacementRange: none)
-        #expect(editing.list.slashMenu != nil)
+        #expect(editing.list.engine.slashMenu != nil)
         view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
         view.unmarkText()
-        #expect(editing.list.slashMenu != nil)
+        #expect(editing.list.engine.slashMenu != nil)
         editing.focused?.setSelectedRange(NSRange(location: 0, length: 0))
-        #expect(editing.list.slashMenu == nil)
+        #expect(editing.list.engine.slashMenu == nil)
         #expect(editing.markdown.hasPrefix("| a | / |\n"))
     }
 
@@ -234,10 +234,10 @@ extension EditorWindowTests {
         editing.type(" ")
         editing.press(#selector(NSResponder.insertTab(_:)))
         editing.type("/")
-        #expect(editing.list.slashMenu?.column == 1)
+        #expect(editing.list.engine.slashMenu?.column == 1)
         session = MarkdownSerializer.serialize(session).document
         editing.press(#selector(NSResponder.insertNewline(_:)))
-        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("L", "https://l.example")
         #expect(String(utf8: MarkdownSerializer.serialize(session).bytes) == "| a | b | c |\n| - | - | - |\n| x  | [L](https://l.example) | z |\n")
     }
@@ -249,9 +249,9 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(2, 0)
         editing.type("/")
-        #expect(editing.list.slashMenu != nil)
+        #expect(editing.list.engine.slashMenu != nil)
         editing.press(#selector(NSResponder.insertTab(_:)))
-        #expect(editing.list.slashMenu == nil)
+        #expect(editing.list.engine.slashMenu == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 2, length: 1))
         #expect(editing.markdown == "| a | b |\n| - | - |\n| / | c |\n")
     }

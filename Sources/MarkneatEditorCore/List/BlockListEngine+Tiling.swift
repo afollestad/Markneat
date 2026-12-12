@@ -145,7 +145,7 @@ extension BlockListEngine {
         }
         // A link's card follows its block (`positionLinkCard()`), and would close with it, losing what's typed in it, as
         // the header would with what's typed in its inputs.
-        let card = host.linkCardLeaf.map { index.firstItem(ofLeaf: $0) }
+        let card = linkCard.map { index.firstItem(ofLeaf: $0.leaf) }
         let header = frontMatterHeaderHasKeyboard ? 0 : nil
         for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf)
             && item != card && item != header {
@@ -390,6 +390,8 @@ extension BlockListEngine {
         host.setChrome(Self.joiningQuoteBars(chrome))
         positionFrontMatterHeader(geometry)
         host.didPlaceBlocks(geometry)
+        positionLinkCard()
+        positionSlashMenu()
     }
 
     /// Gives the index the column's width, as it changes: heights measured off screen rescale to it, but a table's

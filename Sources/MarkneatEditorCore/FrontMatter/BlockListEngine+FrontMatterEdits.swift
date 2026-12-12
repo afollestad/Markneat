@@ -121,7 +121,7 @@ extension BlockListEngine {
     }
 
     package func frontMatterInputTookKeyboard() {
-        host.closeOverlays()
+        closeOverlays()
         concealSource(unlessShowing: nil)
         selection = nil
         blockSelection = nil

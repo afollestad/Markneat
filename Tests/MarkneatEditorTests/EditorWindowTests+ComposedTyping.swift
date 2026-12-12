@@ -456,10 +456,10 @@ extension EditorWindowTests {
         let editing = Editing("See [the docs](https://a.example) here.\n")
         defer { editing.close() }
         try editing.clickText(0, 6)
-        #expect(editing.list.isLinkCardPassive)
+        #expect(editing.list.engine.isLinkCardPassive)
         let view = try #require(editing.focused)
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: Self.nowhere)
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.focused === view)
         view.insertText("可", replacementRange: Self.nowhere)
         #expect(editing.markdown == "See [th可e docs](https://a.example) here.\n")

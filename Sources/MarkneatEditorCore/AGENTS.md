@@ -15,6 +15,7 @@
 - **Size a table row's columns only through `BlockListEngine.tableLayout(ofLeaf:width:)`**, rendering, measuring, and refitting alike: each row is its own block, so rows given widths any other way stop lining up.
 - **Clamp scroll positions to `BlockListEngine.scrollLimits`, never to zero.** The find bar's top inset starts them above the canvas, and a zero clamp hides the document's top under the bar.
 - **Convert a block view's offsets only through `Selection/BlockListEngine+ShownOffsets.swift`, mounting the block first: `modelPosition(ofShown:)`/`shownPosition(ofModel:)` for `DocumentText`'s (find, VoiceOver), `contentPosition(ofShown:)`/`shownPosition(ofContent:)` for a document position's.** A block can show more than its model; the parser measures some leaves short of their content.
+- **Give a SwiftUI overlay over the blocks (`LinkCard`, `SlashMenu`) key equivalents only while one of its own fields has focus, and give a field the keyboard through its host (`ListOverlay.focusField`).** A `.keyboardShortcut` reaches it from the text too, and `@FocusState` set on appear doesn't always take.
 
 ## Images
 

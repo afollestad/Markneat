@@ -8,7 +8,7 @@ extension BlockListView {
     func insertBlock(_ command: InsertCommand) {
         switch command {
         case .link:
-            editLink()
+            engine.editLink()
         case .image:
             chooseImagesToInsert()
         case .footnote:
@@ -22,7 +22,7 @@ extension BlockListView {
         switch command {
         case .link, .footnote:
             // A marker goes where a link's text can.
-            linkableLeaf() != nil
+            engine.linkableLeaf() != nil
         case .image:
             canInsertImages
         default:

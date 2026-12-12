@@ -103,7 +103,7 @@ extension BlockListView {
     }
 
     /// Whether Insert ▸ Image… can put images where the caret is.
-    var canInsertImages: Bool {
+    package var canInsertImages: Bool {
         takesImages && controller?.chooseImages != nil
     }
 
@@ -125,7 +125,7 @@ extension BlockListView {
 
     /// Asks for image files and puts them in at the caret, if the view still shows the file asked about: shown afresh
     /// meanwhile (a save reading it back, a reload) it still is, and the caret is back where it was.
-    func chooseImagesToInsert() {
+    package func chooseImagesToInsert() {
         guard canInsertImages, let controller, let choose = controller.chooseImages else {
             NSSound.beep()
             return

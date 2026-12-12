@@ -1,4 +1,5 @@
 import MarkneatKit
+import SwiftUI
 
 /// The list view an app shows `BlockListEngine` in: it owns the scrolling viewport, the canvas the blocks sit on, the
 /// pool of block views, and the keyboard, and hears what the engine changed.
@@ -73,8 +74,6 @@ package protocol BlockListHost: AnyObject {
     func announce(_ message: String)
     func scrollPage(down: Bool)
     func scrollToDocumentEdge(end: Bool)
-    /// Hands `command` to the slash menu while it shows, returning whether it was the menu's.
-    func performSlashMenuKey(_ command: EditorCommand) -> Bool
     /// Runs `work` now, or, while a press in the list is followed, once it ends.
     func runAfterPress(_ work: @escaping () -> Void)
 
@@ -85,11 +84,10 @@ package protocol BlockListHost: AnyObject {
     func select(anchor: DocumentPosition, focus: DocumentPosition)
 
     // What's shown over the blocks.
-    var linkCardLeaf: Int? { get }
-    func closeClickedLinkCard()
-    /// Closes the link card and the slash menu.
-    func closeOverlays()
-    func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor?
+    /// Floats `content` over the list at its fitting size, for `place(_:at:)` to frame.
+    func showOverlay<Content: View>(_ content: Content) -> any ListOverlay
+    /// Frames `overlay` at `frame`, in the canvas's coordinates.
+    func place(_ overlay: any ListOverlay, at frame: CGRect)
     /// A new front matter header on the canvas, hidden, whose controls do `actions`.
     func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting
     func checkSpelling(of view: any BlockTextHosting)
@@ -97,9 +95,23 @@ package protocol BlockListHost: AnyObject {
     func refreshImageTarget()
     /// Puts the pasteboard's images in at the caret, returning whether it held images, pasted or not.
     func pasteImages() -> Bool
+    /// Whether Insert ▸ Image… can put images where the caret is.
+    var canInsertImages: Bool { get }
+    /// Asks for image files and puts them in at the caret.
+    func chooseImagesToInsert()
 
     /// Where Copy and Paste go.
     var clipboard: any EditorPasteboard { get }
+}
+
+/// A SwiftUI view a host floats over the list: the link card, the slash menu.
+package protocol ListOverlay: AnyObject {
+    var size: CGSize { get }
+    /// Whether one of its fields has the keyboard.
+    var hasKeyboard: Bool { get }
+    /// Gives the keyboard to its first editable text field, or its last.
+    func focusField(last: Bool)
+    func removeFromSuperview()
 }
 
 /// A mounted block's text view: a TextKit 1 view over a storage of its own, reused from the host's pool.

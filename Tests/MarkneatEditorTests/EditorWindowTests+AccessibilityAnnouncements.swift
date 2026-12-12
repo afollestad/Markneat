@@ -72,8 +72,8 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 6)
         let view = try #require(editing.focused)
-        let told = await Self.announced(editing) { editing.list.clickedLink(in: view, at: 6) }
-        #expect(editing.list.linkCard != nil)
+        let told = await Self.announced(editing) { editing.list.engine.clickedLink(in: view, at: 6) }
+        #expect(editing.list.engine.linkCard != nil)
         #expect(told == "Link card, https://apple.com. Command-K edits the link.")
     }
 }

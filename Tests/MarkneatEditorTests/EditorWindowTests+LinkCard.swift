@@ -16,31 +16,31 @@ extension EditorWindowTests {
         let editing = Editing("See [the docs](https://a.example) here.\n")
         defer { editing.close() }
         try editing.clickText(0, 6)
-        #expect(editing.list.isLinkCardPassive)
+        #expect(editing.list.engine.isLinkCardPassive)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
         editing.type("x")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.markdown == "See [thxe docs](https://a.example) here.\n")
 
         // The caret moved within the link keeps the card; Esc then takes it away, the caret staying where it is now.
         try editing.clickText(0, 6)
         editing.press(#selector(NSResponder.moveRight(_:)))
-        #expect(editing.list.linkCard != nil)
+        #expect(editing.list.engine.linkCard != nil)
         try editing.settleLinkCard()
         try editing.key(53, "\u{1b}")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.list.engine.blockSelection == nil)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 7))
 
         try editing.clickText(0, 6)
         editing.press(#selector(NSResponder.moveToBeginningOfLine(_:)))
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
 
         // Return splits the paragraph, rather than pressing the card's Done.
         try editing.clickText(0, 6)
-        editing.list.linkCard?.host.layoutSubtreeIfNeeded()
+        (editing.list.engine.linkCard?.overlay as? NSView)?.layoutSubtreeIfNeeded()
         try editing.key(36, "\r")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.document.leaves.count == 2)
     }
 
@@ -51,20 +51,20 @@ extension EditorWindowTests {
         let editing = Editing("See [the docs](https://a.example) here.\n")
         defer { editing.close() }
         editing.place(0, 6)
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
-        #expect(editing.list.linkCardHasKeyboard)
+        #expect(editing.list.engine.linkCardHasKeyboard)
         try editing.key(53, "\u{1b}")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
 
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
         let field = try #require(editing.window.firstResponder as? NSTextView)
         field.selectAll(nil)
         field.insertText("https://b.example", replacementRange: field.selectedRange())
         try editing.key(36, "\r")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.markdown == "See [the docs](https://b.example) here.\n")
     }
 
@@ -76,33 +76,33 @@ extension EditorWindowTests {
         let editing = Editing("See [the docs](https://a.example) here.\n\n\(paragraphs)\n")
         defer { editing.close() }
         editing.place(0, 6)
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
         editing.list.engine.scroll(toLeaf: 60)
-        #expect(editing.list.linkCardHasKeyboard)
+        #expect(editing.list.engine.linkCardHasKeyboard)
         #expect(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 0)] != nil)
-        let frame = try #require(editing.list.linkCard?.host.frame)
+        let frame = try #require((editing.list.engine.linkCard?.overlay as? NSView)?.frame)
         #expect(editing.list.contentView.frame.contains(frame))
 
         try editing.key(53, "\u{1b}")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
         #expect(editing.list.engine.mounted[0] != nil)
         try editing.clickText(0, 6)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
-        #expect(editing.list.isLinkCardPassive)
+        #expect(editing.list.engine.isLinkCardPassive)
         editing.list.engine.scroll(toLeaf: 60)
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
 
         // Clicked into, it holds what's typed there as one from ⌘K does, wherever the keyboard goes next.
         editing.list.engine.scroll(toLeaf: 0)
         try editing.clickText(0, 6)
         try editing.focusLinkCard()
         editing.list.engine.scroll(toLeaf: 60)
-        #expect(editing.list.linkCardHasKeyboard)
+        #expect(editing.list.engine.linkCardHasKeyboard)
         editing.window.makeFirstResponder(nil)
         editing.list.engine.scroll(toLeaf: 30)
-        #expect(editing.list.linkCard != nil)
+        #expect(editing.list.engine.linkCard != nil)
     }
 
     /// Cancel puts back the selection ⌘K was given over, scrolled into view, its link having scrolled away under the
@@ -114,7 +114,7 @@ extension EditorWindowTests {
         let editing = Editing("See the docs here.\n\n\(paragraphs)\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 12))
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
         editing.list.engine.scroll(toLeaf: 60)
         try editing.key(53, "\u{1b}")
@@ -122,17 +122,17 @@ extension EditorWindowTests {
         #expect(view.selectedRange() == NSRange(location: 4, length: 8))
         #expect(view.frameInList.intersects(editing.list.contentView.bounds))
 
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
-        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("the docs", "https://docs.\nexample")
         #expect(editing.markdown.hasPrefix("See [the docs](https://docs.example) here.\n"))
 
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
-        #expect(editing.list.linkCardHasKeyboard)
+        #expect(editing.list.engine.linkCardHasKeyboard)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Reloaded.\n")))
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.window.firstResponder === editing.list.canvas)
     }
 }
@@ -146,15 +146,15 @@ extension EditorWindowTests {
         let editing = Editing("See [the docs][d] here.\n\n[d]: https://a.example\n")
         defer { editing.close() }
         editing.place(0, 2)
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
         let field = (editing.window.firstResponder as? NSTextView)?.delegate as? NSTextField
         #expect(field?.placeholderString == "Text")
         try editing.key(53, "\u{1b}")
 
         editing.place(0, 6)
-        editing.list.editLink()
-        let host = try #require(editing.list.linkCard?.host as? NSHostingView<LinkCard>)
+        editing.list.engine.editLink()
+        let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("the docs", "https://a.example")
         #expect(editing.markdown == "See [the docs][d] here.\n\n[d]: https://a.example\n")
 
@@ -162,8 +162,8 @@ extension EditorWindowTests {
         let empty = Editing("See [the docs]() here.\n")
         defer { empty.close() }
         empty.place(0, 6)
-        empty.list.editLink()
-        let emptyHost = try #require(empty.list.linkCard?.host as? NSHostingView<LinkCard>)
+        empty.list.engine.editLink()
+        let emptyHost = try #require(empty.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         emptyHost.rootView.onRemove()
         #expect(empty.markdown == "See the docs here.\n")
 
@@ -172,7 +172,7 @@ extension EditorWindowTests {
         defer { tall.close() }
         let end = words.utf16.count + 4
         tall.list.select(anchor: DocumentPosition(index: 0, offset: end - 4), focus: DocumentPosition(index: 0, offset: end))
-        tall.list.editLink()
+        tall.list.engine.editLink()
         try tall.settleLinkCard()
         tall.list.engine.scroll(toLeaf: 0)
         try tall.key(53, "\u{1b}")
@@ -189,17 +189,17 @@ extension EditorWindowTests {
         let editing = Editing("See [the docs](https://a.example) here.\n")
         defer { editing.close() }
         editing.place(0, 6)
-        editing.list.editLink()
+        editing.list.engine.editLink()
         try editing.settleLinkCard()
         editing.list.replaceFound(NSRange(location: 0, length: 3), with: "Saw")
-        #expect(editing.list.linkCard != nil)
+        #expect(editing.list.engine.linkCard != nil)
         let field = try #require(editing.window.firstResponder as? NSTextView)
         field.selectAll(nil)
         field.insertText("https://b.example", replacementRange: field.selectedRange())
         try editing.settleLinkCard()
         try editing.key(36, "\r")
         #expect(editing.markdown == "Saw [the docs](https://a.example) here.\n")
-        #expect(editing.list.linkCard == nil)
+        #expect(editing.list.engine.linkCard == nil)
         #expect(editing.window.firstResponder === editing.list.canvas)
     }
 }
@@ -239,18 +239,18 @@ extension EditorWindowTests.Editing {
 
     /// Gives the link card's address field (its last) the keyboard, as a click into it does.
     func focusLinkCard() throws {
-        let host = try #require(list.linkCard?.host)
+        let host = try #require(list.engine.linkCard?.overlay as? NSView)
         // SwiftUI makes a field's view as it lays the card out.
         host.layoutSubtreeIfNeeded()
         let field = try #require(Self.textFields(in: host).last { $0.isEditable })
         window.makeFirstResponder(field)
         try settleLinkCard()
-        try #require(list.linkCardHasKeyboard)
+        try #require(list.engine.linkCardHasKeyboard)
     }
 
     /// Lays the card out as the window would show it: its buttons take Return and Esc as its body shows a field focused.
     func settleLinkCard() throws {
-        try #require(list.linkCard?.host).layoutSubtreeIfNeeded()
+        try #require(list.engine.linkCard?.overlay as? NSView).layoutSubtreeIfNeeded()
     }
 
     private static func textFields(in view: NSView) -> [NSTextField] {

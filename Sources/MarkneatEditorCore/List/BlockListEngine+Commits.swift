@@ -108,7 +108,7 @@ extension BlockListEngine {
                 document = new
             }
             if document?.leaves.isIdentical(to: new.leaves) == true {
-                tileBlocks(keeping: host.reshowRelinked(from: old, to: new, holding: anchor))
+                tileBlocks(keeping: reshowRelinked(from: old, to: new, holding: anchor))
             }
         } else {
             setDocument(new)

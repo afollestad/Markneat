@@ -59,6 +59,12 @@ extension View {
     }
 }
 
+extension Color {
+    init(platform color: PlatformColor) {
+        self.init(nsColor: color)
+    }
+}
+
 /// Lays out and draws one attachment character (`ImageCell`, `FootnoteCell`). A plain object rather than an
 /// `NSTextAttachmentCell`: that is an `NSCell`, made only on the main actor, while blocks render and measure off it; the
 /// protocol's layout methods are nonisolated and only its drawing is the main actor's.
@@ -274,6 +280,12 @@ extension View {
             action()
             return .handled
         }
+    }
+}
+
+extension Color {
+    init(platform color: PlatformColor) {
+        self.init(uiColor: color)
     }
 }
 

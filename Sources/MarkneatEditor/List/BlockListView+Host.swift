@@ -1,6 +1,7 @@
 import AppKit
 import MarkneatEditorCore
 import MarkneatKit
+import SwiftUI
 
 /// What `BlockListEngine` asks of the scroll view, canvas, pool, and window it shows in.
 extension BlockListView: BlockListHost {
@@ -122,9 +123,8 @@ extension BlockListView: BlockListHost {
     package func documentWillBeReplaced() -> Bool {
         engine.finishFrontMatterEditing(discarding: true)
         // Its blocks are the document's before; the keyboard a link's card had stays in the document.
-        let cardHadKeyboard = linkCardHasKeyboard
-        closeLinkCard()
-        closeSlashMenu()
+        let cardHadKeyboard = engine.linkCardHasKeyboard
+        engine.closeOverlays()
         // A run of typing names its block by identity, which another document's blocks can share.
         engine.history.breakTypingRun()
         return cardHadKeyboard || listHasKeyboard
@@ -167,12 +167,6 @@ extension BlockListView: BlockListHost {
         if !findMatches.isEmpty || !canvas.findHighlights.isEmpty {
             updateFindHighlights()
         }
-        if linkCard != nil {
-            positionLinkCard()
-        }
-        if slashMenu != nil {
-            positionSlashMenu()
-        }
     }
 
     package func moveIntoHost(_ view: any BlockTextHosting) {
@@ -183,17 +177,22 @@ extension BlockListView: BlockListHost {
         select(anchor: anchor, focus: focus, natively: true)
     }
 
-    package var linkCardLeaf: Int? {
-        linkCard?.leaf
-    }
-
     package func checkSpelling(of view: any BlockTextHosting) {
         checkSpelling(of: view.textBlock, leaving: false)
     }
 
-    package func closeOverlays() {
-        closeLinkCard()
-        closeSlashMenu()
+    package func showOverlay<Content: View>(_ content: Content) -> any ListOverlay {
+        let overlay = NSHostingView(rootView: content)
+        overlay.setFrameSize(overlay.fittingSize)
+        addSubview(overlay)
+        return overlay
+    }
+
+    package func place(_ overlay: any ListOverlay, at frame: CGRect) {
+        guard let overlay = overlay as? NSView else {
+            return
+        }
+        overlay.frame = convert(frame, from: canvas)
     }
 
     package func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting {
