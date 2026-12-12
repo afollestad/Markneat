@@ -1,4 +1,3 @@
-import AppKit
 import MarkneatKit
 
 /// What source mode checks spelling and grammar in (`SourceTextView.setSpellingState`): prose, as the rendered view
@@ -8,7 +7,7 @@ import MarkneatKit
 /// AppKit keeps the marks it finds already there, on what an edit made code (a fence or backtick typed, a Replace All).
 extension SourceHighlighter {
     /// The runs of `range` in `text`, the text view's, that are prose, in order.
-    func proseRuns(in range: NSRange, of text: NSString) -> [NSRange] {
+    package func proseRuns(in range: NSRange, of text: NSString) -> [NSRange] {
         var others: [NSRange] = []
         var location = range.location
         while location < NSMaxRange(range) {

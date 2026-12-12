@@ -3,7 +3,7 @@ import MarkneatKit
 import MarkneatTestSupport
 import Testing
 
-@testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The line states source mode keeps from below an edit (`SourceHighlighter.Tail`), built from what was known before it:
 /// the states scanned down past it, an earlier edit's tail, or both.

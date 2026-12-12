@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
@@ -65,19 +66,18 @@ public struct SourceEditorView: NSViewRepresentable {
         textView.isAutomaticDataDetectionEnabled = false
         textView.isAutomaticLinkDetectionEnabled = false
         textView.smartInsertDeleteEnabled = false
-        // Predictions and math results show as marked text, which would pass for a composition: a pause's commit would
-        // wait on it, and a flush would write the suggestion into the file (`SourceEditorController.finishComposition()`).
+        // Predictions and math results show as marked text, which would pass for a composition (`isComposing`).
         textView.inlinePredictionType = .no
         textView.mathExpressionCompletionType = .no
         textView.textContainerInset = EditorMetrics.sourceTextInset
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
-        textView.textColor = .labelColor
+        textView.textColor = theme.textColor
         textView.setAccessibilityLabel("Markdown source")
         scrollView.documentView = textView
 
         let coordinator = context.coordinator
-        let highlighter = SourceHighlighter(textView: textView, theme: theme)
+        let highlighter = SourceHighlighter(host: textView, theme: theme)
         coordinator.highlighter = highlighter
         textView.highlighter = highlighter
         textView.delegate = coordinator
@@ -143,26 +143,18 @@ public struct SourceEditorView: NSViewRepresentable {
         }
 
         /// Called as edits are processed, on the main thread: TextKit edits a text view's storage there, and this
-        /// storage belongs to one. A wholesale load re-colors everything.
+        /// storage belongs to one.
         public nonisolated func textStorage(
             _ textStorage: NSTextStorage,
             didProcessEditing editedMask: NSTextStorageEditActions,
             range editedRange: NSRange,
             changeInLength delta: Int
         ) {
-            guard editedMask.contains(.editedCharacters) else {
-                return
-            }
-            let isWholesale = editedRange.length == textStorage.length
+            let length = textStorage.length
             MainActor.assumeIsolated {
-                if isWholesale {
-                    highlighter?.invalidateAll()
-                } else {
-                    highlighter?.invalidate(editedRange, changeInLength: delta)
-                }
+                highlighter?.storageEdited(editedMask, range: editedRange, changeInLength: delta, length: length)
             }
         }
-
     }
 }
 

@@ -1,5 +1,6 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 

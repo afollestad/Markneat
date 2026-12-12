@@ -111,10 +111,9 @@ extension SourceTextView {
     /// started, any of which makes it out of date. Grammar's marks stay as AppKit drew them: neither changes grammar. A
     /// read-only file is left unchecked, as AppKit leaves it. What's off screen keeps its marks until it's edited.
     func recheckShownSpelling() {
-        guard isContinuousSpellCheckingEnabled, isEditable, let highlighter, let textStorage else {
+        guard isContinuousSpellCheckingEnabled, isEditable, let highlighter, let textStorage, let shown = shownCharacters() else {
             return
         }
-        let shown = shownCharacters()
         let text = textStorage.string as NSString
         // Whole paragraphs, so no word is cut at the edge of what's shown, unless one is far longer (a long line).
         let paragraphs = text.paragraphRange(for: shown)

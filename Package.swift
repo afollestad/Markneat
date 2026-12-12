@@ -106,7 +106,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MarkneatEditorCoreTests",
-            dependencies: ["MarkneatEditorCore"],
+            dependencies: ["MarkneatEditorCore", "MarkneatTestSupport"],
             swiftSettings: mainActorByDefault
         ),
         .testTarget(

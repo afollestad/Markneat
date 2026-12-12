@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatTestSupport
 import SwiftUI
@@ -24,20 +25,20 @@ struct EditorWindowTests {
         let host = Self.host(controller)
         defer { host.close() }
         let textView = try #require(controller.textView)
-        let layoutManager = try #require(textView.layoutManager)
+        let storage = try #require(textView.textStorage)
         // What AppKit does before the next draw, which an off-screen layer-backed window doesn't do synchronously.
         textView.viewWillDraw()
 
         func color(at index: Int) -> NSColor? {
-            layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+            storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
         }
         #expect(color(at: 3) == Self.accent)
         #expect(color(at: 0) == .tertiaryLabelColor)
         #expect(color(at: 9) == .tertiaryLabelColor)
         #expect(color(at: 22) == .systemPurple)
         // A `#` inside a fence is code, not a heading: the fence's state carried down from the line opening it.
-        #expect(color(at: 35) == nil)
-        #expect(layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: 35, effectiveRange: nil) as? NSColor == .quaternarySystemFill)
+        #expect(color(at: 35) == .labelColor)
+        #expect(storage.attribute(.backgroundColor, at: 35, effectiveRange: nil) as? NSColor == .quaternarySystemFill)
     }
 
     /// ⌘⌫ is no menu's key equivalent, so a focused text view gets it and deletes to the start of the line.

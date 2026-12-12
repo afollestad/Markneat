@@ -16,10 +16,10 @@ extension EditorWindowTests {
         #expect(editor.colors(of: "\"Kyoto\"") == [CodeColors.color(for: .string)])
         #expect(editor.colors(of: "// trip") == [CodeColors.color(for: .comment)])
         // Neither keyword nor anything else: the text's own color, on the code's background.
-        #expect(editor.colors(of: "name.count") == [nil])
+        #expect(editor.colors(of: "name.count") == [.labelColor])
         #expect(editor.background(of: "name.count") == .quaternarySystemFill)
         // A language the tokenizer doesn't know colors nothing.
-        #expect(editor.colors(of: "let x") == [nil])
+        #expect(editor.colors(of: "let x") == [.labelColor])
         #expect(editor.background(of: "let x") == .quaternarySystemFill)
     }
 
@@ -49,7 +49,7 @@ extension EditorWindowTests {
         editor.insert("Notes\n\n", at: 0)
         #expect(editor.colors(of: "let") == [CodeColors.color(for: .keyword)])
         #expect(editor.colors(of: "var") == [CodeColors.color(for: .keyword)])
-        #expect(editor.colors(of: "b = ") == [nil])
+        #expect(editor.colors(of: "b = ") == [.labelColor])
 
         // A comment opened in the first block reaches no further than its closer.
         editor.insert("/* ", at: editor.location(of: "let"))
@@ -63,7 +63,7 @@ extension EditorWindowTests {
         let info = (editor.textView.string as NSString).range(of: "swift", options: .backwards)
         editor.textView.insertText("text", replacementRange: info)
         editor.draw()
-        #expect(editor.colors(of: "var") == [nil])
+        #expect(editor.colors(of: "var") == [.labelColor])
         #expect(editor.colors(of: "let a") == [CodeColors.color(for: .comment)])
     }
 
@@ -73,7 +73,7 @@ extension EditorWindowTests {
         let lines = String(repeating: "let x = 1\n", count: CodeColors.maximumLength / 10 + 1)
         let editor = try SourceColorProbe("```swift\n" + lines + "```\n")
         defer { editor.close() }
-        #expect(editor.colors(of: "let") == [nil])
+        #expect(editor.colors(of: "let") == [.labelColor])
         #expect(editor.background(of: "let") == .quaternarySystemFill)
     }
 }
@@ -82,14 +82,14 @@ extension EditorWindowTests {
 private struct SourceColorProbe {
     let host: NSWindow
     let textView: NSTextView
-    let layoutManager: NSLayoutManager
+    let storage: NSTextStorage
 
     init(_ text: String) throws {
         let controller = SourceEditorController()
         controller.load(text)
         host = EditorWindowTests.host(controller)
         textView = try #require(controller.textView)
-        layoutManager = try #require(textView.layoutManager)
+        storage = try #require(textView.textStorage)
         draw()
     }
 
@@ -112,15 +112,14 @@ private struct SourceColorProbe {
         (textView.string as NSString).range(of: string).location
     }
 
-    /// The temporary foreground colors over `string`, where it first is, one for each run of it in a color, in order:
-    /// `[nil]` for none.
+    /// The foreground colors over `string`, where it first is, one for each run of it in a color, in order.
     func colors(of string: String) -> [NSColor?] {
         let range = (textView.string as NSString).range(of: string)
         var colors: [NSColor?] = []
         var location = range.location
         while location < NSMaxRange(range) {
             var effective = NSRange()
-            let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: location, longestEffectiveRange: &effective, in: range)
+            let color = storage.attribute(.foregroundColor, at: location, longestEffectiveRange: &effective, in: range)
             colors.append(color as? NSColor)
             location = NSMaxRange(effective)
         }
@@ -128,11 +127,11 @@ private struct SourceColorProbe {
     }
 
     func color(at index: Int) -> NSColor? {
-        layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
     }
 
     func background(of string: String) -> NSColor? {
         let index = location(of: string)
-        return layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        return storage.attribute(.backgroundColor, at: index, effectiveRange: nil) as? NSColor
     }
 }

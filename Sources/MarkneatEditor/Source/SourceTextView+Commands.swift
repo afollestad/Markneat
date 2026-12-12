@@ -121,7 +121,7 @@ extension SourceTextView: MarkdownFormattingActions {
         setSelectedRange(selection)
         if selection.length <= Self.revealedLength {
             scrollRangeToVisible(selection)
-        } else if NSIntersectionRange(shownCharacters(), selection).length == 0 {
+        } else if NSIntersectionRange(shownCharacters() ?? NSRange(), selection).length == 0 {
             scrollRangeToVisible(NSRange(location: selection.location, length: 0))
         }
     }

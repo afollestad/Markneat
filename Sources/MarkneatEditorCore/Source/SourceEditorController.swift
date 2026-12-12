@@ -1,5 +1,3 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// The app's handle on a source-mode editor: it loads text, reads back what was typed, and moves focus, whether or not
@@ -26,12 +24,12 @@ public final class SourceEditorController {
     public var assetClaim: (() -> (any AssetClaim)?)?
     /// The Format and Insert items the view's context menu leads with, made afresh for each menu: the app's, so their
     /// titles and key equivalents are the menu bar's.
-    public var contextMenuItems: (() -> [NSMenuItem])?
+    public var contextMenuItems: (() -> [PlatformMenuItem])?
     /// The words Ignore Spelling ignored in the file, which the view checks by and adds to (`SourceTextView`): the
     /// rendered view's too, when the app hands both controllers the same.
     public var ignoredWords = IgnoredWords() {
         didSet {
-            textView?.takeIgnoredWords()
+            host?.takeIgnoredWords()
         }
     }
 
@@ -39,15 +37,15 @@ public final class SourceEditorController {
     /// the view it replaces (`detach(_:)` covers the other order). A view that goes while composing (its window closing)
     /// lands its composition first, as the keyboard leaving does: AppKit leaves it marked there, where nothing would
     /// commit it, and the app commits the text only after the view has gone.
-    weak var textView: SourceTextView? {
+    package weak var host: (any SourceTextHosting)? {
         didSet {
-            if let oldValue, oldValue !== textView {
+            if let oldValue, oldValue !== host {
                 oldValue.commitComposition()
                 if pendingText == nil {
                     pendingText = oldValue.string
                 }
             }
-            textView?.controller = self
+            host?.controller = self
             applyPendingLoad()
         }
     }
@@ -63,35 +61,32 @@ public final class SourceEditorController {
 
     /// The text in the editor now.
     public func currentText() -> String {
-        if let textView {
-            return textView.string
+        if let host {
+            return host.string
         }
         return pendingText ?? ""
     }
 
     /// Whether an input method is composing in the editor: its marked text is in `currentText()` but not chosen yet.
-    /// (The view shows no other marked text: `SourceEditorView` turns off predictions and math results.)
     public var isComposing: Bool {
-        textView?.hasMarkedText() ?? false
+        host?.isComposing ?? false
     }
 
     /// Commits an input method's composition into the text, as the rendered view's `finishComposition()` does, so a
     /// commit of the text (a mode switch, file switch, flush, or quit) takes it: marked text is no change the app hears
     /// of (`onTextChange`) until it's committed. Only where the text must land now: a pause in typing waits for it.
     public func finishComposition() {
-        if let textView {
-            textView.commitComposition()
-        }
+        host?.commitComposition()
     }
 
     /// Takes the keyboard from the editor, landing a composition, as it's about to go (⌘/): a key handled before SwiftUI
     /// removes the view would be typed or composed there, and its commit land after the rendered view's first edits,
     /// replacing them.
     public func releaseKeyboard() {
-        guard let textView, let window = textView.window, window.firstResponder === textView else {
+        guard let host, host.hasKeyboard else {
             return
         }
-        window.makeFirstResponder(nil)
+        host.resignKeyboard()
     }
 
     /// Replaces the text wholesale, as when a file opens or reloads: the caret goes to the start and undo forgets
@@ -103,7 +98,7 @@ public final class SourceEditorController {
 
     /// The caret's location, in UTF-16 units: where it is, or where it will go once the view is on screen.
     public func selectedLocation() -> Int {
-        pendingSelection?.location ?? textView?.selectedRange().location ?? 0
+        pendingSelection?.location ?? host?.sourceSelection.location ?? 0
     }
 
     /// Moves the caret to `location`, in UTF-16 units, or selects `length` units from there, scrolling it into view, now
@@ -126,30 +121,30 @@ public final class SourceEditorController {
     }
 
     private func applyPendingLoad(lookingAgain: Bool = true) {
-        guard let textView else {
+        guard let host else {
             return
         }
         if let text = pendingText {
             pendingText = nil
-            textView.replaceAll(with: text)
+            host.replaceAll(with: text)
         }
         if let selection = pendingSelection {
             pendingSelection = nil
-            let length = (textView.string as NSString).length
+            let length = (host.string as NSString).length
             let location = min(max(selection.location, 0), length)
             let range = NSRange(location: location, length: min(max(selection.length, 0), length - location))
-            textView.setSelectedRange(range)
-            textView.scrollRangeToVisible(range)
-            scrollsToSelectionOnScreen = textView.window == nil
+            host.selectSource(range)
+            host.scrollRangeToVisible(range)
+            scrollsToSelectionOnScreen = !host.isInWindow
         }
-        if pendingFocus, let window = textView.window {
+        if pendingFocus, host.isInWindow {
             pendingFocus = false
-            window.makeFirstResponder(textView)
+            host.takeKeyboard()
         }
-        if pendingFocusIfFree, let window = textView.window {
-            if window.firstResponder == nil || window.firstResponder === window {
+        if pendingFocusIfFree, host.isInWindow {
+            if host.keyboardIsFree {
                 pendingFocusIfFree = false
-                window.makeFirstResponder(textView)
+                host.takeKeyboard()
             } else if lookingAgain {
                 // What has the keyboard may be on its way out: SwiftUI adds this view before it removes the one it
                 // replaces, whose find bar or link card field still has it. One more look, once that update is done,
@@ -163,7 +158,7 @@ public final class SourceEditorController {
         }
     }
 
-    func textViewMovedToWindow() {
+    package func textViewMovedToWindow() {
         applyPendingLoad()
         guard scrollsToSelectionOnScreen else {
             return
@@ -171,19 +166,19 @@ public final class SourceEditorController {
         scrollsToSelectionOnScreen = false
         // Sized as it joins the window: a selection deep in the file (⌘/ from the rendered view's caret) would otherwise
         // show the file's top.
-        if let textView {
-            textView.scrollRangeToVisible(textView.selectedRange())
+        if let host {
+            host.scrollRangeToVisible(host.sourceSelection)
         }
     }
 
     /// Keeps a departing view's text for the next one, as when SwiftUI rebuilds the editor; its undo history goes.
-    func detach(_ view: SourceTextView) {
-        guard textView === view else {
+    package func detach(_ view: any SourceTextHosting) {
+        guard host === view else {
             return
         }
         if pendingText == nil {
             pendingText = view.string
         }
-        textView = nil
+        host = nil
     }
 }

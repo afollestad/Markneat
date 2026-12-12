@@ -1,7 +1,7 @@
-import AppKit
 import MarkneatKit
 
-/// Colors the lines on screen with `MarkdownLineLexer`, as temporary attributes, which never touch the text or its undo.
+/// Colors the lines on screen with `MarkdownLineLexer`, as attributes of the text's storage: the text view's undo records
+/// only its own edits, so they never reach it, and a load or typing takes the lines' colors only until they next draw.
 ///
 /// Lines carry state (inside a fence, inside front matter), so where the state changes is cached from the top down as
 /// far as anything was colored or jumped to. Text loaded whole is read for its changes at once, from its UTF-8
@@ -9,18 +9,19 @@ import MarkneatKit
 /// skipping every line that can't change the state (`MarkdownLineLexer.fenceRun(changing:)`), only until it comes back
 /// into step with the states from before the edit (`Tail`), which it goes on from.
 ///
-/// Coloring happens as the text view is about to draw (`SourceTextView.viewWillDraw()`), for whichever visible lines
-/// haven't been colored since the last edit, so nothing a scroll or resize exposes reaches the screen uncolored.
+/// Its host colors as the text view is about to draw (`highlightIfNeeded()`), for whichever visible lines haven't been
+/// colored since the last edit, so nothing a scroll or resize exposes reaches the screen uncolored, and hands it every
+/// edit its storage processes (`storageEdited`).
 @MainActor
-final class SourceHighlighter {
-    var theme: SourceTheme {
+package final class SourceHighlighter {
+    package var theme: SourceTheme {
         didSet {
             colored = nil
-            textView?.needsDisplay = true
+            host?.colorsChanged()
         }
     }
 
-    private weak var textView: NSTextView?
+    private weak var host: (any SourceTextHosting)?
     /// Where lines start in a new state, from the top down: every line starting at or before `scannedTo` starts in the
     /// state of the last change at or above it.
     private var changes = [MarkdownLineLexer.StateChange(start: 0, state: .normal)]
@@ -34,20 +35,33 @@ final class SourceHighlighter {
     var lexedLine: (range: NSRange, others: [NSRange])?
     /// Counts the edits to the text, and its loads, so a check of it made before one isn't shown after it
     /// (`SourceTextView.recheckShownSpelling()`).
-    private(set) var edits = 0
+    package private(set) var edits = 0
     /// The fenced blocks tokenized for the lines last colored (`SourceHighlighter+Code.swift`).
     var codeBlocks: [CodeBlockColors] = []
 
-    init(textView: NSTextView, theme: SourceTheme) {
-        self.textView = textView
+    package init(host: any SourceTextHosting, theme: SourceTheme) {
+        self.host = host
         self.theme = theme
+    }
+
+    /// Takes an edit the storage processed, `length` long after it. Only one to the characters counts: coloring edits
+    /// the storage too. A wholesale load re-colors everything.
+    package func storageEdited(_ mask: PlatformEditActions, range: NSRange, changeInLength delta: Int, length: Int) {
+        guard mask.contains(.editedCharacters) else {
+            return
+        }
+        if range.length == length {
+            invalidateAll()
+        } else {
+            invalidate(range, changeInLength: delta)
+        }
     }
 
     /// Forgets every line state after the line before the one holding `edited`'s start, in the text as edited: an edit
     /// at a line's start can change the line ending before it (the line feed of a CRLF), which decides where that line
     /// ends. What was known past `edited` is kept aside as the tail a scan can come back into step with.
     func invalidate(_ edited: NSRange, changeInLength delta: Int) {
-        let text = (textView?.textStorage?.string ?? "") as NSString
+        let text = (host?.sourceStorage?.string ?? "") as NSString
         var lineStart = text.lineRange(for: NSRange(location: min(max(edited.location, 0), text.length), length: 0)).location
         if lineStart > 0 {
             lineStart = text.lineRange(for: NSRange(location: lineStart - 1, length: 0)).location
@@ -125,9 +139,9 @@ final class SourceHighlighter {
 
     /// Takes every line's state from `text`, just loaded whole into the text view: reading a large file's text back out
     /// of the view costs far more than reading the string it was loaded from.
-    func seed(_ text: String) {
+    package func seed(_ text: String) {
         changes = MarkdownLineLexer.stateChanges(in: text)
-        scannedTo = textView?.textStorage?.length ?? 0
+        scannedTo = host?.sourceStorage?.length ?? 0
         tail = nil
         colored = nil
         lexedLine = nil
@@ -136,25 +150,18 @@ final class SourceHighlighter {
     }
 
     /// Colors the visible lines not colored yet.
-    func highlightIfNeeded() {
-        guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer,
-              !textView.visibleRect.isEmpty else {
+    package func highlightIfNeeded() {
+        guard let host, let storage = host.sourceStorage, storage.length > 0, let characters = host.shownCharacters() else {
             return
         }
-        let text = (textView.textStorage?.string ?? "") as NSString
-        guard text.length > 0 else {
-            return
-        }
-        let visibleRect = textView.visibleRect.offsetBy(dx: -textView.textContainerOrigin.x, dy: -textView.textContainerOrigin.y)
-        // Lays out the visible rect if it isn't yet: with non-contiguous layout, asking without layout finds only what
-        // happened to be laid out already, as little as the first line of a file just loaded.
-        let glyphs = layoutManager.glyphRange(forBoundingRect: visibleRect, in: container)
-        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let text = storage.string as NSString
         let lines = text.lineRange(for: characters)
         if let colored, NSIntersectionRange(colored, lines) == lines {
             return
         }
-        highlight(lines, in: text, layoutManager: layoutManager)
+        storage.beginEditing()
+        highlight(lines, in: text, storage: storage)
+        storage.endEditing()
         // Ranges that touch or overlap merge; a jump elsewhere starts over, so going back colors those lines again.
         if let colored, NSMaxRange(lines) >= colored.location, NSMaxRange(colored) >= lines.location {
             self.colored = NSUnionRange(colored, lines)
@@ -166,11 +173,11 @@ final class SourceHighlighter {
     /// Colors every line in `range`, which starts and ends on line boundaries, and takes spelling marks off what isn't
     /// prose (`SourceHighlighter+Spelling.swift`). Code in a fence naming a language takes its block's token colors
     /// (`SourceHighlighter+Code.swift`), which are kept only for the blocks `range` reaches.
-    func highlight(_ range: NSRange, in text: NSString, layoutManager: NSLayoutManager) {
+    private func highlight(_ range: NSRange, in text: NSString, storage: NSTextStorage) {
         var state = state(at: range.location, in: text)
         var location = range.location
-        layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
-        layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: range)
+        storage.addAttribute(.foregroundColor, value: theme.textColor, range: range)
+        storage.removeAttribute(.backgroundColor, range: range)
         while location < NSMaxRange(range) {
             let lineRange = text.lineRange(for: NSRange(location: location, length: 0))
             let content = Self.contentRange(of: lineRange, in: text)
@@ -178,13 +185,13 @@ final class SourceHighlighter {
             let result = MarkdownLineLexer.lex(line, startingIn: state, isFirstLine: location == 0)
             for token in result.tokens {
                 let tokenRange = NSRange(location: content.location + token.range.lowerBound, length: token.range.count)
-                layoutManager.addTemporaryAttributes(theme.attributes(for: token.kind), forCharacterRange: tokenRange)
+                storage.addAttributes(theme.attributes(for: token.kind), range: tokenRange)
                 if token.kind == .codeBlock, case .fencedCode(let open) = state, open.language != nil {
-                    colorCode(tokenRange, onLineAt: lineRange.location, openedBy: open, in: text, layoutManager: layoutManager)
+                    colorCode(tokenRange, onLineAt: lineRange.location, openedBy: open, in: text, storage: storage)
                 }
                 // AppKit keeps the marks it finds already there, on what an edit made code or a link.
                 if !Self.isProse(token.kind) {
-                    layoutManager.removeTemporaryAttribute(.spellingState, forCharacterRange: tokenRange)
+                    host?.unmarkSpelling(in: tokenRange)
                 }
             }
             state = result.next
@@ -195,7 +202,7 @@ final class SourceHighlighter {
     }
 
     /// The state the line starting at `location` begins in, scanning down from as far as is known.
-    func state(at location: Int, in text: NSString) -> MarkdownLineLexer.State {
+    package func state(at location: Int, in text: NSString) -> MarkdownLineLexer.State {
         if location > scannedTo {
             scan(to: min(location, text.length), in: text)
         }

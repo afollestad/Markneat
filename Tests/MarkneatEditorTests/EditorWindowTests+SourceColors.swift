@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import Testing
 
@@ -16,11 +17,11 @@ extension EditorWindowTests {
         let host = Self.host(controller)
         defer { host.close() }
         let textView = try #require(controller.textView)
-        let layoutManager = try #require(textView.layoutManager)
+        let storage = try #require(textView.textStorage)
         func colorOfLastLine(_ attribute: NSAttributedString.Key = .foregroundColor) -> NSColor? {
             let text = textView.string as NSString
             let index = text.range(of: "inside the fence", options: .backwards).location
-            return layoutManager.temporaryAttribute(attribute, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+            return storage.attribute(attribute, at: index, effectiveRange: nil) as? NSColor
         }
         func drawAtTheEnd() {
             textView.scrollToEndOfDocument(nil)
@@ -37,7 +38,7 @@ extension EditorWindowTests {
 
         textView.insertText("", replacementRange: NSRange(location: 0, length: 4))
         drawAtTheEnd()
-        #expect(colorOfLastLine() == nil)
+        #expect(colorOfLastLine() == .labelColor)
         #expect(colorOfLastLine(.backgroundColor) == .quaternarySystemFill)
     }
 
@@ -50,13 +51,13 @@ extension EditorWindowTests {
         let host = Self.host(controller)
         defer { host.close() }
         let textView = try #require(controller.textView)
-        let layoutManager = try #require(textView.layoutManager)
+        let storage = try #require(textView.textStorage)
         let typed = (0..<300).map { "Line \($0) after the code" }.joined(separator: "\n") + "\n# After"
         textView.insertText(typed, replacementRange: NSRange(location: 13, length: 0))
         textView.scrollToEndOfDocument(nil)
         textView.viewWillDraw()
         let index = (textView.string as NSString).range(of: "After", options: .backwards).location
-        let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        let color = storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
         #expect(color == Self.accent)
     }
 
@@ -70,13 +71,13 @@ extension EditorWindowTests {
         let host = Self.host(controller)
         defer { host.close() }
         let textView = try #require(controller.textView)
-        let layoutManager = try #require(textView.layoutManager)
+        let storage = try #require(textView.textStorage)
         // Straight to the storage, as a replace can: typing and Backspace take a CRLF whole.
         textView.textStorage?.replaceCharacters(in: NSRange(location: 4, length: 1), with: "")
         textView.scrollToEndOfDocument(nil)
         textView.viewWillDraw()
         let index = (textView.string as NSString).range(of: "still code").location
-        let color = layoutManager.temporaryAttribute(.backgroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor
+        let color = storage.attribute(.backgroundColor, at: index, effectiveRange: nil) as? NSColor
         #expect(color == .quaternarySystemFill)
     }
 

@@ -1,5 +1,3 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// Source mode's colors for fenced code that names a language `CodeTokenizer` knows, the rendered view's
@@ -29,7 +27,7 @@ extension SourceHighlighter {
         onLineAt lineStart: Int,
         openedBy open: MarkdownLineLexer.OpenFence,
         in text: NSString,
-        layoutManager: NSLayoutManager
+        storage: NSTextStorage
     ) {
         guard let block = codeBlock(holdingLineAt: lineStart, openedBy: open, in: text), !block.runs.isEmpty else {
             return
@@ -53,7 +51,7 @@ extension SourceHighlighter {
             }
             let clipped = NSIntersectionRange(moved, range)
             if clipped.length > 0 {
-                layoutManager.addTemporaryAttribute(.foregroundColor, value: CodeColors.color(for: run.kind), forCharacterRange: clipped)
+                storage.addAttribute(.foregroundColor, value: CodeColors.color(for: run.kind), range: clipped)
             }
         }
     }

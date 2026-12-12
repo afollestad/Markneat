@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 
 /// Check Document Now (⌘;), Show Spelling and Grammar (⌘:), and the spelling panel's Find Next in source mode: the next
 /// misspelling in prose, which alone the view marks (`SourceTextView+Spelling.swift`), as the rendered view finds its

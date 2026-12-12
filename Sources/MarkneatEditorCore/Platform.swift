@@ -11,6 +11,7 @@ public typealias PlatformColor = NSColor
 public typealias PlatformImage = NSImage
 public typealias PlatformBezierPath = NSBezierPath
 public typealias PlatformMenuItem = NSMenuItem
+package typealias PlatformEditActions = NSTextStorageEditActions
 
 extension PlatformImage {
     nonisolated static func make(cgImage: CGImage, size: CGSize) -> PlatformImage {
@@ -179,6 +180,7 @@ public typealias PlatformColor = UIColor
 public typealias PlatformImage = UIImage
 public typealias PlatformBezierPath = UIBezierPath
 public typealias PlatformMenuItem = UIMenuElement
+package typealias PlatformEditActions = NSTextStorage.EditActions
 
 // The Mac's names for what the shared code reads that UIKit names otherwise, or lacks.
 extension PlatformColor {
@@ -188,6 +190,7 @@ extension PlatformColor {
     nonisolated static var secondaryLabelColor: UIColor { .secondaryLabel }
     nonisolated static var tertiaryLabelColor: UIColor { .tertiaryLabel }
     nonisolated static var quaternaryLabelColor: UIColor { .quaternaryLabel }
+    nonisolated static var linkColor: UIColor { .link }
     nonisolated static var selectedTextBackgroundColor: UIColor { .tintColor.withAlphaComponent(0.3) }
     nonisolated static var unemphasizedSelectedTextBackgroundColor: UIColor { .systemFill }
 

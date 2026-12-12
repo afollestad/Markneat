@@ -2,7 +2,7 @@ import AppKit
 import MarkneatEditorCore
 
 /// Source mode's text view: plain text, no substitutions, and its own undo history, which a load clears.
-final class SourceTextView: NSTextView {
+final class SourceTextView: NSTextView, SourceTextHosting {
     weak var controller: SourceEditorController? {
         didSet {
             if controller !== oldValue {
@@ -95,7 +95,6 @@ final class SourceTextView: NSTextView {
         return super.resignFirstResponder()
     }
 
-    /// Lands a composition as typed, reported as a change.
     func commitComposition() {
         guard hasMarkedText() else {
             return
@@ -155,10 +154,11 @@ final class SourceTextView: NSTextView {
         history.removeAllActions()
     }
 
-    /// The characters on screen; reading them lays out only what's shown.
-    func shownCharacters() -> NSRange {
-        guard let layoutManager, let textContainer else {
-            return NSRange(location: 0, length: 0)
+    /// Lays out only what's shown, but that much it must: with non-contiguous layout, asking without layout finds only
+    /// what happened to be laid out already, as little as the first line of a file just loaded.
+    func shownCharacters() -> NSRange? {
+        guard let layoutManager, let textContainer, !visibleRect.isEmpty else {
+            return nil
         }
         let rect = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
         return layoutManager.characterRange(forGlyphRange: layoutManager.glyphRange(forBoundingRect: rect, in: textContainer), actualGlyphRange: nil)
@@ -177,5 +177,59 @@ final class SourceTextView: NSTextView {
         spellingGeneration += 1
         super.toggleGrammarChecking(sender)
         controller?.onGrammarChange?(isGrammarCheckingEnabled)
+    }
+
+    // MARK: SourceTextHosting
+
+    var sourceStorage: NSTextStorage? {
+        textStorage
+    }
+
+    var sourceSelection: NSRange {
+        selectedRange()
+    }
+
+    func selectSource(_ range: NSRange) {
+        setSelectedRange(range)
+    }
+
+    var isComposing: Bool {
+        hasMarkedText()
+    }
+
+    var isInWindow: Bool {
+        window != nil
+    }
+
+    var hasKeyboard: Bool {
+        window?.firstResponder === self
+    }
+
+    var keyboardIsFree: Bool {
+        window?.firstResponder == nil || window?.firstResponder === window
+    }
+
+    func takeKeyboard() {
+        window?.makeFirstResponder(self)
+    }
+
+    func resignKeyboard() {
+        window?.makeFirstResponder(nil)
+    }
+
+    func colorsChanged() {
+        needsDisplay = true
+    }
+
+    func unmarkSpelling(in range: NSRange) {
+        layoutManager?.removeTemporaryAttribute(.spellingState, forCharacterRange: range)
+    }
+}
+
+extension SourceEditorController {
+    /// The Mac's source view on screen.
+    var textView: SourceTextView? {
+        get { host as? SourceTextView }
+        set { host = newValue }
     }
 }
