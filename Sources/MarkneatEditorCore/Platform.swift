@@ -38,6 +38,19 @@ extension PlatformBezierPath {
     }
 }
 
+extension PlatformColor {
+    /// `light` or `dark` as the appearance it's drawn in is. AppKit resolves it on whatever thread draws.
+    nonisolated static func dynamic(light: PlatformColor, dark: PlatformColor) -> PlatformColor {
+        PlatformColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    nonisolated static func srgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> PlatformColor {
+        PlatformColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+    }
+}
+
 extension View {
     /// Runs `action` on Esc.
     func onEscape(perform action: @escaping () -> Void) -> some View {
@@ -165,8 +178,20 @@ extension PlatformColor {
     nonisolated public static var controlAccentColor: UIColor { .tintColor }
     nonisolated static var labelColor: UIColor { .label }
     nonisolated static var secondaryLabelColor: UIColor { .secondaryLabel }
+    nonisolated static var tertiaryLabelColor: UIColor { .tertiaryLabel }
+    nonisolated static var quaternaryLabelColor: UIColor { .quaternaryLabel }
     nonisolated static var selectedTextBackgroundColor: UIColor { .tintColor.withAlphaComponent(0.3) }
     nonisolated static var unemphasizedSelectedTextBackgroundColor: UIColor { .systemFill }
+
+    nonisolated static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : light
+        }
+    }
+
+    nonisolated static func srgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> UIColor {
+        UIColor(red: red, green: green, blue: blue, alpha: 1)
+    }
 }
 
 extension PlatformFontDescriptor.SymbolicTraits {

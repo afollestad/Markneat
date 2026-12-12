@@ -159,7 +159,6 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         drawsBackground = block.appearance == .panel
         backgroundColor = block.appearance == .panel ? .quaternarySystemFill : .clear
         isHidden = block.appearance == .frontMatterHeader
-        CodeHighlighting.highlight(self)
         return layOut(width: width)
     }
 

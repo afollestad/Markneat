@@ -17,7 +17,6 @@
 - **Keep block views and code hosts hidden from accessibility; the canvas is the document's one text area (`Accessibility/`).** A new way to move the caret or select must reach `selectionDidChange()`, inside `reportingSelectionChange(_:composing:_:)` for a key or typing.
 - **Convert a block view's offsets only through `Selection/BlockListView+ShownOffsets.swift`, mounting the block first: `modelPosition(ofShown:)`/`shownPosition(ofModel:)` for `DocumentText`'s (find, VoiceOver), `contentPosition(ofShown:)`/`shownPosition(ofContent:)` for a document position's.** A block can show more than its model; the parser measures some leaves short of their content.
 - **Change what a copy puts on the pasteboard, or how a paste reads it back (`Clipboard/`, `BlockListView.copiedContent()`), together with the copy fuzz's `randomCopy` and `throughPasteboard`** (`Tests/MarkneatKitTests/DocumentEditFuzzTests+Copies.swift`), which stand in for them from Kit tests.
-- **Put back any temporary foreground color you set on a block's layout manager.** Code's syntax colors live there (`Blocks/CodeHighlighting.swift`), and removing the attribute wipes them.
 
 ## Images
 

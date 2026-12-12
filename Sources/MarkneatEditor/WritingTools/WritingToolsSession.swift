@@ -165,8 +165,8 @@ final class WritingToolsSession: NSObject {
     }
 }
 
-/// Text an animation hid or dimmed: a run of a block's text and the temporary color it had there (code's syntax
-/// colors, `CodeHighlighting`), to put back.
+/// Text an animation hid or dimmed: a run of a block's text and the temporary color another animation had given it there,
+/// to put back.
 struct HiddenText {
     struct Key: Hashable {
         let animation: Int

@@ -250,27 +250,13 @@ extension BlockListView {
         }
         let leafIndex = engine.index.leaf(ofItem: item)
         let local = localRange(range, from: DocumentText(document).start(ofLeaf: leafIndex), ofLeaf: leafIndex, in: view)
-        // Code's colors are temporary attributes too (`CodeHighlighting`), put back once the match is drawn.
-        var colors: [(NSRange, Any)] = []
         if view.isDrawingFindIndicator {
-            var location = local.location
-            while location < NSMaxRange(local) {
-                var run = NSRange()
-                let color = layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: location, longestEffectiveRange: &run, in: local)
-                if let color {
-                    colors.append((run, color))
-                }
-                location = max(NSMaxRange(run), location + 1)
-            }
             layoutManager.addTemporaryAttribute(.foregroundColor, value: NSColor.black, forCharacterRange: local)
         }
         let glyphs = layoutManager.glyphRange(forCharacterRange: local, actualCharacterRange: nil)
         layoutManager.drawGlyphs(forGlyphRange: glyphs, at: view.textContainerOrigin)
         if view.isDrawingFindIndicator {
             layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: local)
-            for (run, color) in colors {
-                layoutManager.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: run)
-            }
         }
     }
 

@@ -193,8 +193,8 @@ extension TextBlockView {
             if !isUnmarking, let deleted = pendingInsertion, deleted.length == 0, pendingRemoval > 0 {
                 dropStylesDeletedWhole(at: deleted.location)
             }
-            if rendered?.language != nil {
-                CodeHighlighting.highlight(self)
+            if let rendered, rendered.language != nil, let textStorage {
+                CodeColors.apply(to: textStorage, language: rendered.language, base: CodeColors.base(panel: rendered.appearance == .panel))
             }
             if let typing = typingAfterJoining {
                 typingAttributes = typing

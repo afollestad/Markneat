@@ -1,8 +1,9 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Source mode's colors for fenced code that names a language `CodeTokenizer` knows, the rendered view's
-/// (`CodeHighlighting`): each block is tokenized whole, as the rendered view tokenizes a code block, so a comment or string
+/// (`CodeColors`): each block is tokenized whole, as the rendered view tokenizes a code block, so a comment or string
 /// over several lines colors every line it covers, then its tokens are laid over the lines being colored.
 ///
 /// A block is tokenized when a line of it is first colored, and kept while coloring reaches it: an edit drops only the
@@ -16,7 +17,7 @@ extension SourceHighlighter {
         var range: NSRange
         let open: MarkdownLineLexer.OpenFence
         /// In the text as it was when the block was tokenized, in order and apart; none for a block longer than
-        /// `CodeHighlighting.maximumLength`, which shows uncolored as the rendered view shows one.
+        /// `CodeColors.maximumLength`, which shows uncolored as the rendered view shows one.
         let runs: [CodeToken]
         /// How far edits above the block have moved it since.
         var offset = 0
@@ -52,7 +53,7 @@ extension SourceHighlighter {
             }
             let clipped = NSIntersectionRange(moved, range)
             if clipped.length > 0 {
-                layoutManager.addTemporaryAttribute(.foregroundColor, value: CodeHighlighting.color(for: run.kind), forCharacterRange: clipped)
+                layoutManager.addTemporaryAttribute(.foregroundColor, value: CodeColors.color(for: run.kind), forCharacterRange: clipped)
             }
         }
     }
@@ -94,7 +95,7 @@ extension SourceHighlighter {
             return block
         }
         let block: CodeBlockColors
-        if let end = stateEnd(from: start, within: CodeHighlighting.maximumLength, in: text) {
+        if let end = stateEnd(from: start, within: CodeColors.maximumLength, in: text) {
             let runs = Self.codeRuns(from: start, to: end, openedBy: open, language: language, in: text)
             block = CodeBlockColors(range: NSRange(location: start, length: end - start), open: open, runs: runs)
         } else {

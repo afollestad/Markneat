@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Source mode's colors for a fence's code: the rendered view's token colors for the language it names, over the text's
 /// own color, through edits above, inside, and to the fence itself.
@@ -11,9 +12,9 @@ extension EditorWindowTests {
     func sourceEditorColorsAFencesCodeByItsLanguage() throws {
         let editor = try SourceColorProbe("Intro\n\n```swift\nlet name = \"Kyoto\" // trip\nname.count\n```\n\n```mermaid\nlet x\n```\n")
         defer { editor.close() }
-        #expect(editor.colors(of: "let") == [CodeHighlighting.color(for: .keyword)])
-        #expect(editor.colors(of: "\"Kyoto\"") == [CodeHighlighting.color(for: .string)])
-        #expect(editor.colors(of: "// trip") == [CodeHighlighting.color(for: .comment)])
+        #expect(editor.colors(of: "let") == [CodeColors.color(for: .keyword)])
+        #expect(editor.colors(of: "\"Kyoto\"") == [CodeColors.color(for: .string)])
+        #expect(editor.colors(of: "// trip") == [CodeColors.color(for: .comment)])
         // Neither keyword nor anything else: the text's own color, on the code's background.
         #expect(editor.colors(of: "name.count") == [nil])
         #expect(editor.background(of: "name.count") == .quaternarySystemFill)
@@ -28,10 +29,10 @@ extension EditorWindowTests {
     func sourceEditorTokenizesAFenceWhole() throws {
         let editor = try SourceColorProbe("> ```swift\r\n> /* one\r\n> two\r\n> three */ let x = 1\r\n> ```\r\n")
         defer { editor.close() }
-        #expect(editor.colors(of: "two") == [CodeHighlighting.color(for: .comment)])
-        #expect(editor.colors(of: "three */") == [CodeHighlighting.color(for: .comment)])
-        #expect(editor.colors(of: "let") == [CodeHighlighting.color(for: .keyword)])
-        #expect(editor.colors(of: "1") == [CodeHighlighting.color(for: .number)])
+        #expect(editor.colors(of: "two") == [CodeColors.color(for: .comment)])
+        #expect(editor.colors(of: "three */") == [CodeColors.color(for: .comment)])
+        #expect(editor.colors(of: "let") == [CodeColors.color(for: .keyword)])
+        #expect(editor.colors(of: "1") == [CodeColors.color(for: .number)])
         // The quote's markers keep their own color, inside the comment too.
         let marker = (editor.textView.string as NSString).range(of: "> two").location
         #expect(editor.color(at: marker) == .tertiaryLabelColor)
@@ -43,33 +44,33 @@ extension EditorWindowTests {
     func sourceEditorRecolorsAFenceThroughEdits() throws {
         let editor = try SourceColorProbe("```swift\nlet a = 1\n```\n\n```swift\nvar b = 2\n```\n")
         defer { editor.close() }
-        #expect(editor.colors(of: "var") == [CodeHighlighting.color(for: .keyword)])
+        #expect(editor.colors(of: "var") == [CodeColors.color(for: .keyword)])
 
         editor.insert("Notes\n\n", at: 0)
-        #expect(editor.colors(of: "let") == [CodeHighlighting.color(for: .keyword)])
-        #expect(editor.colors(of: "var") == [CodeHighlighting.color(for: .keyword)])
+        #expect(editor.colors(of: "let") == [CodeColors.color(for: .keyword)])
+        #expect(editor.colors(of: "var") == [CodeColors.color(for: .keyword)])
         #expect(editor.colors(of: "b = ") == [nil])
 
         // A comment opened in the first block reaches no further than its closer.
         editor.insert("/* ", at: editor.location(of: "let"))
-        #expect(editor.colors(of: "let a") == [CodeHighlighting.color(for: .comment)])
-        #expect(editor.colors(of: "var") == [CodeHighlighting.color(for: .keyword)])
+        #expect(editor.colors(of: "let a") == [CodeColors.color(for: .comment)])
+        #expect(editor.colors(of: "var") == [CodeColors.color(for: .keyword)])
 
         editor.insert("\"two\" + ", at: editor.location(of: "2"))
-        #expect(editor.colors(of: "\"two\"") == [CodeHighlighting.color(for: .string)])
-        #expect(editor.colors(of: "2") == [CodeHighlighting.color(for: .number)])
+        #expect(editor.colors(of: "\"two\"") == [CodeColors.color(for: .string)])
+        #expect(editor.colors(of: "2") == [CodeColors.color(for: .number)])
 
         let info = (editor.textView.string as NSString).range(of: "swift", options: .backwards)
         editor.textView.insertText("text", replacementRange: info)
         editor.draw()
         #expect(editor.colors(of: "var") == [nil])
-        #expect(editor.colors(of: "let a") == [CodeHighlighting.color(for: .comment)])
+        #expect(editor.colors(of: "let a") == [CodeColors.color(for: .comment)])
     }
 
-    /// Past `CodeHighlighting.maximumLength`, a block shows uncolored, as the rendered view shows one.
+    /// Past `CodeColors.maximumLength`, a block shows uncolored, as the rendered view shows one.
     @Test
     func sourceEditorLeavesAHugeFenceUncolored() throws {
-        let lines = String(repeating: "let x = 1\n", count: CodeHighlighting.maximumLength / 10 + 1)
+        let lines = String(repeating: "let x = 1\n", count: CodeColors.maximumLength / 10 + 1)
         let editor = try SourceColorProbe("```swift\n" + lines + "```\n")
         defer { editor.close() }
         #expect(editor.colors(of: "let") == [nil])

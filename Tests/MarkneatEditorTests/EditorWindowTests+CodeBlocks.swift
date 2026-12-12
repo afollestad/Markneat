@@ -30,6 +30,22 @@ extension EditorWindowTests {
         #expect(editing.text(1) == "```swift")
     }
 
+    /// Code's colors are the text's own, so UIKit draws them too: set as it renders, and again as it's typed in.
+    @Test
+    func codeIsColoredAsItsTyped() throws {
+        let editing = Editing("```swift\nlet a = 1\n```\n")
+        defer { editing.close() }
+        func color(at index: Int) -> NSColor? {
+            Self.view(editing, leaf: 0)?.textStorage?.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+        }
+        #expect(color(at: 0) == CodeColors.color(for: .keyword))
+        #expect(color(at: 4) == CodeColors.base(panel: true))
+        editing.place(0, 0)
+        editing.type("// ")
+        #expect(color(at: 3) == CodeColors.color(for: .comment))
+        #expect(color(at: 10) == CodeColors.color(for: .comment))
+    }
+
     @Test
     func returnAfterARuleMakesADivider() {
         let editing = Editing("Intro.\n")

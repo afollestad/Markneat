@@ -368,63 +368,20 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         guard let list else {
             return
         }
-        drawHighlight(in: dirtyRect)
-        drawFindHighlights(in: dirtyRect)
-        drawHandle(in: dirtyRect)
+        let isActive = window?.isKeyWindow == true && window?.firstResponder === self
+        CanvasPainter.drawHighlight(highlight, isActive: isActive, blockRadius: (list.theme.pointsPerEm * 0.4).rounded(), in: dirtyRect)
+        CanvasPainter.drawFindOutlines(findHighlights, in: dirtyRect)
+        if let handle, handle.rect.insetBy(dx: -2, dy: -2).intersects(dirtyRect) {
+            CanvasPainter.drawHandle(handle.rect, isHot: handle.isHot)
+        }
         if let dropIndicator, dropIndicator.insetBy(dx: -6, dy: -6).intersects(dirtyRect) {
-            drawDropIndicator(dropIndicator, accent: list.theme.accent)
+            CanvasPainter.drawDropIndicator(dropIndicator, accent: list.theme.accent)
         }
-        let markerFont = list.theme.bodyFont
-        for item in chrome {
-            switch item {
-            case .quoteBar(let rect):
-                guard rect.intersects(dirtyRect) else {
-                    continue
-                }
-                NSColor.tertiaryLabelColor.setFill()
-                NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2).fill()
-            case let .marker(text, trailing, baseline):
-                let attributes: [NSAttributedString.Key: Any] = [.font: markerFont, .foregroundColor: NSColor.secondaryLabelColor]
-                let string = text as NSString
-                let size = string.size(withAttributes: attributes)
-                let origin = NSPoint(x: trailing - size.width, y: baseline - markerFont.ascender)
-                guard NSRect(origin: origin, size: size).intersects(dirtyRect) else {
-                    continue
-                }
-                string.draw(at: origin, withAttributes: attributes)
-            case let .checkbox(rect, checked, _, _):
-                if rect.insetBy(dx: -2, dy: -2).intersects(dirtyRect) {
-                    drawCheckbox(rect, checked: checked, accent: list.theme.accent)
-                }
-            }
-        }
+        CanvasPainter.draw(chrome, in: dirtyRect, markerFont: list.theme.bodyFont, accent: list.theme.accent)
     }
 }
 
 extension BlockListCanvas {
-    /// A rounded box, outlined, or filled with the accent and checked.
-    fileprivate func drawCheckbox(_ rect: NSRect, checked: Bool, accent: NSColor) {
-        let radius = (rect.width * 0.24).rounded()
-        let box = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), xRadius: radius, yRadius: radius)
-        guard checked else {
-            NSColor.secondaryLabelColor.setStroke()
-            box.lineWidth = 1.5
-            box.stroke()
-            return
-        }
-        accent.setFill()
-        box.fill()
-        let check = NSBezierPath()
-        check.move(to: NSPoint(x: rect.minX + rect.width * 0.26, y: rect.minY + rect.height * 0.52))
-        check.line(to: NSPoint(x: rect.minX + rect.width * 0.43, y: rect.minY + rect.height * 0.69))
-        check.line(to: NSPoint(x: rect.minX + rect.width * 0.75, y: rect.minY + rect.height * 0.32))
-        check.lineWidth = max(rect.width * 0.12, 1.5)
-        check.lineCapStyle = .round
-        check.lineJoinStyle = .round
-        NSColor.white.setStroke()
-        check.stroke()
-    }
-
     /// The task box at `point`, with a little room around it: the item it checks.
     func checkbox(at point: NSPoint) -> (leaf: Int, depth: Int)? {
         for item in chrome {
@@ -433,44 +390,5 @@ extension BlockListCanvas {
             }
         }
         return nil
-    }
-}
-
-extension BlockListCanvas {
-    /// The selection, behind the blocks, as a text view draws its own: emphasized while the key window's canvas has the keyboard.
-    fileprivate func drawHighlight(in dirtyRect: NSRect) {
-        let isActive = window?.isKeyWindow == true && window?.firstResponder === self
-        switch highlight {
-        case .none:
-            break
-        case .text(let rects):
-            SelectionOverlay.textColor(isActive: isActive).setFill()
-            for rect in rects where rect.intersects(dirtyRect) {
-                NSBezierPath(rect: rect).fill()
-            }
-        case .blocks(let rect):
-            guard rect.intersects(dirtyRect), let list else {
-                return
-            }
-            SelectionOverlay.blockColor(isActive: isActive).setFill()
-            let radius = (list.theme.pointsPerEm * 0.4).rounded()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-        }
-    }
-}
-
-extension BlockListCanvas {
-    /// Each match outlined, as a text view outlines incremental search's matches: the finder's own highlight is a yellow
-    /// fill, which dark mode's light text can't be read on.
-    fileprivate func drawFindHighlights(in dirtyRect: NSRect) {
-        guard !findHighlights.isEmpty else {
-            return
-        }
-        NSColor.labelColor.withAlphaComponent(0.8).setStroke()
-        for rect in findHighlights where rect.insetBy(dx: -4, dy: -4).intersects(dirtyRect) {
-            let outline = NSBezierPath(roundedRect: rect.insetBy(dx: -1.5, dy: 0.5), xRadius: 3, yRadius: 3)
-            outline.lineWidth = 1.5
-            outline.stroke()
-        }
     }
 }

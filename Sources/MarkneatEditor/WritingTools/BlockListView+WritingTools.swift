@@ -170,7 +170,7 @@ extension BlockListView {
         writingTools.hidden[key, default: []] += hidden
     }
 
-    /// Shows again what the animation `key` hid, with the colors it had (code's syntax colors among them).
+    /// Shows again what the animation `key` hid, with the colors other animations had given it.
     func showHiddenForWritingTools(key: HiddenText.Key) {
         for text in writingTools.hidden.removeValue(forKey: key) ?? [] {
             guard let view = engine.mounted.values.first(where: { blockID(of: $0.view.textBlock) == text.block })?.view.textBlock,

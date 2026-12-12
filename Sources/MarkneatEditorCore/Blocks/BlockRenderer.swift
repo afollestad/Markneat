@@ -109,18 +109,13 @@ nonisolated package enum BlockRenderer {
             )
         case .code(let style):
             let source = text(of: leaf, segment: segment, rawText, in: document)
-            var block = raw(source, panel: true, theme: theme, segment: segment, segments: segments, wraps: false)
-            block.language = style.language
-            return block
+            return raw(source, panel: true, theme: theme, segment: segment, segments: segments, wraps: false, language: style.language)
         case .frontMatter:
             let source = text(of: leaf, segment: segment, rawText, in: document)
-            var block = raw(source, panel: true, theme: theme, segment: segment, segments: segments, wraps: false)
-            block.language = "yaml"
-            return block
+            return raw(source, panel: true, theme: theme, segment: segment, segments: segments, wraps: false, language: "yaml")
         case .htmlBlock:
-            var block = raw(text(of: leaf, segment: segment, rawText, in: document), panel: false, theme: theme, segment: segment, segments: segments)
-            block.language = "html"
-            return block
+            let source = text(of: leaf, segment: segment, rawText, in: document)
+            return raw(source, panel: false, theme: theme, segment: segment, segments: segments, language: "html")
         case .thematicBreak:
             let line = NSAttributedString(string: emptyLine, attributes: [.font: theme.bodyFont])
             return RenderedBlock(text: line, appearance: .divider, topPadding: 0, bottomPadding: 0, sidePadding: 0)
@@ -243,7 +238,15 @@ nonisolated package enum BlockRenderer {
         return text.segmentCount > 1 ? text : nil
     }
 
-    private static func raw(_ text: String, panel: Bool, theme: EditorTheme, segment: Int, segments: Int, wraps: Bool = true) -> RenderedBlock {
+    private static func raw(
+        _ text: String,
+        panel: Bool,
+        theme: EditorTheme,
+        segment: Int,
+        segments: Int,
+        wraps: Bool = true,
+        language: String? = nil
+    ) -> RenderedBlock {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = (theme.pointsPerEm * EditorMetrics.codeLineSpacing).rounded()
         if !wraps {
@@ -254,7 +257,7 @@ nonisolated package enum BlockRenderer {
         }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: theme.codeFont,
-            .foregroundColor: panel ? PlatformColor.labelColor : PlatformColor.secondaryLabelColor,
+            .foregroundColor: CodeColors.base(panel: panel),
             .paragraphStyle: style
         ]
         let padding = panel ? (theme.pointsPerEm * 0.6).rounded() : 0
@@ -262,7 +265,8 @@ nonisolated package enum BlockRenderer {
         if text.isEmpty {
             string.addAttribute(SemanticAttributes.placeholder, value: true, range: NSRange(location: 0, length: string.length))
         }
-        return RenderedBlock(
+        CodeColors.apply(to: string, language: language, base: CodeColors.base(panel: panel))
+        var block = RenderedBlock(
             text: NSAttributedString(attributedString: string),
             appearance: panel ? .panel : .text,
             topPadding: segment == 0 ? padding : 0,
@@ -270,6 +274,8 @@ nonisolated package enum BlockRenderer {
             sidePadding: panel ? (theme.pointsPerEm * 0.8).rounded() : 0,
             wraps: wraps
         )
+        block.language = language
+        return block
     }
 }
 
