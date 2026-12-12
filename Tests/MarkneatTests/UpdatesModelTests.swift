@@ -17,11 +17,11 @@ struct UpdatesModelTests {
         let settings = app.services.settingsWindow
         settings.page = .editing
 
-        settings.openFromToolbar()
+        app.mac.updates.openSettingsFromToolbar()
         #expect(settings.page == .editing)
 
-        await app.services.updates.check()
-        settings.openFromToolbar()
+        await app.mac.updates.check()
+        app.mac.updates.openSettingsFromToolbar()
         #expect(settings.page == .updates)
     }
 
@@ -45,9 +45,9 @@ struct UpdatesModelTests {
     func checkForUpdatesShowsUpdatesAndChecks() async throws {
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer))
         defer { app.cleanUp() }
-        let manager = app.services.updates.manager
+        let manager = app.mac.updates.manager
 
-        app.services.settingsWindow.checkForUpdates()
+        app.mac.updates.checkFromMenu()
 
         #expect(app.services.settingsWindow.page == .updates)
         try await waitUntil { manager.badgeState == .updateAvailable }
@@ -60,7 +60,7 @@ struct UpdatesModelTests {
         defer { app.cleanUp() }
         app.system.answersRestartToUpdate = true
 
-        await app.services.updates.download()
+        await app.mac.updates.download()
 
         #expect(app.system.restartOffers == ["1.1.0"])
         #expect(installer.installs == 1)
@@ -72,9 +72,9 @@ struct UpdatesModelTests {
         let installer = StubUpdateInstaller()
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer))
         defer { app.cleanUp() }
-        let manager = app.services.updates.manager
+        let manager = app.mac.updates.manager
 
-        await app.services.updates.download()
+        await app.mac.updates.download()
 
         #expect(app.system.restartOffers == ["1.1.0"])
         #expect(installer.installs == 0)
@@ -93,24 +93,24 @@ struct UpdatesModelTests {
         let manager = AppUpdateStubs.manager(AppUpdateStubs.newer, stager: StubUpdateStager(root: folder.url), installer: installer)
         let app = TestApp(updates: manager)
         defer { app.cleanUp() }
-        await app.services.updates.download()
+        await app.mac.updates.download()
         let staged = try #require(manager.stagedUpdate)
 
-        await app.services.updates.install()
+        await app.mac.updates.install()
         #expect(manager.downloadState == .failed(AppUpdateFailure(message: "Not signed correctly.")))
-        await app.services.updates.retry()
+        await app.mac.updates.retry()
         #expect(installer.installs == 2)
         #expect(app.system.restartOffers == ["1.1.0"])
 
         try FileManager.default.removeItem(at: staged.appBundleURL)
-        await app.services.updates.retry()
+        await app.mac.updates.retry()
         #expect(installer.installs == 2)
         // Downloaded again, and offered again.
         #expect(app.system.restartOffers == ["1.1.0", "1.1.0"])
         #expect(manager.downloadState == .readyToInstall(staged))
 
         installer.failure.withLock { $0 = nil }
-        await app.services.updates.retry()
+        await app.mac.updates.retry()
         #expect(installer.installs == 3)
         #expect(manager.downloadState == .installing(staged))
     }
@@ -130,26 +130,25 @@ struct UpdatesModelTests {
         defer { app.cleanUp() }
         app.services.settings.update { $0.checksForUpdatesAutomatically = false }
 
-        await app.services.updates.start()
+        await app.mac.updates.start()
 
         #expect(app.system.restartOffers == ["1.1.0"])
-        #expect(app.services.updates.manager.badgeState == .readyToInstall)
-        #expect(!app.services.updates.manager.isChecking)
-        #expect(app.services.updates.manager.status == .idle)
+        #expect(app.mac.updates.manager.badgeState == .readyToInstall)
+        #expect(!app.mac.updates.manager.isChecking)
+        #expect(app.mac.updates.manager.status == .idle)
     }
 
     @Test
     func turningChecksOffIsSavedAndStamped() {
         let app = TestApp(updates: AppUpdateStubs.manager())
         defer { app.cleanUp() }
-        let settings = app.services.settingsWindow
 
-        settings.setChecksForUpdatesAutomatically(false)
+        app.mac.updates.setChecksAutomatically(false)
         #expect(!app.services.settings.settings.checksForUpdatesAutomatically)
         #expect(app.services.settings.settings.editedAt[.checksForUpdatesAutomatically] != nil)
-        settings.setChecksForUpdatesAutomatically(true)
+        app.mac.updates.setChecksAutomatically(true)
         #expect(app.services.settings.settings.checksForUpdatesAutomatically)
-        app.services.updates.manager.stopAutomaticChecks()
+        app.mac.updates.manager.stopAutomaticChecks()
     }
 
     /// The install helper starts only once the quit installing asks for goes ahead, after the quit has asked about
@@ -162,7 +161,7 @@ struct UpdatesModelTests {
         let manager = AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer)
         let app = TestApp(updates: manager, updateHelper: helper)
         defer { app.cleanUp() }
-        await app.services.updates.download()
+        await app.mac.updates.download()
         let staged = try #require(manager.stagedUpdate)
         let window = await app.window(.internal(.notes))
         await window.open("Welcome.md")
@@ -172,20 +171,20 @@ struct UpdatesModelTests {
         try coordinatedWrite("# Theirs\n", to: session.url)
         try await waitUntil { session.hasConflict }
 
-        await app.services.updates.install()
+        await app.mac.updates.install()
         #expect(manager.downloadState == .installing(staged))
         app.system.answersQuitAnyway = false
-        #expect(await !app.services.lifecycle.prepareToQuit())
+        #expect(await !app.mac.prepareToQuit())
         #expect(installer.helperLaunches == 0)
         #expect(manager.downloadState == .readyToInstall(staged))
         // A later quit, refused or not, has no install to start.
         app.system.answersQuitAnyway = true
-        #expect(await app.services.lifecycle.prepareToQuit())
+        #expect(await app.mac.prepareToQuit())
         #expect(installer.helperLaunches == 0)
 
-        await app.services.updates.install()
+        await app.mac.updates.install()
         #expect(installer.installs == 2)
-        #expect(await app.services.lifecycle.prepareToQuit())
+        #expect(await app.mac.prepareToQuit())
         #expect(installer.helperLaunches == 1)
         #expect(app.system.quitConfirmations == 3)
 
@@ -202,10 +201,10 @@ struct UpdatesModelTests {
         let manager = AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer)
         let app = TestApp(updates: manager, updateHelper: helper)
         defer { app.cleanUp() }
-        await app.services.updates.download()
+        await app.mac.updates.download()
 
-        await app.services.updates.install()
-        #expect(await !app.services.lifecycle.prepareToQuit())
+        await app.mac.updates.install()
+        #expect(await !app.mac.prepareToQuit())
 
         guard case .failed(let failure) = manager.downloadState else {
             Issue.record("Expected a failure, got \(manager.downloadState)")

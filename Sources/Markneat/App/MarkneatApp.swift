@@ -10,7 +10,7 @@ struct MarkneatApp: App {
         // external event to a new window, and restores nothing, any of which would add a second window onto a workspace.
         WindowGroup(for: WorkspaceRef.self) { $workspace in
             if let workspace {
-                WorkspaceWindow(workspace: workspace, services: .shared)
+                WorkspaceWindow(workspace: workspace, mac: .shared)
             }
         }
         .defaultSize(Self.defaultWindowSize)
@@ -18,10 +18,10 @@ struct MarkneatApp: App {
         .handlesExternalEvents(matching: [])
         .restorationBehavior(.disabled)
         .commands {
-            MarkneatCommands(services: .shared)
+            MarkneatCommands(mac: .shared)
         }
         Window("Settings", id: SettingsWindow.id) {
-            SettingsWindow(services: .shared)
+            SettingsWindow(mac: .shared)
         }
         .defaultSize(width: 760, height: 620)
         // Opened from ⌘, or the toolbar's gear: never at launch, nor for a file Finder hands over, and not from a

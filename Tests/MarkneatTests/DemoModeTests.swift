@@ -59,7 +59,7 @@ struct DemoModeTests {
         defer { profile.cleanUp() }
         let demo = try #require(DemoMode(arguments: ["Markneat", "-DemoScene", DemoScene.source.rawValue]))
 
-        let services = demo.makeServices(profile: profile, system: FakeSystem())
+        let services = demo.makeServices(profile: profile, system: FakeSystem()).services
         #expect(profile.preferences.bool(forKey: DefaultAppPrompt.askedKey))
         #expect(!services.settings.settings.checksSpelling)
         #expect(services.workspaceState.state(for: .internal(.notes)).selectedFile == DemoScene.source.shownFile)

@@ -4,10 +4,10 @@ import SwiftUI
 
 /// The running version, whether a newer one exists, downloading and installing it, and the notes of what changed.
 struct UpdatesSettingsPage: View {
-    let model: SettingsModel
+    let model: UpdatesModel
 
     var body: some View {
-        let updates = model.updates.manager
+        let updates = model.manager
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
             SettingsFormSection("Markneat") {
                 SettingsFormRow {
@@ -18,7 +18,7 @@ struct UpdatesSettingsPage: View {
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                             Button("Check Now") {
-                                Task { await model.updates.check() }
+                                Task { await model.check() }
                             }
                             .disabled(updates.isChecking)
                         }
@@ -32,7 +32,7 @@ struct UpdatesSettingsPage: View {
                 }
                 if let action = UpdateAction(updates) {
                     SettingsFormRow {
-                        UpdateActionView(action: action, updates: model.updates)
+                        UpdateActionView(action: action, updates: model)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
@@ -40,8 +40,8 @@ struct UpdatesSettingsPage: View {
                     "Check for updates automatically",
                     helpText: "Markneat checks GitHub when it opens and every 6 hours.",
                     isOn: Binding(
-                        get: { model.settings.checksForUpdatesAutomatically },
-                        set: { model.setChecksForUpdatesAutomatically($0) }
+                        get: { model.checksAutomatically },
+                        set: { model.setChecksAutomatically($0) }
                     ),
                     showsDivider: false
                 )

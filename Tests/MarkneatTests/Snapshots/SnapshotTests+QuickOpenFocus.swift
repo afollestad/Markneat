@@ -330,7 +330,7 @@ struct HostedWorkspace {
             defer: false
         )
         host.isReleasedWhenClosed = false
-        host.contentView = NSHostingView(rootView: WorkspaceWindow(model: window))
+        host.contentView = NSHostingView(rootView: WorkspaceWindow(model: window, mac: app.mac))
         window.attach(host)
         await window.open(open)
         let opened = window

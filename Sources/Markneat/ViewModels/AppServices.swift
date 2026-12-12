@@ -1,30 +1,12 @@
 import Foundation
 import MarkneatKit
-import MarkneatKitMac
-import SystemConfiguration
 
-/// Everything the app's windows share, made once at launch. Tests build their own over a temporary profile, a fake
-/// `AppSystem`, and a manual clock.
+/// Everything the app's windows share, made once at launch with what differs by platform handed in by each app.
 @MainActor
 final class AppServices {
-    static let shared: AppServices = {
-        #if DEBUG
-        if let demo = DemoMode.current {
-            return demo.makeServices()
-        }
-        // Opened any other way, the demo copy would run as an ordinary app over storage of its own nothing cleans up.
-        if Bundle.main.bundleIdentifier == DemoMode.bundleIdentifier {
-            fatalError("Markneat Demo runs only through scripts/run.sh --demo and scripts/screenshots.sh, which name a scene.")
-        }
-        if let device = SyncDevice.current {
-            return device.makeServices()
-        }
-        #endif
-        return AppServices(profile: .production, system: LiveSystem())
-    }()
-
     let profile: AppStorageProfile
     let system: any AppSystem
+    let printer: any DocumentPrinter
     let clock: any Clock<Duration>
     /// The tag indexes' batching and writes (`WorkspaceTagIndex`), apart from `clock`: they sleep while a scan runs,
     /// which a test stepping a window's debounces on `clock` would count.
@@ -39,13 +21,9 @@ final class AppServices {
     let files: FileOperations
     let summaries: DocumentSummaries
     let windows = WindowDirectory()
-    let menuTracking = MenuTracking()
     let installedFonts: InstalledFonts
     private(set) lazy var router = WorkspaceRouter(services: self)
     private(set) lazy var lifecycle = AppLifecycle(services: self)
-    private let updateManager: AppUpdateManager
-    private let updateHelper: PendingUpdateHelper
-    private(set) lazy var updates = UpdatesModel(manager: updateManager, helper: updateHelper, services: self)
     /// The Settings window's model, one for the app, so the toolbar gear and the menu can pick its page.
     private(set) lazy var settingsWindow = SettingsModel(services: self)
     /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile, so a test swaps in
@@ -56,13 +34,7 @@ final class AppServices {
             registry: workspaces,
             settings: settings,
             host: syncHost,
-            machine: SyncMachine(
-                isEntitled: SyncAvailability.isEntitled,
-                // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
-                deviceName: { [deviceNameSuffix] in (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + deviceNameSuffix },
-                personName: NSFullUserName().isEmpty ? nil : NSFullUserName(),
-                monitorFactory: monitorFactory
-            )
+            machine: machine
         )
         return ICloudSyncModel(
             sync: sync,
@@ -70,7 +42,7 @@ final class AppServices {
             settings: settings,
             registry: workspaces,
             system: system,
-            profileExpiry: profile.isEphemeral ? nil : ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL),
+            profileExpiry: profile.isEphemeral ? nil : profileExpiry(),
             clock: clock
         )
     }()
@@ -79,30 +51,32 @@ final class AppServices {
     let appOwner = SessionOwner()
     /// Asks what to do with such a session; `AppDelegate` sets it.
     var onOrphanedEdits: (@MainActor (DocumentSession) -> Void)?
-    /// What follows this Mac's name in conflict copies other Macs make of its versions: a second copy of the dev build
-    /// numbers itself (`SyncDevice`).
-    private let deviceNameSuffix: String
+    /// The device sync runs on.
+    private let machine: SyncMachine
+    /// When the app's provisioning profile, and with it iCloud, expires.
+    private let profileExpiry: () -> Date?
 
     init(
         profile: AppStorageProfile,
         system: any AppSystem,
+        machine: SyncMachine,
+        profileExpiry: @escaping () -> Date?,
+        printer: any DocumentPrinter,
+        installedFonts: InstalledFonts,
         clock: any Clock<Duration> = ContinuousClock(),
         tagClock: any Clock<Duration> = ContinuousClock(),
         storage: any DocumentStorage = FileSystemDocumentStorage(),
-        monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
-        updates: AppUpdateManager? = nil,
-        updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
-        fontChanges: NotificationCenter = .default,
-        summarizer: any DocumentSummarizer = SystemModelSummarizer(),
-        deviceNameSuffix: String = ""
+        summarizer: any DocumentSummarizer = SystemModelSummarizer()
     ) {
         self.profile = profile
-        self.deviceNameSuffix = deviceNameSuffix
-        installedFonts = InstalledFonts(center: fontChanges)
+        self.machine = machine
+        self.profileExpiry = profileExpiry
+        self.installedFonts = installedFonts
         self.system = system
+        self.printer = printer
         self.clock = clock
         self.tagClock = tagClock
-        self.monitorFactory = monitorFactory
+        monitorFactory = machine.monitorFactory ?? { _, _ in nil }
         workspaces = InternalWorkspaceRegistry(profile: profile)
         workspaceState = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
         restoreSet = RestoreSetStore(fileURL: profile.restoreSetURL)
@@ -111,8 +85,6 @@ final class AppServices {
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
-        self.updateHelper = updateHelper
-        updateManager = updates ?? .make(for: profile, helper: updateHelper)
     }
 
     /// The folder a workspace shows: an iCloud workspace's own folder, or where a folder workspace is now.
@@ -125,7 +97,7 @@ final class AppServices {
         }
     }
 
-    /// Forgets what this Mac keeps about a workspace that's gone: its window's state, and its tags, which the window
+    /// Forgets what this device keeps about a workspace that's gone: its window's state, and its tags, which the window
     /// showing it stops writing at once.
     func forget(_ workspace: WorkspaceRef) {
         workspaceState.forget(workspace)

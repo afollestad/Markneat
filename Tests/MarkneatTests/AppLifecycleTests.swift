@@ -55,7 +55,7 @@ struct AppLifecycleTests {
         document.editor.load("# Typed\n")
         document.editor.onTextChange?()
 
-        #expect(await app.services.lifecycle.prepareToQuit())
+        #expect(await app.mac.prepareToQuit())
         #expect(try contents(of: try #require(window.openFileURL)) == "# Typed\n")
 
         let session = try #require(document.session)
@@ -63,7 +63,7 @@ struct AppLifecycleTests {
         try coordinatedWrite("# Theirs\n", to: session.url)
         try await waitUntil { session.hasConflict }
         app.system.answersQuitAnyway = false
-        #expect(await !app.services.lifecycle.prepareToQuit())
+        #expect(await !app.mac.prepareToQuit())
         await window.discardUnsavedEdits(then: nil)
         await window.deactivate()
     }

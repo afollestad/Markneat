@@ -7,18 +7,21 @@ import SwiftUI
 struct SettingsWindow: View {
     static let id = "settings"
 
-    @State private var model: SettingsModel
-
-    init(services: AppServices) {
-        _model = State(initialValue: services.settingsWindow)
-    }
+    let mac: MacServices
+    @Environment(\.controlActiveState) private var activeState
 
     var body: some View {
-        SettingsScreen(model: model)
+        let model = mac.services.settingsWindow
+        SettingsScreen(model: model, mac: mac)
             .frame(minWidth: 420, minHeight: 360)
             .background(WindowConfigurator(representedURL: nil, isDocumentEdited: false, onWindow: Self.joinActiveSpace))
             .onAppear { model.windowOpened() }
-            .onDisappear { model.windowClosed() }
+            .onDisappear { mac.defaultApp.windowClosed() }
+            .onChange(of: activeState, initial: true) { _, state in
+                if state == .key {
+                    mac.defaultApp.refresh()
+                }
+            }
     }
 
     /// Settings comes to whichever Space the person is in, onto a workspace window's full-screen one too (checked by
@@ -30,13 +33,13 @@ struct SettingsWindow: View {
 
 /// The trailing toolbar gear, which opens Settings.
 struct SettingsToolbarButton: ToolbarContent {
-    let settings: SettingsModel
+    let updates: UpdatesModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            SettingsGearButton(badge: settings.updates.manager.badgeState) {
-                settings.openFromToolbar()
+            SettingsGearButton(badge: updates.manager.badgeState) {
+                updates.openSettingsFromToolbar()
                 openWindow(id: SettingsWindow.id)
             }
         }

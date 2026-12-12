@@ -6,37 +6,37 @@ import Foundation
 enum DefaultAppPrompt {
     static let askedKey = "askedToBeDefaultMarkdownApp"
 
-    static func runIfNeeded(services: AppServices) async {
-        let preferences = services.profile.preferences
+    static func runIfNeeded(mac: MacServices) async {
+        let preferences = mac.services.profile.preferences
         guard !preferences.bool(forKey: askedKey) else {
             return
         }
         preferences.set(true, forKey: askedKey)
-        guard !services.system.isDefaultMarkdownApp, services.system.askToBecomeDefaultMarkdownApp() else {
+        guard !mac.system.isDefaultMarkdownApp, mac.system.askToBecomeDefaultMarkdownApp() else {
             return
         }
-        await makeDefault(services)
+        await makeDefault(mac)
     }
 
     /// Markneat ▸ Make Markneat the Default Markdown App…: asks, as the first launch did, and makes it so on a yes; or
     /// says it already is, rather than offering what's done.
-    static func ask(services: AppServices) async {
-        guard !services.system.isDefaultMarkdownApp else {
-            services.system.showAlreadyDefaultMarkdownApp()
+    static func ask(mac: MacServices) async {
+        guard !mac.system.isDefaultMarkdownApp else {
+            mac.system.showAlreadyDefaultMarkdownApp()
             return
         }
-        guard services.system.askToBecomeDefaultMarkdownApp() else {
+        guard mac.system.askToBecomeDefaultMarkdownApp() else {
             return
         }
-        await makeDefault(services)
+        await makeDefault(mac)
     }
 
     /// Makes it so, or says why it couldn't be: after a yes, silence would read as success.
-    private static func makeDefault(_ services: AppServices) async {
+    private static func makeDefault(_ mac: MacServices) async {
         do {
-            try await services.system.makeDefaultMarkdownApp()
+            try await mac.system.makeDefaultMarkdownApp()
         } catch {
-            services.system.showDefaultMarkdownAppFailure(reason: error.localizedDescription)
+            mac.system.showDefaultMarkdownAppFailure(reason: error.localizedDescription)
         }
     }
 }

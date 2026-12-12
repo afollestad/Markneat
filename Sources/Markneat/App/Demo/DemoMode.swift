@@ -51,14 +51,15 @@ struct DemoMode {
     /// The app's services over freshly wiped demo storage, seeded with `scene`. Runs before any window exists, so the
     /// router's restore opens the seeded workspace and file.
     @MainActor
-    func makeServices(profile: AppStorageProfile = .demo(), system: any AppSystem = LiveSystem()) -> AppServices {
+    func makeServices(profile: AppStorageProfile = .demo(), system: any MacSystem = LiveSystem()) -> MacServices {
         if isLocked {
             LocalEventMonitors.lock()
         }
         // The first-launch question would cover the window, and isn't the developer's to answer for a demo.
         profile.preferences.set(true, forKey: DefaultAppPrompt.askedKey)
         // Captures show excerpts, the same on every Mac, and never wait on the model.
-        let services = AppServices(profile: profile, system: system, summarizer: UnavailableSummarizer())
+        let mac = MacServices(profile: profile, system: system, summarizer: UnavailableSummarizer())
+        let services = mac.services
         // Underlined place names would mark every capture.
         services.settings.update { $0.checksSpelling = false }
         do {
@@ -66,7 +67,7 @@ struct DemoMode {
         } catch {
             fatalError("Couldn't seed the demo workspace: \(error)")
         }
-        return services
+        return mac
     }
 
     @MainActor

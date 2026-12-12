@@ -16,7 +16,7 @@ extension SnapshotTests {
         let settings = app.services.settingsWindow
         settings.page = .updates
         // A fixed zone and locale, so "checked at" reads the same on every Mac.
-        return SettingsDetail(model: settings)
+        return SettingsDetail(model: settings, mac: app.mac)
             .environment(\.timeZone, TimeZone(identifier: "UTC")!)
             .environment(\.locale, Locale(identifier: "en_US"))
     }
@@ -26,7 +26,7 @@ extension SnapshotTests {
     func updatesUpToDate() async {
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.current))
         defer { app.cleanUp() }
-        await app.services.updates.check()
+        await app.mac.updates.check()
         assertBothAppearances(updatesScreen(app), size: Self.updatesSize)
     }
 
@@ -35,7 +35,7 @@ extension SnapshotTests {
     func updatesAvailable() async {
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer))
         defer { app.cleanUp() }
-        await app.services.updates.check()
+        await app.mac.updates.check()
         assertBothAppearances(updatesScreen(app), size: Self.updatesSize)
     }
 
@@ -44,8 +44,8 @@ extension SnapshotTests {
     func updatesDownloading() async throws {
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer, holdsDownload: true))
         defer { app.cleanUp() }
-        let manager = app.services.updates.manager
-        let download = Task { await app.services.updates.download() }
+        let manager = app.mac.updates.manager
+        let download = Task { await app.mac.updates.download() }
         try await waitUntil { manager.downloadState == .downloading(AppUpdateStubs.release, progress: 0.4) }
         assertBothAppearances(updatesScreen(app), size: Self.updatesSize)
         manager.cancelDownload()
@@ -57,7 +57,7 @@ extension SnapshotTests {
     func updatesReadyToInstall() async {
         let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer))
         defer { app.cleanUp() }
-        await app.services.updates.download()
+        await app.mac.updates.download()
         assertBothAppearances(updatesScreen(app), size: Self.updatesSize)
     }
 
@@ -66,7 +66,7 @@ extension SnapshotTests {
     func updatesCheckFailed() async {
         let app = TestApp(updates: AppUpdateStubs.manager(.unavailable(.rateLimited(resetDate: nil))))
         defer { app.cleanUp() }
-        await app.services.updates.check()
+        await app.mac.updates.check()
         assertBothAppearances(updatesScreen(app), size: Self.updatesSize)
     }
 

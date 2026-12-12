@@ -74,7 +74,7 @@ extension WorkspaceWindowModelTests {
         let importing = try #require(window.document?.renderedEditor.onImportingImages)
         importing(progress)
 
-        let quitting = Task { await app.services.lifecycle.prepareToQuit() }
+        let quitting = Task { await app.mac.prepareToQuit() }
         try await waitUntil { progress.copy.isCancelled }
         progress.finish()
         #expect(await quitting.value)

@@ -3,6 +3,7 @@ import SwiftUI
 /// Clicking an item leaves the keyboard where it was, so the styles go to the selection being formatted.
 struct FormattingToolbar: ToolbarContent {
     let model: WorkspaceWindowModel
+    let menus: MenuTracking
 
     /// The inline styles' buttons and their symbols.
     private static let formats: [(command: MenuCommand, symbol: String)] = [
@@ -14,9 +15,9 @@ struct FormattingToolbar: ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 // Inline Code is here, not a button: a `</>` button reads as Code Block.
-                CommandMenuButtons(model: model, commands: EditorContextMenu.blockStyleCommands + [.inlineCode])
+                CommandMenuButtons(model: model, menus: menus, commands: EditorContextMenu.blockStyleCommands + [.inlineCode])
                 Divider()
-                CommandMenuButtons(model: model, commands: EditorContextMenu.listCommands)
+                CommandMenuButtons(model: model, menus: menus, commands: EditorContextMenu.listCommands)
             } label: {
                 Label("Style", systemImage: "textformat")
             }
@@ -36,7 +37,7 @@ struct FormattingToolbar: ToolbarContent {
             }
             .disabled(!takesCommands)
             Menu {
-                CommandMenuButtons(model: model, commands: EditorContextMenu.insertCommands)
+                CommandMenuButtons(model: model, menus: menus, commands: EditorContextMenu.insertCommands)
             } label: {
                 Label("Insert", systemImage: "text.badge.plus")
             }
@@ -70,10 +71,11 @@ struct ShareToolbarButton: ToolbarContent {
 /// editor with the keyboard whether it would act.
 private struct CommandMenuButtons: View {
     let model: WorkspaceWindowModel
+    let menus: MenuTracking
     let commands: [MenuCommand]
 
     var body: some View {
-        let validatingIn = model.services.menuTracking.isTracking ? model.hostWindow : nil
+        let validatingIn = menus.isTracking ? model.hostWindow : nil
         ForEach(commands, id: \.self) { command in
             Button(command.title) {
                 command.sendToEditor()

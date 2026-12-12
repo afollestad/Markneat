@@ -17,6 +17,8 @@ package protocol SourceTextHosting: AnyObject {
 
     var isInWindow: Bool { get }
     var hasKeyboard: Bool { get }
+    /// Where source mode has its window's keyboard, or `nil` when something else has it.
+    var keyboard: EditorKeyboard? { get }
     /// Whether nothing in the window has the keyboard.
     var keyboardIsFree: Bool { get }
     func takeKeyboard()

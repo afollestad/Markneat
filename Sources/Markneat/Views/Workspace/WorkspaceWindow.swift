@@ -6,14 +6,17 @@ import SwiftUI
 /// title its proxy icon.
 struct WorkspaceWindow: View {
     @State private var model: WorkspaceWindowModel
+    private let mac: MacServices
 
-    init(workspace: WorkspaceRef, services: AppServices) {
-        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: services))
+    init(workspace: WorkspaceRef, mac: MacServices) {
+        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: mac.services))
+        self.mac = mac
     }
 
     /// A window over a model already made, as tests render one.
-    init(model: WorkspaceWindowModel) {
+    init(model: WorkspaceWindowModel, mac: MacServices) {
         _model = State(initialValue: model)
+        self.mac = mac
     }
 
     var body: some View {
@@ -62,10 +65,10 @@ struct WorkspaceWindow: View {
         #endif
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbar {
-            FormattingToolbar(model: model)
+            FormattingToolbar(model: model, menus: mac.menuTracking)
             OutlineToolbarButton(model: model)
             ShareToolbarButton(model: model)
-            SettingsToolbarButton(settings: model.services.settingsWindow)
+            SettingsToolbarButton(updates: mac.updates)
         }
         // Over a pane without a scroll view, macOS otherwise draws an opaque band that mismatches the content.
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)

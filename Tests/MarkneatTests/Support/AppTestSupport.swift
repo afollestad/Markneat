@@ -11,7 +11,7 @@ import MarkneatTestSupport
 /// Stands in for Finder, the Open panel, Launch Services, and alerts: records what the app asked for, and answers as
 /// a test sets it to.
 @MainActor
-final class FakeSystem: AppSystem {
+final class FakeSystem: MacSystem {
     var revealed: [[URL]] = []
     var opened: [URL] = []
     var itemsToOpen: [URL] = []
@@ -212,7 +212,7 @@ struct TestApp {
     let system = FakeSystem()
     let clock = ManualClock()
     let tagClock = ManualClock()
-    let services: AppServices
+    let mac: MacServices
     /// Every workspace the router asked SwiftUI to open a window for.
     let opened = OpenedWindows()
     /// Where a test says the installed fonts changed, rather than to the whole process.
@@ -225,7 +225,7 @@ struct TestApp {
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         summarizer: any DocumentSummarizer = UnavailableSummarizer()
     ) {
-        services = AppServices(
+        mac = MacServices(
             profile: profile,
             system: system,
             clock: clock,
@@ -237,6 +237,10 @@ struct TestApp {
             summarizer: summarizer
         )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
+    }
+
+    var services: AppServices {
+        mac.services
     }
 
     func cleanUp() {

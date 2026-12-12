@@ -138,7 +138,7 @@ extension WorkspaceWindowModelTests {
         defer { app.cleanUp() }
         let (window, _) = try await tripWindow(app)
 
-        #expect(await app.services.lifecycle.prepareToQuit())
+        #expect(await app.mac.prepareToQuit())
         let cache = try String(contentsOf: app.profile.tagIndexURL(for: .internal(.notes)), encoding: .utf8)
         #expect(cache.contains("\"travel\""))
         await window.deactivate()

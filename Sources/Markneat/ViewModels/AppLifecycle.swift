@@ -1,7 +1,8 @@
 import Foundation
 import MarkneatKit
 
-/// Quitting, and edits a closed window left behind, apart from `AppDelegate` so tests can drive them.
+/// Saving everything before the app goes, and edits a closed window left behind, apart from the app's delegate so
+/// tests can drive them.
 @MainActor
 final class AppLifecycle {
     private unowned let services: AppServices
@@ -10,9 +11,8 @@ final class AppLifecycle {
         self.services = services
     }
 
-    /// Saves everything, then asks before quitting over edits that wouldn't save. Returns whether to quit, once an
-    /// update waiting on this quit has started installing, or been put back (`UpdatesModel.quitDecided`).
-    func prepareToQuit() async -> Bool {
+    /// Saves everything, every window's edits under way included, and returns the sessions whose edits still didn't save.
+    func saveEverything() async -> [DocumentSession] {
         for model in services.windows.models {
             await model.stopFolderTransfer()
             await model.stopImageImports()
@@ -24,9 +24,7 @@ final class AppLifecycle {
         }
         await services.sessions.flushAll()
         await services.summaries.flush()
-        let unsaved = services.sessions.sessionsWithUnsavedChanges
-        let shouldQuit = unsaved.isEmpty || services.system.confirmQuitLosingEdits(fileNames: unsaved.map(\.url.lastPathComponent))
-        return services.updates.quitDecided(shouldQuit)
+        return services.sessions.sessionsWithUnsavedChanges
     }
 
     /// A window closed over edits that couldn't be saved: asks what to do for as long as they stay unsaved, doing what

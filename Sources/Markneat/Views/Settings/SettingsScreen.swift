@@ -5,10 +5,9 @@ import SwiftUI
 /// scrolling chip strip so every page stays reachable.
 struct SettingsScreen: View {
     private static let sidebarLayoutMinimumWidth: CGFloat = 640
-    static let sidebarWidth: CGFloat = 180
 
     @Bindable var model: SettingsModel
-    @Environment(\.controlActiveState) private var activeState
+    let mac: MacServices
 
     var body: some View {
         // Read above the GeometryReader, whose closure re-runs on every frame of a resize.
@@ -18,9 +17,9 @@ struct SettingsScreen: View {
                 NavigationSplitView {
                     SettingsSideList(selection: $model.page)
                         .toolbar(removing: .sidebarToggle)
-                        .navigationSplitViewColumnWidth(Self.sidebarWidth)
+                        .navigationSplitViewColumnWidth(SettingsScreenLayout.sidebarWidth)
                 } detail: {
-                    SettingsDetail(model: model)
+                    SettingsDetail(model: model, mac: mac)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -28,18 +27,13 @@ struct SettingsScreen: View {
                         .equatable()
                         .padding(.top, 16)
                         .padding(.bottom, 4)
-                    SettingsDetail(model: model)
+                    SettingsDetail(model: model, mac: mac)
                 }
             }
         }
         // The toolbar these buttons need is what gives the title its full size, level with the window's buttons.
         .toolbar { SettingsHistoryButtons(model: model) }
         .navigationTitle(page.title)
-        .onChange(of: activeState, initial: true) { _, state in
-            if state == .key {
-                model.refreshDefaultApp()
-            }
-        }
     }
 }
 
@@ -60,6 +54,7 @@ struct SettingsSideList: View {
 
 struct SettingsDetail: View {
     let model: SettingsModel
+    let mac: MacServices
 
     var body: some View {
         ScrollView {
@@ -72,11 +67,11 @@ struct SettingsDetail: View {
                 case .editing:
                     EditingSettingsPage(model: model)
                 case .general:
-                    GeneralSettingsPage(model: model)
+                    GeneralSettingsPage(model: mac.defaultApp)
                 case .iCloud:
                     ICloudSettingsPage(model: model.iCloud)
                 case .updates:
-                    UpdatesSettingsPage(model: model)
+                    UpdatesSettingsPage(model: mac.updates)
                 }
             }
             .padding(SettingsScreenLayout.settingsContentInset)

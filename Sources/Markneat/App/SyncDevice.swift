@@ -42,11 +42,11 @@ struct SyncDevice: Equatable {
 
     /// The app's services over this device's storage.
     @MainActor
-    func makeServices(system: any AppSystem = LiveSystem()) -> AppServices {
+    func makeServices(system: any MacSystem = LiveSystem()) -> MacServices {
         let profile = AppStorageProfile.device(number)
         // Answered here, it would change the default Markdown app for the whole Mac, the first copy's too.
         profile.preferences.set(true, forKey: DefaultAppPrompt.askedKey)
-        return AppServices(profile: profile, system: system, deviceNameSuffix: deviceNameSuffix)
+        return MacServices(profile: profile, system: system, deviceNameSuffix: deviceNameSuffix)
     }
 }
 #endif

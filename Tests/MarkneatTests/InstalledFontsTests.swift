@@ -1,5 +1,5 @@
-import AppKit
 import CoreText
+import Foundation
 import MarkneatKit
 import MarkneatTestSupport
 import Observation
@@ -15,8 +15,8 @@ struct InstalledFontsTests {
     /// again rather than kept as first read, and a view showing them shows them again.
     @Test(.enabled(if: canInstall, "installed on this Mac, or not shipped"))
     func aFamilyInstalledWhileRunningJoinsThePickers() async throws {
-        // Terminal's own copy, which macOS ships but doesn't install; registered for this process only, and AppKit says
-        // so as it does for any install.
+        // Terminal's own copy, which macOS ships but doesn't install; registered for this process only, and CoreText
+        // says so as it does for any install.
         let url = URL(fileURLWithPath: Self.terminalFont)
         let fonts = InstalledFonts()
         #expect(!fonts.choices(including: .system).contains(.family("SF Mono")))
@@ -42,6 +42,13 @@ struct InstalledFontsTests {
         FileManager.default.fileExists(atPath: terminalFont) && !(CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).contains("SF Mono")
     }
 
+    @Test
+    func codeChoicesAreTheFixedPitchFamilies() {
+        let choices = InstalledFonts().codeChoices(including: .system)
+        #expect(choices.contains(.family("Menlo")))
+        #expect(!choices.contains(.family("Helvetica")))
+    }
+
     /// A window's rendered view is handed a theme built again, whose families resolve among the fonts installed now.
     @Test
     func aWindowBuildsItsThemeAgainAsFontsChange() async throws {
@@ -54,7 +61,7 @@ struct InstalledFontsTests {
         } onChange: {
             changed.withLock { $0 = true }
         }
-        app.fontChanges.post(name: NSFont.fontSetChangedNotification, object: nil)
+        app.fontChanges.post(name: InstalledFonts.changeNotice, object: nil)
         #expect(changed.withLock { $0 })
     }
 }

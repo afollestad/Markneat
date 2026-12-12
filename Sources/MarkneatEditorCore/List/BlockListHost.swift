@@ -34,6 +34,10 @@ package protocol BlockListHost: AnyObject {
     func resignKeyboard()
     func giveKeyboard(to view: any BlockTextHosting)
     func giveKeyboardToCanvas()
+    /// Where the list has its window's keyboard, or `nil` when something else has it.
+    var keyboard: EditorKeyboard? { get }
+    /// What takes the keyboard back in place of `view`, which had it before something over the list held it.
+    func keyboardReturn(for view: PlatformView) -> PlatformView
 
     /// Takes an edit to the document (the app's session may refuse it, returning nil), and whether it changes the file.
     var commitHandler: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: () -> Bool) -> MarkdownDocument?)? { get }

@@ -1,5 +1,4 @@
 import AppKit
-import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
 import UniformTypeIdentifiers
@@ -104,11 +103,6 @@ extension WorkspaceWindowModel {
         exporting != nil
     }
 
-    /// File ▸ Page Setup….
-    func pageSetup() async {
-        await services.system.runPageSetup(NSPrintInfo.shared, in: services.windows.window(of: self))
-    }
-
     /// Where the person saves an export, named after the file, or `nil` when they cancel.
     private func chooseDestination(extension pathExtension: String, type: UTType) async -> URL? {
         await services.system.chooseExportDestination(
@@ -146,18 +140,17 @@ extension WorkspaceWindowModel {
                 }
                 pdf = url
             }
-            let view = DocumentPrintView(
-                document: document,
+            let layout = services.printer.layout(
+                document,
                 title: title,
                 theme: exportTheme,
                 imageDirectory: folder,
-                allowsRemoteImages: allowsRemoteImages,
-                printInfo: NSPrintInfo.shared
+                allowsRemoteImages: allowsRemoteImages
             )
-            guard await prepare(view), isActive, !Task.isCancelled else {
+            guard await prepare(layout), isActive, !Task.isCancelled else {
                 return
             }
-            let ran = await services.system.run(view.operation(savingPDFTo: pdf), in: services.windows.window(of: self))
+            let ran = await layout.run(savingPDFTo: pdf, in: services.windows.window(of: self))
             if !ran, let pdf {
                 self.error = WorkspaceError("Couldn't Export “\(pdf.lastPathComponent)”", message: "The PDF couldn't be saved there.")
             }
@@ -166,9 +159,9 @@ extension WorkspaceWindowModel {
         await task.value
     }
 
-    /// Lays `view` out, showing how far it has got once that takes longer than `printProgressDelay`, where the person
+    /// Lays `layout` out, showing how far it has got once that takes longer than `printProgressDelay`, where the person
     /// can cancel it (`cancelExport()`). `false` once cancelled.
-    private func prepare(_ view: DocumentPrintView) async -> Bool {
+    private func prepare(_ layout: any PrintLayout) async -> Bool {
         printPrepared = 0
         let clock = services.clock
         let showing = Task { [weak self] in
@@ -183,7 +176,7 @@ extension WorkspaceWindowModel {
             exportProgress = nil
         }
         do {
-            try await view.prepare { [weak self] share in
+            try await layout.prepare { [weak self] share in
                 guard let self else {
                     return
                 }

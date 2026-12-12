@@ -5,21 +5,21 @@ import Observation
 import Synchronization
 
 /// The updater's actions, for Settings ▸ Updates, the toolbar gear's badge, Markneat ▸ Check for Updates…, and the
-/// "Restart to Update?" prompt. One for the app, in `AppServices`.
+/// "Restart to Update?" prompt. One for the app, in `MacServices`.
 @MainActor
 @Observable
 final class UpdatesModel {
     let manager: AppUpdateManager
-    @ObservationIgnored private unowned let services: AppServices
+    @ObservationIgnored private unowned let mac: MacServices
     @ObservationIgnored private let helper: PendingUpdateHelper
     /// From Install & Relaunch until the install fails or its quit is refused, so a second press can't start a second
     /// install.
     @ObservationIgnored private var isInstalling = false
 
-    init(manager: AppUpdateManager, helper: PendingUpdateHelper, services: AppServices) {
+    init(manager: AppUpdateManager, helper: PendingUpdateHelper, mac: MacServices) {
         self.manager = manager
         self.helper = helper
-        self.services = services
+        self.mac = mac
     }
 
     /// At launch: restores an update an earlier launch staged and offers to install it, then starts the schedule when
@@ -27,13 +27,18 @@ final class UpdatesModel {
     func start() async {
         await manager.loadStagedUpdateIfAvailable()
         await offerRestartIfReady()
-        if services.settings.settings.checksForUpdatesAutomatically {
+        if mac.services.settings.settings.checksForUpdatesAutomatically {
             manager.startAutomaticChecks()
         }
     }
 
-    /// Follows Settings ▸ Updates' switch, which `SettingsModel` has already saved.
-    func checksAutomaticallyChanged(to isOn: Bool) {
+    /// Settings ▸ Updates' switch.
+    var checksAutomatically: Bool {
+        mac.services.settings.settings.checksForUpdatesAutomatically
+    }
+
+    func setChecksAutomatically(_ isOn: Bool) {
+        mac.services.settings.update { $0.checksForUpdatesAutomatically = isOn }
         if isOn {
             manager.startAutomaticChecks()
         } else {
@@ -43,6 +48,19 @@ final class UpdatesModel {
 
     func check() async {
         await manager.forceCheck()
+    }
+
+    /// Markneat ▸ Check for Updates…: Settings on Updates, checking.
+    func checkFromMenu() {
+        mac.services.settingsWindow.page = .updates
+        Task { await check() }
+    }
+
+    /// For the toolbar's gear: while it shows a badge, Settings opens on Updates; otherwise where it was.
+    func openSettingsFromToolbar() {
+        if manager.badgeState != .none {
+            mac.services.settingsWindow.page = .updates
+        }
     }
 
     func download() async {
@@ -107,7 +125,7 @@ final class UpdatesModel {
             return
         }
         manager.dismissRestartPrompt()
-        if services.system.askToRestartForUpdate(version: staged.release.version.description) {
+        if mac.system.askToRestartForUpdate(version: staged.release.version.description) {
             await install()
         }
     }

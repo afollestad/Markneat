@@ -3,8 +3,12 @@ import MarkneatKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var services: AppServices {
+    private var mac: MacServices {
         .shared
+    }
+
+    private var services: AppServices {
+        mac.services
     }
 
     private var powerStateObserver: (any NSObjectProtocol)?
@@ -78,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.summaries.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
         powerStateObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { _ in
             Task { @MainActor in
-                AppServices.shared.summaries.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
+                MacServices.shared.services.summaries.setLowPowerMode(ProcessInfo.processInfo.isLowPowerModeEnabled)
             }
         }
     }
@@ -102,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             WorkspaceTagIndex.pruneCaches(in: tagCaches, keeping: kept)
         }
         let defaultApp = Task {
-            await DefaultAppPrompt.runIfNeeded(services: services)
+            await DefaultAppPrompt.runIfNeeded(mac: mac)
         }
         launchQuestion = defaultApp
         let waiting = pendingInvitations ?? []
@@ -111,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             // After the default-app question, so a launch never stacks two alerts.
             await defaultApp.value
-            await services.updates.start()
+            await mac.updates.start()
         }
     }
 
@@ -166,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         services.restoreSet.beginTermination()
         Task {
-            let shouldQuit = await services.lifecycle.prepareToQuit()
+            let shouldQuit = await mac.prepareToQuit()
             if !shouldQuit {
                 services.restoreSet.cancelTermination()
             }

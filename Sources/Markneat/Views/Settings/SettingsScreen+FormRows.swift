@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Shared sizes for the settings form.
 nonisolated enum SettingsScreenLayout {
+    static let sidebarWidth: CGFloat = 180
     static let settingsRowHeight: CGFloat = 32
     static let settingsControlWidthFraction: CGFloat = 0.5
     static let settingsMinimumHorizontalControlWidth: CGFloat = 180

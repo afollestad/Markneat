@@ -11,9 +11,13 @@ extension FocusedValues {
 /// The menu bar, built from `MenuCommand`. It also hands the router SwiftUI's `openWindow`, which exists here before
 /// any window does.
 struct MarkneatCommands: Commands {
-    let services: AppServices
+    let mac: MacServices
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.workspaceWindow) private var window
+
+    private var services: AppServices {
+        mac.services
+    }
 
     var body: some Commands {
         // The menu bar is built as the app launches, before any window: the router needs `openWindow` from then on.
@@ -22,7 +26,7 @@ struct MarkneatCommands: Commands {
         CommandGroup(replacing: .appInfo) {
             Button(MenuCommand.about.title) { AboutPanel.show() }
             Button(MenuCommand.checkForUpdates.title) {
-                services.settingsWindow.checkForUpdates()
+                mac.updates.checkFromMenu()
                 openWindow(id: SettingsWindow.id)
             }
         }
@@ -30,7 +34,7 @@ struct MarkneatCommands: Commands {
             Button(MenuCommand.settings.title) { openWindow(id: SettingsWindow.id) }
                 .menuShortcut(.settings)
             Button(MenuCommand.makeDefaultMarkdownApp.title) {
-                Task { await DefaultAppPrompt.ask(services: services) }
+                Task { await DefaultAppPrompt.ask(mac: mac) }
             }
         }
         CommandGroup(replacing: .newItem) {
@@ -40,20 +44,20 @@ struct MarkneatCommands: Commands {
             FileCommands(window: window)
         }
         CommandGroup(replacing: .printItem) {
-            PrintCommands(window: window)
+            PrintCommands(window: window, printer: mac.printer)
         }
         CommandGroup(after: .pasteboard) {
-            EditCommands(window: window, menus: services.menuTracking)
+            EditCommands(window: window, menus: mac.menuTracking)
             SpellingCommands(window: window, settings: services.settings)
         }
         // The Format menu macOS places after Edit, with only Markneat's items in it: no Font or Text submenus, whose
         // styling the model can't hold.
         TextFormattingCommands()
         CommandGroup(replacing: .textFormatting) {
-            FormatCommands(window: window, menus: services.menuTracking)
+            FormatCommands(window: window, menus: mac.menuTracking)
         }
         CommandMenu("Insert") {
-            InsertCommands(window: window, menus: services.menuTracking)
+            InsertCommands(window: window, menus: mac.menuTracking)
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
@@ -264,6 +268,7 @@ private struct EditCommands: View {
 /// Workspace…, Export as HTML…, Export as PDF…, Page Setup…, and Print….
 private struct PrintCommands: View {
     let window: WorkspaceWindowModel?
+    let printer: MacPrinter
 
     var body: some View {
         // Only the whole file: while a large one's start shows, there's no document to export or print yet.
@@ -281,7 +286,7 @@ private struct PrintCommands: View {
         Button(MenuCommand.exportPDF.title) { Task { await window?.exportPDF() } }
             .disabled(!hasDocument || isPrinting)
         Divider()
-        Button(MenuCommand.pageSetup.title) { Task { await window?.pageSetup() } }
+        Button(MenuCommand.pageSetup.title) { Task { await printer.pageSetup(in: window?.hostWindow) } }
             .menuShortcut(.pageSetup)
             .disabled(window == nil)
         Button(MenuCommand.printDocument.title) { Task { await window?.printDocument() } }

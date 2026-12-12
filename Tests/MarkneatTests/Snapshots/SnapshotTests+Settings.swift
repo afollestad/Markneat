@@ -7,13 +7,14 @@ import Testing
 /// The Settings window: wide, as its side list and its detail pane, and narrow, with the pages as a strip of chips.
 extension SnapshotTests {
     /// The detail pane's width beside the side list in a default-size window.
-    static let settingsDetailWidth = 760 - SettingsScreen.sidebarWidth
+    static let settingsDetailWidth = 760 - SettingsScreenLayout.sidebarWidth
 
     /// Shown on its own: a `NavigationSplitView`'s sidebar column renders its rows' text in the wrong appearance offscreen.
     @Test
     @MainActor
     func settingsSideList() {
-        assertBothAppearances(SettingsSideList(selection: .constant(.appearance)), size: CGSize(width: SettingsScreen.sidebarWidth, height: 300))
+        let size = CGSize(width: SettingsScreenLayout.sidebarWidth, height: 300)
+        assertBothAppearances(SettingsSideList(selection: .constant(.appearance)), size: size)
     }
 
     @Test
@@ -22,7 +23,7 @@ extension SnapshotTests {
         let app = TestApp()
         defer { app.cleanUp() }
         let model = SettingsModel(services: app.services)
-        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 820))
+        assertBothAppearances(SettingsDetail(model: model, mac: app.mac), size: CGSize(width: Self.settingsDetailWidth, height: 820))
     }
 
     @Test
@@ -32,7 +33,7 @@ extension SnapshotTests {
         defer { app.cleanUp() }
         let model = SettingsModel(services: app.services)
         model.page = .editing
-        assertBothAppearances(SettingsScreen(model: model), size: CGSize(width: 460, height: 420))
+        assertBothAppearances(SettingsScreen(model: model, mac: app.mac), size: CGSize(width: 460, height: 420))
     }
 }
 
@@ -46,8 +47,8 @@ extension SnapshotTests {
         let model = SettingsModel(services: app.services)
         model.page = .general
         app.system.makeDefaultError = DefaultAppFailure()
-        await model.makeDefaultMarkdownApp()
-        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 300))
+        await app.mac.defaultApp.makeDefaultMarkdownApp()
+        assertBothAppearances(SettingsDetail(model: model, mac: app.mac), size: CGSize(width: Self.settingsDetailWidth, height: 300))
     }
 
     @Test
@@ -58,7 +59,7 @@ extension SnapshotTests {
         app.system.isDefaultMarkdownApp = true
         let model = SettingsModel(services: app.services)
         model.page = .general
-        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 300))
+        assertBothAppearances(SettingsDetail(model: model, mac: app.mac), size: CGSize(width: Self.settingsDetailWidth, height: 300))
     }
 }
 
@@ -80,7 +81,7 @@ extension SnapshotTests {
         let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        window.contentView = NSHostingView(rootView: SettingsWindow(services: app.services))
+        window.contentView = NSHostingView(rootView: SettingsWindow(mac: app.mac))
         window.layoutIfNeeded()
         #expect(window.collectionBehavior.contains(.moveToActiveSpace))
     }
@@ -96,7 +97,7 @@ extension SnapshotTests {
         let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        window.contentView = NSHostingView(rootView: SettingsWindow(services: app.services))
+        window.contentView = NSHostingView(rootView: SettingsWindow(mac: app.mac))
         window.layoutIfNeeded()
         #expect(app.services.settingsWindow.page == .iCloud)
         #expect(app.services.settingsWindow.backPages.isEmpty)
@@ -126,6 +127,6 @@ extension SnapshotTests {
         )
         let model = SettingsModel(services: app.services, iCloud: iCloud)
         model.page = .iCloud
-        assertBothAppearances(SettingsDetail(model: model), size: CGSize(width: Self.settingsDetailWidth, height: 1_000))
+        assertBothAppearances(SettingsDetail(model: model, mac: app.mac), size: CGSize(width: Self.settingsDetailWidth, height: 1_000))
     }
 }

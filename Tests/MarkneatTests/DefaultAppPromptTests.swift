@@ -13,7 +13,7 @@ struct DefaultAppPromptTests {
         defer { app.cleanUp() }
         app.system.isDefaultMarkdownApp = true
         app.system.answersBecomeDefault = true
-        await DefaultAppPrompt.ask(services: app.services)
+        await DefaultAppPrompt.ask(mac: app.mac)
         #expect(app.system.becomeDefaultQuestions == 0)
         #expect(!app.system.madeDefault)
         #expect(app.system.defaultAppNotices == ["already"])
@@ -26,14 +26,14 @@ struct DefaultAppPromptTests {
         defer { app.cleanUp() }
         app.system.answersBecomeDefault = true
         app.system.makeDefaultError = CocoaError(.fileWriteNoPermission)
-        await DefaultAppPrompt.runIfNeeded(services: app.services)
-        await DefaultAppPrompt.ask(services: app.services)
+        await DefaultAppPrompt.runIfNeeded(mac: app.mac)
+        await DefaultAppPrompt.ask(mac: app.mac)
         #expect(app.system.becomeDefaultQuestions == 2)
         #expect(app.system.defaultAppNotices.count == 2)
         #expect(app.system.defaultAppNotices.allSatisfy { $0.hasPrefix("failed: ") && $0.count > 10 })
 
         app.system.makeDefaultError = nil
-        await DefaultAppPrompt.ask(services: app.services)
+        await DefaultAppPrompt.ask(mac: app.mac)
         #expect(app.system.isDefaultMarkdownApp)
         #expect(app.system.defaultAppNotices.count == 2)
     }
@@ -43,15 +43,15 @@ struct DefaultAppPromptTests {
     func theFirstLaunchAsksOnce() async {
         let app = TestApp()
         defer { app.cleanUp() }
-        await DefaultAppPrompt.runIfNeeded(services: app.services)
-        await DefaultAppPrompt.runIfNeeded(services: app.services)
+        await DefaultAppPrompt.runIfNeeded(mac: app.mac)
+        await DefaultAppPrompt.runIfNeeded(mac: app.mac)
         #expect(app.system.becomeDefaultQuestions == 1)
         #expect(app.system.defaultAppNotices.isEmpty)
 
         let already = TestApp()
         defer { already.cleanUp() }
         already.system.isDefaultMarkdownApp = true
-        await DefaultAppPrompt.runIfNeeded(services: already.services)
+        await DefaultAppPrompt.runIfNeeded(mac: already.mac)
         #expect(already.system.becomeDefaultQuestions == 0)
         #expect(already.system.defaultAppNotices.isEmpty)
     }

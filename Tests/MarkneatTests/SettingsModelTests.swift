@@ -4,44 +4,9 @@ import Testing
 
 @testable import Markneat
 
-/// The Settings window's model: its writes stamp settings for sync, the General page's default-app status, and the
-/// page history Back and Forward walk.
+/// The Settings window's model: its writes stamp settings for sync, and the page history Back and Forward walk.
 @MainActor
 struct SettingsModelTests {
-    @Test
-    func makeDefaultUpdatesTheStatusOrSaysWhyNot() async {
-        let app = TestApp()
-        defer { app.cleanUp() }
-        let model = SettingsModel(services: app.services)
-        #expect(!model.isDefaultMarkdownApp)
-
-        app.system.makeDefaultError = CocoaError(.fileWriteNoPermission)
-        await model.makeDefaultMarkdownApp()
-        #expect(!model.isDefaultMarkdownApp)
-        #expect(model.defaultAppError != nil)
-        #expect(!model.isMakingDefault)
-
-        // The app has one model, so the failure goes once the window closes.
-        model.windowClosed()
-        #expect(model.defaultAppError == nil)
-
-        app.system.makeDefaultError = nil
-        await model.makeDefaultMarkdownApp()
-        #expect(model.isDefaultMarkdownApp)
-        #expect(model.defaultAppError == nil)
-    }
-
-    /// Another app, or the Markneat menu's own command, can change the default while Settings is open.
-    @Test
-    func refreshPicksUpAChangeMadeElsewhere() {
-        let app = TestApp()
-        defer { app.cleanUp() }
-        let model = SettingsModel(services: app.services)
-        app.system.isDefaultMarkdownApp = true
-        model.refreshDefaultApp()
-        #expect(model.isDefaultMarkdownApp)
-    }
-
     @Test
     func backAndForwardRetraceVisitedPages() {
         let app = TestApp()
