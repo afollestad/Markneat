@@ -56,17 +56,17 @@ extension BlockListView {
             return false
         }
         // The offsets are the view's.
-        reconcile([leafIndex], in: &trial)
+        engine.reconcile([leafIndex], in: &trial)
         guard edit(&trial) else {
             return false
         }
         let place = listPlace(ofLeaf: leafIndex)
         let committed = engine.commitStructural(touching: start, named: name) { document in
-            reconcile([leafIndex], in: &document)
+            engine.reconcile([leafIndex], in: &document)
             _ = edit(&document)
         }
         if committed {
-            placeCaret(at: caret)
+            engine.placeCaret(at: caret)
             announceListChange(from: place, at: caret.index)
         }
         return true
@@ -268,7 +268,7 @@ extension BlockListView {
             document.apply(shortcut, length: caret, at: leafIndex)
         }
         if committed {
-            placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
+            engine.placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
         }
     }
 

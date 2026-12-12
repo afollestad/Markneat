@@ -1,5 +1,3 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// The app's handle on the rendered view, one per open file: it carries the file's undo history and remembers its place
@@ -42,7 +40,7 @@ public final class EditorController {
     #endif
     /// The Format and Insert items a block's or the canvas's context menu shows, made afresh for each menu: the app's,
     /// so their titles and key equivalents are the menu bar's.
-    public var contextMenuItems: (() -> [NSMenuItem])?
+    public var contextMenuItems: (() -> [PlatformMenuItem])?
     /// Called when a block's context menu (Spelling and Grammar) turns spell or grammar checking on or off.
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
@@ -59,14 +57,14 @@ public final class EditorController {
         return manager
     }()
     /// What the undo history's steps keep alive, which it bounds (`UndoMemory`).
-    let undoMemory = UndoMemory()
+    package let undoMemory = UndoMemory()
     /// Counts the saves that read the file back as other blocks while undo kept its steps (`takeUndo(from:to:reread:)`).
-    private(set) var rereads = 0
-    weak var listView: BlockListView?
+    package private(set) var rereads = 0
+    package private(set) weak var engine: BlockListEngine?
     /// A caret to place once the view shows its document, or a range to select there, with the document it counts in
     /// when that isn't the view's (`select(from:to:in:)`).
     private var pendingCaret: DocumentPosition?
-    private(set) var pendingSelection: PendingSelection?
+    package private(set) var pendingSelection: PendingSelection?
     /// The leaf at the top of the last view shown, and how far into it (which segment, and into that) the view was
     /// scrolled.
     private var place: BlockListPlace?
@@ -77,7 +75,7 @@ public final class EditorController {
     /// has scrolled since (`placeWaitingCaret(_:waited:in:)`).
     private var placeShown: BlockListPlace?
     /// Whether `pendingCaret`, and `pendingFocusCaret`, waited while a large file's start showed
-    /// (`BlockListView.isComplete`). Only then does `placeShown` tell a scroll: a view put at its place before it had a
+    /// (`BlockListEngine.isComplete`). Only then does `placeShown` tell a scroll: a view put at its place before it had a
     /// size moves as it gets one, and a short file then settles at its top.
     private var caretWaited = false
     private var focusCaretWaited = false
@@ -85,21 +83,23 @@ public final class EditorController {
     /// back nothing (`EditHistory.restore`).
     private(set) var forgetsUndoAfterStep = false
     /// The view takes the keyboard once it's in a window, with the caret here when there is one.
-    private(set) var pendingFocus = false
+    package private(set) var pendingFocus = false
     private var pendingFocusCaret: (position: DocumentPosition, document: MarkdownDocument?)?
 
     public init() {}
 
-    func attach(_ view: BlockListView) {
-        listView = view
-        view.controller = self
+    /// Shows the file in `engine`'s list. A host calls it again once the whole file replaces a preview, and calls
+    /// `applyPendingFocus()` and `applyPendingCaret()` as the list enters a window: until both, neither can apply.
+    package func attach(_ engine: BlockListEngine) {
+        self.engine = engine
+        engine.controller = self
         applyPendingFocus()
         applyPendingCaret()
     }
 
     /// Takes `generation` as the document a newly attached view shows. An undo history made against another (a reload,
     /// or source mode's edits, landed while no view showed the file) is forgotten: its snapshots don't fit.
-    func adopt(generation: Int) {
+    package func adopt(generation: Int) {
         if documentGeneration != generation {
             resetUndo()
         }
@@ -110,7 +110,7 @@ public final class EditorController {
     /// method turns the run loop), the manager can't drop its steps, which would throw as the step ends: it drops them
     /// once it has (`stepDidEnd()`).
     public func resetUndo() {
-        listView?.history.breakTypingRun()
+        engine?.history.breakTypingRun()
         guard !undoManager.isUndoing, !undoManager.isRedoing else {
             forgetsUndoAfterStep = true
             return
@@ -132,10 +132,10 @@ public final class EditorController {
     /// step is a whole earlier document, which still says what it said. Forgets the history otherwise, as for a reload.
     /// A step made before the re-read puts its document back whole (`rereads`, `EditHistory.restore`): showing it from
     /// the leaf it changed on assumes the blocks before that leaf are the ones it left, which a re-read can change.
-    func takeUndo(from shown: Int?, to generation: Int, reread: Int?) {
+    package func takeUndo(from shown: Int?, to generation: Int, reread: Int?) {
         if reread == generation, shown == generation - 1 {
             rereads += 1
-            listView?.history.breakTypingRun()
+            engine?.history.breakTypingRun()
         } else {
             resetUndo()
         }
@@ -145,14 +145,14 @@ public final class EditorController {
     /// mode switch, a file switch, or a save before quitting. (A reload waits for a composition on its own: it counts as an
     /// uncommitted edit, `onComposingChange`.)
     public func finishComposition() {
-        listView?.commitMarkedText()
-        listView?.commitFrontMatterValue()
+        engine?.host.commitMarkedText()
+        engine?.host.commitFrontMatterValue()
     }
 
     /// Lands a new tag or field typed in the front matter header, which ends its input, as the file goes: not in
     /// `finishComposition`, as a save or a pause in typing would take the keyboard from it.
     public func finishFrontMatterInput() {
-        listView?.finishFrontMatterEditing(discarding: false)
+        engine?.host.finishFrontMatterEditing(discarding: false)
     }
 
     /// Shows `document`, of generation `generation`, in place of what the view shows, keeping its place and the caret's
@@ -164,7 +164,7 @@ public final class EditorController {
         let shown = documentGeneration
         // Before undo's count of re-reads moves on: this ends a Writing Tools session, whose step, made against the
         // blocks shown until now, must be put back whole.
-        listView?.setDocument(document)
+        engine?.setDocument(document)
         // Only now: anything committed while the view swapped was made against the old blocks, and is refused.
         documentGeneration = generation
         takeUndo(from: shown, to: generation, reread: reread)
@@ -174,7 +174,7 @@ public final class EditorController {
     /// next update: a keystroke handled before then would be made against the old blocks, and refused. A view made
     /// later takes the document SwiftUI hands it.
     public func showReplacement(_ document: MarkdownDocument?, generation: Int, reread: Int?) {
-        guard listView != nil, documentGeneration != generation else {
+        guard engine != nil, documentGeneration != generation else {
             return
         }
         show(document, generation: generation, reread: reread)
@@ -195,9 +195,12 @@ public final class EditorController {
     }
 
     /// Whether an input method is composing in the view, or one just emptied left a change not yet in the document
-    /// (`BlockListView.isComposing`), or a front matter value being typed differs from it (`frontMatterHoldsValue`).
+    /// (`BlockListEngine.isComposing`), or a front matter value being typed differs from it (`BlockListHost.frontMatterHoldsValue`).
     public var isComposing: Bool {
-        (listView?.isComposing ?? false) || (listView?.frontMatterHoldsValue ?? false)
+        guard let engine else {
+            return false
+        }
+        return engine.isComposing || engine.host.frontMatterHoldsValue
     }
 
     /// Selects from `start` to `end` and scrolls it into view, giving the view the keyboard, now or once the view shows
@@ -217,14 +220,14 @@ public final class EditorController {
     /// view, putting the caret at its start. Returns whether the block was found.
     @discardableResult
     public func jump(toBlock id: BlockID, near leaf: Int) -> Bool {
-        guard let view = listView, let document = view.engine.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
+        guard let engine, let document = engine.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
             return false
         }
-        view.engine.scroll(toLeaf: found)
-        if view.isEditable {
-            view.placeCaretOrTakeKeyboard(at: DocumentPosition(index: found, offset: 0))
+        engine.scroll(toLeaf: found)
+        if engine.isEditable {
+            engine.placeCaretOrTakeKeyboard(at: DocumentPosition(index: found, offset: 0))
         } else {
-            view.window?.makeFirstResponder(view.canvas)
+            engine.host.giveKeyboardToCanvas()
         }
         return true
     }
@@ -233,13 +236,13 @@ public final class EditorController {
     /// keyboard held by something other than the document's text (the find bar, a link card's or the slash menu's field
     /// count as other) is only scrolled to (`select(from:to:in:)`), after one more look (`lookingAgain`), as for
     /// `applyPendingFocus(lookingAgain:)`.
-    func applyPendingCaret(lookingAgain: Bool = true) {
-        if pendingCaret != nil, listView?.isComplete == false {
+    package func applyPendingCaret(lookingAgain: Bool = true) {
+        if pendingCaret != nil, engine?.isComplete == false {
             caretWaited = true
         }
         // A preview's blocks stop short of the file, where the caret or selection may be.
-        guard pendingCaret != nil || pendingSelection != nil, let view = listView, view.window != nil, view.isComplete,
-              let document = view.engine.document else {
+        guard pendingCaret != nil || pendingSelection != nil, let engine, engine.host.isInWindow, engine.isComplete,
+              let document = engine.document else {
             return
         }
         if let range = pendingSelection {
@@ -252,52 +255,51 @@ public final class EditorController {
             // Within the document the view shows now (a reload may have changed it), in leaves' content (`contentPosition(ofShown:)`).
             func clamped(_ position: DocumentPosition) -> DocumentPosition {
                 let index = min(max(position.index, 0), last)
-                let shown = view.engine.length(ofLeaf: index)
+                let shown = engine.length(ofLeaf: index)
                 let length = position.offset > shown ? document.content(at: index).length : shown
                 return DocumentPosition(index: index, offset: min(max(position.offset, 0), length))
             }
             let start = clamped(document.position(of: range.start, in: given))
             let end = max(start, clamped(document.position(of: range.end, in: given, endingRange: range.end != range.start)))
-            if let window = view.window, let responder = window.firstResponder, responder !== window,
-               (responder as? NSView)?.isDescendant(of: view.canvas) != true {
+            if !engine.host.keyboardIsFree, !engine.host.listHasKeyboard {
                 if lookingAgain {
                     pendingSelection = range
                     Task { @MainActor [weak self] in
                         self?.applyPendingCaret(lookingAgain: false)
                     }
                 } else {
-                    view.engine.reveal(view.engine.index.firstItem(ofLeaf: start.index))
+                    engine.reveal(engine.index.firstItem(ofLeaf: start.index))
                 }
                 return
             }
             // Its blocks mounted first: their views can show spaces a save dropped.
-            view.placeCaret(at: start)
-            view.engine.mountingInPlace(ofLeaf: end.index) {
-                let shownStart = view.engine.shownPosition(ofContent: start)
-                view.select(anchor: shownStart, focus: end == start ? shownStart : view.engine.shownPosition(ofContent: end, endingRange: true))
+            engine.placeCaret(at: start)
+            engine.mountingInPlace(ofLeaf: end.index) {
+                let shownStart = engine.shownPosition(ofContent: start)
+                engine.host.select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofContent: end, endingRange: true))
             }
-            view.engine.reveal(view.engine.index.firstItem(ofLeaf: end.index))
-            view.engine.reveal(view.engine.index.firstItem(ofLeaf: start.index))
+            engine.reveal(engine.index.firstItem(ofLeaf: end.index))
+            engine.reveal(engine.index.firstItem(ofLeaf: start.index))
             return
         }
-        guard let caret = pendingCaret, view.isEditable else {
+        guard let caret = pendingCaret, engine.isEditable else {
             return
         }
         pendingCaret = nil
-        view.engine.ensureABlock()
-        placeWaitingCaret(caret, waited: caretWaited, in: view)
+        engine.ensureABlock()
+        placeWaitingCaret(caret, waited: caretWaited, in: engine)
         caretWaited = false
     }
 
     /// Puts a caret asked for before the view could take it at `caret`, scrolling to it, unless the person has scrolled
     /// since the view showed the file (through a large file's start while the rest parsed): then at the start of the
-    /// first block in view, where they're reading, with no scroll back (`BlockListView.placeCaretInView()`).
-    private func placeWaitingCaret(_ caret: DocumentPosition, waited: Bool, in view: BlockListView) {
-        if waited, let shown = placeShown, let top = view.engine.topPlace(),
+    /// first block in view, where they're reading, with no scroll back (`BlockListEngine.placeCaretInView()`).
+    private func placeWaitingCaret(_ caret: DocumentPosition, waited: Bool, in engine: BlockListEngine) {
+        if waited, let shown = placeShown, let top = engine.topPlace(),
            top.leaf != shown.leaf || top.segment != shown.segment || abs(top.offset - shown.offset) >= 1 {
-            view.placeCaretInView()
+            engine.placeCaretInView()
         } else {
-            view.placeCaretOrTakeKeyboard(at: view.caretPastFrontMatterHeader(caret))
+            engine.placeCaretOrTakeKeyboard(at: engine.host.caretPastFrontMatterHeader(caret))
         }
     }
 
@@ -322,45 +324,25 @@ public final class EditorController {
     /// before SwiftUI removes it would edit the document after source mode took its text, and source mode's next commit
     /// would replace it.
     public func releaseKeyboard() {
-        guard let view = listView, let window = view.window, let responder = window.firstResponder as? NSView,
-              responder.isDescendant(of: view.canvas) else {
+        guard let engine, engine.host.listHasKeyboard else {
             return
         }
         finishFrontMatterInput()
-        window.makeFirstResponder(nil)
-    }
-
-    /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
-    /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
-    /// block it showed takes the keyboard again where that block still is (`BlockListEngine.restoreKeptPlace()`, which
-    /// gives it the keyboard), or else the view, with no caret, as after a reload. A front matter header's input gone
-    /// since (a new tag's or field's goes as it loses the keyboard), or hidden with its header scrolled away, gives it
-    /// to the view too.
-    public func keyboardReturn(for responder: NSView) -> NSView {
-        if let view = listView, responder is FrontMatterInputField, responder.window == nil || responder.isHiddenOrHasHiddenAncestor {
-            return view.canvas
-        }
-        guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.engine.keyboardBlock !== block else {
-            return responder
-        }
-        if view.engine.restoreKeptPlace(), let caret = view.window?.firstResponder as? NSView {
-            return caret
-        }
-        return view.canvas
+        engine.host.resignKeyboard()
     }
 
     /// Something else holding the keyboard when the view arrives may be on its way out: SwiftUI adds the new view
     /// before it removes the one it replaces, so the outgoing source editor still has it. One more look, once that
     /// update is done, tells it from the sidebar or a field that keeps it.
-    func applyPendingFocus(lookingAgain: Bool = true) {
-        if pendingFocus, pendingFocusCaret != nil, listView?.isComplete == false {
+    package func applyPendingFocus(lookingAgain: Bool = true) {
+        if pendingFocus, pendingFocusCaret != nil, engine?.isComplete == false {
             focusCaretWaited = true
         }
         // A preview of a large file's start takes no caret; the whole file, once it's shown, does (`attach`).
-        guard pendingFocus, let view = listView, view.isComplete, let window = view.window else {
+        guard pendingFocus, let engine, engine.isComplete, engine.host.isInWindow else {
             return
         }
-        guard window.firstResponder == nil || window.firstResponder === window else {
+        guard engine.host.keyboardIsFree else {
             if lookingAgain {
                 Task { @MainActor [weak self] in
                     self?.applyPendingFocus(lookingAgain: false)
@@ -373,48 +355,48 @@ public final class EditorController {
             return
         }
         pendingFocus = false
-        if let caret = pendingFocusCaret, view.isEditable, let shown = view.engine.document {
+        if let caret = pendingFocusCaret, engine.isEditable, let shown = engine.document {
             var position = caret.position
             if let given = caret.document {
                 // Where the block shows it, a space or two along from the model's text after a save.
                 let carried = shown.position(of: position, in: given)
-                view.engine.mountingInPlace(ofLeaf: carried.index) {
-                    position = view.engine.shownPosition(ofContent: carried)
+                engine.mountingInPlace(ofLeaf: carried.index) {
+                    position = engine.shownPosition(ofContent: carried)
                 }
             }
-            placeWaitingCaret(position, waited: focusCaretWaited, in: view)
+            placeWaitingCaret(position, waited: focusCaretWaited, in: engine)
         } else {
-            window.makeFirstResponder(view.canvas)
+            engine.host.giveKeyboardToCanvas()
         }
         pendingFocusCaret = nil
         focusCaretWaited = false
     }
 
-    func detach(_ view: BlockListView) {
-        guard listView === view else {
+    package func detach(_ engine: BlockListEngine) {
+        guard self.engine === engine else {
             return
         }
         // A composition still open, or a front matter value being typed, lands in this file before the view goes: a
         // closing window takes the view down before the app's own commit (`finishComposition`) can reach it.
-        view.commitMarkedText()
-        view.commitFrontMatterValue()
-        view.finishFrontMatterEditing(discarding: false)
+        engine.host.commitMarkedText()
+        engine.host.commitFrontMatterValue()
+        engine.host.finishFrontMatterEditing(discarding: false)
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
-        view.writingTools.personWillEdit()
-        place = view.engine.topPlace()
-        restTop = view.engine.isInRest ? view.contentView.bounds.minY : nil
+        engine.host.personWillEdit()
+        place = engine.topPlace()
+        restTop = engine.isInRest ? engine.host.viewport.minY : nil
         placeShown = nil
-        listView = nil
+        self.engine = nil
     }
 
     /// Scrolls to where this controller's file was last shown (as far down, when that was past a preview's blocks), or to
     /// its top when it hasn't been.
-    func restorePlace(in view: BlockListView) {
+    package func restorePlace(in engine: BlockListEngine) {
         if let restTop {
-            view.engine.scroll(toTop: restTop)
+            engine.scroll(toTop: restTop)
         } else {
-            view.engine.scroll(to: place)
+            engine.scroll(to: place)
         }
-        placeShown = view.engine.topPlace()
+        placeShown = engine.topPlace()
     }
 }

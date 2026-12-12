@@ -102,7 +102,7 @@ extension EditorWindowTests {
         view.insertText("ま", replacementRange: Self.nowhere)
         await Self.turnRunLoop()
         #expect(!view.hasMarkedText())
-        #expect(!editing.list.isComposing)
+        #expect(!editing.list.engine.isComposing)
         #expect(editing.text(0) == "やま and more.")
         #expect(editing.controller.undoManager.canUndo == false)
 
@@ -174,10 +174,10 @@ extension EditorWindowTests {
         view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: Self.nowhere)
         #expect(view.string == "Hello world")
         #expect(editing.text(0) == "Hello brave world")
-        #expect(editing.list.isComposing)
+        #expect(editing.list.engine.isComposing)
         await Self.turnRunLoop()
         #expect(editing.text(0) == "Hello world")
-        #expect(!editing.list.isComposing)
+        #expect(!editing.list.engine.isComposing)
         editing.list.undo()
         #expect(editing.text(0) == "Hello brave world")
 
@@ -188,7 +188,7 @@ extension EditorWindowTests {
         view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: Self.nowhere)
         editing.type("x")
         #expect(editing.text(0) == "Hello xworld")
-        #expect(!editing.list.isComposing)
+        #expect(!editing.list.engine.isComposing)
         editing.list.undo()
         #expect(editing.text(0) == "Hello brave world")
         // With the selection the composition replaced.
@@ -201,7 +201,7 @@ extension EditorWindowTests {
         view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: Self.nowhere)
         editing.list.commitMarkedText()
         #expect(editing.text(0) == "Hello world")
-        #expect(!editing.list.isComposing)
+        #expect(!editing.list.engine.isComposing)
         editing.list.undo()
         #expect(editing.text(0) == "Hello brave world")
 
@@ -212,7 +212,7 @@ extension EditorWindowTests {
         view.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: Self.nowhere)
         editing.place(1, 0)
         #expect(editing.text(0) == "Hello world")
-        #expect(!editing.list.isComposing)
+        #expect(!editing.list.engine.isComposing)
     }
 
     /// A reconversion committed as another form of its text (`が` for `か\u{3099}`, equal only once normalized) lands

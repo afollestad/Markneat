@@ -6,6 +6,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+import MarkneatEditorCore
 
 /// Workspace windows: the sidebar and its footer, the source editor, and what stands in for a file.
 extension SnapshotTests {

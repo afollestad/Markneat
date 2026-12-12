@@ -58,8 +58,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         view.setDocument(document, wholeFileBytes: wholeFileBytes)
         context.coordinator.generation = generation
         controller.adopt(generation: generation)
-        controller.attach(view)
-        controller.restorePlace(in: view)
+        controller.attach(view.engine)
+        controller.restorePlace(in: view.engine)
         // Once its file's controller is attached, whose ignored words the blocks shown take: before, each would be
         // checked again as it's attached.
         view.checkText(spelling: checksSpelling, grammar: checksGrammar)
@@ -72,15 +72,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let coordinator = context.coordinator
         // Another controller is another file, whose generations count from the start again: a match means nothing.
         if coordinator.controller !== controller {
-            coordinator.controller.detach(view)
+            coordinator.controller.detach(view.engine)
             coordinator.controller = controller
             coordinator.generation = generation
             // The new file shows with its own folder's images, rendered once.
             view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
             view.setDocument(document, keepingPlace: false, wholeFileBytes: wholeFileBytes)
             controller.adopt(generation: generation)
-            controller.attach(view)
-            controller.restorePlace(in: view)
+            controller.attach(view.engine)
+            controller.restorePlace(in: view.engine)
         } else if coordinator.generation != generation {
             // What the view shows: the coordinator's lags behind the view's own commits and undos until this update.
             let shownGeneration = controller.documentGeneration
@@ -101,11 +101,11 @@ public struct MarkdownEditorView: NSViewRepresentable {
         }
         view.isEditable = isEditable
         view.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages)
-        controller.attach(view)
+        controller.attach(view.engine)
     }
 
     public static func dismantleNSView(_ view: BlockListView, coordinator: Coordinator) {
-        coordinator.controller.detach(view)
+        coordinator.controller.detach(view.engine)
     }
 
     public func makeCoordinator() -> Coordinator {

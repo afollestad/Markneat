@@ -9,6 +9,8 @@
 ## Block List
 
 - **Finish updating `BlockListEngine`'s `document`, index, and `mounted` before moving the keyboard or pooling the caret's view, and go on afterwards only if `document?.leaves.isIdentical(to:)` the leaves you committed:** an input method turns the run loop there, where a reload can land.
+- **Call `BlockListHost.commitMarkedText()` before reading or changing the document, or showing a mounted block afresh.** Marked text isn't in the model, so a re-render drops it; on the Mac, carry a place found before the commit through `BlockListView.commitMarkedText(carrying:)`.
+- **Change the rendered document only through `BlockListEngine`'s `commitEdit` and `commitStructural`, recording the step in `EditHistory` once the commit lands:** the app's session may refuse it.
 - **Size a table row's columns only through `BlockListEngine.tableLayout(ofLeaf:width:)`**, rendering, measuring, and refitting alike: each row is its own block, so rows given widths any other way stop lining up.
 - **Clamp scroll positions to `BlockListEngine.scrollLimits`, never to zero.** The find bar's top inset starts them above the canvas, and a zero clamp hides the document's top under the bar.
 - **Convert a block view's offsets only through `Selection/BlockListEngine+ShownOffsets.swift`, mounting the block first: `modelPosition(ofShown:)`/`shownPosition(ofModel:)` for `DocumentText`'s (find, VoiceOver), `contentPosition(ofShown:)`/`shownPosition(ofContent:)` for a document position's.** A block can show more than its model; the parser measures some leaves short of their content.

@@ -45,7 +45,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": "One.\n\nTwo.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 2))
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
 
         await hosted.window.toggleSource()
@@ -64,7 +64,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": text], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: withFrontMatter ? 1 : 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: withFrontMatter ? 1 : 0, offset: 2))
         list.insertBlock(.tags)
         let field = try #require(list.frontMatterHeader?.host.field(for: .newTag))
         let editor = try #require(field.currentEditor() as? NSTextView)
@@ -88,11 +88,11 @@ extension SnapshotTests {
         let expected: NSRange
         switch place {
         case .caret:
-            list.placeCaret(at: DocumentPosition(index: 59, offset: 3))
+            list.engine.placeCaret(at: DocumentPosition(index: 59, offset: 3))
             expected = NSRange(location: sixtieth.location + 3, length: 0)
         case .selection:
             // Backward, from a caret in another block on screen, which the selection, not that block, says where to go.
-            list.placeCaret(at: DocumentPosition(index: 58, offset: 0))
+            list.engine.placeCaret(at: DocumentPosition(index: 58, offset: 0))
             list.select(anchor: DocumentPosition(index: 60, offset: 5), focus: DocumentPosition(index: 59, offset: 3))
             expected = NSRange(location: sixtieth.location + 3, length: 0)
         case .blocks:

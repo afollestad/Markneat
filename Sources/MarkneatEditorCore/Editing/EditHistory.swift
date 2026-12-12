@@ -1,5 +1,3 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// The rendered view's undo: one step per structural edit (Return, a merge), and one per run of typing in a block.
@@ -9,9 +7,9 @@ import MarkneatKit
 /// the controller bounds (`UndoMemory`). A run of typing ends when the caret is moved by hand, when another block is
 /// typed in, or at a structural edit.
 @MainActor
-final class EditHistory {
-    weak var list: BlockListView?
-    private(set) var typingRun: BlockID?
+package final class EditHistory {
+    weak var engine: BlockListEngine?
+    package private(set) var typingRun: BlockID?
     /// Set while a step is put back, whose own changes aren't steps.
     private var isRestoring = false
     /// Set while `asOneStep` runs: whether the group its steps join is open yet.
@@ -21,12 +19,14 @@ final class EditHistory {
     private var replayRegistered = false
 
     var undoManager: UndoManager? {
-        list?.controller?.undoManager
+        engine?.controller?.undoManager
     }
 
     /// Records the document before a keystroke, once per run of typing in `block`, with the block's own selection it
     /// replaced, if any.
-    func recordTyping(in block: BlockID, before document: MarkdownDocument, start: Int, caret: DocumentPosition?, selection: DocumentSelection?) {
+    func recordTyping(
+        in block: BlockID, before document: MarkdownDocument, start: Int, caret: DocumentPosition?, selection: DocumentSelection?
+    ) {
         guard typingRun != block, !isRestoring else {
             return
         }
@@ -36,7 +36,7 @@ final class EditHistory {
         register(snapshot, named: "Typing")
     }
 
-    func recordStructural(_ snapshot: EditSnapshot, named name: String = "Typing") {
+    package func recordStructural(_ snapshot: EditSnapshot, named name: String = "Typing") {
         typingRun = nil
         guard !isRestoring else {
             return
@@ -44,7 +44,7 @@ final class EditHistory {
         register(snapshot, named: name)
     }
 
-    func breakTypingRun() {
+    package func breakTypingRun() {
         typingRun = nil
     }
 
@@ -54,14 +54,14 @@ final class EditHistory {
     }
 
     /// Typing in `block` from here on joins the step just recorded, as typing over a selection joins its deletion.
-    func continueTypingRun(in block: BlockID) {
+    package func continueTypingRun(in block: BlockID) {
         typingRun = block
     }
 
     /// The steps `edits` records undo and redo as one: a key over a selection deletes it, then acts at the caret
     /// left (Return splits there), each a step of its own, which one undo would only take back half of. The group
     /// opens with the first step, since the manager keeps an empty one as a step that undoes nothing.
-    func asOneStep(_ edits: () -> Void) {
+    package func asOneStep(_ edits: () -> Void) {
         guard joinsOneStep == nil, let undoManager, !undoManager.isUndoing, !undoManager.isRedoing else {
             edits()
             return
@@ -71,7 +71,7 @@ final class EditHistory {
             // Unless undo was forgotten meanwhile (`EditorController.resetUndo()`, as the keyboard moved), which closed it.
             if joinsOneStep == true, undoManager.groupingLevel > 0 {
                 undoManager.endUndoGrouping()
-                list?.controller?.undoMemory.trim(undoManager, current: list?.engine.document)
+                engine?.controller?.undoMemory.trim(undoManager, current: engine?.document)
             }
             joinsOneStep = nil
         }
@@ -86,7 +86,7 @@ final class EditHistory {
     /// keeps no hold on a step's target: the step's own token is its target, which its closure holds, and it's put
     /// back through whichever view shows the file then.
     private func register(_ snapshot: EditSnapshot, named name: String) {
-        guard let controller = list?.controller else {
+        guard let controller = engine?.controller else {
             return
         }
         let undoManager = controller.undoManager
@@ -108,7 +108,7 @@ final class EditHistory {
         let step = controller.undoMemory.step(keeping: snapshot.document, onRedoStack: undoManager.isUndoing, joinsPrevious: joinsPrevious)
         undoManager.registerUndo(withTarget: step) { [weak controller, step] _ in
             withExtendedLifetime(step) {
-                controller?.listView?.history.restore(snapshot)
+                controller?.engine?.history.restore(snapshot)
             }
         }
         undoManager.setActionName(name)
@@ -116,7 +116,7 @@ final class EditHistory {
             undoManager.endUndoGrouping()
             // Once the step is whole: `asOneStep` trims as it closes its group.
             if joinsOneStep == nil {
-                controller.undoMemory.trim(undoManager, current: list?.engine.document)
+                controller.undoMemory.trim(undoManager, current: engine?.document)
             }
         }
     }
@@ -127,40 +127,40 @@ final class EditHistory {
     private func restore(_ snapshot: EditSnapshot) {
         // Nor once a reload landed as an earlier action of the same step was put back: what it shows replaced the
         // document the rest of the step was made against (`EditorController.resetUndo()`).
-        guard let list, list.controller?.forgetsUndoAfterStep != true else {
+        guard let engine, engine.controller?.forgetsUndoAfterStep != true else {
             return
         }
         isRestoring = true
         defer { isRestoring = false }
-        list.commitMarkedText()
+        engine.host.commitMarkedText()
         typingRun = nil
-        guard let current = list.engine.document else {
+        guard let current = engine.document else {
             return
         }
-        let caret = list.engine.caretPosition()
-        let selection = list.engine.selection
-        let blocks = list.engine.blockSelection
-        let ownSelection = list.engine.keyboardBlockSelection()
+        let caret = engine.caretPosition()
+        let selection = engine.selection
+        let blocks = engine.blockSelection
+        let ownSelection = engine.keyboardBlockSelection()
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
         // Across a re-read, either way (`EditorController.takeUndo(from:to:reread:)`).
-        let showsWhole = snapshot.showsWhole || snapshot.rereads != list.controller?.rereads
+        let showsWhole = snapshot.showsWhole || snapshot.rereads != engine.controller?.rereads
         // The span shown afresh, as `commitEdit(diffing:span:)` clamped it to the leaves the view had.
         var shown = snapshot.span
         let committed: MarkdownDocument?
         if showsWhole {
-            committed = list.engine.commitEdit(replacingWhole: { $0 = snapshot.document })
+            committed = engine.commitEdit(replacingWhole: { $0 = snapshot.document })
         } else if snapshot.diffs {
-            let result = list.engine.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)
+            let result = engine.commitEdit(diffing: { $0 = snapshot.document }, span: snapshot.span)
             committed = result?.document
             shown = result?.span
         } else if let touched = snapshot.touched {
-            committed = list.engine.commitEdit(changing: touched) { $0 = snapshot.document }
+            committed = engine.commitEdit(changing: touched) { $0 = snapshot.document }
         } else {
-            committed = list.engine.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
+            committed = engine.commitEdit(touching: snapshot.start, changesFile: snapshot.changesFile) { $0 = snapshot.document }
         }
-        // A reload that landed as the step was shown (`BlockListView.apply`) forgot undo, and the opposite step would put
+        // A reload that landed as the step was shown (`BlockListEngine.apply`) forgot undo, and the opposite step would put
         // back what it replaced.
-        guard let committed, list.engine.document?.leaves.isIdentical(to: committed.leaves) == true else {
+        guard let committed, engine.document?.leaves.isIdentical(to: committed.leaves) == true else {
             return
         }
         var reverse = EditSnapshot(
@@ -178,23 +178,24 @@ final class EditHistory {
         // The same leaves, as they stand in the document this put back.
         reverse.span = shown.map { BlockListEngine.mirrored($0, by: snapshot.document.leaves.count - current.leaves.count) }
         register(reverse, named: name)
-        selectAgain(snapshot, in: list)
+        selectAgain(snapshot, in: engine)
     }
 
     /// What was selected as `snapshot` was noted comes back selected, in view. A step noted without a caret (the canvas
     /// had the keyboard) still leaves one, at the start of its block, so typing goes on.
-    private func selectAgain(_ snapshot: EditSnapshot, in list: BlockListView) {
+    private func selectAgain(_ snapshot: EditSnapshot, in engine: BlockListEngine) {
         if let blocks = snapshot.blocks {
-            list.selectBlocks(blocks)
-        } else if let selection = snapshot.selection, selection.end.index == 0, list.engine.showsFrontMatterHeader(at: 0) {
+            engine.host.selectBlocks(blocks)
+        } else if let selection = snapshot.selection, selection.end.index == 0, engine.showsFrontMatterHeader(at: 0) {
             // Reselected, it would snap into the YAML the header hides again and collapse to no caret.
-            list.placeCaretOrTakeKeyboard(at: list.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
+            engine.placeCaretOrTakeKeyboard(at: engine.host.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if let selection = snapshot.selection {
-            list.reselect(selection, inItsBlock: false)
+            engine.reselect(selection, inItsBlock: false)
         } else if let selection = snapshot.ownSelection {
-            list.reselect(selection, inItsBlock: true)
+            engine.reselect(selection, inItsBlock: true)
         } else {
-            list.placeCaretOrTakeKeyboard(at: snapshot.caret ?? list.caretPastFrontMatterHeader(DocumentPosition(index: snapshot.start, offset: 0)))
+            let start = DocumentPosition(index: snapshot.start, offset: 0)
+            engine.placeCaretOrTakeKeyboard(at: snapshot.caret ?? engine.host.caretPastFrontMatterHeader(start))
         }
     }
 }
@@ -205,7 +206,7 @@ final class EditHistory {
 /// undo as one, `EditHistory.asOneStep`, are one group, as the manager counts them), though the latest earlier version
 /// always stays, so a step back across the last save still works however large the file.
 @MainActor
-final class UndoMemory {
+package final class UndoMemory {
     /// Bytes of earlier versions of the file undo may keep: dozens of saves' worth of an ordinary note, one of a file of
     /// a hundred megabytes.
     static let defaultBudget = 256 * 1_024 * 1_024
@@ -301,7 +302,7 @@ final class UndoMemory {
     }
 
     /// How many groups the manager holds on its undo stack, as the steps it keeps tell.
-    var undoGroupCount: Int {
+    package var undoGroupCount: Int {
         Self.groupCount(of: liveUndoSteps())
     }
 
@@ -320,93 +321,5 @@ final class UndoMemory {
     /// between two saves shares.
     private static func version(of document: MarkdownDocument) -> Int {
         document.source.bytes.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
-    }
-}
-
-/// Edit ▸ Undo and Redo, and the selections putting a step back selects again.
-extension BlockListView {
-    /// Selects `selection` again, as undo puts a step back, its start's line scrolled into view (not the top of a block
-    /// taller than the view). One that was a block's own (`inItsBlock`) is its own again, in a rendered block's source,
-    /// where it was made: as the list's selection, a rendered block would be taken whole, and typing would replace all of
-    /// it. In a block too large to show whole by now (the step is from before a save), it's put back as a caret there,
-    /// which isn't one: a selection the list held there would be out of sight, yet typing would replace it.
-    func reselect(_ selection: DocumentSelection, inItsBlock: Bool) {
-        // Put back, not moved up or down: the next ↑ or ↓ starts from here.
-        engine.stickyX = nil
-        if inItsBlock {
-            engine.revealSource(ofLeaf: selection.anchor.index)
-            guard engine.holdsCaret(selection.anchor.index) else {
-                placeCaretOrTakeKeyboard(at: selection.start)
-                return
-            }
-        }
-        let start = engine.index.firstItem(ofLeaf: selection.start.index)
-        if engine.mounted[start] == nil {
-            engine.reveal(start)
-        }
-        select(anchor: selection.anchor, focus: selection.focus)
-        if engine.holdsCaret(selection.start.index), let view = engine.mounted[start]?.view.textBlock {
-            view.scrollRangeToVisible(NSRange(location: BlockListEngine.viewLocation(selection.start.offset, in: view), length: 0))
-        } else {
-            engine.reveal(start)
-        }
-    }
-
-    /// Edit ▸ Undo. A composition is committed first rather than lost to the snapshot undo puts back: into the current
-    /// run of typing when it's in that run's block (so this undo takes both), or else as a step of its own.
-    func undo() {
-        guard isEditable, let controller else {
-            return
-        }
-        let manager = controller.undoManager
-        commitMarkedText()
-        // Asked once the composition has landed, an edit of its own: a step handed to a commit that refuses it is gone.
-        guard controller.acceptsEdits?() != false else {
-            NSSound.beep()
-            return
-        }
-        // A Writing Tools session under way becomes its step first, so this undoes it.
-        writingTools.personWillEdit()
-        history.replayWillStart()
-        manager.undo()
-        controller.stepDidEnd()
-    }
-
-    /// Edit ▸ Redo, which waits for a composition to end, as TextEdit's does: landed first, the composition (or what one
-    /// emptied left, `TextBlockView.awaitsReadBack`) would be an edit of its own, which leaves nothing to redo.
-    func redo() {
-        guard isEditable, let controller else {
-            return
-        }
-        guard !isComposing else {
-            NSSound.beep()
-            return
-        }
-        let manager = controller.undoManager
-        guard controller.acceptsEdits?() != false else {
-            NSSound.beep()
-            return
-        }
-        writingTools.personWillEdit()
-        history.replayWillStart()
-        manager.redo()
-        controller.stepDidEnd()
-    }
-
-    /// Whether Edit ▸ Undo or Redo can run here, titled for the step it would undo; `nil` for any other item.
-    func validateUndo(_ item: any NSValidatedUserInterfaceItem) -> Bool? {
-        guard let manager = controller?.undoManager else {
-            return nil
-        }
-        switch item.action {
-        case #selector(TextBlockView.undo(_:)):
-            (item as? NSMenuItem)?.title = manager.undoMenuItemTitle
-            return isEditable && manager.canUndo
-        case #selector(TextBlockView.redo(_:)):
-            (item as? NSMenuItem)?.title = manager.redoMenuItemTitle
-            return isEditable && manager.canRedo && !isComposing
-        default:
-            return nil
-        }
     }
 }

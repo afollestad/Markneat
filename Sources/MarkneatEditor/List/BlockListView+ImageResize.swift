@@ -89,7 +89,7 @@ extension BlockListView {
             return
         }
         // The document takes the keyboard, as a press on its text would, so Undo reaches the resize.
-        if !documentHasKeyboard {
+        if !engine.documentHasKeyboard {
             window?.makeFirstResponder(canvas)
         }
         let start = canvas.convert(event.locationInWindow, from: nil)
@@ -169,7 +169,7 @@ extension BlockListView {
             }
             resized = engine.commitStructural(touching: target.leaf, named: "Resize Image", blocks: noted, changing: [target.leaf]) { document in
                 // The target's offset is in the view's offsets.
-                reconcile([target.leaf], in: &document)
+                engine.reconcile([target.leaf], in: &document)
                 document.resizeImage(at: target.offset, inLeaf: target.leaf, width: width, height: height)
             }
         }

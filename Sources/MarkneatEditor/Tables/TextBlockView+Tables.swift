@@ -85,7 +85,7 @@ extension TextBlockView {
         let target = segments.firstIndex { $0.length > 0 } ?? 0
         parts[target] = replacement
         if !resumesEmptiedComposition(at: range.location) {
-            list?.editWillBegin(in: self)
+            list?.engine.editWillBegin(in: self)
         }
         storage.beginEditing()
         // As typing over each part would carry (`typingAttributes(replacing:)`): the spans it lies inside, its cell's style.
@@ -112,7 +112,7 @@ extension TextBlockView {
         if !isUnmarking {
             compositionAttributes = nil
         }
-        list?.editWillBegin(in: self)
+        list?.engine.editWillBegin(in: self)
         storage.replaceCharacters(in: range, with: "")
         pendingInsertion = NSRange(location: range.location, length: 0)
         pendingRemoval = range.length
@@ -140,7 +140,7 @@ extension TextBlockView {
         guard fits else {
             return true
         }
-        list?.editWillBegin(in: self)
+        list?.engine.editWillBegin(in: self)
         storage.beginEditing()
         var end: Int?
         for ((segment, line), runs) in zip(zip(segments, lines), runs).reversed() {

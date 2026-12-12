@@ -17,7 +17,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": "Intro.\n\n<div class=\"note\">a fox here</div>\n\nAfter it.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 0))
         let text = DocumentText(try #require(list.engine.document))
         let found = (text.text(ofLeaf: 1) as NSString).range(of: "fox")
         let fox = NSRange(location: text.start(ofLeaf: 1) + found.location, length: found.length)
@@ -47,7 +47,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": markdown], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 0))
         let text = DocumentText(try #require(list.engine.document))
         let found = (text.text(ofLeaf: 1) as NSString).range(of: "fox")
         let fox = NSRange(location: text.start(ofLeaf: 1) + found.location, length: found.length)

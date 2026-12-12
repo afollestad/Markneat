@@ -19,9 +19,6 @@ public final class BlockListView: NSScrollView {
     var lastAnnouncement: String?
     /// What VoiceOver has read of the text, kept until it changes (`BlockListView.AccessibilityReads`).
     var accessibilityReads = AccessibilityReads()
-    /// A long block's text as the selection's word count last read it (`EditorController.selectedWordCount()`), until
-    /// the next edit or a count that reads no long block.
-    let selectionTextCache = LeafTextCache()
     /// Writing Tools over the document, which the canvas's coordinator works through (`WritingToolsSession`).
     let writingTools = WritingToolsSession()
     lazy var headingsRotor = NSAccessibilityCustomRotor(rotorType: .heading, itemSearchDelegate: self)
@@ -48,16 +45,10 @@ public final class BlockListView: NSScrollView {
     /// Where a drag's events come from, in place of the window's queue: a test's own, as a test mustn't post events
     /// (`Tests/AGENTS.md`).
     var dragEvents: ((_ follow: (NSEvent) -> Bool) -> Void)?
-    let history = EditHistory()
     let canvas = BlockListCanvas()
     let pool = BlockViewPool()
-    /// The controller showing its file here, which may be waiting to give it the keyboard (`EditorController.focus()`).
-    weak var controller: EditorController? {
-        didSet {
-            if controller !== oldValue {
-                spellingFileDidChange()
-            }
-        }
+    var controller: EditorController? {
+        engine.controller
     }
     var spelling = BlockListSpelling()
     /// The drag last asked about, by sequence number, and whether it brings images (`dragHoldsImages(_:)`).
@@ -100,7 +91,6 @@ public final class BlockListView: NSScrollView {
         verticalScroller = BlockListScroller()
         documentView = canvas
         canvas.list = self
-        history.list = self
         findClient.list = self
         textFinder.client = findClient
         textFinder.findBarContainer = self

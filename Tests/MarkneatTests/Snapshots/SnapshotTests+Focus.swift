@@ -61,7 +61,7 @@ extension SnapshotTests {
         window.attach(host)
         let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
         try await waitUntil { list.engine.document != nil }
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         try await waitUntil { window.keyboard == .rendered }
         #expect(window.takesEditorCommands)
         #expect(window.takesRenderedCommands)
@@ -110,7 +110,7 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         try await waitUntil { hosted.window.keyboard == .rendered }
         #expect(hosted.window.takesFormatting)
 
@@ -134,7 +134,7 @@ extension SnapshotTests {
         defer { pane.close() }
         let list = try #require(await Self.settled(host) { Self.find(BlockListView.self, in: $0) })
         try await waitUntil { list.engine.document != nil }
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         #expect(MenuCommand.bold.isValid(in: host))
         #expect(MenuCommand.moveBlockDown.isValid(in: host))
         for command in [MenuCommand.indent, .outdent, .moveBlockUp, .exitCodeBlock] {
@@ -142,16 +142,16 @@ extension SnapshotTests {
         }
         #expect(!TableCommand.addRowBelow.isValid(in: host))
 
-        list.placeCaret(at: DocumentPosition(index: 2, offset: 1))
+        list.engine.placeCaret(at: DocumentPosition(index: 2, offset: 1))
         for command in [MenuCommand.indent, .outdent, .moveBlockUp] {
             #expect(command.isValid(in: host), "\(command)")
         }
 
         // In a table's body row, its commands act, deleting the row among them; in its header, every one but that.
-        list.placeCaret(at: DocumentPosition(index: 5, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 5, offset: 0))
         #expect(TableCommand.addRowBelow.isValid(in: host))
         #expect(TableCommand.deleteRow.isValid(in: host))
-        list.placeCaret(at: DocumentPosition(index: 3, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 3, offset: 0))
         #expect(TableCommand.addRowBelow.isValid(in: host))
         #expect(!TableCommand.deleteRow.isValid(in: host))
 
@@ -171,7 +171,7 @@ extension SnapshotTests {
         let pane = try await Self.hostDocumentPane(markdown: "Intro.\n\n- one\n")
         defer { pane.close() }
         let list = try #require(await Self.settled(pane.host) { Self.find(BlockListView.self, in: $0) })
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 6))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 6))
         let view = try #require(pane.host.firstResponder as? NSTextView)
         let builds = pane.window.editorThemeBuilds
         #expect(builds > 0)

@@ -45,7 +45,7 @@ extension EditorWindowTests {
         let hosted = Self.handingOff("Alpha.\n\nBeta.\n")
         let (window, list, controller) = (hosted.window, hosted.list, hosted.controller)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
         (window.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(list.engine.document?.leaves.count == 4)
@@ -63,7 +63,7 @@ extension EditorWindowTests {
         let hosted = Self.handingOff("Alpha.\n\nBeta.\n")
         let (window, list, controller) = (hosted.window, hosted.list, hosted.controller)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         (window.firstResponder as? TextBlockView)?.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(list.engine.document?.leaves.count == 1)
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
@@ -100,7 +100,7 @@ extension EditorWindowTests {
         let hosted = Self.handingOff("Alpha x.\n\nMiddle.\n\nOmega x.\n")
         let (window, list, controller) = (hosted.window, hosted.list, hosted.controller)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 2, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 2, offset: 0))
         window.onMove = { controller.show(Self.reloaded, generation: 2) }
         list.engine.commitEdit(changing: [0, 2]) { document in
             for leaf in [0, 2] {
@@ -121,14 +121,14 @@ extension EditorWindowTests {
         editing.controller.adopt(generation: 1)
         editing.place(0, 5)
         editing.type("!")
-        editing.controller.detach(editing.list)
+        editing.controller.detach(editing.list.engine)
         let next = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
         editing.window.contentView = next
         next.isEditable = true
         next.setDocument(editing.document)
         editing.window.layoutIfNeeded()
         editing.controller.adopt(generation: 1)
-        editing.controller.attach(next)
+        editing.controller.attach(next.engine)
         next.undo()
         #expect(next.engine.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Hello")
         #expect(next.engine.mounted[0]?.view.textBlock.string == "Hello")
@@ -223,7 +223,7 @@ extension EditorWindowTests {
         window.contentView = list
         list.isEditable = true
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
         window.layoutIfNeeded()
         list.tile()

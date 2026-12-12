@@ -10,6 +10,7 @@ public typealias PlatformFontDescriptor = NSFontDescriptor
 public typealias PlatformColor = NSColor
 public typealias PlatformImage = NSImage
 public typealias PlatformBezierPath = NSBezierPath
+public typealias PlatformMenuItem = NSMenuItem
 
 extension PlatformImage {
     nonisolated static func make(cgImage: CGImage, size: CGSize) -> PlatformImage {
@@ -171,6 +172,7 @@ public typealias PlatformFontDescriptor = UIFontDescriptor
 public typealias PlatformColor = UIColor
 public typealias PlatformImage = UIImage
 public typealias PlatformBezierPath = UIBezierPath
+public typealias PlatformMenuItem = UIMenuElement
 
 // The Mac's names for what the shared code reads that UIKit names otherwise, or lacks.
 extension PlatformColor {

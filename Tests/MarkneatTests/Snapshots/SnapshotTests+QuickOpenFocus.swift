@@ -18,7 +18,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": "One.\n\nTwo.\n\nThree.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 2, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 2, offset: 2))
         #expect(hosted.host.firstResponder is TextBlockView)
         hosted.window.showQuickOpen()
         #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
@@ -94,7 +94,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n"], open: "A.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         hosted.window.showQuickOpen()
         #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
 
@@ -114,7 +114,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n", "B.md": "Beta.\n"], open: "A.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         hosted.window.showQuickOpen()
         #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
 
@@ -134,7 +134,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n", "B.md": "Beta.\n"], open: "A.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         let session = try #require(hosted.window.document?.session)
         session.edit { $0 = MarkdownParser.parse(SourceBuffer("Mine.\n")) }
         try coordinatedWrite("Theirs.\n", to: session.url)
@@ -209,7 +209,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n", "B.md": "Beta.\n"], open: "A.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         let session = try #require(hosted.window.document?.session)
         session.edit { $0 = MarkdownParser.parse(SourceBuffer("Mine.\n")) }
         try coordinatedWrite("Theirs.\n", to: session.url)

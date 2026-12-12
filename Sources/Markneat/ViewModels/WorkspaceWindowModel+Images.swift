@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Images from the web in the open file, which load only once the person allows them for that file: a page can tell

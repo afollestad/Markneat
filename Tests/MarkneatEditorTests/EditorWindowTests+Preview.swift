@@ -128,13 +128,13 @@ extension EditorWindowTests {
         let whole = hosted.whole
         defer { hosted.window.close() }
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         let leaf = preview.leaves.count + 5
         controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
         #expect(list.engine.selectedRange() == nil)
 
         list.setDocument(whole)
-        controller.attach(list)
+        controller.attach(list.engine)
         let range = try #require(list.engine.selectedRange())
         #expect(range.start == DocumentPosition(index: leaf, offset: 0))
         #expect(range.end == DocumentPosition(index: leaf, offset: 3))
@@ -148,7 +148,7 @@ extension EditorWindowTests {
         let list = hosted.list
         defer { hosted.window.close() }
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         let leaf = hosted.preview.leaves.count + 5
         controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
         let show = NSMenuItem()
@@ -161,7 +161,7 @@ extension EditorWindowTests {
 
         list.isEditable = true
         list.setDocument(hosted.whole)
-        controller.attach(list)
+        controller.attach(list.engine)
         for _ in 0..<5 {
             await Task.yield()
         }
@@ -177,7 +177,7 @@ extension EditorWindowTests {
         let list = hosted.list
         defer { hosted.window.close() }
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         let leaf = hosted.preview.leaves.count + 5
         controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
         let outgoing = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
@@ -186,7 +186,7 @@ extension EditorWindowTests {
 
         list.isEditable = true
         list.setDocument(hosted.whole)
-        controller.attach(list)
+        controller.attach(list.engine)
         outgoing.removeFromSuperview()
         for _ in 0..<5 {
             await Task.yield()
@@ -217,14 +217,14 @@ extension EditorWindowTests {
         let list = hosted.list
         defer { hosted.window.close() }
         let controller = EditorController()
-        controller.attach(list)
-        controller.restorePlace(in: list)
+        controller.attach(list.engine)
+        controller.restorePlace(in: list.engine)
         controller.focus(at: DocumentPosition(index: 0, offset: 0))
         #expect(!(hosted.window.firstResponder is TextBlockView))
 
         list.isEditable = true
         list.setDocument(hosted.whole)
-        controller.attach(list)
+        controller.attach(list.engine)
         #expect(hosted.window.firstResponder is TextBlockView)
         #expect(list.engine.caretPosition() == DocumentPosition(index: 0, offset: 0))
     }
@@ -237,15 +237,15 @@ extension EditorWindowTests {
         let list = hosted.list
         defer { hosted.window.close() }
         let controller = EditorController()
-        controller.attach(list)
-        controller.restorePlace(in: list)
+        controller.attach(list.engine)
+        controller.restorePlace(in: list.engine)
         controller.focus(at: DocumentPosition(index: 0, offset: 0))
         list.engine.scroll(toLeaf: hosted.preview.leaves.count / 2, offset: 6)
         let place = try #require(list.engine.topPlace())
 
         list.isEditable = true
         list.setDocument(hosted.whole)
-        controller.attach(list)
+        controller.attach(list.engine)
         let after = try #require(list.engine.topPlace())
         #expect(after.leaf == place.leaf)
         #expect(abs(after.offset - place.offset) < 0.5)
@@ -263,7 +263,7 @@ extension EditorWindowTests {
     func focusAskedForGoesWhereAskedWhileThePersonHasntScrolled() {
         let editing = Editing((0..<60).map { "Paragraph \($0)." }.joined(separator: "\n\n") + "\n")
         defer { editing.close() }
-        editing.controller.restorePlace(in: editing.list)
+        editing.controller.restorePlace(in: editing.list.engine)
         editing.controller.focus(at: DocumentPosition(index: 40, offset: 3))
         #expect(editing.caret == DocumentPosition(index: 40, offset: 3))
     }
@@ -291,16 +291,16 @@ extension EditorWindowTests {
         shown.setDocument(document)
         let small = window(height: 40, showing: shown)
         defer { small.close() }
-        controller.attach(shown)
+        controller.attach(shown.engine)
         shown.engine.scroll(toLeaf: 1)
         #expect(shown.engine.topPlace()?.leaf == 1)
-        controller.detach(shown)
+        controller.detach(shown.engine)
 
         let list = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
         list.isEditable = true
         list.setDocument(document)
-        controller.attach(list)
-        controller.restorePlace(in: list)
+        controller.attach(list.engine)
+        controller.restorePlace(in: list.engine)
         let large = window(height: 400, showing: list)
         defer { large.close() }
         #expect(list.engine.topPlace()?.leaf == 0)
@@ -313,7 +313,7 @@ extension EditorWindowTests {
     func theCaretInViewSkipsBlocksThatHoldNone() {
         let editing = Editing("---\n\nAfter.\n")
         defer { editing.close() }
-        editing.list.placeCaretInView()
+        editing.list.engine.placeCaretInView()
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
     }
 
@@ -339,18 +339,18 @@ extension EditorWindowTests {
         let list = hosted.list
         defer { hosted.window.close() }
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         let target = list.engine.contentBottom + list.engine.restHeight / 2
         list.contentView.scroll(to: NSPoint(x: 0, y: target))
         list.reflectScrolledClipView(list.contentView)
-        controller.detach(list)
+        controller.detach(list.engine)
 
         let next = BlockListView(theme: EditorTheme(textSize: 14, accent: Self.accent))
         hosted.window.contentView = next
         next.setDocument(hosted.whole)
         hosted.window.layoutIfNeeded()
-        controller.attach(next)
-        controller.restorePlace(in: next)
+        controller.attach(next.engine)
+        controller.restorePlace(in: next.engine)
         // Within a screenful: blocks measured there hold the view on them as their estimates are replaced.
         #expect(abs(next.contentView.bounds.minY - min(target, next.engine.scrollLimits.upper)) < next.contentView.bounds.height)
     }

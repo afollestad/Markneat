@@ -78,6 +78,26 @@ extension BlockListView: BlockListHost {
         window?.makeFirstResponder(canvas)
     }
 
+    package var listHasKeyboard: Bool {
+        (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
+    }
+
+    package var keyboardIsFree: Bool {
+        window?.firstResponder == nil || window?.firstResponder === window
+    }
+
+    package var isInWindow: Bool {
+        window != nil
+    }
+
+    package func resignKeyboard() {
+        window?.makeFirstResponder(nil)
+    }
+
+    package func controllerDidChange() {
+        spellingFileDidChange()
+    }
+
     package var commitHandler: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: () -> Bool) -> MarkdownDocument?)? {
         controller?.commit
     }
@@ -96,7 +116,6 @@ extension BlockListView: BlockListHost {
 
     package func documentDidChange() {
         findClient.document = engine.document
-        selectionTextCache.removeAll()
         accessibilityValueDidChange()
     }
 
@@ -107,8 +126,8 @@ extension BlockListView: BlockListHost {
         closeLinkCard()
         closeSlashMenu()
         // A run of typing names its block by identity, which another document's blocks can share.
-        history.breakTypingRun()
-        return cardHadKeyboard || (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
+        engine.history.breakTypingRun()
+        return cardHadKeyboard || listHasKeyboard
     }
 
     package func listSelectionDidChange() {
@@ -127,7 +146,7 @@ extension BlockListView: BlockListHost {
     }
 
     package func editabilityDidChange() {
-        if !isEditable, (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true {
+        if !isEditable, listHasKeyboard {
             // The caret's block stops taking it; the keyboard stays in the document, for the scroll keys.
             window?.makeFirstResponder(canvas)
         }
@@ -165,12 +184,8 @@ extension BlockListView: BlockListHost {
         moveIntoHost(view.textBlock)
     }
 
-    package func placeCaret(_ offset: Int, in view: any BlockTextHosting) {
-        select(offset, in: view.textBlock)
-    }
-
-    package func recordStructural(_ snapshot: EditSnapshot, named name: String) {
-        history.recordStructural(snapshot, named: name)
+    package func select(anchor: DocumentPosition, focus: DocumentPosition) {
+        select(anchor: anchor, focus: focus, natively: true)
     }
 
     package var linkCardLeaf: Int? {
@@ -204,6 +219,14 @@ extension TextBlockView: BlockTextHosting {
 
     package func selectText(_ range: NSRange) {
         setSelectedRange(range)
+    }
+
+    package func scrollListToShow(_ range: NSRange) {
+        scrollRangeToVisible(range)
+    }
+
+    package func placeCaret(atLocation location: Int) {
+        setSelectedRange(NSRange(location: location, length: 0), affinity: .downstream, stillSelecting: false)
     }
 
     package func redrawWithoutLayout() {

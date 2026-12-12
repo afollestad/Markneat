@@ -55,7 +55,7 @@ extension EditorWindowTests {
     func aSearchDoesntGoOnFromHTMLShownRenderedAgain() throws {
         let editing = Editing("<p align=\"center\">foo bar</p>\n\nfoo after\n")
         defer { editing.close() }
-        editing.list.placeCaret(at: DocumentPosition(index: 0, offset: 5))
+        editing.list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 5))
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("<p align") == true)
         try Self.focusFindBar(editing)
         editing.list.selectFound(Self.match("foo", inLeaf: 1, editing))

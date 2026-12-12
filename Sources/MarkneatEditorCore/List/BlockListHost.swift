@@ -23,6 +23,14 @@ package protocol BlockListHost: AnyObject {
     func placeHost(of view: any BlockTextHosting, at frame: CGRect, contentWidth: CGFloat, scrollX: CGFloat?)
 
     var keyboardView: (any BlockTextHosting)? { get }
+    /// Whether the canvas or a view on it (a block, a field over the blocks) has the keyboard.
+    var listHasKeyboard: Bool { get }
+    /// Whether nothing in the window has the keyboard.
+    var keyboardIsFree: Bool { get }
+    /// Whether the list is in a window, where it can take the keyboard.
+    var isInWindow: Bool { get }
+    /// Takes the keyboard from whatever in the window has it.
+    func resignKeyboard()
     func giveKeyboard(to view: any BlockTextHosting)
     func giveKeyboardToCanvas()
 
@@ -33,6 +41,8 @@ package protocol BlockListHost: AnyObject {
     func personWillEdit()
     /// Commits an input method's composition, which isn't in the model, before the document is read or shown afresh.
     func commitMarkedText()
+    /// The controller showing its file here changed.
+    func controllerDidChange()
 
     func documentWillChange()
     func documentDidChange()
@@ -57,17 +67,20 @@ package protocol BlockListHost: AnyObject {
     func moveIntoHost(_ view: any BlockTextHosting)
 
     // Selection and the caret.
-    func placeCaret(at position: DocumentPosition, takingKeyboard: Bool)
-    /// Puts the caret `offset` into `view`'s text.
-    func placeCaret(_ offset: Int, in view: any BlockTextHosting)
     func selectBlocks(_ blocks: BlockSelection, revealing: Bool)
-    func recordStructural(_ snapshot: EditSnapshot, named name: String)
+    /// Selects from `anchor` to `focus`, offsets in what the views show: inside one editable block that holds a caret, as
+    /// that block's own selection with the keyboard; otherwise as `BlockListEngine.selection`, the canvas taking it.
+    func select(anchor: DocumentPosition, focus: DocumentPosition)
 
     // What's shown over the blocks.
     var linkCardLeaf: Int? { get }
     func closeClickedLinkCard()
     func reshowRelinked(from old: MarkdownDocument, to new: MarkdownDocument, holding anchor: Anchor?) -> Anchor?
     var frontMatterHeaderHasKeyboard: Bool { get }
+    /// Whether a front matter value being typed differs from the document's.
+    var frontMatterHoldsValue: Bool { get }
+    /// Lands a front matter value being typed, leaving its input the keyboard, and stops holding it even when refused.
+    func commitFrontMatterValue()
     func syncPendingFrontMatterGap(_ geometry: ColumnGeometry)
     func finishFrontMatterEditing(discarding: Bool)
     func forgetFrontMatterHeader(ifShowing block: BlockID)
@@ -114,6 +127,15 @@ package protocol BlockTextHosting: AnyObject {
     /// for a block that's no table row.
     func markLastTableRow(_ isLast: Bool?)
     func hasMarkedText() -> Bool
+    /// Set while a composition is put back as committed text, an edit of its own.
+    var isUnmarking: Bool { get }
+    /// Takes typing attributes from the text just before the caret (at the start, just after it).
+    func takeTypingAttributesFromText()
+    /// Scrolls the list, not only the view, until `range` of the view's text is in view.
+    func scrollListToShow(_ range: NSRange)
+    /// Puts the caret at `location`, downstream: where a line wraps, at the start of the next line, not the end of the
+    /// one before (as ⌘→ may have left the view's affinity). Otherwise as `selectText(_:)`.
+    func placeCaret(atLocation location: Int)
     func show(_ block: RenderedBlock, width: CGFloat, editable: Bool) -> (height: CGFloat, firstLine: CGFloat)
     func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat)
     func followTextChecking(editable: Bool)
@@ -122,10 +144,6 @@ package protocol BlockTextHosting: AnyObject {
 extension BlockListHost {
     func hasKeyboard(_ view: any BlockTextHosting) -> Bool {
         keyboardView === view
-    }
-
-    package func placeCaret(at position: DocumentPosition) {
-        placeCaret(at: position, takingKeyboard: true)
     }
 
     package func selectBlocks(_ blocks: BlockSelection) {

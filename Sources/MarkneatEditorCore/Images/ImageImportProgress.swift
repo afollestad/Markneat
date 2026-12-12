@@ -15,10 +15,10 @@ public final class ImageImportProgress {
     /// Called once they have.
     @ObservationIgnored public var onFinish: (() -> Void)?
     /// The copy's own count, which its thread advances.
-    @ObservationIgnored private(set) var copy = CopyProgress()
+    @ObservationIgnored package private(set) var copy = CopyProgress()
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    init(count: Int) {
+    package init(count: Int) {
         self.count = count
         copy = CopyProgress { [weak self] in
             Task { @MainActor in
@@ -40,7 +40,7 @@ public final class ImageImportProgress {
         await withCheckedContinuation { waiting.append($0) }
     }
 
-    func finish() {
+    package func finish() {
         guard !isFinished else {
             return
         }

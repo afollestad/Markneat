@@ -1,5 +1,6 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Edits and commands whose cost grows with a block or the whole document, each on a document generated for it, in the

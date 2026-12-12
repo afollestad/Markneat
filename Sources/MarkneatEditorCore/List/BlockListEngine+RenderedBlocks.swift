@@ -121,7 +121,7 @@ extension BlockListEngine {
             restoreCaret(at: host.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if isEditable, showsRendered(leaf) {
             revealSource(ofLeaf: position.index)
-            host.placeCaret(at: position)
+            placeCaret(at: position)
         }
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 import Observation
 

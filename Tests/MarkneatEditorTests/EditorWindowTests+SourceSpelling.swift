@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatTestSupport
 
 /// Spelling in source mode, as in the rendered view: prose alone, and the file's ignored words, both ways.

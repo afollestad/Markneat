@@ -202,14 +202,14 @@ extension EditorWindowTests {
         let before = try #require(Self.lineAtTop(of: list))
         // As `MarkdownEditorView` shows source mode's caret back in a new view: the caret in the block, which takes none
         // once split, leaves the view where it was put back.
-        editing.controller.detach(list)
+        editing.controller.detach(list.engine)
         editing.controller.focus(at: DocumentPosition(index: 0, offset: 10))
         let saved = MarkdownParser.parse(SourceBuffer(editing.markdown))
         let shown = BlockListView(theme: list.theme)
         shown.isEditable = true
         shown.setDocument(saved)
-        editing.controller.attach(shown)
-        editing.controller.restorePlace(in: shown)
+        editing.controller.attach(shown.engine)
+        editing.controller.restorePlace(in: shown.engine)
         #expect(shown.engine.segmented[saved.leaves[0].id]?.segmentCount == 3)
         editing.window.makeFirstResponder(nil)
         editing.window.contentView = shown

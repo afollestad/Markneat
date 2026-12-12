@@ -57,7 +57,7 @@ extension BlockListEngine {
     /// block: the caret never lands across one from where it was asked for, thousands of points away.
     package func placeCaret(nearest position: DocumentPosition, backward: Bool) {
         if takesCaret(position.index) {
-            host.placeCaret(at: position)
+            placeCaret(at: position)
             return
         }
         guard let document = document, position.index >= 0, position.index < document.leaves.count else {
@@ -77,7 +77,7 @@ extension BlockListEngine {
         }
         for step in steps {
             if let leaf = caretLeaf(from: position.index, step: step, crossingHuge: false) {
-                host.placeCaret(at: DocumentPosition(index: leaf, offset: step < 0 ? Int.max : 0))
+                placeCaret(at: DocumentPosition(index: leaf, offset: step < 0 ? Int.max : 0))
                 return
             }
         }

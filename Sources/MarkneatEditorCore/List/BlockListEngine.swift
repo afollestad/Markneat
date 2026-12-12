@@ -23,6 +23,7 @@ package final class BlockListEngine {
         }
         didSet {
             shownDrifts.removeAll()
+            selectionTextCache.removeAll()
             host.documentDidChange()
         }
     }
@@ -85,6 +86,18 @@ package final class BlockListEngine {
     }
     /// Where vertical caret moves aim, across blocks of different lengths, until the caret moves any other way.
     package var stickyX: CGFloat?
+    package let history = EditHistory()
+    /// The controller showing its file here, which may be waiting to give it the keyboard (`EditorController.focus()`).
+    package internal(set) weak var controller: EditorController? {
+        didSet {
+            if controller !== oldValue {
+                host.controllerDidChange()
+            }
+        }
+    }
+    /// A long block's text as the selection's word count last read it (`EditorController.selectedWordCount()`), until
+    /// the next edit or a count that reads no long block.
+    package let selectionTextCache = LeafTextCache()
     /// The caret as an edit in a block began, before its text changed: where undoing the edit puts it back.
     package var caretBeforeEdit: DocumentPosition?
     /// The block's own selection the edit replaced, which undoing it selects again.
@@ -168,6 +181,7 @@ package final class BlockListEngine {
         self.theme = theme
         index.pointsPerEm = theme.pointsPerEm
         index.scales = TextScales(theme)
+        history.engine = self
     }
 
     /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as

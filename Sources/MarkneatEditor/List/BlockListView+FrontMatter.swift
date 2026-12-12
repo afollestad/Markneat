@@ -176,7 +176,7 @@ extension BlockListView {
 
     func placeCaretAtFrontMatterEnd() {
         if let end = frontMatterEnd() {
-            placeCaret(at: end)
+            engine.placeCaret(at: end)
         }
     }
 

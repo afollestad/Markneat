@@ -297,7 +297,7 @@ extension EditorWindowTests {
             editing.list.commitMarkedText()
         }
         #expect(editing.markdown == typing.markdown)
-        #expect(!editing.list.isComposing)
+        #expect(!editing.list.engine.isComposing)
         if leaving {
             #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         }

@@ -32,7 +32,7 @@ extension TextBlockView {
             // link's text, code), as their text is gone from the view.
             let resumes = resumesEmptiedComposition(at: range.location)
             if !resumes {
-                list?.editWillBegin(in: self)
+                list?.engine.editWillBegin(in: self)
                 let text = self.string as NSString
                 replacedByComposition = NSMaxRange(range) <= text.length ? text.substring(with: range) : ""
             }
@@ -98,7 +98,7 @@ extension TextBlockView {
             // Over, the composition replaces nothing a later one goes on with; one taken up again still does.
             replacedByComposition = ""
             textComposedOver = nil
-            list?.textDidChange(in: self)
+            list?.engine.textDidChange(in: self)
         }
         list?.compositionDidChange(in: self)
     }

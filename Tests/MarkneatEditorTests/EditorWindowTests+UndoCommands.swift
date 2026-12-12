@@ -42,7 +42,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         editing.sendReturn([])
-        editing.list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        editing.list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         (editing.window.firstResponder as? TextBlockView)?.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         let memory = editing.controller.undoMemory
         #expect(memory.undoGroupCount == 2)
@@ -78,7 +78,7 @@ extension EditorWindowTests {
         defer { window.close() }
         list.isEditable = true
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         list.setDocument(MarkdownParser.parse(SourceBuffer("Alpha beta.\n\nGamma delta.\n")))
         window.layoutIfNeeded()
         list.tile()
@@ -86,7 +86,7 @@ extension EditorWindowTests {
         window.onMove = { controller.resetUndo() }
         list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(controller.undoManager.groupingLevel == 0)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         (window.firstResponder as? TextBlockView)?.insertText("x", replacementRange: NSRange(location: 0, length: 0))
         list.undo()
         #expect(list.engine.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Alpha\n\ndelta.\n")

@@ -75,7 +75,7 @@ extension BlockListView {
     /// bar does, which keeps typing in its field. What's typed or changed there next (the spelling panel's Change) is a
     /// step of its own to undo, as after a click, not part of typing before.
     func selectFound(_ range: NSRange) {
-        history.breakTypingRun()
+        engine.history.breakTypingRun()
         guard let document = engine.document, let first = DocumentText(document).position(at: range.location),
               var last = DocumentText(document).position(at: NSMaxRange(range)) else {
             return

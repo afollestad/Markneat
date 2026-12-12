@@ -25,7 +25,7 @@ extension EditorWindowTests {
             window.isReleasedWhenClosed = false
             window.contentView = list
             list.isEditable = true
-            controller.attach(list)
+            controller.attach(list.engine)
             list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
             window.layoutIfNeeded()
             list.tile()
@@ -43,7 +43,7 @@ extension EditorWindowTests {
         var focused: TextBlockView? { window.firstResponder as? TextBlockView }
 
         func place(_ leaf: Int, _ offset: Int) {
-            list.placeCaret(at: DocumentPosition(index: leaf, offset: offset))
+            list.engine.placeCaret(at: DocumentPosition(index: leaf, offset: offset))
         }
 
         func type(_ text: String) {

@@ -199,7 +199,7 @@ extension BlockListView {
         guard committed, let caret else {
             return
         }
-        placeCaret(at: caret)
+        engine.placeCaret(at: caret)
         switch item {
         case .insert(.link):
             editLink()

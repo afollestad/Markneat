@@ -83,7 +83,7 @@ extension EditorWindowTests {
     func aSelectionInALongBlockReadsItsTextOnce() {
         let editing = Editing("# Title\n\n" + String(repeating: "word ", count: LeafTextCache.threshold / 5 + 1) + "end\n")
         defer { editing.close() }
-        let cache = editing.list.selectionTextCache
+        let cache = editing.list.engine.selectionTextCache
         func isCached() -> Bool {
             var read = false
             _ = cache.units(ofLeaf: 1) {

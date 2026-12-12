@@ -36,7 +36,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
     var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
-    var isUnmarking = false
+    package var isUnmarking = false
     /// Where a composition emptied this turn left the caret, until what it left is read back on the next turn of the run
     /// loop (`readBackEmptiedComposition()`); the block counts as composing meanwhile. An edit beginning there takes it up
     /// again (`resumesEmptiedComposition(at:)`).
@@ -278,7 +278,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             (list?.canvas ?? superview)?.mouseDown(with: event)
             return
         }
-        list?.caretMovedByHand()
+        list?.engine.caretMovedByHand()
         if let list, event.clickCount == 1, modifiers.isEmpty, !isOnSelection(event) {
             let extending = event.modifierFlags.contains(.shift), composing = hasMarkedText()
             let composedOver = composing ? characterIndex(under: event) : nil

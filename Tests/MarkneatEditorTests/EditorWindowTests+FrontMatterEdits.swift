@@ -203,7 +203,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.fielded)
         defer { editing.close() }
         try Self.type("Lisboa", into: Self.valueInput(editing, "city"), editing)
-        editing.controller.detach(editing.list)
+        editing.controller.detach(editing.list.engine)
         #expect(editing.markdown.contains("city: Lisboa\n"))
     }
 
@@ -217,7 +217,7 @@ extension EditorWindowTests {
         if outOfItsWindow {
             editing.list.removeFromSuperview()
         }
-        editing.controller.detach(editing.list)
+        editing.controller.detach(editing.list.engine)
         #expect(editing.markdown.contains("tags: [lisbon, food, beach]"))
     }
 
@@ -490,6 +490,6 @@ extension EditorWindowTests {
         editing.list.engine.scroll(toLeaf: 80)
         #expect(editing.list.engine.mounted[0] != nil)
         #expect(try Self.editingInput(editing) == Self.valueInput(editing, "title"))
-        #expect(editing.list.documentHasKeyboard == false)
+        #expect(editing.list.engine.documentHasKeyboard == false)
     }
 }

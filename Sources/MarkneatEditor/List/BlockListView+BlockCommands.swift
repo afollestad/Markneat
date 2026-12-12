@@ -14,12 +14,6 @@ extension BlockListView {
         return leaves
     }
 
-    /// `reconcile` over the leaves a command covers, which can be every leaf of a large file (⌘A): only the mounted ones
-    /// show text, so only they're read.
-    func reconcile(_ leaves: Range<Int>, in document: inout MarkdownDocument) {
-        reconcile(Set(engine.mounted.values.map(\.leaf)).filter(leaves.contains).sorted(), in: &document)
-    }
-
     func applyBlockStyle(_ style: BlockStyle) {
         // A composition lands first, as it may change the blocks the style goes on.
         commitMarkedText()
@@ -39,7 +33,7 @@ extension BlockListView {
             diffing: true
         ) {
             // The offsets are the views'.
-            reconcile(leaves, in: &$0)
+            engine.reconcile(leaves, in: &$0)
             styled = $0.apply(style, to: leaves)
         }
         guard committed, let styled else {
@@ -53,7 +47,7 @@ extension BlockListView {
             let start = DocumentPosition(index: range.start.index + shift, offset: range.start.offset)
             let end = DocumentPosition(index: range.end.index + shift, offset: range.end.offset)
             if start == end {
-                placeCaret(at: start)
+                engine.placeCaret(at: start)
             } else {
                 select(anchor: start, focus: end)
             }
@@ -119,11 +113,11 @@ extension BlockListView {
         let leafIndex = leaves.upperBound - 1
         var caret: DocumentPosition?
         let committed = engine.commitStructural(touching: leafIndex, named: command.title, diffing: true) {
-            reconcile([leafIndex], in: &$0)
+            engine.reconcile([leafIndex], in: &$0)
             caret = $0.insert(command, at: leafIndex)
         }
         if committed, let caret {
-            placeCaret(at: caret)
+            engine.placeCaret(at: caret)
         }
     }
 

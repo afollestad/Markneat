@@ -292,7 +292,7 @@ extension EditorWindowTests {
         try #require(editing.list.engine.holdsCaret(1))
         // Saved: the document is re-based on what was written.
         editing.list.engine.document = MarkdownSerializer.serialize(editing.document).document
-        editing.list.history.breakTypingRun()
+        editing.list.engine.history.breakTypingRun()
         let found = (editing.text(1) as NSString).range(of: "let line1500 = 1500")
         editing.list.select(anchor: DocumentPosition(index: 1, offset: found.location), focus: DocumentPosition(index: 1, offset: NSMaxRange(found)))
         editing.type("Q")

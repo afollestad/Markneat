@@ -35,7 +35,7 @@ extension BlockListView {
     /// as the app does by default.
     public func beginEditing(with controller: EditorController) {
         isEditable = true
-        controller.attach(self)
+        controller.attach(engine)
         checkText(spelling: true, grammar: false)
     }
 
@@ -54,7 +54,7 @@ extension BlockListView {
         guard let paragraph else {
             return false
         }
-        placeCaret(at: DocumentPosition(index: paragraph.leaf, offset: document.content(at: paragraph.leaf).length))
+        engine.placeCaret(at: DocumentPosition(index: paragraph.leaf, offset: document.content(at: paragraph.leaf).length))
         return window?.firstResponder is TextBlockView
     }
 
@@ -90,7 +90,7 @@ extension BlockListView {
         guard let document = engine.document, leaf < document.leaves.count else {
             return false
         }
-        placeCaret(at: DocumentPosition(index: leaf, offset: min(offset, document.content(at: leaf).length)))
+        engine.placeCaret(at: DocumentPosition(index: leaf, offset: min(offset, document.content(at: leaf).length)))
         return window?.firstResponder is TextBlockView
     }
 

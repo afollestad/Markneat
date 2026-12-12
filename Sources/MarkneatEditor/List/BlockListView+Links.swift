@@ -130,13 +130,13 @@ extension BlockListView {
         return responder.isDescendant(of: card.host)
     }
 
-    /// Leaf `leafIndex`'s content as its view shows it, where the view's offsets count (`reconcile`): a save can leave a
+    /// Leaf `leafIndex`'s content as its view shows it, where the view's offsets count (`BlockListEngine.reconcile`): a save can leave a
     /// block showing a space its model lacks.
     func shownContent(of leafIndex: Int) -> LeafContent? {
         guard var shown = engine.document, leafIndex >= 0, leafIndex < shown.leaves.count else {
             return nil
         }
-        reconcile([leafIndex], in: &shown)
+        engine.reconcile([leafIndex], in: &shown)
         return shown.content(at: leafIndex)
     }
 
@@ -146,7 +146,7 @@ extension BlockListView {
         guard var shown = engine.document, leafIndex >= 0, leafIndex < shown.leaves.count else {
             return nil
         }
-        reconcile([leafIndex], in: &shown)
+        engine.reconcile([leafIndex], in: &shown)
         return shown.inlineText(at: leafIndex, covering: range)
     }
 
@@ -284,9 +284,9 @@ extension BlockListView {
         card.host.removeFromSuperview()
         if returningCaret {
             if card.selected.isEmpty {
-                placeCaret(at: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound))
+                engine.placeCaret(at: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound))
             } else {
-                // Scrolled into view, as `placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
+                // Scrolled into view, as `BlockListEngine.placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
                 engine.reveal(engine.index.firstItem(ofLeaf: card.leaf))
                 select(
                     anchor: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
@@ -334,12 +334,12 @@ extension BlockListView {
         // Done with nothing changed changes nothing: setting the link would write it afresh, a reference or `<…>` one
         // as an inline link.
         if destination != nil, let existing = card.existing, existing.destination == address, (text ?? "").isEmpty || text == original {
-            placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
+            engine.placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
             return
         }
         engine.commitStructural(touching: card.leaf, named: "Link", changing: [card.leaf]) { document in
             // The card's range is in the view's offsets.
-            reconcile([card.leaf], in: &document)
+            engine.reconcile([card.leaf], in: &document)
             guard !address.isEmpty else {
                 document.setLink(nil, in: card.range, at: card.leaf)
                 return
@@ -352,7 +352,7 @@ extension BlockListView {
                 document.setLink(address, in: card.range, at: card.leaf)
             }
         }
-        placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
+        engine.placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
     }
 }
 

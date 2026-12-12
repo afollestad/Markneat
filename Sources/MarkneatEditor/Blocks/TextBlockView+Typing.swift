@@ -28,7 +28,7 @@ extension TextBlockView {
         // undo goes back to.
         if !hasMarkedText() {
             if !resumesEmptiedComposition(at: affectedCharRange.location) {
-                list?.editWillBegin(in: self)
+                list?.engine.editWillBegin(in: self)
             }
             // An edit outside a composition commits none (unmarking re-inserts the composition, which keeps them).
             if !isUnmarking {
@@ -162,7 +162,7 @@ extension TextBlockView {
             // Its run no longer reads as written.
             attributes[SemanticAttributes.origin] = nil
         }
-        typingAttributes = list?.presented(attributes, in: self) ?? attributes
+        typingAttributes = list?.engine.presented(attributes, in: self) ?? attributes
     }
 
     /// Text typed at the caret doesn't continue `style`, as after the Markdown typed for it converted: the closing
@@ -173,7 +173,7 @@ extension TextBlockView {
             attributes[key] = nil
             attributes[SemanticAttributes.origin] = nil
         }
-        typingAttributes = list?.presented(attributes, in: self) ?? attributes
+        typingAttributes = list?.engine.presented(attributes, in: self) ?? attributes
     }
 
     override func didChangeText() {
@@ -210,7 +210,7 @@ extension TextBlockView {
         pendingInsertion = nil
         let composed = landComposition(at: inserted)
         super.didChangeText()
-        list?.textDidChange(in: self, inserted: inserted, removed: pendingRemoval, composed: composed)
+        list?.engine.textDidChange(in: self, inserted: inserted, removed: pendingRemoval, composed: composed)
         list?.slashMenuTextDidChange(in: self)
         if !isUnmarking {
             list?.compositionDidChange(in: self)
@@ -238,7 +238,7 @@ extension TextBlockView {
 
     /// Typing attributes as AppKit sets them when the caret moves: the text's own just before the caret (at the start,
     /// just after it), so the spans typing continues are the ones the text holds now.
-    func takeTypingAttributesFromText() {
+    package func takeTypingAttributesFromText() {
         guard let storage = textStorage, storage.length > 0 else {
             return
         }
@@ -270,7 +270,7 @@ extension TextBlockView {
         }
         // Its run no longer reads as written.
         attributes[SemanticAttributes.origin] = nil
-        typingAttributes = list?.presented(attributes, in: self) ?? attributes
+        typingAttributes = list?.engine.presented(attributes, in: self) ?? attributes
     }
 
     /// What text typed over `range` carries: the spans it lies inside, and never the placeholder marker. Bold and the
@@ -297,7 +297,7 @@ extension TextBlockView {
             }
         }
         // How the text looks follows from what it is, as everywhere else.
-        let presented = list?.presented(attributes, in: self) ?? attributes
+        let presented = list?.engine.presented(attributes, in: self) ?? attributes
         return tableLook == nil ? presented : cellTypingAttributes(at: range.location, base: presented)
     }
 
@@ -330,7 +330,7 @@ extension TextBlockView {
                 break
             }
         }
-        let presented = list?.presented(attributes, in: self) ?? attributes
+        let presented = list?.engine.presented(attributes, in: self) ?? attributes
         return tableLook == nil ? presented : cellTypingAttributes(at: location, base: presented)
     }
 

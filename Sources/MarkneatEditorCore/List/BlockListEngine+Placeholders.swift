@@ -44,11 +44,11 @@ extension BlockListEngine {
         // An image alone in its paragraph shows as a block of its own, which typing after would join.
         let isImageBlock = if case .inline(let content) = document.content(at: lastIndex) { content.isLoneImage } else { false }
         if Self.isInline(last.kind), !isImageBlock {
-            host.placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
+            placeCaret(at: DocumentPosition(index: lastIndex, offset: Int.max))
             return
         }
         if let added = addPlaceholder(inLastBlock: false, named: "Typing") {
-            host.placeCaret(at: DocumentPosition(index: added, offset: 0))
+            placeCaret(at: DocumentPosition(index: added, offset: 0))
         }
     }
 }

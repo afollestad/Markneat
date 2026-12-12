@@ -58,7 +58,7 @@ extension BlockListEngine {
         guard self.document?.leaves.isIdentical(to: committed.leaves) == true, snapshot.touched?.isEmpty != true else {
             return false
         }
-        host.recordStructural(snapshot, named: name)
+        history.recordStructural(snapshot, named: name)
         return true
     }
 

@@ -93,11 +93,11 @@ extension BlockListView {
                 window?.makeFirstResponder(block.textBlock)
             } else if let caret = engine.caretPosition(in: block) {
                 // A rendered block, which shows its source again for the caret.
-                placeCaretOrTakeKeyboard(at: caret)
+                engine.placeCaretOrTakeKeyboard(at: caret)
             }
             return
         }
-        placeCaretInView()
+        engine.placeCaretInView()
         // No block's top on screen: the block filling the view takes it, at its first character there, when it shows
         // its text (a rendered block would show its source instead, the reader's place moving).
         let item = engine.index.item(at: Double(engine.visibleTop - engine.columnGeometry().top))
@@ -133,7 +133,7 @@ extension BlockListView {
             engine.reveal(item)
         }
         if range.length == 0 {
-            placeCaretOrTakeKeyboard(at: engine.shownPosition(ofModel: start))
+            engine.placeCaretOrTakeKeyboard(at: engine.shownPosition(ofModel: start))
         } else {
             // Its other end too, where it is.
             // Empty once clamped to the document's end, it's empty where that shows (`selectFound`).
@@ -159,7 +159,7 @@ extension BlockListView {
         // A Writing Tools session under way becomes its own step first, not part of this one.
         writingTools.personWillEdit()
         var inserted = false
-        history.asOneStep {
+        engine.history.asOneStep {
             inserted = insertOverSelection(lines: string, keepingOffsets: keepingOffsets)
         }
         return inserted
@@ -186,10 +186,10 @@ extension BlockListView {
         }) ?? engine.selectedRange() else {
             return false
         }
-        // A selection's ends count in the text the views show (`reconcile`); whole blocks', in the document's.
+        // A selection's ends count in the text the views show (`BlockListEngine.reconcile`); whole blocks', in the document's.
         let shownEnds = engine.blockSelection == nil ? [start.index, end.index] : []
         var trial = document
-        reconcile(shownEnds, in: &trial)
+        engine.reconcile(shownEnds, in: &trial)
         guard trial.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets) != nil else {
             // Typing over it takes the selection whole; the text then goes in where it was.
             if !keepingOffsets, engine.selection != nil, replaceSelection() != nil, engine.selection == nil {
@@ -205,7 +205,7 @@ extension BlockListView {
             blocks: engine.blockSelection,
             diffing: true
         ) { document in
-            reconcile(shownEnds, in: &document)
+            engine.reconcile(shownEnds, in: &document)
             // Whole blocks' end counts in this view's document, which the committed one can lack blanks of.
             if engine.blockSelection != nil {
                 engine.takeModelText(ofLeaves: [end.index], into: &document)
@@ -213,7 +213,7 @@ extension BlockListView {
             caret = document.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets)
         }
         if committed, let caret {
-            placeCaretOrTakeKeyboard(at: caret)
+            engine.placeCaretOrTakeKeyboard(at: caret)
         }
         return committed
     }

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The app's handle on a source-mode editor: it loads text, reads back what was typed, and moves focus, whether or not

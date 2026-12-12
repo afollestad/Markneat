@@ -6,6 +6,7 @@ import Testing
 
 @testable import Markneat
 @testable import MarkneatEditor
+import MarkneatEditorCore
 
 /// Images pasted, dropped, or inserted into the open file, as the window shows them coming in: only once copying them
 /// takes a moment, where they can be stopped, and stopped as their file closes.

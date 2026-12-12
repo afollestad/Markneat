@@ -179,7 +179,7 @@ extension EditorWindowTests {
         editing.list.chooseImagesToInsert()
         try await waitUntil { panel.isOpen }
         let other = EditorController()
-        other.attach(editing.list)
+        other.attach(editing.list.engine)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Other file.\n")), keepingPlace: false)
         editing.place(0, 5)
         panel.answer([shot])

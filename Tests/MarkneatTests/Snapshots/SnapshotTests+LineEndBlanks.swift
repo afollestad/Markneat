@@ -18,7 +18,7 @@ extension SnapshotTests {
         do {
             let list = try await hosted.list()
             let session = try #require(hosted.window.document?.session)
-            list.placeCaret(at: DocumentPosition(index: 0, offset: 3))
+            list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 3))
             let block = try #require(hosted.host.firstResponder as? TextBlockView)
             block.insertText(" ", replacementRange: block.selectedRange())
             if state != .unsaved {
@@ -27,7 +27,7 @@ extension SnapshotTests {
             }
             if state == .savedThenEdited {
                 // This edit's commit takes the space back into the session's document, which the view then shows.
-                list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+                list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
                 let next = try #require(hosted.host.firstResponder as? TextBlockView)
                 next.insertText("X", replacementRange: next.selectedRange())
             }
@@ -47,7 +47,7 @@ extension SnapshotTests {
         let (hosted, list) = try await Self.typedBlank(state)
         defer { hosted.close() }
         let document = try #require(hosted.window.document)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: place.shown))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: place.shown))
         await hosted.window.toggleSource()
         #expect(await hosted.settle { document.isTextLoaded })
         #expect(document.editor.currentText().hasPrefix("abc\ndef ghi\n"))
@@ -191,7 +191,7 @@ extension SnapshotTests {
         let (hosted, list) = try await Self.typedBlank(.saved)
         defer { hosted.close() }
         let before = DocumentText(try #require(list.engine.document)).start(ofLeaf: 1)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 5))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 5))
         let next = try #require(hosted.host.firstResponder as? TextBlockView)
         next.insertText("X", replacementRange: next.selectedRange())
         let text = DocumentText(try #require(list.engine.document))
@@ -211,7 +211,7 @@ extension SnapshotTests {
         let list = try await hosted.list()
         let document = try #require(hosted.window.document)
         let session = try #require(document.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 3))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 3))
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
         block.insertText(" ", replacementRange: block.selectedRange())
         await session.save()
@@ -219,7 +219,7 @@ extension SnapshotTests {
         list.engine.clickedBelowLastBlock()
         #expect(session.hasUnsavedChanges)
 
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 9))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 9))
         await hosted.window.toggleSource()
         #expect(await hosted.settle { document.isTextLoaded })
         let text = document.editor.currentText() as NSString
@@ -248,16 +248,16 @@ extension SnapshotTests {
         let document = try #require(hosted.window.document)
         let session = try #require(document.session)
         let end = (line as NSString).length
-        list.placeCaret(at: DocumentPosition(index: 0, offset: end))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: end))
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
         block.insertText(" ", replacementRange: block.selectedRange())
         await session.save()
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         let next = try #require(hosted.host.firstResponder as? TextBlockView)
         next.insertText("X", replacementRange: next.selectedRange())
         try #require(list.engine.document.map { PlainTextProjection.text(of: $0.content(at: 0)).utf16.count } == end + 8)
 
-        list.placeCaret(at: DocumentPosition(index: 0, offset: end + 6))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: end + 6))
         await hosted.window.toggleSource()
         #expect(await hosted.settle { document.isTextLoaded })
         let text = document.editor.currentText() as NSString
@@ -296,7 +296,7 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: (line as NSString).length))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: (line as NSString).length))
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
         block.insertText(" ", replacementRange: block.selectedRange())
         await session.save()
@@ -325,7 +325,7 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: (line as NSString).length))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: (line as NSString).length))
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
         block.insertText(" ", replacementRange: block.selectedRange())
         await session.save()

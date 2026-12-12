@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Which of the Format, Insert, and Edit commands reach the open file, as the keyboard moves between its views.

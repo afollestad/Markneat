@@ -38,7 +38,7 @@ extension EditorWindowTests {
         editing.place(0, 5)
         let view = try #require(editing.focused)
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        editing.controller.detach(editing.list)
+        editing.controller.detach(editing.list.engine)
         #expect(editing.text(0) == "Helloか")
     }
 
@@ -96,11 +96,11 @@ extension EditorWindowTests {
         window.contentView = list
         list.isEditable = true
         let controller = EditorController()
-        controller.attach(list)
+        controller.attach(list.engine)
         list.setDocument(MarkdownParser.parse(SourceBuffer("One\n\nTwo\n")))
         window.layoutIfNeeded()
         list.tile()
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 3))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 3))
         let view = try #require(window.firstResponder as? TextBlockView)
         view.insertText("!", replacementRange: view.selectedRange())
         func shown(_ leaf: Int) -> String? {

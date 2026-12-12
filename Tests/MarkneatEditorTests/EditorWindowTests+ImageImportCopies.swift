@@ -4,6 +4,7 @@ import MarkneatTestSupport
 import Testing
 
 @testable import MarkneatEditor
+import MarkneatEditorCore
 
 /// Images brought in while their copies take a while (`BlockListView.insert(_:)`): the main actor goes on, they're told
 /// to the app and can be stopped, and they land where the person is once copied, in the order they came.
@@ -103,7 +104,7 @@ extension EditorWindowTests {
         try await waitUntil { hold.state.holding == 1 }
         let second = try #require(editing.list.insert([.file(waiting)]))
         let other = EditorController()
-        other.attach(editing.list)
+        other.attach(editing.list.engine)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Other file.\n")), keepingPlace: false)
         hold.letGo()
         let wentIn = (await first.value, await second.value)

@@ -322,7 +322,7 @@ extension BlockListView {
         if isEditable {
             writingTools.personWillEdit()
         }
-        history.asOneStep {
+        engine.history.asOneStep {
             guard isEditable, replaceSelection() != nil, let view = window?.firstResponder as? TextBlockView else {
                 NSSound.beep()
                 return
@@ -382,7 +382,7 @@ extension BlockListView {
         guard let range = deletedRange(of: selection, in: document) else {
             self.engine.selection = nil
             if engine.holdsCaret(selection.start.index) {
-                placeCaret(at: selection.start)
+                engine.placeCaret(at: selection.start)
             }
             return engine.caretPosition()
         }
@@ -390,7 +390,7 @@ extension BlockListView {
         let ends = range.start.index..<(range.end.index + 1)
         let whole = engine.shownWhole(range)
         let committed = engine.commitStructural(touching: range.start.index, named: name, selection: selection, span: ends) { document in
-            reconcile([range.start.index, range.end.index], in: &document)
+            engine.reconcile([range.start.index, range.end.index], in: &document)
             caret = document.delete(from: range.start, to: range.end, whole: whole)
         }
         guard committed, let caret else {
@@ -399,7 +399,7 @@ extension BlockListView {
         self.engine.selection = nil
         engine.ensureABlock()
         // Blocks taken whole to the document's end leave an empty paragraph where they started (`delete(from:to:whole:)`).
-        placeCaretOrTakeKeyboard(at: caret)
+        engine.placeCaretOrTakeKeyboard(at: caret)
         return engine.caretPosition()
     }
 
@@ -412,9 +412,9 @@ extension BlockListView {
             return nil
         }
         if deletes {
-            history.continueTypingRun(in: document.leaves[caret.index].id)
+            engine.history.continueTypingRun(in: document.leaves[caret.index].id)
         } else {
-            history.breakTypingRun()
+            engine.history.breakTypingRun()
         }
         return caret
     }

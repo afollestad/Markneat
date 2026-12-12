@@ -12,15 +12,6 @@ extension BlockListView {
         return responder.isDescendant(of: host)
     }
 
-    /// Whether the document's text has the keyboard: the canvas or a block, not the header's inputs, which sit on the
-    /// canvas too.
-    var documentHasKeyboard: Bool {
-        guard let responder = window?.firstResponder as? NSView, responder.isDescendant(of: canvas) else {
-            return false
-        }
-        return !frontMatterHeaderHasKeyboard
-    }
-
     /// Applies `edit` to the front matter the header shows as one undo step. Refused (false) when the file can't be
     /// edited, the edit changes nothing, or the front matter changed since the header showed it, where its rows' IDs
     /// may name other fields.
@@ -51,7 +42,7 @@ extension BlockListView {
 
     /// Commits what's typed in a field's value, the input keeping the keyboard: a save, a file switch or quitting reads
     /// the document with the input still editing.
-    func commitFrontMatterValue() {
+    package func commitFrontMatterValue() {
         guard let field = frontMatterHeader?.host.editingField, case .value(let id)? = field.input, let editor = field.currentEditor(),
               let row = frontMatterHeader?.host.content.rows.first(where: { $0.id == id }) else {
             return
@@ -67,7 +58,7 @@ extension BlockListView {
     /// Whether a field's value input holds text the document doesn't: the app counts it as uncommitted, as it does a
     /// composition (`EditorController.isComposing`), so a change on disk makes a conflict rather than a reload that
     /// would drop it. The new tag's and field's inputs don't count: they hold nothing of the document yet.
-    var frontMatterHoldsValue: Bool {
+    package var frontMatterHoldsValue: Bool {
         frontMatterHeader?.holdsValue ?? false
     }
 
@@ -423,12 +414,12 @@ extension BlockListView {
     /// there, to the canvas.
     func leaveFrontMatterHeader() {
         if let back = frontMatterReturnPosition() {
-            placeCaretOrTakeKeyboard(at: back)
+            engine.placeCaretOrTakeKeyboard(at: back)
             return
         }
         let below = caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0))
         if below.index > 0 || engine.document?.leaves.first?.kind != .frontMatter {
-            placeCaretOrTakeKeyboard(at: below)
+            engine.placeCaretOrTakeKeyboard(at: below)
         } else {
             window?.makeFirstResponder(canvas)
         }

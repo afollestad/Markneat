@@ -16,7 +16,7 @@ extension BlockListView {
         if [#selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)), #selector(NSResponder.insertNewline(_:)),
             #selector(NSResponder.insertParagraphSeparator(_:))].contains(selector) {
             // Typing in the next cell is an undo step of its own.
-            history.breakTypingRun()
+            engine.history.breakTypingRun()
         }
         switch selector {
         case #selector(NSResponder.insertTab(_:)):
@@ -70,7 +70,7 @@ extension BlockListView {
             target = document.emptyParagraph(after: leafIndex - 1) ?? document.insertParagraph(after: leafIndex - 1)
         }
         if committed, let target {
-            placeCaret(at: DocumentPosition(index: target, offset: 0))
+            engine.placeCaret(at: DocumentPosition(index: target, offset: 0))
         }
     }
 
@@ -78,7 +78,7 @@ extension BlockListView {
         let caret = DocumentPosition(index: leafIndex, offset: 0)
         var target: DocumentPosition?
         let committed = engine.commitStructural(touching: leafIndex, named: TableCommand.addRowBelow.title) { document in
-            reconcile([leafIndex], in: &document)
+            engine.reconcile([leafIndex], in: &document)
             target = document.apply(.addRowBelow, at: caret)
         }
         if committed, let target {
@@ -105,7 +105,7 @@ extension BlockListView {
     /// Selects cell `column`'s text in the row at `leafIndex` (or, `caretAtEnd`, puts the caret at its end), found in the
     /// row's view as it shows.
     private func selectCell(_ column: Int, ofRow leafIndex: Int, caretAtEnd: Bool = false) {
-        placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
+        engine.placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
         guard let view = window?.firstResponder as? TextBlockView, engine.item(of: view).map({ engine.index.leaf(ofItem: $0) }) == leafIndex else {
             return
         }
@@ -131,11 +131,11 @@ extension BlockListView {
         }
         var target: DocumentPosition?
         let committed = engine.commitStructural(touching: rows.lowerBound, named: command.title, diffing: true) { document in
-            reconcile([range.start.index], in: &document)
+            engine.reconcile([range.start.index], in: &document)
             target = document.apply(command, at: range.start)
         }
         if committed, let target {
-            placeCaretOrTakeKeyboard(at: target)
+            engine.placeCaretOrTakeKeyboard(at: target)
         }
     }
 
@@ -157,13 +157,13 @@ extension BlockListView {
     }
 
     /// Whether `command` acts at `position`, an offset in its row as the row shows it: aligning reads the caret's column
-    /// there, which a save can leave counted differently in the model (a cell's spaces at its ends, `reconcile`).
+    /// there, which a save can leave counted differently in the model (a cell's spaces at its ends, `BlockListEngine.reconcile`).
     private func shownCanApply(_ command: TableCommand, at position: DocumentPosition, in document: MarkdownDocument) -> Bool {
         guard command.alignsColumn, BlockListEngine.holdsCells(document.leaves[position.index].kind) else {
             return document.canApply(command, at: position)
         }
         var shown = document
-        reconcile([position.index], in: &shown)
+        engine.reconcile([position.index], in: &shown)
         return shown.canApply(command, at: position)
     }
 

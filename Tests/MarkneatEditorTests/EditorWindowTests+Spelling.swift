@@ -4,6 +4,7 @@ import MarkneatTestSupport
 import Testing
 
 @testable import MarkneatEditor
+import MarkneatEditorCore
 
 /// Spelling as the person types: checked in prose alone, with one list of ignored words per file, its toggles the app's
 /// settings, a correction reaching the document, and an ignored word every block.
@@ -133,7 +134,7 @@ extension EditorWindowTests {
         try await waitUntil { marks.words.filter { $0 == "parrgraph" }.count == 2 }
         try #require(editing.controller.ignoredWords.words == ["Markneat", "brwn"])
         let other = EditorController()
-        other.attach(editing.list)
+        other.attach(editing.list.engine)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer(text)), keepingPlace: false)
         try await waitUntil { marks.words.filter { $0 == "brwn" }.count == 2 }
         #expect(Self.misspelled(in: try Self.view(0, editing)) == ["brwn", "parrgraph"])
@@ -179,7 +180,7 @@ extension EditorWindowTests {
         try await waitUntil { marks.words.contains("brwn") && marks.words.contains("wrdd") }
         let file = EditorController()
         file.ignoredWords.words = ["brwn"]
-        file.attach(editing.list)
+        file.attach(editing.list.engine)
         try await waitUntil { marks.words.filter { $0 == "wrdd" }.count == 2 }
         #expect(Self.misspelled(in: try Self.view(0, editing)) == ["wrdd"])
     }

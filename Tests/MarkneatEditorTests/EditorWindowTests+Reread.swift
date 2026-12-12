@@ -18,9 +18,9 @@ extension EditorWindowTests {
         let file = RereadFile("<div>\nhi\n</div>\n\nAfter.\n")
         let (window, list) = try Self.host(file)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         Self.type("#", in: window)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         Self.type("y", in: window)
         #expect(file.document.leaves.map(\.kind) == [.htmlBlock, .paragraph])
         #expect(file.save())
@@ -28,7 +28,7 @@ extension EditorWindowTests {
         #expect(file.document.leaves.map(\.kind) == [.paragraph, .htmlBlock, .paragraph])
         Self.expectShows(file, in: list)
 
-        list.placeCaret(at: DocumentPosition(index: 2, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 2, offset: 0))
         Self.type("z", in: window)
         #expect(file.text(2) == "zyAfter.")
         // A step made after the save puts back its block alone, as any does, not the whole document.
@@ -63,7 +63,7 @@ extension EditorWindowTests {
         file.marksRereads = false
         let (window, list) = try Self.host(file)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         Self.type("#", in: window)
         #expect(file.controller.undoManager.canUndo)
         #expect(file.save())
@@ -78,7 +78,7 @@ extension EditorWindowTests {
         let file = RereadFile("<div>\nhi\n</div>\n\nAfter.\n")
         let (window, list) = try Self.host(file)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         let view = try #require(window.firstResponder as? TextBlockView)
         view.insertText("#", replacementRange: view.selectedRange())
         #expect(file.save())
@@ -95,7 +95,7 @@ extension EditorWindowTests {
         let file = RereadFile("Intro.\n\nAfter.\n")
         let (window, list) = try Self.host(file)
         defer { window.close() }
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 0))
         Self.type("x", in: window)
         #expect(file.controller.undoManager.canUndo)
         file.document = MarkdownParser.parse(SourceBuffer("<div>\nhi\n</div>\n"))

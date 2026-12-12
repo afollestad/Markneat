@@ -31,12 +31,12 @@ extension BlockListView {
             return
         }
         // Asked first up to the first text that takes it, and toggled once, in the commit: over ⌘A in a large file, a
-        // trial toggle before it read and styled every block a second time. The offsets are the views' (`reconcile`).
+        // trial toggle before it read and styled every block a second time. The offsets are the views' (`BlockListEngine.reconcile`).
         let leaves = range.start.index..<(range.end.index + 1)
         guard var shown = engine.document else {
             return
         }
-        reconcile(leaves, in: &shown)
+        engine.reconcile(leaves, in: &shown)
         guard shown.canToggle(format, from: range.start, to: range.end) else {
             NSSound.beep()
             return
@@ -53,7 +53,7 @@ extension BlockListView {
             blocks: blocks,
             changing: changed ?? []
         ) {
-            reconcile(leaves, in: &$0)
+            engine.reconcile(leaves, in: &$0)
             changed = $0.toggle(format, from: range.start, to: range.end)
         }
         guard committed else {
@@ -161,7 +161,7 @@ extension BlockListView {
         guard committed else {
             return
         }
-        placeCaret(at: DocumentPosition(index: leafIndex, offset: text.start + match.caret + after))
+        engine.placeCaret(at: DocumentPosition(index: leafIndex, offset: text.start + match.caret + after))
         (window?.firstResponder as? TextBlockView)?.stopTyping(match.style)
     }
 
@@ -218,7 +218,7 @@ extension BlockListView {
         let selection = engine.selection
         let committed = engine.commitStructural(touching: range.start.index, named: "Link", selection: selection, changing: [range.start.index]) {
             // The selection's offsets are the view's.
-            reconcile([range.start.index], in: &$0)
+            engine.reconcile([range.start.index], in: &$0)
             $0.setLink(string, in: offsets, at: range.start.index)
         }
         if committed {

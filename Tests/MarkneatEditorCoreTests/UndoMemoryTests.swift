@@ -1,8 +1,8 @@
-import AppKit
+import Foundation
 import MarkneatKit
 import Testing
 
-@testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Undo's hold on earlier versions of the file (`UndoMemory`): past its budget, the oldest steps go.
 @MainActor

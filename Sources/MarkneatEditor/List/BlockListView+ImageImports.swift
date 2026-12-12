@@ -133,7 +133,7 @@ extension BlockListView {
         Task { [weak self, weak controller] in
             let files = await choose()
             // Another file has another controller; a view put away keeps its last.
-            guard let self, !files.isEmpty, let controller, self.controller === controller, controller.listView === self else {
+            guard let self, !files.isEmpty, let controller, self.controller === controller, controller.engine === engine else {
                 return
             }
             insertImages(files)
@@ -211,7 +211,7 @@ extension BlockListView {
         // The selection or caret while the document's text has the keyboard; with it moved on meanwhile (the find bar,
         // the sidebar, Esc selecting blocks whole), the caret the block that last had it keeps, not a find's match or the
         // blocks Esc selected, and the keyboard stays where it went.
-        let hasKeyboard = documentHasKeyboard
+        let hasKeyboard = engine.documentHasKeyboard
         let shown = hasKeyboard && engine.blockSelection == nil ? engine.document.flatMap(pasteTarget(in:)) : nil
         guard isEditable, let document = engine.document, var target = shown ?? engine.keyboardBlock.flatMap(engine.selectedRange(in:)) else {
             discard()
@@ -258,7 +258,7 @@ extension BlockListView {
 
     /// Whether the view shows the file of `controller`.
     private func shows(_ controller: EditorController) -> Bool {
-        self.controller === controller && controller.listView === self
+        self.controller === controller && controller.engine === engine
     }
 }
 

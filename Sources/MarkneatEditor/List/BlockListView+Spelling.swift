@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 
 /// Spelling and grammar as the person types, in blocks of prose (`TextBlockView+Spelling.swift`), on as the app's
 /// settings say. A block's context menu turns them over through those settings too, for every window at once, as source

@@ -1,5 +1,5 @@
 import AppKit
-import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 import Observation
 import SwiftUI

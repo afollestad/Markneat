@@ -19,7 +19,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": "One.\n\nTwo.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 3))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 3))
         let session = try #require(hosted.window.document?.session)
 
         Self.type("x", in: hosted, asReplacing: session)
@@ -40,9 +40,9 @@ extension SnapshotTests {
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
         // `#` in the tag, so the file reads a paragraph and another HTML block there.
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         Self.type("#", in: hosted)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         Self.type("y", in: hosted)
 
         Self.type("z", in: hosted, asReplacing: session)
@@ -63,9 +63,9 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         Self.type("#", in: hosted)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         let view = try #require(hosted.host.firstResponder as? TextBlockView)
         view.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         #expect(session.hasUncommittedEdits)
@@ -90,9 +90,9 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         Self.type("#", in: hosted)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         let view = try #require(hosted.host.firstResponder as? TextBlockView)
         view.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         await session.save()
@@ -118,9 +118,9 @@ extension SnapshotTests {
         let list = try await hosted.list()
         let document = try #require(hosted.window.document)
         let session = try #require(document.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         Self.type("#", in: hosted)
-        list.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         let view = try #require(hosted.host.firstResponder as? TextBlockView)
         view.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         await session.save()
@@ -143,7 +143,7 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 3))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 3))
         let view = try #require(hosted.host.firstResponder as? TextBlockView)
         view.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
 
@@ -168,7 +168,7 @@ extension SnapshotTests {
         defer { hosted.close() }
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
-        list.placeCaret(at: DocumentPosition(index: 0, offset: 3))
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 3))
         let view = try #require(hosted.host.firstResponder as? TextBlockView)
         view.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         try await waitUntil { session.hasUncommittedEdits }

@@ -186,7 +186,7 @@ extension BlockListEngine {
         }
         if let view = mounted[item]?.view, view.isEditable {
             host.giveKeyboard(to: view)
-            host.placeCaret(position.offset, in: view)
+            placeCaret(position.offset, in: view)
         }
         tileBlocks(keeping: anchor)
     }

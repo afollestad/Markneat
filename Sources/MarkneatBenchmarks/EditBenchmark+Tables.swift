@@ -1,5 +1,6 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Typing in a column's widest cell near a table's top (`tableWidestCell`), and pasting thousands of paragraphs into a

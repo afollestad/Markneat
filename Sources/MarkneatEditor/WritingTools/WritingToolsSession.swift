@@ -143,7 +143,7 @@ final class WritingToolsSession: NSObject {
         }
         snapshot.diffs = true
         snapshot.span = changed.clamped(to: 0..<document.leaves.count)
-        list.history.recordStructural(snapshot, named: "Writing Tools")
+        list.engine.history.recordStructural(snapshot, named: "Writing Tools")
     }
 
     /// Before an edit of the person's own: the session's changes become their own step, and Writing Tools stops, since

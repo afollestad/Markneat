@@ -24,10 +24,10 @@ extension BlockListView {
         var caret: DocumentPosition?
         var place = DocumentPosition(index: leafIndex, offset: offset)
         var landed = false
-        history.asOneStep {
+        engine.history.asOneStep {
             let noted = engine.commitStructural(touching: new.index, named: InsertCommand.footnote.title) {
                 // The offset is the view's, and the note makes a `[^1]` typed before it a marker, a character.
-                reconcile([leafIndex], in: &$0)
+                engine.reconcile([leafIndex], in: &$0)
                 let text = Array(PlainTextProjection.text(of: $0.content(at: leafIndex)).utf16)
                 caret = $0.insertFootnoteDefinition(labelled: new.label, at: new.index)
                 place = $0.position(of: place, relinkedFrom: text)
@@ -37,7 +37,7 @@ extension BlockListView {
             }
         }
         if landed, let caret {
-            placeCaret(at: caret)
+            engine.placeCaret(at: caret)
         }
     }
 
@@ -57,7 +57,7 @@ extension BlockListView {
         guard let document = engine.document, let leaf = document.footnoteDefinition(of: label) else {
             return false
         }
-        caretMovedByHand()
+        engine.caretMovedByHand()
         engine.reveal(engine.index.firstItem(ofLeaf: leaf))
         select(anchor: DocumentPosition(index: leaf, offset: 0), focus: DocumentPosition(index: leaf, offset: engine.length(ofLeaf: leaf)))
         return true
@@ -81,13 +81,13 @@ extension BlockListView {
         guard let document = engine.document, let place = document.firstFootnoteReference(to: label) else {
             return false
         }
-        caretMovedByHand()
+        engine.caretMovedByHand()
         // Mounted, so the place counts in what its block shows (`BlockListEngine+ShownOffsets.swift`).
         let item = engine.index.firstItem(ofLeaf: place.index)
         engine.reveal(item)
         let after = engine.shownPosition(ofContent: place)
         if isEditable, engine.holdsCaret(place.index) {
-            placeCaret(at: after)
+            engine.placeCaret(at: after)
             return true
         }
         let before = DocumentPosition(index: after.index, offset: max(after.offset - 1, 0))

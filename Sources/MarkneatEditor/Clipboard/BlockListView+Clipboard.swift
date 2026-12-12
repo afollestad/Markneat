@@ -31,7 +31,7 @@ extension BlockListView {
             return nil
         }
         // The offsets are the views'.
-        reconcile([range.start.index, range.end.index], in: &document)
+        engine.reconcile([range.start.index, range.end.index], in: &document)
         let kind = document.leaves[range.start.index].kind
         if range.start.index == range.end.index, !BlockListEngine.isInline(kind), kind.holdsText {
             return .text(document.content(at: range.start.index).asText.utf16Slice(range.start.offset..<range.end.offset))
@@ -102,11 +102,11 @@ extension BlockListView {
     private func deleteRange(from start: DocumentPosition, to end: DocumentPosition, named name: String) {
         var caret: DocumentPosition?
         let committed = engine.commitStructural(touching: start.index, named: name) { document in
-            reconcile([start.index, end.index], in: &document)
+            engine.reconcile([start.index, end.index], in: &document)
             caret = document.delete(from: start, to: end)
         }
         if committed, let caret {
-            placeCaretOrTakeKeyboard(at: caret)
+            engine.placeCaretOrTakeKeyboard(at: caret)
         }
     }
 
@@ -175,7 +175,7 @@ extension BlockListView {
 
     /// `fragment`'s blocks in place of the selection, or at the caret, or over `given` (`pasteTarget(in:)`'s form), as
     /// one undo step named `name`; the caret goes after them, taking the keyboard unless `takingKeyboard` is false
-    /// (`placeCaret(at:takingKeyboard:)`). Returns whether they went in; `refused` runs only when they didn't and the
+    /// (`BlockListEngine.placeCaret(at:takingKeyboard:)`). Returns whether they went in; `refused` runs only when they didn't and the
     /// file can't hold them (`commitStructural`).
     @discardableResult
     func pasteFragment(
@@ -195,16 +195,16 @@ extension BlockListView {
             selection: engine.selection,
             refused: refused
         ) { document in
-            reconcile([target.start.index, target.end.index], in: &document)
+            engine.reconcile([target.start.index, target.end.index], in: &document)
             // A deletion that took the document's last blocks whole (a table, a divider) leaves an empty paragraph there.
             let position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
             end = document.paste(fragment, at: position)
         }
         if committed, let end {
             if takingKeyboard {
-                placeCaretOrTakeKeyboard(at: end)
+                engine.placeCaretOrTakeKeyboard(at: end)
             } else {
-                placeCaret(at: end, takingKeyboard: false)
+                engine.placeCaret(at: end, takingKeyboard: false)
             }
         }
         return committed
@@ -264,7 +264,7 @@ extension BlockListView {
             refused?()
             return false
         }
-        reconcile([row], in: &shown)
+        engine.reconcile([row], in: &shown)
         let inserted = content(shown)
         guard inserted.length > 0 else {
             refused?()
@@ -273,11 +273,11 @@ extension BlockListView {
         }
         var end: DocumentPosition?
         let committed = engine.commitStructural(touching: row, named: name, refused: refused) { document in
-            reconcile([row], in: &document)
+            engine.reconcile([row], in: &document)
             end = document.replaceInRow(from: target.start.offset, to: target.end.offset, at: row, with: inserted)
         }
         if committed, let end {
-            placeCaret(at: end, takingKeyboard: takingKeyboard)
+            engine.placeCaret(at: end, takingKeyboard: takingKeyboard)
         }
         return committed
     }
@@ -319,7 +319,7 @@ extension BlockListView {
             end = document.paste(fragment, overBlocks: range)
         }
         if committed, let end {
-            placeCaretOrTakeKeyboard(at: end)
+            engine.placeCaretOrTakeKeyboard(at: end)
         }
     }
 

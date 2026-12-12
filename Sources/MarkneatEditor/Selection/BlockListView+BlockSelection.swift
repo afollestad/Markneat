@@ -110,7 +110,7 @@ extension BlockListView {
         guard isEditable, let target = candidates.first(where: engine.takesCaret) else {
             return
         }
-        placeCaret(at: DocumentPosition(index: target, offset: target > blocks.focus ? 0 : Int.max))
+        engine.placeCaret(at: DocumentPosition(index: target, offset: target > blocks.focus ? 0 : Int.max))
     }
 
     /// Deletes the selected blocks as one undo step (`name`), with the caret where they were: before a divider, at the

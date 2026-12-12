@@ -5,7 +5,7 @@ import MarkneatKit
 /// selection or caret counts. The view's differ where a block shows more than its model holds: a composition not
 /// committed yet, and blanks Markdown can't hold at a line's ends that a save left out of the session's document, which
 /// the views, and renders made before the save (`renderCache`), keep showing. Commits take those back into the model
-/// (`takeModelText(into:)`) up to a bound; past it, the model lacks them (`BlockListView.reconcile`). The summary's
+/// (`takeModelText(into:)`) up to a bound; past it, the model lacks them (`BlockListEngine.reconcile`). The summary's
 /// differ from the content's where the parser measured a leaf otherwise (`InlineMeasure`'s estimate).
 extension BlockListEngine {
     /// `position`, an offset in what its block's view shows, as an offset in the model's text as find and VoiceOver

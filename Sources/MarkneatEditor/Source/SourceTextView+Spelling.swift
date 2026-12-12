@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 
 /// Spelling and grammar in source mode, as in the rendered view: in prose alone, with the file's ignored words.
 extension SourceTextView {

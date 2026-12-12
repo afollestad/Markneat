@@ -41,7 +41,7 @@ extension EditorWindowTests {
 
         // From the end of the first line, where a click past it puts the caret: to the second line's end.
         view.setSelectedRange(NSRange(location: NSMaxRange(lines[0]), length: 0), affinity: .upstream, stillSelecting: false)
-        editing.list.caretMovedByHand()
+        editing.list.engine.caretMovedByHand()
         editing.press(#selector(NSResponder.moveDown(_:)))
         #expect(editing.focused?.selectedRange().location == NSMaxRange(lines[1]))
 
@@ -193,7 +193,7 @@ extension EditorWindowTests {
         for extending in [false, true] {
             start.place(in: view)
             view.selectionAnchor = start.location
-            editing.list.caretMovedByHand()
+            editing.list.engine.caretMovedByHand()
             let move = switch (upward, extending) {
             case (true, false): #selector(NSResponder.moveUp(_:))
             case (false, false): #selector(NSResponder.moveDown(_:))

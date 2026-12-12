@@ -1,5 +1,6 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Link definitions and footnotes: typing in a definition's label or destination, or in a footnote's label or what it

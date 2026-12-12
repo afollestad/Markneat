@@ -38,7 +38,7 @@ extension BlockListView {
         // right or centred moving with them): the press's place holds until the pointer leaves it, so a held button's
         // tick, or a slip, selects nothing.
         var holdsPress = carry != nil
-        caretMovedByHand()
+        engine.caretMovedByHand()
         var anchor = extending ? shiftClickAnchor ?? engine.selectionAnchorPosition() ?? start : start
         // Only this click's: the keyboard moving during the drag notes another, which no later click may take.
         defer { shiftClickAnchor = nil }

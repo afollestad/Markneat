@@ -14,7 +14,7 @@ extension BlockListView {
             return false
         }
         // The offsets are the view's.
-        reconcile([leafIndex], in: &trial)
+        engine.reconcile([leafIndex], in: &trial)
         guard case .inline(let content) = trial.content(at: leafIndex), caret == content.length,
               let shortcut = ReturnShortcut.matching(content.text), trial.canApply(shortcut, at: leafIndex) else {
             return false
@@ -26,11 +26,11 @@ extension BlockListView {
         case .codeFence: "Code Block"
         }
         let committed = engine.commitStructural(touching: leafIndex, named: name) { document in
-            reconcile([leafIndex], in: &document)
+            engine.reconcile([leafIndex], in: &document)
             target = document.apply(shortcut, at: leafIndex)
         }
         if committed, let target {
-            placeCaret(at: DocumentPosition(index: target, offset: 0))
+            engine.placeCaret(at: DocumentPosition(index: target, offset: 0))
         }
         return true
     }
@@ -61,12 +61,12 @@ extension BlockListView {
             return
         }
         if let next = document.emptyParagraph(after: leafIndex) {
-            placeCaret(at: DocumentPosition(index: next, offset: 0))
+            engine.placeCaret(at: DocumentPosition(index: next, offset: 0))
             return
         }
         if leafIndex == document.leaves.count - 1 {
             if let made = engine.addPlaceholder(inLastBlock: true, named: "Paragraph") {
-                placeCaret(at: DocumentPosition(index: made, offset: 0))
+                engine.placeCaret(at: DocumentPosition(index: made, offset: 0))
             }
             return
         }
@@ -75,7 +75,7 @@ extension BlockListView {
             made = document.insertParagraph(after: leafIndex)
         }
         if committed, let made {
-            placeCaret(at: DocumentPosition(index: made, offset: 0))
+            engine.placeCaret(at: DocumentPosition(index: made, offset: 0))
         }
     }
 

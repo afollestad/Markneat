@@ -112,11 +112,11 @@ extension BlockListView {
         var joined: DocumentPosition?
         // Only where the edit landed and still shows: `joined` is a place in its document.
         let landed = engine.commitStructural(touching: pushed - 1) { document in
-            reconcile([leafIndex], in: &document)
+            engine.reconcile([leafIndex], in: &document)
             joined = document.mergeWithPrevious(at: pushed)
         }
         if landed, let joined {
-            placeCaret(at: joined)
+            engine.placeCaret(at: joined)
         }
         return true
     }
@@ -168,14 +168,14 @@ extension BlockListView {
         let place = listPlace(ofLeaf: leafIndex)
         let landed = engine.commitStructural(touching: leafIndex) { document in
             // The offsets are the view's.
-            reconcile([leafIndex], in: &document)
+            engine.reconcile([leafIndex], in: &document)
             if end > start {
                 document.delete(from: DocumentPosition(index: leafIndex, offset: start), to: DocumentPosition(index: leafIndex, offset: end))
             }
             created = document.split(at: DocumentPosition(index: leafIndex, offset: start), replacingBreak: true)
         }
         if landed, let created {
-            placeCaret(at: DocumentPosition(index: created, offset: 0))
+            engine.placeCaret(at: DocumentPosition(index: created, offset: 0))
             // A new item.
             announceListChange(from: place, at: created)
         }
@@ -201,7 +201,7 @@ extension BlockListView {
         if otherSort, !BlockListEngine.isTableRow(previous.kind), engine.segmented[previous.id] == nil,
            document.content(at: leafIndex - 1).length == 0 {
             if engine.commitStructural(touching: leafIndex - 1, { $0.delete((leafIndex - 1)..<leafIndex) }) {
-                placeCaret(at: DocumentPosition(index: leafIndex - 1, offset: 0))
+                engine.placeCaret(at: DocumentPosition(index: leafIndex - 1, offset: 0))
             }
             return
         }
@@ -212,7 +212,7 @@ extension BlockListView {
                 return
             }
             // Found first, by leaf, with the caret still here for undo to put back; shown only once the edit lands
-            // (`placeCaret` shows HTML's source). Never across a block too large to show whole, which would take the view
+            // (`BlockListEngine.placeCaret` shows HTML's source). Never across a block too large to show whole, which would take the view
             // thousands of points away: past one before, the caret goes to the start of the block after (one index
             // nearer once this block goes), and with neither, the block stays, as the only place the caret can be.
             let target: DocumentPosition
@@ -225,7 +225,7 @@ extension BlockListView {
                 return
             }
             if engine.commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }) {
-                placeCaret(at: target)
+                engine.placeCaret(at: target)
             }
             return
         }
@@ -233,11 +233,11 @@ extension BlockListView {
         // Taking a split back puts back the block Return was pressed in, which may stand above the one before.
         let start = min(leafIndex - 1, document.splitPress(undoneByJoiningAt: leafIndex) ?? leafIndex)
         let landed = engine.commitStructural(touching: start) { document in
-            reconcile([leafIndex - 1, leafIndex], in: &document)
+            engine.reconcile([leafIndex - 1, leafIndex], in: &document)
             joined = document.mergeWithPrevious(at: leafIndex)
         }
         if landed, let joined {
-            placeCaret(at: joined)
+            engine.placeCaret(at: joined)
         }
     }
 
@@ -249,7 +249,7 @@ extension BlockListView {
         switch engine.document?.leaves[leafIndex].kind {
         case .heading, .code:
             if engine.commitStructural(touching: leafIndex, { $0.apply(.paragraph, to: leafIndex..<(leafIndex + 1)) }) {
-                placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
+                engine.placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
             }
         default:
             NSSound.beep()
@@ -274,7 +274,7 @@ extension BlockListView {
             if document.content(at: leafIndex + 1).length == 0 {
                 let caret = engine.caretPosition()
                 if engine.commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
-                    placeCaret(at: caret)
+                    engine.placeCaret(at: caret)
                 }
             }
             return
@@ -283,7 +283,7 @@ extension BlockListView {
         // Taking a split back puts back the block Return was pressed in, before this one.
         let start = min(leafIndex, document.splitPress(undoneByJoiningAt: leafIndex + 1) ?? leafIndex)
         let landed = engine.commitStructural(touching: start) { document in
-            reconcile([leafIndex, leafIndex + 1], in: &document)
+            engine.reconcile([leafIndex, leafIndex + 1], in: &document)
             joined = document.mergeWithPrevious(at: leafIndex + 1)
         }
         if landed, let joined {
@@ -312,7 +312,7 @@ extension BlockListView {
             view.setSelectedRange(NSRange(location: upward ? 0 : end, length: 0))
             return
         }
-        history.breakTypingRun()
+        engine.history.breakTypingRun()
         let point = targetView.convert(NSPoint(x: caretX, y: 0), from: canvas)
         var line = upward ? lastLineRect(in: targetView) : firstLineRect(in: targetView)
         // In a table row, the lines of the cell below or above the caret.
@@ -337,7 +337,7 @@ extension BlockListView {
         var leafIndex = end ? document.leaves.count - 1 : 0
         while leafIndex >= 0, leafIndex < document.leaves.count {
             if engine.takesCaret(leafIndex) {
-                placeCaret(at: DocumentPosition(index: leafIndex, offset: end ? Int.max : 0))
+                engine.placeCaret(at: DocumentPosition(index: leafIndex, offset: end ? Int.max : 0))
                 break
             }
             leafIndex += step
@@ -355,9 +355,9 @@ extension BlockListView {
         guard let target = editableItem(from: item, step: backward ? -1 : 1) else {
             return
         }
-        history.breakTypingRun()
-        // The end as the block shows it (`placeCaret` clamps to its text), which a save may have read back shorter.
-        placeCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: target), offset: backward ? Int.max : 0))
+        engine.history.breakTypingRun()
+        // The end as the block shows it (`BlockListEngine.placeCaret` clamps to its text), which a save may have read back shorter.
+        engine.placeCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: target), offset: backward ? Int.max : 0))
     }
 
     /// The item of the nearest leaf past `item`'s in the direction of `step` that takes typing, mounted and scrolled

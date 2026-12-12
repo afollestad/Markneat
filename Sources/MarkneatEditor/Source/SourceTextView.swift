@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 
 /// Source mode's text view: plain text, no substitutions, and its own undo history, which a load clears.
 final class SourceTextView: NSTextView {
@@ -38,7 +39,7 @@ final class SourceTextView: NSTextView {
     }
 
     /// Edit ▸ Undo and Redo stop here: past the view, the window answers them from its own manager, which holds the
-    /// sidebar's file steps and never this view's. A composition lands first, as in `BlockListView.undo()`.
+    /// sidebar's file steps and never this view's. A composition lands first, as in `BlockListEngine.undo()`.
     @objc func undo(_ sender: Any?) {
         guard isEditable else {
             return
