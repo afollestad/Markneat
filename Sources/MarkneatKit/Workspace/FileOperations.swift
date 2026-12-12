@@ -30,13 +30,13 @@ public struct FileOperations: Sendable {
     /// Creates an empty `Untitled.md`, or `Untitled N.md` when that's taken, in `folder`.
     public func createFile(in folder: URL) throws -> URL {
         let url = FileNames.unique(stem: Self.untitledName, pathExtension: "md", in: folder)
-        try Data().write(to: url, options: .withoutOverwriting)
+        try CoordinatedFiles.create(url) { try Data().write(to: $0, options: .withoutOverwriting) }
         return url
     }
 
     public func createFolder(in folder: URL) throws -> URL {
         let url = FileNames.unique(stem: Self.untitledFolderName, pathExtension: "", in: folder)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        try CoordinatedFiles.makeFolder(url, intermediates: false)
         return url
     }
 

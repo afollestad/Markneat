@@ -139,7 +139,7 @@ public enum AssetImporter {
         let stem = claim.map { "\(stem)-\($0.nameSuffix())" } ?? stem
         let folder = documentDirectory.appendingPathComponent(folderName, isDirectory: true)
         let madeFolder = !FileManager.default.fileExists(atPath: folder.path)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try CoordinatedFiles.makeFolder(folder)
         // `FileNames.unique` adds " 2", which would need escaping: a dash keeps the name plain.
         let suffix = pathExtension.isEmpty ? "" : ".\(pathExtension)"
         var candidate = folder.appendingPathComponent(stem + suffix)

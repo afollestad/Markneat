@@ -31,9 +31,7 @@ extension TransferPlan {
     static func removeCreated(_ created: [URL]) {
         for url in created.reversed() {
             if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-                if (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true {
-                    try? FileManager.default.removeItem(at: url)
-                }
+                CoordinatedFiles.removeIfEmpty(url)
             } else {
                 // Coordinated, as every delete in a workspace is: another app may already be presenting the copy.
                 try? CoordinatedFiles.delete(url) { try FileManager.default.removeItem(at: $0) }

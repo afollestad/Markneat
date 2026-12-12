@@ -60,7 +60,7 @@ extension WorkspaceSync {
             // A rename that changes only case finds its own folder at the target, which isn't taken; a file now where the
             // folder was isn't it.
             if Self.isFolder(current), !FileNames.isTaken(target, excluding: current) {
-                try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? CoordinatedFiles.makeFolder(target.deletingLastPathComponent())
                 guard (try? CoordinatedFiles.move(current, to: target)) != nil else {
                     report("Markneat couldn't move “\(current.lastPathComponent)” as another device did. It tries again with the next sync.")
                     refetchAfterFailure()
@@ -76,7 +76,7 @@ extension WorkspaceSync {
         guard claimFolder(path, for: id, agreed: agreed) else {
             return moved
         }
-        guard (try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)) != nil else {
+        guard (try? CoordinatedFiles.makeFolder(target)) != nil else {
             report("Markneat couldn't make the folder “\(target.lastPathComponent)” from another device. It tries again with the next sync.")
             refetchAfterFailure()
             return moved

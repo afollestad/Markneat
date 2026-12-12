@@ -98,11 +98,16 @@ package final class AppServices {
 
     /// The folder a workspace shows: an iCloud workspace's own folder, or where a folder workspace is now.
     package func root(of workspace: WorkspaceRef) -> URL? {
+        open(workspace)?.url
+    }
+
+    /// `root(of:)`, with a folder workspace's access, which an iOS build must hold to reach it (`FolderAccess`).
+    func open(_ workspace: WorkspaceRef) -> (url: URL, access: FolderAccess?)? {
         switch workspace {
         case .internal(let id):
-            workspaces.directory(for: id)
+            workspaces.directory(for: id).map { ($0, nil) }
         case .folder(let location):
-            location.resolved()?.url
+            location.open().map { ($0.location.url, $0.access) }
         }
     }
 

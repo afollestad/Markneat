@@ -207,6 +207,8 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var keptOpenFile: String?
     /// The root's canonical path, which the files the tag filters list are named under.
     @ObservationIgnored var rootRealPath: String?
+    /// A folder workspace's access (`AppServices.open(_:)`), held while the window shows it.
+    @ObservationIgnored private var rootAccess: FolderAccess?
     /// Each folder's visible rows, kept until the tree or Show All Files changes.
     @ObservationIgnored private var childrenCache: [String: CachedRows] = [:]
     @ObservationIgnored private var treeRevision = 0
@@ -232,15 +234,6 @@ package final class WorkspaceWindowModel {
     }
 
     // MARK: - Keyboard
-
-    /// Where the window's keyboard is, as the open file's commands see it.
-    package enum DocumentKeyboard: Equatable {
-        /// The rendered view's text: its blocks or its canvas.
-        case rendered
-        case source
-        /// Either view's find bar.
-        case findBar
-    }
 
     /// The window `keyboard` follows, as it's recorded (`attach(_:)`).
     func followKeyboard(in window: PlatformWindow) {
@@ -305,6 +298,7 @@ package final class WorkspaceWindowModel {
             return
         }
         isActive = false
+        defer { rootAccess = nil } // Once the open file is saved.
         // The window that undoes its file steps is closing.
         dropAllFileUndo()
         monitor?.stop()
@@ -369,7 +363,8 @@ package final class WorkspaceWindowModel {
         if !keepingSearch {
             searchQuery = ""
         }
-        root = services.root(of: workspace)
+        let opened = services.open(workspace)
+        (root, rootAccess) = (opened?.url, opened?.access)
         rootRealPath = root.map(FileTreeLister.realPath(of:))
         let previousTags = replaceTagIndex()
         guard let root else {

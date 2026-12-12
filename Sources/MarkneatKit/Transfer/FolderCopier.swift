@@ -130,8 +130,12 @@ public enum FolderCopier {
         reaimsLinks: Bool = true,
         commits: Bool = false
     ) throws {
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
-        // Inside a coordinated move, which holds `destination` already.
+        // Without `coordinates`, inside a coordinated move, which holds `destination` already.
+        if coordinates {
+            try CoordinatedFiles.makeFolder(destination, intermediates: false)
+        } else {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        }
         let remove = { (url: URL) in
             if coordinates {
                 try CoordinatedFiles.delete(url) { try FileManager.default.removeItem(at: $0) }

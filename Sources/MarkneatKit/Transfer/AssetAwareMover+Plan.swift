@@ -456,7 +456,7 @@ struct TransferPlan {
             current = current.deletingLastPathComponent()
         }
         for folder in missing.reversed() {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try CoordinatedFiles.makeFolder(folder, intermediates: false)
             created.append(folder)
         }
     }

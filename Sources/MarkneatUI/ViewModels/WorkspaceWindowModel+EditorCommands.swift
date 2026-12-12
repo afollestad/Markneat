@@ -3,6 +3,15 @@ import MarkneatKit
 
 /// Which of the Format, Insert, and Edit commands reach the open file, as the keyboard moves between its views.
 extension WorkspaceWindowModel {
+    /// Where the window's keyboard is, as the open file's commands see it.
+    package enum DocumentKeyboard: Equatable {
+        /// The rendered view's text: its blocks or its canvas.
+        case rendered
+        case source
+        /// Either view's find bar.
+        case findBar
+    }
+
     /// Whether the editor showing has the keyboard, so the Format and Insert commands both views answer
     /// (`MarkdownFormattingActions`) reach it. Off anywhere else, where their shortcuts belong to what has the keyboard,
     /// or beep, rather than doing nothing.

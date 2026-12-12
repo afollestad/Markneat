@@ -245,6 +245,43 @@ enum CoordinatedFiles {
         }
     }
 
+    /// Makes the item at `url` with `make`, as a coordinated write, so a presenter of a folder above it hears of it: an iOS
+    /// build's workspace monitor (`PresenterWorkspaceMonitor`) hears of nothing else.
+    static func create(_ url: URL, with make: (URL) throws -> Void) throws {
+        var coordinationError: NSError?
+        var makeError: (any Error)?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordinationError) { target in
+            do {
+                try make(target)
+            } catch {
+                makeError = error
+            }
+        }
+        if let error = coordinationError ?? makeError {
+            throw error
+        }
+    }
+
+    /// Makes `folder` and the folders missing above it as one `create` of the topmost, whose event relists its parent; an
+    /// item already there is left alone. Without `intermediates`, fails as `createDirectory` does.
+    static func makeFolder(_ folder: URL, intermediates: Bool = true) throws {
+        let fileManager = FileManager.default
+        guard intermediates else {
+            return try create(folder) { try fileManager.createDirectory(at: $0, withIntermediateDirectories: false) }
+        }
+        guard !fileManager.fileExists(atPath: folder.path) else {
+            return
+        }
+        var top = folder.standardizedFileURL
+        while top.pathComponents.count > 1, !fileManager.fileExists(atPath: top.deletingLastPathComponent().path) {
+            top = top.deletingLastPathComponent()
+        }
+        let below = folder.standardizedFileURL.pathComponents.dropFirst(top.pathComponents.count)
+        try create(top) { target in
+            try fileManager.createDirectory(at: below.reduce(target) { $0.appendingPathComponent($1) }, withIntermediateDirectories: true)
+        }
+    }
+
     /// Writes `data` at `url` through a scratch file `replaceItemAt` swaps in, where a file is there; atomically, as a
     /// new file, otherwise, which replaces a symbolic link there with the file, rather than writing where it leads.
     private static func replace(_ url: URL, with data: Data) throws {

@@ -181,7 +181,7 @@ extension SharedNotesSync {
                 continue
             }
             let url = destination.appendingPathComponent(target)
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
             if (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
                 vacated.append(inFolder(from.folder, path))
             }

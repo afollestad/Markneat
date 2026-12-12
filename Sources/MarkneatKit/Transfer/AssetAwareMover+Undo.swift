@@ -389,9 +389,7 @@ extension AssetAwareMover {
         for copy in copies where copy.isUnchanged && free.contains(copy.url) {
             _ = try? trash.trash(copy.url)
         }
-        for folder in folders.reversed() where (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
-            try? FileManager.default.removeItem(at: folder)
-        }
+        folders.reversed().forEach(CoordinatedFiles.removeIfEmpty)
     }
 
     /// Where `url`, `destination` or inside it, is once `destination` went back to `item`.

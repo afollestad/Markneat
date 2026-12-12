@@ -31,7 +31,7 @@ struct SyncFileWriter {
     func write(_ data: Data, at path: String, id: SyncRecordID) -> Bool {
         let url = root.appendingPathComponent(path)
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
             try CoordinatedFiles.write(data, to: url)
         } catch {
             report("Markneat couldn't save “\(url.lastPathComponent)” from another device. It tries again with the next sync.")
@@ -111,7 +111,7 @@ struct SyncFileWriter {
         let destination = isTaken ? freePath(beside: new, excluding: source) : new
         let target = root.appendingPathComponent(destination)
         do {
-            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CoordinatedFiles.makeFolder(target.deletingLastPathComponent())
             try CoordinatedFiles.move(source, to: target)
             return destination
         } catch {
