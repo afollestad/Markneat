@@ -1,0 +1,67 @@
+import MarkneatKit
+import SwiftUI
+
+/// A sidebar item's commands, which each sidebar puts in its own context menu.
+package struct SidebarItemMenu: View {
+    let node: FileTreeNode
+    /// Where New File and New Folder put things: the folder itself, or a file's folder; `nil` offers neither.
+    let folder: String?
+    let model: WorkspaceWindowModel
+
+    package init(node: FileTreeNode, folder: String?, model: WorkspaceWindowModel) {
+        self.node = node
+        self.folder = folder
+        self.model = model
+    }
+
+    package var body: some View {
+        if let folder {
+            SidebarCreateMenu(folder: folder, model: model)
+            Divider()
+        }
+        Button(MenuCommand.rename.title) { model.beginRename(node.relativePath) }
+        if model.canReveal {
+            Button(MenuCommand.revealInFinder.title) { model.revealInFinder(node.relativePath) }
+        }
+        Divider()
+        SidebarTransferMenu(path: node.relativePath, copying: false, model: model)
+        SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
+        Divider()
+        Button(model.trashTitle(for: node.relativePath)) { model.confirmMoveToTrash(node.relativePath) }
+    }
+}
+
+/// Move To or Copy To: this workspace's folders the sidebar has listed, then the other workspaces.
+private struct SidebarTransferMenu: View {
+    let path: String
+    let copying: Bool
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        let folders = model.folderDestinations(for: path, copying: copying)
+        let workspaces = model.workspaceDestinations
+        Menu(copying ? "Copy To" : "Move To") {
+            if !folders.isEmpty {
+                Section(model.name) {
+                    ForEach(folders) { destination in
+                        button(for: destination)
+                    }
+                }
+            }
+            if !workspaces.isEmpty {
+                Section("Other Workspaces") {
+                    ForEach(workspaces) { destination in
+                        button(for: destination)
+                    }
+                }
+            }
+        }
+        .disabled(folders.isEmpty && workspaces.isEmpty)
+    }
+
+    private func button(for destination: TransferDestination) -> some View {
+        Button(destination.title) {
+            Task { await model.transfer(path, to: destination.place, copying: copying) }
+        }
+    }
+}

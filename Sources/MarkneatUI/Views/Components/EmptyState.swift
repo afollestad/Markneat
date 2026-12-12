@@ -41,6 +41,8 @@ package struct EmptyState<Actions: View>: View {
                     actions
                 }
                 .controlSize(isPane ? .regular : .small)
+                // iOS's default is borderless, plain tinted text.
+                .buttonStyle(.bordered)
                 .padding(.top, isPane ? 18 : 14)
             }
         }

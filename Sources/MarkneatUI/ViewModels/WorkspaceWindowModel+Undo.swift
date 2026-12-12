@@ -342,9 +342,8 @@ extension WorkspaceWindowModel {
         // it landed in, in another workspace too, whose notes beside it may show the image copies it made.
         await saveOpenNotes(within: (root.map { [$0] } ?? []) + [undo.destination.deletingLastPathComponent()])
         let landed = itemPath(of: undo.destination)
-        // A rename open on what goes back ends first, as one does for a move.
-        if let landed, let renaming, renaming == landed || renaming.hasPrefix(landed + "/") {
-            self.renaming = nil
+        if let landed {
+            cancelRename(within: landed)
         }
         let isLink = (try? undo.destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
         let reopening = isLink && undo.mode == .move

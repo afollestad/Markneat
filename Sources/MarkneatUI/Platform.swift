@@ -13,7 +13,7 @@ enum PlatformWords {
     /// Where a deleted workspace can come back from, as in “Move it to the Trash here too, \(…)”.
     static let putBackHint = "where Finder can put it back"
     static let zoomHint: String? = "⌘+ and ⌘− change it too, and ⌘0 puts it back."
-    static let showsBackupFolder = true
+    static let showsAppFolders = true
     static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
     static let workspaceWindows: String? = "Each opens in a window of its own."
 
@@ -32,8 +32,8 @@ enum PlatformWords {
     static let putBackHint = "where you can restore it"
     /// No keyboard is sure to be there to change it.
     static let zoomHint: String? = nil
-    /// Its folder is only in the app's container, which Files can't show.
-    static let showsBackupFolder = false
+    /// Files can't show the app's container, where iCloud workspaces and the backup live.
+    static let showsAppFolders = false
     static let unreadableFolder = "Markneat may no longer have permission to open it, or Files can't reach where it's stored."
     /// An iOS workspace can open in place of the one shown.
     static let workspaceWindows: String? = nil

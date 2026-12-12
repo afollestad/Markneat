@@ -28,7 +28,8 @@ let package = Package(
         .library(name: "MarkneatKit", targets: ["MarkneatKit"]),
         .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"]),
         .library(name: "MarkneatUI", targets: ["MarkneatUI"]),
-        .library(name: "MarkneatSnapshotSupport", targets: ["MarkneatSnapshotSupport"])
+        .library(name: "MarkneatSnapshotSupport", targets: ["MarkneatSnapshotSupport"]),
+        .library(name: "MarkneatTestSupport", targets: ["MarkneatTestSupport"])
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),

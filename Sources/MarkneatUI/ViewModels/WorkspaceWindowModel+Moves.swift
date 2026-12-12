@@ -114,10 +114,9 @@ extension WorkspaceWindowModel {
         guard isActive, let root, !path.isEmpty else {
             return nil
         }
-        // A rename open on what moves ends first, as Escape would: its row goes away, maybe before the move is done
-        // (the folder watcher can list the old folder first), and a field committing then would rename a file that's gone.
-        if !copying, let renaming, renaming == path || renaming.hasPrefix(path + "/") {
-            self.renaming = nil
+        // Its row goes away, maybe before the move is done: the folder watcher can list the old folder first.
+        if !copying {
+            cancelRename(within: path)
         }
         // Where it goes is worked out now, after the wait: a workspace renamed meanwhile has moved its folder.
         guard let (folder, target) = resolved(destination, in: root) else {

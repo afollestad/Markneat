@@ -14,12 +14,6 @@ struct InlineRenameField: NSViewRepresentable {
     let onCommit: () -> Void
     let onCancel: () -> Void
 
-    /// The name an edit commits: trimmed, and `nil` when that leaves it empty or unchanged, so either keeps the old one.
-    static func committedName(_ draft: String, replacing original: String) -> String? {
-        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty || name == original ? nil : name
-    }
-
     func makeNSView(context: Context) -> SelfFocusingTextField {
         let field = SelfFocusingTextField()
         field.isBordered = false

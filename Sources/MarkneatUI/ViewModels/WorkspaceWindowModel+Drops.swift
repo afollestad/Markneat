@@ -284,8 +284,8 @@ extension WorkspaceWindowModel {
         }
         await saveOpenNotes(within: [undo.destination.deletingLastPathComponent()])
         let landed = itemPath(of: undo.destination)
-        if let landed, let renaming, renaming == landed || renaming.hasPrefix(landed + "/") {
-            self.renaming = nil
+        if let landed {
+            cancelRename(within: landed)
         }
         let closing = landed.flatMap { landed in openFile.flatMap { $0 == landed || $0.hasPrefix(landed + "/") ? $0 : nil } }
         if let landed, !(await settleOpenFile(within: landed, leaving: true)) {

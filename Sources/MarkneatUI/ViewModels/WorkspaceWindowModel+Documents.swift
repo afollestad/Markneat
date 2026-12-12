@@ -5,6 +5,14 @@ import MarkneatKit
 extension WorkspaceWindowModel {
     // MARK: - Selection
 
+    /// The selection when it's a Markdown file, the only kind that opens.
+    package var selectedNote: String? {
+        guard let selectedPath, (node(at: selectedPath) ?? filteredFile(at: selectedPath))?.kind == .markdown else {
+            return nil
+        }
+        return selectedPath
+    }
+
     /// The sidebar selected `path`: a Markdown file opens, anything else only selects.
     package func select(_ path: String?) {
         selectedPath = path

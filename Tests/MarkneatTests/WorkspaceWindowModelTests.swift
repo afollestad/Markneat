@@ -77,6 +77,53 @@ struct WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    @Test(arguments: [("  Notes  ", "Notes.md"), ("", "Welcome.md"), ("Welcome.md", "Welcome.md")])
+    func renameTrimsAndKeepsAnEmptyOrUnchangedName(typed: String, kept: String) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+
+        window.beginRename("Welcome.md")
+        await window.endRename("Welcome.md", to: typed)
+        #expect(window.children(of: "").map(\.name) == [kept])
+        #expect(window.error == nil)
+        await window.deactivate()
+    }
+
+    @Test
+    func aRenameAnotherReplacedStillSaves() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+
+        window.beginRename("Welcome.md")
+        let session = window.renameSession
+        await window.newFolder()
+        let folder = try #require(window.renaming)
+        await window.endRename("Welcome.md", to: "Notes", session: session)
+        #expect(window.children(of: "").map(\.name).contains("Notes.md"))
+        #expect(window.renaming == folder)
+        await window.endRename(folder, to: "Trips", session: window.renameSession)
+        #expect(window.renaming == nil)
+        #expect(window.children(of: "").map(\.name).contains("Trips"))
+        await window.deactivate()
+    }
+
+    @Test
+    func askingToTrashARenamedItemEndsTheRename() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+
+        window.beginRename("Welcome.md")
+        window.confirmMoveToTrash("Welcome.md")
+        await window.endRename("Welcome.md", to: "Notes", session: window.renameSession)
+        await window.moveToTrash("Welcome.md")
+        #expect(window.children(of: "").isEmpty)
+        #expect(window.error == nil)
+        await window.deactivate()
+    }
+
     @Test
     func renameProblemsBecomeAlerts() async throws {
         let app = TestApp()

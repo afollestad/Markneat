@@ -80,15 +80,15 @@ private struct SidebarRenameField: View {
     private static let chromeInset: CGFloat = 4
 
     let path: String
-    let original: String
     let model: WorkspaceWindowModel
+    private let session: Int
     @State private var draft: String
     @State private var hasEnded = false
 
     init(path: String, original: String, model: WorkspaceWindowModel) {
         self.path = path
-        self.original = original
         self.model = model
+        session = model.renameSession
         _draft = State(initialValue: original)
     }
 
@@ -108,7 +108,7 @@ private struct SidebarRenameField: View {
     }
 
     private func commit() {
-        end(with: InlineRenameField.committedName(draft, replacing: original))
+        end(with: draft)
     }
 
     private func cancel() {
@@ -120,6 +120,6 @@ private struct SidebarRenameField: View {
             return
         }
         hasEnded = true
-        Task { await model.endRename(path, to: name) }
+        Task { await model.endRename(path, to: name, session: session) }
     }
 }

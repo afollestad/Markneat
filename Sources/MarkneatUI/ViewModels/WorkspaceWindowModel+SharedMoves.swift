@@ -148,8 +148,8 @@ extension WorkspaceWindowModel {
     private func moveBack(_ move: SharedNoteUndo, leaving carried: StepHistories) async throws -> (StepHistories, String) {
         await settleSwitching()
         let landedPath = itemPath(of: move.landed)
-        if let landedPath, let renaming, renaming == landedPath {
-            self.renaming = nil
+        if let landedPath {
+            cancelRename(within: landedPath)
         }
         if let landedPath, !(await settleOpenFile(within: landedPath, leaving: false)) {
             throw FileUndoReported()

@@ -79,6 +79,8 @@ targets:
       - target: MarkneatMobile
       - package: Markneat
         product: MarkneatSnapshotSupport
+      - package: Markneat
+        product: MarkneatTestSupport
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

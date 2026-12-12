@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatTestSupport
 import MarkneatUI
 import SwiftUI
 import Testing
@@ -15,12 +16,16 @@ struct SnapshotTests {
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Projects/Garden"), withIntermediateDirectories: true)
         for file in ["Ideas.md", "Reading List.md", "Projects/Garden/Plan.md"] {
-            try Data("# \(file)\n".utf8).write(to: root.appendingPathComponent(file))
+            try Data("# \(file)\n\nWhat \(file) is about.\n\n- [x] One\n- [ ] Two\n".utf8).write(to: root.appendingPathComponent(file))
         }
         let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services)
         await model.activate()?.value
         model.setExpanded(true, folder: "Projects")
         await model.load("Projects")
+        let summaries = model.children(of: "").compactMap(model.summary(for:))
+        let watches = summaries.map { summary in Task { await model.watch(summary) } }
+        defer { watches.forEach { $0.cancel() } }
+        try await waitUntil { summaries.allSatisfy { $0.state != .pending && $0.state != .loading } }
 
         try assertMobileSnapshot(WorkspaceScreen(model: model))
         await model.deactivate()

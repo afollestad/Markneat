@@ -1,0 +1,230 @@
+import MarkneatEditorCore
+import MarkneatKit
+import MarkneatUI
+import SwiftUI
+
+/// The workspace's folders and files, in the Mac sidebar's rows.
+struct WorkspaceSidebar: View {
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
+        List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
+            FolderContents(folder: "", depth: 0, model: model)
+        }
+        .listStyle(.sidebar)
+        .overlay { SidebarEmptyStates(model: model) }
+        .navigationTitle(model.name)
+        // Leading, beside the buttons: an iPad sidebar's title is otherwise inline, which iOS centers.
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    // Beside the highlighted note: on iPhone, going back clears it while its file stays open, whose
+                    // folder `targetFolder` would choose out of sight.
+                    SidebarCreateMenu(folder: model.selectedNote.map(WorkspacePaths.parent(of:)) ?? "", model: model)
+                } label: {
+                    Label("New", systemImage: "plus")
+                }
+                .disabled(model.root == nil)
+            }
+        }
+    }
+}
+
+private struct FolderContents: View {
+    let folder: String
+    let depth: Int
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        ForEach(model.children(of: folder)) { node in
+            switch node.kind {
+            case .folder:
+                let isExpanded = node.isExpandable && model.isExpanded(node.relativePath)
+                FolderRow(node: node, depth: depth, isExpanded: isExpanded, model: model)
+                if isExpanded {
+                    FolderContents(folder: node.relativePath, depth: depth + 1, model: model)
+                }
+            case .markdown, .other:
+                FileRow(node: node, depth: depth, model: model)
+            }
+        }
+    }
+}
+
+private struct FolderRow: View, Equatable {
+    let node: FileTreeNode
+    let depth: Int
+    let isExpanded: Bool
+    let model: WorkspaceWindowModel
+
+    static func == (lhs: FolderRow, rhs: FolderRow) -> Bool {
+        lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.isExpanded == rhs.isExpanded && lhs.model === rhs.model
+    }
+
+    var body: some View {
+        HStack(spacing: SidebarRowMetrics.pillSpacing) {
+            SidebarFolderToggle(isExpanded: isExpanded, toggle: toggle)
+                .disabled(!node.isExpandable)
+            RowName(node: node, model: model)
+            Spacer(minLength: SidebarRowMetrics.trailingGap)
+        }
+        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            // A tap in the folder's own rename field reaches the row too.
+            if model.renaming != node.relativePath {
+                toggle()
+            }
+        }
+        // One element named for the folder, as the toggle alone says only "Expand folder"; a rename's field stays reachable.
+        .accessibilityElement(children: model.renaming == node.relativePath ? .contain : .ignore)
+        .accessibilityLabel(node.name)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { toggle() }
+        .contextMenu {
+            SidebarItemMenu(node: node, folder: node.relativePath, model: model)
+        }
+        .itemSwipeActions(node.relativePath, model: model)
+    }
+
+    private func toggle() {
+        guard node.isExpandable else {
+            return
+        }
+        model.setExpanded(!isExpanded, folder: node.relativePath)
+    }
+}
+
+private struct FileRow: View, Equatable {
+    let node: FileTreeNode
+    let depth: Int
+    let model: WorkspaceWindowModel
+
+    static func == (lhs: FileRow, rhs: FileRow) -> Bool {
+        lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.model === rhs.model
+    }
+
+    var body: some View {
+        let summary = model.summary(for: node)
+        let tags = model.tags(for: node)
+        SidebarFileRowContent(node: node, summary: summary, tags: tags, mark: model.sharedMark(for: node), folder: nil) {
+            RowName(node: node, model: model)
+        }
+        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .tag(node.relativePath)
+        .selectionDisabled(node.kind != .markdown)
+        .task(id: node) {
+            if let summary {
+                await model.watch(summary)
+            }
+        }
+        .modifier(FileMenu(node: node, summary: summary, tags: tags, model: model))
+        .itemSwipeActions(node.relativePath, model: model)
+    }
+}
+
+/// A file's commands, previewing a note's whole name, summary, and tags, which the row may cut short.
+private struct FileMenu: ViewModifier {
+    let node: FileTreeNode
+    let summary: FileSummary?
+    let tags: FileTags?
+    let model: WorkspaceWindowModel
+    @Environment(\.appAccent) private var accent
+
+    func body(content: Content) -> some View {
+        let menu = SidebarItemMenu(node: node, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
+        if node.kind == .markdown {
+            content.contextMenu {
+                menu
+            } preview: {
+                SidebarRowPreview(content: SidebarRowPreviewContent(name: node.name, summary: summary, tags: tags), accent: accent)
+            }
+        } else {
+            content.contextMenu { menu }
+        }
+    }
+}
+
+private struct RowName: View {
+    let node: FileTreeNode
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        if model.renaming == node.relativePath {
+            RenameField(path: node.relativePath, name: node.name, model: model)
+                .id(model.renameSession)
+        } else {
+            Text(node.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+}
+
+/// Mounted fresh for each rename (`WorkspaceWindowModel.renameSession`); reports the rename's end once, however it ends.
+private struct RenameField: View {
+    let path: String
+    let model: WorkspaceWindowModel
+    private let session: Int
+    @State private var draft: String
+    @State private var hasEnded = false
+    @FocusState private var isFocused: Bool
+
+    init(path: String, name: String, model: WorkspaceWindowModel) {
+        self.path = path
+        self.model = model
+        session = model.renameSession
+        _draft = State(initialValue: name)
+    }
+
+    var body: some View {
+        TextField("Name", text: $draft)
+            .focused($isFocused)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .submitLabel(.done)
+            .onSubmit { end(with: draft) }
+            .onKeyPress(.escape) {
+                end(with: nil)
+                return .handled
+            }
+            .onChange(of: isFocused) { _, isFocused in
+                if !isFocused {
+                    end(with: draft)
+                }
+            }
+            .onAppear { isFocused = true }
+            // A field that goes mid-edit keeps what was typed, as tapping away does.
+            .onDisappear { end(with: draft) }
+    }
+
+    private func end(with name: String?) {
+        guard !hasEnded else {
+            return
+        }
+        hasEnded = true
+        Task { await model.endRename(path, to: name, session: session) }
+    }
+}
+
+extension View {
+    /// Delete isn't `.destructive`: that role animates the row away before the question it asks is answered.
+    fileprivate func itemSwipeActions(_ path: String, model: WorkspaceWindowModel) -> some View {
+        swipeActions {
+            Button {
+                model.confirmMoveToTrash(path)
+            } label: {
+                Label(model.trashTitle(for: path), systemImage: "trash")
+            }
+            .tint(.red)
+            Button {
+                model.beginRename(path)
+            } label: {
+                Label(MenuCommand.rename.title, systemImage: "pencil")
+            }
+        }
+    }
+}

@@ -76,14 +76,19 @@ extension WorkspaceWindowModel {
         renaming = path
     }
 
-    /// Ends an in-place rename; `name` is `nil` when it was cancelled or left unchanged. A file renamed by hand stops
-    /// taking its name from its first line.
-    package func endRename(_ path: String, to name: String?) async {
-        guard renaming == path else {
+    /// Ends an in-place rename; `name` is `nil` when it was cancelled, and one empty or unchanged once trimmed keeps the
+    /// old name. A file renamed by hand stops taking its name from its first line. A field whose `session` another rename
+    /// replaced still saves what was typed: on iOS, a swipe or menu that starts one doesn't end the editing first.
+    package func endRename(_ path: String, to name: String?, session: Int? = nil) async {
+        let isReplaced = session.map { $0 != renameSession } ?? false
+        guard isReplaced || renaming == path else {
             return
         }
-        renaming = nil
-        guard let name, !refusesRenaming(path) else {
+        if !isReplaced {
+            renaming = nil
+        }
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let name, !name.isEmpty, name != (path as NSString).lastPathComponent, !refusesRenaming(path) else {
             return
         }
         await undoably("Rename") { [self] in
@@ -112,7 +117,17 @@ extension WorkspaceWindowModel {
         if holdsOpenFile(path) {
             autoNameTimer?.cancel()
         }
+        // Asking can take the keyboard from the field, which commits.
+        cancelRename(within: path)
         confirmation = .moveToTrash(path)
+    }
+
+    /// Ends a rename open on `path` or inside it, as Escape would: a field committing later would rename a file that's
+    /// gone.
+    func cancelRename(within path: String) {
+        if let renaming, renaming == path || renaming.hasPrefix(path + "/") {
+            self.renaming = nil
+        }
     }
 
     /// Whether `path` is the open file or a folder holding it.
@@ -148,6 +163,10 @@ extension WorkspaceWindowModel {
         if let answer, !trashed {
             services.iCloud.keepAskingToStopSharing(answer)
         }
+    }
+
+    package var canReveal: Bool {
+        internalID == nil || PlatformWords.showsAppFolders
     }
 
     package func revealInFinder(_ path: String) {

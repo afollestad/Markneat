@@ -2,7 +2,7 @@ import MarkneatKit
 import MarkneatUI
 import SwiftUI
 
-/// A workspace's files.
+/// A workspace's files beside the open one.
 struct WorkspaceScreen: View {
     @State private var model: WorkspaceWindowModel
 
@@ -16,40 +16,35 @@ struct WorkspaceScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                FolderRows(folder: "", depth: 0, model: model)
-            }
-            .overlay { SidebarEmptyStates(model: model) }
-            .navigationTitle(model.name)
+        // Not the model's `columnVisibility`, which the Mac keeps: dismissing an iPad's portrait overlay would save the
+        // sidebar hidden for every launch after.
+        NavigationSplitView {
+            WorkspaceSidebar(model: model)
+        } detail: {
+            DocumentStandIn(model: model)
         }
+        .modifier(WorkspacePresentations(model: model))
         .onAppear { model.activate() }
         .onDisappear { Task { await model.deactivate() } }
     }
 }
 
-/// A folder's rows, each open folder followed by its own.
-private struct FolderRows: View {
-    let folder: String
-    let depth: Int
+/// Where the editor goes, once iOS has one; until then, the open file's title over nothing.
+private struct DocumentStandIn: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        ForEach(model.children(of: folder)) { node in
-            let isExpanded = node.isExpandable && model.isExpanded(node.relativePath)
-            HStack {
-                if node.isExpandable {
-                    SidebarFolderToggle(isExpanded: isExpanded) {
-                        model.setExpanded(!isExpanded, folder: node.relativePath)
-                    }
+        Group {
+            if model.document == nil {
+                EmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file, or make a new one.", size: .pane) {
+                    Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
+                        .disabled(model.root == nil)
                 }
-                Text(node.name)
-                    .lineLimit(1)
-            }
-            .padding(.leading, CGFloat(depth) * 16)
-            if isExpanded {
-                FolderRows(folder: node.relativePath, depth: depth + 1, model: model)
+            } else {
+                Color.clear
             }
         }
+        .navigationTitle(model.document == nil ? "" : model.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

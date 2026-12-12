@@ -79,7 +79,7 @@ private struct ICloudActions: View {
         HStack(spacing: 8) {
             Button("Open iCloud Settings…") { model.openICloudSettings() }
                 .help("Where you sign in to iCloud, or delete Markneat's data from it")
-            if PlatformWords.showsBackupFolder, model.backupDirectory != nil {
+            if PlatformWords.showsAppFolders, model.backupDirectory != nil {
                 Button("Show Backup in Finder") { model.showBackup() }
                     .help("The copy of your iCloud workspaces made before this device first synced")
             }
