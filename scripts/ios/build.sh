@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
+source "$repo_root/scripts/lib/ios.sh"
 
 usage() {
   echo "usage: $0 [--no-xcsift]" >&2
@@ -19,10 +20,13 @@ for arg in "$@"; do
 done
 xcsift_flags+=(-q)
 
-# The package's libraries both apps link, built for the simulator so a Mac-only API in them fails here, not on iOS.
-shared_schemes=(MarkneatKit MarkneatEditorCore MarkneatUI)
-for scheme in "${shared_schemes[@]}"; do
-  run_filtered "ios-build-$scheme" xcodebuild build -scheme "$scheme" \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$repo_root/.build/ios"
-done
-echo "Built ${shared_schemes[*]} for the iOS Simulator."
+generate_ios_project
+# For the simulator, which needs no signing setup, so a Mac-only API in what the app links fails here and in CI.
+run_filtered ios-build xcodebuild build -project "$ios_project" -scheme "$ios_scheme" \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_derived_data"
+# Any warning fails the build: `test.sh` reuses what this compiled, so its own gate never sees these.
+if grep -Eq '^ *warnings: [1-9]' "$logs_dir/ios-build.toon" 2>/dev/null; then
+  echo "The build emitted warnings; fix them (see warnings[] above)." >&2
+  exit 1
+fi
+echo "Built $ios_scheme for the iOS Simulator."

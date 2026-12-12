@@ -1,29 +1,11 @@
 import AppKit
+import MarkneatSnapshotSupport
 @preconcurrency import SnapshotTesting
 import SwiftUI
 import Testing
 
 @testable import Markneat
 
-/// Default precision parameters applied to every `assertMacSnapshot` call. `0.99`
-/// corresponds to the Delta-E threshold SnapshotTesting documents as "mimics the
-/// precision of the human eye". The library's hard default of `1.0`/`1.0` requires a
-/// bit-exact decoded-pixel match, which Core Graphics' color-managed PNG decode path
-/// does not deliver reliably — tiny per-channel rounding differences survive the
-/// encoder round trip on larger, color-rich baselines (diff viewer with syntax
-/// highlighting, settings screens, composer autocomplete at scroll offset) even when
-/// the pixels are sub-visually identical to the baseline, and baselines have been
-/// re-recorded more than once with no code change. Both knobs need to move together:
-/// `perceptualPrecision` sets the per-pixel Delta-E tolerance, but with `precision` at
-/// `1.0` the test still fails if even one pixel exceeds it; lowering `precision` to
-/// `0.99` admits up to 1% of pixels crossing the Delta-E line, which is where
-/// channel-rounding drift tends to spread. Together they absorb sub-visible encoder
-/// noise without giving up coverage of anything a reviewer could actually see.
-/// Override per call site if a specific test wants stricter or looser matching, but do
-/// not tighten these shared values: the drift class is not specific to one baseline, so
-/// raising them brings it back for every large, color-rich image at once.
-let defaultPixelPrecision: Float = 0.99
-let defaultPerceptualPrecision: Float = 0.99
 private let appKitSnapshotScale: CGFloat = 2
 // The environment override intentionally simulates this cross-renderer fallback.
 // Per-call `forceFixedScale` snapshots remain at their caller-provided precision.
@@ -370,11 +352,7 @@ func assertMacSnapshot<V: View>(
         let appearanceName: NSAppearance.Name = colorScheme == .dark ? .darkAqua : .aqua
 
         let rootView = view
-            .transaction { $0.animation = nil }
-            .environment(\.locale, Locale(identifier: "en_US_POSIX"))
-            .environment(\.timeZone, TimeZone(secondsFromGMT: 0) ?? .current)
-            .environment(\.layoutDirection, .leftToRight)
-            .environment(\.colorScheme, colorScheme)
+            .snapshotEnvironment(colorScheme)
             .appAccent(SnapshotAccent.color)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -412,74 +390,12 @@ func assertMacSnapshot<V: View>(
                 forceFixedScale: forceFixedScale
             ),
             named: named,
-            record: ProcessInfo.processInfo.environment["RECORD_SNAPSHOTS"] == "1" ? true : nil,
+            record: snapshotRecordMode,
             fileID: fileID,
             file: filePath,
             testName: testName,
             line: line,
             column: column
         )
-    }
-}
-
-/// The caller's location for a Swift Testing expectation, from the `StaticString` forms SnapshotTesting takes.
-private func sourceLocation(fileID: StaticString, filePath: StaticString, line: UInt, column: UInt) -> SourceLocation {
-    SourceLocation(
-        fileID: String(describing: fileID),
-        filePath: String(describing: filePath),
-        line: Int(line),
-        column: Int(column)
-    )
-}
-
-/// Markneat's accent as the app bundle has it, read from the asset catalog itself so the crimson is defined in one
-/// place. Tests run in a process without Markneat's compiled assets, so without this every accent renders the system
-/// default blue, or whatever accent this Mac's settings pick.
-nonisolated enum SnapshotAccent {
-    static let color = NSColor(name: "MarkneatAccent") { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? variants.dark : variants.light
-    }
-
-    /// The colorset's light and dark sRGB variants.
-    static let variants: (light: NSColor, dark: NSColor) = {
-        let colorset = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("../../../Resources/Assets.xcassets/AccentColor.colorset/Contents.json")
-            .standardizedFileURL
-        guard let data = try? Data(contentsOf: colorset),
-              let catalog = try? JSONDecoder().decode(ColorSet.self, from: data),
-              let light = catalog.colors.first(where: { $0.appearances == nil })?.color.nsColor else {
-            preconditionFailure("Couldn't read the accent color from \(colorset.path)")
-        }
-        let dark = catalog.colors.first { $0.appearances?.contains { $0.value == "dark" } == true }?.color.nsColor ?? light
-        return (light, dark)
-    }()
-
-    private struct ColorSet: Decodable {
-        let colors: [Entry]
-    }
-
-    private struct Entry: Decodable {
-        let appearances: [Appearance]?
-        let color: Components
-    }
-
-    private struct Appearance: Decodable {
-        let value: String
-    }
-
-    private struct Components: Decodable {
-        let components: [String: String]
-
-        var nsColor: NSColor? {
-            guard let red = component("red"), let green = component("green"), let blue = component("blue") else {
-                return nil
-            }
-            return NSColor(srgbRed: red, green: green, blue: blue, alpha: component("alpha") ?? 1)
-        }
-
-        private func component(_ name: String) -> CGFloat? {
-            components[name].flatMap(Double.init).map { CGFloat($0) }
-        }
     }
 }

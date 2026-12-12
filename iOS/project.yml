@@ -1,0 +1,92 @@
+# XcodeGen spec for the iOS app; the scripts in `scripts/ios/` generate the gitignored project from it.
+name: MarkneatMobile
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  Markneat:
+    path: ..
+settings:
+  base:
+    DEVELOPMENT_TEAM: DHWPN889K5
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    # The package's own name lets the app reach its `package` declarations (`scripts/lib/ios.sh` says where it's from).
+    SWIFT_PACKAGE_NAME: ${MARKNEAT_PACKAGE_NAME}
+    # `mainActorByDefault` in `Package.swift`.
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_UPCOMING_FEATURE_NONISOLATED_NONSENDING_BY_DEFAULT: YES
+    SWIFT_UPCOMING_FEATURE_INFER_ISOLATED_CONFORMANCES: YES
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  MarkneatMobile:
+    type: application
+    platform: iOS
+    sources:
+      - MarkneatMobile
+      - path: ../Resources/Assets.xcassets
+        buildPhase: resources
+      - path: ../Resources/AppIcon.icon
+        buildPhase: resources
+    dependencies:
+      - package: Markneat
+        products: [MarkneatKit, MarkneatEditorCore, MarkneatUI]
+    # `generate_ios_project` adds the Mac app's versions and Markdown type, from `Resources/Info.plist`.
+    info:
+      path: MarkneatMobile/Info.plist
+      properties:
+        CFBundleDisplayName: $(MARKNEAT_DISPLAY_NAME)
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Markdown Document
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [net.daringfireball.markdown]
+        LSSupportsOpeningDocumentsInPlace: true
+        CKSharingSupported: true
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UIBackgroundModes: [remote-notification]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug
+          MARKNEAT_DISPLAY_NAME: Markneat Dev
+          CODE_SIGN_ENTITLEMENTS: MarkneatMobile/MarkneatMobileDebug.entitlements
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat
+          MARKNEAT_DISPLAY_NAME: Markneat
+          CODE_SIGN_ENTITLEMENTS: MarkneatMobile/MarkneatMobile.entitlements
+  MarkneatMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MarkneatMobileTests
+        excludes: ["**/__Snapshots__"]
+    # Only what the app doesn't link (`iOS/AGENTS.md`).
+    dependencies:
+      - target: MarkneatMobile
+      - package: Markneat
+        product: MarkneatSnapshotSupport
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MarkneatMobile:
+    build:
+      targets:
+        MarkneatMobile: all
+        MarkneatMobileTests: [test]
+    test:
+      targets: [MarkneatMobileTests]

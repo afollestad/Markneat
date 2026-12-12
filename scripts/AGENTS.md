@@ -3,7 +3,7 @@
 `scripts/ci/AGENTS.md` adds the CI scripts' rules.
 
 - Expand possibly empty arrays as `${array[@]+"${array[@]}"}`; macOS's bash 3.2 treats a bare empty expansion as unbound under `set -u`.
-- Keep honoring `CI=true` (setup skips the hooks, and `test.sh` writes and checks test event streams); the workflows in `.github/workflows/` run `setup.sh`, `lint.sh`, and the build and test scripts unchanged.
+- Keep honoring `CI=true` (setup skips the hooks, and `desktop/test.sh` writes and checks test event streams); the workflows in `.github/workflows/` run `setup.sh`, `lint.sh`, and the build and test scripts unchanged.
 
 ### Desktop
 
@@ -13,3 +13,8 @@
 - Launch demo scenes only through `scripts/lib/demo.sh`, whose app copy keeps a demo's state out of the dev build's.
 - **Give the app iCloud and push entitlements only beside a profile `scripts/lib/provisioning_profile.py` checked:** macOS won't launch an app whose profile doesn't cover what it claims.
 - Run both Python suites `./scripts/desktop/test.sh` runs (it skips them when filtered) after changing `scripts/lib/provisioning_profile.py`, its test fixtures, or `Config/Entitlements/`: `scripts/ci`'s tests import the fixtures too.
+
+### iOS
+
+- **Generate the Xcode project through `generate_ios_project` (`scripts/lib/ios.sh`) before every `xcodebuild` call:** it sets the package name the app reaches the package's `package` declarations under.
+- Run tests and snapshots only on the simulators `ios_simulator <name> test` makes; the baselines are tied to those devices and `ios_test_runtime`.

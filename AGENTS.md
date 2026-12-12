@@ -45,8 +45,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 
 ### iOS
 
-- Build: `./scripts/ios/build.sh`.
-- Add a library to `scripts/ios/build.sh`'s `shared_schemes` when the iOS app starts linking it.
+- Build: `./scripts/ios/build.sh`. Run: `./scripts/ios/run.sh [iphone|ipad|duo | --device [name]]`. Test: `./scripts/ios/test.sh [filter ...]`. Snapshots: `./scripts/ios/snapshots.sh <verify|record> [filter ...]`.
 
 ## Lint
 

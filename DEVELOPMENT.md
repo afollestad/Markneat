@@ -1,18 +1,18 @@
 # Developing Markneat
 
-Markneat is a pure Swift package: `Package.swift` is the whole project, with no Xcode project. Scripts in `scripts/` set up, build, run, test, and lint it.
+The Mac app is a pure Swift package: `Package.swift` is the whole project, with no Xcode project. The iOS app is an Xcode project that `./scripts/setup.sh` and the iOS scripts generate from `iOS/project.yml` with XcodeGen, over the same package. Scripts in `scripts/` set up, build, run, test, and lint both.
 
 ## Requirements
 
 - A Mac with Apple silicon, running macOS 26 or later
-- [Homebrew](https://brew.sh/), which `./scripts/setup.sh` uses to install `swiftlint` and `xcsift`
-- Xcode 26 or later, opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/desktop/build.sh` runs
+- [Homebrew](https://brew.sh/), which `./scripts/setup.sh` uses to install `swiftlint`, `xcsift`, and `xcodegen`
+- Xcode 26 or later (27 for the iOS app), opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/desktop/build.sh` runs
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `./scripts/setup.sh` | Installs tools, resolves packages, and installs the pre-commit lint hook |
+| `./scripts/setup.sh` | Installs tools, resolves packages, generates the iOS app's Xcode project, and installs the pre-commit lint hook |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 | `./scripts/set-certificate-secrets.sh [--dry-run] [identities.p12]`, `./scripts/set-provisioning-profile-secret.sh [--dry-run] <profile>` | Checks the release's signing certificate and provisioning profile, then stores them as the repository secrets the release workflow signs with ([RELEASING.md](RELEASING.md#secrets)) |
@@ -34,7 +34,12 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 
 | Command | Does |
 |---|---|
-| `./scripts/ios/build.sh` | Builds the libraries the iOS app shares for the iOS Simulator |
+| `./scripts/ios/build.sh` | Builds the app for the iOS Simulator; any warning fails the build |
+| `./scripts/ios/run.sh [iphone\|ipad\|duo \| --device [name]]` | Builds the debug app and launches it on a simulator (the iPhone by default), or on a paired iPhone or iPad |
+| `./scripts/ios/test.sh [filter ...]` | Runs the iOS tests on one iPhone and one iPad simulator; any warning, runtime issue, or skipped test fails the run, and so does a run with no tests |
+| `./scripts/ios/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the iPhone and iPad snapshot baselines |
+
+Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests and snapshots, on the iOS version their baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
 
 ## Layout
 
@@ -48,10 +53,11 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, likewise |
+| `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services), its tests and their snapshot baselines, and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
 | `Config` | The debug build's signing requirement, and the entitlements `./scripts/desktop/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
-| `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
+| `Tests` | Swift Testing suites, including the snapshot baselines, `MarkneatTestSupport`, the clocks, folders, and waits they share, and `MarkneatSnapshotSupport`, the snapshot settings both apps' tests share |
 | `.github/workflows`, `scripts/ci` | The CI and release workflows, and the scripts they run |
 
 ## Markdown round trips
@@ -199,7 +205,7 @@ Settings live in the bundle ID's preferences domain. A file that won't decode is
 
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs on GitHub-hosted macOS runners for every pull request and push to `main`. `desktop` runs `setup.sh`, `lint.sh`, `desktop/build.sh`, and `desktop/test.sh`, then fails if they changed the checkout; `ios` runs `setup.sh` and `ios/build.sh`. `test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled `desktop` run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`; `ios` uploads `.build/logs`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
+`.github/workflows/ci.yml` runs two jobs on GitHub-hosted macOS runners for every pull request and push to `main`. `desktop` runs `setup.sh`, `lint.sh`, `desktop/build.sh`, and `desktop/test.sh`, then fails if they changed the checkout; `ios` runs `setup.sh` and `ios/build.sh`, installs the iOS version the snapshot baselines were recorded on when the runner lacks it, and runs `ios/test.sh`. `desktop/test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled `desktop` run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`; `ios` uploads `.build/logs` and `.build/ios-snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
 
 ## Releases
 

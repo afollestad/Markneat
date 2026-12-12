@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatSnapshotSupport
 import MarkneatTestSupport
 import SwiftUI
 import Testing

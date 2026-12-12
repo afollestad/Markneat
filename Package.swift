@@ -16,7 +16,8 @@ let upcomingFeatures: [SwiftSetting] = [
     .enableUpcomingFeature("InferIsolatedConformances")
 ]
 
-/// UI targets run on the main actor unless a declaration opts out with `nonisolated`.
+/// UI targets run on the main actor unless a declaration opts out with `nonisolated`. `iOS/project.yml` restates both
+/// settings lists for the iOS app.
 let mainActorByDefault: [SwiftSetting] = upcomingFeatures + [.defaultIsolation(MainActor.self)]
 
 let package = Package(
@@ -26,7 +27,8 @@ let package = Package(
         .executable(name: "Markneat", targets: ["Markneat"]),
         .library(name: "MarkneatKit", targets: ["MarkneatKit"]),
         .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"]),
-        .library(name: "MarkneatUI", targets: ["MarkneatUI"])
+        .library(name: "MarkneatUI", targets: ["MarkneatUI"]),
+        .library(name: "MarkneatSnapshotSupport", targets: ["MarkneatSnapshotSupport"])
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
@@ -102,6 +104,14 @@ let package = Package(
             path: "Tests/MarkneatTestSupport",
             swiftSettings: upcomingFeatures
         ),
+        // The snapshot settings both apps' test targets share; each hosts views its own way. Never give it one of the apps'
+        // modules (`iOS/AGENTS.md`).
+        .target(
+            name: "MarkneatSnapshotSupport",
+            dependencies: [.product(name: "SnapshotTesting", package: "swift-snapshot-testing")],
+            path: "Tests/MarkneatSnapshotSupport",
+            swiftSettings: upcomingFeatures
+        ),
         .testTarget(
             name: "MarkneatKitTests",
             dependencies: ["MarkneatKit", "MarkneatTestSupport"],
@@ -136,7 +146,7 @@ let package = Package(
                 "MarkneatKit",
                 "MarkneatKitMac",
                 "MarkneatTestSupport",
-                .product(name: "SnapshotTesting", package: "swift-snapshot-testing")
+                "MarkneatSnapshotSupport"
             ],
             exclude: guidanceFiles(in: "Snapshots") + ["Snapshots/__Snapshots__"],
             swiftSettings: mainActorByDefault

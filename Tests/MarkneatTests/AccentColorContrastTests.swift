@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatSnapshotSupport
 import Testing
 
 /// Guards the contrast rules `scripts/lib/accent-from-icon.swift` derives the accent with, so a hand edit to the

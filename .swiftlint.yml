@@ -4,6 +4,7 @@ included:
   - Sources
   - Tests
   - Package.swift
+  - iOS
   - scripts/lib
 line_length:
   warning: 150

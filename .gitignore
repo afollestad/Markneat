@@ -22,3 +22,6 @@ DerivedData/
 *.p8
 .env
 .env.*
+
+# Generated from iOS/project.yml
+iOS/MarkneatMobile/Info.plist

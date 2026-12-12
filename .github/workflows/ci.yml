@@ -119,12 +119,24 @@ jobs:
       - name: Build
         run: ./scripts/ios/build.sh
 
-      - name: Upload build logs
+      - name: Install the snapshots' iOS runtime
+        run: |
+          version=$(bash -c 'source scripts/lib/common.sh && source scripts/lib/ios.sh && echo "$ios_test_runtime"')
+          if ! xcrun simctl list runtimes | grep -q "^iOS $version "; then
+            xcodebuild -downloadPlatform iOS -buildVersion "$version"
+          fi
+
+      - name: Test
+        run: ./scripts/ios/test.sh
+
+      - name: Upload logs and snapshot failures
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: ios-logs
-          path: .build/logs
+          path: |
+            .build/logs
+            .build/ios-snapshot-failures
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7

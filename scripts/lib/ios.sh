@@ -1,0 +1,85 @@
+# Shared setup for scripts/ios/*.sh; source it after common.sh, don't execute it.
+
+ios_project="$repo_root/iOS/MarkneatMobile.xcodeproj"
+ios_scheme=MarkneatMobile
+ios_derived_data="$repo_root/.build/ios"
+
+# Generates the gitignored Xcode project from iOS/project.yml. The app reaches the package's `package` declarations by
+# building under its package name, which SwiftPM derives from the checkout folder's name (lowercased, with what isn't a
+# letter, digit, or underscore made `_`), so a worktree's differs: it's read here rather than written into the spec.
+generate_ios_project() {
+  if ! command -v xcodegen >/dev/null 2>&1; then
+    echo "error: xcodegen is missing; run ./scripts/setup.sh" >&2
+    return 1
+  fi
+  local package_name
+  package_name=$(basename "$repo_root" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_]/_/g')
+  MARKNEAT_PACKAGE_NAME=$package_name xcodegen generate --quiet --spec "$repo_root/iOS/project.yml"
+
+  # The Mac app's Info.plist holds the versions and the Markdown type's extensions for both apps.
+  local plist="$repo_root/iOS/MarkneatMobile/Info.plist" key
+  for key in CFBundleShortVersionString CFBundleVersion UTImportedTypeDeclarations; do
+    plutil -remove "$key" "$plist" >/dev/null 2>&1 || true
+    plutil -insert "$key" -xml "$(plutil -extract "$key" xml1 -o - "$repo_root/Resources/Info.plist")" "$plist"
+  done
+
+  # A generated project has no resolved versions of its own, so Xcode would resolve the package's unpinned transitive
+  # dependencies afresh; it takes the package's instead.
+  local resolved="$ios_project/project.xcworkspace/xcshareddata/swiftpm"
+  mkdir -p "$resolved"
+  cp "$repo_root/Package.resolved" "$resolved/Package.resolved"
+}
+
+# The simulators the scripts run on, by the name `run.sh` takes; tests and snapshots run on the iPhone and the iPad.
+ios_device_type() {
+  case "$1" in
+    iphone) echo "iPhone 18 Pro" ;;
+    ipad) echo "iPad Pro 11-inch (M5)" ;;
+    duo) echo "iPhone Duo" ;;
+    *) return 1 ;;
+  esac
+}
+
+# The iOS version the snapshot baselines were recorded on; change it only while recording them all again.
+ios_test_runtime=27.0
+
+# The UDID of the simulator `Markneat <device type>` on the newest iOS runtime installed that runs it, or for tests
+# (`ios_simulator <name> test`) `Markneat Test <device type>` on `ios_test_runtime`, which `run.sh` never leaves rotated
+# or at another text size. Made the first time it's asked for, so a run never lands on a simulator someone else set up
+# differently.
+ios_simulator() {
+  local device_type runtime name udid
+  device_type=$(ios_device_type "$1") || {
+    echo "error: unknown simulator \"$1\" (iphone, ipad, or duo)" >&2
+    return 1
+  }
+  runtime=$(xcrun simctl list runtimes --json | python3 -I -c '
+import json, sys
+runtimes = [
+    r for r in json.load(sys.stdin)["runtimes"]
+    if r["platform"] == "iOS" and r["isAvailable"]
+    and any(t["name"] == sys.argv[2] for t in r.get("supportedDeviceTypes", []))
+]
+if sys.argv[1]:
+    runtimes = [r for r in runtimes if r["version"] == sys.argv[1]]
+runtimes.sort(key=lambda r: [int(part) for part in r["version"].split(".")])
+print(runtimes[-1]["identifier"] if runtimes else "")
+' "${2:+$ios_test_runtime}" "$device_type")
+  if [ -z "$runtime" ] && [ -n "${2:-}" ]; then
+    echo "error: iOS $ios_test_runtime isn't installed; install it with xcodebuild -downloadPlatform iOS -buildVersion $ios_test_runtime" >&2
+    return 1
+  elif [ -z "$runtime" ]; then
+    echo "error: no iOS simulator runtime installed runs the $device_type; add one in Xcode ▸ Settings ▸ Components" >&2
+    return 1
+  fi
+  name="Markneat ${2:+Test }$device_type"
+  udid=$(xcrun simctl list devices --json | python3 -I -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"].get(sys.argv[1], [])
+print(next((d["udid"] for d in devices if d["name"] == sys.argv[2] and d["isAvailable"]), ""))
+' "$runtime" "$name")
+  if [ -z "$udid" ]; then
+    udid=$(xcrun simctl create "$name" "$device_type" "$runtime") || return 1
+  fi
+  echo "$udid"
+}

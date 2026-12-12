@@ -7,3 +7,4 @@
 - Keep the Markdown extensions under `UTImportedTypeDeclarations` equal to `MarkdownFileTypes.extensions` (`Sources/MarkneatKit/IO/MarkdownFileTypes.swift`), which decides what the sidebar and search treat as Markdown.
 - Keep the minimum macOS version in step across `LSMinimumSystemVersion`, the `Package.swift` platforms, and actool's `--minimum-deployment-target` in `scripts/desktop/build.sh`.
 - **Never hand-edit `AccentColor.colorset`;** rerun `./scripts/accent-from-icon.sh` after an icon change.
+- The iOS app takes `CFBundleShortVersionString`, `CFBundleVersion`, and `UTImportedTypeDeclarations` from `Info.plist` (`generate_ios_project` in `scripts/lib/ios.sh`), so keep them valid on iOS.

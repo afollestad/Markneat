@@ -2,6 +2,7 @@ import AppKit
 import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatSnapshotSupport
 import MarkneatTestSupport
 @testable import MarkneatUI
 import PDFKit
