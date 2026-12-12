@@ -123,7 +123,7 @@ extension SnapshotTests {
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
         let next = try #require(list.engine.document).content(at: 1).length
-        list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: next))
+        list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: next))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
         let range = (context.attributedString.string as NSString).range(of: "Next")
@@ -146,7 +146,7 @@ extension SnapshotTests {
         let session = try #require(hosted.window.document?.session)
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
-        list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 5))
+        list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 5))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
         await session.save()
@@ -303,7 +303,7 @@ extension SnapshotTests {
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
         let next = try #require(list.engine.document).content(at: 1).length
-        list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: next))
+        list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: next))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
         let range = (context.attributedString.string as NSString).range(of: "words")
@@ -332,7 +332,7 @@ extension SnapshotTests {
         let tools = list.writingTools
         let coordinator = try #require(list.canvas.writingToolsCoordinator)
         let last = try #require(list.engine.document).content(at: 1).length
-        list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: last))
+        list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: last))
         tools.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
         let context = try #require(tools.makeContexts(for: .userSelection).first)
         let given = NSMutableString(string: context.attributedString.string)

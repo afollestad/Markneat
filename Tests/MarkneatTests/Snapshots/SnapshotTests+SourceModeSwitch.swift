@@ -93,10 +93,10 @@ extension SnapshotTests {
         case .selection:
             // Backward, from a caret in another block on screen, which the selection, not that block, says where to go.
             list.engine.placeCaret(at: DocumentPosition(index: 58, offset: 0))
-            list.select(anchor: DocumentPosition(index: 60, offset: 5), focus: DocumentPosition(index: 59, offset: 3))
+            list.engine.select(anchor: DocumentPosition(index: 60, offset: 5), focus: DocumentPosition(index: 59, offset: 3))
             expected = NSRange(location: sixtieth.location + 3, length: 0)
         case .blocks:
-            list.selectBlocks(BlockSelection(anchor: 59, focus: 60))
+            list.engine.selectBlocks(BlockSelection(anchor: 59, focus: 60))
             expected = NSRange(location: sixtieth.location, length: 0)
         }
 

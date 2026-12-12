@@ -59,7 +59,7 @@ extension BlockListView {
         }
         engine.caretMovedByHand()
         engine.reveal(engine.index.firstItem(ofLeaf: leaf))
-        select(anchor: DocumentPosition(index: leaf, offset: 0), focus: DocumentPosition(index: leaf, offset: engine.length(ofLeaf: leaf)))
+        engine.select(anchor: DocumentPosition(index: leaf, offset: 0), focus: DocumentPosition(index: leaf, offset: engine.length(ofLeaf: leaf)))
         return true
     }
 
@@ -91,11 +91,11 @@ extension BlockListView {
             return true
         }
         let before = DocumentPosition(index: after.index, offset: max(after.offset - 1, 0))
-        select(anchor: before, focus: after, natively: false)
+        engine.select(anchor: before, focus: after, natively: false)
         // `reveal` shows the block's top, and the marker may be far down a tall one.
-        if engine.holdsCaret(place.index), let view = engine.mounted[item]?.view.textBlock {
+        if engine.holdsCaret(place.index), let view = engine.mounted[item]?.view {
             let start = BlockListEngine.viewLocation(before.offset, in: view)
-            view.scrollRangeToVisible(NSRange(location: start, length: BlockListEngine.viewLocation(after.offset, in: view) - start))
+            view.scrollListToShow(NSRange(location: start, length: BlockListEngine.viewLocation(after.offset, in: view) - start))
         }
         return true
     }

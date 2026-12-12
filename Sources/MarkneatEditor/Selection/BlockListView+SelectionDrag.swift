@@ -17,7 +17,7 @@ extension BlockListView {
     /// block it started in, the selection is that block's own; once it leaves, the list draws it, until it ends back
     /// in one block. `extending` (a shift-click) keeps the selection's anchor and moves its other end. Returns `carry`,
     /// which maps a place in the clicked block's text, found before a composition there landed, to where it is now
-    /// (`commitMarkedText(carrying:)`).
+    /// (`BlockListEngine.commitMarkedText(carrying:)`).
     @discardableResult
     func trackSelection(from event: NSEvent, extending: Bool) -> (Int) -> Int {
         engine.endFrontMatterInputForPress()
@@ -33,7 +33,7 @@ extension BlockListView {
             pressed = concealing(forClickAt: found, event)
         }
         // Found in the text the click saw, which a composition landing now can take characters out of.
-        let (start, carry) = commitMarkedText(carrying: found)
+        let (start, carry) = engine.commitMarkedText(carrying: found)
         // Changed by the commit, the text under the pointer isn't what it pressed (characters taken out, or text aligned
         // right or centred moving with them): the press's place holds until the pointer leaves it, so a held button's
         // tick, or a slip, selects nothing.
@@ -43,7 +43,7 @@ extension BlockListView {
         // Only this click's: the keyboard moving during the drag notes another, which no later click may take.
         defer { shiftClickAnchor = nil }
         var natively = anchor.index == start.index
-        select(anchor: anchor, focus: start, natively: natively, affinity: affinity(at: pressed, for: start))
+        engine.select(anchor: anchor, focus: start, natively: natively, upstream: engine.isUpstream(at: pressed, for: start))
         let press = event.locationInWindow
         var point = press
         var shown = engine.document?.leaves
@@ -72,7 +72,7 @@ extension BlockListView {
             if !holdsPress, let focus = engine.position(at: pointer, movingFrom: anchor) {
                 let from = pressedBelowDivider && focus < anchor ? dividerAbove(anchor) ?? anchor : anchor
                 natively = natively && focus.index == from.index
-                select(anchor: from, focus: focus, natively: natively, affinity: affinity(at: pointer, for: focus))
+                engine.select(anchor: from, focus: focus, natively: natively, upstream: engine.isUpstream(at: pointer, for: focus))
             }
             return true
         }
@@ -112,7 +112,7 @@ extension BlockListView {
     /// that selected nothing places the caret (`clicked(at:pressed:)`).
     private func endDrag(at point: NSPoint, pressed: NSPoint, extending: Bool) {
         if let selection = engine.selection, selection.anchor.index == selection.focus.index {
-            select(anchor: selection.anchor, focus: selection.focus, affinity: affinity(at: point, for: selection.focus))
+            engine.select(anchor: selection.anchor, focus: selection.focus, upstream: engine.isUpstream(at: point, for: selection.focus))
         }
         if !extending, let selection = engine.selection, selection.isEmpty {
             clicked(at: selection.anchor, pressed: pressed)
@@ -125,7 +125,7 @@ extension BlockListView {
     /// canvas now: held still by scrolling, the clicked block is elsewhere in it, and the gap below a divider is measured
     /// from there.
     private func concealing(forClickAt found: DocumentPosition, _ event: NSEvent) -> NSPoint {
-        engine.concealSource(unlessShowing: found.index, keepingStill: engine.mounted.values.first { $0.leaf == found.index }?.view.textBlock)
+        engine.concealSource(unlessShowing: found.index, keepingStill: engine.mounted.values.first { $0.leaf == found.index }?.view)
         return canvas.convert(event.locationInWindow, from: nil)
     }
 
@@ -140,16 +140,6 @@ extension BlockListView {
         } else if !followBacklink(at: pressed, inLeaf: place.index) {
             engine.clickedWholeBlock(at: place)
         }
-    }
-
-    /// The affinity for a caret or selection end at `position`, found under `point` in the canvas, in its block's view
-    /// (`BlockListEngine.isUpstream(_:aimedAtY:in:)`).
-    private func affinity(at point: NSPoint, for position: DocumentPosition) -> NSSelectionAffinity {
-        guard engine.holdsCaret(position.index), let view = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock else {
-            return .downstream
-        }
-        let location = BlockListEngine.viewLocation(position.offset, in: view)
-        return BlockListEngine.isUpstream(location, aimedAtY: view.convert(point, from: canvas).y, in: view) ? .upstream : .downstream
     }
 
     /// Hands `follow` each event of a drag (and a periodic tick while the button is held, for scrolling) until it

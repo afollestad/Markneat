@@ -209,9 +209,9 @@ extension BlockListEngine {
         let shift = (document?.leaves.count ?? count) - count
         let shifted = { (place: DocumentPosition) in DocumentPosition(index: place.index + shift, offset: place.offset) }
         if let selected, selection == nil {
-            host.select(anchor: shifted(selected.anchor), focus: shifted(selected.focus))
+            select(anchor: shifted(selected.anchor), focus: shifted(selected.focus))
         } else if let blocks, blockSelection == nil {
-            host.selectBlocks(BlockSelection(anchor: blocks.anchor + shift, focus: blocks.focus + shift), revealing: false)
+            selectBlocks(BlockSelection(anchor: blocks.anchor + shift, focus: blocks.focus + shift), revealing: false)
         }
     }
 

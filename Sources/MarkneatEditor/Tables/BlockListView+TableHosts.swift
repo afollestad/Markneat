@@ -28,7 +28,7 @@ extension BlockListView {
         engine.tableScrollOffsets[table] = offset
         engine.isPlacingCode = true
         defer { engine.isPlacingCode = false }
-        for other in engine.mounted.values where other.view.textBlock !== host.textView && other.leaf < document.leaves.count
+        for other in engine.mounted.values where other.view !== host.textView && other.leaf < document.leaves.count
             && BlockListEngine.tableID(of: document.leaves[other.leaf].kind) == table {
             other.view.textBlock.host?.scroll(toX: offset)
         }

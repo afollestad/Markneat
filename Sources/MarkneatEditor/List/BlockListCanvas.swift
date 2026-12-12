@@ -182,11 +182,11 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     func selectBlock(_ sender: Any?) {
-        list?.selectBlock()
+        list?.engine.selectBlock()
     }
 
     func duplicate(_ sender: Any?) {
-        list?.duplicateBlocks()
+        list?.engine.duplicateBlocks()
     }
 
     func indentListItem(_ sender: Any?) {

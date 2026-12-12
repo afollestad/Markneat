@@ -21,18 +21,12 @@ extension BlockListEngine {
         if mounted[start] == nil {
             reveal(start)
         }
-        host.select(anchor: selection.anchor, focus: selection.focus)
+        select(anchor: selection.anchor, focus: selection.focus)
         if holdsCaret(selection.start.index), let view = mounted[start]?.view {
             view.scrollListToShow(NSRange(location: Self.viewLocation(selection.start.offset, in: view), length: 0))
         } else {
             reveal(start)
         }
-    }
-
-    /// Whether an input method is composing in any block, or one just emptied left a change not yet read back
-    /// (`BlockTextHosting.awaitsReadBack`): either way the view holds text the document doesn't.
-    package var isComposing: Bool {
-        mounted.values.contains { $0.view.hasMarkedText() || $0.view.awaitsReadBack }
     }
 
     /// Edit ▸ Undo. A composition is committed first rather than lost to the snapshot undo puts back: into the current

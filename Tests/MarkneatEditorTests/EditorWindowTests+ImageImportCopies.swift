@@ -200,7 +200,7 @@ extension EditorWindowTests {
         editing.place(0, 7)
         let intoCode = try #require(editing.list.engine.insert([.file(slow)]))
         try await waitUntil { hold.state.holding == 1 }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 2))
         hold.letGo()
         #expect(await intoCode.value == false)
         #expect(editing.markdown == source)

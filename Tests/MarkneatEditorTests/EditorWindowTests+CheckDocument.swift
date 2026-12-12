@@ -251,7 +251,7 @@ extension EditorWindowTests {
     func showSpellingAndGrammarFromSelectedBlocks() async throws {
         let (editing, panel) = Self.checkingDocument("Spelled right.\n\nSome brwn text and qwrt.\n")
         defer { editing.close() }
-        editing.list.selectBlock()
+        editing.list.engine.selectBlock()
         #expect(editing.window.firstResponder === editing.list.canvas)
         editing.list.canvas.showGuessPanel(nil)
         try await Self.finished(editing.list.spelling.documentCheck)

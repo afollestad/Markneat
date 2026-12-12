@@ -43,7 +43,7 @@ extension BlockListView {
             return
         }
         if let selection = engine.selection {
-            select(anchor: selection.anchor, focus: selection.focus)
+            engine.select(anchor: selection.anchor, focus: selection.focus)
         } else {
             window.makeFirstResponder(canvas)
         }
@@ -107,7 +107,7 @@ extension BlockListView {
         // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
         // it: while the find bar keeps the keyboard, no block takes it to say so. The match's block stays where it shows,
         // which AppKit scrolls to only when it's out of sight.
-        engine.concealSource(unlessShowing: first.index, keepingStill: engine.mounted[engine.index.firstItem(ofLeaf: first.index)]?.view.textBlock)
+        engine.concealSource(unlessShowing: first.index, keepingStill: engine.mounted[engine.index.firstItem(ofLeaf: first.index)]?.view)
     }
 
     /// Selects from `start` to `end` (where they show): in the block while the document has the keyboard, or as the
@@ -117,11 +117,11 @@ extension BlockListView {
         engine.stickyX = nil
         let responder = window?.firstResponder
         if responder === canvas || responder is TextBlockView {
-            select(anchor: start, focus: end)
+            engine.select(anchor: start, focus: end)
         } else {
             engine.blockSelection = nil
             engine.selection = DocumentSelection(anchor: start, focus: end)
-            collapseBlockSelections()
+            engine.collapseBlockSelections()
         }
     }
 
@@ -131,8 +131,8 @@ extension BlockListView {
         }
         let item = engine.index.firstItem(ofLeaf: leafIndex)
         engine.reveal(item)
-        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
-            view.scrollRangeToVisible(localRange(range, from: start, ofLeaf: leafIndex, in: view))
+        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view {
+            view.scrollListToShow(localRange(range, from: start, ofLeaf: leafIndex, in: view))
         }
         updateSelectionOverlay()
     }
@@ -262,7 +262,7 @@ extension BlockListView {
     }
 
     /// `range` of find's string as a range of the text `view` shows of leaf `leafIndex`, whose text starts at `start`.
-    private func localRange(_ range: NSRange, from start: Int, ofLeaf leafIndex: Int, in view: TextBlockView) -> NSRange {
+    private func localRange(_ range: NSRange, from start: Int, ofLeaf leafIndex: Int, in view: any BlockTextHosting) -> NSRange {
         let length = (view.string as NSString).length
         let lower = engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: range.location - start)).offset
         let upper = range.length == 0 ? lower
@@ -410,7 +410,7 @@ extension BlockListView {
         if let blocks {
             engine.selection = nil
             engine.blockSelection = blocks
-            collapseBlockSelections()
+            engine.collapseBlockSelections()
             updateSelectionOverlay()
             return
         }

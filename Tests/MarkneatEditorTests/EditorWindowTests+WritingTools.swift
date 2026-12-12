@@ -48,7 +48,7 @@ extension EditorWindowTests {
     func writingToolsReadsTheSelectedBlocks() throws {
         let editing = Editing(Self.rewriteMarkdown)
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 3, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 3, offset: 5))
         let context = try #require(editing.list.writingTools.makeContexts(for: .userSelection).first)
         let string = context.attributedString.string
         #expect(string == "One para here.\nTwo para here.\ncode stays\nThree para here.")
@@ -223,10 +223,10 @@ extension EditorWindowTests {
         defer { editing.close() }
         let canvas = editing.list.canvas
         let paragraph = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 1, offset: 8))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 1, offset: 8))
         let anchor = canvas.selectionAnchorRect
         #expect(!anchor.isEmpty && paragraph.frameInList.insetBy(dx: -1, dy: -1).contains(anchor))
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 3, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 3, offset: 5))
         #expect(canvas.selectionAnchorRect.height > paragraph.frameInList.height * 2)
     }
 
@@ -237,7 +237,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.rewriteMarkdown)
         defer { editing.close() }
         let list = editing.list
-        list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 3))
+        list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 3))
         let view = try #require(editing.focused)
         let requestor = try #require(view.validRequestor(forSendType: .rtf, returnType: .rtf) as? BlockListCanvas)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.tests.services"))
@@ -249,7 +249,7 @@ extension EditorWindowTests {
         #expect(requestor.readSelection(from: pasteboard))
         #expect(editing.markdown.hasPrefix("Uno para here."))
         // Over a selection with code in it, the text goes in as typed over the selection: code and all go.
-        list.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 3, offset: 5))
+        list.engine.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 3, offset: 5))
         pasteboard.clearContents()
         pasteboard.setString("summed up", forType: .string)
         #expect(requestor.readSelection(from: pasteboard))
@@ -263,7 +263,7 @@ extension EditorWindowTests {
         let editing = Editing("See ![cat](cat.png) here\\\nand there.\n")
         defer { editing.close() }
         let length = editing.text(0).utf16.count
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: length))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: length))
         #expect(editing.list.servicesText() == "See ![cat](cat.png) here\nand there.")
     }
 }

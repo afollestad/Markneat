@@ -30,7 +30,7 @@ extension BlockListView {
         engine.codeScrollOffsets[id] = offset
         engine.isPlacingCode = true
         defer { engine.isPlacingCode = false }
-        for other in engine.mounted.values where other.leaf == block.leaf && other.view.textBlock !== host.textView {
+        for other in engine.mounted.values where other.leaf == block.leaf && other.view !== host.textView {
             other.view.textBlock.host?.scroll(toX: offset)
         }
     }

@@ -82,7 +82,7 @@ extension EditorWindowTests {
         let hosted = Self.handingOff("Alpha beta.\n\nGamma delta.\n")
         let (window, list, controller) = (hosted.window, hosted.list, hosted.controller)
         defer { window.close() }
-        list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
+        list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(list.engine.document?.leaves.count == 2)
         window.onMove = { controller.show(Self.reloaded, generation: 2) }

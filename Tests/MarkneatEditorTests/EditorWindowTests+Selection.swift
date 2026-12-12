@@ -109,7 +109,7 @@ extension EditorWindowTests {
     func deleteRemovesTheSelectionAndJoinsItsEnds() {
         let editing = Editing("# Heading\n\nMiddle.\n\n- item one\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 2, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 2, offset: 5))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.document.leaves.count == 1)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "# Heaone\n")
@@ -122,7 +122,7 @@ extension EditorWindowTests {
     func returnReplacesTheSelection() {
         let editing = Editing("Alpha beta.\n\nGamma delta.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(editing.document.leaves.count == 2)
         #expect(editing.text(0) == "Alpha")
@@ -177,7 +177,7 @@ extension EditorWindowTests {
     func duplicateCopiesSelectedBlocks() {
         let editing = Editing("- one\n- two\n\nAfter.\n")
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         editing.list.canvas.duplicate(nil)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "- one\n- one\n- two\n\nAfter.\n")
         #expect(editing.list.engine.blockSelection?.range == 1..<2)
@@ -190,7 +190,7 @@ extension EditorWindowTests {
         let lines = (0..<8_000).map { "let value\($0) = \($0)" }.joined(separator: "\n")
         let editing = Editing("Before.\n\n```\n\(lines)\n```\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 10))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 10))
         #expect(editing.list.engine.selection != nil)
         for top in stride(from: 0, to: editing.list.canvas.frame.height, by: 2_000) {
             editing.list.contentView.scroll(to: NSPoint(x: 0, y: top))

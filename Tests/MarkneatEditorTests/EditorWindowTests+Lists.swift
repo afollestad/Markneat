@@ -93,7 +93,7 @@ extension EditorWindowTests {
     func shiftingManyItemsMovesThemTogether() throws {
         let editing = Editing("- P\n  - x1\n  - x2\n  - x3\n")
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 3))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 3))
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
         #expect(editing.markdown == "- P\n- x1\n- x2\n- x3\n")
         #expect(editing.list.engine.blockSelection?.range == 1..<4)
@@ -116,7 +116,7 @@ extension EditorWindowTests {
     func shiftingItemsApartRenumbersEachList() {
         let editing = Editing("1. a\n   1. x\n   2. y\n2. b\n\nPara\n\n- c\n  - z\n")
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 6))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 6))
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
         // `b` and `c` are top-level items in the selection, so they leave their lists.
         #expect(editing.markdown.hasPrefix("1. a\n2. x\n3. y\n\nb\n"))
@@ -337,7 +337,7 @@ extension EditorWindowTests {
         editing.list.engine.moveBlock(down: false)
         #expect(editing.markdown == "- a\n- c\n- b\n")
         #expect(editing.caret == DocumentPosition(index: 1, offset: 1))
-        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "- c\n- a\n- b\n")
         #expect(editing.list.engine.blockSelection?.range == 1..<2)

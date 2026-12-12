@@ -185,7 +185,7 @@ package final class EditHistory {
     /// had the keyboard) still leaves one, at the start of its block, so typing goes on.
     private func selectAgain(_ snapshot: EditSnapshot, in engine: BlockListEngine) {
         if let blocks = snapshot.blocks {
-            engine.host.selectBlocks(blocks)
+            engine.selectBlocks(blocks)
         } else if let selection = snapshot.selection, selection.end.index == 0, engine.showsFrontMatterHeader(at: 0) {
             // Reselected, it would snap into the YAML the header hides again and collapse to no caret.
             engine.placeCaretOrTakeKeyboard(at: engine.caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))

@@ -102,15 +102,15 @@ extension EditorWindowTests {
             pasteboard.setString(string, forType: .string)
             return requestor.readSelection(from: pasteboard)
         }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 14))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 14))
         #expect(try sendBack("The first one.\n"))
         #expect(editing.markdown == "The first one.\n\nTwo para here.\n")
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         #expect(editing.list.servicesText() == "The first one.\n")
         #expect(try sendBack("Uno.\r\n"))
         #expect(editing.markdown == "Uno.\n\nTwo para here.\n")
         // Without one there, the next block isn't joined on.
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         #expect(try sendBack("One."))
         #expect(editing.markdown == "One.\n\nTwo para here.\n")
         // Put in at a caret, the text keeps its line break.
@@ -134,35 +134,35 @@ extension EditorWindowTests {
         }
         let lines = Editing("line one\\\nline two\n")
         defer { lines.close() }
-        lines.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 9))
+        lines.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 9))
         #expect(lines.list.servicesText() == "line one\n")
         #expect(try sendBack("Line one.", in: lines))
         #expect(lines.markdown == "Line one.\\\nline two\n")
         // Lines over a selection taking the break before an item: the item, and the break, stay as they are.
         let item = Editing("Intro here.\n\n- Item one\n")
         defer { item.close() }
-        item.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 0))
+        item.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 0))
         #expect(try sendBack("now.\nAnd more.", in: item))
         #expect(item.markdown == "Intro now.\n\nAnd more.\n\n- Item one\n")
         let blocks = Editing("Para here.\n\n- \n")
         defer { blocks.close() }
-        blocks.list.selectBlocks(BlockSelection(anchor: 0, focus: 1))
+        blocks.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 1))
         #expect(try sendBack("Summary.", in: blocks))
         #expect(blocks.markdown == "Summary.\n")
         // A text selection ending at the empty item's start (its end too) takes it as well.
         let toEmpty = Editing("Para here.\n\n- \n")
         defer { toEmpty.close() }
-        toEmpty.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        toEmpty.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         #expect(try sendBack("Summary.", in: toEmpty))
         #expect(toEmpty.markdown == "Summary.\n")
         let html = Editing("One para here.\n\n<div align=\"center\">\n<b>Badges</b>\n</div>\n")
         defer { html.close() }
-        html.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        html.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         #expect(try sendBack("Summary.", in: html))
         #expect(html.markdown == "Summary.\n\n<div align=\"center\">\n<b>Badges</b>\n</div>\n")
         let code = Editing("```\nalpha beta\n```\n\nSee [docs](https://x.com).\n")
         defer { code.close() }
-        code.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 0))
+        code.list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 0))
         #expect(try sendBack(" BETA", in: code))
         #expect(code.markdown == "```\nalpha BETA\n```\n\nSee [docs](https://x.com).\n")
     }
@@ -176,7 +176,7 @@ extension EditorWindowTests {
         let editing = Editing("Short.\n\n" + long + "\n")
         defer { editing.close() }
         #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         let canvas = try #require(editing.window.firstResponder?.validRequestor(forSendType: .string, returnType: .string) as? BlockListCanvas)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.tests.services.long"))
         defer { pasteboard.releaseGlobally() }
@@ -193,12 +193,12 @@ extension EditorWindowTests {
         let long = Editing("See ![cat](cat.png) " + String(repeating: "word ", count: 7_000) + "end.\n")
         defer { long.close() }
         #expect(DocumentText(long.document).units(ofLeaf: 0).count > LeafTextCache.threshold)
-        long.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 10))
+        long.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 10))
         #expect(long.list.servicesText() == "See ![cat](cat.png) word")
         let footnoted = Editing("See [^n] here with ![cat](cat.png) end.\n\n[^n]: Note.\n")
         defer { footnoted.close() }
         let length = footnoted.text(0).utf16.count
-        footnoted.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: length))
+        footnoted.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: length))
         #expect(footnoted.list.servicesText() == "See [^n] here with ![cat](cat.png) end.")
     }
 }

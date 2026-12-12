@@ -35,7 +35,7 @@ extension EditorWindowTests {
         // Tab over several items, the first of which goes no deeper: where the next one went.
         let several = Editing("- a\n- b\n- c\n")
         defer { several.close() }
-        several.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 1))
+        several.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 1))
         #expect(await Self.announced(several) { several.list.engine.shiftSelectedItems(outward: false) } == "Bullet, level 2")
     }
 

@@ -107,7 +107,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let id = editing.document.leaves[0].id
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("\u{FFFC} word"))
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: 13))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: 13))
         editing.list.engine.deleteSelection(named: "Delete")
         #expect(!editing.document.references.definesFootnote("1"))
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
@@ -126,7 +126,7 @@ extension EditorWindowTests {
         editing.place(0, 6)
         editing.press(#selector(NSResponder.insertNewline(_:)))
         #expect(editing.document.leaves[2].id == id)
-        editing.list.select(anchor: DocumentPosition(index: 3, offset: 0), focus: DocumentPosition(index: 3, offset: 13))
+        editing.list.engine.select(anchor: DocumentPosition(index: 3, offset: 0), focus: DocumentPosition(index: 3, offset: 13))
         editing.list.engine.deleteSelection(named: "Delete")
         #expect(!editing.document.references.definesFootnote("1"))
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
@@ -204,7 +204,7 @@ extension EditorWindowTests {
     func servicesAndVoiceOverReadAMarker() throws {
         let editing = Editing("See[^1] here.\n\n[^1]: A note.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 9))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 9))
         #expect(editing.list.servicesText() == "See[^1] here")
         let string = try #require(editing.list.accessibilityAttributedText(in: NSRange(location: 0, length: 9)))
         let marker = string.attribute(.accessibilityAttachment, at: 3, effectiveRange: nil) as? InlineAccessibilityElement
@@ -217,7 +217,7 @@ extension EditorWindowTests {
     func deletingAcrossANoteTurnsItsMarkerToText() {
         let editing = Editing("Claim[^1] and more.\n\n[^1]: Source.\n\nNext paragraph.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 4))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 4))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.text(0) == "Claim[^1] paragraph.")
         #expect(editing.caret == DocumentPosition(index: 0, offset: 9))
@@ -231,7 +231,7 @@ extension EditorWindowTests {
     func typingOverANoteGoesAfterItsMarkersText() {
         let editing = Editing("Claim[^1] and more.\n\n[^1]: Source.\n\n---\n\nNext\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 0))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 0))
         editing.list.canvas.insertText("X")
         #expect(editing.markdown == "Claim[^1]X\n\nNext\n")
     }

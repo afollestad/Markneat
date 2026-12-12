@@ -255,7 +255,7 @@ extension BlockListEngine {
             } else {
                 // Scrolled into view, as `BlockListEngine.placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
                 reveal(index.firstItem(ofLeaf: card.leaf))
-                host.select(
+                select(
                     anchor: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
                     focus: DocumentPosition(index: card.leaf, offset: card.selected.upperBound)
                 )

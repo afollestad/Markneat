@@ -4,9 +4,6 @@ import MarkneatKit
 /// that can't hold one (a read-only file's, a table's). The canvas has the keyboard while there is one, and draws it
 /// (`SelectionOverlay`).
 ///
-/// A selection within one editable block is that block's own (`NSTextView`'s), which keeps double-click, typing, and
-/// input methods native; the list only tracks its anchor (`TextBlockView.selectionAnchor`) to extend it across blocks.
-///
 /// An endpoint in a block that holds no text (a divider, a table row, an empty list item) means what `DocumentEdit`
 /// makes of it: a divider at either end is selected, and so is any such block a selection starts at the start of or ends
 /// at the end of. `deletable` leaves out the rest, so what's highlighted is what's copied and deleted.

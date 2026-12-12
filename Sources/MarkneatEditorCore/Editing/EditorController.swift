@@ -276,7 +276,7 @@ public final class EditorController {
             engine.placeCaret(at: start)
             engine.mountingInPlace(ofLeaf: end.index) {
                 let shownStart = engine.shownPosition(ofContent: start)
-                engine.host.select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofContent: end, endingRange: true))
+                engine.select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofContent: end, endingRange: true))
             }
             engine.reveal(engine.index.firstItem(ofLeaf: end.index))
             engine.reveal(engine.index.firstItem(ofLeaf: start.index))

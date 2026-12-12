@@ -116,7 +116,7 @@ extension BlockListEngine {
         }
         let leaf = document.leaves[position.index]
         if leaf.kind == .thematicBreak {
-            host.selectBlocks(BlockSelection(anchor: position.index, focus: position.index))
+            selectBlocks(BlockSelection(anchor: position.index, focus: position.index))
         } else if showsFrontMatterHeader(leaf) {
             restoreCaret(at: caretPastFrontMatterHeader(DocumentPosition(index: 0, offset: 0)))
         } else if isEditable, showsRendered(leaf) {

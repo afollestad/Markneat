@@ -88,6 +88,6 @@ extension SourceTextView {
 
     /// Whether the view shows the file of `controller`.
     private func shows(_ controller: SourceEditorController) -> Bool {
-        self.controller === controller && controller.textView === self
+        self.controller === controller && controller.host === self
     }
 }

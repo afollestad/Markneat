@@ -48,7 +48,7 @@ extension SnapshotTests {
         let hosted = try await HostedWorkspace(files: ["Note.md": "First words here.\n\n```\n\(code)\n```\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
-        list.select(anchor: DocumentPosition(index: 0, offset: 11), focus: DocumentPosition(index: 0, offset: 6))
+        list.engine.select(anchor: DocumentPosition(index: 0, offset: 11), focus: DocumentPosition(index: 0, offset: 6))
         let block = try #require(hosted.host.firstResponder as? TextBlockView)
         hosted.window.showQuickOpen()
         #expect(await hosted.settle { hosted.quickOpenHasKeyboard })

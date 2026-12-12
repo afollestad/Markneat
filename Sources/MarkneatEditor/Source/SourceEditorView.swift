@@ -84,7 +84,7 @@ public struct SourceEditorView: NSViewRepresentable {
         storage.delegate = coordinator
         textView.controller = controller
         apply(to: textView, coordinator: coordinator)
-        controller.textView = textView
+        controller.host = textView
         return scrollView
     }
 
@@ -93,8 +93,8 @@ public struct SourceEditorView: NSViewRepresentable {
             return
         }
         textView.controller = controller
-        if controller.textView !== textView {
-            controller.textView = textView
+        if controller.host !== textView {
+            controller.host = textView
         }
         apply(to: textView, coordinator: context.coordinator)
     }

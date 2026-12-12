@@ -72,11 +72,15 @@ extension BlockListView: BlockListHost {
     }
 
     package func giveKeyboard(to view: any BlockTextHosting) {
-        window?.makeFirstResponder(view.textBlock)
+        if window?.firstResponder !== view {
+            window?.makeFirstResponder(view.textBlock)
+        }
     }
 
     package func giveKeyboardToCanvas() {
-        window?.makeFirstResponder(canvas)
+        if window?.firstResponder !== canvas {
+            window?.makeFirstResponder(canvas)
+        }
     }
 
     package var listHasKeyboard: Bool {
@@ -175,10 +179,6 @@ extension BlockListView: BlockListHost {
 
     package func moveIntoHost(_ view: any BlockTextHosting) {
         moveIntoHost(view.textBlock)
-    }
-
-    package func select(anchor: DocumentPosition, focus: DocumentPosition) {
-        select(anchor: anchor, focus: focus, natively: true)
     }
 
     package func checkSpelling(of view: any BlockTextHosting) {

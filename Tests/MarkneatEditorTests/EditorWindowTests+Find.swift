@@ -39,11 +39,11 @@ extension EditorWindowTests {
         editing.place(1, 2)
         try Self.focusFindBar(editing)
         #expect(client.firstSelectedRange == NSRange(location: start + 2, length: 0))
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 1, offset: 1))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 1, offset: 1))
         try Self.focusFindBar(editing)
         #expect(client.firstSelectedRange == NSRange(location: start + 1, length: 5))
         // Blocks selected whole (Esc) are where it goes on from, not the caret before.
-        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         try #require(editing.list.engine.blockSelection != nil)
         try Self.focusFindBar(editing)
         #expect(client.firstSelectedRange == NSRange(location: 0, length: 8))

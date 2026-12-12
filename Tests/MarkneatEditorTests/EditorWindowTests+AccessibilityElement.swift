@@ -212,7 +212,7 @@ extension EditorWindowTests {
     func textInsertedOverRenderedHTMLGoesIn() throws {
         let editing = Editing("<p align=\"center\">Logo</p>\n\nBody text.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 10))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 10))
         editing.list.canvas.setAccessibilitySelectedText("Summary.")
         #expect(editing.markdown == "Summary.\n")
     }
@@ -226,7 +226,7 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 1, offset: 9))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 1, offset: 9))
         editing.list.canvas.setAccessibilitySelectedText("X")
         #expect(editing.markdown == markdown.replacingOccurrences(of: "line 0 of the", with: "line X the"))
     }
@@ -249,7 +249,7 @@ extension EditorWindowTests {
     func linesInsertedOverNestedItemsGoInAsTyped() throws {
         let editing = Editing("- a1\n  - b1\n    - nested\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 1), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 1), focus: DocumentPosition(index: 1, offset: 2))
         editing.list.canvas.setAccessibilitySelectedText("x\ny\nz")
         #expect(editing.markdown == "- ax\n  - nested\n- y\n- z\n")
     }
@@ -261,7 +261,7 @@ extension EditorWindowTests {
         let markdown = "One para here.\n\nTwo para here.\n\n```\ncode\n```\n\nThree para here.\n"
         let editing = Editing(markdown)
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 3, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 3, offset: 5))
         editing.list.canvas.setAccessibilitySelectedText("summed\nup")
         #expect(editing.markdown == "One para here.\n\nTwo summed\n\nup para here.\n")
         editing.list.undo()
@@ -281,7 +281,7 @@ extension EditorWindowTests {
         #expect(link?.accessibilityLabel() == "Apple" && link?.range == NSRange(location: row, length: 5))
         let image = string.attribute(.accessibilityAttachment, at: 6, effectiveRange: nil) as? InlineAccessibilityElement
         #expect(image?.accessibilityRole() == .image && image?.accessibilityLabel() == "cat")
-        editing.list.select(anchor: DocumentPosition(index: 2, offset: 6), focus: DocumentPosition(index: 2, offset: 9))
+        editing.list.engine.select(anchor: DocumentPosition(index: 2, offset: 6), focus: DocumentPosition(index: 2, offset: 9))
         #expect(editing.list.servicesText() == "![cat](cat.png) x")
     }
 }

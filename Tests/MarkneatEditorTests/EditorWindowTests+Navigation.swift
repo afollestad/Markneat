@@ -62,7 +62,7 @@ extension EditorWindowTests {
         #expect(editing.controller.selectedWordCount() == 1)
 
         var before = moves
-        editing.list.collapseBlockSelections()
+        editing.list.engine.collapseBlockSelections()
         #expect(moves > before)
         #expect(editing.controller.selectedWordCount() == nil)
 

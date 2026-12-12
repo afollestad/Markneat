@@ -47,10 +47,10 @@ extension BlockListView {
         }
         let visible = contentView.bounds
         let shown = engine.mounted.sorted { $0.key < $1.key }.map(\.value).filter { block in
-            block.view.textBlock.frameInList.intersects(visible) && block.view.textBlock.isEditable
+            block.view.frameInList.intersects(visible) && block.view.isEditable
         }
         // A table's row, its last cell's end, where a table fills the view.
-        let paragraph = shown.first { document.leaves[$0.leaf].kind == .paragraph } ?? shown.first { $0.view.textBlock.tableLook != nil }
+        let paragraph = shown.first { document.leaves[$0.leaf].kind == .paragraph } ?? shown.first { $0.view.tableLook != nil }
         guard let paragraph else {
             return false
         }
@@ -201,11 +201,11 @@ extension BlockListView {
             }
             return BlockListLayout.Item(
                 item: item,
-                frame: block.view.textBlock.frameInList,
+                frame: block.view.frameInList,
                 slotTop: geometry.top + CGFloat(engine.index.y(ofItem: item)),
                 slotBottom: geometry.top + CGFloat(engine.index.y(ofItem: item) + engine.index.height(ofItem: item)),
                 isMeasured: engine.index.isMeasured(item),
-                view: ObjectIdentifier(block.view.textBlock)
+                view: ObjectIdentifier(block.view)
             )
         }
         var measured = 0

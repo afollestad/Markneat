@@ -172,7 +172,7 @@ extension EditorWindowTests {
     func downAfterUndoGoesFromTheSelection() {
         let editing = Editing("Short.\n\nA much longer paragraph of words that runs on.\n\nThird paragraph with words in it too.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 2), focus: DocumentPosition(index: 1, offset: 6))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 2), focus: DocumentPosition(index: 1, offset: 6))
         editing.type("X")
         editing.place(1, 30)
         editing.press(#selector(NSResponder.moveDown(_:)))
@@ -197,7 +197,7 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         let last = editing.document.leaves.count - 1
-        editing.list.select(
+        editing.list.engine.select(
             anchor: DocumentPosition(index: leaf, offset: 0),
             focus: DocumentPosition(index: last, offset: editing.list.engine.length(ofLeaf: last)),
             natively: false
@@ -215,7 +215,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 6))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 6))
         editing.list.engine.cutSelection()
         #expect(editing.markdown == "world.\n\nSecond.\n")
         editing.list.undo()
@@ -223,7 +223,7 @@ extension EditorWindowTests {
         #expect(editing.list.engine.selection == nil)
         #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 6))
 
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 0, offset: 11))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 0, offset: 11))
         editing.type("there")
         #expect(editing.text(0) == "Hello there.")
         editing.list.undo()
@@ -241,7 +241,7 @@ extension EditorWindowTests {
     func undoSelectsAgainWhatACompositionReplaced() throws {
         let editing = Editing("Hello world.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 0, offset: 11))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 0, offset: 11))
         let view = try #require(editing.focused)
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         view.unmarkText()
@@ -263,10 +263,10 @@ extension EditorWindowTests {
         editing.place(1, line.location)
         let anchor = DocumentPosition(index: 1, offset: line.location)
         if acrossBlocks {
-            editing.list.select(anchor: anchor, focus: DocumentPosition(index: 2, offset: 3), natively: false)
+            editing.list.engine.select(anchor: anchor, focus: DocumentPosition(index: 2, offset: 3), natively: false)
             editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         } else {
-            editing.list.select(anchor: anchor, focus: DocumentPosition(index: 1, offset: NSMaxRange(line)))
+            editing.list.engine.select(anchor: anchor, focus: DocumentPosition(index: 1, offset: NSMaxRange(line)))
             editing.type("X")
         }
         let shown = editing.list.contentView.documentVisibleRect
@@ -295,7 +295,10 @@ extension EditorWindowTests {
         editing.list.engine.document = MarkdownSerializer.serialize(editing.document).document
         editing.list.engine.history.breakTypingRun()
         let found = (editing.text(1) as NSString).range(of: "let line1500 = 1500")
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: found.location), focus: DocumentPosition(index: 1, offset: NSMaxRange(found)))
+        editing.list.engine.select(
+            anchor: DocumentPosition(index: 1, offset: found.location),
+            focus: DocumentPosition(index: 1, offset: NSMaxRange(found))
+        )
         editing.type("Q")
         editing.list.undo()
         try #require(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
@@ -316,7 +319,10 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         editing.place(1, 0)
         let there = (html as NSString).range(of: "there")
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: there.location), focus: DocumentPosition(index: 1, offset: NSMaxRange(there)))
+        editing.list.engine.select(
+            anchor: DocumentPosition(index: 1, offset: there.location),
+            focus: DocumentPosition(index: 1, offset: NSMaxRange(there))
+        )
         editing.list.engine.cutSelection()
         editing.place(2, 0)
         #expect(editing.list.engine.revealedBlock == nil)
@@ -331,7 +337,7 @@ extension EditorWindowTests {
     func undoShowsTheSelectionItPutsBack() throws {
         let editing = Editing((0..<80).map { "Paragraph \($0) of the document." }.joined(separator: "\n\n") + "\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 3), focus: DocumentPosition(index: 2, offset: 4), natively: false)
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 3), focus: DocumentPosition(index: 2, offset: 4), natively: false)
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         editing.place(70, 0)
         editing.list.undo()
@@ -350,9 +356,9 @@ extension EditorWindowTests {
         let code = editing.document.leaves[1]
         #expect(editing.list.engine.segmented[code.id] != nil)
         if endingAtItsStart {
-            editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
+            editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
         } else {
-            editing.list.select(
+            editing.list.engine.select(
                 anchor: DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)),
                 focus: DocumentPosition(index: 2, offset: 3),
                 natively: false
@@ -414,7 +420,7 @@ extension EditorWindowTests {
 
         let divided = Editing("Para\n\n---\n\nTail\n\nEnd\n")
         defer { divided.close() }
-        divided.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
+        divided.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
         divided.list.engine.moveBlock(down: true)
         #expect(divided.markdown == "Tail\n\nPara\n\n---\n\nEnd\n")
     }

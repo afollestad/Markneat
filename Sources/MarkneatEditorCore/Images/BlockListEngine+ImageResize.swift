@@ -183,7 +183,7 @@ extension BlockListEngine {
             keepKeyboard(at: caret)
         } else if blockSelection == nil, let selected = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil) {
             // Read again: an image alone in its paragraph is an HTML block now.
-            host.selectBlocks(selected, revealing: false)
+            selectBlocks(selected, revealing: false)
         }
     }
 
@@ -196,7 +196,7 @@ extension BlockListEngine {
         if holdsCaret(caret.index) {
             restoreCaret(at: caret)
         } else {
-            host.selectBlocks(BlockSelection(anchor: caret.index, focus: caret.index), revealing: false)
+            selectBlocks(BlockSelection(anchor: caret.index, focus: caret.index), revealing: false)
         }
     }
 

@@ -137,11 +137,11 @@ extension BlockListEngine {
             announceListChange(from: place, at: start)
         }
         if let blocks {
-            host.selectBlocks(blocks)
+            selectBlocks(blocks)
         } else if let selection {
-            host.select(anchor: selection.anchor, focus: selection.focus)
+            select(anchor: selection.anchor, focus: selection.focus)
         } else if let selected {
-            host.select(anchor: selected.start, focus: selected.end)
+            select(anchor: selected.start, focus: selected.end)
         }
         return true
     }

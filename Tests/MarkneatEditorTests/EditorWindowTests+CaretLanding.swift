@@ -42,7 +42,7 @@ extension EditorWindowTests {
     func deletingBlocksAboveADividerLeavesTheCaretAboveIt() {
         let editing = Editing("Intro.\n\nMiddle.\n\n---\n\nAfter.\n")
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 1))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "Intro.\n\n---\n\nAfter.\n")
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
@@ -89,7 +89,7 @@ extension EditorWindowTests {
         #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
         let end = DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1))
         editing.list.engine.reveal(editing.list.engine.index.firstItem(ofLeaf: anchor.index))
-        editing.list.select(anchor: anchor, focus: focus.offset == Int.max ? end : focus)
+        editing.list.engine.select(anchor: anchor, focus: focus.offset == Int.max ? end : focus)
         let shown = editing.list.contentView.bounds.minY
         editing.list.canvas.doCommand(by: backward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
         #expect(editing.list.engine.selection == nil)
@@ -185,7 +185,7 @@ extension EditorWindowTests {
     func returnOnSelectedHTMLEditsIt() {
         let editing = Editing("Intro.\n\n\(Self.html)\n\nAfter.\n")
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 1))
         editing.list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(editing.caret == DocumentPosition(index: 1, offset: Self.html.utf16.count))
         #expect(editing.list.engine.revealedBlock == editing.document.leaves[1].id)

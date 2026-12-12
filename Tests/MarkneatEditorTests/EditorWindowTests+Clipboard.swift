@@ -28,7 +28,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 2))
         editing.list.canvas.copy(nil)
         #expect(board.pasteboard.string(forType: .string) == "# here\n\nSome **bold** text.\n\n- it")
         #expect(board.pasteboard.string(forType: .init(PasteboardWriter.fragmentType)) != nil)
@@ -46,7 +46,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 13))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 13))
         editing.focused?.copy(nil)
         #expect(board.pasteboard.string(forType: .string) == "a = b * c")
         #expect(board.pasteboard.string(forType: .init(PasteboardWriter.fragmentType)) == nil)
@@ -60,7 +60,7 @@ extension EditorWindowTests {
         defer { source.close() }
         let board = TestPasteboard()
         source.list.pasteboard = board.pasteboard
-        source.list.select(anchor: DocumentPosition(index: 0, offset: 8), focus: DocumentPosition(index: 2, offset: 5))
+        source.list.engine.select(anchor: DocumentPosition(index: 0, offset: 8), focus: DocumentPosition(index: 2, offset: 5))
         source.list.engine.copySelection()
 
         let target = Editing("Before after.\n")
@@ -83,7 +83,7 @@ extension EditorWindowTests {
         defer { source.close() }
         let board = TestPasteboard()
         source.list.pasteboard = board.pasteboard
-        source.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 11))
+        source.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 11))
         source.list.engine.copySelection()
         #expect(board.pasteboard.string(forType: .init(PasteboardWriter.linkDefinitionsType)) == "[foo]: /u\n")
         source.place(1, 0)
@@ -165,7 +165,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 1, offset: 1))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 1, offset: 1))
         editing.list.canvas.cut(nil)
         #expect(board.pasteboard.string(forType: .string) == ".\n\nT")
         #expect(Self.markdown(editing) == "Onewo.\n")
@@ -313,7 +313,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 4))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 4))
         editing.focused?.cut(nil)
         #expect(board.pasteboard.string(forType: .string) == "one")
         #expect(Self.markdown(editing) == "two\n\nnext\n")
@@ -329,7 +329,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 2, offset: 0), focus: DocumentPosition(index: 2, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 2, offset: 0), focus: DocumentPosition(index: 2, offset: 2))
         editing.focused?.cut(nil)
         #expect(Self.markdown(editing) == "| a | b |\n|---|---|\n| e | d |\n")
         editing.focused?.paste(nil)
@@ -349,13 +349,13 @@ extension EditorWindowTests {
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 23), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 23), focus: DocumentPosition(index: 1, offset: 2))
         editing.list.canvas.cut(nil)
         #expect(board.pasteboard.string(forType: .string) == "today\n\nNe")
         #expect(Self.markdown(editing) == "See <https://example.com>xt\n")
         editing.focused?.paste(nil)
         #expect(Self.markdown(editing) == source)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 23), focus: DocumentPosition(index: 0, offset: 29))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 23), focus: DocumentPosition(index: 0, offset: 29))
         editing.focused?.cut(nil)
         editing.focused?.pasteAsPlainText(nil)
         #expect(Self.markdown(editing) == source)
@@ -368,7 +368,7 @@ extension EditorWindowTests {
         let source = "```\ncode\n```\n\nSee [a](u).\n"
         let editing = Editing(source)
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 1, offset: 0))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 1, offset: 0))
         editing.list.engine.deleteSelection(named: "Delete")
         #expect(Self.markdown(editing) == source)
         #expect(!editing.controller.undoManager.canUndo)
@@ -379,7 +379,7 @@ extension EditorWindowTests {
         defer { typed.close() }
         typed.place(0, 5)
         typed.type("X")
-        typed.list.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 2, offset: 0))
+        typed.list.engine.select(anchor: DocumentPosition(index: 1, offset: 4), focus: DocumentPosition(index: 2, offset: 0))
         typed.list.typeOverSelection("y", event: nil)
         #expect(Self.markdown(typed) == "Para.X\n\n```\ncodey\n```\n\nSee [a](u).\n")
         typed.controller.undoManager.undo()
@@ -388,7 +388,7 @@ extension EditorWindowTests {
         // Empty code, selected with the break after it, goes.
         let empty = Editing("```\n```\n\nSee [a](u).\n")
         defer { empty.close() }
-        empty.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+        empty.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
         empty.list.engine.deleteSelection(named: "Delete")
         #expect(Self.markdown(empty) == "See [a](u).\n")
     }

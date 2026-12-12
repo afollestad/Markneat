@@ -419,11 +419,11 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     func selectBlock(_ sender: Any?) {
-        list?.selectBlock()
+        list?.engine.selectBlock()
     }
 
     func duplicate(_ sender: Any?) {
-        list?.duplicateBlocks()
+        list?.engine.duplicateBlocks()
     }
 
     override func performTextFinderAction(_ sender: Any?) {

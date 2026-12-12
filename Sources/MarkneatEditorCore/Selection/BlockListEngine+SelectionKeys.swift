@@ -48,7 +48,7 @@ extension BlockListEngine {
             stickyX = nil
         }
         let focus = movedFocus(from: selection.focus, by: move)
-        host.select(anchor: selection.anchor, focus: focus)
+        select(anchor: selection.anchor, focus: focus)
         reveal(index.firstItem(ofLeaf: focus.index))
         host.updateSelectionOverlay()
     }

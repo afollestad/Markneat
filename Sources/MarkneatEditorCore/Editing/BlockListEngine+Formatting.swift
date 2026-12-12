@@ -50,9 +50,9 @@ extension BlockListEngine {
             return
         }
         if let blocks {
-            host.selectBlocks(blocks)
+            selectBlocks(blocks)
         } else {
-            host.select(anchor: selection?.anchor ?? range.start, focus: selection?.focus ?? range.end)
+            select(anchor: selection?.anchor ?? range.start, focus: selection?.focus ?? range.end)
         }
     }
 
@@ -209,7 +209,7 @@ extension BlockListEngine {
             $0.setLink(string, in: offsets, at: range.start.index)
         }
         if committed {
-            host.select(anchor: range.start, focus: range.end)
+            select(anchor: range.start, focus: range.end)
         }
         return true
     }

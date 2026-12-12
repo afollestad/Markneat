@@ -15,7 +15,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 1)
         #expect(editing.controller.keyboard == .text)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 2))
         #expect(editing.window.firstResponder === editing.list.canvas)
         #expect(editing.controller.keyboard == .text)
 
@@ -60,10 +60,10 @@ extension EditorWindowTests {
         let blocks = EditorLimits.validatedBlocks + 1
         let editing = Editing(String(repeating: "Para.\n\n", count: blocks))
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: blocks - 1, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: blocks - 1, offset: 5))
         #expect(!Self.validates(#selector(MarkdownEditorActions.moveBlockUp(_:)), in: editing))
         #expect(!Self.validates(#selector(MarkdownEditorActions.moveBlockDown(_:)), in: editing))
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 5))
         #expect(!Self.validates(#selector(MarkdownEditorActions.moveBlockUp(_:)), in: editing))
         #expect(Self.validates(#selector(MarkdownEditorActions.moveBlockDown(_:)), in: editing))
         // None of them is a list item.

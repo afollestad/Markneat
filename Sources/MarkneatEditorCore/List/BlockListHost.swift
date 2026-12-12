@@ -77,12 +77,6 @@ package protocol BlockListHost: AnyObject {
     /// Runs `work` now, or, while a press in the list is followed, once it ends.
     func runAfterPress(_ work: @escaping () -> Void)
 
-    // Selection and the caret.
-    func selectBlocks(_ blocks: BlockSelection, revealing: Bool)
-    /// Selects from `anchor` to `focus`, offsets in what the views show: inside one editable block that holds a caret, as
-    /// that block's own selection with the keyboard; otherwise as `BlockListEngine.selection`, the canvas taking it.
-    func select(anchor: DocumentPosition, focus: DocumentPosition)
-
     // What's shown over the blocks.
     /// Floats `content` over the list at its fitting size, for `place(_:at:)` to frame.
     func showOverlay<Content: View>(_ content: Content) -> any ListOverlay
@@ -207,9 +201,5 @@ package protocol BlockTextHosting: AnyObject {
 extension BlockListHost {
     func hasKeyboard(_ view: any BlockTextHosting) -> Bool {
         keyboardView === view
-    }
-
-    package func selectBlocks(_ blocks: BlockSelection) {
-        selectBlocks(blocks, revealing: true)
     }
 }

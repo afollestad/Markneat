@@ -108,7 +108,7 @@ extension EditorWindowTests {
         blocks.place(0, 7)
         blocks.type(" ")
         Self.readBackAsSaved(blocks, leaf: 0)
-        blocks.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        blocks.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         blocks.list.canvas.setAccessibilitySelectedText("Z")
         #expect(DocumentText(blocks.document).text(ofLeaf: 0) == "Z")
     }

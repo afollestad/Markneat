@@ -16,7 +16,7 @@ extension BlockListView {
         _ = self.spelling.languageChanged()
         self.spelling.forgetChecks()
         for block in engine.mounted.values {
-            block.view.textBlock.followTextChecking(editable: block.view.textBlock.isEditable)
+            block.view.followTextChecking(editable: block.view.isEditable)
             checkSpelling(of: block.view.textBlock)
         }
     }
@@ -65,7 +65,7 @@ extension BlockListView {
         // Every block shown is checked again, this one too once it's among them (as it's shown, it may not be yet).
         if spelling.languageChanged() {
             spellingFileDidChange()
-            if engine.mounted.values.contains(where: { $0.view.textBlock === view }) {
+            if engine.mounted.values.contains(where: { $0.view === view }) {
                 return
             }
         }

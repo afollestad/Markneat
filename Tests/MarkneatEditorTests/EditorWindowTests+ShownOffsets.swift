@@ -128,7 +128,7 @@ extension EditorWindowTests {
     func aSelectionHeldThroughANewTextSizeKeepsItsText() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 1, offset: 2))
         editing.list.setTheme(EditorTheme(textSize: 16, accent: EditorWindowTests.accent))
         #expect(Self.view(editing, leaf: 0)?.string == "abc def ghi")
         #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 0, offset: 8))
@@ -141,7 +141,7 @@ extension EditorWindowTests {
     func aSelectionLeftThroughANewTextSizeKeepsItsText() throws {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 0, offset: 12))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 0, offset: 12))
         editing.window.makeFirstResponder(nil)
         editing.list.setTheme(EditorTheme(textSize: 16, accent: EditorWindowTests.accent))
         let view = try #require(Self.view(editing, leaf: 0))
@@ -175,7 +175,7 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: 0)?.string == "abc  def ghi")
         // From between the two spaces it shows.
         let selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 1, offset: 2))
-        editing.list.select(anchor: selection.anchor, focus: selection.focus)
+        editing.list.engine.select(anchor: selection.anchor, focus: selection.focus)
         editing.list.isEditable = false
         editing.list.isEditable = true
         #expect(Self.view(editing, leaf: 0)?.string == "abc  def ghi")
@@ -308,7 +308,7 @@ extension EditorWindowTests {
     func aBlockSelectedWholeTakesInAllItShows() {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         #expect(editing.list.findSelectedRange(orLastCaret: true) == NSRange(location: 0, length: 11))
         editing.list.engine.formatInline(.bold)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes).hasPrefix("**abc\ndef ghi**\n"))
@@ -322,7 +322,7 @@ extension EditorWindowTests {
         let editing = Self.droppedSpace("abc\ndef " + tail + "\n\nNext.\n", leaf: 0)
         defer { editing.close() }
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("abc  def ") == true)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 2))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 2))
         editing.list.engine.formatInline(.bold)
         let written = String(utf8: MarkdownSerializer.serialize(editing.document).bytes)
         #expect(written.hasPrefix("abc\n**def y"))
@@ -332,7 +332,7 @@ extension EditorWindowTests {
         let last = Self.droppedSpace("abc\ndef " + tail + "\n\nNext.\n", leaf: 0)
         defer { last.close() }
         let end = (Self.view(last, leaf: 0)?.string as NSString?)?.length ?? 0
-        last.list.select(anchor: DocumentPosition(index: 0, offset: end - 1), focus: DocumentPosition(index: 0, offset: end))
+        last.list.engine.select(anchor: DocumentPosition(index: 0, offset: end - 1), focus: DocumentPosition(index: 0, offset: end))
         last.list.engine.formatInline(.bold)
         #expect(String(utf8: MarkdownSerializer.serialize(last.document).bytes).hasSuffix("yy**y**\n\nNext.\n"))
     }
@@ -377,7 +377,7 @@ extension EditorWindowTests {
         editing.type(" ")
         // The save: the session's document re-based without the blank, the view's keeping it.
         session = MarkdownSerializer.serialize(session).document
-        editing.list.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
         #expect(editing.list.insertOverSelection("Replaced text"))
         #expect(PlainTextProjection.text(of: session.content(at: 0)) == "Replaced text")
     }

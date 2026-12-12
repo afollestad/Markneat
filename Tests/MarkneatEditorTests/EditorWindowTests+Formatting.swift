@@ -66,13 +66,13 @@ extension EditorWindowTests {
     func typingOverABareLinkLeavesNoLinkBehind() {
         let editing = Editing("See https://old.example now\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
         Self.typeEach("https://new.example", in: editing)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes) == "See https://new.example now\n")
         // Put in whole, an address takes the link along.
         let pasting = Editing("See https://old.example now\n")
         defer { pasting.close() }
-        pasting.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        pasting.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
         pasting.type("https://other.example")
         #expect(String(utf8: MarkdownSerializer.serialize(pasting.document).bytes) == "See <https://other.example> now\n")
     }
@@ -216,7 +216,7 @@ extension EditorWindowTests {
     func formatTogglesOverASelectionAndAtTheCaret() {
         let editing = Editing("Make this bold.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 0, offset: 9))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 0, offset: 9))
         editing.focused?.formatInline(Self.sender(EditorCommandTag.of(InlineFormat.bold)))
         #expect(editing.markdown == "Make **this** bold.\n")
         #expect(editing.focused?.selectedRange() == NSRange(location: 5, length: 4))
@@ -272,7 +272,7 @@ extension EditorWindowTests {
         #expect(editing.markdown.hasPrefix("Intro\n\n1. one\n2. two\n3. three\n"))
         Self.expectViewsMatchModel(editing)
         // Paragraph over a mixed selection changes the headings around a paragraph it leaves alone.
-        editing.list.selectBlocks(BlockSelection(anchor: 4, focus: 6))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 4, focus: 6))
         editing.list.engine.applyBlockStyle(.paragraph)
         #expect(editing.markdown.hasSuffix("A\n\nB\n\nC\n"))
         Self.expectViewsMatchModel(editing)
@@ -352,7 +352,7 @@ extension EditorWindowTests {
     func theLinkCardLinksTheSelection() throws {
         let editing = Editing("See the docs.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 12))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 12))
         editing.focused?.editLink(nil)
         let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("the docs", "https://docs.example")
@@ -402,7 +402,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://b.example", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 11))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 11))
         editing.focused?.paste(nil)
         #expect(editing.markdown == "A [link](https://a.example) [here](https://b.example).\n")
     }
@@ -432,7 +432,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://new.example", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: offset), focus: DocumentPosition(index: 0, offset: offset + length))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: offset), focus: DocumentPosition(index: 0, offset: offset + length))
         editing.focused?.paste(nil)
         #expect(editing.markdown == expected)
     }
@@ -450,7 +450,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://new.example", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
         editing.focused?.paste(nil)
         #expect(editing.markdown == "See https://new.example now\n")
     }
@@ -461,14 +461,14 @@ extension EditorWindowTests {
     func anAddressPastedOverABareLinksWordsLinksThem() {
         let editing = Editing("See https://old.example now\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 23))
         editing.type("docs")
         #expect(editing.markdown == "See [docs](https://old.example) now\n")
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://new.example", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 8))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 8))
         editing.focused?.paste(nil)
         #expect(editing.markdown == "See [docs](https://new.example) now\n")
     }

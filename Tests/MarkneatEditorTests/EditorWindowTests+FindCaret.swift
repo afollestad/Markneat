@@ -68,7 +68,7 @@ extension EditorWindowTests {
             client.selectedRanges = [NSValue(range: Self.match("ran", inLeaf: 0, editing))]
         } else {
             // Made backward, it stays so.
-            editing.list.select(anchor: DocumentPosition(index: 0, offset: 21), focus: DocumentPosition(index: 0, offset: 18))
+            editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 21), focus: DocumentPosition(index: 0, offset: 18))
         }
         let cat = Self.match("cat", inLeaf: 0, editing)
         #expect(client.shouldReplaceCharacters(inRanges: [NSValue(range: cat)], with: ["x"]))
@@ -120,7 +120,7 @@ extension EditorWindowTests {
         editing.type("!")
         #expect(editing.text(0) == "A dog! sat here.")
 
-        list.selectBlocks(BlockSelection(anchor: 1, focus: 2))
+        list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 2))
         let more = [Self.match("cat", inLeaf: 2, editing), Self.match("cat", inLeaf: 1, editing)]
         #expect(client.shouldReplaceCharacters(inRanges: more.map { NSValue(range: $0) }, with: ["owl", "owl"]))
         for range in more {

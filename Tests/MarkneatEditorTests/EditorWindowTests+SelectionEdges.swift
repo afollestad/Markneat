@@ -14,7 +14,7 @@ extension EditorWindowTests {
     func commandArrowsLeaveASelectionAcrossBlocks(toEnd: Bool) {
         let editing = Editing("First words.\n\nSecond words.\n\nThird words.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 1, offset: 4))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 1, offset: 4))
         #expect(editing.list.engine.selection != nil)
         let selector = toEnd ? #selector(NSResponder.moveToEndOfDocument(_:)) : #selector(NSResponder.moveToBeginningOfDocument(_:))
         editing.list.canvas.doCommand(by: selector)
@@ -22,7 +22,7 @@ extension EditorWindowTests {
         #expect(editing.caret == (toEnd ? DocumentPosition(index: 2, offset: 12) : DocumentPosition(index: 0, offset: 0)))
 
         // Blocks selected (Esc) go too, rather than stay selected off screen for the next key to delete.
-        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 1))
         editing.list.canvas.doCommand(by: selector)
         #expect(editing.list.engine.blockSelection == nil)
         #expect(editing.caret == (toEnd ? DocumentPosition(index: 2, offset: 12) : DocumentPosition(index: 0, offset: 0)))
@@ -34,7 +34,7 @@ extension EditorWindowTests {
     func escOnASelectionFromABlocksEndSelectsTheBlocksAfter(endOffset: Int, selected: Range<Int>) {
         let editing = Editing("First.\n\nSecond.\n\nThird.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: endOffset))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: endOffset))
         editing.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         #expect(editing.list.engine.blockSelection?.range == selected)
     }
@@ -46,7 +46,7 @@ extension EditorWindowTests {
         let editing = Self.droppedSpace("Intro.\n\nabc\ndef ghi\n\nNext.\n", leaf: 1)
         defer { editing.close() }
         #expect(Self.view(editing, leaf: 1)?.string == "abc  def ghi")
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 11), focus: DocumentPosition(index: 2, offset: 3))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 11), focus: DocumentPosition(index: 2, offset: 3))
         editing.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         #expect(editing.list.engine.blockSelection?.range == 1..<3)
     }
@@ -57,7 +57,7 @@ extension EditorWindowTests {
     func movingASelectionFromABlocksEndLeavesThatBlock() {
         let editing = Editing("First.\n\nSecond.\n\nThird.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 3))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 1, offset: 3))
         editing.list.engine.moveBlock(down: true)
         #expect(editing.markdown == "First.\n\nThird.\n\nSecond.\n")
         #expect(editing.list.engine.selection == nil)
@@ -92,7 +92,7 @@ extension EditorWindowTests {
     func aShiftDragUpFromBelowADividerWithNothingToExtendGoesFromIt() throws {
         let editing = Editing("Intro.\n\n---\n\nAfter words.\n")
         defer { editing.close() }
-        editing.list.selectBlocks(BlockSelection(anchor: 1, focus: 1))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 1, focus: 1))
         let below = try Self.belowTheDivider(in: editing)
         let into = try editing.point(0, 3)
         func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
@@ -135,7 +135,7 @@ extension EditorWindowTests {
         board.pasteboard.clearContents()
         board.pasteboard.setString("x", forType: .string)
         let end = DocumentPosition(index: 2, offset: editing.list.engine.length(ofLeaf: 2))
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: end)
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: end)
         editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "Intro\n\nx\n")
     }
@@ -160,7 +160,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("x", forType: .string)
-        editing.list.selectBlocks(BlockSelection(anchor: blocks.lowerBound, focus: blocks.upperBound))
+        editing.list.engine.selectBlocks(BlockSelection(anchor: blocks.lowerBound, focus: blocks.upperBound))
         editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == pasted)
     }

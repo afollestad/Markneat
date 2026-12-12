@@ -15,7 +15,7 @@ extension EditorWindowTests {
     /// bar takes no selection from the document then, as ⌘F showing it does (`selectFound`, which keeps its block).
     private static func selectThenFind(_ editing: Editing) throws {
         try Self.focusFindBar(editing)
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 1, offset: 1))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 1, offset: 1))
         try #require(editing.focused != nil)
         let bar = try #require(editing.list.findBarView)
         let search = try #require(Self.firstView(NSTextField.self, in: bar))

@@ -84,6 +84,15 @@ extension BlockListEngine {
         return line.location == glyph && aimedY < fragment.minY + view.textOrigin.y
     }
 
+    /// Whether a caret or selection end at `position`, found under `point` in the canvas, shows at a wrapped line's end
+    /// in its block's view.
+    package func isUpstream(at point: CGPoint, for position: DocumentPosition) -> Bool {
+        guard holdsCaret(position.index), let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
+            return false
+        }
+        return Self.isUpstream(Self.viewLocation(position.offset, in: view), aimedAtY: view.viewPoint(fromCanvas: point).y, in: view)
+    }
+
     /// The line fragment holding the caret at `location`, in the view.
     package func lineRect(at location: Int, in view: any BlockTextHosting) -> CGRect {
         guard let layoutManager = view.blockLayoutManager, layoutManager.numberOfGlyphs > 0 else {

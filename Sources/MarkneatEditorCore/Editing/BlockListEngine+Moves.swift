@@ -49,7 +49,7 @@ extension BlockListEngine {
         }
         let shift = landed.lowerBound - unit.range.lowerBound
         if blocks != nil {
-            host.selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
+            selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
         } else if let (anchor, focus) = selected {
             // An end at the start of the block after the unit, which the selection only reached (`selectedLeaves()`), stayed
             // put: the selection ends at the end of the unit, not at the start of the block now after it, which a divider
@@ -65,7 +65,7 @@ extension BlockListEngine {
             }
             let focus = moved(focus)
             reveal(index.firstItem(ofLeaf: focus.index))
-            host.select(anchor: moved(anchor), focus: focus)
+            select(anchor: moved(anchor), focus: focus)
         }
     }
 
@@ -181,14 +181,14 @@ extension BlockListEngine {
             return
         }
         guard lifted else {
-            host.selectBlocks(BlockSelection(anchor: drag.unit.range.lowerBound, focus: drag.unit.range.upperBound - 1))
+            selectBlocks(BlockSelection(anchor: drag.unit.range.lowerBound, focus: drag.unit.range.upperBound - 1))
             return
         }
         guard let target = drag.target, let document, !isInPlace(drag.unit, target, in: document),
               let landed = commitMove(drag.unit, to: target.slot, in: target.parent) else {
             return
         }
-        host.selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
+        selectBlocks(BlockSelection(anchor: landed.lowerBound, focus: landed.upperBound - 1))
     }
 
     /// Lets go of the lifted blocks without dropping them.

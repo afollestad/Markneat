@@ -189,7 +189,7 @@ extension EditorWindowTests {
         #expect(editing.list.engine.mounted[4]?.view.textBlock.host?.contentView.bounds.minX == 80)
 
         let end = (editing.text(4) as NSString).length
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 4, offset: end))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 4, offset: end))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "- item\n\nIntro.\n")
         editing.list.undo()
@@ -327,7 +327,7 @@ extension EditorWindowTests {
         let firstGone = sampled - 3
         let lastGone = sampled + 10 - 2
         let end = (editing.text(lastGone) as NSString).length
-        list.select(anchor: DocumentPosition(index: firstGone, offset: 0), focus: DocumentPosition(index: lastGone, offset: end))
+        list.engine.select(anchor: DocumentPosition(index: firstGone, offset: 0), focus: DocumentPosition(index: lastGone, offset: end))
         list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.text(sampled) == "r\(widest)\tthe widest cell of all")
         editing.place(sampled, 1)

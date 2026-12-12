@@ -317,7 +317,7 @@ extension EditorWindowTests {
     func aSelectionTakesRenderedHTMLWhole() {
         let editing = Editing("Intro.\n\n<p align=\"center\">Hi</p>\n\nAfter text.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 2, offset: 6))
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 2, offset: 6))
         #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "Intro.\n\n<p align=\"center\">Hi</p>\n\ntext.\n")
@@ -343,7 +343,7 @@ extension EditorWindowTests {
         func position(_ end: (Int, Int)) -> DocumentPosition {
             DocumentPosition(index: end.0, offset: end.1 < 0 ? editing.list.engine.length(ofLeaf: end.0) : end.1)
         }
-        editing.list.select(anchor: position(anchor), focus: position(focus), natively: false)
+        editing.list.engine.select(anchor: position(anchor), focus: position(focus), natively: false)
         editing.list.engine.deleteSelected()
         #expect(editing.markdown == expected)
         #expect(!MarkdownSerializer.serialize(editing.document).isReparsed)
@@ -361,7 +361,7 @@ extension EditorWindowTests {
     func typingOverRenderedHTMLTakesItsPlace(source: String, first: Int, last: Int, expected: String) {
         let editing = Editing(source)
         defer { editing.close() }
-        editing.list.select(
+        editing.list.engine.select(
             anchor: DocumentPosition(index: first, offset: 0),
             focus: DocumentPosition(index: last, offset: editing.list.engine.length(ofLeaf: last)),
             natively: false
@@ -397,7 +397,7 @@ extension EditorWindowTests {
         func shown(_ leaf: Int) throws -> String {
             try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock).string
         }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 2, offset: 4), natively: false)
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 2, offset: 4), natively: false)
         editing.list.engine.deleteSelected()
         #expect(editing.markdown == "```\nco\n```\n\n[docs](https://x.dev) now.\n")
         #expect(try shown(0) == "co")
@@ -417,7 +417,7 @@ extension EditorWindowTests {
     func typingOverCodeAndALinkedParagraphGoesIntoWhatsLeft() {
         let editing = Editing("Intro\n\n```\ncode\n```\n\nSee [docs](https://x.dev).\n\nOutro\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 2, offset: 4), natively: false)
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 2, offset: 4), natively: false)
         editing.list.typeOverSelection("X", event: nil)
         #expect(editing.markdown == "Intro\n\nX[docs](https://x.dev).\n\nOutro\n")
     }

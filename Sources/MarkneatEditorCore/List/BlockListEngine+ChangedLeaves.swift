@@ -92,7 +92,7 @@ extension BlockListEngine {
     }
 }
 
-/// `BlockListView.changedLeaves`: leaves `start..<shownEnd` of the old document to show afresh, then those whose list
+/// `BlockListEngine.changedLeaves`: leaves `start..<shownEnd` of the old document to show afresh, then those whose list
 /// alone changed, up to `relabeledEnd`, and the gaps of the new document's leaves (by index, in em) the relabeling changed.
 package struct ChangedLeaves {
     package let shownEnd: Int

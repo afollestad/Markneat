@@ -1,0 +1,55 @@
+import MarkneatKit
+
+/// Selecting: the list's own selection across blocks (`DocumentSelection`), and blocks selected whole.
+extension BlockListEngine {
+    /// Selects from `anchor` to `focus`, offsets in what the views show: in the block's own text view when both are in
+    /// one editable block and `natively` allows, `upstream` showing a caret at a wrapped line's end (a pointer aimed at
+    /// it), otherwise as `selection`, with the canvas taking the keyboard, its ends `snapped`.
+    package func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, upstream: Bool = false) {
+        blockSelection = nil
+        if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
+           let view = mounted[index.firstItem(ofLeaf: anchor.index)]?.view, view.isEditable {
+            host.giveKeyboard(to: view)
+            selection = nil
+            let anchorLocation = Self.viewLocation(anchor.offset, in: view)
+            let focusLocation = Self.viewLocation(focus.offset, in: view)
+            let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
+            view.selectText(range, upstream: upstream)
+            view.selectionAnchor = anchorLocation
+            return
+        }
+        let (anchor, focus) = rowsWhole(anchor: snapped(anchor), focus: snapped(focus))
+        selection = DocumentSelection(anchor: anchor, focus: focus)
+        collapseBlockSelections()
+        host.giveKeyboardToCanvas()
+    }
+
+    /// Selects `blocks` whole, scrolling the focus into view unless not `revealing` (blocks the person is looking at).
+    package func selectBlocks(_ blocks: BlockSelection, revealing: Bool = true) {
+        guard let document, blocks.range.upperBound <= document.leaves.count else {
+            return
+        }
+        host.commitMarkedText()
+        selection = nil
+        blockSelection = blocks
+        collapseBlockSelections()
+        host.giveKeyboardToCanvas()
+        if revealing {
+            reveal(index.firstItem(ofLeaf: blocks.focus))
+        }
+        host.updateSelectionOverlay()
+    }
+
+    /// Lets go of any block's own selection, which its text view would keep drawing (dimmed) over the list's: the
+    /// selection a drag or Shift-move started with before it left the block. So too one kept for a block whose view was
+    /// pooled (`keptPlace`), which it would show again as it scrolls back.
+    package func collapseBlockSelections() {
+        for block in mounted.values where block.view.textSelection.length > 0 {
+            block.view.selectText(NSRange(location: block.view.textSelection.location, length: 0))
+        }
+        if let kept = keptPlace {
+            let start = min(kept.anchor, kept.focus)
+            keptPlace = KeptPlace(block: kept.block, leaf: kept.leaf, anchor: start, focus: start)
+        }
+    }
+}

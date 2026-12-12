@@ -38,7 +38,7 @@ extension BlockListEngine {
             return
         }
         if blocks != nil {
-            host.selectBlocks(BlockSelection(anchor: styled.lowerBound, focus: styled.upperBound - 1))
+            selectBlocks(BlockSelection(anchor: styled.lowerBound, focus: styled.upperBound - 1))
         } else if styled.count == leaves.count {
             // The same blocks, their text as it was: the selection or caret stays where it was in it.
             let shift = styled.lowerBound - leaves.lowerBound
@@ -47,12 +47,12 @@ extension BlockListEngine {
             if start == end {
                 placeCaret(at: start)
             } else {
-                host.select(anchor: start, focus: end)
+                select(anchor: start, focus: end)
             }
         } else {
             let last = styled.upperBound - 1
             let end = DocumentPosition(index: last, offset: length(ofLeaf: last))
-            host.select(anchor: DocumentPosition(index: styled.lowerBound, offset: 0), focus: end)
+            select(anchor: DocumentPosition(index: styled.lowerBound, offset: 0), focus: end)
         }
     }
 

@@ -2,9 +2,7 @@ import AppKit
 import MarkneatEditorCore
 import MarkneatKit
 
-/// Selecting: the list's own selection across blocks (`DocumentSelection`), which the canvas draws and holds the
-/// keyboard for, and a drag makes (`BlockListView+SelectionDrag.swift`). A selection within one editable block stays
-/// that block's own.
+/// The selection on the Mac: the highlight the canvas draws, who hears it move, and Select All.
 extension BlockListView {
     // MARK: - Drawing
 
@@ -35,47 +33,7 @@ extension BlockListView {
         }
     }
 
-    // MARK: - Selecting
-
-    /// Selects from `anchor` to `focus`: in the block's own text view when both are in one editable block and `natively`
-    /// allows, with `affinity` (the start of the next line where a line wraps, unless a pointer aimed at the line
-    /// before), otherwise as the list's selection, with the canvas taking the keyboard, its ends `BlockListEngine.snapped`.
-    func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, affinity: NSSelectionAffinity = .downstream) {
-        engine.blockSelection = nil
-        if natively, isEditable, anchor.index == focus.index, engine.holdsCaret(anchor.index),
-           let view = engine.mounted[engine.index.firstItem(ofLeaf: anchor.index)]?.view.textBlock, view.isEditable {
-            if window?.firstResponder !== view {
-                window?.makeFirstResponder(view)
-            }
-            engine.selection = nil
-            let anchorLocation = BlockListEngine.viewLocation(anchor.offset, in: view)
-            let focusLocation = BlockListEngine.viewLocation(focus.offset, in: view)
-            let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
-            view.setSelectedRange(range, affinity: affinity, stillSelecting: false)
-            view.selectionAnchor = anchorLocation
-            return
-        }
-        let (anchor, focus) = engine.rowsWhole(anchor: engine.snapped(anchor), focus: engine.snapped(focus))
-        engine.selection = DocumentSelection(anchor: anchor, focus: focus)
-        collapseBlockSelections()
-        if window?.firstResponder !== canvas {
-            window?.makeFirstResponder(canvas)
-        }
-    }
-
-    /// Lets go of any block's own selection, which its text view would keep drawing (dimmed) over the list's: the
-    /// selection a drag or Shift-move started with before it left the block. So too one kept for a block whose view was
-    /// pooled (`BlockListEngine.keptPlace`), which it would show again as it scrolls back.
-    func collapseBlockSelections() {
-        for block in engine.mounted.values where block.view.textBlock.selectedRange().length > 0 {
-            let range = block.view.textBlock.selectedRange()
-            block.view.textBlock.setSelectedRange(NSRange(location: range.location, length: 0))
-        }
-        if let kept = engine.keptPlace {
-            let start = min(kept.anchor, kept.focus)
-            engine.keptPlace = KeptPlace(block: kept.block, leaf: kept.leaf, anchor: start, focus: start)
-        }
-    }
+    // MARK: - Hearing it move
 
     /// The caret or selection moved, in a block or across blocks: VoiceOver hears of it (the canvas is the text area it
     /// reads), and so does the app, whose status bar counts what's selected.
@@ -140,7 +98,10 @@ extension BlockListView {
         // Its last block mounted where it is, so the selection ends where that shows its text's end.
         reportingSelectionChange(AccessibilityTextChange(kind: .extend, granularity: .all)) {
             engine.mountingInPlace(ofLeaf: last) {
-                select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: engine.shownLength(ofLeaf: last)))
+                engine.select(
+                    anchor: DocumentPosition(index: 0, offset: 0),
+                    focus: DocumentPosition(index: last, offset: engine.shownLength(ofLeaf: last))
+                )
             }
         }
     }

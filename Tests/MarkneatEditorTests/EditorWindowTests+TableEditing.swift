@@ -24,7 +24,7 @@ extension EditorWindowTests {
     func linksAndTypedMarkdownWorkInACell() throws {
         let editing = Editing("| Name | Site |\n| - | - |\n| apples | shop |\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 2, offset: 7), focus: DocumentPosition(index: 2, offset: 11))
+        editing.list.engine.select(anchor: DocumentPosition(index: 2, offset: 7), focus: DocumentPosition(index: 2, offset: 11))
         editing.list.engine.editLink()
         let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("shop", "https://shop.example")
@@ -40,14 +40,14 @@ extension EditorWindowTests {
         #expect(editing.list.engine.isLinkCardPassive)
         editing.list.engine.closeLinkCard()
 
-        editing.list.select(anchor: DocumentPosition(index: 2, offset: 3), focus: DocumentPosition(index: 2, offset: 9))
+        editing.list.engine.select(anchor: DocumentPosition(index: 2, offset: 3), focus: DocumentPosition(index: 2, offset: 9))
         #expect(editing.list.engine.linkableLeaf() == nil)
 
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://apples.example", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 2, offset: 0), focus: DocumentPosition(index: 2, offset: 6))
+        editing.list.engine.select(anchor: DocumentPosition(index: 2, offset: 0), focus: DocumentPosition(index: 2, offset: 6))
         editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "| Name | Site |\n| - | - |\n| [apples](https://apples.example) | [store](https://shop.example) |\n")
 
@@ -95,7 +95,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://new.example", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 26))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 26))
         editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "| apples | https://new.example |\n| - | - |\n")
     }

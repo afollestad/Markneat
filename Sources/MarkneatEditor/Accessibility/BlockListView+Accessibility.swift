@@ -80,7 +80,7 @@ extension BlockListView {
             return
         }
         if let selection = engine.selection {
-            select(anchor: selection.anchor, focus: selection.focus)
+            engine.select(anchor: selection.anchor, focus: selection.focus)
             return
         }
         if engine.blockSelection != nil {
@@ -90,7 +90,7 @@ extension BlockListView {
         if let block = engine.keyboardBlock, engine.item(of: block) != nil,
            block.frameInList.maxY > engine.visibleTop, block.frameInList.minY < contentView.bounds.maxY {
             if block.isEditable {
-                window?.makeFirstResponder(block.textBlock)
+                giveKeyboard(to: block)
             } else if let caret = engine.caretPosition(in: block) {
                 // A rendered block, which shows its source again for the caret.
                 engine.placeCaretOrTakeKeyboard(at: caret)
@@ -102,11 +102,11 @@ extension BlockListView {
         // its text (a rendered block would show its source instead, the reader's place moving).
         let item = engine.index.item(at: Double(engine.visibleTop - engine.columnGeometry().top))
         guard isEditable, window?.firstResponder === canvas, engine.holdsCaret(engine.index.leaf(ofItem: item)),
-              let view = engine.mounted[item]?.view.textBlock else {
+              let view = engine.mounted[item]?.view else {
             return
         }
-        let top = view.convert(NSPoint(x: view.textContainerOrigin.x, y: engine.visibleTop), from: canvas)
-        engine.restoreCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: item), offset: view.characterIndexForInsertion(at: top)))
+        let top = view.viewPoint(fromCanvas: CGPoint(x: view.textOrigin.x, y: engine.visibleTop))
+        engine.restoreCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: item), offset: view.insertionIndex(at: top)))
     }
 
     /// Selects `range` of the text, or puts the caret at its start, as VoiceOver asks (a heading the rotor found).
@@ -129,7 +129,7 @@ extension BlockListView {
         // view shows it: a space or two along from the model's text, when it shows spaces a save dropped. A block can be
         // mounted off screen, kept for a selection's end; one partly on screen stays where it is.
         let item = engine.index.firstItem(ofLeaf: start.index)
-        if engine.mounted[item].map({ !contentView.bounds.intersects($0.view.textBlock.frameInList) }) ?? true {
+        if engine.mounted[item].map({ !contentView.bounds.intersects($0.view.frameInList) }) ?? true {
             engine.reveal(item)
         }
         if range.length == 0 {
@@ -139,7 +139,7 @@ extension BlockListView {
             // Empty once clamped to the document's end, it's empty where that shows (`selectFound`).
             engine.mountingInPlace(ofLeaf: end.index) {
                 let shownStart = engine.shownPosition(ofModel: start)
-                select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofModel: end, endingRange: true))
+                engine.select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofModel: end, endingRange: true))
             }
         }
     }
@@ -296,8 +296,8 @@ extension BlockListView {
         let item = engine.index.item(at: Double(local.y - engine.columnGeometry().top))
         let leafIndex = engine.index.leaf(ofItem: item)
         var offset = 0
-        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
-            let shown = BlockListEngine.modelOffset(view.characterIndexForInsertion(at: view.convert(local, from: canvas)), in: view)
+        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view {
+            let shown = BlockListEngine.modelOffset(view.insertionIndex(at: view.viewPoint(fromCanvas: local)), in: view)
             offset = engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
         }
         return accessibilityCharacterRange(at: DocumentText(document).start(ofLeaf: leafIndex) + offset)

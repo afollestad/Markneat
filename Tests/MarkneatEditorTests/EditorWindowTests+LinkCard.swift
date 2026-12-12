@@ -113,7 +113,7 @@ extension EditorWindowTests {
         let paragraphs = (0..<80).map { "Paragraph \($0)." }.joined(separator: "\n\n")
         let editing = Editing("See the docs here.\n\n\(paragraphs)\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 12))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 12))
         editing.list.engine.editLink()
         try editing.settleLinkCard()
         editing.list.engine.scroll(toLeaf: 60)
@@ -171,7 +171,7 @@ extension EditorWindowTests {
         let tall = Editing("\(words)last\n\nAfter.\n")
         defer { tall.close() }
         let end = words.utf16.count + 4
-        tall.list.select(anchor: DocumentPosition(index: 0, offset: end - 4), focus: DocumentPosition(index: 0, offset: end))
+        tall.list.engine.select(anchor: DocumentPosition(index: 0, offset: end - 4), focus: DocumentPosition(index: 0, offset: end))
         tall.list.engine.editLink()
         try tall.settleLinkCard()
         tall.list.engine.scroll(toLeaf: 0)

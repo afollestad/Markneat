@@ -1,6 +1,6 @@
 import MarkneatKit
 
-/// Keys over blocks selected whole.
+/// Blocks selected whole: Edit ▸ Select Block and Duplicate, and the keys over them.
 extension BlockListEngine {
     /// Esc with the list's selection: the blocks it shows selected in (`selectedLeaves()`) become the selection. Returns
     /// whether there was one.
@@ -8,7 +8,7 @@ extension BlockListEngine {
         guard selection != nil, let leaves = selectedLeaves() else {
             return false
         }
-        host.selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
+        selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
         return true
     }
 
@@ -21,9 +21,9 @@ extension BlockListEngine {
         switch command {
         case .moveUp, .moveDown:
             let focus = min(max(blocks.focus + (command == .moveUp ? -1 : 1), 0), last)
-            host.selectBlocks(BlockSelection(anchor: focus, focus: focus))
+            selectBlocks(BlockSelection(anchor: focus, focus: focus))
         case .extend(.line(let forward)):
-            host.selectBlocks(BlockSelection(anchor: blocks.anchor, focus: min(max(blocks.focus + (forward ? 1 : -1), 0), last)))
+            selectBlocks(BlockSelection(anchor: blocks.anchor, focus: min(max(blocks.focus + (forward ? 1 : -1), 0), last)))
         case .deleteBackward, .deleteForward:
             deleteBlocks(named: "Delete")
         case .newline:
@@ -77,5 +77,29 @@ extension BlockListEngine {
         }
         let target = min(range.lowerBound, document.leaves.count - 1)
         placeCaret(nearest: DocumentPosition(index: target, offset: range.lowerBound < document.leaves.count ? 0 : Int.max), backward: true)
+    }
+
+    /// Edit ▸ Select Block: the blocks the selection or caret is in (`selectedLeaves()`).
+    package func selectBlock() {
+        guard blockSelection == nil, let leaves = selectedLeaves() else {
+            return
+        }
+        selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
+    }
+
+    /// Edit ▸ Duplicate: copies of the selected blocks go below them (`DocumentEdit.duplicate`), and become the
+    /// selection.
+    package func duplicateBlocks() {
+        guard isEditable, let blocks = blockSelection else {
+            host.beep()
+            return
+        }
+        var copies: Range<Int>?
+        let landed = commitStructural(touching: blocks.range.lowerBound, named: "Duplicate", blocks: blocks) {
+            copies = $0.duplicate(blocks.range)
+        }
+        if landed, let copies, !copies.isEmpty {
+            selectBlocks(BlockSelection(anchor: copies.lowerBound, focus: copies.upperBound - 1))
+        }
     }
 }

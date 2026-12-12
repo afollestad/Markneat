@@ -15,7 +15,7 @@ extension EditorWindowTests {
         let editing = Editing(source)
         defer { editing.close() }
         let selection = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
-        editing.list.select(anchor: selection.anchor, focus: selection.focus)
+        editing.list.engine.select(anchor: selection.anchor, focus: selection.focus)
         switch key {
         case "return":
             editing.sendReturn([])
@@ -40,7 +40,7 @@ extension EditorWindowTests {
     func undoMemoryCountsAKeyOverASelectionAsOneGroup() {
         let editing = Editing("Alpha beta.\n\nGamma delta.\n")
         defer { editing.close() }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         editing.sendReturn([])
         editing.list.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
         (editing.window.firstResponder as? TextBlockView)?.insertText("x", replacementRange: NSRange(location: 0, length: 0))
@@ -82,7 +82,7 @@ extension EditorWindowTests {
         list.setDocument(MarkdownParser.parse(SourceBuffer("Alpha beta.\n\nGamma delta.\n")))
         window.layoutIfNeeded()
         list.tile()
-        list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
+        list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         window.onMove = { controller.resetUndo() }
         list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(controller.undoManager.groupingLevel == 0)
@@ -106,7 +106,7 @@ extension EditorWindowTests {
         let range = (context.attributedString.string as NSString).range(of: "One para")
         #expect(session.replace(range, in: context, with: NSAttributedString(string: "First")) != nil)
         let rewritten = editing.markdown
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 3))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 3))
         editing.sendReturn([])
         editing.list.undo()
         #expect(editing.markdown == rewritten)
@@ -118,7 +118,7 @@ extension EditorWindowTests {
         let editing = Editing("Alpha beta.\n\nGamma delta.\n")
         defer { editing.close() }
         editing.controller.commit = { _, _ in nil }
-        editing.list.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 5), focus: DocumentPosition(index: 1, offset: 5))
         editing.sendReturn([])
         #expect(!editing.controller.undoManager.canUndo)
     }
@@ -154,7 +154,7 @@ extension EditorWindowTests {
     func deletingAnItemsFirstLineLeavesNoEmptyMarker(_ example: ItemDelete) {
         let editing = Editing(example.source)
         defer { editing.close() }
-        editing.list.select(anchor: example.start, focus: example.end)
+        editing.list.engine.select(anchor: example.start, focus: example.end)
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == example.expected)
         #expect(MarkdownParser.parse(SourceBuffer(example.expected)).leaves.count == editing.document.leaves.count)
@@ -282,19 +282,19 @@ extension EditorWindowTests {
 
         let escaped = Editing(source)
         defer { escaped.close() }
-        escaped.list.select(anchor: reaching.anchor, focus: reaching.focus)
+        escaped.list.engine.select(anchor: reaching.anchor, focus: reaching.focus)
         escaped.list.canvas.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         #expect(escaped.list.engine.blockSelection?.range == 0..<1)
 
         let selected = Editing(source)
         defer { selected.close() }
-        selected.list.select(anchor: reaching.anchor, focus: reaching.focus)
-        selected.list.selectBlock()
+        selected.list.engine.select(anchor: reaching.anchor, focus: reaching.focus)
+        selected.list.engine.selectBlock()
         #expect(selected.list.engine.blockSelection?.range == 0..<1)
 
         let styled = Editing(source)
         defer { styled.close() }
-        styled.list.select(anchor: reaching.anchor, focus: reaching.focus)
+        styled.list.engine.select(anchor: reaching.anchor, focus: reaching.focus)
         styled.list.engine.applyBlockStyle(.heading(1))
         #expect(styled.markdown == "# One.\n\nTwo.\n\nThree.\n")
     }
