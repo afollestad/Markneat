@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The line under the open file: how many words it has, and how many of them are selected while the rendered view has

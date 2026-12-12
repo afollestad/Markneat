@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {

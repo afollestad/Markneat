@@ -1,6 +1,7 @@
 import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// Picks the tags the sidebar lists only notes carrying all of, in a popover that stays open between picks, as a menu

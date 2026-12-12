@@ -3,6 +3,7 @@ import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
 import MarkneatTestSupport
+@testable import MarkneatUI
 import PDFKit
 import SwiftUI
 import Testing

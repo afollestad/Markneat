@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import MarkneatKit
+import MarkneatUI
 
 /// The scenes `scripts/screenshots.sh` captures and `scripts/run.sh --demo` opens. `scripts/lib/demo.sh` lists them
 /// too (`demo_scenes`), and `DemoModeTests` keeps the two lists the same.

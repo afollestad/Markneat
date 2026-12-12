@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 
 /// Drags AppKit runs over the list rather than the list's own: files from Finder or another app, and items dragged
 /// from another window's sidebar, or out of this one's list and back. The monitor's view takes them

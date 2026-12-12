@@ -1,5 +1,6 @@
 @testable import MarkneatKit
 import MarkneatTestSupport
+@testable import MarkneatUI
 import SwiftUI
 import Synchronization
 import Testing

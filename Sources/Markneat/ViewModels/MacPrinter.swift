@@ -2,6 +2,7 @@ import AppKit
 import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 
 /// Prints through AppKit's print operations on the paper Page Setup chose.
 @MainActor

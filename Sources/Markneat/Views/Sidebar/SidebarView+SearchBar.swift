@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatUI
 import SwiftUI
 
 /// The sidebar's search field and tag filter, in a row of their own above the files, then the tags filtered by:

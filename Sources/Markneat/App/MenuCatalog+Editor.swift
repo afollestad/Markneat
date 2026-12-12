@@ -1,6 +1,7 @@
 import AppKit
 import MarkneatEditor
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The Format and Insert commands as the editors take them: each an action down the responder chain, to whichever
@@ -40,14 +41,6 @@ extension MenuCommand {
         case .moveBlockDown: return (#selector(MarkdownFormattingActions.moveBlockDown(_:)), 0)
         case .exitCodeBlock: return (#selector(MarkdownEditorActions.exitCodeBlock(_:)), 0)
         default: return nil
-        }
-    }
-
-    /// Whether source mode answers the command too, as against only the rendered view (`MarkdownEditorActions`).
-    var reachesSource: Bool {
-        switch self {
-        case .selectBlock, .duplicate, .exitCodeBlock: false
-        default: true
         }
     }
 
@@ -141,6 +134,21 @@ final class CommandSender: NSObject, NSValidatedUserInterfaceItem {
     init(action: Selector, tag: Int) {
         self.action = action
         self.tag = tag
+    }
+}
+
+extension MenuCommand {
+    /// The find bar action a Find command performs (`NSTextFinder.Action`), sent as its sender's tag the way AppKit's own
+    /// Find items send it, so the rendered view and source mode's text view both answer it.
+    var finderAction: NSTextFinder.Action? {
+        switch self {
+        case .find: .showFindInterface
+        case .findAndReplace: .showReplaceInterface
+        case .findNext: .nextMatch
+        case .findPrevious: .previousMatch
+        case .useSelectionForFind: .setSearchString
+        default: nil
+        }
     }
 }
 

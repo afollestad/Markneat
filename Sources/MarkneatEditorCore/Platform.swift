@@ -52,6 +52,15 @@ extension PlatformColor {
     nonisolated static func srgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> PlatformColor {
         PlatformColor(srgbRed: red, green: green, blue: blue, alpha: 1)
     }
+
+    /// The color as it resolves in the light or dark appearance.
+    func cgColor(dark: Bool) -> CGColor {
+        var resolved = cgColor
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            resolved = cgColor
+        }
+        return resolved
+    }
 }
 
 extension View {
@@ -204,6 +213,10 @@ extension PlatformColor {
 
     nonisolated static func srgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> UIColor {
         UIColor(red: red, green: green, blue: blue, alpha: 1)
+    }
+
+    func cgColor(dark: Bool) -> CGColor {
+        resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).cgColor
     }
 }
 

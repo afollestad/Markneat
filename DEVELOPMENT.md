@@ -34,7 +34,8 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Sources/MarkneatKitMac` | What only the Mac app runs: the updater, the FSEvents workspace monitor, and the iCloud entitlement and provisioning profile checks |
 | `Sources/MarkneatEditorCore` | What both apps' editors share: the block list's engine (state, tiling, commits, typing, undo, and the keys, as `EditorCommand`s) and `EditorController`, rendering blocks, measuring and estimating their heights, tables, pagination, images, rich-text copies, the link card and slash menu, and source mode's controller and coloring; it builds for iOS too |
 | `Sources/MarkneatEditor` | The Mac's block-list editor views (TextKit 1 per block), source mode's text view, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
-| `Sources/Markneat` | The app: lifecycle, view models, and views |
+| `Sources/MarkneatUI` | What both apps' windows share: the workspace window's, document's, Settings', and iCloud's view models, the services they reach, and the menu catalog; it builds for iOS too |
+| `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, likewise |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/benchmark.sh` runs |

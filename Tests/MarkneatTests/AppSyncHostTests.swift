@@ -1,6 +1,7 @@
 import Foundation
 @testable import MarkneatKit
 import MarkneatTestSupport
+@testable import MarkneatUI
 import Testing
 
 @testable import Markneat

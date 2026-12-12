@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The notes carrying every tag filtered by, flat, each with its folder.

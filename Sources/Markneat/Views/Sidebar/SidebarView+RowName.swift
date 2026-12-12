@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// A sidebar row's name, renamed in place: while the model renames the row, a field stands in for the label. Return or

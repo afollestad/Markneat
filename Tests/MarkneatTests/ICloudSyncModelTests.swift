@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatTestSupport
+@testable import MarkneatUI
 import Testing
 
 @testable import Markneat
@@ -136,7 +137,7 @@ struct ICloudSyncModelTests {
         model.openICloudSettings()
         model.showBackup()
 
-        #expect(app.system.opened == [ICloudSyncModel.iCloudSettingsURL].compactMap { $0 })
+        #expect(app.system.openedICloudSettings == 1)
         let backup = try #require(model.backupDirectory)
         #expect(app.system.revealed == [[backup]])
         #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("Workspaces/Notes").path))

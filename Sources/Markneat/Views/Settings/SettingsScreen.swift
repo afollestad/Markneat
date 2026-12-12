@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The Settings window's content. Wide windows list the pages in a full-height sidebar; narrow ones switch to a

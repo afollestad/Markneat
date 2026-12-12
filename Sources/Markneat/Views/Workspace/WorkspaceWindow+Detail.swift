@@ -1,6 +1,7 @@
 import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The open file, or what stands in for it: nothing open, a file another window has, or one still loading or unable to

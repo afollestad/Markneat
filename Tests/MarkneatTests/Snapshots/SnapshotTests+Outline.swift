@@ -1,6 +1,7 @@
 import AppKit
 @testable import MarkneatKit
 import MarkneatTestSupport
+@testable import MarkneatUI
 import SwiftUI
 import Testing
 

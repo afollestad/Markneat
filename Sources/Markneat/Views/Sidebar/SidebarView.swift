@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The workspace's folders and Markdown files, with the iCloud workspaces and Open menus in its footer. Selection,
@@ -156,14 +157,6 @@ struct SidebarView: View {
         }
         drag.listHost.focusTable()
     }
-}
-
-/// How the sidebar's list asks for the keyboard (`WorkspaceWindowModel.wantsListFocus`).
-enum SidebarListFocus: Equatable {
-    /// Only if nothing has it, as a Quick Open pick's file would take it.
-    case ifFree
-    /// From whatever has it but a rename's field or Quick Open, so Edit ▸ Undo reaches the step a drop registered.
-    case always
 }
 
 /// A folder's rows, each followed by its own children while it's open.

@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// Quick Open (File ▸ Quick Open…, ⇧⌘O): a field over the window that finds the workspace's files by fuzzy name, the

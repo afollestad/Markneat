@@ -1,35 +1,7 @@
 import AppKit
+import MarkneatUI
 
-/// What the share sheet offers beside macOS's own ways to share a note.
-enum SharingExtra: Hashable {
-    /// Sharing with people, which the note's workspace can't do now, for the reason given.
-    case unavailable(String)
-    case exportPDF
-    case exportHTML
-
-    var title: String {
-        switch self {
-        case .unavailable: "Share with People…"
-        case .exportPDF: "Export as PDF…"
-        case .exportHTML: "Export as HTML…"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .unavailable: "person.2"
-        case .exportPDF: "doc.richtext"
-        case .exportHTML: "globe"
-        }
-    }
-}
-
-/// Where the share sheet opens: the toolbar item clicked, found under the click, as SwiftUI hands a toolbar button's
-/// action no view of its own.
-struct SharingAnchor {
-    weak var view: NSView?
-    let rect: NSRect
-
+extension SharingAnchor {
     /// What `event` clicked, read as it's handled, before the pointer moves on; `nil` for a press without the pointer,
     /// as from VoiceOver.
     static func clicked(by event: NSEvent?) -> SharingAnchor? {
@@ -41,7 +13,7 @@ struct SharingAnchor {
         if let hit = frame.hitTest(point), hit.bounds.width < 80 {
             return SharingAnchor(view: hit, rect: hit.bounds)
         }
-        return SharingAnchor(view: frame, rect: NSRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2))
+        return SharingAnchor(view: frame, rect: CGRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2))
     }
 }
 

@@ -2,6 +2,7 @@ import CoreText
 import Foundation
 import MarkneatKit
 import MarkneatTestSupport
+@testable import MarkneatUI
 import Observation
 import Synchronization
 import Testing

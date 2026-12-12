@@ -1,6 +1,7 @@
 import AppKit
 import MarkneatEditor
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 extension FocusedValues {

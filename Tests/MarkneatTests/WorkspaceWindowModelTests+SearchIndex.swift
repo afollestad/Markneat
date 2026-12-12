@@ -3,6 +3,7 @@ import Foundation
 import MarkneatEditorCore
 @testable import MarkneatKit
 import MarkneatTestSupport
+@testable import MarkneatUI
 import Testing
 
 @testable import Markneat

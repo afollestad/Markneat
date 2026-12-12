@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatUI
 
 /// What the Mac app alone asks of macOS.
 @MainActor

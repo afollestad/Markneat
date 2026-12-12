@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The iCloud Workspaces menu and the Open menu, under the sidebar.

@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// What the sidebar's search found, in place of the files while the field holds something: each file with matches,

@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The open note's share in its status bar, when it's shared either way: whom it's shared with or by, and who edited it

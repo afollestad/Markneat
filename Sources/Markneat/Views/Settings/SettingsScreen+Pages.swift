@@ -2,6 +2,7 @@ import AppKit
 import MarkneatEditor
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 struct AppearanceSettingsPage: View {

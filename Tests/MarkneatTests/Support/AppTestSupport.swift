@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+@testable import MarkneatUI
 import Observation
 import UniformTypeIdentifiers
 @testable import MarkneatKit
@@ -14,6 +15,7 @@ import MarkneatTestSupport
 final class FakeSystem: MacSystem {
     var revealed: [[URL]] = []
     var opened: [URL] = []
+    var openedICloudSettings = 0
     var itemsToOpen: [URL] = []
     var isDefaultMarkdownApp = false
     var madeDefault = false
@@ -34,6 +36,10 @@ final class FakeSystem: MacSystem {
 
     func openExternally(_ url: URL) {
         opened.append(url)
+    }
+
+    func openICloudSettings() {
+        openedICloudSettings += 1
     }
 
     func chooseItemsToOpen() async -> [URL] {

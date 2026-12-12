@@ -1,5 +1,6 @@
 import MarkneatEditor
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// The outline inspector (View ▸ Show Outline, ⌥⌘I): the open file's headings, indented by level, each taking the file

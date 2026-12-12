@@ -25,7 +25,8 @@ let package = Package(
     products: [
         .executable(name: "Markneat", targets: ["Markneat"]),
         .library(name: "MarkneatKit", targets: ["MarkneatKit"]),
-        .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"])
+        .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"]),
+        .library(name: "MarkneatUI", targets: ["MarkneatUI"])
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-cmark.git", exact: "0.9.0"),
@@ -61,9 +62,16 @@ let package = Package(
             exclude: guidanceFiles(in: ""),
             swiftSettings: mainActorByDefault
         ),
+        // The view models both apps share; its one `#if os` lives in `Platform.swift`.
+        .target(
+            name: "MarkneatUI",
+            dependencies: ["MarkneatKit", "MarkneatEditorCore"],
+            exclude: guidanceFiles(in: "ViewModels"),
+            swiftSettings: mainActorByDefault
+        ),
         .executableTarget(
             name: "Markneat",
-            dependencies: ["MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor"],
+            dependencies: ["MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor", "MarkneatUI"],
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
@@ -123,6 +131,7 @@ let package = Package(
             name: "MarkneatTests",
             dependencies: [
                 "Markneat",
+                "MarkneatUI",
                 "MarkneatKit",
                 "MarkneatKitMac",
                 "MarkneatTestSupport",

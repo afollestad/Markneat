@@ -1,4 +1,5 @@
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// A workspace window: the sidebar of its files, and the open file beside it. Titled with the open file's front matter

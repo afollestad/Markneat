@@ -1,4 +1,5 @@
 import MarkneatEditor
+@testable import MarkneatUI
 import ObjectiveC
 import SwiftUI
 import Testing

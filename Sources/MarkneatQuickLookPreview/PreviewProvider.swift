@@ -31,8 +31,8 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
         return ExportStyle.Accent(light: hex(color, in: .aqua), dark: hex(color, in: .darkAqua))
     }()
 
-    /// `color` in `appearance`, as `#rrggbb`: as `MarkneatEditor` resolves a theme's accent for an export, which this
-    /// target doesn't link.
+    /// `color` in `appearance`, as `#rrggbb`: as `ExportStyle.Accent.init(_:)` resolves a theme's accent for an export,
+    /// in `MarkneatEditorCore`, which this target doesn't link.
     private static func hex(_ color: NSColor, in appearance: NSAppearance.Name) -> String {
         var resolved: NSColor?
         NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {

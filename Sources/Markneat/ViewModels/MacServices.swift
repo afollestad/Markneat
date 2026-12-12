@@ -1,6 +1,7 @@
 import AppKit
 import MarkneatKit
 import MarkneatKitMac
+import MarkneatUI
 import SystemConfiguration
 
 /// What only the Mac app has, beside the `AppServices` both apps share.
@@ -61,6 +62,7 @@ final class MacServices {
             machine: machine,
             profileExpiry: { ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL) },
             printer: printer,
+            editorContextMenu: EditorContextMenu.items,
             installedFonts: InstalledFonts(center: fontChanges),
             clock: clock,
             tagClock: tagClock,

@@ -2,6 +2,7 @@
 import AppKit
 import MarkneatEditor
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// A debug launch into one of the website's demo scenes, read from the launch arguments `-DemoScene <scene>`,
@@ -60,6 +61,8 @@ struct DemoMode {
         // Captures show excerpts, the same on every Mac, and never wait on the model.
         let mac = MacServices(profile: profile, system: system, summarizer: UnavailableSummarizer())
         let services = mac.services
+        // Only locked: an open demo's sidebar would lose the keyboard on every file it opens.
+        services.demo = DemoWindows(showsImageHandle: scene == .editing, focusesEditor: isLocked)
         // Underlined place names would mark every capture.
         services.settings.update { $0.checksSpelling = false }
         do {

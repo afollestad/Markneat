@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatKit
+@testable import MarkneatUI
 import Observation
 import MarkneatTestSupport
 import Testing

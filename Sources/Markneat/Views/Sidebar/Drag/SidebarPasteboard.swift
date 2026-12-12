@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 
 extension NSPasteboard.PasteboardType {
     /// A sidebar item this app is dragging (`SidebarDraggedItem`), beside its file URL.

@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 import UniformTypeIdentifiers
 
 /// The real macOS.
@@ -13,6 +14,14 @@ final class LiveSystem: MacSystem {
 
     func openExternally(_ url: URL) {
         NSWorkspace.shared.open(url)
+    }
+
+    /// The Apple Account pane's iCloud section. A macOS that doesn't know the anchor still opens Apple Account, one click
+    /// from iCloud.
+    func openICloudSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings?iCloud") {
+            openExternally(url)
+        }
     }
 
     func chooseImages() async -> [URL] {

@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatUI
 import SwiftUI
 
 /// A file, or a folder followed by its children while it's open. A folder is a row of its own rather than a
