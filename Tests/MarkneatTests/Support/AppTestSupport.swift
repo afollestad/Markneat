@@ -106,7 +106,7 @@ final class FakeSystem: MacSystem {
         defaultAppNotices.append("failed: \(reason)")
     }
 
-    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool {
         orphanSituations.append(situation)
         return orphanAnswers.isEmpty ? false : orphanAnswers.removeFirst()
     }
@@ -130,7 +130,7 @@ final class FakeSystem: MacSystem {
 
     let stopSharing = StopSharingAsked()
 
-    func askToStopSharing(_ message: String, detail: String) -> Bool {
+    func askToStopSharing(_ message: String, detail: String) async -> Bool {
         stopSharing.questions.append(StopSharingAsked.Question(message: message, detail: detail))
         stopSharing.whileAsking?()
         return stopSharing.answer

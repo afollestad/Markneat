@@ -25,7 +25,7 @@ struct WorkspaceNameSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.headline)
-            Text("iCloud workspaces live inside Markneat. Each opens in a window of its own.")
+            Text(["iCloud workspaces live inside Markneat.", PlatformWords.workspaceWindows].compactMap(\.self).joined(separator: " "))
                 .font(.callout)
                 .foregroundStyle(.secondary)
             TextField("Name", text: $name)

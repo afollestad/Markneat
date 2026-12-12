@@ -32,7 +32,7 @@ package final class AppLifecycle {
     package func resolveOrphaned(_ session: DocumentSession) async {
         while session.hasUnsavedChanges {
             let situation = Self.situation(of: session)
-            let saving = services.system.askAboutOrphanedEdits(fileName: session.url.lastPathComponent, situation: situation)
+            let saving = await services.system.askAboutOrphanedEdits(fileName: session.url.lastPathComponent, situation: situation)
             // Nothing saves a read-only file's edits, whatever the answer.
             guard saving, situation != .readOnly else {
                 await services.sessions.release(session, by: services.appOwner, discardingChanges: true)

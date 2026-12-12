@@ -181,7 +181,7 @@ package enum SettingsControlHorizontalSizing {
     case intrinsicInline
 }
 
-/// A row's explanation, behind an info glyph: shown on hover, and read by VoiceOver.
+/// A row's explanation, behind an info glyph: shown on hover or tap, and read by VoiceOver.
 private struct SettingsHelpIcon: View {
     let text: String
 
@@ -192,5 +192,6 @@ private struct SettingsHelpIcon: View {
             .help(text)
             .accessibilityLabel("More information")
             .accessibilityValue(text)
+            .helpOnTap(text)
     }
 }

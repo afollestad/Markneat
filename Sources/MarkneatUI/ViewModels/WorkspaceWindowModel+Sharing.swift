@@ -17,11 +17,11 @@ extension WorkspaceWindowModel {
         }
         if shared.count == 1, first.key.lowercased() == path.lowercased() {
             return (ICloudSyncModel.stopSharingMessage(note: path, audience: first.value),
-                    "Moving it to the Trash removes it for everyone it's shared with.")
+                    "Moving it to \(PlatformWords.trash) removes it for everyone it's shared with.")
         }
         let removes = shared.count == 1 ? "its shared note for everyone it's" : "its shared notes for everyone they're"
         return (ICloudSyncModel.stopSharingMessage(notes: shared.count, in: (path as NSString).lastPathComponent),
-                "It and everything in it move to the Trash, which removes \(removes) shared with.")
+                "It and everything in it move to \(PlatformWords.trash), which removes \(removes) shared with.")
     }
 
     /// Shows the share sheet over the open note, saved first, at `anchor`.

@@ -1,4 +1,3 @@
-import AppKit
 import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
@@ -75,7 +74,7 @@ struct SidebarFileRow: View, Equatable {
     let summary: FileSummary?
     let tags: FileTags?
     let mark: SharedMark?
-    /// Shown dimmed after the name, in a list of notes from all over the workspace; `nil` in the tree.
+    /// `SidebarFileRowContent.folder`.
     var folder: String?
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
@@ -88,42 +87,8 @@ struct SidebarFileRow: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            // The pill centers on the name alone, in line with the folder toggles, never across both lines.
-            HStack(spacing: SidebarRowMetrics.pillSpacing) {
-                if let mark {
-                    SidebarSharedPill(mark: mark)
-                } else {
-                    SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
-                        Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
-                    }
-                    .accessibilityHidden(true)
-                }
-                SidebarRowName(node: node, model: model)
-                    // Shown only with Show All Files, and dimmed, since Markneat opens only Markdown.
-                    .opacity(node.kind == .other ? 0.5 : 1)
-                if let folder, !folder.isEmpty {
-                    Text(folder)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .accessibilityLabel("in \(folder)")
-                }
-                Spacer(minLength: SidebarRowMetrics.trailingGap)
-            }
-            if let summary {
-                SidebarRowSummary(summary: summary)
-                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
-                SidebarRowTasks(summary: summary)
-                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
-            }
-            if let tags {
-                SidebarRowTags(tags: tags)
-                    .padding(.top, SidebarRowTags.gapAbove)
-                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
-            }
+        SidebarFileRowContent(node: node, summary: summary, tags: tags, mark: mark, folder: folder) {
+            SidebarRowName(node: node, model: model)
         }
         .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
@@ -215,29 +180,5 @@ extension View {
         sidebarRowClick(isEnabled: drag.isIdle) { drag.click(path) }
             .sidebarDragFade(path, drag: drag)
             .sidebarDragSource(path, drag: drag, isEnabled: isEnabled)
-    }
-}
-
-private struct SidebarSharedPill: View {
-    let mark: SharedMark
-    @Environment(\.appAccent) private var accent
-
-    var body: some View {
-        let tint = isDetached ? Color.secondary : Color(nsColor: accent)
-        SidebarPill(tint: tint) {
-            Image(systemName: isDetached ? "person.2.slash.fill" : "person.2.fill")
-                .font(.system(size: 7, weight: .semibold))
-                .foregroundStyle(BadgeTint(color: tint))
-        }
-        .help(mark.label)
-        .accessibilityElement()
-        .accessibilityLabel(mark.label)
-    }
-
-    private var isDetached: Bool {
-        if case .received(let note) = mark {
-            return note.isDetached
-        }
-        return false
     }
 }

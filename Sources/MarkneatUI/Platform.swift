@@ -1,6 +1,52 @@
-// The target's one platform switch: the window, keyboard, colors, and styles the shared code reaches, under one set of names.
+// The target's one platform switch: the window, keyboard, colors, styles, and words the shared code reaches, under one set of names.
 import MarkneatEditorCore
 import SwiftUI
+
+/// The words for what each platform names its own way: the Mac's Finder and Trash, iOS's Files and Recently Deleted.
+enum PlatformWords {
+    #if os(macOS)
+    static let device = "Mac"
+    /// Where a deletion goes, mid-sentence.
+    static let trash = "the Trash"
+    static let trashAction = "Move to Trash"
+    static let revealAction = "Reveal in Finder"
+    /// Where a deleted workspace can come back from, as in “Move it to the Trash here too, \(…)”.
+    static let putBackHint = "where Finder can put it back"
+    static let zoomHint: String? = "⌘+ and ⌘− change it too, and ⌘0 puts it back."
+    static let showsBackupFolder = true
+    static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
+    static let workspaceWindows: String? = "Each opens in a window of its own."
+
+    static func trashTitle(_ name: String) -> String {
+        "Move “\(name)” to the Trash?"
+    }
+
+    static func trashFailure(_ name: String) -> String {
+        "Couldn't Move “\(name)” to the Trash"
+    }
+    #else
+    static let device = UIDevice.current.model
+    static let trash = "Recently Deleted"
+    static let trashAction = "Delete"
+    static let revealAction = "Show in Files"
+    static let putBackHint = "where you can restore it"
+    /// No keyboard is sure to be there to change it.
+    static let zoomHint: String? = nil
+    /// Its folder is only in the app's container, which Files can't show.
+    static let showsBackupFolder = false
+    static let unreadableFolder = "Markneat may no longer have permission to open it, or Files can't reach where it's stored."
+    /// An iOS workspace can open in place of the one shown.
+    static let workspaceWindows: String? = nil
+
+    static func trashTitle(_ name: String) -> String {
+        "Delete “\(name)”?"
+    }
+
+    static func trashFailure(_ name: String) -> String {
+        "Couldn't Delete “\(name)”"
+    }
+    #endif
+}
 
 #if os(macOS)
 package typealias PlatformWindow = NSWindow
@@ -60,6 +106,11 @@ extension PlatformWindow {
 extension View {
     func checkboxToggleStyle() -> some View {
         toggleStyle(.checkbox)
+    }
+
+    /// The pointer's hover shows `.help` already.
+    func helpOnTap(_ text: String) -> some View {
+        self
     }
 
     func borderlessMenuStyle() -> some View {
@@ -171,6 +222,34 @@ extension View {
     /// A menu's label is already borderless.
     func borderlessMenuStyle() -> some View {
         self
+    }
+
+    /// `text` in a popover on tap, since a touch screen has no hover to show `.help`.
+    func helpOnTap(_ text: String) -> some View {
+        modifier(HelpOnTap(text: text))
+    }
+}
+
+private struct HelpOnTap: ViewModifier {
+    let text: String
+    @State private var isShowing = false
+
+    func body(content: Content) -> some View {
+        content
+            // A finger-sized target around a small glyph, without growing its layout.
+            .padding(12)
+            .contentShape(Rectangle())
+            .padding(-12)
+            .accessibilityAddTraits(.isButton)
+            .onTapGesture { isShowing = true }
+            .popover(isPresented: $isShowing) {
+                Text(text)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(idealWidth: 260)
+                    .padding()
+                    .presentationCompactAdaptation(.popover)
+            }
     }
 }
 #endif

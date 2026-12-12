@@ -60,7 +60,7 @@ package struct ICloudSettingsPage: View {
     }
 
     private static let workspacesHelp = "Every iCloud workspace's notes, folders, and images, end-to-end encrypted. "
-        + "Folders opened from elsewhere on your Mac stay on it."
+        + "Folders opened from elsewhere on your \(PlatformWords.device) stay on it."
 
     private static let settingsHelp = "Appearance, spelling, and Show All Files. Text size, column width, and update "
         + "checks stay with each device."
@@ -79,7 +79,7 @@ private struct ICloudActions: View {
         HStack(spacing: 8) {
             Button("Open iCloud Settings…") { model.openICloudSettings() }
                 .help("Where you sign in to iCloud, or delete Markneat's data from it")
-            if model.backupDirectory != nil {
+            if PlatformWords.showsBackupFolder, model.backupDirectory != nil {
                 Button("Show Backup in Finder") { model.showBackup() }
                     .help("The copy of your iCloud workspaces made before this device first synced")
             }
@@ -159,7 +159,7 @@ private struct ICloudAccountChoice: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button("Start Fresh") { model.resolveAccountChange(.startFresh) }
-                        .help("Moves this device's workspaces to the Trash, keeping a backup, and downloads this account's")
+                        .help("Moves this device's workspaces to \(PlatformWords.trash), keeping a backup, and downloads this account's")
                     Button("Merge") { model.resolveAccountChange(.merge) }
                         .help("Syncs this device's workspaces into this account, with what it already holds")
                 }
@@ -168,7 +168,7 @@ private struct ICloudAccountChoice: View {
     }
 
     static let explanation = "This device's iCloud workspaces last synced with another iCloud account. Merge them into this "
-        + "one, or start fresh with only this account's: this device's go to the Trash, and a backup of them stays in Settings."
+        + "one, or start fresh with only this account's: this device's go to \(PlatformWords.trash), and a backup of them stays in Settings."
 }
 
 /// The workspaces that stay on this Mac and no longer sync, each of which can sync again.
@@ -212,7 +212,7 @@ private struct ICloudDeletionChoice: View {
     let workspace: InternalWorkspace
 
     static func explanation(_ name: String) -> String {
-        "Another device deleted “\(name)”. Move it to the Trash here too, where Finder can put it back, or keep it on this "
+        "Another device deleted “\(name)”. Move it to \(PlatformWords.trash) here too, \(PlatformWords.putBackHint), or keep it on this "
             + "device, out of sync?"
     }
 
@@ -228,7 +228,7 @@ private struct ICloudDeletionChoice: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button("Keep on This Device") { model.confirmDeletion(of: workspace.id, false) }
-                    Button("Move to Trash", role: .destructive) { model.confirmDeletion(of: workspace.id, true) }
+                    Button(PlatformWords.trashAction, role: .destructive) { model.confirmDeletion(of: workspace.id, true) }
                 }
             }
         }

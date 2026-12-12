@@ -140,8 +140,8 @@ package enum MenuCommand: CaseIterable {
         case .openLastICloudWorkspace: "Open Last iCloud Workspace"
         case .save: "Save"
         case .rename: "Rename…"
-        case .revealInFinder: "Reveal in Finder"
-        case .moveToTrash: "Move to Trash…"
+        case .revealInFinder: PlatformWords.revealAction
+        case .moveToTrash: PlatformWords.trashAction + "…"
         case .importFolder: "Import Folder into iCloud Workspace…"
         case .exportWorkspace: "Export Workspace…"
         case .exportHTML: "Export as HTML…"

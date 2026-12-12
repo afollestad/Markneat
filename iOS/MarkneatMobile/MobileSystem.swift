@@ -42,7 +42,7 @@ final class MobileSystem: AppSystem {
     }
 
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL? {
-        await pick([.folder], allowsMultiple: false).first
+        await pick([.folder], allowsMultiple: false, in: window).first
     }
 
     /// An export goes out through the exporting picker once written, which this doesn't do, so it reads as cancelled.
@@ -54,14 +54,19 @@ final class MobileSystem: AppSystem {
         nil
     }
 
-    /// iOS can't hold the caller for an answer, so this keeps the edits: the choice that loses nothing.
-    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {
-        true
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool {
+        var choices: [AlertChoice] = situation.saveAction.map { [AlertChoice(title: $0, style: .default, answer: true)] } ?? []
+        choices.append(AlertChoice(title: "Discard Changes", style: .destructive, answer: false))
+        // Unanswered, it answers as saving would: edits that can be kept are asked about again, never discarded.
+        return await ask("Changes to “\(fileName)” haven't been saved.", detail: situation.explanation, choices, unanswered: true)
     }
 
-    /// iOS can't hold the caller for an answer, so this brings back what was deleted: the choice that loses nothing.
-    func askToStopSharing(_ message: String, detail: String) -> Bool {
-        false
+    func askToStopSharing(_ message: String, detail: String) async -> Bool {
+        let choices = [
+            AlertChoice(title: "Cancel", style: .cancel, answer: false),
+            AlertChoice(title: "Stop Sharing", style: .destructive, answer: true)
+        ]
+        return await ask(message, detail: detail, choices, unanswered: false)
     }
 
     func showSharingPicker(
@@ -101,7 +106,7 @@ final class MobileSystem: AppSystem {
         return { [weak sheet] in sheet?.dismiss(animated: true) }
     }
 
-    private func pick(_ types: [UTType], allowsMultiple: Bool) async -> [URL] {
+    private func pick(_ types: [UTType], allowsMultiple: Bool, in window: PlatformWindow? = nil) async -> [URL] {
         if let picking {
             // A picker goes with its window's scene, without a word to its delegate.
             guard picking.picker == nil else {
@@ -120,19 +125,44 @@ final class MobileSystem: AppSystem {
             picker.delegate = delegate
             picking = delegate
             // The picker shows a moment after it's presented, so only a missing window says it never will.
-            if !present(picker, in: nil) {
+            if !present(picker, in: window) {
                 delegate.cancel()
             }
         }
     }
 
+    /// An alert of `choices` once a window is in front, as none is while the app is in the background; one that goes
+    /// unanswered, as with its scene, answers `unanswered`.
+    private func ask(_ message: String, detail: String, _ choices: [AlertChoice], unanswered: Bool) async -> Bool {
+        while frontWindow == nil {
+            for await _ in NotificationCenter.default.notifications(named: UIScene.didActivateNotification) {
+                break
+            }
+        }
+        return await withCheckedContinuation { continuation in
+            let answer = AlertAnswer(continuation, unanswered: unanswered)
+            let alert = UIAlertController(title: message, message: detail, preferredStyle: .alert)
+            for choice in choices {
+                alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { _ in answer.give(choice.answer) })
+            }
+            if !present(alert, in: nil) {
+                answer.give(unanswered)
+            }
+        }
+    }
+
+    private var frontWindow: UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .filter { $0.activationState == .foregroundActive }
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        // Scenes side by side are all active; the key window is the one in use.
+        return windows.first(where: \.isKeyWindow) ?? windows.first
+    }
+
     /// Presents over whatever `window`, or the window in front, already shows.
     @discardableResult
     private func present(_ controller: UIViewController, in window: PlatformWindow?) -> Bool {
-        let window = window ?? UIApplication.shared.connectedScenes
-            .first { $0.activationState == .foregroundActive }
-            .flatMap { ($0 as? UIWindowScene)?.keyWindow }
-        guard var top = window?.rootViewController else {
+        guard var top = (window ?? frontWindow)?.rootViewController else {
             return false
         }
         while let presented = top.presentedViewController {
@@ -163,5 +193,32 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
     func cancel() {
         finish?([])
         finish = nil
+    }
+}
+
+private struct AlertChoice {
+    let title: String
+    let style: UIAlertAction.Style
+    let answer: Bool
+}
+
+/// Answers an alert's question once, and with its fallback when the alert goes without a tap: the alert's actions hold it,
+/// so it goes with them.
+private final class AlertAnswer {
+    private var continuation: CheckedContinuation<Bool, Never>?
+    private let unanswered: Bool
+
+    init(_ continuation: CheckedContinuation<Bool, Never>, unanswered: Bool) {
+        self.continuation = continuation
+        self.unanswered = unanswered
+    }
+
+    func give(_ answer: Bool) {
+        continuation?.resume(returning: answer)
+        continuation = nil
+    }
+
+    isolated deinit {
+        give(unanswered)
     }
 }

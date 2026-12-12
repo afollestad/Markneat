@@ -24,7 +24,7 @@ package struct DocumentBanners: View {
                 }
             }
             if session.isDeleted {
-                DocumentBanner(systemImage: "trash", tint: .red, message: "This file was deleted or moved to the Trash.") {
+                DocumentBanner(systemImage: "trash", tint: .red, message: "This file was deleted or moved to \(PlatformWords.trash).") {
                     Button("Restore") { Task { await model.restoreDeletedFile() } }
                     Button("Close") { Task { await model.closeDeletedFile() } }
                 }

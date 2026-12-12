@@ -146,7 +146,7 @@ final class LiveSystem: MacSystem {
         alert.runModal()
     }
 
-    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool {
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Changes to “\(fileName)” haven't been saved."
@@ -187,7 +187,7 @@ final class LiveSystem: MacSystem {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    func askToStopSharing(_ message: String, detail: String) -> Bool {
+    func askToStopSharing(_ message: String, detail: String) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = message

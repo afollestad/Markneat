@@ -126,7 +126,7 @@ extension WorkspaceWindowModel {
         // Its confirmation asked whether to stop sharing what it holds.
         let answer = trashStopsSharing(path) == nil ? nil : services.iCloud.letTrashStopSharing(at: path, in: workspace)
         var trashed = false
-        await undoably("Move to Trash") { [self] in
+        await undoably(PlatformWords.trashAction) { [self] in
             do {
                 // Edits that won't save keep the open file: discarding them, should the person choose to, goes on to
                 // trash it (`trashItem`).
@@ -141,7 +141,7 @@ extension WorkspaceWindowModel {
                 }
                 return step
             } catch {
-                self.error = WorkspaceError("Couldn't Move “\((path as NSString).lastPathComponent)” to the Trash", error)
+                self.error = WorkspaceError(PlatformWords.trashFailure((path as NSString).lastPathComponent), error)
                 return nil
             }
         }

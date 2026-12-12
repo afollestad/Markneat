@@ -268,7 +268,7 @@ extension WorkspaceWindowModel {
         forgetItem(path)
         await load(WorkspacePaths.parent(of: path))
         return trashed.map { trashed in
-            FileUndoStep("Move to Trash") { model in
+            FileUndoStep(PlatformWords.trashAction) { model in
                 try await model.putBack(trashed, at: path, marks: marks, answer: answer)
             }
         }
@@ -285,7 +285,7 @@ extension WorkspaceWindowModel {
         services.summaries.itemPutBack(at: FileTreeLister.realPath(of: url))
         await cameBack(path, marks: marks)
         let identity = FileIdentity(of: url)
-        return FileUndoStep("Move to Trash") { model in
+        return FileUndoStep(PlatformWords.trashAction) { model in
             let sharing = model.services.iCloud
             let again = answer.flatMap(sharing.letTrashStopSharing(again:))
             let step: FileUndoStep?

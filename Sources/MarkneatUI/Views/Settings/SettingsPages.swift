@@ -18,7 +18,11 @@ package struct AppearanceSettingsPage<Preview: View>: View {
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
             SettingsFormSection("Theme") {
                 SettingsFormRow(showsDivider: false) {
-                    SettingsResponsiveControlRow("Theme", helpText: "System follows your Mac's appearance.", horizontalControlSizing: .intrinsic) {
+                    SettingsResponsiveControlRow(
+                        "Theme",
+                        helpText: "System follows your \(PlatformWords.device)'s appearance.",
+                        horizontalControlSizing: .intrinsic
+                    ) {
                         SettingsMenuPicker("Theme", selection: binding(\.theme), options: AppTheme.allCases, label: Self.title)
                     }
                 }
@@ -32,7 +36,7 @@ package struct AppearanceSettingsPage<Preview: View>: View {
                 SettingsFormRow {
                     SettingsResponsiveControlRow(
                         "Text size",
-                        helpText: "⌘+ and ⌘− change it too, and ⌘0 puts it back.",
+                        helpText: PlatformWords.zoomHint,
                         horizontalControlSizing: .intrinsic
                     ) {
                         Stepper(value: binding(\.textSize), in: AppSettings.textSizeRange, step: 1) {

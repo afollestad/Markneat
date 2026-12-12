@@ -22,9 +22,9 @@ package protocol AppSystem: AnyObject {
     func chooseExportDestination(suggestedName: String, type: UTType, in window: PlatformWindow?) async -> URL?
     /// Asks what to do with edits to `fileName` that couldn't be saved as its window closed: `true` does what
     /// `situation` allows to save them (try again, keep this version, restore the file), `false` discards them.
-    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) -> Bool
+    func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool
     /// Asks whether a deletion made here may stop sharing: `true` stops it, `false` brings back what it deleted.
-    func askToStopSharing(_ message: String, detail: String) -> Bool
+    func askToStopSharing(_ message: String, detail: String) async -> Bool
     /// The system's share sheet over `item` in `window`, at `anchor`, with `extras` after what macOS offers; `chose`
     /// hears which of those the person picked.
     func showSharingPicker(

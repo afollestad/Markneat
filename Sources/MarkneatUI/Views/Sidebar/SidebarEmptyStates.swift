@@ -21,7 +21,7 @@ package struct SidebarEmptyStates: View {
             EmptyState(
                 systemImage: "lock.trianglebadge.exclamationmark",
                 title: "Can't Read This Folder",
-                message: "Markneat may need permission to open it. Check Privacy & Security in System Settings."
+                message: PlatformWords.unreadableFolder
             )
         } else if model.tree?.isLoaded("") == true, model.children(of: "").isEmpty {
             EmptyState(

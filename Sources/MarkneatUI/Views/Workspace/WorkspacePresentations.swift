@@ -17,6 +17,8 @@ package struct WorkspacePresentations: ViewModifier {
             .confirmationDialog(
                 confirmationTitle,
                 isPresented: Binding(get: { model.confirmation != nil }, set: { if !$0 { model.confirmation = nil } }),
+                // iPhone hides the title otherwise, and with it the name of what's asked about.
+                titleVisibility: .visible,
                 presenting: model.confirmation
             ) { confirmation in
                 WorkspaceConfirmationActions(confirmation: confirmation, model: model)
