@@ -91,6 +91,22 @@ struct WorkspaceWindowModelTests {
     }
 
     @Test
+    func aNoteRenamesWithoutItsExtension() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        let draft = try RenameDraft(node: #require(window.children(of: "").first))
+        #expect(draft.stem == "Welcome")
+        #expect(draft.name("Welcome") == "Welcome.md")
+        #expect(draft.name("Notes.md") == "Notes.md")
+
+        window.beginRename("Welcome.md")
+        await window.endRename("Welcome.md", to: draft.name(" Notes "))
+        #expect(window.children(of: "").map(\.name) == ["Notes.md"])
+        await window.deactivate()
+    }
+
+    @Test
     func aRenameAnotherReplacedStillSaves() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

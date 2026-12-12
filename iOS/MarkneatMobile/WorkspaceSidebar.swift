@@ -154,7 +154,7 @@ private struct RowName: View {
 
     var body: some View {
         if model.renaming == node.relativePath {
-            RenameField(path: node.relativePath, name: node.name, model: model)
+            RenameField(path: node.relativePath, rename: RenameDraft(node: node), model: model)
                 .id(model.renameSession)
         } else {
             Text(node.name)
@@ -169,36 +169,54 @@ private struct RenameField: View {
     let path: String
     let model: WorkspaceWindowModel
     private let session: Int
+    private let rename: RenameDraft
     @State private var draft: String
     @State private var hasEnded = false
     @FocusState private var isFocused: Bool
 
-    init(path: String, name: String, model: WorkspaceWindowModel) {
+    init(path: String, rename: RenameDraft, model: WorkspaceWindowModel) {
         self.path = path
         self.model = model
+        self.rename = rename
         session = model.renameSession
-        _draft = State(initialValue: name)
+        _draft = State(initialValue: rename.stem)
     }
 
     var body: some View {
+        StemLayout {
+            field
+            Text(verbatim: rename.suffix)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        // Past the name, a tap would otherwise select the row and open the note.
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
+    }
+
+    private var field: some View {
         TextField("Name", text: $draft)
             .focused($isFocused)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .submitLabel(.done)
-            .onSubmit { end(with: draft) }
+            .onSubmit(commit)
             .onKeyPress(.escape) {
                 end(with: nil)
                 return .handled
             }
             .onChange(of: isFocused) { _, isFocused in
                 if !isFocused {
-                    end(with: draft)
+                    commit()
                 }
             }
             .onAppear { isFocused = true }
             // A field that goes mid-edit keeps what was typed, as tapping away does.
-            .onDisappear { end(with: draft) }
+            .onDisappear(perform: commit)
+    }
+
+    private func commit() {
+        end(with: rename.name(draft))
     }
 
     private func end(with name: String?) {
@@ -207,6 +225,27 @@ private struct RenameField: View {
         }
         hasEnded = true
         Task { await model.endRename(path, to: name, session: session) }
+    }
+}
+
+/// A field at its text's width, up to what the extension after it leaves of the row's.
+private struct StemLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(
+            width: proposal.width ?? sizes.map(\.width).reduce(0, +),
+            height: sizes.map(\.height).max() ?? 0
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let field = subviews.first, let suffix = subviews.last, subviews.count == 2 else {
+            return
+        }
+        let suffixWidth = suffix.sizeThatFits(.unspecified).width
+        let fieldWidth = max(0, min(field.sizeThatFits(.unspecified).width, bounds.width - suffixWidth))
+        field.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: fieldWidth, height: nil))
+        suffix.place(at: CGPoint(x: bounds.minX + fieldWidth, y: bounds.midY), anchor: .leading, proposal: .unspecified)
     }
 }
 

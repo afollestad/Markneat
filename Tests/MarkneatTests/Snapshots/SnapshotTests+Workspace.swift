@@ -23,6 +23,18 @@ extension SnapshotTests {
         await notes.window.deactivate()
     }
 
+    @Test
+    @MainActor
+    func sidebarRenamingANote() async throws {
+        let notes = try await FieldNotes()
+        defer { notes.cleanUp() }
+        let note = try #require(notes.window.children(of: "").first { $0.kind == .markdown })
+        notes.window.beginRename(note.relativePath)
+
+        assertBothAppearances(SidebarView(model: notes.window), size: CGSize(width: 260, height: 300))
+        await notes.window.deactivate()
+    }
+
     /// A row whose summary the model is writing shows a placeholder; the rest show their excerpts.
     @Test
     @MainActor

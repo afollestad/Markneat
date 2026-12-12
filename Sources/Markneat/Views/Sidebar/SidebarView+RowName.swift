@@ -20,7 +20,7 @@ struct SidebarRowName: View {
                 .hidden()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .leading) {
-                    SidebarRenameField(path: node.relativePath, original: node.name, model: model)
+                    SidebarRenameField(path: node.relativePath, rename: RenameDraft(node: node), model: model)
                         .id(model.renameSession)
                 }
                 .layoutPriority(1)
@@ -82,24 +82,37 @@ private struct SidebarRenameField: View {
     let path: String
     let model: WorkspaceWindowModel
     private let session: Int
+    private let rename: RenameDraft
     @State private var draft: String
     @State private var hasEnded = false
 
-    init(path: String, original: String, model: WorkspaceWindowModel) {
+    init(path: String, rename: RenameDraft, model: WorkspaceWindowModel) {
         self.path = path
         self.model = model
+        self.rename = rename
         session = model.renameSession
-        _draft = State(initialValue: original)
+        _draft = State(initialValue: rename.stem)
     }
 
     var body: some View {
-        InlineRenameField(
-            text: $draft,
-            font: NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize),
-            accessibilityLabel: "Name",
-            onCommit: commit,
-            onCancel: cancel
-        )
+        let font = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize)
+        HStack(spacing: 0) {
+            InlineRenameField(
+                text: $draft,
+                font: font,
+                accessibilityLabel: "Name",
+                isStem: !rename.suffix.isEmpty,
+                onCommit: commit,
+                onCancel: cancel
+            )
+            // Over the field's trailing inset, so the extension reads as the name's.
+            .padding(.trailing, rename.suffix.isEmpty ? 0 : -2)
+            Text(verbatim: rename.suffix)
+                .font(Font(font))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+        }
         .padding(.horizontal, Self.chromeInset)
         .modifier(InlineRenameChrome())
         .padding(.leading, -Self.chromeInset)
@@ -108,7 +121,7 @@ private struct SidebarRenameField: View {
     }
 
     private func commit() {
-        end(with: draft)
+        end(with: rename.name(draft))
     }
 
     private func cancel() {

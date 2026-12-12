@@ -10,12 +10,15 @@ struct InlineRenameField: NSViewRepresentable {
     @Binding var text: String
     let font: NSFont
     let accessibilityLabel: String
+    /// Holds a note's name without the extension shown after it: fits its text, and starts with all of it selected.
+    var isStem = false
     /// Return, or focus moving elsewhere.
     let onCommit: () -> Void
     let onCancel: () -> Void
 
     func makeNSView(context: Context) -> SelfFocusingTextField {
         let field = SelfFocusingTextField()
+        field.isStem = isStem
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -36,7 +39,10 @@ struct InlineRenameField: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: SelfFocusingTextField, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 120, height: ceil(font.ascender - font.descender + font.leading) + 2)
+        let available = proposal.width ?? 120
+        // The cell's insets either side of the text, which must fit whole or it scrolls its start away.
+        let width = isStem ? min(available, ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4) : available
+        return CGSize(width: width, height: ceil(font.ascender - font.descender + font.leading) + 2)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -117,6 +123,8 @@ struct InlineRenameChrome: ViewModifier {
 /// it, as Finder's rename does. Without that, a click on something that never takes focus (a list's empty space, the
 /// toolbar) would leave the field editing.
 final class SelfFocusingTextField: NSTextField {
+    /// `InlineRenameField.isStem`.
+    var isStem = false
     private var clickMonitor: Any?
 
     override func viewDidMoveToWindow() {
@@ -130,7 +138,7 @@ final class SelfFocusingTextField: NSTextField {
                 return
             }
             window.makeFirstResponder(self)
-            selectNameWithoutExtension()
+            selectName()
             watchForClicksElsewhere()
         }
     }
@@ -147,14 +155,14 @@ final class SelfFocusingTextField: NSTextField {
         super.textDidEndEditing(notification)
     }
 
-    /// Selects the name up to its extension, as Finder does, so typing replaces `Untitled` and keeps `.md`.
-    private func selectNameWithoutExtension() {
+    /// Selects the name up to any extension, as Finder does, so typing replaces `Untitled` and keeps it.
+    private func selectName() {
         guard let editor = currentEditor() else {
             return
         }
         let name = stringValue as NSString
         let stem = name.deletingPathExtension as NSString
-        let length = stem.length > 0 && stem.length < name.length ? stem.length : name.length
+        let length = !isStem && stem.length > 0 && stem.length < name.length ? stem.length : name.length
         editor.selectedRange = NSRange(location: 0, length: length)
     }
 
@@ -164,13 +172,33 @@ final class SelfFocusingTextField: NSTextField {
             return
         }
         clickMonitor = LocalEventMonitors.add(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, let window = self.window, event.window === window,
-                  !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) else {
+            guard let self, let window = self.window, event.window === window else {
                 return false
+            }
+            let point = convert(event.locationInWindow, from: nil)
+            guard !bounds.contains(point) else {
+                return false
+            }
+            if event.type == .leftMouseDown, !event.modifierFlags.contains(.control), isAfterText(point),
+               let editor = currentEditor() as? NSTextView {
+                let end = NSRange(location: (stringValue as NSString).length, length: 0)
+                editor.selectedRange = end
+                editor.scrollRangeToVisible(end)
+                return true
             }
             window.makeFirstResponder(nil)
             return false
         }
+    }
+
+    /// In the box past a field that fits its text (`isStem`), where Finder puts the caret at the end.
+    private func isAfterText(_ point: NSPoint) -> Bool {
+        guard isStem, point.x > bounds.maxX, point.y >= bounds.minY, point.y <= bounds.maxY,
+              let table = enclosingTableView else {
+            return false
+        }
+        let row = convert(table.rect(ofRow: table.row(for: self)), from: table)
+        return point.x <= row.maxX
     }
 
     private func stopWatchingForClicks() {
