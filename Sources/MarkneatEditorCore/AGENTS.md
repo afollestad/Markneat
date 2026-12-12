@@ -5,6 +5,7 @@
 - **Run `./scripts/benchmark.sh scroll` at `--size 1`, `10`, and `100`, and `--fixture code`, `paragraph`, and `table`, after changing `List/`, `Blocks/`, or `Tables/` here or in `Sources/MarkneatEditor/`**, keeping every artifact count at zero and checking its gates.
 - **Give every inline style a `SemanticAttributes` key and derive its look in `BlockRenderer.applyPresentation`.** `InlineExtractor` rebuilds an edited block's Markdown from those keys alone, so a font or color set without one vanishes on the next keystroke.
 - **Mark anything AppKit, UIKit, or TextKit calls off the main thread `nonisolated`, reading only immutable state,** here and in `Sources/MarkneatEditor/`. A main-actor method invoked from TextKit's layout or a finder's background search traps at runtime.
+- **Change what a copy puts on the pasteboard, or how a paste reads it back (`Clipboard/`), together with the copy fuzz's `randomCopy` and `throughPasteboard`** (`Tests/MarkneatKitTests/DocumentEditFuzzTests+Copies.swift`), which stand in for them from Kit tests.
 
 ## Block List
 

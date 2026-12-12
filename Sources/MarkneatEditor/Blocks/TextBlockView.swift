@@ -384,7 +384,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         }
     }
 
-    /// Plain text only for drags in and out (Copy and Paste go through the list, `BlockListView+Clipboard.swift`): rich
+    /// Plain text only for drags in and out (Copy and Paste go through `BlockListEngine+Clipboard.swift`): rich
     /// text would bring fonts and links no semantic attribute stands for, which would look styled and save plain.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
         [.string]
@@ -395,23 +395,23 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     }
 
     override func copy(_ sender: Any?) {
-        list?.copySelection()
+        list?.engine.copySelection()
     }
 
     override func cut(_ sender: Any?) {
-        list?.cutSelection()
+        list?.engine.cutSelection()
     }
 
     override func paste(_ sender: Any?) {
-        list?.paste(asPlainText: false)
+        list?.engine.paste(asPlainText: false)
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
-        list?.paste(asPlainText: true)
+        list?.engine.paste(asPlainText: true)
     }
 
     override func pasteAsRichText(_ sender: Any?) {
-        list?.paste(asPlainText: false)
+        list?.engine.paste(asPlainText: false)
     }
 
     override func selectAll(_ sender: Any?) {

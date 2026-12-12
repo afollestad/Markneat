@@ -31,7 +31,7 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 2, offset: 2))
         editing.list.canvas.copy(nil)
         #expect(board.pasteboard.string(forType: .string) == "# here\n\nSome **bold** text.\n\n- it")
-        #expect(board.pasteboard.string(forType: PasteboardWriter.fragmentType) != nil)
+        #expect(board.pasteboard.string(forType: .init(PasteboardWriter.fragmentType)) != nil)
         let html = try #require(board.pasteboard.string(forType: .html))
         #expect(html.contains("<h1>here</h1>") && html.contains("<strong>bold</strong>") && html.contains("<li>it"))
         let rtf = try #require(board.pasteboard.data(forType: .rtf))
@@ -49,7 +49,7 @@ extension EditorWindowTests {
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 0, offset: 13))
         editing.focused?.copy(nil)
         #expect(board.pasteboard.string(forType: .string) == "a = b * c")
-        #expect(board.pasteboard.string(forType: PasteboardWriter.fragmentType) == nil)
+        #expect(board.pasteboard.string(forType: .init(PasteboardWriter.fragmentType)) == nil)
     }
 
     /// Blocks copied from mid-heading to mid-list and pasted mid-paragraph: the paragraph splits, its halves keep its
@@ -61,7 +61,7 @@ extension EditorWindowTests {
         let board = TestPasteboard()
         source.list.pasteboard = board.pasteboard
         source.list.select(anchor: DocumentPosition(index: 0, offset: 8), focus: DocumentPosition(index: 2, offset: 5))
-        source.list.copySelection()
+        source.list.engine.copySelection()
 
         let target = Editing("Before after.\n")
         defer { target.close() }
@@ -84,8 +84,8 @@ extension EditorWindowTests {
         let board = TestPasteboard()
         source.list.pasteboard = board.pasteboard
         source.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 11))
-        source.list.copySelection()
-        #expect(board.pasteboard.string(forType: PasteboardWriter.linkDefinitionsType) == "[foo]: /u\n")
+        source.list.engine.copySelection()
+        #expect(board.pasteboard.string(forType: .init(PasteboardWriter.linkDefinitionsType)) == "[foo]: /u\n")
         source.place(1, 0)
         source.focused?.paste(nil)
         #expect(Self.markdown(source) == "See [a][foo] here.\n\nSee [a][foo] here.Next.\n\n[foo]: /u\n")
@@ -154,7 +154,7 @@ extension EditorWindowTests {
         board.pasteboard.setString("<ul><li><b>One</b></li><li>Two</li></ul>", forType: .html)
         board.pasteboard.setString("One\nTwo", forType: .string)
         editing.place(0, 5)
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(Self.markdown(editing) == "Intro**One**\n\n- Two\n")
     }
 

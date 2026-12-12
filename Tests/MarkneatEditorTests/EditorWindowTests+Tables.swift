@@ -225,7 +225,7 @@ extension EditorWindowTests {
         #expect(selection.start == DocumentPosition(index: 3, offset: 0))
         #expect(selection.end == DocumentPosition(index: 4, offset: 8))
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 3), focus: DocumentPosition(index: 3, offset: 1), natively: false)
-        editing.list.deleteSelected()
+        editing.list.engine.deleteSelected()
         #expect(editing.markdown == "Int\n\n| pears | 12 |\n| --- | --: |\n\nAfter.\n")
     }
 

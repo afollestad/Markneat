@@ -344,7 +344,7 @@ extension EditorWindowTests {
             DocumentPosition(index: end.0, offset: end.1 < 0 ? editing.list.engine.length(ofLeaf: end.0) : end.1)
         }
         editing.list.select(anchor: position(anchor), focus: position(focus), natively: false)
-        editing.list.deleteSelected()
+        editing.list.engine.deleteSelected()
         #expect(editing.markdown == expected)
         #expect(!MarkdownSerializer.serialize(editing.document).isReparsed)
         // Only the space between blocks selected: no step to undo.
@@ -398,7 +398,7 @@ extension EditorWindowTests {
             try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock).string
         }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 2, offset: 4), natively: false)
-        editing.list.deleteSelected()
+        editing.list.engine.deleteSelected()
         #expect(editing.markdown == "```\nco\n```\n\n[docs](https://x.dev) now.\n")
         #expect(try shown(0) == "co")
         #expect(try shown(1) == "docs now.")

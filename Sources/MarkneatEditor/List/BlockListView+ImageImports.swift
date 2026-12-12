@@ -87,9 +87,9 @@ extension BlockListView {
         return !types.contains(where: rich.contains) && types.contains(where: images.contains)
     }
 
-    /// Paste's images, as `paste(asPlainText:)` asks first: whether the pasteboard held images, pasted or not. Where
-    /// images can't go (no folder to bring them to, or the paste starts at a divider), it pastes as it did before.
-    func pasteImages() -> Bool {
+    /// Where images can't go (no folder to bring them to, or the paste starts at a divider), the paste goes on without
+    /// them.
+    package func pasteImages() -> Bool {
         guard takesImages, let images = Self.images(on: pasteboard) else {
             return false
         }
@@ -111,7 +111,7 @@ extension BlockListView {
     /// a file with a folder to bring them to.
     var takesImages: Bool {
         guard isEditable, imageDirectory != nil, let document = engine.document,
-              let target = pasteTarget(in: document) else {
+              let target = engine.pasteTarget(in: document) else {
             return false
         }
         return Self.takesImages(over: target, in: document)
@@ -154,7 +154,7 @@ extension BlockListView {
     func insert(_ images: [ImageImport], held: URL? = nil) -> Task<Bool, Never>? {
         let letGo = { held.map { try? FileManager.default.removeItem(at: $0) } }
         guard takesImages, let directory = imageDirectory, !images.isEmpty, let controller, let document = engine.document,
-              let asked = pasteTarget(in: document) else {
+              let asked = engine.pasteTarget(in: document) else {
             letGo()
             NSSound.beep()
             return nil
@@ -212,7 +212,7 @@ extension BlockListView {
         // the sidebar, Esc selecting blocks whole), the caret the block that last had it keeps, not a find's match or the
         // blocks Esc selected, and the keyboard stays where it went.
         let hasKeyboard = engine.documentHasKeyboard
-        let shown = hasKeyboard && engine.blockSelection == nil ? engine.document.flatMap(pasteTarget(in:)) : nil
+        let shown = hasKeyboard && engine.blockSelection == nil ? engine.document.flatMap(engine.pasteTarget(in:)) : nil
         guard isEditable, let document = engine.document, var target = shown ?? engine.keyboardBlock.flatMap(engine.selectedRange(in:)) else {
             discard()
             NSSound.beep()
@@ -239,9 +239,9 @@ extension BlockListView {
         let paragraphs = brought.map { MarkdownSerializer.markdown(of: $0.spec) }
         let fragment = DocumentFragment(markdown: paragraphs.joined(separator: "\n\n") + "\n")
         if BlockListEngine.holdsCells(document.leaves[target.start.index].kind) {
-            return pasteIntoCell(target, fragment: fragment, named: "Insert Image", takingKeyboard: hasKeyboard, refused: discard)
+            return engine.pasteIntoCell(target, fragment: fragment, named: "Insert Image", takingKeyboard: hasKeyboard, refused: discard)
         }
-        return pasteFragment(fragment, named: "Insert Image", over: target, takingKeyboard: hasKeyboard, refused: discard)
+        return engine.pasteFragment(fragment, named: "Insert Image", over: target, takingKeyboard: hasKeyboard, refused: discard)
     }
 
     /// Images dropped, put in at the caret the drop placed (`insert(_:)`). A file a drag hands over can be gone as the

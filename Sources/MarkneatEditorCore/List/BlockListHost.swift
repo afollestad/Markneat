@@ -95,6 +95,11 @@ package protocol BlockListHost: AnyObject {
     func checkSpelling(of view: any BlockTextHosting)
     func noteImages(in text: NSAttributedString, width: CGFloat)
     func refreshImageTarget()
+    /// Puts the pasteboard's images in at the caret, returning whether it held images, pasted or not.
+    func pasteImages() -> Bool
+
+    /// Where Copy and Paste go.
+    var clipboard: any EditorPasteboard { get }
 }
 
 /// A mounted block's text view: a TextKit 1 view over a storage of its own, reused from the host's pool.
@@ -156,6 +161,8 @@ package protocol BlockTextHosting: AnyObject {
     func performKey(_ command: EditorCommand)
     /// Types a line break (U+2028) at the selection through the view's own input, as an undoable edit.
     func insertLineBreak()
+    /// Types `text` over the selection through the view's own input, as an undoable edit.
+    func typeText(_ text: String)
     /// Text typed at the caret takes `format`, or stops taking it (Format ▸ with nothing selected).
     func toggleTypingStyle(_ format: InlineFormat)
     /// Text typed at the caret doesn't continue `style`, as after the Markdown typed for it converted: the closing

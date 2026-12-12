@@ -214,6 +214,12 @@ extension BlockListView: BlockListHost {
     }
 }
 
+extension BlockListView {
+    package var clipboard: any EditorPasteboard {
+        pasteboard
+    }
+}
+
 extension BlockTextHosting {
     /// Every block view on the Mac is a `TextBlockView`.
     var textBlock: TextBlockView {

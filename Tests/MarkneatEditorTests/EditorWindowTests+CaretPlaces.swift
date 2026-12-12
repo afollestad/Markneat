@@ -216,7 +216,7 @@ extension EditorWindowTests {
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 6))
-        editing.list.cutSelection()
+        editing.list.engine.cutSelection()
         #expect(editing.markdown == "world.\n\nSecond.\n")
         editing.list.undo()
         #expect(editing.markdown == "Hello world.\n\nSecond.\n")
@@ -317,7 +317,7 @@ extension EditorWindowTests {
         editing.place(1, 0)
         let there = (html as NSString).range(of: "there")
         editing.list.select(anchor: DocumentPosition(index: 1, offset: there.location), focus: DocumentPosition(index: 1, offset: NSMaxRange(there)))
-        editing.list.cutSelection()
+        editing.list.engine.cutSelection()
         editing.place(2, 0)
         #expect(editing.list.engine.revealedBlock == nil)
         editing.list.undo()

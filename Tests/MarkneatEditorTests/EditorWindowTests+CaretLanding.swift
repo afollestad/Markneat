@@ -176,7 +176,7 @@ extension EditorWindowTests {
         let frame = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock.frameInList)
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.midX, y: frame.minY + 20), to: nil))
         #expect(editing.list.engine.selection != nil)
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == markdown)
     }
 

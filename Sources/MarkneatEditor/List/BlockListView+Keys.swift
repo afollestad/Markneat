@@ -106,6 +106,10 @@ extension TextBlockView {
         insertLineBreak(nil)
     }
 
+    package func typeText(_ text: String) {
+        insertText(text, replacementRange: selectedRange())
+    }
+
     package var blockLayoutManager: NSLayoutManager? {
         layoutManager
     }

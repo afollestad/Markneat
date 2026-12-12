@@ -159,27 +159,27 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     @objc func copy(_ sender: Any?) {
-        list?.copySelection()
+        list?.engine.copySelection()
     }
 
     @objc func cut(_ sender: Any?) {
-        list?.cutSelection()
+        list?.engine.cutSelection()
     }
 
     @objc func paste(_ sender: Any?) {
-        list?.paste(asPlainText: false)
+        list?.engine.paste(asPlainText: false)
     }
 
     @objc func pasteAsPlainText(_ sender: Any?) {
-        list?.paste(asPlainText: true)
+        list?.engine.paste(asPlainText: true)
     }
 
     @objc func pasteAsRichText(_ sender: Any?) {
-        list?.paste(asPlainText: false)
+        list?.engine.paste(asPlainText: false)
     }
 
     @objc func delete(_ sender: Any?) {
-        list?.deleteSelected()
+        list?.engine.deleteSelected()
     }
 
     func selectBlock(_ sender: Any?) {

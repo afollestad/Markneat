@@ -48,7 +48,7 @@ extension EditorWindowTests {
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://apples.example", forType: .string)
         editing.list.select(anchor: DocumentPosition(index: 2, offset: 0), focus: DocumentPosition(index: 2, offset: 6))
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "| Name | Site |\n| - | - |\n| [apples](https://apples.example) | [store](https://shop.example) |\n")
 
         editing.place(0, 4)
@@ -82,7 +82,7 @@ extension EditorWindowTests {
         let row = try #require(editing.focused)
         let last = NSRange(location: row.cellRanges[1].location, length: 0)
         row.setSelectedRange(row.selectionRange(forProposedRange: last, granularity: .selectByParagraph))
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "| [apples](https://apples.example) | [shop](https://shop.example) |\n| - | - |\n")
     }
 
@@ -96,7 +96,7 @@ extension EditorWindowTests {
         board.pasteboard.clearContents()
         board.pasteboard.setString("https://new.example", forType: .string)
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 26))
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "| apples | https://new.example |\n| - | - |\n")
     }
 
@@ -152,7 +152,7 @@ extension EditorWindowTests {
         board.pasteboard.setData(png, forType: .png)
         editing.place(2, 7)
         #expect(editing.list.takesImages)
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         let wentIn = await editing.list.imageImport?.value
         #expect(wentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png) |\n")
@@ -265,9 +265,9 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         editing.place(0, 0)
         editing.focused?.setSelectedRange(NSRange(location: 1, length: 1))
-        editing.list.cutSelection()
+        editing.list.engine.cutSelection()
         #expect(editing.markdown == "| ce | d |\n| - | - |\n")
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "| c<br>e | d |\n| - | - |\n")
     }
 }

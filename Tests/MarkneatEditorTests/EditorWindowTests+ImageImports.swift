@@ -137,7 +137,7 @@ extension EditorWindowTests {
         pasteboard.clearContents()
         pasteboard.setData(tiff, forType: .tiff)
         editing.place(0, 7)
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         let wentIn = await editing.list.imageImport?.value
         #expect(wentIn == true)
         #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
@@ -205,7 +205,7 @@ extension EditorWindowTests {
         pasteboard.setData(png, forType: .png)
         pasteboard.setString(", caption", forType: .string)
         editing.place(0, 6)
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == "Before, caption after.\n")
         // A drag of the same takes text too, where it hovers as where it drops.
         #expect(!BlockListView.holdsImages(pasteboard))

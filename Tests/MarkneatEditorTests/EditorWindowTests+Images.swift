@@ -262,7 +262,7 @@ extension EditorWindowTests {
         pasteboard.setData(try Self.png(width: 4, height: 4), forType: .png)
         editing.list.pasteboard = pasteboard
         editing.place(0, 7)
-        editing.list.paste(asPlainText: false)
+        editing.list.engine.paste(asPlainText: false)
         let wentIn = await editing.list.imageImport?.value
         #expect(wentIn == true)
         #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets/image.png").path))

@@ -107,7 +107,7 @@ extension DocumentEditFuzzTests {
         let missing = DocumentEditTests.missingNotes(of: fragment, from: document)
         #expect(missing.isEmpty, "copy of leaves \(first)...\(last) lacks notes \(missing)")
         // Text selected inside one code, HTML, raw or front-matter block, the editor copies as that text alone, and pastes
-        // as Markdown (`BlockListView.copiedContent()`).
+        // as Markdown (`BlockListEngine.copiedContent()`).
         let kind = document.leaves[first].kind
         let copiedText = selected && first == last && start.offset < endOffset && kind.holdsText && !kind.holdsInlineText
             ? (document.content(at: first).asText as NSString).substring(with: NSRange(start.offset..<endOffset))
@@ -119,7 +119,7 @@ extension DocumentEditFuzzTests {
         let pasted = throughPasteboard ? copiedText.map { DocumentFragment(markdown: $0) } ?? Self.throughPasteboard(fragment) : fragment
         let described = String(utf8: pasted.markdown).prefix(200).debugDescription
         // Inside a table row, the editor pastes into the cell the caret or selection starts in, over what's selected of
-        // the row (`BlockListView.pasteIntoCell`).
+        // the row (`BlockListEngine.pasteIntoCell`).
         if document.cells(at: target) != nil, Bool.random(using: &random) {
             let other = characterStart(Int.random(in: 0...targetLength, using: &random), inLeaf: target, of: document)
             // Nothing to put in the cell, the editor beeps and changes nothing.
@@ -129,7 +129,7 @@ extension DocumentEditFuzzTests {
             document.paste(pasted, inRowAt: target, from: min(offset, other), to: max(offset, other))
             return "paste of \(described) into row \(target) over \(min(offset, other))..<\(max(offset, other))"
         }
-        // In a note's source the editor types a paste as text (`BlockListView.paste(asPlainText:)`): no blocks land there,
+        // In a note's source the editor types a paste as text (`BlockListEngine.paste(asPlainText:)`): no blocks land there,
         // where they would part the note into leaves of its kind that define nothing.
         guard document.leaves[target].kind != .raw(.footnoteDefinition) else {
             return nil
@@ -139,7 +139,7 @@ extension DocumentEditFuzzTests {
     }
 
     /// `fragment` as the editor's paste reads it back from what its copy put on the pasteboard, as
-    /// `Sources/MarkneatEditor/Clipboard/PasteboardWriter.swift` writes and reads it: the Markdown without its last line
+    /// `Sources/MarkneatEditorCore/Clipboard/PasteboardWriter.swift` writes and reads it: the Markdown without its last line
     /// endings, the line break the copy ended right after (as written), its links' definitions, and what else it lost at
     /// its ends (`CopyEdges`, as JSON). (Text copied from inside a code, HTML, raw or front-matter block goes on the
     /// pasteboard as that text: `randomCopy`.)
