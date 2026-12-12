@@ -15,7 +15,7 @@ Before capturing or exporting, check that the system accent is Multicolor (`defa
 
 ## Window screenshots
 
-1. Tell the user before capturing: the script brings the demo to the front once per scene and theme. On `main`, `./scripts/screenshots.sh -b showcase source editing` writes 2560x1600 Display P3 PNGs to `.build/screenshots/<scene>-<theme>.png`; the site doesn't show `tables`.
+1. Tell the user before capturing: the script brings the demo to the front once per scene and theme. On `main`, `./scripts/desktop/screenshots.sh -b showcase source editing` writes 2560x1600 Display P3 PNGs to `.build/screenshots/<scene>-<theme>.png`; the site doesn't show `tables`.
 2. For each scene and theme, convert to sRGB (`cwebp` drops the profile), downscale by three quarters, and encode:
    ```sh
    sips -m "/System/Library/ColorSync/Profiles/sRGB Profile.icc" <scene>-<theme>.png --out <srgb>.png >/dev/null
@@ -31,7 +31,7 @@ Before capturing or exporting, check that the system accent is Multicolor (`defa
 
 1. On `main`, build, then open a fresh demo copy in its light theme. `run.sh --demo` takes no theme, and `demo.sh` needs bash with `common.sh` sourced first:
    ```sh
-   ./scripts/build.sh
+   ./scripts/desktop/build.sh
    bash -c 'source scripts/lib/common.sh && source scripts/lib/demo.sh && prepare_demo_app && launch_demo_app showcase -DemoTheme light'
    ```
    The save panel saves to its default folder, outside the repo. Before exporting, run `mdfind -name Kyoto` and keep the results named exactly `Kyoto.pdf`, `Kyoto.html`, or `Kyoto_files`; if any exist, ask the user about them, and never delete or reuse one. Then save File ▸ Export as PDF… and File ▸ Export as HTML…. Automation can't read the save panel, because a system process owns it. Press Return in the app's own Save sheet (`cua-driver press_key`, foreground, at that sheet's window), or ask the user to click Export. Find the new files the same way. Once encoded, trash them, and on `main` quit the demo the same way it opened (`stop_demo_app`, then `forget_demo_preferences`).

@@ -76,8 +76,8 @@ public struct AppStorageProfile: @unchecked Sendable {
     }
 
     /// Demo mode's storage (the app's `DemoMode`): preferences in memory, and one fixed temporary root, wiped at every
-    /// demo launch rather than at quit, since `scripts/screenshots.sh` ends each launch with a signal that skips
-    /// termination.
+    /// demo launch rather than at quit, since `scripts/desktop/screenshots.sh` ends each launch with a signal that
+    /// skips termination.
     public static func demo() -> AppStorageProfile {
         let profile = AppStorageProfile(
             applicationSupportDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("MarkneatDemo", isDirectory: true),

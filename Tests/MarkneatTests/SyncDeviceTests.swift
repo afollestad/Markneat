@@ -4,7 +4,7 @@ import Testing
 
 @testable import Markneat
 
-/// A second copy of the dev build syncs as another Mac only when `scripts/run.sh --device` reaches it as such.
+/// A second copy of the dev build syncs as another Mac only when `scripts/desktop/run.sh --device` reaches it as such.
 struct SyncDeviceTests {
     /// The argument `run.sh` passes names the device, which numbers its Mac name; an ordinary launch is no device.
     @Test
@@ -20,7 +20,7 @@ struct SyncDeviceTests {
     @Test
     func theScriptAgreesWithTheApp() throws {
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let script = try String(contentsOf: repo.appendingPathComponent("scripts/run.sh"), encoding: .utf8)
+        let script = try String(contentsOf: repo.appendingPathComponent("scripts/desktop/run.sh"), encoding: .utf8)
         let mentions = script.split(separator: "\n").filter { $0.localizedCaseInsensitiveContains("syncdevice") }
         #expect(mentions.count >= 3)
         #expect(mentions.allSatisfy { $0.contains(SyncDevice.flag) })

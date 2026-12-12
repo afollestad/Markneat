@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Provisioning profiles for iCloud sync, as `scripts/build.sh`, `scripts/set-provisioning-profile-secret.sh`, and
-`scripts/ci/verify-release-app.sh` check them.
+"""Provisioning profiles for iCloud sync, as `scripts/desktop/build.sh`,
+`scripts/set-provisioning-profile-secret.sh`, and `scripts/ci/verify-release-app.sh` check them.
 
 macOS honors iCloud and push entitlements only when the embedded profile allows them, and refuses to launch an app
 that claims one its profile doesn't, so the checks here run before signing, and again on a signed release before it

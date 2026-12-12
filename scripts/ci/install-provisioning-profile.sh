@@ -4,7 +4,7 @@ set -euo pipefail
 : "${MACOS_PROVISIONING_PROFILE_BASE64:?}" "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}"
 
 # The Developer ID provisioning profile that lets the release claim its iCloud and push entitlements;
-# `scripts/build.sh` checks and embeds whatever PROVISIONING_PROFILE names. Opened as
+# `scripts/desktop/build.sh` checks and embeds whatever PROVISIONING_PROFILE names. Opened as
 # `scripts/lib/provisioning_profile.py` opens one: `security cms -D` would import the signer's certificate into the
 # login keychain of whoever runs the tests.
 profile_path="$RUNNER_TEMP/Markneat.provisionprofile"

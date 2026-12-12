@@ -5,8 +5,8 @@ invocation_dir=$PWD
 source "$(dirname "$0")/lib/common.sh"
 
 # Stores the Developer ID provisioning profile as the MACOS_PROVISIONING_PROFILE_BASE64 secret release builds embed. The
-# profile is checked as `scripts/build.sh` and `scripts/ci/verify-release-app.sh` check it first, with at least 30 days
-# left, so a profile CI would reject never reaches it.
+# profile is checked as `scripts/desktop/build.sh` and `scripts/ci/verify-release-app.sh` check it first, with at least
+# 30 days left, so a profile CI would reject never reaches it.
 usage="usage: $0 [--dry-run] <Developer ID provisioning profile>"
 dry_run=0
 profile=

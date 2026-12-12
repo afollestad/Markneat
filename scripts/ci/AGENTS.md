@@ -7,6 +7,6 @@
 - **Keep the release's entitlements exactly `Config/Entitlements/Markneat.entitlements` plus the profile's identifiers, and each extension's exactly its file in `Config/Extensions/`:** `verify-release-app.sh` compares them whole.
 - **Fail before publishing.** Validate the version, tag, signatures, notarization, and packages before creating the tag or GitHub Release; only push-triggered `release` runs may do either.
 - **Let `detect-release-version.py` own the mode**, including the `RELEASES_ENABLED` gate. Workflows only compare its outputs and never recompute them from `github.event_name` or the variable.
-- **Read the bundle and dSYMs from `$EXPORT_PATH`.** Only `build-release-app.sh` sources `scripts/lib/common.sh`, so `.build/` layout stays with `scripts/build.sh`.
+- **Read the bundle and dSYMs from `$EXPORT_PATH`.** Only `build-release-app.sh` sources `scripts/lib/common.sh`, so `.build/` layout stays with `scripts/desktop/build.sh`.
 - **Release assets feed the in-app updater.** Follow `Sources/MarkneatKitMac/AGENTS.md` (App Updates) before renaming, repackaging, or un-notarizing `Markneat.app.zip`.
 - Keep Python compatible with 3.9, macOS's own `python3`, via `from __future__ import annotations`.

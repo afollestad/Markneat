@@ -6,9 +6,9 @@ import MarkneatUI
 import SwiftUI
 
 /// A debug launch into one of the website's demo scenes, read from the launch arguments `-DemoScene <scene>`,
-/// `-DemoTheme light|dark`, and `-DemoLocked YES`, which `scripts/run.sh --demo` and `scripts/screenshots.sh` pass to a
-/// copy of the debug app. The app then runs over throwaway storage (`AppStorageProfile.demo()`) seeded by `DemoSeed`,
-/// never the developer's workspaces or settings.
+/// `-DemoTheme light|dark`, and `-DemoLocked YES`, which `scripts/desktop/run.sh --demo` and
+/// `scripts/desktop/screenshots.sh` pass to a copy of the debug app. The app then runs over throwaway storage
+/// (`AppStorageProfile.demo()`) seeded by `DemoSeed`, never the developer's workspaces or settings.
 struct DemoMode {
     /// The window's size, in points; the screenshots are this at 2×. `demo_window_size` in `scripts/lib/demo.sh` too.
     static let windowSize = CGSize(width: 1280, height: 800)

@@ -26,11 +26,12 @@ extension EditorWindowTests {
         }
     }
 
-    /// `scripts/test.sh` lists the stops by the prefix they're logged with, the one trace a passing run has of them.
+    /// `scripts/desktop/test.sh` lists the stops by the prefix they're logged with, the one trace a passing run has of
+    /// them.
     @Test
     func theTestScriptListsStopsByTheirLogPrefix() throws {
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let script = try String(contentsOf: repo.appendingPathComponent("scripts/test.sh"), encoding: .utf8)
+        let script = try String(contentsOf: repo.appendingPathComponent("scripts/desktop/test.sh"), encoding: .utf8)
         #expect(script.contains("match($0, /\(MainRunLoop.logPrefix)/)"))
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// What Markneat reads of the provisioning profile embedded in its bundle, which grants it iCloud.
 public enum ProvisioningProfile {
-    /// The running app's, beside its executable's folder, where `scripts/build.sh` embeds it.
+    /// The running app's, beside its executable's folder, where `scripts/desktop/build.sh` embeds it.
     public static var embeddedURL: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/embedded.provisionprofile")
     }

@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname "$0")/lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 
 synopsis() {
   cat <<'USAGE'
-Usage: ./scripts/benchmark.sh scroll [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames]
-       ./scripts/benchmark.sh source [--size MB]
-       ./scripts/benchmark.sh edit [--size MB] [--scenario NAME]
+Usage: ./scripts/desktop/benchmark.sh scroll [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames]
+       ./scripts/desktop/benchmark.sh source [--size MB]
+       ./scripts/desktop/benchmark.sh edit [--size MB] [--scenario NAME]
 USAGE
 }
 

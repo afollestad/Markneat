@@ -15,12 +15,12 @@ public enum MainRunLoop {
     /// suite's next.
     public private(set) static var test: String?
     /// Where a stop the run loop went on through is reported, since a passing run shows nothing else of one: the test
-    /// log, which `scripts/test.sh` lists them from, or a test's own.
+    /// log, which `scripts/desktop/test.sh` lists them from, or a test's own.
     public static var report: (String) -> Void = { stop in
         FileHandle.standardError.write(Data("\(logPrefix)\(stop)\n".utf8))
     }
-    /// What `scripts/test.sh` finds a reported stop by in the test log. Changed here alone, a run that went on through a
-    /// stop would list none, like a run nothing stopped.
+    /// What `scripts/desktop/test.sh` finds a reported stop by in the test log. Changed here alone, a run that went on
+    /// through a stop would list none, like a run nothing stopped.
     public static let logPrefix = "MainRunLoop: "
 
     /// Shared, so that whoever asks while the run is starting waits for it too.

@@ -2,12 +2,12 @@
 import Foundation
 import MarkneatKit
 
-/// A debug launch as another Mac, for trying iCloud sync with one, read from the launch argument `-SyncDevice <n>`
-/// (2 or more), which `scripts/run.sh --device <n>` passes to a second copy of the dev build. It runs over storage of its
-/// own (`AppStorageProfile.device(_:)`), and other Macs name its conflict copies "<Mac> (<n>)", so it syncs with the
-/// first copy as another Mac would, through the same container and entitlements (`DEVELOPMENT.md`, iCloud).
+/// A debug launch as another Mac, for trying iCloud sync with one, read from the launch argument `-SyncDevice <n>` (2
+/// or more), which `scripts/desktop/run.sh --device <n>` passes to a second copy of the dev build. It runs over storage
+/// of its own (`AppStorageProfile.device(_:)`), and other Macs name its conflict copies "<Mac> (<n>)", so it syncs with
+/// the first copy as another Mac would, through the same container and entitlements (`DEVELOPMENT.md`, iCloud).
 struct SyncDevice: Equatable {
-    /// The launch argument; `scripts/run.sh` writes it too (`SyncDeviceTests`).
+    /// The launch argument; `scripts/desktop/run.sh` writes it too (`SyncDeviceTests`).
     static let flag = "-SyncDevice"
 
     let number: Int

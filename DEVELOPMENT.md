@@ -6,25 +6,35 @@ Markneat is a pure Swift package: `Package.swift` is the whole project, with no 
 
 - A Mac with Apple silicon, running macOS 26 or later
 - [Homebrew](https://brew.sh/), which `./scripts/setup.sh` uses to install `swiftlint` and `xcsift`
-- Xcode 26 or later, opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/build.sh` runs
+- Xcode 26 or later, opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/desktop/build.sh` runs
 
 ## Commands
 
 | Command | Does |
 |---|---|
 | `./scripts/setup.sh` | Installs tools, resolves packages, and installs the pre-commit lint hook |
-| `./scripts/build.sh [--release]` | Builds and assembles `.build/app/<debug\|release>/Markneat.app` (releases are Apple silicon only) |
-| `./scripts/run.sh [-b] [--demo [scene] \| --device n]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead, and `--device` another copy as a second Mac (iCloud) |
-| `./scripts/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run; lists skipped tests by reason, and each stop of the main run loop a test process went on through |
-| `./scripts/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
-| `./scripts/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
-| `./scripts/benchmark.sh <scroll\|source\|edit> [--size MB]` | Times the rendered view or source mode over a generated document, or edits and commands that grow with a block or the document, checks the rendered view's layout, and checks each against Markneat's performance targets |
-| `./scripts/ios/build.sh` | Builds the libraries the iOS app shares for the iOS Simulator |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 | `./scripts/set-certificate-secrets.sh [--dry-run] [identities.p12]`, `./scripts/set-provisioning-profile-secret.sh [--dry-run] <profile>` | Checks the release's signing certificate and provisioning profile, then stores them as the repository secrets the release workflow signs with ([RELEASING.md](RELEASING.md#secrets)) |
 
-Always launch through `./scripts/run.sh` rather than `swift run`: only the assembled bundle has the Info.plist, icon, accent color, and signing.
+### Desktop
+
+| Command | Does |
+|---|---|
+| `./scripts/desktop/build.sh [--release]` | Builds and assembles `.build/app/<debug\|release>/Markneat.app` (releases are Apple silicon only) |
+| `./scripts/desktop/run.sh [-b] [--demo [scene] \| --device n]` | Launches the debug app, building first with `-b` or when it's missing; `--demo` opens a demo scene instead, and `--device` another copy as a second Mac (iCloud) |
+| `./scripts/desktop/test.sh [filter ...]` | Runs the tests, and with no filter the scripts' Python tests too; any warning fails the run; lists skipped tests by reason, and each stop of the main run loop a test process went on through |
+| `./scripts/desktop/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the light and dark snapshot baselines |
+| `./scripts/desktop/screenshots.sh [-b] [-o <dir>] [scene ...]` | Captures each demo scene's window in light and dark, for the website |
+| `./scripts/desktop/benchmark.sh <scroll\|source\|edit> [--size MB]` | Times the rendered view or source mode over a generated document, or edits and commands that grow with a block or the document, checks the rendered view's layout, and checks each against Markneat's performance targets |
+
+Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only the assembled bundle has the Info.plist, icon, accent color, and signing.
+
+### iOS
+
+| Command | Does |
+|---|---|
+| `./scripts/ios/build.sh` | Builds the libraries the iOS app shares for the iOS Simulator |
 
 ## Layout
 
@@ -36,11 +46,11 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 | `Sources/MarkneatEditor` | The Mac's block-list editor views (TextKit 1 per block), source mode's text view, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/MarkneatUI` | What both apps' windows share: the workspace window's, document's, Settings', and iCloud's view models, the services they reach, the menu catalog, the SwiftUI views both apps show, and the demo workspace; it builds for iOS too |
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
-| `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/build.sh` puts inside the app |
+| `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, likewise |
-| `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/benchmark.sh` runs |
+| `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
-| `Config` | The debug build's signing requirement, and the entitlements `./scripts/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
+| `Config` | The debug build's signing requirement, and the entitlements `./scripts/desktop/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
 | `Tests` | Swift Testing suites, including the snapshot baselines, and `MarkneatTestSupport`, the clocks, folders, and waits they share |
 | `.github/workflows`, `scripts/ci` | The CI and release workflows, and the scripts they run |
 
@@ -49,13 +59,13 @@ Always launch through `./scripts/run.sh` rather than `swift run`: only the assem
 Markneat writes back every block nobody edited byte for byte, and regenerates only edited ones. The parser and serializer tests check that over a corpus in `Tests/MarkneatKitTests/Fixtures`: every example in the GitHub Flavored Markdown spec, a few real READMEs, and hand-written edge cases. To run the same checks over your own files, point `MARKNEAT_ROUNDTRIP_DIR` at a folder of copies:
 
 ```sh
-MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/test.sh RoundTripDirectoryTests
+MARKNEAT_ROUNDTRIP_DIR=~/Desktop/markdown-copies ./scripts/desktop/test.sh RoundTripDirectoryTests
 ```
 
 `DocumentEditFuzzTests` makes random edits over the same corpus, the kinds a person makes (typing text full of Markdown syntax, Return, Backspace, deleting across blocks, block styles, inline formats, list indents, and copies pasted both from memory and as the pasteboard carries them), saving after each. A save that reads back as written must show every letter the document did, and one that falls back on reading the file again must still have written each block's letters among that block's bytes. Saving again with nothing changed must write the same bytes, and the document as opened must still write its exact bytes, as undoing every edit puts it back. It runs two seeds per document; for a longer hunt, ask for more:
 
 ```sh
-MARKNEAT_FUZZ_SEEDS=200 ./scripts/test.sh DocumentEditFuzzTests
+MARKNEAT_FUZZ_SEEDS=200 ./scripts/desktop/test.sh DocumentEditFuzzTests
 ```
 
 ## Demo mode and screenshots
@@ -69,8 +79,8 @@ Debug builds have a demo mode for the website's screenshots: a lived-in Notes wo
 | `tables` | `Travel/Itinerary.md` rendered: tables aligned, styled, and wrapping in their columns |
 | `source` | `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks, a quote, a table, and a code block |
 
-- `./scripts/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
-- `./scripts/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front with its editor holding the keyboard (so the toolbar draws enabled) but no caret, ignores the pointer and keyboard, and waits for the window to stop changing. It needs a Retina display, a screen larger than the window, and Screen Recording access for your terminal. Set the system accent color to Multicolor, or controls show yours instead of Markneat's crimson. The run turns off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), so the sidebar never takes on your wallpaper's color, and restores it as it ends.
+- `./scripts/desktop/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
+- `./scripts/desktop/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front with its editor holding the keyboard (so the toolbar draws enabled) but no caret, ignores the pointer and keyboard, and waits for the window to stop changing. It needs a Retina display, a screen larger than the window, and Screen Recording access for your terminal. Set the system accent color to Multicolor, or controls show yours instead of Markneat's crimson. The run turns off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), so the sidebar never takes on your wallpaper's color, and restores it as it ends.
 
 To add a scene, add a case to `DemoScene` (`Sources/MarkneatUI/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
@@ -78,7 +88,7 @@ The website, [markneat.af.codes](https://markneat.af.codes), is this repository'
 
 ## Benchmarks
 
-`./scripts/benchmark.sh <scroll|source|edit>` builds the benchmarks in release and runs one over a generated document (10 MB, or `--size MB`), shown off screen; `./scripts/benchmark.sh --help` says what each drives and the options it takes.
+`./scripts/desktop/benchmark.sh <scroll|source|edit>` builds the benchmarks in release and runs one over a generated document (10 MB, or `--size MB`), shown off screen; `./scripts/desktop/benchmark.sh --help` says what each drives and the options it takes.
 
 - **Report:** a JSON file in `.build/benchmarks/`: the times and memory the run measured (frame times as p50, p95, p99, and max), and its `gates`, the targets below checked against the run. The script prints the gates the run missed and how many passed, and exits 1 when any failed.
 - **Layout checks:** `scroll` and `edit` check every frame's layout, and `scroll` each scrolled or resized frame against the one before, counting the mistakes (`ArtifactCounts`); every count should be zero.
@@ -110,16 +120,16 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 
 ## Debug builds
 
-Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
 
 ## Quick Look
 
-Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Finder: `MarkneatQuickLookPreview` when you press Space, and `MarkneatQuickLookThumbnail` as a file's icon. SwiftPM builds each as an executable, and `./scripts/build.sh` makes it a bundle with `Resources/<product>-Info.plist`, gives it the app's versions, and signs it with `Config/Extensions/<product>.entitlements`.
+Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Finder: `MarkneatQuickLookPreview` when you press Space, and `MarkneatQuickLookThumbnail` as a file's icon. SwiftPM builds each as an executable, and `./scripts/desktop/build.sh` makes it a bundle with `Resources/<product>-Info.plist`, gives it the app's versions, and signs it with `Config/Extensions/<product>.entitlements`.
 
 - **The preview** is `PreviewPage` in `MarkneatKit`: Export as HTML's page and style, in Markneat's default look.
 - **The thumbnail** is `DocumentThumbnail` in `MarkneatEditor`: the first page of the print layout on a small sheet, with placeholders for its images.
 
-- **Trying the preview:** macOS registers the extensions when the app opens, so `./scripts/run.sh -b`, then press Space on a file in Finder or run `qlmanage -p note.md`. A rebuild replaces the bundle, which drops the registration until the app opens again.
+- **Trying the preview:** macOS registers the extensions when the app opens, so `./scripts/desktop/run.sh -b`, then press Space on a file in Finder or run `qlmanage -p note.md`. A rebuild replaces the bundle, which drops the registration until the app opens again.
 - **Trying the thumbnail:** macOS picks what makes a file type's thumbnails the first time it needs one after you log in, and keeps to it until you log out; for Markdown that's its own plain-text thumbnail unless Markneat's extension is registered by then. So open the app, log out and back in without rebuilding, then look at Markdown files in Finder's icon view. `qlmanage -t` never asks an extension.
 - **Dev beside a release:** Markneat Dev's extensions have their own identifiers (`com.afollestad.markneat.debug.quicklook-preview` and `…quicklook-thumbnail`), so with a released Markneat installed too, macOS picks between them. `pluginkit -m -p com.apple.quicklook.preview` lists the previews, `pluginkit -e ignore -i com.afollestad.markneat.quicklook-preview` leaves the dev build's, and `-e default` undoes that.
 - **What they may read:** both are sandboxed with no network access. The preview may read the whole disk, so it can show the images beside a note; the thumbnail reads only the file it's handed. Quick Look's web view runs a page's scripts and loads whatever it names, so the preview's page holds none of a note's own HTML: an HTML block shows as the editor shows it.
@@ -133,15 +143,15 @@ iCloud workspaces and settings sync through CloudKit, in the private database of
 2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications.
 3. Under Devices, add this Mac (its Provisioning UDID is in System Information ▸ Hardware).
 4. Make a macOS App Development profile for `com.afollestad.markneat.debug` with your Apple Development certificate and this Mac, and download it into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or point `DEBUG_PROVISIONING_PROFILE` at it).
-5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring, and the release workflow takes it from a secret ([RELEASING.md](RELEASING.md#provisioning-profile)).
+5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/desktop/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring, and the release workflow takes it from a secret ([RELEASING.md](RELEASING.md#provisioning-profile)).
 
-`./scripts/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an entitlement its profile doesn't grant. A debug build syncs with CloudKit's Development environment, a release with Production.
+`./scripts/desktop/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an entitlement its profile doesn't grant. A debug build syncs with CloudKit's Development environment, a release with Production.
 
 The schema forms in Development as Markneat Dev saves records. Canaries and releases sync with Production, which needs the schema deployed first ([RELEASING.md](RELEASING.md#cloudkit-schema)); Production never drops a field, so names stay fixed once deployed.
 
 ### Trying sync on one Mac
 
-`./scripts/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies `<Mac> (2)`. The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
+`./scripts/desktop/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies `<Mac> (2)`. The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
 
 Sync logs what it fetches and sends, in counts and CloudKit error codes, never a note's name or content; the process ID tells two copies' lines apart:
 
@@ -189,7 +199,7 @@ Settings live in the bundle ID's preferences domain. A file that won't decode is
 
 ## CI
 
-`.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, `build.sh`, and `test.sh` on a GitHub-hosted macOS runner for every pull request and push to `main`, then fails if they changed the checkout; a parallel job runs `scripts/ios/build.sh`. `test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
+`.github/workflows/ci.yml` runs two jobs on GitHub-hosted macOS runners for every pull request and push to `main`. `desktop` runs `setup.sh`, `lint.sh`, `desktop/build.sh`, and `desktop/test.sh`, then fails if they changed the checkout; `ios` runs `setup.sh` and `ios/build.sh`. `test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled `desktop` run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`; `ios` uploads `.build/logs`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
 
 ## Releases
 

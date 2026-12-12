@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
-    name: Validate
+  desktop:
+    name: Desktop
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -56,13 +56,13 @@ jobs:
         run: ./scripts/lint.sh
 
       - name: Build
-        run: ./scripts/build.sh
+        run: ./scripts/desktop/build.sh
 
       # A full run, so it also runs the release scripts' Python tests. Its own timeout ends a stall as this step's failure,
       # well inside the job's.
       - name: Test
         timeout-minutes: 40
-        run: ./scripts/test.sh
+        run: ./scripts/desktop/test.sh
 
       - name: Show unfinished tests
         if: failure() || cancelled()

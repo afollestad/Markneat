@@ -8,8 +8,8 @@ import Testing
 
 @testable import Markneat
 
-/// Demo mode runs only from `scripts/run.sh --demo` and `scripts/screenshots.sh`, so these keep its seeding, and the
-/// scripts' side of it, from breaking unnoticed.
+/// Demo mode runs only from `scripts/desktop/run.sh --demo` and `scripts/desktop/screenshots.sh`, so these keep its
+/// seeding, and the scripts' side of it, from breaking unnoticed.
 @MainActor
 struct DemoModeTests {
     /// Launch restores the seeded workspace, which opens the scene's file with its folders open in the sidebar.
@@ -66,7 +66,7 @@ struct DemoModeTests {
         #expect(services.workspaceState.state(for: .internal(.notes)).selectedFile == DemoScene.source.shownFile)
     }
 
-    /// The arguments `scripts/lib/demo.sh` and `scripts/screenshots.sh` pass, after the ones `open` adds.
+    /// The arguments `scripts/lib/demo.sh` and `scripts/desktop/screenshots.sh` pass, after the ones `open` adds.
     @Test
     func readsTheScriptsArguments() throws {
         let app = "/Applications/Markneat Demo.app/Contents/MacOS/Markneat"

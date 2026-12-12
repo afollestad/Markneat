@@ -45,7 +45,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
     private static let sourceLimit = 32 * 1_024
 
     /// The page's image, laid out by views, which belong to the main actor, in the app's accent (from the catalog
-    /// `scripts/build.sh` gives each extension).
+    /// `scripts/desktop/build.sh` gives each extension).
     @MainActor
     private static func page(of document: MarkdownDocument, pixelWidth: Int) async throws -> CGImage {
         let theme = EditorTheme(accent: NSColor(named: "AccentColor") ?? .controlAccentColor)

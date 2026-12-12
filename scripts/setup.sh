@@ -29,5 +29,5 @@ fi
 green=$(printf '\033[32m')
 reset=$(printf '\033[0m')
 echo "Setup complete. Next steps:"
-echo "  Build with ${green}./scripts/build.sh${reset}, run with ${green}./scripts/run.sh -b${reset}, test with ${green}./scripts/test.sh${reset},"
-echo "  lint with ${green}./scripts/lint.sh${reset}, and verify snapshots with ${green}./scripts/snapshots.sh verify${reset}."
+echo "  Build with ${green}./scripts/desktop/build.sh${reset}, run with ${green}./scripts/desktop/run.sh -b${reset}, test with ${green}./scripts/desktop/test.sh${reset},"
+echo "  lint with ${green}./scripts/lint.sh${reset}, and verify snapshots with ${green}./scripts/desktop/snapshots.sh verify${reset}."

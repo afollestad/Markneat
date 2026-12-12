@@ -3,9 +3,9 @@ import Foundation
 @_spi(Benchmarks) import MarkneatEditor
 import MarkneatKit
 
-/// The arguments of `MarkneatBenchmarks` (`usage`), run by `scripts/benchmark.sh`. It writes a JSON report to DIR, with
-/// frames when asked for, and exits 1 when the run misses any of its targets (`Gates`) or can't write the report, 2 on
-/// arguments it doesn't take.
+/// The arguments of `MarkneatBenchmarks` (`usage`), run by `scripts/desktop/benchmark.sh`. It writes a JSON report to
+/// DIR, with frames when asked for, and exits 1 when the run misses any of its targets (`Gates`) or can't write the
+/// report, 2 on arguments it doesn't take.
 struct Options {
     static let usage = """
         usage: MarkneatBenchmarks scroll [--size MB] [--fixture rich|code|paragraph|table] [--scenario NAME] [--frames] [--output DIR]

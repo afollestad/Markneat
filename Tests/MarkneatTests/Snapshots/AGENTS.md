@@ -4,11 +4,11 @@
 
 ### Running
 
-- **Use `./scripts/snapshots.sh`.** `record` runs with `RECORD_SNAPSHOTS=1` and then re-verifies; a record run alone proves nothing, because SnapshotTesting fails every test it records.
+- **Use `./scripts/desktop/snapshots.sh`.** `record` runs with `RECORD_SNAPSHOTS=1` and then re-verifies; a record run alone proves nothing, because SnapshotTesting fails every test it records.
 
 ### Calling The Helpers
 
-- **Keep stored baselines at 2x, and never re-record one only because a non-Retina host captured it at 1x.** The fallback normalizes the 2x reference in memory; `MARKNEAT_FORCE_FIXED_SCALE_SNAPSHOTS=true ./scripts/snapshots.sh verify` simulates such a host.
+- **Keep stored baselines at 2x, and never re-record one only because a non-Retina host captured it at 1x.** The fallback normalizes the 2x reference in memory; `MARKNEAT_FORCE_FIXED_SCALE_SNAPSHOTS=true ./scripts/desktop/snapshots.sh verify` simulates such a host.
 - **Fill fixture bitmaps with fixed, appearance-independent colors.** System colors are dynamic, so a dark-mode host bakes the dark variant into the bytes.
 - **A passing `verify` is not proof the baseline is current** (`precision: 0.99` budgets 1% of pixels): for an intentional visible change, `record` the affected baselines and eyeball the new images.
 - **Never define the accent in a test;** take `SnapshotAccent`, which `assertMacSnapshot` applies.

@@ -5,7 +5,7 @@
 - Write tests with Swift Testing (`@Suite`, `@Test`, `#expect`), never XCTest.
 - **Never `#expect` or `#require` a member of a parenthesized `??` whose left side holds a closure and an optional chain** (`#expect((xs.sorted { … }.first?.name ?? "").isEmpty)`): the macro passes without checking. Hoist the value into a `let`.
 - App tests build their services with `TestApp` (`MarkneatTests/Support/AppTestSupport.swift`).
-- Run the smallest relevant scope you can, typically `./scripts/test.sh <filter>` with a `swift test --filter` pattern such as `MarkneatKitTests.WorkspaceRefTests`.
+- Run the smallest relevant scope you can, typically `./scripts/desktop/test.sh <filter>` with a `swift test --filter` pattern such as `MarkneatKitTests.WorkspaceRefTests`.
 - When updating UI, verify whether snapshot tests need to be updated and run the relevant snapshot checks before finishing.
 - `MarkneatKitTests/Fixtures` is the corpus the parser, serializer, and edit tests share. Add an edge case as a byte-exact file under `edges/`, and refresh `gfm/` from swift-cmark's `test/` folder when bumping it.
 - **Host windows only from `@MainActor` tests inside each target's one `.serialized` window suite** (`SnapshotTests` in `MarkneatTests`, `EditorWindowTests` in `MarkneatEditorTests`). `.serialized` orders only its own suite's tests, so window tests elsewhere interleave at every `await` and flake.

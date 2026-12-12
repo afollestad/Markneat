@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Says where a failed or stalled `scripts/test.sh` run stopped, from Swift Testing's event streams.
+"""Says where a failed or stalled `scripts/desktop/test.sh` run stopped, from Swift Testing's event streams.
 
 The console log can't: SwiftPM passes test output on through a 16 KB stdio buffer that a killed run never flushes, and
 parallel tests interleave. In CI, `test.sh` asks for an event stream in its logs folder, and SwiftPM has each test

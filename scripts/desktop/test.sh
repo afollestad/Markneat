@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname "$0")/lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 
 # Each filter is a `swift test --filter` pattern, such as `MarkneatKitTests` or `MarkneatTests.SnapshotTests`.
 filters=()

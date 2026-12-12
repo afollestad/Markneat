@@ -1,11 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname "$0")/lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 source "$repo_root/scripts/lib/demo.sh"
 
 usage() {
   cat <<USAGE
-Usage: ./scripts/screenshots.sh [-b|--build] [-o|--output <dir>] [scene ...]
+Usage: ./scripts/desktop/screenshots.sh [-b|--build] [-o|--output <dir>] [scene ...]
 
 Captures the window in each demo scene (${demo_scenes[*]}), or only those named, in light and dark, as
 <dir>/<scene>-<light|dark>.png, .build/screenshots by default. Each is the window alone at 2x, with transparent rounded
@@ -71,10 +71,10 @@ fi
 
 app=$(app_path debug)
 if [ "$build_first" = true ]; then
-  "$repo_root/scripts/build.sh"
+  "$repo_root/scripts/desktop/build.sh"
 elif [ ! -d "$app" ]; then
   echo "$app_name.app not found, building first..."
-  "$repo_root/scripts/build.sh"
+  "$repo_root/scripts/desktop/build.sh"
 fi
 
 work_dir="$repo_root/.build/screenshot-work"

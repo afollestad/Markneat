@@ -14,7 +14,7 @@ final class MacServices {
         }
         // Opened any other way, the demo copy would run as an ordinary app over storage of its own nothing cleans up.
         if Bundle.main.bundleIdentifier == DemoMode.bundleIdentifier {
-            fatalError("Markneat Demo runs only through scripts/run.sh --demo and scripts/screenshots.sh, which name a scene.")
+            fatalError("Markneat Demo runs only through scripts/desktop/run.sh --demo and scripts/desktop/screenshots.sh, which name a scene.")
         }
         if let device = SyncDevice.current {
             return device.makeServices()

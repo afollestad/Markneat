@@ -1,11 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname "$0")/lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 source "$repo_root/scripts/lib/demo.sh"
 
 usage() {
   cat <<USAGE
-Usage: ./scripts/run.sh [-b|--build] [--demo [scene] | --device n]
+Usage: ./scripts/desktop/run.sh [-b|--build] [--demo [scene] | --device n]
 
 Launches the debug app, building first with -b or when it's missing.
 
@@ -66,10 +66,10 @@ fi
 
 app=$(app_path debug)
 if [ "$build_first" = true ]; then
-  "$repo_root/scripts/build.sh"
+  "$repo_root/scripts/desktop/build.sh"
 elif [ ! -d "$app" ]; then
   echo "$app_name.app not found, building first..."
-  "$repo_root/scripts/build.sh"
+  "$repo_root/scripts/desktop/build.sh"
 fi
 
 if [ -n "$demo_scene" ]; then

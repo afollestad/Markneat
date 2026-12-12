@@ -2,8 +2,8 @@
 
 - `Info.plist` is the version source: read the running version from the bundle, and never restate it.
 - Keep `CFBundleExecutable` equal to the SwiftPM executable product name in `Package.swift`, in an extension's plist too, where `NSExtensionPrincipalClass` also starts with it.
-- **Give an extension's plist no version or minimum macOS keys, and an identifier under `com.afollestad.markneat.`;** `scripts/build.sh` adds the app's versions and moves the identifier under the debug build's.
-- Leave icon and accent keys out of `Info.plist`; `scripts/build.sh` merges them from actool's output.
+- **Give an extension's plist no version or minimum macOS keys, and an identifier under `com.afollestad.markneat.`;** `scripts/desktop/build.sh` adds the app's versions and moves the identifier under the debug build's.
+- Leave icon and accent keys out of `Info.plist`; `scripts/desktop/build.sh` merges them from actool's output.
 - Keep the Markdown extensions under `UTImportedTypeDeclarations` equal to `MarkdownFileTypes.extensions` (`Sources/MarkneatKit/IO/MarkdownFileTypes.swift`), which decides what the sidebar and search treat as Markdown.
-- Keep the minimum macOS version in step across `LSMinimumSystemVersion`, the `Package.swift` platforms, and actool's `--minimum-deployment-target` in `scripts/build.sh`.
+- Keep the minimum macOS version in step across `LSMinimumSystemVersion`, the `Package.swift` platforms, and actool's `--minimum-deployment-target` in `scripts/desktop/build.sh`.
 - **Never hand-edit `AccentColor.colorset`;** rerun `./scripts/accent-from-icon.sh` after an icon change.

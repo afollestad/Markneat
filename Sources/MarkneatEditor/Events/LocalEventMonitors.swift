@@ -1,8 +1,8 @@
 import AppKit
 
 /// Every local event monitor Markneat installs, in the app or the editor, goes through here (the `local_event_monitor`
-/// lint rule), so a locked demo (`scripts/screenshots.sh`) can turn them all off at once. AppKit runs local monitors in
-/// no documented order, so a monitor that drops keys can't promise to run before one that acts on them.
+/// lint rule), so a locked demo (`scripts/desktop/screenshots.sh`) can turn them all off at once. AppKit runs local
+/// monitors in no documented order, so a monitor that drops keys can't promise to run before one that acts on them.
 public enum LocalEventMonitors {
     /// While set, the monitors installed here see no events at all, keys or clicks, and every key press is dropped. Text
     /// views draw no caret then either: its blink would land differently in each of a scene's captures.

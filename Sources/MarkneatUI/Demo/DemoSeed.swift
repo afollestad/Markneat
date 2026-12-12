@@ -2,8 +2,8 @@
 import Foundation
 import MarkneatKit
 
-/// The scenes `scripts/screenshots.sh` captures and `scripts/run.sh --demo` opens. `scripts/lib/demo.sh` lists them
-/// too (`demo_scenes`), and `DemoModeTests` keeps the two lists the same.
+/// The scenes `scripts/desktop/screenshots.sh` captures and `scripts/desktop/run.sh --demo` opens.
+/// `scripts/lib/demo.sh` lists them too (`demo_scenes`), and `DemoModeTests` keeps the two lists the same.
 package enum DemoScene: String, CaseIterable {
     /// `Travel/Kyoto.md` rendered: its front matter, headings, styled text, lists and task boxes, a quote, highlighted
     /// code, a divider, and centered HTML.

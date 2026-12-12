@@ -1,16 +1,16 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname "$0")/lib/common.sh"
+source "$(dirname "$0")/../lib/common.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/snapshots.sh [--no-xcsift] <verify|record> [filter ...]
+Usage: ./scripts/desktop/snapshots.sh [--no-xcsift] <verify|record> [filter ...]
 
 Defaults to the whole `MarkneatTests.SnapshotTests` suite and its `+Topic` companions when no filter is given.
 
 Examples:
-  ./scripts/snapshots.sh verify
-  ./scripts/snapshots.sh record MarkneatTests.SnapshotTests/placeholderWindow
+  ./scripts/desktop/snapshots.sh verify
+  ./scripts/desktop/snapshots.sh record MarkneatTests.SnapshotTests/placeholderWindow
 USAGE
 }
 
@@ -47,7 +47,7 @@ if [ "$mode" = record ]; then
   # `swift test` hands the environment straight to the test process, so this reaches SnapshotTesting. Recording fails
   # every test it records, by design, so the status says nothing about the baselines; the verify pass below is the judge.
   set +e
-  RECORD_SNAPSHOTS=1 "$repo_root/scripts/test.sh" ${passthrough[@]+"${passthrough[@]}"} "$@"
+  RECORD_SNAPSHOTS=1 "$repo_root/scripts/desktop/test.sh" ${passthrough[@]+"${passthrough[@]}"} "$@"
   record_status=$?
   set -e
   if [ "$record_status" -ne 0 ]; then
@@ -55,7 +55,7 @@ if [ "$mode" = record ]; then
   fi
 fi
 
-"$repo_root/scripts/test.sh" ${passthrough[@]+"${passthrough[@]}"} "$@"
+"$repo_root/scripts/desktop/test.sh" ${passthrough[@]+"${passthrough[@]}"} "$@"
 if [ "$mode" = record ]; then
   echo "Snapshots recorded and verified."
 else

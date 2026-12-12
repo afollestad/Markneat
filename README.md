@@ -43,11 +43,11 @@ Building needs Homebrew and Xcode 26 or later, prepared as [DEVELOPMENT.md](DEVE
 
 ```sh
 ./scripts/setup.sh
-./scripts/build.sh
-./scripts/run.sh
+./scripts/desktop/build.sh
+./scripts/desktop/run.sh
 ```
 
-`./scripts/run.sh -b` builds and runs in one step. The build is "Markneat Dev", which keeps its settings and iCloud workspaces apart from a released Markneat. See [DEVELOPMENT.md](DEVELOPMENT.md) for tests and everything else about working on Markneat.
+`./scripts/desktop/run.sh -b` builds and runs in one step. The build is "Markneat Dev", which keeps its settings and iCloud workspaces apart from a released Markneat. See [DEVELOPMENT.md](DEVELOPMENT.md) for tests and everything else about working on Markneat.
 
 ## License
 

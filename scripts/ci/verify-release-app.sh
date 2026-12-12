@@ -13,7 +13,7 @@ if [ "$actual_version" != "$VERSION" ] || [ "$actual_build" != "$BUILD" ]; then
   exit 1
 fi
 
-# `scripts/build.sh` rewrites the identifier for debug builds; the updater rejects any other identity.
+# `scripts/desktop/build.sh` rewrites the identifier for debug builds; the updater rejects any other identity.
 bundle_identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info_plist")
 if [ "$bundle_identifier" != com.afollestad.markneat ]; then
   echo "error: app has bundle identifier ${bundle_identifier}, expected com.afollestad.markneat" >&2
@@ -23,7 +23,7 @@ fi
 codesign --verify --deep --strict --verbose=2 "$app_path"
 
 # Each extension is the app's own: its identifier sits under the app's, as an embedded extension's must, and
-# `scripts/build.sh` gives it the app's versions.
+# `scripts/desktop/build.sh` gives it the app's versions.
 shopt -s nullglob
 for extension in "$app_path/Contents/PlugIns"/*.appex; do
   name=$(basename "$extension")
@@ -70,7 +70,7 @@ for executable in "${executables[@]}"; do
     echo "error: ${name} is not signed with the hardened runtime" >&2
     exit 1
   fi
-  # Releases ship for Apple silicon only (`scripts/build.sh`).
+  # Releases ship for Apple silicon only (`scripts/desktop/build.sh`).
   architectures=$(lipo -archs "$executable")
   if [ "$architectures" != arm64 ]; then
     echo "error: ${name} has architectures '${architectures}', expected arm64 alone" >&2
