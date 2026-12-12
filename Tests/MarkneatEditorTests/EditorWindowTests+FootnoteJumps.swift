@@ -60,7 +60,7 @@ extension EditorWindowTests {
         try commandClick(editing, leaf: 0, at: 3)
         #expect(isShown(editing, leaf: note))
         #expect(editing.list.engine.showsRendered(editing.document.leaves[note]))
-        let end = DocumentPosition(index: note, offset: editing.list.length(ofLeaf: note))
+        let end = DocumentPosition(index: note, offset: editing.list.engine.length(ofLeaf: note))
         #expect(editing.list.engine.selection == DocumentSelection(anchor: DocumentPosition(index: note, offset: 0), focus: end))
         #expect(editing.window.firstResponder === editing.list.canvas)
     }

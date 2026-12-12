@@ -25,9 +25,9 @@ extension BlockListView {
             return
         }
         // Before the YAML the caret may be in hides, taking it.
-        if !frontMatterHeaderHasKeyboard, let caret = caretPosition() {
+        if !frontMatterHeaderHasKeyboard, let caret = engine.caretPosition() {
             frontMatterHeaderSession().returnTo = FrontMatterReturnPlace(
-                caret: caret, block: document.leaves[caret.index].id, length: length(ofLeaf: caret.index)
+                caret: caret, block: document.leaves[caret.index].id, length: engine.length(ofLeaf: caret.index)
             )
         }
         if engine.revealedBlock == first.id {
@@ -72,9 +72,9 @@ extension BlockListView {
             return nil
         }
         // The YAML it came from, changed since by the header, has the caret at its end, the offset naming another place.
-        if leafIndex == 0, length(ofLeaf: 0) != back.length, let end = frontMatterEnd() {
+        if leafIndex == 0, engine.length(ofLeaf: 0) != back.length, let end = frontMatterEnd() {
             return end
         }
-        return DocumentPosition(index: leafIndex, offset: min(back.caret.offset, length(ofLeaf: leafIndex)))
+        return DocumentPosition(index: leafIndex, offset: min(back.caret.offset, engine.length(ofLeaf: leafIndex)))
     }
 }

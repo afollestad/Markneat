@@ -45,7 +45,7 @@ extension Writer {
     /// Gives the leaves `remeasured` names the summaries of what they were written as, which the re-based `document`
     /// reads from the file: the model's text measured instead (`record`) would be longer, every offset after it in
     /// find's text and VoiceOver's (`DocumentText`) one along, and a view showing the leaf would take the blanks it
-    /// shows for text the model holds (`BlockListView.shownDrift(ofLeaf:)`).
+    /// shows for text the model holds (`BlockListEngine.shownDrift(ofLeaf:)`).
     func remeasure(_ document: inout MarkdownDocument) {
         for index in remeasured {
             var leaf = document.leaves[index]

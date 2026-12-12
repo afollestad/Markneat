@@ -23,9 +23,9 @@ extension BlockListView {
         }
         let range: (start: DocumentPosition, end: DocumentPosition)?
         if let selection = engine.selection {
-            range = selection.deletable(in: document, shownWhole: selectsWhole)
+            range = selection.deletable(in: document, shownWhole: engine.selectsWhole)
         } else {
-            range = selectedRange().flatMap { $0.start < $0.end ? $0 : nil }
+            range = engine.selectedRange().flatMap { $0.start < $0.end ? $0 : nil }
         }
         guard let range else {
             return nil
@@ -48,7 +48,7 @@ extension BlockListView {
         if let selection = engine.selection {
             return !selection.isEmpty
         }
-        return selectedRange().map { $0.start < $0.end } ?? false
+        return engine.selectedRange().map { $0.start < $0.end } ?? false
     }
 
     func copySelection() {
@@ -84,7 +84,7 @@ extension BlockListView {
             deleteBlocks(named: "Cut")
         } else if engine.selection != nil {
             deleteSelection(named: "Cut")
-        } else if let range = selectedRange() {
+        } else if let range = engine.selectedRange() {
             deleteRange(from: range.start, to: range.end, named: "Cut")
         }
     }
@@ -170,7 +170,7 @@ extension BlockListView {
 
     /// Where a paste goes: over the selection, or at the caret.
     func pasteTarget(in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
-        engine.selection.map { $0.deletable(in: document, shownWhole: selectsWhole) ?? ($0.start, $0.start) } ?? selectedRange()
+        engine.selection.map { $0.deletable(in: document, shownWhole: engine.selectsWhole) ?? ($0.start, $0.start) } ?? engine.selectedRange()
     }
 
     /// `fragment`'s blocks in place of the selection, or at the caret, or over `given` (`pasteTarget(in:)`'s form), as
@@ -331,14 +331,14 @@ extension BlockListView {
         case #selector(NSText.cut(_:)):
             return isEditable && hasCopyableSelection
         case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:)):
-            return isEditable && PasteboardReader.canRead(pasteboard) && (engine.blockSelection != nil || selectedRange() != nil)
+            return isEditable && PasteboardReader.canRead(pasteboard) && (engine.blockSelection != nil || engine.selectedRange() != nil)
                 && (!keyboardAtFrontMatterHeader || caretBelowFrontMatterHeader() != nil)
         case #selector(NSText.delete(_:)):
             return inBlock ? nil : isEditable && (engine.blockSelection != nil || engine.selection?.isEmpty == false)
         case #selector(NSText.selectAll(_:)):
             return engine.document.map { !$0.leaves.isEmpty } ?? false
         case #selector(MarkdownEditorActions.selectBlock(_:)):
-            return engine.blockSelection == nil && selectedRange() != nil
+            return engine.blockSelection == nil && engine.selectedRange() != nil
         case #selector(MarkdownEditorActions.duplicate(_:)):
             return isEditable && engine.blockSelection != nil
         case #selector(MarkdownEditorActions.indentListItem(_:)), #selector(MarkdownEditorActions.outdentListItem(_:)):

@@ -52,7 +52,7 @@ extension BlockListView {
             let text = DocumentText(document)
             let start = text.start(ofLeaf: blockSelection.range.lowerBound)
             let last = blockSelection.range.upperBound - 1
-            return NSRange(location: start, length: text.start(ofLeaf: last) + length(ofLeaf: last) - start)
+            return NSRange(location: start, length: text.start(ofLeaf: last) + engine.length(ofLeaf: last) - start)
         }
         return findSelectedRange()
     }
@@ -87,11 +87,11 @@ extension BlockListView {
             window?.makeFirstResponder(canvas)
             return
         }
-        if let block = keyboardBlock, engine.item(of: block) != nil,
+        if let block = engine.keyboardBlock, engine.item(of: block) != nil,
            block.frameInList.maxY > engine.visibleTop, block.frameInList.minY < contentView.bounds.maxY {
             if block.isEditable {
-                window?.makeFirstResponder(block)
-            } else if let caret = caretPosition(in: block) {
+                window?.makeFirstResponder(block.textBlock)
+            } else if let caret = engine.caretPosition(in: block) {
                 // A rendered block, which shows its source again for the caret.
                 placeCaretOrTakeKeyboard(at: caret)
             }
@@ -101,7 +101,7 @@ extension BlockListView {
         // No block's top on screen: the block filling the view takes it, at its first character there, when it shows
         // its text (a rendered block would show its source instead, the reader's place moving).
         let item = engine.index.item(at: Double(engine.visibleTop - engine.columnGeometry().top))
-        guard isEditable, window?.firstResponder === canvas, holdsCaret(engine.index.leaf(ofItem: item)),
+        guard isEditable, window?.firstResponder === canvas, engine.holdsCaret(engine.index.leaf(ofItem: item)),
               let view = engine.mounted[item]?.view.textBlock else {
             return
         }
@@ -133,13 +133,13 @@ extension BlockListView {
             engine.reveal(item)
         }
         if range.length == 0 {
-            placeCaretOrTakeKeyboard(at: shownPosition(ofModel: start))
+            placeCaretOrTakeKeyboard(at: engine.shownPosition(ofModel: start))
         } else {
             // Its other end too, where it is.
             // Empty once clamped to the document's end, it's empty where that shows (`selectFound`).
             engine.mountingInPlace(ofLeaf: end.index) {
-                let shownStart = shownPosition(ofModel: start)
-                select(anchor: shownStart, focus: end == start ? shownStart : shownPosition(ofModel: end, endingRange: true))
+                let shownStart = engine.shownPosition(ofModel: start)
+                select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofModel: end, endingRange: true))
             }
         }
     }
@@ -182,8 +182,8 @@ extension BlockListView {
         }
         guard let (start, end) = engine.blockSelection.map({ blocks in
             (DocumentPosition(index: blocks.range.lowerBound, offset: 0),
-             DocumentPosition(index: blocks.range.upperBound - 1, offset: length(ofLeaf: blocks.range.upperBound - 1)))
-        }) ?? selectedRange() else {
+             DocumentPosition(index: blocks.range.upperBound - 1, offset: engine.length(ofLeaf: blocks.range.upperBound - 1)))
+        }) ?? engine.selectedRange() else {
             return false
         }
         // A selection's ends count in the text the views show (`reconcile`); whole blocks', in the document's.
@@ -208,7 +208,7 @@ extension BlockListView {
             reconcile(shownEnds, in: &document)
             // Whole blocks' end counts in this view's document, which the committed one can lack blanks of.
             if engine.blockSelection != nil {
-                takeModelText(ofLeaves: [end.index], into: &document)
+                engine.takeModelText(ofLeaves: [end.index], into: &document)
             }
             caret = document.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets)
         }
@@ -242,7 +242,7 @@ extension BlockListView {
         if first == last {
             return canvasRect(ofLeaf: first, local: NSRange(location: range.location - firstStart, length: range.length))
         }
-        let head = canvasRect(ofLeaf: first, local: NSRange(location: range.location - firstStart, length: length(ofLeaf: first)))
+        let head = canvasRect(ofLeaf: first, local: NSRange(location: range.location - firstStart, length: engine.length(ofLeaf: first)))
         let tail = canvasRect(ofLeaf: last, local: NSRange(location: 0, length: NSMaxRange(range) - lastStart))
         return head.union(tail)
     }
@@ -250,7 +250,7 @@ extension BlockListView {
     /// Where item `item`'s segment of leaf `leafIndex` starts in its text (`visibleFindRanges()`): its start for a leaf
     /// shown whole, and past the break after its text for an item past its last segment.
     func segmentStart(ofItem item: Int, inLeaf leafIndex: Int) -> Int {
-        let length = length(ofLeaf: leafIndex)
+        let length = engine.length(ofLeaf: leafIndex)
         guard let document = engine.document, let segments = engine.segmented[document.leaves[leafIndex].id] else {
             return item > engine.index.firstItem(ofLeaf: leafIndex) ? length + 1 : 0
         }
@@ -263,15 +263,15 @@ extension BlockListView {
         let geometry = engine.columnGeometry()
         let top = blockTop(ofLeaf: leafIndex, geometry)
         let whole = NSRect(x: geometry.leading, y: top, width: geometry.width, height: blockBottom(ofLeaf: leafIndex, geometry) - top)
-        guard holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock,
+        guard engine.holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock,
               let layoutManager = view.layoutManager, let container = view.textContainer, layoutManager.numberOfGlyphs > 0 else {
             return whole
         }
-        let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: local.location)).offset
+        let lower = engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: local.location)).offset
         let upper = local.length == 0 ? lower
-            : shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(local)), endingRange: true).offset
-        let start = Self.viewLocation(lower, in: view)
-        let end = Self.viewLocation(upper, in: view)
+            : engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(local)), endingRange: true).offset
+        let start = BlockListEngine.viewLocation(lower, in: view)
+        let end = BlockListEngine.viewLocation(upper, in: view)
         let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: start, length: max(end - start, 0)), actualCharacterRange: nil)
         var rect: NSRect
         if glyphs.length > 0 {
@@ -296,9 +296,9 @@ extension BlockListView {
         let item = engine.index.item(at: Double(local.y - engine.columnGeometry().top))
         let leafIndex = engine.index.leaf(ofItem: item)
         var offset = 0
-        if holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
-            let shown = Self.modelOffset(view.characterIndexForInsertion(at: view.convert(local, from: canvas)), in: view)
-            offset = modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
+        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
+            let shown = BlockListEngine.modelOffset(view.characterIndexForInsertion(at: view.convert(local, from: canvas)), in: view)
+            offset = engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
         }
         return accessibilityCharacterRange(at: DocumentText(document).start(ofLeaf: leafIndex) + offset)
     }
@@ -317,7 +317,7 @@ extension BlockListView {
         }
         while start < NSMaxRange(range), leafIndex < document.leaves.count {
             describe(leafIndex, startingAt: start, in: result, from: range.location, document: document)
-            start += length(ofLeaf: leafIndex) + 1
+            start += engine.length(ofLeaf: leafIndex) + 1
             leafIndex += 1
         }
         return result
@@ -336,7 +336,7 @@ extension BlockListView {
             let depth = leaf.containers.frames.count { $0.listItem != nil } - 1
             let number = item.marker.isOrdered ? engine.displayNumber(of: item, atDepth: leaf.containers.depth - 1, leaf: leafIndex) : nil
             let prefix = item.task.map { $0 ? "checked" : "unchecked" } ?? BlockRenderer.marker(for: item, depth: depth, number: number)
-            let first = NSRange(location: shift, length: min(max(length(ofLeaf: leafIndex), 1), string.length - shift))
+            let first = NSRange(location: shift, length: min(max(engine.length(ofLeaf: leafIndex), 1), string.length - shift))
             string.addAttribute(.accessibilityListItemPrefix, value: NSAttributedString(string: prefix), range: first)
             string.addAttribute(.accessibilityListItemLevel, value: depth, range: first)
         }
@@ -416,7 +416,7 @@ extension BlockListView {
     /// What VoiceOver's Actions menu offers at the caret: checking its task item, and its table's row and column
     /// commands.
     func accessibilityActions() -> [NSAccessibilityCustomAction] {
-        guard isEditable, let document = engine.document, let caret = caretPosition() ?? engine.selection?.focus,
+        guard isEditable, let document = engine.document, let caret = engine.caretPosition() ?? engine.selection?.focus,
               caret.index < document.leaves.count else {
             return []
         }

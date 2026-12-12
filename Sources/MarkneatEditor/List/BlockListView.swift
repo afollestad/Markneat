@@ -43,28 +43,12 @@ public final class BlockListView: NSScrollView {
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
     var shiftClickAnchor: DocumentPosition?
-    /// The block that has, or last had, the keyboard, whose selection still shows while the keyboard is elsewhere.
-    weak var keyboardBlock: TextBlockView? {
-        didSet {
-            if keyboardBlock != nil {
-                keptPlace = nil
-            }
-            if keyboardBlock !== oldValue {
-                shownSelectionDidChange()
-            }
-        }
-    }
-    /// The selection the keyboard's last block had as its view went back to the pool (`BlockListView+KeptPlace.swift`).
-    var keptPlace: KeptPlace?
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = NSPasteboard.general
     /// Where a drag's events come from, in place of the window's queue: a test's own, as a test mustn't post events
     /// (`Tests/AGENTS.md`).
     var dragEvents: ((_ follow: (NSEvent) -> Bool) -> Void)?
     let history = EditHistory()
-    /// How the mounted blocks whose views show more text than the document holds line up with it, until the document
-    /// next changes (`BlockListView+ShownOffsets.swift`).
-    var shownDrifts: [BlockID: KnownDrift] = [:]
     let canvas = BlockListCanvas()
     let pool = BlockViewPool()
     /// The controller showing its file here, which may be waiting to give it the keyboard (`EditorController.focus()`).

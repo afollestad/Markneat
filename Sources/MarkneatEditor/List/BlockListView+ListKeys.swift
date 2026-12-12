@@ -123,7 +123,7 @@ extension BlockListView {
         guard shift(&trial) else {
             return false
         }
-        let selected = selectedRange()
+        let selected = engine.selectedRange()
         let selection = engine.selection
         let blocks = engine.blockSelection
         // Items apart (a paragraph between them) change apart, each from its first leaf on: each is shown afresh.
@@ -180,15 +180,15 @@ extension BlockListView {
         if let blockSelection = engine.blockSelection {
             return blockSelection.range
         }
-        guard let range = selectedRange() else {
+        guard let range = engine.selectedRange() else {
             return nil
         }
         let (start, end) = (range.start, range.end)
-        let reachesOnlyStart = end.index > start.index && end.offset == 0 && (holdsCaret(end.index) || length(ofLeaf: end.index) > 0)
+        let reachesOnlyStart = end.index > start.index && end.offset == 0 && (engine.holdsCaret(end.index) || engine.length(ofLeaf: end.index) > 0)
         // As its view shows it, past spaces a save dropped, of which a start before the end selects some; read only for a
         // start at the model's end, as menus ask this as they open (`validateEditItem`), and the view can show no less.
-        let startsAtEnd = end.index > start.index && start.offset >= length(ofLeaf: start.index) && {
-            let shown = shownLength(ofLeaf: start.index)
+        let startsAtEnd = end.index > start.index && start.offset >= engine.length(ofLeaf: start.index) && {
+            let shown = engine.shownLength(ofLeaf: start.index)
             return shown > 0 && start.offset >= shown
         }()
         let leaves = (start.index + (startsAtEnd ? 1 : 0))..<(end.index + (reachesOnlyStart ? 0 : 1))
@@ -259,7 +259,7 @@ extension BlockListView {
               case .inline(let content) = document.content(at: leafIndex) else {
             return
         }
-        let caret = Self.modelOffset(range.location, in: view)
+        let caret = BlockListEngine.modelOffset(range.location, in: view)
         let typed = String(decoding: Array(content.text.utf16.prefix(caret)), as: UTF16.self)
         guard let shortcut = BlockShortcut.matching(typed), document.canApply(shortcut, length: caret, at: leafIndex) else {
             return
@@ -297,7 +297,7 @@ extension BlockListView {
         }
         commitMarkedText()
         // AppKit gave the canvas the keyboard before the click reached it: the caret is the block's that had it.
-        let caret = caretPosition() ?? keyboardBlock.flatMap { caretPosition(in: $0) }
+        let caret = engine.caretPosition() ?? engine.keyboardBlock.flatMap { engine.caretPosition(in: $0) }
         let start = document.extent(ofFrameAt: depth, around: leafIndex).lowerBound
         let committed = engine.commitStructural(touching: start, named: checked ? "Uncheck" : "Check") { document in
             document.setTask(!checked, ofItemAt: depth, around: leafIndex)

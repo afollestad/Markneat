@@ -55,7 +55,7 @@ extension EditorWindowTests {
             editing.press(#selector(NSResponder.deleteBackward(_:)))
         }
         #expect(BlockRenderer.rendersSource(editing.document.leaves[2], in: editing.document))
-        #expect(editing.list.holdsCaret(2))
+        #expect(editing.list.engine.holdsCaret(2))
         editing.place(3, 0)
         #expect(shown(editing, leaf: 2)?.hasPrefix("\u{FFFC}\tTwo.") == true)
     }

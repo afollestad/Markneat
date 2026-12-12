@@ -116,7 +116,7 @@ extension EditorWindowTests {
         editing.list.engine.scroll(toLeaf: 0)
         editing.list.engine.tileBlocks()
         let view = try #require(Self.view(editing, leaf: 1))
-        #expect(editing.list.keyboardBlock === view)
+        #expect(editing.list.engine.keyboardBlock === view)
         #expect(view.selectedRange() == NSRange(location: 1, length: 5) && view.anchorLocation == 6)
         #expect(editing.controller.selectedWordCount() == 1)
     }

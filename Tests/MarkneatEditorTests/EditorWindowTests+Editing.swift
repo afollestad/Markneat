@@ -38,7 +38,7 @@ extension EditorWindowTests {
         }
 
         /// The block with the caret, and the caret's offset in it.
-        var caret: DocumentPosition? { list.caretPosition() }
+        var caret: DocumentPosition? { list.engine.caretPosition() }
 
         var focused: TextBlockView? { window.firstResponder as? TextBlockView }
 

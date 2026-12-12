@@ -88,7 +88,7 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)
         editing.place(1, 3)
-        editing.controller.placeCaret(at: DocumentPosition(index: 0, offset: editing.list.length(ofLeaf: 0)))
+        editing.controller.placeCaret(at: DocumentPosition(index: 0, offset: editing.list.engine.length(ofLeaf: 0)))
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         editing.controller.placeCaret(at: DocumentPosition(index: 0, offset: 10))
         #expect(editing.caret == DocumentPosition(index: 0, offset: 10))
@@ -114,7 +114,7 @@ extension EditorWindowTests {
         #expect(content.rows.map(\.id.key) == ["title", "about"])
         #expect(content.rows.map(\.isFixed) == [false, true])
         #expect(content.isEditable)
-        #expect(!list.takesCaret(0) && !list.holdsCaret(0))
+        #expect(!list.engine.takesCaret(0) && !list.engine.holdsCaret(0))
     }
 
     @Test
@@ -405,7 +405,7 @@ extension EditorWindowTests {
         let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
         #expect(!view.isHidden && view.rendered?.appearance == .panel)
         #expect(editing.list.frontMatterHeader?.host.isHidden ?? true)
-        #expect(editing.list.takesCaret(0))
+        #expect(editing.list.engine.takesCaret(0))
     }
 
     @Test

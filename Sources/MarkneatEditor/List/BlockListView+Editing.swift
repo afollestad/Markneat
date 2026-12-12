@@ -10,10 +10,10 @@ extension BlockListView {
 
     /// Notes the caret, and the selection the edit replaces, as an edit in `view` begins, for undo to put back.
     func editWillBegin(in view: TextBlockView) {
-        engine.caretBeforeEdit = caretPosition(in: view)
+        engine.caretBeforeEdit = engine.caretPosition(in: view)
         // Unmarking re-inserts a composition, which began the edit over the selection noted then.
         if !view.isUnmarking {
-            engine.selectionBeforeEdit = ownSelection(in: view)
+            engine.selectionBeforeEdit = engine.ownSelection(in: view)
         }
     }
 
@@ -151,17 +151,6 @@ extension BlockListView {
 
     // MARK: - Caret
 
-    /// Where the caret is, as a leaf and an offset in what its block shows, when a block has it.
-    package func caretPosition() -> DocumentPosition? {
-        (window?.firstResponder as? TextBlockView).flatMap { caretPosition(in: $0) }
-    }
-
-    func caretPosition(in view: TextBlockView) -> DocumentPosition? {
-        engine.item(of: view).map { item in
-            DocumentPosition(index: engine.index.leaf(ofItem: item), offset: Self.modelOffset(view.selectedRange().location, in: view))
-        }
-    }
-
     /// Puts the caret at `position`, or, when no block there takes it (a table, a divider), gives the canvas the
     /// keyboard, so the scroll keys still work.
     func placeCaretOrTakeKeyboard(at position: DocumentPosition) {
@@ -178,7 +167,7 @@ extension BlockListView {
         let shownBottom = contentView.bounds.maxY
         let first = engine.mounted.values.filter { block in
             let top = block.view.textBlock.frameInList.minY
-            return top >= shownTop - 0.5 && top < shownBottom && holdsCaret(block.leaf)
+            return top >= shownTop - 0.5 && top < shownBottom && engine.holdsCaret(block.leaf)
         }.min { $0.leaf < $1.leaf }
         if let first {
             engine.restoreCaret(at: DocumentPosition(index: first.leaf, offset: 0))
@@ -209,7 +198,7 @@ extension BlockListView {
         } else {
             // What the keyboard comes back to, and Find Next goes on from: the block a commit just showed afresh,
             // whose old view, pooled, was the one kept.
-            keyboardBlock = view
+            engine.keyboardBlock = view
         }
         select(position.offset, in: view)
         view.scrollRangeToVisible(view.selectedRange())
@@ -225,19 +214,6 @@ extension BlockListView {
         // left the view's affinity).
         let location = isPlaceholder ? 0 : min(max(offset, 0), length)
         view.setSelectedRange(NSRange(location: location, length: 0), affinity: .downstream, stillSelecting: false)
-    }
-
-    /// A caret offset in `view` as an offset in its leaf's content: an empty block's placeholder isn't content, nor is a
-    /// table row's last cell's break.
-    static func modelOffset(_ offset: Int, in view: TextBlockView) -> Int {
-        if view.tableLook != nil, let storage = view.textStorage {
-            return min(max(offset, 0), max(storage.length - 1, 0))
-        }
-        guard let storage = view.textStorage, storage.length > 0,
-              storage.attribute(SemanticAttributes.placeholder, at: 0, effectiveRange: nil) != nil else {
-            return offset
-        }
-        return 0
     }
 
     /// The person moved the caret by clicking: the next arrow press starts from where it is, and typing starts a new

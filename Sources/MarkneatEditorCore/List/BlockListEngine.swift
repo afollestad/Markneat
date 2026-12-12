@@ -22,6 +22,7 @@ package final class BlockListEngine {
             host.documentWillChange()
         }
         didSet {
+            shownDrifts.removeAll()
             host.documentDidChange()
         }
     }
@@ -88,6 +89,23 @@ package final class BlockListEngine {
     package var caretBeforeEdit: DocumentPosition?
     /// The block's own selection the edit replaced, which undoing it selects again.
     package var selectionBeforeEdit: DocumentSelection?
+    /// The block that has, or last had, the keyboard, whose selection still shows while the keyboard is elsewhere. A
+    /// host sets it as a block takes the keyboard, or is given the caret without it.
+    package weak var keyboardBlock: (any BlockTextHosting)? {
+        didSet {
+            if keyboardBlock != nil {
+                keptPlace = nil
+            }
+            if keyboardBlock !== oldValue {
+                host.shownSelectionDidChange()
+            }
+        }
+    }
+    /// The selection the keyboard's last block had as its view went back to the pool (`BlockListEngine+KeptPlace.swift`).
+    package var keptPlace: KeptPlace?
+    /// How the mounted blocks whose views show more text than the document holds line up with it, until the document
+    /// next changes (`BlockListEngine+ShownOffsets.swift`).
+    var shownDrifts: [BlockID: KnownDrift] = [:]
     package var index = BlockHeightIndex(entries: PersistentBTree(), pointsPerEm: 15, width: 600)
     package var segmented: [BlockID: SegmentedText] = [:]
     /// Each segmented block's leaf as last known, checked by its id before use (`reshowRelinked(from:to:holding:)`).
@@ -169,9 +187,9 @@ package final class BlockListEngine {
         let place = keepingPlace ? topPlace() : nil
         let placeBlock = place.flatMap { place in self.document.map { $0.leaves[min(place.leaf, $0.leaves.count - 1)].id } }
         // In the model's content: a block can show more (`ShownOffsets`), which no block shown afresh shows.
-        let caret = keepingPlace ? host.caretPosition().map(host.contentPosition(ofShown:)) : nil
+        let caret = keepingPlace ? caretPosition().map(contentPosition(ofShown:)) : nil
         // Before the caches go: it asks whether its block shows rendered, which would fill them from this document.
-        host.keepPlace(acrossReload: keepingPlace)
+        keepPlace(acrossReload: keepingPlace)
         let previous = self.document
         stickyX = nil
         selection = nil
@@ -325,7 +343,7 @@ package final class BlockListEngine {
         mounted.removeAll()
         host.blocksWillUnmount()
         for view in views {
-            host.enqueue(view)
+            enqueue(view)
         }
     }
 }

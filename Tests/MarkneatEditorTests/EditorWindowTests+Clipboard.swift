@@ -297,11 +297,11 @@ extension EditorWindowTests {
         editing.type(" ")
         Self.readBackAsSaved(editing, leaf: 0)
         let view = try #require(editing.focused)
-        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 9)) == DocumentPosition(index: 0, offset: 8))
+        #expect(editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 0, offset: 9)) == DocumentPosition(index: 0, offset: 8))
         view.setSelectedRange(NSRange(location: 0, length: 0))
         view.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         #expect(view.string == "xabc  def ghi")
-        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 10)) == DocumentPosition(index: 0, offset: 8))
+        #expect(editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 0, offset: 10)) == DocumentPosition(index: 0, offset: 8))
     }
 
     /// A cut ending right after a line break, pasted back where it was, gives back the break, as Markneat's own

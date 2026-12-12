@@ -23,7 +23,7 @@ extension BlockListEngine {
             // (`takeModelText(into:)`), which change the file if any were.
             var took = false
             guard let committed = commit({ document in
-                took = host.takeModelText(into: &document)
+                took = takeModelText(into: &document)
                 change(&document)
             }, { changesFile || took }) else {
                 return nil
@@ -198,7 +198,7 @@ extension BlockListEngine {
     private func release(_ views: [any BlockTextHosting]) {
         for view in views {
             let hadKeyboard = host.hasKeyboard(view)
-            host.enqueue(view)
+            enqueue(view)
             if hadKeyboard {
                 // The keyboard stays in the document until the caret lands again (after the view is pooled, which
                 // drops any composition rather than committing it mid-edit).

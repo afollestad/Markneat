@@ -264,7 +264,7 @@ extension EditorWindowTests {
         }
         #expect(try shown().string == "Hi there")
         #expect(try !shown().isEditable)
-        #expect(!editing.list.holdsCaret(1))
+        #expect(!editing.list.engine.holdsCaret(1))
         let style = try shown().textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         #expect(style?.alignment == .center)
         editing.place(2, 0)
@@ -318,7 +318,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n<p align=\"center\">Hi</p>\n\nAfter text.\n")
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 5), focus: DocumentPosition(index: 2, offset: 6))
-        #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1)))
+        #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)))
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
         #expect(editing.markdown == "Intro.\n\n<p align=\"center\">Hi</p>\n\ntext.\n")
     }
@@ -341,7 +341,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         // -1: the block's end.
         func position(_ end: (Int, Int)) -> DocumentPosition {
-            DocumentPosition(index: end.0, offset: end.1 < 0 ? editing.list.length(ofLeaf: end.0) : end.1)
+            DocumentPosition(index: end.0, offset: end.1 < 0 ? editing.list.engine.length(ofLeaf: end.0) : end.1)
         }
         editing.list.select(anchor: position(anchor), focus: position(focus), natively: false)
         editing.list.deleteSelected()
@@ -363,7 +363,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.select(
             anchor: DocumentPosition(index: first, offset: 0),
-            focus: DocumentPosition(index: last, offset: editing.list.length(ofLeaf: last)),
+            focus: DocumentPosition(index: last, offset: editing.list.engine.length(ofLeaf: last)),
             natively: false
         )
         editing.list.typeOverSelection("x", event: nil)
@@ -379,7 +379,7 @@ extension EditorWindowTests {
         after.place(1, 0)
         after.press(#selector(NSResponder.deleteBackward(_:)))
         #expect(after.markdown == "\(renderedHTML)\n\n```\ncode\n```\n")
-        #expect(after.caret == DocumentPosition(index: 0, offset: after.list.length(ofLeaf: 0)))
+        #expect(after.caret == DocumentPosition(index: 0, offset: after.list.engine.length(ofLeaf: 0)))
         let before = Editing("```\ncode\n```\n\n\(renderedHTML)\n")
         defer { before.close() }
         before.place(0, 4)
@@ -471,7 +471,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         let segments = try #require(editing.list.engine.segmented[editing.document.leaves[1].id])
         #expect(segments.segmentCount > 4)
-        #expect(!editing.list.holdsCaret(1))
+        #expect(!editing.list.engine.holdsCaret(1))
         // Segments end after a space: no word is cut in two.
         #expect(segments.segment(0).hasSuffix(" "))
         #expect((0..<segments.segmentCount).map(segments.segment).joined() == words.trimmingCharacters(in: .whitespaces))

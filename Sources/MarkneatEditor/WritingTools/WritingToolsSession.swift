@@ -79,7 +79,7 @@ final class WritingToolsSession: NSObject {
             return nil
         }
         if before == nil {
-            before = EditSnapshot(document: document, start: first, caret: list.caretPosition(), selection: list.engine.selection)
+            before = EditSnapshot(document: document, start: first, caret: list.engine.caretPosition(), selection: list.engine.selection)
         }
         isApplying = true
         defer { isApplying = false }
@@ -89,7 +89,7 @@ final class WritingToolsSession: NSObject {
             // In the document the change lands in, which can hold less than the view's: its context's blocks with the text
             // they were read with (`takeModelText(ofLeaves:into:)`), counted from where the first starts there, past
             // blocks before it that lack blanks the view's hold.
-            list.takeModelText(ofLeaves: found.first...last, into: &document)
+            list.engine.takeModelText(ofLeaves: found.first...last, into: &document)
             let shift = DocumentText(document).start(ofLeaf: found.first) - base
             let shifted = { (range: Range<Int>) in (range.lowerBound + shift)..<(range.upperBound + shift) }
             applied = document.replaceText(in: shifted(bounds), with: string, keeping: kept.map(shifted))

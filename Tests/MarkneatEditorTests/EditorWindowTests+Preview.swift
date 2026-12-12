@@ -131,11 +131,11 @@ extension EditorWindowTests {
         controller.attach(list)
         let leaf = preview.leaves.count + 5
         controller.select(from: DocumentPosition(index: leaf, offset: 0), to: DocumentPosition(index: leaf, offset: 3))
-        #expect(list.selectedRange() == nil)
+        #expect(list.engine.selectedRange() == nil)
 
         list.setDocument(whole)
         controller.attach(list)
-        let range = try #require(list.selectedRange())
+        let range = try #require(list.engine.selectedRange())
         #expect(range.start == DocumentPosition(index: leaf, offset: 0))
         #expect(range.end == DocumentPosition(index: leaf, offset: 3))
     }
@@ -166,7 +166,7 @@ extension EditorWindowTests {
             await Task.yield()
         }
         #expect(hosted.window.firstResponder === editor)
-        #expect(list.selectedRange() == nil)
+        #expect(list.engine.selectedRange() == nil)
     }
 
     /// A match waiting for the view while what had the keyboard is on its way out (source mode's text view, which
@@ -191,7 +191,7 @@ extension EditorWindowTests {
         for _ in 0..<5 {
             await Task.yield()
         }
-        let range = try #require(list.selectedRange())
+        let range = try #require(list.engine.selectedRange())
         #expect(range.start == DocumentPosition(index: leaf, offset: 0))
         #expect(range.end == DocumentPosition(index: leaf, offset: 3))
     }
@@ -226,7 +226,7 @@ extension EditorWindowTests {
         list.setDocument(hosted.whole)
         controller.attach(list)
         #expect(hosted.window.firstResponder is TextBlockView)
-        #expect(list.caretPosition() == DocumentPosition(index: 0, offset: 0))
+        #expect(list.engine.caretPosition() == DocumentPosition(index: 0, offset: 0))
     }
 
     /// A person who scrolls while the rest parses keeps their place once it arrives: the caret asked for goes to the
@@ -249,11 +249,11 @@ extension EditorWindowTests {
         let after = try #require(list.engine.topPlace())
         #expect(after.leaf == place.leaf)
         #expect(abs(after.offset - place.offset) < 0.5)
-        let caret = try #require(list.caretPosition())
+        let caret = try #require(list.engine.caretPosition())
         #expect(caret.offset == 0)
         let view = try #require(hosted.window.firstResponder as? TextBlockView)
         #expect(view.frameInList.minY >= list.engine.visibleTop)
-        let above = list.engine.mounted.values.filter { $0.leaf < caret.index && list.holdsCaret($0.leaf) }
+        let above = list.engine.mounted.values.filter { $0.leaf < caret.index && list.engine.holdsCaret($0.leaf) }
         #expect(above.allSatisfy { $0.view.textBlock.frameInList.minY < list.engine.visibleTop })
     }
 
@@ -305,7 +305,7 @@ extension EditorWindowTests {
         defer { large.close() }
         #expect(list.engine.topPlace()?.leaf == 0)
         controller.focus(at: DocumentPosition(index: 2, offset: 3))
-        #expect(list.caretPosition() == DocumentPosition(index: 2, offset: 3))
+        #expect(list.engine.caretPosition() == DocumentPosition(index: 2, offset: 3))
     }
 
     /// The first block in view that takes the caret gets it: not a divider at the top.

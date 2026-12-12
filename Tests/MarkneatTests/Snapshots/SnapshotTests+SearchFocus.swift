@@ -21,7 +21,7 @@ extension SnapshotTests {
         let gone = WorkspaceSearchMatch(id: 0, line: 0, preview: "Zebra.", highlight: 0..<5, sourceRange: 0..<5)
 
         await hosted.window.openSearchMatch(gone, in: WorkspaceSearchResult(path: "A.md", query: "zebra", matches: [gone], isTruncated: false))
-        #expect(await hosted.settle { list.caretPosition() == DocumentPosition(index: 1, offset: 2) })
+        #expect(await hosted.settle { list.engine.caretPosition() == DocumentPosition(index: 1, offset: 2) })
         await hosted.window.deactivate()
     }
 }

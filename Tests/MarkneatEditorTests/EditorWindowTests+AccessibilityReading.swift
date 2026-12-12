@@ -149,7 +149,7 @@ extension EditorWindowTests {
         let marked = String(repeating: "x", count: 24)
         let nowhere = NSRange(location: NSNotFound, length: 0)
         editing.focused?.setMarkedText(marked, selectedRange: NSRange(location: 24, length: 0), replacementRange: nowhere)
-        let pushed = Self.lineStarts(of: view).map { editing.list.modelPosition(ofShown: DocumentPosition(index: 1, offset: $0)).offset }
+        let pushed = Self.lineStarts(of: view).map { editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 1, offset: $0)).offset }
         try #require(pushed != wraps)
         #expect(read() == pushed)
         editing.focused?.unmarkText()

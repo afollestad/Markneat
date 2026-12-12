@@ -198,7 +198,7 @@ extension EditorWindowTests {
         let last = editing.document.leaves.count - 1
         editing.list.select(
             anchor: DocumentPosition(index: leaf, offset: 0),
-            focus: DocumentPosition(index: last, offset: editing.list.length(ofLeaf: last)),
+            focus: DocumentPosition(index: last, offset: editing.list.engine.length(ofLeaf: last)),
             natively: false
         )
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
@@ -289,7 +289,7 @@ extension EditorWindowTests {
         let lines = (0..<2_500).map { "let line\($0) = \($0)" }.joined(separator: "\n")
         editing.place(1, 5)
         editing.type("\n" + lines)
-        try #require(editing.list.holdsCaret(1))
+        try #require(editing.list.engine.holdsCaret(1))
         // Saved: the document is re-based on what was written.
         editing.list.engine.document = MarkdownSerializer.serialize(editing.document).document
         editing.list.history.breakTypingRun()
@@ -352,7 +352,7 @@ extension EditorWindowTests {
             editing.list.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
         } else {
             editing.list.select(
-                anchor: DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1)),
+                anchor: DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)),
                 focus: DocumentPosition(index: 2, offset: 3),
                 natively: false
             )
@@ -361,7 +361,7 @@ extension EditorWindowTests {
         #expect(editing.document.leaves.count == 3)
         #expect(editing.document.leaves[1].kind == code.kind)
         let codeLength = code.summary.displayLength
-        #expect(editing.list.length(ofLeaf: 1) == codeLength)
+        #expect(editing.list.engine.length(ofLeaf: 1) == codeLength)
         #expect(editing.text(0) == (endingAtItsStart ? "In" : "Intro"))
         #expect(editing.text(2) == (endingAtItsStart ? "After" : "er"))
     }

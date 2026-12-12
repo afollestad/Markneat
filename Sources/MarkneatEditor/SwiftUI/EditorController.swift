@@ -252,7 +252,8 @@ public final class EditorController {
             // Within the document the view shows now (a reload may have changed it), in leaves' content (`contentPosition(ofShown:)`).
             func clamped(_ position: DocumentPosition) -> DocumentPosition {
                 let index = min(max(position.index, 0), last)
-                let length = position.offset > view.length(ofLeaf: index) ? document.content(at: index).length : view.length(ofLeaf: index)
+                let shown = view.engine.length(ofLeaf: index)
+                let length = position.offset > shown ? document.content(at: index).length : shown
                 return DocumentPosition(index: index, offset: min(max(position.offset, 0), length))
             }
             let start = clamped(document.position(of: range.start, in: given))
@@ -272,8 +273,8 @@ public final class EditorController {
             // Its blocks mounted first: their views can show spaces a save dropped.
             view.placeCaret(at: start)
             view.engine.mountingInPlace(ofLeaf: end.index) {
-                let shownStart = view.shownPosition(ofContent: start)
-                view.select(anchor: shownStart, focus: end == start ? shownStart : view.shownPosition(ofContent: end, endingRange: true))
+                let shownStart = view.engine.shownPosition(ofContent: start)
+                view.select(anchor: shownStart, focus: end == start ? shownStart : view.engine.shownPosition(ofContent: end, endingRange: true))
             }
             view.engine.reveal(view.engine.index.firstItem(ofLeaf: end.index))
             view.engine.reveal(view.engine.index.firstItem(ofLeaf: start.index))
@@ -331,7 +332,7 @@ public final class EditorController {
 
     /// What takes the keyboard back in place of `responder`, which had it before something over the view held it (Quick
     /// Open). A block's view pooled since (a reload, a scroll) may show another block now, where typing would land: the
-    /// block it showed takes the keyboard again where that block still is (`BlockListView.restoreKeptPlace()`, which
+    /// block it showed takes the keyboard again where that block still is (`BlockListEngine.restoreKeptPlace()`, which
     /// gives it the keyboard), or else the view, with no caret, as after a reload. A front matter header's input gone
     /// since (a new tag's or field's goes as it loses the keyboard), or hidden with its header scrolled away, gives it
     /// to the view too.
@@ -339,10 +340,10 @@ public final class EditorController {
         if let view = listView, responder is FrontMatterInputField, responder.window == nil || responder.isHiddenOrHasHiddenAncestor {
             return view.canvas
         }
-        guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.keyboardBlock !== block else {
+        guard let view = listView, let block = responder as? TextBlockView, block.list === view, view.engine.keyboardBlock !== block else {
             return responder
         }
-        if view.restoreKeptPlace(), let caret = view.window?.firstResponder as? NSView {
+        if view.engine.restoreKeptPlace(), let caret = view.window?.firstResponder as? NSView {
             return caret
         }
         return view.canvas
@@ -378,7 +379,7 @@ public final class EditorController {
                 // Where the block shows it, a space or two along from the model's text after a save.
                 let carried = shown.position(of: position, in: given)
                 view.engine.mountingInPlace(ofLeaf: carried.index) {
-                    position = view.shownPosition(ofContent: carried)
+                    position = view.engine.shownPosition(ofContent: carried)
                 }
             }
             placeWaitingCaret(position, waited: focusCaretWaited, in: view)

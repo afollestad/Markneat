@@ -31,9 +31,9 @@ extension BlockListEngine {
             refused?()
             return false
         }
-        var snapshot = EditSnapshot(document: document, start: start, caret: host.caretPosition(), selection: selection, blocks: blocks)
+        var snapshot = EditSnapshot(document: document, start: start, caret: caretPosition(), selection: selection, blocks: blocks)
         if selection == nil, blocks == nil {
-            snapshot.ownSelection = host.keyboardBlockSelection()
+            snapshot.ownSelection = keyboardBlockSelection()
         }
         snapshot.diffs = diffing || known != nil
         snapshot.changesFile = changesFile
@@ -74,7 +74,7 @@ extension BlockListEngine {
         let new: MarkdownDocument
         if let commit = host.commitHandler {
             var took = false
-            guard let committed = commit({ took = host.takeModelText(into: &$0); change(&$0) }, { took || !changed().isEmpty }) else {
+            guard let committed = commit({ took = takeModelText(into: &$0); change(&$0) }, { took || !changed().isEmpty }) else {
                 return nil
             }
             new = committed
@@ -190,7 +190,7 @@ extension BlockListEngine {
         var base = old
         if let commit = host.commitHandler {
             guard let committed = commit({ document in
-                host.takeModelText(into: &document)
+                takeModelText(into: &document)
                 base = document
                 change(&document)
             }, { true }) else {

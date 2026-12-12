@@ -24,7 +24,7 @@ extension BlockListView {
         let leafIndex = engine.index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
         let selection = view.selectedRange()
-        let caret = Self.modelOffset(selection.location, in: view)
+        let caret = BlockListEngine.modelOffset(selection.location, in: view)
         // A Return taken back first, then a table's keys: a table in a list item takes Tab and Return for its cells.
         if (selection.length == 0 && takeBackPushDown(selector, at: leafIndex, caret: caret, in: view))
             || performTableKey(selector, in: view, leafIndex: leafIndex)
@@ -147,7 +147,7 @@ extension BlockListView {
     /// The end of `view`'s text as a model offset: the end as the view shows it, where an empty block's placeholder
     /// isn't text.
     private static func endOffset(of view: TextBlockView) -> Int {
-        modelOffset((view.string as NSString).length, in: view)
+        BlockListEngine.modelOffset((view.string as NSString).length, in: view)
     }
 
     /// The moves that keep `stickyX`.
@@ -162,8 +162,8 @@ extension BlockListView {
     /// Return: the block splits at the caret (`DocumentEdit.split`), and the caret starts the new one. Selected text goes
     /// first, in the same step, as typing over it would; a hard break right before the caret becomes the split.
     private func split(_ leafIndex: Int, replacing selection: NSRange, in view: TextBlockView) {
-        let start = Self.modelOffset(selection.location, in: view)
-        let end = Self.modelOffset(NSMaxRange(selection), in: view)
+        let start = BlockListEngine.modelOffset(selection.location, in: view)
+        let end = BlockListEngine.modelOffset(NSMaxRange(selection), in: view)
         var created: Int?
         let place = listPlace(ofLeaf: leafIndex)
         let landed = engine.commitStructural(touching: leafIndex) { document in
@@ -216,9 +216,9 @@ extension BlockListView {
             // thousands of points away: past one before, the caret goes to the start of the block after (one index
             // nearer once this block goes), and with neither, the block stays, as the only place the caret can be.
             let target: DocumentPosition
-            if let before = caretLeaf(from: leafIndex, step: -1, crossingHuge: false) {
+            if let before = engine.caretLeaf(from: leafIndex, step: -1, crossingHuge: false) {
                 target = DocumentPosition(index: before, offset: Int.max)
-            } else if let after = caretLeaf(from: leafIndex, step: 1, crossingHuge: false) {
+            } else if let after = engine.caretLeaf(from: leafIndex, step: 1, crossingHuge: false) {
                 target = DocumentPosition(index: after - 1, offset: 0)
             } else {
                 emptyBlockStays(leafIndex)
@@ -272,7 +272,7 @@ extension BlockListView {
         if BlockListEngine.isInline(next.kind) != BlockListEngine.isInline(document.leaves[leafIndex].kind) || engine.showsRendered(next),
            next.kind != .thematicBreak {
             if document.content(at: leafIndex + 1).length == 0 {
-                let caret = caretPosition()
+                let caret = engine.caretPosition()
                 if engine.commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
                     placeCaret(at: caret)
                 }
@@ -287,7 +287,7 @@ extension BlockListView {
             joined = document.mergeWithPrevious(at: leafIndex + 1)
         }
         if landed, let joined {
-            placeCaret(nearest: joined, backward: true)
+            engine.placeCaret(nearest: joined, backward: true)
         }
     }
 
@@ -336,7 +336,7 @@ extension BlockListView {
         let step = end ? -1 : 1
         var leafIndex = end ? document.leaves.count - 1 : 0
         while leafIndex >= 0, leafIndex < document.leaves.count {
-            if takesCaret(leafIndex) {
+            if engine.takesCaret(leafIndex) {
                 placeCaret(at: DocumentPosition(index: leafIndex, offset: end ? Int.max : 0))
                 break
             }
@@ -363,7 +363,7 @@ extension BlockListView {
     /// The item of the nearest leaf past `item`'s in the direction of `step` that takes typing, mounted and scrolled
     /// into view. It steps by leaf, so a segmented block's items are passed over at once.
     private func editableItem(from item: Int, step: Int) -> Int? {
-        guard let leafIndex = caretLeaf(from: engine.index.leaf(ofItem: item), step: step) else {
+        guard let leafIndex = engine.caretLeaf(from: engine.index.leaf(ofItem: item), step: step) else {
             return nil
         }
         // A rendered block shows its source to take the caret.

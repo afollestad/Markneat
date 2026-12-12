@@ -112,8 +112,8 @@ extension BlockListView {
     /// mode's blank line below it): then the start of the block after the header, as neither asks for the YAML. Where
     /// nothing follows the header but a block too large to show, its YAML takes the caret.
     package func caretPastFrontMatterHeader(_ position: DocumentPosition) -> DocumentPosition {
-        guard position.index == 0, position.offset == 0 || position.offset >= length(ofLeaf: 0), let leaf = engine.document?.leaves.first,
-              engine.showsFrontMatterHeader(leaf), let next = caretLeaf(from: 0, step: 1, crossingHuge: false) else {
+        guard position.index == 0, position.offset == 0 || position.offset >= engine.length(ofLeaf: 0), let leaf = engine.document?.leaves.first,
+              engine.showsFrontMatterHeader(leaf), let next = engine.caretLeaf(from: 0, step: 1, crossingHuge: false) else {
             return position
         }
         return DocumentPosition(index: next, offset: 0)

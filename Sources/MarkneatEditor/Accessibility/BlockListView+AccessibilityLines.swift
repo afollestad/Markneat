@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The lines VoiceOver reads by, as a text view's are: where a mounted block's text wraps, as it's laid out, and
@@ -77,7 +78,7 @@ extension BlockListView {
             if line < first + leaf.starts.count {
                 let start = text.start(ofLeaf: leaf.leafIndex)
                 let within = line - first
-                let end = within + 1 < leaf.starts.count ? leaf.starts[within + 1] : length(ofLeaf: leaf.leafIndex) + 1
+                let end = within + 1 < leaf.starts.count ? leaf.starts[within + 1] : engine.length(ofLeaf: leaf.leafIndex) + 1
                 return (start + leaf.starts[within])..<(start + end)
             }
             shift += leaf.extra
@@ -95,7 +96,7 @@ extension BlockListView {
         for (item, block) in engine.mounted {
             let leafIndex = engine.index.leaf(ofItem: item)
             let view = block.view.textBlock
-            guard leafIndex < document.leaves.count, holdsCaret(leafIndex), view.tableLook == nil, view.rendered?.wraps == true,
+            guard leafIndex < document.leaves.count, engine.holdsCaret(leafIndex), view.tableLook == nil, view.rendered?.wraps == true,
                   let starts = lineStarts(of: view, leaf: leafIndex) else {
                 continue
             }
@@ -117,19 +118,19 @@ extension BlockListView {
            known.layoutVersion == view.layoutVersion {
             return known.starts
         }
-        let length = length(ofLeaf: leafIndex)
+        let length = engine.length(ofLeaf: leafIndex)
         var starts = [0]
         layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { _, _, _, glyphs, _ in
-            let shown = Self.modelOffset(layoutManager.characterIndexForGlyph(at: glyphs.location), in: view)
-            let start = min(self.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
+            let shown = BlockListEngine.modelOffset(layoutManager.characterIndexForGlyph(at: glyphs.location), in: view)
+            let start = min(self.engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
             if let last = starts.last, start > last {
                 starts.append(start)
             }
         }
         // An empty last line (text ending in a break) is TextKit's extra line fragment, which enumerating lines leaves out.
         if layoutManager.extraLineFragmentTextContainer != nil, let storage = view.textStorage {
-            let shown = Self.modelOffset(storage.length, in: view)
-            let end = min(modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
+            let shown = BlockListEngine.modelOffset(storage.length, in: view)
+            let end = min(engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
             if let last = starts.last, end > last {
                 starts.append(end)
             }

@@ -192,7 +192,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == "Before ![slow](assets/slow.png)![near](near.png)after.\n\n```\ncode\n```\n")
         #expect((editing.window.firstResponder as? NSText)?.delegate === field)
         // The caret the block keeps is after them, where the keyboard comes back to.
-        #expect(editing.list.lastSelectedRange()?.start == DocumentPosition(index: 0, offset: 9))
+        #expect(editing.list.engine.lastSelectedRange()?.start == DocumentPosition(index: 0, offset: 9))
 
         editing.place(0, 7)
         let afterEscape = try #require(editing.list.insert([.file(slow)]))

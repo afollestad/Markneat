@@ -134,7 +134,8 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
         board.pasteboard.setString("x", forType: .string)
-        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 2, offset: editing.list.length(ofLeaf: 2)))
+        let end = DocumentPosition(index: 2, offset: editing.list.engine.length(ofLeaf: 2))
+        editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: end)
         editing.list.paste(asPlainText: false)
         #expect(editing.markdown == "Intro\n\nx\n")
     }

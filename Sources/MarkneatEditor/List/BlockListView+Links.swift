@@ -76,7 +76,7 @@ extension BlockListView {
               let found = text.content.link(at: offset - text.start), found.range.contains(offset - text.start) else {
             return
         }
-        let caret = Self.modelOffset(view.selectedRange().location, in: view)
+        let caret = BlockListEngine.modelOffset(view.selectedRange().location, in: view)
         showLinkCard(leaf: leafIndex, range: text.leaf(found.range), existing: found.link, selected: caret..<caret, takingKeyboard: false)
     }
 
@@ -98,8 +98,8 @@ extension BlockListView {
             return
         }
         let range = view.selectedRange()
-        let start = Self.modelOffset(range.location, in: view)
-        let end = Self.modelOffset(NSMaxRange(range), in: view)
+        let start = BlockListEngine.modelOffset(range.location, in: view)
+        let end = BlockListEngine.modelOffset(NSMaxRange(range), in: view)
         if start < card.range.lowerBound || end > card.range.upperBound {
             closeLinkCard()
         }
@@ -249,7 +249,7 @@ extension BlockListView {
             }
             return
         }
-        let location = Self.viewLocation(card.range.lowerBound, in: view)
+        let location = BlockListEngine.viewLocation(card.range.lowerBound, in: view)
         let anchor = convert(caretRect(in: view, at: location), from: canvas)
         // What shows is below the find bar, while it's over the top.
         var visible = contentView.frame
@@ -257,7 +257,7 @@ extension BlockListView {
         if isFlipped {
             visible.origin.y += contentView.contentInsets.top
         }
-        let end = convert(caretRect(in: view, at: Self.viewLocation(card.range.upperBound, in: view)), from: canvas)
+        let end = convert(caretRect(in: view, at: BlockListEngine.viewLocation(card.range.upperBound, in: view)), from: canvas)
         guard !isLinkCardPassive || anchor.union(end).intersects(visible) else {
             closeLinkCard()
             return

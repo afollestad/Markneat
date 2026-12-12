@@ -62,7 +62,7 @@ extension BlockListView {
         let focusLocation = anchorLocation == range.location ? NSMaxRange(range) : range.location
         // A table row's text ends before its last cell's break, where the caret can't go.
         let textLength = (view.string as NSString).length
-        let length = view.tableLook == nil ? textLength : Self.modelOffset(textLength, in: view)
+        let length = view.tableLook == nil ? textLength : BlockListEngine.modelOffset(textLength, in: view)
         let onLastLine = isOnLastLine(view, at: focusLocation)
         let onFirstLine = isOnFirstLine(view, at: focusLocation)
         let leaves: Bool = switch move {
@@ -79,8 +79,8 @@ extension BlockListView {
             return false
         }
         let leafIndex = engine.index.leaf(ofItem: item)
-        let anchor = DocumentPosition(index: leafIndex, offset: Self.modelOffset(anchorLocation, in: view))
-        let focus = DocumentPosition(index: leafIndex, offset: Self.modelOffset(focusLocation, in: view))
+        let anchor = DocumentPosition(index: leafIndex, offset: BlockListEngine.modelOffset(anchorLocation, in: view))
+        let focus = DocumentPosition(index: leafIndex, offset: BlockListEngine.modelOffset(focusLocation, in: view))
         if case .line = move, engine.stickyX == nil {
             engine.stickyX = caretX(in: view, at: focusLocation)
         }
@@ -131,12 +131,12 @@ extension BlockListView {
         case .line(let forward):
             return movedVertically(from: focus, forward: forward)
         case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward):
-            let focusLength = length(ofLeaf: focus.index)
+            let focusLength = engine.length(ofLeaf: focus.index)
             if holdsSelectionEnd(focus.index), let view = revealedView(ofLeaf: focus.index) {
-                let location = Self.viewLocation(focus.offset, in: view)
+                let location = BlockListEngine.viewLocation(focus.offset, in: view)
                 let atEdge = forward ? location >= (view.string as NSString).length : location == 0
                 if !atEdge || move == .lineEdge(forward: forward) {
-                    return DocumentPosition(index: focus.index, offset: Self.modelOffset(moved(location, by: move, in: view), in: view))
+                    return DocumentPosition(index: focus.index, offset: BlockListEngine.modelOffset(moved(location, by: move, in: view), in: view))
                 }
             } else if forward ? focus.offset < focusLength : focus.offset > 0 {
                 return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
@@ -153,7 +153,7 @@ extension BlockListView {
             if holdsSelectionEnd(next) {
                 return DocumentPosition(index: next, offset: forward ? 0 : revealedEnd(ofLeaf: next))
             }
-            return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+            return DocumentPosition(index: next, offset: forward ? engine.length(ofLeaf: next) : 0)
         }
     }
 
@@ -192,27 +192,27 @@ extension BlockListView {
         let geometry = engine.columnGeometry()
         let column = engine.stickyX ?? caretLine(at: focus, isEnd: false, geometry).caretX
         engine.stickyX = column
-        let focusLength = length(ofLeaf: focus.index)
+        let focusLength = engine.length(ofLeaf: focus.index)
         if holdsSelectionEnd(focus.index), let view = revealedView(ofLeaf: focus.index) {
-            let location = Self.viewLocation(focus.offset, in: view)
+            let location = BlockListEngine.viewLocation(focus.offset, in: view)
             if !(forward ? isOnLastLine(view, at: location) : isOnFirstLine(view, at: location)) {
                 let line = lineRect(at: location, in: view)
                 let point = NSPoint(x: view.convert(NSPoint(x: column, y: 0), from: canvas).x, y: forward ? line.maxY + 1 : line.minY - 1)
-                return DocumentPosition(index: focus.index, offset: Self.modelOffset(view.characterIndexForInsertion(at: point), in: view))
+                return DocumentPosition(index: focus.index, offset: BlockListEngine.modelOffset(view.characterIndexForInsertion(at: point), in: view))
             }
         } else if !holdsSelectionEnd(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
             return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
         }
         let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
         guard next >= 0, next < document.leaves.count else {
-            return DocumentPosition(index: focus.index, offset: forward ? shownLength(ofLeaf: focus.index) : 0)
+            return DocumentPosition(index: focus.index, offset: forward ? engine.shownLength(ofLeaf: focus.index) : 0)
         }
         if holdsSelectionEnd(next), let view = revealedView(ofLeaf: next) {
             let line = forward ? lineRect(at: 0, in: view) : lineRect(at: (view.string as NSString).length, in: view)
             let point = NSPoint(x: view.convert(NSPoint(x: column, y: 0), from: canvas).x, y: line.midY)
-            return DocumentPosition(index: next, offset: Self.modelOffset(view.characterIndexForInsertion(at: point), in: view))
+            return DocumentPosition(index: next, offset: BlockListEngine.modelOffset(view.characterIndexForInsertion(at: point), in: view))
         }
-        return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+        return DocumentPosition(index: next, offset: forward ? engine.length(ofLeaf: next) : 0)
     }
 
     /// `leafIndex`, or the leaf past it when it's a table's delimiter row, which shows nothing to end a selection on.
@@ -235,16 +235,16 @@ extension BlockListView {
     }
 
     /// Whether the list's selection can end inside leaf `leafIndex`'s text: in a block holding a caret, but not a table
-    /// row, which a selection across blocks takes whole (`rowsWhole`), so its end steps over the row.
+    /// row, which a selection across blocks takes whole (`BlockListEngine.rowsWhole`), so its end steps over the row.
     private func holdsSelectionEnd(_ leafIndex: Int) -> Bool {
-        holdsCaret(leafIndex) && !(engine.document.map { BlockListEngine.isTableRow($0.leaves[leafIndex].kind) } ?? false)
+        engine.holdsCaret(leafIndex) && !(engine.document.map { BlockListEngine.isTableRow($0.leaves[leafIndex].kind) } ?? false)
     }
 
-    /// Where leaf `leafIndex`'s text ends as its view shows it (`shownLength(ofLeaf:)`), mounted and scrolled into view
-    /// first, as the selection's focus is once it's there.
+    /// Where leaf `leafIndex`'s text ends as its view shows it (`BlockListEngine.shownLength(ofLeaf:)`), mounted and
+    /// scrolled into view first, as the selection's focus is once it's there.
     private func revealedEnd(ofLeaf leafIndex: Int) -> Int {
         _ = revealedView(ofLeaf: leafIndex)
-        return shownLength(ofLeaf: leafIndex)
+        return engine.shownLength(ofLeaf: leafIndex)
     }
 
     /// Leaf `leafIndex`'s view, mounted and scrolled into view if it wasn't.
@@ -347,11 +347,11 @@ extension BlockListView {
     ]
 
     /// The selection gives way to the caret at `position`: in a rendered block, which shows its source, and beside a block
-    /// that takes none (`placeCaret(nearest:backward:)`).
+    /// that takes none (`engine.placeCaret(nearest:backward:)`).
     func collapse(to position: DocumentPosition, backward: Bool) {
         engine.selection = nil
         if isEditable {
-            placeCaret(nearest: position, backward: backward)
+            engine.placeCaret(nearest: position, backward: backward)
         }
     }
 
@@ -360,12 +360,12 @@ extension BlockListView {
     /// What of the list's selection a delete takes: `nil` for only the space between blocks, or the break between two a
     /// delete keeps apart (code, and a paragraph after it showing links; empty code goes), which changes nothing.
     private func deletedRange(of selection: DocumentSelection, in document: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
-        guard let range = selection.deletable(in: document, shownWhole: selectsWhole) else {
+        guard let range = selection.deletable(in: document, shownWhole: engine.selectsWhole) else {
             return nil
         }
         let start = range.start.index
-        let onlyTheBreak = range.end == DocumentPosition(index: start + 1, offset: 0) && length(ofLeaf: start) > 0
-            && range.start.offset >= length(ofLeaf: start)
+        let onlyTheBreak = range.end == DocumentPosition(index: start + 1, offset: 0) && engine.length(ofLeaf: start) > 0
+            && range.start.offset >= engine.length(ofLeaf: start)
         return onlyTheBreak && document.keepsNextApart(after: start) ? nil : range
     }
 
@@ -381,10 +381,10 @@ extension BlockListView {
         // HTML) there's none, so the typing or paste that asked goes nowhere rather than into another block.
         guard let range = deletedRange(of: selection, in: document) else {
             self.engine.selection = nil
-            if holdsCaret(selection.start.index) {
+            if engine.holdsCaret(selection.start.index) {
                 placeCaret(at: selection.start)
             }
-            return caretPosition()
+            return engine.caretPosition()
         }
         var caret: DocumentPosition?
         let ends = range.start.index..<(range.end.index + 1)
@@ -400,7 +400,7 @@ extension BlockListView {
         engine.ensureABlock()
         // Blocks taken whole to the document's end leave an empty paragraph where they started (`delete(from:to:whole:)`).
         placeCaretOrTakeKeyboard(at: caret)
-        return caretPosition()
+        return engine.caretPosition()
     }
 
     /// Deletes the selection for what replaces it (typing, a Return, a paste), and joins whatever is typed next to the

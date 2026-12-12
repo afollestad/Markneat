@@ -11,6 +11,7 @@
 - **Finish updating `BlockListEngine`'s `document`, index, and `mounted` before moving the keyboard or pooling the caret's view, and go on afterwards only if `document?.leaves.isIdentical(to:)` the leaves you committed:** an input method turns the run loop there, where a reload can land.
 - **Size a table row's columns only through `BlockListEngine.tableLayout(ofLeaf:width:)`**, rendering, measuring, and refitting alike: each row is its own block, so rows given widths any other way stop lining up.
 - **Clamp scroll positions to `BlockListEngine.scrollLimits`, never to zero.** The find bar's top inset starts them above the canvas, and a zero clamp hides the document's top under the bar.
+- **Convert a block view's offsets only through `Selection/BlockListEngine+ShownOffsets.swift`, mounting the block first: `modelPosition(ofShown:)`/`shownPosition(ofModel:)` for `DocumentText`'s (find, VoiceOver), `contentPosition(ofShown:)`/`shownPosition(ofContent:)` for a document position's.** A block can show more than its model; the parser measures some leaves short of their content.
 
 ## Images
 

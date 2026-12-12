@@ -83,7 +83,7 @@ extension BlockListEngine {
         }
         revealedBlock = nil
         // Shown rendered, it's selected whole or not at all.
-        selection = selection.map { DocumentSelection(anchor: host.snapped($0.anchor), focus: host.snapped($0.focus)) }
+        selection = selection.map { DocumentSelection(anchor: snapped($0.anchor), focus: snapped($0.focus)) }
         reshow([revealed], keeping: view)
     }
 
@@ -98,7 +98,7 @@ extension BlockListEngine {
         let shown = match.flatMap { mounted[index.firstItem(ofLeaf: $0)]?.view.frameInList.intersects(host.viewport) } ?? false
         concealSource(unlessShowing: nil)
         if let match, match < document.leaves.count, document.leaves[match].id == revealed {
-            let end = DocumentPosition(index: match, offset: host.length(ofLeaf: match))
+            let end = DocumentPosition(index: match, offset: length(ofLeaf: match))
             selection = DocumentSelection(anchor: DocumentPosition(index: match, offset: 0), focus: end)
             // Shorter, it can be above the top it held, inside its source, when it showed; scrolled away, it stays so.
             if shown {

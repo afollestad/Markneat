@@ -31,7 +31,7 @@ extension SnapshotTests {
         #expect(await hosted.settle { !hosted.quickOpenHasKeyboard && hosted.host.firstResponder !== hosted.host })
 
         if let block = hosted.host.firstResponder as? TextBlockView {
-            let caret = try #require(list.caretPosition(in: block))
+            let caret = try #require(list.engine.caretPosition(in: block))
             #expect(list.engine.document.map { PlainTextProjection.text(of: $0.content(at: caret.index)) } == "Three.")
         } else {
             #expect(hosted.host.firstResponder === list.canvas)
@@ -60,7 +60,7 @@ extension SnapshotTests {
         hosted.window.closeQuickOpen()
         #expect(await hosted.settle { !hosted.quickOpenHasKeyboard && hosted.host.firstResponder !== hosted.host })
         let focused = try #require(hosted.host.firstResponder as? TextBlockView)
-        #expect(list.caretPosition(in: focused)?.index == 0 && focused.selectedRange() == NSRange(location: 6, length: 5))
+        #expect(list.engine.caretPosition(in: focused)?.index == 0 && focused.selectedRange() == NSRange(location: 6, length: 5))
         #expect(focused.anchorLocation == 11)
         #expect(list.engine.visibleTop == top)
         await hosted.window.deactivate()
@@ -165,7 +165,7 @@ extension SnapshotTests {
             #expect(hosted.searchFieldHasKeyboard)
         } else {
             #expect(hosted.host.firstResponder is TextBlockView)
-            #expect(list.caretPosition() == DocumentPosition(index: 0, offset: 2))
+            #expect(list.engine.caretPosition() == DocumentPosition(index: 0, offset: 2))
         }
         await hosted.window.deactivate()
     }
@@ -223,7 +223,7 @@ extension SnapshotTests {
         try await waitUntil { hosted.window.confirmation != nil }
         #expect(await hosted.settle { hosted.host.attachedSheet != nil })
         #expect(hosted.host.firstResponder is TextBlockView)
-        #expect(list.caretPosition() == DocumentPosition(index: 0, offset: 2))
+        #expect(list.engine.caretPosition() == DocumentPosition(index: 0, offset: 2))
         hosted.window.confirmation = nil
         await leaving.value
         #expect(hosted.window.openFile == "A.md")

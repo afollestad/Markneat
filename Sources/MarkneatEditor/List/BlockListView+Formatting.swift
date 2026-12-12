@@ -8,14 +8,14 @@ import MarkneatKit
 extension BlockListView {
     /// The text the formatting commands act on: the whole blocks selected, the list's selection, or the selection or
     /// caret in the block with the keyboard. In what the blocks show, as a selection counts: blocks selected whole end
-    /// past all the last shows, which can be more than its model holds (`shownLength(ofLeaf:)`).
+    /// past all the last shows, which can be more than its model holds (`BlockListEngine.shownLength(ofLeaf:)`).
     func commandRange() -> (start: DocumentPosition, end: DocumentPosition)? {
         if let blockSelection = engine.blockSelection, let document = engine.document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1
             let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
-            return (start, DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
+            return (start, DocumentPosition(index: last, offset: engine.shownLength(ofLeaf: last)))
         }
-        return selectedRange()
+        return engine.selectedRange()
     }
 
     /// Format ▸ Bold and the like: over a selection, put on, or taken off where all of it has it; at a caret, the text
@@ -138,8 +138,8 @@ extension BlockListView {
         }
         let leafIndex = engine.index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
-        let caret = Self.modelOffset(end ?? view.selectedRange().location, in: view)
-        let after = Self.modelOffset(view.selectedRange().location, in: view) - caret
+        let caret = BlockListEngine.modelOffset(end ?? view.selectedRange().location, in: view)
+        let after = BlockListEngine.modelOffset(view.selectedRange().location, in: view) - caret
         // A paragraph's or heading's text, or the table cell's the caret is in.
         guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind), engine.segmented[document.leaves[leafIndex].id] == nil,
               let text = document.inlineText(at: leafIndex, covering: caret..<caret), let storage = view.textStorage else {
@@ -147,8 +147,8 @@ extension BlockListView {
         }
         // Text as the file had it, whose delimiters are the author's, though an edit in a styled run took its origin.
         let untouched = InlineExtractor.untouchedText(in: storage).compactMap { range -> Range<Int>? in
-            let lower = Self.modelOffset(range.lowerBound, in: view) - text.start
-            let upper = Self.modelOffset(range.upperBound, in: view) - text.start
+            let lower = BlockListEngine.modelOffset(range.lowerBound, in: view) - text.start
+            let upper = BlockListEngine.modelOffset(range.upperBound, in: view) - text.start
             let inText = (lower..<max(lower, upper)).clamped(to: 0..<text.content.length)
             return inText.isEmpty ? nil : inText
         }
@@ -204,7 +204,7 @@ extension BlockListView {
     func pasteLinkOverSelection() -> Bool {
         guard let string = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !string.contains(where: \.isWhitespace), case .web = LinkTarget(destination: string, document: nil),
-              let range = selectedRange(), range.start.index == range.end.index, range.start.offset < range.end.offset,
+              let range = engine.selectedRange(), range.start.index == range.end.index, range.start.offset < range.end.offset,
               let document = engine.document else {
             return false
         }

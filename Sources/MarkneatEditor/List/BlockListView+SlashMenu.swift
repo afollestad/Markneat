@@ -25,7 +25,7 @@ extension BlockListView {
         }
         let leafIndex = engine.index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
-        let caret = Self.modelOffset(view.selectedRange().location, in: view)
+        let caret = BlockListEngine.modelOffset(view.selectedRange().location, in: view)
         guard kind == .paragraph || BlockListEngine.holdsCells(kind), let text = document.inlineText(at: leafIndex, covering: caret..<caret),
               text.content.text == "/", text.content.spans.isEmpty else {
             return

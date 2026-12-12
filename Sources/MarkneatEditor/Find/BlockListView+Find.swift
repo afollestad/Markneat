@@ -53,19 +53,19 @@ extension BlockListView {
 
     /// The selection, or the caret, in find's offsets: what VoiceOver reads as selected, and where Find Next looks from.
     /// With neither (the find bar has the keyboard), `orLastCaret` takes where the person last was
-    /// (`lastSelectedRange()`, or `keptPlace` once that block's view is pooled), which a search goes on from rather than
-    /// the top.
+    /// (`BlockListEngine.lastSelectedRange()`, or `BlockListEngine.keptPlace` once that block's view is pooled), which a
+    /// search goes on from rather than the top.
     func findSelectedRange(orLastCaret: Bool = false) -> NSRange {
-        let last = { self.lastSelectedRange() ?? self.keptSelection().map { ($0.start, $0.end) } }
-        guard let document = engine.document, let range = selectedRange() ?? (orLastCaret ? last() : nil) else {
+        let last = { self.engine.lastSelectedRange() ?? self.engine.keptSelection().map { ($0.start, $0.end) } }
+        guard let document = engine.document, let range = engine.selectedRange() ?? (orLastCaret ? last() : nil) else {
             return NSRange(location: 0, length: 0)
         }
         let text = DocumentText(document)
         // In its block's text as find reads it, the model's: a row selected whole can end past it, at the end its view
         // shows.
         func found(_ position: DocumentPosition) -> Int {
-            let model = modelPosition(ofShown: position)
-            return text.offset(of: DocumentPosition(index: model.index, offset: min(model.offset, length(ofLeaf: model.index))))
+            let model = engine.modelPosition(ofShown: position)
+            return text.offset(of: DocumentPosition(index: model.index, offset: min(model.offset, engine.length(ofLeaf: model.index))))
         }
         let start = found(range.start)
         return NSRange(location: start, length: found(range.end) - start)
@@ -91,7 +91,7 @@ extension BlockListView {
             }
         }
         if last.index != first.index {
-            last = DocumentPosition(index: first.index, offset: length(ofLeaf: first.index))
+            last = DocumentPosition(index: first.index, offset: engine.length(ofLeaf: first.index))
         }
         // A match in a rendered block shows in its source, where it can be selected as it is, in a read-only file too (where
         // the block would be selected whole, which Find Next would go on from the end of).
@@ -99,10 +99,10 @@ extension BlockListView {
         // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows
         // it: a space or two along from the model's text, when it shows spaces a save dropped.
         _ = revealedView(ofLeaf: first.index)
-        let start = shownPosition(ofModel: first)
+        let start = engine.shownPosition(ofModel: first)
         // Empty in the block (a match from its end on, past the break after it), it's empty where it shows: a range's end
         // maps before spaces the view shows past the text, its start after them.
-        let end = range.length == 0 || last == first ? start : shownPosition(ofModel: last, endingRange: true)
+        let end = range.length == 0 || last == first ? start : engine.shownPosition(ofModel: last, endingRange: true)
         showFound(from: start, to: end)
         // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
         // it: while the find bar keeps the keyboard, no block takes it to say so. The match's block stays where it shows,
@@ -131,7 +131,7 @@ extension BlockListView {
         }
         let item = engine.index.firstItem(ofLeaf: leafIndex)
         engine.reveal(item)
-        if holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
+        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
             view.scrollRangeToVisible(localRange(range, from: start, ofLeaf: leafIndex, in: view))
         }
         updateSelectionOverlay()
@@ -145,8 +145,8 @@ extension BlockListView {
         guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: offset) else {
             return (canvas, NSRange(location: 0, length: findClient.stringLength()))
         }
-        let range = NSRange(location: start, length: length(ofLeaf: leafIndex) + 1)
-        if holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock {
+        let range = NSRange(location: start, length: engine.length(ofLeaf: leafIndex) + 1)
+        if engine.holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock {
             return (view, range)
         }
         return (canvas, range)
@@ -159,7 +159,7 @@ extension BlockListView {
             return nil
         }
         let item = engine.index.firstItem(ofLeaf: leafIndex)
-        guard holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock, let layoutManager = view.layoutManager,
+        guard engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock, let layoutManager = view.layoutManager,
               let container = view.textContainer else {
             let geometry = engine.columnGeometry()
             let top = blockTop(ofLeaf: leafIndex, geometry)
@@ -263,9 +263,9 @@ extension BlockListView {
     /// `range` of find's string as a range of the text `view` shows of leaf `leafIndex`, whose text starts at `start`.
     private func localRange(_ range: NSRange, from start: Int, ofLeaf leafIndex: Int, in view: TextBlockView) -> NSRange {
         let length = (view.string as NSString).length
-        let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: range.location - start)).offset
+        let lower = engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: range.location - start)).offset
         let upper = range.length == 0 ? lower
-            : shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(range) - start), endingRange: true).offset
+            : engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(range) - start), endingRange: true).offset
         let location = min(max(lower, 0), length)
         return NSRange(location: location, length: min(max(upper - location, 0), length - location))
     }
@@ -367,7 +367,7 @@ extension BlockListView {
         let blocks = engine.blockSelection
         let held = blocks == nil ? heldSelection() : nil
         // Carried by `held`, which `putBack` selects in its place: kept, its offsets would be the text's before this.
-        keptPlace = nil
+        engine.keptPlace = nil
         // Where the view was, with HTML find showed the source of as tall as it shows: the commit may show it rendered.
         let revealed = engine.revealedBlock.map { (block: $0, place: engine.captureAnchor(engine.columnGeometry())) }
         let count = document.leaves.count
@@ -375,7 +375,7 @@ extension BlockListView {
         let committed = engine.commitStructural(touching: first, named: name, selection: selection, blocks: blocks, changing: leaves) { document in
             // The blocks replaced in, with the text find read, which the document the change lands in can lack blanks of
             // (`takeModelText(ofLeaves:into:)`).
-            takeModelText(ofLeaves: leaves, into: &document)
+            engine.takeModelText(ofLeaves: leaves, into: &document)
             document.readingDefinitionsOnce { document in
                 for block in byLeaf {
                     document.replaceText(block.edits, ofLeaf: block.leaf)
@@ -443,27 +443,30 @@ extension BlockListView {
         engine.mountingInPlace(ofLeaf: anchor.index) {
             engine.mountingInPlace(ofLeaf: focus.index) {
                 showFound(
-                    from: shownPosition(ofModel: anchor, endingRange: anchor != focus && focus < anchor),
-                    to: shownPosition(ofModel: focus, endingRange: anchor != focus && anchor < focus)
+                    from: engine.shownPosition(ofModel: anchor, endingRange: anchor != focus && focus < anchor),
+                    to: engine.shownPosition(ofModel: focus, endingRange: anchor != focus && anchor < focus)
                 )
             }
         }
     }
 
     /// The selection or caret a replacement carries, in the model's text: the list's, or the one in the block that last
-    /// had the keyboard, its anchor where the person started it, kept once that block's view was pooled (`keptPlace`):
-    /// what AppKit's Replace replaces with nothing found, which then leaves a caret after the replacement, as for a
-    /// selection that still shows, rather than the kept range over text that's no longer what it held.
+    /// had the keyboard, its anchor where the person started it, kept once that block's view was pooled
+    /// (`BlockListEngine.keptPlace`): what AppKit's Replace replaces with nothing found, which then leaves a caret after
+    /// the replacement, as for a selection that still shows, rather than the kept range over text that's no longer what
+    /// it held.
     private func heldSelection() -> DocumentSelection? {
         if let selection = engine.selection {
-            return DocumentSelection(anchor: modelPosition(ofShown: selection.anchor), focus: modelPosition(ofShown: selection.focus))
+            return DocumentSelection(anchor: engine.modelPosition(ofShown: selection.anchor), focus: engine.modelPosition(ofShown: selection.focus))
         }
-        guard let (start, end) = selectedRange() ?? lastSelectedRange() else {
-            return keptSelection().map { DocumentSelection(anchor: modelPosition(ofShown: $0.anchor), focus: modelPosition(ofShown: $0.focus)) }
+        guard let (start, end) = engine.selectedRange() ?? engine.lastSelectedRange() else {
+            return engine.keptSelection().map {
+                DocumentSelection(anchor: engine.modelPosition(ofShown: $0.anchor), focus: engine.modelPosition(ofShown: $0.focus))
+            }
         }
-        let backward = keyboardBlock.map { $0.selectedRange().length > 0 && $0.anchorLocation == NSMaxRange($0.selectedRange()) } ?? false
+        let backward = engine.keyboardBlock.map { $0.textSelection.length > 0 && $0.anchorLocation == NSMaxRange($0.textSelection) } ?? false
         let (anchor, focus) = backward ? (end, start) : (start, end)
-        return DocumentSelection(anchor: modelPosition(ofShown: anchor), focus: modelPosition(ofShown: focus))
+        return DocumentSelection(anchor: engine.modelPosition(ofShown: anchor), focus: engine.modelPosition(ofShown: focus))
     }
 
     /// `range` of find's string as the leaf holding its start and a range of that leaf's text, ending at most at the

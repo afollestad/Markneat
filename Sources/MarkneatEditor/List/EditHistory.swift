@@ -137,10 +137,10 @@ final class EditHistory {
         guard let current = list.engine.document else {
             return
         }
-        let caret = list.caretPosition()
+        let caret = list.engine.caretPosition()
         let selection = list.engine.selection
         let blocks = list.engine.blockSelection
-        let ownSelection = list.keyboardBlockSelection()
+        let ownSelection = list.engine.keyboardBlockSelection()
         let name = (undoManager?.isUndoing == true ? undoManager?.undoActionName : undoManager?.redoActionName) ?? "Typing"
         // Across a re-read, either way (`EditorController.takeUndo(from:to:reread:)`).
         let showsWhole = snapshot.showsWhole || snapshot.rereads != list.controller?.rereads
@@ -325,26 +325,6 @@ final class UndoMemory {
 
 /// Edit ▸ Undo and Redo, and the selections putting a step back selects again.
 extension BlockListView {
-    /// `view`'s own selection, when it has one rather than a caret, as places in the list: what undoing an edit that
-    /// replaces it selects again.
-    func ownSelection(in view: TextBlockView) -> DocumentSelection? {
-        let range = view.selectedRange()
-        guard range.length > 0, let item = engine.item(of: view) else {
-            return nil
-        }
-        let leafIndex = engine.index.leaf(ofItem: item)
-        let anchor = view.anchorLocation == NSMaxRange(range) ? NSMaxRange(range) : range.location
-        let focus = anchor == range.location ? NSMaxRange(range) : range.location
-        return DocumentSelection(
-            anchor: DocumentPosition(index: leafIndex, offset: Self.modelOffset(anchor, in: view)),
-            focus: DocumentPosition(index: leafIndex, offset: Self.modelOffset(focus, in: view))
-        )
-    }
-
-    package func keyboardBlockSelection() -> DocumentSelection? {
-        (window?.firstResponder as? TextBlockView).flatMap(ownSelection(in:))
-    }
-
     /// Selects `selection` again, as undo puts a step back, its start's line scrolled into view (not the top of a block
     /// taller than the view). One that was a block's own (`inItsBlock`) is its own again, in a rendered block's source,
     /// where it was made: as the list's selection, a rendered block would be taken whole, and typing would replace all of
@@ -355,7 +335,7 @@ extension BlockListView {
         engine.stickyX = nil
         if inItsBlock {
             engine.revealSource(ofLeaf: selection.anchor.index)
-            guard holdsCaret(selection.anchor.index) else {
+            guard engine.holdsCaret(selection.anchor.index) else {
                 placeCaretOrTakeKeyboard(at: selection.start)
                 return
             }
@@ -365,8 +345,8 @@ extension BlockListView {
             engine.reveal(start)
         }
         select(anchor: selection.anchor, focus: selection.focus)
-        if holdsCaret(selection.start.index), let view = engine.mounted[start]?.view.textBlock {
-            view.scrollRangeToVisible(NSRange(location: Self.viewLocation(selection.start.offset, in: view), length: 0))
+        if engine.holdsCaret(selection.start.index), let view = engine.mounted[start]?.view.textBlock {
+            view.scrollRangeToVisible(NSRange(location: BlockListEngine.viewLocation(selection.start.offset, in: view), length: 0))
         } else {
             engine.reveal(start)
         }

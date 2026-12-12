@@ -52,7 +52,7 @@ extension BlockListView {
         }
         commitMarkedText()
         let blocks = engine.blockSelection
-        let selected = engine.selection.map { ($0.anchor, $0.focus) } ?? selectedRange().map { ($0.start, $0.end) }
+        let selected = engine.selection.map { ($0.anchor, $0.focus) } ?? engine.selectedRange().map { ($0.start, $0.end) }
         guard let landed = commitMove(unit, to: step.slot, in: step.parent) else {
             return
         }
@@ -70,7 +70,7 @@ extension BlockListView {
                 if position.index < unit.range.lowerBound {
                     return DocumentPosition(index: landed.lowerBound, offset: 0)
                 }
-                return DocumentPosition(index: landed.upperBound - 1, offset: length(ofLeaf: landed.upperBound - 1))
+                return DocumentPosition(index: landed.upperBound - 1, offset: engine.length(ofLeaf: landed.upperBound - 1))
             }
             let focus = moved(focus)
             engine.reveal(engine.index.firstItem(ofLeaf: focus.index))

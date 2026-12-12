@@ -66,8 +66,8 @@ extension BlockListView: BlockListHost {
         }
     }
 
-    package func hasKeyboard(_ view: any BlockTextHosting) -> Bool {
-        window?.firstResponder === view
+    package var keyboardView: (any BlockTextHosting)? {
+        window?.firstResponder as? TextBlockView
     }
 
     package func giveKeyboard(to view: any BlockTextHosting) {
@@ -96,7 +96,6 @@ extension BlockListView: BlockListHost {
 
     package func documentDidChange() {
         findClient.document = engine.document
-        shownDrifts.removeAll()
         selectionTextCache.removeAll()
         accessibilityValueDidChange()
     }
@@ -170,18 +169,6 @@ extension BlockListView: BlockListHost {
         select(offset, in: view.textBlock)
     }
 
-    package func heldPlaces(inLeaf leafIndex: Int, of view: any BlockTextHosting) -> HeldPlaces? {
-        heldPlaces(inLeaf: leafIndex, of: view.textBlock)
-    }
-
-    package func placeHeld(_ held: HeldPlaces, inLeaf leafIndex: Int, in view: any BlockTextHosting) {
-        placeHeld(held, inLeaf: leafIndex, in: view.textBlock)
-    }
-
-    package func takeKeptPlace(of leaf: Leaf, into view: any BlockTextHosting) {
-        takeKeptPlace(of: leaf, into: view.textBlock)
-    }
-
     package func recordStructural(_ snapshot: EditSnapshot, named name: String) {
         history.recordStructural(snapshot, named: name)
     }
@@ -209,6 +196,14 @@ extension TextBlockView: BlockTextHosting {
 
     package var blockStorage: NSTextStorage? {
         textStorage
+    }
+
+    package var textSelection: NSRange {
+        selectedRange()
+    }
+
+    package func selectText(_ range: NSRange) {
+        setSelectedRange(range)
     }
 
     package func redrawWithoutLayout() {

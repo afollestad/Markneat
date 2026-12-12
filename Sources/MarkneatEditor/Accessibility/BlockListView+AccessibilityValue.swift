@@ -82,7 +82,7 @@ extension BlockListView {
         if last.location != NSNotFound, last.location < upper {
             upper = NSMaxRange(last)
         }
-        guard upper <= start + length(ofLeaf: leafIndex), upper <= old.count, holdsCaret(leafIndex) else {
+        guard upper <= start + engine.length(ofLeaf: leafIndex), upper <= old.count, engine.holdsCaret(leafIndex) else {
             return false
         }
         let typed = Array(old[lower..<range.lowerBound]) + replacement + Array(old[range.upperBound..<upper])
@@ -133,7 +133,7 @@ extension BlockListView {
     private func typeValueText(_ range: NSRange, _ string: String) {
         // The keyboard elsewhere, or the canvas holding it with nothing selected, where nothing would go in.
         let inDocument = documentHasKeyboard
-        if !inDocument || (caretPosition() == nil && engine.selection == nil && engine.blockSelection == nil) {
+        if !inDocument || (engine.caretPosition() == nil && engine.selection == nil && engine.blockSelection == nil) {
             takeKeyboardForAccessibility()
         }
         selectAccessibilityRange(range)
@@ -154,14 +154,14 @@ extension BlockListView {
               let (last, lastStart) = text.leaf(containing: range.upperBound), last > first else {
             return nil
         }
-        let lastEnd = lastStart + length(ofLeaf: last)
+        let lastEnd = lastStart + engine.length(ofLeaf: last)
         if first == 0, range.lowerBound == 0, range.upperBound == lastEnd, last == document.leaves.count - 1 {
             return 0..<(last + 1)
         }
         if range.lowerBound == firstStart, range.upperBound == lastStart {
             return first..<last
         }
-        if range.lowerBound == firstStart + length(ofLeaf: first), range.upperBound == lastEnd {
+        if range.lowerBound == firstStart + engine.length(ofLeaf: first), range.upperBound == lastEnd {
             return (first + 1)..<(last + 1)
         }
         return nil
@@ -180,7 +180,7 @@ extension BlockListView {
             return true
         }
         let target = min(leaves.lowerBound, document.leaves.count - 1)
-        placeCaret(nearest: DocumentPosition(index: target, offset: leaves.lowerBound < document.leaves.count ? 0 : Int.max), backward: true)
+        engine.placeCaret(nearest: DocumentPosition(index: target, offset: leaves.lowerBound < document.leaves.count ? 0 : Int.max), backward: true)
         return true
     }
 }

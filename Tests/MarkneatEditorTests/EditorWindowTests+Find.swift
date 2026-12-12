@@ -207,7 +207,7 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: 1)?.string.hasPrefix("<p align") == true)
         editing.list.isFindBarVisible = false
         #expect(Self.view(editing, leaf: 1)?.string == "foo bar foo")
-        let end = DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1))
+        let end = DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1))
         #expect(editing.list.engine.selection == DocumentSelection(anchor: DocumentPosition(index: 1, offset: 0), focus: end))
     }
 

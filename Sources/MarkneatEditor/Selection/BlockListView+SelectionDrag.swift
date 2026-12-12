@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// The drag that makes a selection across blocks: from a plain click until the button comes up, scrolling the view
@@ -23,7 +24,7 @@ extension BlockListView {
         var pressed = canvas.convert(event.locationInWindow, from: nil)
         // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press,
         // one below a divider too (`pressedBelowDivider`).
-        let extendsFrom = extending ? shiftClickAnchor ?? selectionAnchorPosition() : nil
+        let extendsFrom = extending ? shiftClickAnchor ?? engine.selectionAnchorPosition() : nil
         guard let found = position(at: pressed, movingFrom: extendsFrom) else {
             return { $0 }
         }
@@ -38,7 +39,7 @@ extension BlockListView {
         // tick, or a slip, selects nothing.
         var holdsPress = carry != nil
         caretMovedByHand()
-        var anchor = extending ? shiftClickAnchor ?? selectionAnchorPosition() ?? start : start
+        var anchor = extending ? shiftClickAnchor ?? engine.selectionAnchorPosition() ?? start : start
         // Only this click's: the keyboard moving during the drag notes another, which no later click may take.
         defer { shiftClickAnchor = nil }
         var natively = anchor.index == start.index
@@ -101,7 +102,7 @@ extension BlockListView {
 
     /// The divider right above `place`'s block, while it is one (a reload can have changed it).
     private func dividerAbove(_ place: DocumentPosition) -> DocumentPosition? {
-        guard place.index > 0, !holdsCaret(place.index - 1), length(ofLeaf: place.index - 1) == 0 else {
+        guard place.index > 0, !engine.holdsCaret(place.index - 1), engine.length(ofLeaf: place.index - 1) == 0 else {
             return nil
         }
         return DocumentPosition(index: place.index - 1, offset: 0)
@@ -131,7 +132,7 @@ extension BlockListView {
     /// A plain click that left the list's own caret at `place`, pressed at `pressed` in the canvas: in a block that shows
     /// other than its text (`clickedWholeBlock(at:)`, or a rendered note's link back), or the gap below one.
     private func clicked(at place: DocumentPosition, pressed: NSPoint) {
-        if !takesCaret(place.index), pressed.y > blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
+        if !engine.takesCaret(place.index), pressed.y > blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
             // In the gap below a divider (or a block too large to show whole), which the click didn't touch: nothing
             // of it is selected, and the caret goes to the start of the block below, where the gap is, as a click
             // into text puts it, without scrolling (where that block takes one, and the list is editable).
@@ -144,10 +145,10 @@ extension BlockListView {
     /// The affinity for a caret or selection end at `position`, found under `point` in the canvas, in its block's view
     /// (`affinity(of:aimedAtY:in:)`).
     private func affinity(at point: NSPoint, for position: DocumentPosition) -> NSSelectionAffinity {
-        guard holdsCaret(position.index), let view = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock else {
+        guard engine.holdsCaret(position.index), let view = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock else {
             return .downstream
         }
-        return Self.affinity(of: Self.viewLocation(position.offset, in: view), aimedAtY: view.convert(point, from: canvas).y, in: view)
+        return Self.affinity(of: BlockListEngine.viewLocation(position.offset, in: view), aimedAtY: view.convert(point, from: canvas).y, in: view)
     }
 
     /// Hands `follow` each event of a drag (and a periodic tick while the button is held, for scrolling) until it

@@ -1,5 +1,6 @@
 import AppKit
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 @testable import MarkneatKit
 import MarkneatTestSupport
 import Testing
@@ -235,12 +236,12 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
-    /// A paragraph too long for a commit to take its blank back (`BlockListView.takesWithin`) shows it once another
+    /// A paragraph too long for a commit to take its blank back (`BlockListEngine.takesWithin`) shows it once another
     /// block's edit gives the view the document the save re-based: source mode takes up the caret there at the same text.
     @Test
     @MainActor
     func sourceModeTakesUpTheCaretInABlockPastWhatACommitTakesBack() async throws {
-        let line = String(repeating: "abcd ", count: BlockListView.takesWithin / 5 + 1) + "end"
+        let line = String(repeating: "abcd ", count: BlockListEngine.takesWithin / 5 + 1) + "end"
         let hosted = try await HostedWorkspace(files: ["Note.md": line + "\ndef ghi\n\nNext.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
@@ -265,12 +266,12 @@ extension SnapshotTests {
     }
 
     /// Find's Replace All after a save lands on its text in blocks past what a commit takes back
-    /// (`BlockListView.takesAtMost`), which still show a blank the session's document lacks: the first Replace All leaves
+    /// (`BlockListEngine.takesAtMost`), which still show a blank the session's document lacks: the first Replace All leaves
     /// one beside a soft break in each block, the second replaces text after it.
     @Test
     @MainActor
     func replaceAllPastWhatACommitTakesBackLandsOnItsText() async throws {
-        let count = BlockListView.takesAtMost + 6
+        let count = BlockListEngine.takesAtMost + 6
         let file = (0..<count).map { "Item \($0) TODO\nnext \($0)" }.joined(separator: "\n\n") + "\n"
         let hosted = try await HostedWorkspace(files: ["Note.md": file], open: "Note.md")
         defer { hosted.close() }
@@ -286,11 +287,11 @@ extension SnapshotTests {
     }
 
     /// Writing Tools in a short paragraph below one too long for a commit to take its blank back
-    /// (`BlockListView.takesWithin`), after a save, changes the text it was given.
+    /// (`BlockListEngine.takesWithin`), after a save, changes the text it was given.
     @Test
     @MainActor
     func writingToolsBelowABlockPastWhatACommitTakesBackChangesItsText() async throws {
-        let line = String(repeating: "abcd ", count: BlockListView.takesWithin / 5 + 1) + "end"
+        let line = String(repeating: "abcd ", count: BlockListEngine.takesWithin / 5 + 1) + "end"
         let hosted = try await HostedWorkspace(files: ["Note.md": line + "\nmore\n\nNext words here.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
@@ -319,7 +320,7 @@ extension SnapshotTests {
     @Test
     @MainActor
     func writingToolsChangesAfterTheFirstLandOnTheirTextPastWhatACommitTakesBack() async throws {
-        let line = String(repeating: "abcd ", count: BlockListView.takesWithin / 5 + 1) + "end"
+        let line = String(repeating: "abcd ", count: BlockListEngine.takesWithin / 5 + 1) + "end"
         let hosted = try await HostedWorkspace(files: ["Note.md": line + "\nmore\n\nNext words here and teh rest.\n"], open: "Note.md")
         defer { hosted.close() }
         let list = try await hosted.list()
@@ -379,7 +380,7 @@ extension SnapshotTests {
         /// Saved: the session's document, re-based on the file, doesn't; the view's still does.
         case saved
         /// Saved, then another block edited: that edit's commit took the blank back into the session's document
-        /// (`BlockListView.takeModelText(into:)`), which the view's is again.
+        /// (`BlockListEngine.takeModelText(into:)`), which the view's is again.
         case savedThenEdited
     }
 }

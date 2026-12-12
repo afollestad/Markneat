@@ -22,7 +22,7 @@ package protocol BlockListHost: AnyObject {
     /// Frames the sideways host `view` lives in, its text `contentWidth` wide and scrolled to `scrollX` when given.
     func placeHost(of view: any BlockTextHosting, at frame: CGRect, contentWidth: CGFloat, scrollX: CGFloat?)
 
-    func hasKeyboard(_ view: any BlockTextHosting) -> Bool
+    var keyboardView: (any BlockTextHosting)? { get }
     func giveKeyboard(to view: any BlockTextHosting)
     func giveKeyboardToCanvas()
 
@@ -40,6 +40,9 @@ package protocol BlockListHost: AnyObject {
     /// in the list.
     func documentWillBeReplaced() -> Bool
     func listSelectionDidChange()
+    /// What shows selected may have changed without the keyboard in the document's text: the block that last had it was
+    /// selected into, or let go of.
+    func shownSelectionDidChange()
     func blockSelectionPresenceDidChange(_ present: Bool)
     func editabilityWillChange()
     func editabilityDidChange()
@@ -54,21 +57,10 @@ package protocol BlockListHost: AnyObject {
     func moveIntoHost(_ view: any BlockTextHosting)
 
     // Selection and the caret.
-    func caretPosition() -> DocumentPosition?
-    func keyboardBlockSelection() -> DocumentSelection?
     func placeCaret(at position: DocumentPosition, takingKeyboard: Bool)
     /// Puts the caret `offset` into `view`'s text.
     func placeCaret(_ offset: Int, in view: any BlockTextHosting)
     func selectBlocks(_ blocks: BlockSelection, revealing: Bool)
-    func snapped(_ position: DocumentPosition) -> DocumentPosition
-    func length(ofLeaf leafIndex: Int) -> Int
-    func contentPosition(ofShown position: DocumentPosition) -> DocumentPosition
-    func heldPlaces(inLeaf leafIndex: Int, of view: any BlockTextHosting) -> HeldPlaces?
-    func placeHeld(_ held: HeldPlaces, inLeaf leafIndex: Int, in view: any BlockTextHosting)
-    @discardableResult
-    func takeModelText(into document: inout MarkdownDocument) -> Bool
-    func keepPlace(acrossReload reload: Bool)
-    func takeKeptPlace(of leaf: Leaf, into view: any BlockTextHosting)
     func recordStructural(_ snapshot: EditSnapshot, named name: String)
 
     // What's shown over the blocks.
@@ -102,6 +94,20 @@ package protocol BlockTextHosting: AnyObject {
     var blockStorage: NSTextStorage? { get }
     /// A table row's cells' ranges in its text.
     var cellRanges: [NSRange] { get }
+    var string: String { get }
+    var textSelection: NSRange { get }
+    /// Selects `range` as the text view's own selection would be set, reporting the change to the list
+    /// (`shownSelectionDidChange()` while the view is `BlockListEngine.keyboardBlock` without the keyboard): restoring a
+    /// kept place relies on it.
+    func selectText(_ range: NSRange)
+    /// The selection's anchor (`selectionAnchor`), when it's still one of its ends; otherwise its start.
+    var anchorLocation: Int { get }
+    /// The end of the selection that stays put as Shift-moves extend it, carried on into other blocks from there: where
+    /// the caret was when it began, so placing a caret sets it.
+    var selectionAnchor: Int? { get set }
+    /// How many times the view's characters have changed, typed or shown anew: what's worked out from them holds while
+    /// this does (`BlockListEngine+ShownOffsets.swift`).
+    var textVersion: Int { get }
     /// Draws the view again without laying its text out first.
     func redrawWithoutLayout()
     /// Notes whether a table row is its table's last, which draws the table's bottom edge and its host's scroller; nil
@@ -114,6 +120,10 @@ package protocol BlockTextHosting: AnyObject {
 }
 
 extension BlockListHost {
+    func hasKeyboard(_ view: any BlockTextHosting) -> Bool {
+        keyboardView === view
+    }
+
     package func placeCaret(at position: DocumentPosition) {
         placeCaret(at: position, takingKeyboard: true)
     }

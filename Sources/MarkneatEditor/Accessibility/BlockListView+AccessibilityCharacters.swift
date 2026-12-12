@@ -81,7 +81,7 @@ extension BlockListView {
         guard let text = accessibleText, let (leafIndex, start) = text.leaf(containing: offset) else {
             return NSRange(location: NSNotFound, length: 0)
         }
-        let length = length(ofLeaf: leafIndex)
+        let length = engine.length(ofLeaf: leafIndex)
         guard length >= LeafTextCache.threshold else {
             return NSRange(location: start, length: length + 1)
         }

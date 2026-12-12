@@ -44,9 +44,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     package var awaitsReadBack: Bool {
         emptiedCompositionEnd != nil
     }
-    /// The end of the selection that stays put as Shift-moves extend it: where the caret was when it began. The list
-    /// reads it to carry a selection on into other blocks from the same place (`BlockListView.extendSelection`).
-    var selectionAnchor: Int?
+    package var selectionAnchor: Int?
     /// What the composition under way carries when committed: the typing attributes where it began. AppKit gives a
     /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
     /// span the text was composed in or add one it wasn't (`TextBlockView+Compositions.swift`).
@@ -65,9 +63,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     package var tableLook: TableRowLook?
     /// The edit across a table row's cells just spliced (`spliceCells`), which AppKit can ask about again.
     var splicedEdit: (range: NSRange, replacement: String)?
-    /// How many times the view's characters have changed, typed or shown anew: what's worked out from them holds while
-    /// this does (`BlockListView+ShownOffsets.swift`).
-    fileprivate(set) var textVersion = 0
+    package fileprivate(set) var textVersion = 0
     /// How many times the view's text has been laid out at a width (`layOut(width:)`): the same text lays out otherwise
     /// at another width, or once an image in it has loaded (`BlockListView+AccessibilityLines.swift`).
     private(set) var layoutVersion = 0
@@ -150,7 +146,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         // The block with the caret keeps it where it was as it's shown again (a new text size), and so does the block the
         // keyboard last had, whose selection Find Next goes on from while the find bar has it, editable or not.
         let hasKeyboard = window?.firstResponder === self
-        let selection = hasKeyboard || list?.keyboardBlock === self ? selectedRange() : nil
+        let selection = hasKeyboard || list?.engine.keyboardBlock === self ? selectedRange() : nil
         textStorage?.setAttributedString(block.text)
         if let selection, editable || !hasKeyboard {
             let location = min(selection.location, block.text.length)
@@ -223,11 +219,6 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// Lets go of the text and the drawn layer's bitmap, as the view goes back to the pool: a block's backing store is
     /// its width times its height at the screen's scale, and a pool of them would outweigh the document.
     func clear() {
-        // Pooled, it's no longer the block the keyboard left, whichever it shows next.
-        if let list, list.keyboardBlock === self {
-            list.keepPlace(of: self)
-            list.keyboardBlock = nil
-        }
         if hasMarkedText() || awaitsReadBack {
             // The block is going, and its composition with it: nothing it commits is the document's.
             let owner = list
@@ -328,8 +319,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         return hit
     }
 
-    /// The selection's anchor (`selectionAnchor`), when it's still one of its ends; otherwise its start.
-    var anchorLocation: Int {
+    package var anchorLocation: Int {
         let range = selectedRange()
         if let anchor = selectionAnchor, anchor == range.location || anchor == NSMaxRange(range) {
             return anchor
@@ -388,7 +378,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         }
         if window?.firstResponder === self {
             list?.selectionDidChange()
-        } else if list?.keyboardBlock === self {
+        } else if list?.engine.keyboardBlock === self {
             // Selected into with the keyboard elsewhere (find collapsing it for a match), where it still shows.
             list?.shownSelectionDidChange()
         }

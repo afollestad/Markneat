@@ -31,16 +31,16 @@ package struct RenderKey: Hashable {
 }
 
 /// Places in a block counted in what its view shows, held as offsets in the model's text while the block is shown
-/// afresh (`BlockListView.heldPlaces(inLeaf:of:)`).
-package struct HeldPlaces {
+/// afresh (`BlockListEngine.heldPlaces(inLeaf:of:)`).
+struct HeldPlaces {
     /// What the view showed.
-    package let shown: String
+    let shown: String
     /// The list's selection, its ends in the block in the model's text.
-    package var selection: DocumentSelection?
+    var selection: DocumentSelection?
     /// The view's own selection, while it has the keyboard or had it last: where it started, and where it was moved to.
-    package var own: (anchor: Int, focus: Int)?
+    var own: (anchor: Int, focus: Int)?
 
-    package init(shown: String) {
+    init(shown: String) {
         self.shown = shown
     }
 }

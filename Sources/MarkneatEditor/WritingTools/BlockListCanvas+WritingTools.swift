@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Where system UI for the selection goes (Writing Tools' panel, the context menu's keyboard shortcut): beside its
@@ -62,7 +63,7 @@ extension BlockListView {
         guard let selection = engine.selection, !selection.isEmpty else {
             return false
         }
-        let offset = view.characterIndex(under: event).map { Self.modelOffset($0, in: view) } ?? 0
+        let offset = view.characterIndex(under: event).map { BlockListEngine.modelOffset($0, in: view) } ?? 0
         let position = DocumentPosition(index: leafIndex, offset: offset)
         return selection.start <= position && position <= selection.end
     }

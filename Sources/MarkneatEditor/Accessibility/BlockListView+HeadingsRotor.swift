@@ -18,7 +18,7 @@ extension BlockListView: NSAccessibilityCustomRotorItemSearchDelegate {
             return nil
         }
         let result = NSAccessibilityCustomRotor.ItemResult(targetElement: canvas)
-        result.targetRange = NSRange(location: text.start(ofLeaf: found), length: length(ofLeaf: found))
+        result.targetRange = NSRange(location: text.start(ofLeaf: found), length: engine.length(ofLeaf: found))
         result.customLabel = text.text(ofLeaf: found)
         return result
     }
@@ -33,7 +33,7 @@ extension BlockListView: NSAccessibilityCustomRotorItemSearchDelegate {
             return forward ? -1 : count
         }
         let range = item.targetRange
-        let length = length(ofLeaf: leafIndex)
+        let length = engine.length(ofLeaf: leafIndex)
         // A range from a heading's start is its result, as long as it was when found (an edit since can change that); an
         // empty heading's result is where a caret in it would be: it came before too.
         if case .heading = text.document.leaves[leafIndex].kind, range.location == start, range.length > 0 || length == 0 {

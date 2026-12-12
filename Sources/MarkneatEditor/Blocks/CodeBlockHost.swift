@@ -96,7 +96,7 @@ final class CodeBlockHost: NSScrollView {
 
     /// Scrolls sideways to `offset`, as far as the code goes. Code pulled past that edge already, as a sideways
     /// rubber-band bounce pulls it, is left to spring back: a tile landing mid-bounce places every host again
-    /// (`BlockListView.place`), which would cut the bounce short.
+    /// (`BlockListEngine.placeHost(of:at:contentWidth:leaf:)`), which would cut the bounce short.
     func scroll(toX offset: CGFloat) {
         let limit = max(textView.frame.width - contentView.bounds.width, 0)
         let target = min(max(offset, 0), limit)

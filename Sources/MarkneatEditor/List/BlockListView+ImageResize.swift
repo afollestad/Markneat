@@ -147,11 +147,11 @@ extension BlockListView {
             NSSound.beep()
             return
         }
-        let caret = caretPosition()
+        let caret = engine.caretPosition()
         let blocks = engine.blockSelection
         let alone = BlockSelection(anchor: target.leaf, focus: target.leaf)
         // What undo selects: the blocks selected, or with no caret, the image's block if it can't hold one as it is now.
-        let noted = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil)
+        let noted = blocks ?? (caret == nil && !engine.holdsCaret(target.leaf) ? alone : nil)
         let resized: Bool
         if let number = target.htmlImage {
             var trial = document
@@ -178,7 +178,7 @@ extension BlockListView {
         }
         if let caret, caret.index == target.leaf {
             keepKeyboard(at: caret)
-        } else if engine.blockSelection == nil, let selected = blocks ?? (caret == nil && !holdsCaret(target.leaf) ? alone : nil) {
+        } else if engine.blockSelection == nil, let selected = blocks ?? (caret == nil && !engine.holdsCaret(target.leaf) ? alone : nil) {
             // Read again: an image alone in its paragraph is an HTML block now.
             selectBlocks(selected, revealing: false)
         }
@@ -190,7 +190,7 @@ extension BlockListView {
     /// the next ↑ or ↓ starts from where the caret is now, as after any edit, not the column a run of them kept.
     private func keepKeyboard(at caret: DocumentPosition) {
         engine.stickyX = nil
-        if holdsCaret(caret.index) {
+        if engine.holdsCaret(caret.index) {
             engine.restoreCaret(at: caret)
         } else {
             selectBlocks(BlockSelection(anchor: caret.index, focus: caret.index), revealing: false)

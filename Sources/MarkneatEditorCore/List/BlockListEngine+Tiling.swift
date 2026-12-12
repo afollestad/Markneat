@@ -138,7 +138,7 @@ extension BlockListEngine {
         let first = index.item(at: Double(visible.minY - geometry.top - Self.overscan))
         let last = index.item(at: Double(visible.maxY - geometry.top + Self.overscan))
         // The list's selection counts its ends in what their blocks show, which after a save a fresh render could show
-        // otherwise (`BlockListView+ShownOffsets.swift`), so their views stay; a split block's, or a read-only one's,
+        // otherwise (`BlockListEngine+ShownOffsets.swift`), so their views stay; a split block's, or a read-only one's,
         // never do.
         let ends = (isEditable ? selection.map { [$0.anchor.index, $0.focus.index] } ?? [] : []).filter { leafIndex in
             leafIndex < document.leaves.count && segmented[document.leaves[leafIndex].id] == nil
@@ -149,7 +149,7 @@ extension BlockListEngine {
         let header = host.frontMatterHeaderHasKeyboard ? 0 : nil
         for (item, block) in mounted where (item < first || item > last) && !isPinned(block.view) && !ends.contains(block.leaf)
             && item != card && item != header {
-            host.enqueue(block.view)
+            enqueue(block.view)
             mounted[item] = nil
         }
         var changed = false
@@ -242,7 +242,7 @@ extension BlockListEngine {
             measured = view.layOut(width: width)
         } else {
             segment = segmented[leaf.id] == nil ? 0 : item - index.firstItem(ofLeaf: leafIndex)
-            held = mounted[item].flatMap { host.heldPlaces(inLeaf: leafIndex, of: $0.view) }
+            held = mounted[item].flatMap { heldPlaces(inLeaf: leafIndex, of: $0.view) }
             (view, measured) = show(leafIndex, segment: segment, in: mounted[item]?.view, width: width, document)
             _ = hostCaretRow(view, leaf: leafIndex, width: width)
         }
@@ -259,9 +259,9 @@ extension BlockListEngine {
             opens: openings(of: leaf, segment: segment, after: previous)
         )
         if let held {
-            host.placeHeld(held, inLeaf: leafIndex, in: view)
+            placeHeld(held, inLeaf: leafIndex, in: view)
         }
-        host.takeKeptPlace(of: leaf, into: view)
+        takeKeptPlace(of: leaf, into: view)
         let current = index.height(ofItem: item) - index.gap(ofItem: item)
         let changed = abs(current - Double(measured.height)) > 0.25
         if changed || !index.isMeasured(item) {
@@ -288,7 +288,7 @@ extension BlockListEngine {
         // The caret's view keeps its sort (a table row moving into or out of a host) until it lets the keyboard go:
         // pooling it would take the keyboard and any composition with it (`hostCaretRow` moves it into a host as it is).
         if let existing = view, existing.isHosted != hosted, !isPinned(existing) {
-            host.enqueue(existing)
+            enqueue(existing)
             view = nil
         }
         let shown = view ?? host.dequeue(hosted: hosted)

@@ -46,7 +46,7 @@ extension BlockListView {
 
     /// The code block the caret is in, while the document takes typing.
     func codeBlockWithCaret() -> Int? {
-        guard isEditable, let document = engine.document, let caret = caretPosition(), case .code = document.leaves[caret.index].kind else {
+        guard isEditable, let document = engine.document, let caret = engine.caretPosition(), case .code = document.leaves[caret.index].kind else {
             return nil
         }
         return caret.index

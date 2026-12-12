@@ -87,7 +87,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\nAfter.\n")
         defer { editing.close() }
         #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
-        let end = DocumentPosition(index: 1, offset: editing.list.length(ofLeaf: 1))
+        let end = DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1))
         editing.list.engine.reveal(editing.list.engine.index.firstItem(ofLeaf: anchor.index))
         editing.list.select(anchor: anchor, focus: focus.offset == Int.max ? end : focus)
         let shown = editing.list.contentView.bounds.minY
@@ -105,7 +105,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(upward ? 2 : 0, 3)
         editing.press(upward ? #selector(NSResponder.moveUpAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:)))
-        let edge = upward ? 0 : editing.list.length(ofLeaf: 1)
+        let edge = upward ? 0 : editing.list.engine.length(ofLeaf: 1)
         #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: edge))
         editing.list.canvas.doCommand(by: upward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
         #expect(editing.caret == (upward ? DocumentPosition(index: 0, offset: 6) : DocumentPosition(index: 2, offset: 0)))

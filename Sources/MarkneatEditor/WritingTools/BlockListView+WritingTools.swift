@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// What Writing Tools (`WritingToolsSession`) reads and shows of the rendered document: its contexts, in `DocumentText`'s
@@ -67,7 +68,7 @@ extension BlockListView {
             leaves = first...(text.leaf(containing: max(NSMaxRange(visible) - 1, visible.location))?.index ?? first)
         }
         let start = text.start(ofLeaf: leaves.lowerBound)
-        let end = text.start(ofLeaf: leaves.upperBound) + length(ofLeaf: leaves.upperBound)
+        let end = text.start(ofLeaf: leaves.upperBound) + engine.length(ofLeaf: leaves.upperBound)
         guard end - start <= Self.writingToolsLimit else {
             return nil
         }
@@ -102,7 +103,7 @@ extension BlockListView {
         }
         for leafIndex in first...last {
             let start = text.start(ofLeaf: leafIndex)
-            let length = length(ofLeaf: leafIndex)
+            let length = engine.length(ofLeaf: leafIndex)
             // A block whose text the parser measured otherwise than it reads (the parse-time estimate, `InlineMeasure`) has
             // offsets that don't fit its text: it's left alone whole, as one without inline text is.
             guard takesWritingTools(leafIndex), case .inline(let inline) = document.content(at: leafIndex),
@@ -135,10 +136,10 @@ extension BlockListView {
         var pieces: [NSRange] = []
         var location = range.location
         while location < NSMaxRange(range), leafIndex < document.leaves.count {
-            let end = min(start + length(ofLeaf: leafIndex) + 1, NSMaxRange(range))
+            let end = min(start + engine.length(ofLeaf: leafIndex) + 1, NSMaxRange(range))
             pieces.append(NSRange(location: location, length: end - location))
             location = end
-            start += length(ofLeaf: leafIndex) + 1
+            start += engine.length(ofLeaf: leafIndex) + 1
             leafIndex += 1
         }
         return pieces
@@ -216,15 +217,16 @@ extension BlockListView {
     /// `piece`, in one block, as a range of the view showing it, where that block is laid out with the caret's text: a
     /// space or two along from the model's text, when the view shows spaces a save dropped.
     private func laidOutText(_ piece: NSRange) -> (view: TextBlockView, local: NSRange)? {
-        guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: piece.location), holdsCaret(leafIndex),
+        guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: piece.location),
+              engine.holdsCaret(leafIndex),
               let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock else {
             return nil
         }
-        let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: piece.location - start)).offset
-        let upper = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: min(NSMaxRange(piece) - start, length(ofLeaf: leafIndex))),
-                                  endingRange: true).offset
-        let location = Self.viewLocation(lower, in: view)
-        let end = Self.viewLocation(upper, in: view)
+        let lower = engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: piece.location - start)).offset
+        let last = min(NSMaxRange(piece) - start, engine.length(ofLeaf: leafIndex))
+        let upper = engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: last), endingRange: true).offset
+        let location = BlockListEngine.viewLocation(lower, in: view)
+        let end = BlockListEngine.viewLocation(upper, in: view)
         return end > location ? (view, NSRange(location: location, length: end - location)) : nil
     }
 

@@ -59,7 +59,7 @@ extension BlockListView {
         }
         caretMovedByHand()
         engine.reveal(engine.index.firstItem(ofLeaf: leaf))
-        select(anchor: DocumentPosition(index: leaf, offset: 0), focus: DocumentPosition(index: leaf, offset: length(ofLeaf: leaf)))
+        select(anchor: DocumentPosition(index: leaf, offset: 0), focus: DocumentPosition(index: leaf, offset: engine.length(ofLeaf: leaf)))
         return true
     }
 
@@ -82,20 +82,20 @@ extension BlockListView {
             return false
         }
         caretMovedByHand()
-        // Mounted, so the place counts in what its block shows (`BlockListView+ShownOffsets.swift`).
+        // Mounted, so the place counts in what its block shows (`BlockListEngine+ShownOffsets.swift`).
         let item = engine.index.firstItem(ofLeaf: place.index)
         engine.reveal(item)
-        let after = shownPosition(ofContent: place)
-        if isEditable, holdsCaret(place.index) {
+        let after = engine.shownPosition(ofContent: place)
+        if isEditable, engine.holdsCaret(place.index) {
             placeCaret(at: after)
             return true
         }
         let before = DocumentPosition(index: after.index, offset: max(after.offset - 1, 0))
         select(anchor: before, focus: after, natively: false)
         // `reveal` shows the block's top, and the marker may be far down a tall one.
-        if holdsCaret(place.index), let view = engine.mounted[item]?.view.textBlock {
-            let start = Self.viewLocation(before.offset, in: view)
-            view.scrollRangeToVisible(NSRange(location: start, length: Self.viewLocation(after.offset, in: view) - start))
+        if engine.holdsCaret(place.index), let view = engine.mounted[item]?.view.textBlock {
+            let start = BlockListEngine.viewLocation(before.offset, in: view)
+            view.scrollRangeToVisible(NSRange(location: start, length: BlockListEngine.viewLocation(after.offset, in: view) - start))
         }
         return true
     }

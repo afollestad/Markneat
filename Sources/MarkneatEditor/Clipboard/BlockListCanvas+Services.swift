@@ -67,7 +67,7 @@ extension BlockListView {
         }
         var result = ""
         while start < range.upperBound, leafIndex < document.leaves.count {
-            let length = length(ofLeaf: leafIndex)
+            let length = engine.length(ofLeaf: leafIndex)
             let local = max(range.lowerBound - start, 0)..<min(range.upperBound - start, length)
             if !local.isEmpty {
                 result += servicesText(of: local, inLeaf: leafIndex, of: document, text: text)
@@ -96,7 +96,7 @@ extension BlockListView {
         }
         // Whole blocks never take the break after the last: one there is the break before an empty last block. A
         // selection ending at an empty block's start holds it whole too (its start is its end).
-        let endsAtEmpty = range.upperBound == text.start(ofLeaf: last) && length(ofLeaf: last) == 0
+        let endsAtEmpty = range.upperBound == text.start(ofLeaf: last) && engine.length(ofLeaf: last) == 0
         let ending = engine.blockSelection == nil && !endsAtEmpty ? text.string(in: (range.upperBound - 1)..<range.upperBound).first : nil
         return (true, ending?.isNewline == true ? ending : nil)
     }

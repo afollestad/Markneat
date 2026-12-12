@@ -5,7 +5,7 @@ import Testing
 @testable import MarkneatEditor
 @testable import MarkneatEditorCore
 
-/// Places in a block showing more than its model counts (`BlockListView+ShownOffsets.swift`): spaces a save dropped, as a
+/// Places in a block showing more than its model counts (`BlockListEngine+ShownOffsets.swift`): spaces a save dropped, as a
 /// block past what a commit takes back shows, and a leaf the parser measured short of its text.
 extension EditorWindowTests {
     /// `markdown` with a space typed before leaf `leaf`'s first line break, which a save then drops from the model while
@@ -92,7 +92,7 @@ extension EditorWindowTests {
         editing.place(target - 1, 0)
         Self.readBackAsSaved(editing, leaf: target)
         let shownEnd = try #require(Self.view(editing, leaf: target)?.string.utf16.count)
-        try #require(shownEnd == editing.list.length(ofLeaf: target) + 1)
+        try #require(shownEnd == editing.list.engine.length(ofLeaf: target) + 1)
         // Scrolled so that a page down from the last line on screen lands three quarters down the block, which is
         // further below the screen than what's mounted.
         let geometry = editing.list.engine.columnGeometry()
@@ -120,7 +120,7 @@ extension EditorWindowTests {
         editing.press(#selector(NSResponder.pageDownAndModifySelection(_:)))
         let focus = editing.list.engine.selection?.focus
         #expect(focus?.index == 1)
-        #expect((focus?.offset ?? 0) > 0 && (focus?.offset ?? .max) < editing.list.length(ofLeaf: 1))
+        #expect((focus?.offset ?? 0) > 0 && (focus?.offset ?? .max) < editing.list.engine.length(ofLeaf: 1))
     }
 
     /// The new size shows the block afresh, from the model, without the space.
@@ -232,8 +232,8 @@ extension EditorWindowTests {
         #expect(text.start(ofLeaf: 1) == 12)
         editing.list.selectFound(NSRange(location: 8, length: 3))
         #expect(view.selectedRange() == NSRange(location: 9, length: 3))
-        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 4)) == DocumentPosition(index: 0, offset: 3))
-        #expect(editing.list.modelPosition(ofShown: DocumentPosition(index: 0, offset: 5)) == DocumentPosition(index: 0, offset: 4))
+        #expect(editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 0, offset: 4)) == DocumentPosition(index: 0, offset: 3))
+        #expect(editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 0, offset: 5)) == DocumentPosition(index: 0, offset: 4))
     }
 
     /// The other document holds the space the view's model lacks, or is the view's own.
@@ -287,7 +287,7 @@ extension EditorWindowTests {
         editing.type(" ")
         let written = MarkdownSerializer.serialize(editing.document).document
         var taken = written
-        editing.list.takeModelText(into: &taken)
+        editing.list.engine.takeModelText(into: &taken)
         #expect(PlainTextProjection.text(of: taken.content(at: 2)) == "abc  def")
         #expect(PlainTextProjection.text(of: taken.content(at: 0)) == "abc  def ghi")
         // The block both hold alike stays as written.
@@ -299,7 +299,7 @@ extension EditorWindowTests {
         let typedIn = other.replaceText(in: 0..<1, ofLeaf: 0, with: "X")
         try #require(typedIn)
         let before = other
-        editing.list.takeModelText(into: &other)
+        editing.list.engine.takeModelText(into: &other)
         #expect(PlainTextProjection.text(of: other.content(at: 0)) == PlainTextProjection.text(of: before.content(at: 0)))
         #expect(PlainTextProjection.text(of: other.content(at: 2)) == "abc  def")
     }
@@ -318,7 +318,7 @@ extension EditorWindowTests {
     /// blocks it covers.
     @Test
     func aFormatFromALongBlockCountsInWhatItShows() {
-        let tail = String(repeating: "y", count: BlockListView.takesWithin)
+        let tail = String(repeating: "y", count: BlockListEngine.takesWithin)
         let editing = Self.droppedSpace("abc\ndef " + tail + "\n\nNext.\n", leaf: 0)
         defer { editing.close() }
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("abc  def ") == true)
@@ -337,11 +337,11 @@ extension EditorWindowTests {
         #expect(String(utf8: MarkdownSerializer.serialize(last.document).bytes).hasSuffix("yy**y**\n\nNext.\n"))
     }
 
-    /// At most `BlockListView.takesAtMost` blocks, none past `takesWithin`.
+    /// At most `BlockListEngine.takesAtMost` blocks, none past `takesWithin`.
     @Test
     func aCommitTakesBackOnlySoMuch() throws {
-        let long = String(repeating: "x", count: BlockListView.takesWithin)
-        let lines = (0..<(BlockListView.takesAtMost + 2)).map { "line \($0)\nnext" }
+        let long = String(repeating: "x", count: BlockListEngine.takesWithin)
+        let lines = (0..<(BlockListEngine.takesAtMost + 2)).map { "line \($0)\nnext" }
         let editing = Editing(([long + "\nend"] + lines).joined(separator: "\n\n") + "\n")
         defer { editing.close() }
         var model = editing.document
@@ -352,20 +352,20 @@ extension EditorWindowTests {
         }
         editing.list.engine.document = model
         var written = MarkdownSerializer.serialize(model).document
-        #expect(editing.list.takeModelText(into: &written))
+        #expect(editing.list.engine.takeModelText(into: &written))
         let taken = (0..<written.leaves.count).filter { leaf in
             written.leaves[leaf].summary.displayLength == model.leaves[leaf].summary.displayLength
         }
         // Not the long paragraph; the blocks after it, as many as are looked at.
         #expect(!taken.contains(0))
-        #expect(taken == Array(1..<BlockListView.takesAtMost))
+        #expect(taken == Array(1..<BlockListEngine.takesAtMost))
     }
 
     /// As a service or an assistive app puts text. The session's document, which the commit lands in, lacks the blank;
     /// `long` is a block too long for a commit to take it back.
     @Test(arguments: [false, true])
     func textPutOverABlockSelectedWholeAfterASaveReplacesIt(long: Bool) throws {
-        let first = long ? String(repeating: "abcd ", count: BlockListView.takesWithin / 5 + 1) + "end" : "abc"
+        let first = long ? String(repeating: "abcd ", count: BlockListEngine.takesWithin / 5 + 1) + "end" : "abc"
         let editing = Editing(first + "\ndef ghi\n\nNext.\n")
         defer { editing.close() }
         var session = editing.document

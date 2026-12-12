@@ -100,21 +100,21 @@ extension BlockListView {
     }
 
     /// Return: back to editing, with the caret at the end of the last block selected, or the nearest block after it that
-    /// takes one (`takesCaret`: a rendered block shows its source).
+    /// takes one (`BlockListEngine.takesCaret`: a rendered block shows its source).
     func editSelectedBlocks() {
         guard let blocks = engine.blockSelection, let document = engine.document else {
             return
         }
         engine.blockSelection = nil
         let candidates = Array(blocks.focus..<document.leaves.count) + Array((0..<blocks.focus).reversed())
-        guard isEditable, let target = candidates.first(where: takesCaret) else {
+        guard isEditable, let target = candidates.first(where: engine.takesCaret) else {
             return
         }
         placeCaret(at: DocumentPosition(index: target, offset: target > blocks.focus ? 0 : Int.max))
     }
 
     /// Deletes the selected blocks as one undo step (`name`), with the caret where they were: before a divider, at the
-    /// end of the block above it (`placeCaret(nearest:backward:)`).
+    /// end of the block above it (`engine.placeCaret(nearest:backward:)`).
     func deleteBlocks(named name: String) {
         guard isEditable, let blocks = engine.blockSelection else {
             NSSound.beep()
@@ -130,7 +130,7 @@ extension BlockListView {
             return
         }
         let target = min(range.lowerBound, document.leaves.count - 1)
-        placeCaret(nearest: DocumentPosition(index: target, offset: range.lowerBound < document.leaves.count ? 0 : Int.max), backward: true)
+        engine.placeCaret(nearest: DocumentPosition(index: target, offset: range.lowerBound < document.leaves.count ? 0 : Int.max), backward: true)
     }
 
     /// Edit ▸ Duplicate: copies of the selected blocks go below them (`DocumentEdit.duplicate`), and become the

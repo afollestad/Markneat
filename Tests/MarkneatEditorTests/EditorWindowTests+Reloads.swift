@@ -51,7 +51,7 @@ extension EditorWindowTests {
         #expect(list.engine.document?.leaves.count == 4)
         #expect(!controller.undoManager.canUndo)
         // Not where the join met in the edit's document.
-        #expect(list.caretPosition() == nil)
+        #expect(list.engine.caretPosition() == nil)
         Self.expectTiled(list)
     }
 
@@ -71,7 +71,7 @@ extension EditorWindowTests {
         #expect(list.engine.document?.leaves.count == 4)
         #expect(!controller.undoManager.canUndo)
         #expect(!controller.undoManager.canRedo)
-        #expect(list.caretPosition() == nil)
+        #expect(list.engine.caretPosition() == nil)
         Self.expectTiled(list)
     }
 

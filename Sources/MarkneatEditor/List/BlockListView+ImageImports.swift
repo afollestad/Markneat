@@ -213,7 +213,7 @@ extension BlockListView {
         // blocks Esc selected, and the keyboard stays where it went.
         let hasKeyboard = documentHasKeyboard
         let shown = hasKeyboard && engine.blockSelection == nil ? engine.document.flatMap(pasteTarget(in:)) : nil
-        guard isEditable, let document = engine.document, var target = shown ?? keyboardBlock.flatMap(selectedRange(in:)) else {
+        guard isEditable, let document = engine.document, var target = shown ?? engine.keyboardBlock.flatMap(engine.selectedRange(in:)) else {
             discard()
             NSSound.beep()
             return false

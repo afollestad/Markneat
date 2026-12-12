@@ -59,7 +59,8 @@ extension BlockListView {
             }
         } else {
             let last = styled.upperBound - 1
-            select(anchor: DocumentPosition(index: styled.lowerBound, offset: 0), focus: DocumentPosition(index: last, offset: length(ofLeaf: last)))
+            let end = DocumentPosition(index: last, offset: engine.length(ofLeaf: last))
+            select(anchor: DocumentPosition(index: styled.lowerBound, offset: 0), focus: end)
         }
     }
 
