@@ -160,7 +160,6 @@ private final class KeyboardObservation {
 // The Mac's names for what the shared views read that UIKit names otherwise, or lacks.
 extension PlatformColor {
     nonisolated static var alternateSelectedControlTextColor: UIColor { .white }
-    nonisolated static var separatorColor: UIColor { .separator }
 }
 
 extension View {

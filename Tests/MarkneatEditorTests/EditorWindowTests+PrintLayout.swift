@@ -199,7 +199,7 @@ extension EditorWindowTests {
         #expect(try #require(layout.columns.first) > 50)
         let heights = (0..<list.engine.index.count).map { list.engine.index.height(ofItem: $0) }
         list.engine.forgetTableWidths()
-        list.measureEverythingNow()
+        list.engine.measureEverythingNow()
         #expect((0..<list.engine.index.count).map { list.engine.index.height(ofItem: $0) } == heights)
     }
 }

@@ -63,6 +63,13 @@ extension PlatformColor {
     }
 }
 
+/// Runs `draw` with the current graphics context's state saved, and restores it after.
+func savingGraphicsState(_ draw: () -> Void) {
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    draw()
+}
+
 extension View {
     /// Runs `action` on Esc.
     func onEscape(perform action: @escaping () -> Void) -> some View {
@@ -204,6 +211,7 @@ extension PlatformColor {
     nonisolated static var linkColor: UIColor { .link }
     nonisolated static var selectedTextBackgroundColor: UIColor { .tintColor.withAlphaComponent(0.3) }
     nonisolated static var unemphasizedSelectedTextBackgroundColor: UIColor { .systemFill }
+    nonisolated package static var separatorColor: UIColor { .separator }
 
     nonisolated static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
         UIColor { traits in
@@ -290,6 +298,13 @@ extension PlatformBezierPath {
     nonisolated static func rounded(_ rect: CGRect, radius: CGFloat) -> PlatformBezierPath {
         PlatformBezierPath(roundedRect: rect, cornerRadius: radius)
     }
+}
+
+func savingGraphicsState(_ draw: () -> Void) {
+    let context = UIGraphicsGetCurrentContext()
+    context?.saveGState()
+    defer { context?.restoreGState() }
+    draw()
 }
 
 extension View {

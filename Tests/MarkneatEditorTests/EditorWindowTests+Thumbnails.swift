@@ -49,6 +49,14 @@ extension EditorWindowTests {
         #expect(bitmap.width == 459 && bitmap.height == 594 && bitmap.inkBounds == nil)
     }
 
+    /// A divider, which has no text, draws its rule across the page's column.
+    @Test
+    func aThumbnailDrawsADividersRule() async throws {
+        let ink = try #require(try await Self.thumbnail(of: "***\n").inkBounds)
+        let margin = Int(DocumentThumbnail.margin)
+        #expect(ink.maxY - ink.minY <= 1 && ink.minX == margin && ink.maxX >= 459 - margin - 2)
+    }
+
     /// No image is read, whatever its address: one that names a file shows as its placeholder, not its picture.
     @Test
     func aThumbnailReadsNoImages() async throws {

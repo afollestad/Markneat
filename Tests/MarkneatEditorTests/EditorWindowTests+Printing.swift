@@ -169,7 +169,7 @@ extension EditorWindowTests {
         let document = try #require(view.list.engine.document)
         let rule = try #require(document.leaves.enumerated().first { $0.element.id == view.notesRule }?.offset)
         #expect(document.leaves[rule].kind == .thematicBreak)
-        #expect(BlockListView.printItemsNow(of: view.list.engine.index, in: document, keepingWithNext: view.notesRule).map(\.keepsWithNext)
+        #expect(BlockListEngine.printItemsNow(of: view.list.engine.index, in: document, keepingWithNext: view.notesRule).map(\.keepsWithNext)
             == document.leaves.indices.map { $0 == 0 || $0 == rule })
         let printed = try Self.printedPDF(view.operation(savingPDFTo: folder.url.appendingPathComponent("Notes.pdf")))
         #expect(printed.pageCount == 1)

@@ -68,7 +68,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
     /// at another width, or once an image in it has loaded (`BlockListView+AccessibilityLines.swift`).
     private(set) var layoutVersion = 0
     /// Whether this is its table's last row, which draws the table's bottom edge.
-    var isLastTableRow = false {
+    package var isLastTableRow = false {
         didSet {
             if isLastTableRow != oldValue {
                 needsDisplay = true
@@ -152,8 +152,6 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
             let location = min(selection.location, block.text.length)
             setSelectedRange(NSRange(location: location, length: min(selection.length, block.text.length - location)))
         }
-        drawsBackground = block.appearance == .panel
-        backgroundColor = block.appearance == .panel ? .quaternarySystemFill : .clear
         isHidden = block.appearance == .frontMatterHeader
         return layOut(width: width)
     }
@@ -196,14 +194,14 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         )
     }
 
-    /// A divider's rule, across the middle of its line; a table row's grid (`drawTableGrid`).
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        BlockPainter.drawBackground(of: rendered, table: tableLook, in: bounds)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        drawingOnlyThePrintedPage { super.draw(dirtyRect) }
-        if rendered?.appearance == .divider {
-            NSColor.separatorColor.setFill()
-            NSRect(x: 0, y: bounds.midY.rounded(.down), width: bounds.width, height: 1).fill()
-        }
-        drawTableGrid()
+        super.draw(dirtyRect)
+        BlockPainter.drawForeground(of: rendered, table: tableLook, isLastTableRow: isLastTableRow, in: bounds)
     }
 
     /// In a code block, the caret kept in view moves the block sideways (its host is the nearest scroller) and then the

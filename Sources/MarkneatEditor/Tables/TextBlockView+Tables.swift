@@ -273,36 +273,6 @@ extension TextBlockView {
         Unicode.Scalar(unit).map(lineBreaks.contains) ?? false
     }
 
-    /// A table's header row is filled, behind its text.
-    override func drawBackground(in rect: NSRect) {
-        super.drawBackground(in: rect)
-        guard let tableLook, tableLook.isHeader else {
-            return
-        }
-        NSColor.quaternarySystemFill.setFill()
-        NSRect(x: 0, y: 0, width: tableLook.layout.width, height: bounds.height).fill()
-    }
-
-    /// A table row's grid: its top edge and every column's sides (and the table's bottom edge, in its last row), as one
-    /// fill, so a translucent color doesn't darken where lines cross.
-    func drawTableGrid() {
-        guard let tableLook else {
-            return
-        }
-        let width = tableLook.layout.width
-        let grid = NSBezierPath()
-        grid.windingRule = .nonZero
-        grid.appendRect(NSRect(x: 0, y: 0, width: width, height: 1))
-        if isLastTableRow {
-            grid.appendRect(NSRect(x: 0, y: bounds.height - 1, width: width, height: 1))
-        }
-        for edge in tableLook.layout.edges {
-            grid.appendRect(NSRect(x: min(max(edge - 0.5, 0), width - 1), y: 0, width: 1, height: bounds.height))
-        }
-        NSColor.separatorColor.setFill()
-        grid.fill()
-    }
-
     /// A table row's Table ▸ submenu: Format ▸ Table's commands (`TableCommand`), which have no shortcuts.
     static func tableMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Table", action: nil, keyEquivalent: "")

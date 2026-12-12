@@ -156,6 +156,7 @@ package protocol BlockTextHosting: AnyObject {
     /// Notes whether a table row is its table's last, which draws the table's bottom edge and its host's scroller; nil
     /// for a block that's no table row.
     func markLastTableRow(_ isLast: Bool?)
+    var isLastTableRow: Bool { get }
     func hasMarkedText() -> Bool
     /// Set while a composition is put back as committed text, an edit of its own.
     var isUnmarking: Bool { get }

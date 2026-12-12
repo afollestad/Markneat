@@ -8,9 +8,10 @@ import MarkneatKit
 /// into pages between blocks (`PrintPagination`), each page headed with the document's title and footed with its number
 /// of the total.
 ///
-/// Its one subview is a `BlockListView` in print layout. For each page, AppKit asks `rectForPage(_:)` before drawing it,
-/// and the list is framed over that page's stretch of the layout and scrolled to it, so it mounts that page's blocks
-/// alone: a long document costs what a page does, apart from measuring every block first (`prepare(progress:)`).
+/// It lays out through a `BlockListView` in print layout, which it holds but doesn't show. For each page, AppKit asks
+/// `rectForPage(_:)` before drawing it, and the list is framed over that page's stretch of the layout and scrolled to
+/// it, so it mounts that page's blocks alone, which `PageRenderer` draws: a long document costs what a page does, apart
+/// from measuring every block first (`prepare(progress:)`).
 public final class DocumentPrintView: NSView {
     /// Body text on paper, as a share of the text size on screen: a screen's 15 points prints at about 11.
     static let paperScale: CGFloat = 0.75
@@ -28,6 +29,8 @@ public final class DocumentPrintView: NSView {
     let notesRule: BlockID?
     /// Each page's stretch of the layout, top to bottom.
     private(set) var pages: [Range<CGFloat>] = []
+    /// The stretch of the layout the list is mounted over (`rectForPage(_:)`).
+    private var mountedPage: NSRect?
 
     /// Lays `document` out for the paper and margins of `printInfo` (a copy of it, with a header and footer, is what
     /// prints), in `theme`'s fonts and spacing at paper's text size. Call `prepare(progress:)` before printing.
@@ -83,6 +86,7 @@ public final class DocumentPrintView: NSView {
         notesRule = gathered.rule
         super.init(frame: NSRect(origin: .zero, size: page))
         appearance = NSAppearance(named: .aqua)
+        list.appearance = appearance
         list.engine.isPrintLayout = true
         list.hasVerticalScroller = false
         list.drawsBackground = false
@@ -92,9 +96,8 @@ public final class DocumentPrintView: NSView {
             list.engine.imageStore = images
         }
         list.engine.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-        list.engine.printLeading = BlockListView.markerOverhang(in: gathered.document, theme: list.theme)
+        list.engine.printLeading = BlockListEngine.markerOverhang(in: gathered.document, theme: list.theme)
         list.setDocument(gathered.document, keepingPlace: false)
-        addSubview(list)
     }
 
     @available(*, unavailable)
@@ -117,33 +120,16 @@ public final class DocumentPrintView: NSView {
     /// Measures every block and loads every image, then breaks the layout into pages. Reports the share done, for a long
     /// document's progress; throws `CancellationError` when its task is cancelled.
     public func prepare(progress: (Double) -> Void = { _ in }) async throws {
-        images = try await list.measureEverything { progress(0.9 * $0) }
-        guard let document = list.engine.document, list.engine.index.count > 0 else {
-            pages = []
-            isPrepared = true
-            return
-        }
-        let height = laidOutPage.height
-        let items = await BlockListView.printItems(of: list.engine.index, in: document, keepingWithNext: notesRule)
-        try Task.checkCancellation()
-        let breaking = items.indices.filter { PrintPagination.breaksBetweenLines(items[$0], pageHeight: height) }
-        let lines = try await list.lineBottoms(ofItems: breaking)
-        pages = await Self.paginate(items, pageHeight: height, lineBottoms: lines)
-        try Task.checkCancellation()
+        (pages, images) = try await list.engine.layOutPages(height: laidOutPage.height, keepingWithNext: notesRule, progress: progress)
         setFrameSize(NSSize(width: frame.width, height: pages.last?.upperBound ?? frame.height))
         isPrepared = true
         progress(1)
     }
 
-    @concurrent
-    private static func paginate(_ items: [PrintPagination.Item], pageHeight: CGFloat, lineBottoms: [Int: [CGFloat]]) async -> [Range<CGFloat>] {
-        PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: pageHeight, lineBottoms: { lineBottoms[$0] ?? [] })
-    }
-
     /// Lays the document out again for `info`'s page, when it isn't the one the pages were cut for: the print panel can
     /// change the operation's paper (a printer chosen there that lacks it, or paper controls should the panel show them;
     /// Markneat's asks for none, `NSPrintPanel.Options`, leaving them to Page Setup), and AppKit asks for the pages again
-    /// at once, so this measures on the main actor, every block for a new width: about a second per megabyte (debug).
+    /// at once, so this lays out on the main actor.
     private func layOutAgain(for info: NSPrintInfo) {
         let page = Self.pageSize(of: info)
         guard isPrepared, page != laidOutPage else {
@@ -151,19 +137,8 @@ public final class DocumentPrintView: NSView {
         }
         let widthChanged = page.width != laidOutPage.width
         laidOutPage = page
-        setFrameSize(NSSize(width: page.width, height: frame.height))
         list.frame = NSRect(origin: .zero, size: page)
-        if widthChanged {
-            list.measureEverythingNow()
-        }
-        guard let document = list.engine.document, list.engine.index.count > 0 else {
-            pages = []
-            return
-        }
-        let items = BlockListView.printItemsNow(of: list.engine.index, in: document, keepingWithNext: notesRule)
-        let breaking = items.indices.filter { PrintPagination.breaksBetweenLines(items[$0], pageHeight: page.height) }
-        let lines = list.lineBottomsNow(ofItems: breaking)
-        pages = PrintPagination.pages(count: items.count, item: { items[$0] }, pageHeight: page.height, lineBottoms: { lines[$0] ?? [] })
+        pages = list.engine.layOutPagesNow(height: page.height, keepingWithNext: notesRule, remeasuring: widthChanged)
         setFrameSize(NSSize(width: page.width, height: pages.last?.upperBound ?? page.height))
     }
 
@@ -201,7 +176,14 @@ public final class DocumentPrintView: NSView {
         list.contentView.scroll(to: NSPoint(x: 0, y: stretch.lowerBound))
         list.reflectScrolledClipView(list.contentView)
         list.layoutSubtreeIfNeeded()
+        mountedPage = rect
         return rect
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        if let mountedPage {
+            PageRenderer.draw(list.engine, chrome: list.canvas.chrome, page: mountedPage)
+        }
     }
 
     public override var printJobTitle: String {
