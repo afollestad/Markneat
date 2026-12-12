@@ -98,7 +98,7 @@ extension BlockListView {
         engine.revealSource(ofLeaf: first.index, forFind: true)
         // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows
         // it: a space or two along from the model's text, when it shows spaces a save dropped.
-        _ = revealedView(ofLeaf: first.index)
+        _ = engine.revealedView(ofLeaf: first.index)
         let start = engine.shownPosition(ofModel: first)
         // Empty in the block (a match from its end on, past the break after it), it's empty where it shows: a range's end
         // maps before spaces the view shows past the text, its start after them.
@@ -162,8 +162,9 @@ extension BlockListView {
         guard engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock, let layoutManager = view.layoutManager,
               let container = view.textContainer else {
             let geometry = engine.columnGeometry()
-            let top = blockTop(ofLeaf: leafIndex, geometry)
-            return [NSValue(rect: NSRect(x: geometry.leading, y: top, width: geometry.width, height: blockBottom(ofLeaf: leafIndex, geometry) - top))]
+            let top = engine.blockTop(ofLeaf: leafIndex, geometry)
+            let height = engine.blockBottom(ofLeaf: leafIndex, geometry) - top
+            return [NSValue(rect: NSRect(x: geometry.leading, y: top, width: geometry.width, height: height))]
         }
         let local = localRange(range, from: start, ofLeaf: leafIndex, in: view)
         let glyphs = layoutManager.glyphRange(forCharacterRange: local, actualCharacterRange: nil)

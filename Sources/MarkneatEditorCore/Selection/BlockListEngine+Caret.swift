@@ -84,7 +84,7 @@ extension BlockListEngine {
     }
 
     /// `position` as a selection's end in a rendered block, which shows none of the source its offsets count in: at its
-    /// start, or else its end, as `BlockListView.caretLine` draws it, so what Delete or Copy takes is what's highlighted.
+    /// start, or else its end, as `caretLine` draws it, so what Delete or Copy takes is what's highlighted.
     /// (An offset inside it comes from its source, shown while it was edited.) Other blocks that hold no caret keep
     /// theirs: a table row's or a segment's are in text they show, where Find steps on from a match.
     package func snapped(_ position: DocumentPosition) -> DocumentPosition {

@@ -73,7 +73,7 @@ extension EditorWindowTests {
             editing.press(#selector(NSResponder.moveDown(_:)))
         case .exitCodeBlock:
             editing.place(end - 1, Int.max)
-            editing.list.exitCodeBlock()
+            editing.list.engine.exitCodeBlock()
         }
         #expect(editing.document.leaves.count == end + 1)
         #expect(editing.caret == DocumentPosition(index: end, offset: 0))
@@ -111,7 +111,7 @@ extension EditorWindowTests {
         editing.type("z")
         #expect(String(utf8: told.save().bytes) == "8. a\n\n9. z\n\n10. b\n\n    ```\n    code\n    ```\n")
         editing.place(3, Int.max)
-        editing.list.exitCodeBlock()
+        editing.list.engine.exitCodeBlock()
         #expect(editing.caret == DocumentPosition(index: 4, offset: 0))
         editing.type("x")
         let saved = told.save()

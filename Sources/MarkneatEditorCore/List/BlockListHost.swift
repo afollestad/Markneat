@@ -50,6 +50,8 @@ package protocol BlockListHost: AnyObject {
     /// in the list.
     func documentWillBeReplaced() -> Bool
     func listSelectionDidChange()
+    /// Draws whatever's selected afresh, from where the blocks are now.
+    func updateSelectionOverlay()
     /// What shows selected may have changed without the keyboard in the document's text: the block that last had it was
     /// selected into, or let go of.
     func shownSelectionDidChange()
@@ -65,6 +67,16 @@ package protocol BlockListHost: AnyObject {
     func didPlaceBlocks(_ geometry: ColumnGeometry)
     /// Moves table row `view`, which has the keyboard, into a sideways host as it is.
     func moveIntoHost(_ view: any BlockTextHosting)
+
+    // Keys.
+    /// Tells the person a key did nothing.
+    func beep()
+    /// Has VoiceOver say `message`.
+    func announce(_ message: String)
+    func scrollPage(down: Bool)
+    func scrollToDocumentEdge(end: Bool)
+    /// Hands `command` to the slash menu while it shows, returning whether it was the menu's.
+    func performSlashMenuKey(_ command: EditorCommand) -> Bool
 
     // Selection and the caret.
     func selectBlocks(_ blocks: BlockSelection, revealing: Bool)
@@ -136,6 +148,30 @@ package protocol BlockTextHosting: AnyObject {
     /// Puts the caret at `location`, downstream: where a line wraps, at the start of the next line, not the end of the
     /// one before (as ⌘→ may have left the view's affinity). Otherwise as `selectText(_:)`.
     func placeCaret(atLocation location: Int)
+    /// Sets the selection, `upstream` showing a caret at a wrapped line's end rather than the next line's start.
+    func selectText(_ range: NSRange, upstream: Bool)
+    /// Whether the selection's moving end shows at the end of a wrapped line (upstream affinity).
+    var selectionIsUpstream: Bool { get }
+    /// `location` moved by `move` within the view's text, as the view moves its own caret.
+    func location(_ location: Int, movedBy move: SelectionMove) -> Int
+    /// Takes `command` as a key pressed in the view, with the modifiers of the key being handled, so it reaches
+    /// `BlockListEngine.perform(_:in:)` as the view's own keys do, and the view's own handling only if the engine declines;
+    /// ⇧Return in an inline block becomes `.lineBreak` before either.
+    func performKey(_ command: EditorCommand)
+    /// Types a line break (U+2028) at the selection through the view's own input, as an undoable edit.
+    func insertLineBreak()
+
+    // TextKit 1 geometry, in the view's coordinates unless said otherwise.
+    var blockLayoutManager: NSLayoutManager? { get }
+    var blockTextContainer: NSTextContainer? { get }
+    /// Where the text container's origin sits in the view.
+    var textOrigin: CGPoint { get }
+    /// The character a caret would go before for a click at `point`.
+    func insertionIndex(at point: CGPoint) -> Int
+    func canvasRect(fromView rect: CGRect) -> CGRect
+    func viewPoint(fromCanvas point: CGPoint) -> CGPoint
+    /// The frame in the canvas of the sideways host the view scrolls in, if it has one.
+    var sidewaysHostFrame: CGRect? { get }
     func show(_ block: RenderedBlock, width: CGFloat, editable: Bool) -> (height: CGFloat, firstLine: CGFloat)
     func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat)
     func followTextChecking(editable: Bool)

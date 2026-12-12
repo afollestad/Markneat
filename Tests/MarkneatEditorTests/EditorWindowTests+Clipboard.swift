@@ -284,7 +284,7 @@ extension EditorWindowTests {
         #expect(editing.list.engine.selection == shown)
         editing.list.engine.scroll(toLeaf: editing.document.leaves.count - 1)
         editing.list.engine.tileBlocks()
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(DocumentText(editing.document).text(ofLeaf: 0) == "abc  def ")
     }
 
@@ -369,7 +369,7 @@ extension EditorWindowTests {
         let editing = Editing(source)
         defer { editing.close() }
         editing.list.select(anchor: DocumentPosition(index: 0, offset: 4), focus: DocumentPosition(index: 1, offset: 0))
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(Self.markdown(editing) == source)
         #expect(!editing.controller.undoManager.canUndo)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 4))
@@ -389,7 +389,7 @@ extension EditorWindowTests {
         let empty = Editing("```\n```\n\nSee [a](u).\n")
         defer { empty.close() }
         empty.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
-        empty.list.deleteSelection(named: "Delete")
+        empty.list.engine.deleteSelection(named: "Delete")
         #expect(Self.markdown(empty) == "See [a](u).\n")
     }
 

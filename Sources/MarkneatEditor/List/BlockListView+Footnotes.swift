@@ -16,7 +16,7 @@ extension BlockListView {
         if isEditable {
             writingTools.personWillEdit()
         }
-        guard let leafIndex = linkableLeaf(), let offset = commandRange()?.end.offset,
+        guard let leafIndex = linkableLeaf(), let offset = engine.commandRange()?.end.offset,
               let new = engine.document?.newFootnote(forMarkerIn: leafIndex) else {
             NSSound.beep()
             return

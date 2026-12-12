@@ -25,7 +25,7 @@ extension BlockListView {
         // A shift-click with nothing to extend from (a block selected, the canvas holding the keyboard) is a plain press,
         // one below a divider too (`pressedBelowDivider`).
         let extendsFrom = extending ? shiftClickAnchor ?? engine.selectionAnchorPosition() : nil
-        guard let found = position(at: pressed, movingFrom: extendsFrom) else {
+        guard let found = engine.position(at: pressed, movingFrom: extendsFrom) else {
             return { $0 }
         }
         let pressedBelowDivider = extendsFrom == nil && isBelowADivider(found, pressedAt: pressed)
@@ -69,7 +69,7 @@ extension BlockListView {
             }
             holdsPress = holdsPress && max(abs(point.x - press.x), abs(point.y - press.y)) <= Self.pressSlop
             let pointer = canvas.convert(point, from: nil)
-            if !holdsPress, let focus = position(at: pointer, movingFrom: anchor) {
+            if !holdsPress, let focus = engine.position(at: pointer, movingFrom: anchor) {
                 let from = pressedBelowDivider && focus < anchor ? dividerAbove(anchor) ?? anchor : anchor
                 natively = natively && focus.index == from.index
                 select(anchor: from, focus: focus, natively: natively, affinity: affinity(at: pointer, for: focus))
@@ -97,7 +97,7 @@ extension BlockListView {
     /// the gap between them (`position(at:movingFrom:)`): a drag up from there goes from the divider (`dividerAbove`),
     /// so the selection never ends where Delete would join the blocks on either side of it.
     private func isBelowADivider(_ found: DocumentPosition, pressedAt pressed: NSPoint) -> Bool {
-        found.offset == 0 && found.index > 0 && position(at: pressed) == DocumentPosition(index: found.index - 1, offset: 0)
+        found.offset == 0 && found.index > 0 && engine.position(at: pressed) == DocumentPosition(index: found.index - 1, offset: 0)
     }
 
     /// The divider right above `place`'s block, while it is one (a reload can have changed it).
@@ -132,7 +132,7 @@ extension BlockListView {
     /// A plain click that left the list's own caret at `place`, pressed at `pressed` in the canvas: in a block that shows
     /// other than its text (`clickedWholeBlock(at:)`, or a rendered note's link back), or the gap below one.
     private func clicked(at place: DocumentPosition, pressed: NSPoint) {
-        if !engine.takesCaret(place.index), pressed.y > blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
+        if !engine.takesCaret(place.index), pressed.y > engine.blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
             // In the gap below a divider (or a block too large to show whole), which the click didn't touch: nothing
             // of it is selected, and the caret goes to the start of the block below, where the gap is, as a click
             // into text puts it, without scrolling (where that block takes one, and the list is editable).
@@ -143,12 +143,13 @@ extension BlockListView {
     }
 
     /// The affinity for a caret or selection end at `position`, found under `point` in the canvas, in its block's view
-    /// (`affinity(of:aimedAtY:in:)`).
+    /// (`BlockListEngine.isUpstream(_:aimedAtY:in:)`).
     private func affinity(at point: NSPoint, for position: DocumentPosition) -> NSSelectionAffinity {
         guard engine.holdsCaret(position.index), let view = engine.mounted[engine.index.firstItem(ofLeaf: position.index)]?.view.textBlock else {
             return .downstream
         }
-        return Self.affinity(of: BlockListEngine.viewLocation(position.offset, in: view), aimedAtY: view.convert(point, from: canvas).y, in: view)
+        let location = BlockListEngine.viewLocation(position.offset, in: view)
+        return BlockListEngine.isUpstream(location, aimedAtY: view.convert(point, from: canvas).y, in: view) ? .upstream : .downstream
     }
 
     /// Hands `follow` each event of a drag (and a periodic tick while the button is held, for scrolling) until it

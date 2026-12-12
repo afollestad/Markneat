@@ -177,10 +177,10 @@ extension EditorWindowTests {
         let editing = Editing("A first line of words.\n\nAnother line of words below it.\n")
         defer { editing.close() }
         editing.place(0, 8)
-        let fromX = editing.focused.map { editing.list.caretRect(in: $0).minX } ?? -1
+        let fromX = editing.focused.map { editing.list.engine.caretRect(in: $0).minX } ?? -1
         editing.press(#selector(NSResponder.moveDown(_:)))
         #expect(editing.caret?.index == 1)
-        let toX = editing.focused.map { editing.list.caretRect(in: $0).minX } ?? -100
+        let toX = editing.focused.map { editing.list.engine.caretRect(in: $0).minX } ?? -100
         // As near as the next line's characters allow: within half a character of where it was.
         #expect(abs(toX - fromX) < 5)
 

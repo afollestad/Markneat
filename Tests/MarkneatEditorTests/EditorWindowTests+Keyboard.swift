@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+import MarkneatEditorCore
 
 /// Where an editor says it has the keyboard (`EditorKeyboard`), which the app's Format, Insert, and Find commands follow.
 extension EditorWindowTests {

@@ -8,7 +8,7 @@ extension BlockListEngine {
     /// shows text that takes one: a rendered block shown again, in the view that showed its source, keeps a selection that
     /// counts in source. What shows selected with the keyboard elsewhere, which the status
     /// bar counts: not a selection kept once its block's view was pooled (`keptPlace`), which shows nowhere. In what the
-    /// blocks show, as `BlockListView.commandRange()` is.
+    /// blocks show, as `commandRange()` is.
     package func lastSelectedRange() -> (start: DocumentPosition, end: DocumentPosition)? {
         if let blockSelection = blockSelection, let document = document, blockSelection.range.upperBound <= document.leaves.count {
             let last = blockSelection.range.upperBound - 1

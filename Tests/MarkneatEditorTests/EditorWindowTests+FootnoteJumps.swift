@@ -13,7 +13,7 @@ extension EditorWindowTests {
     /// A ⌘-click, in the window, on the character at `offset` of leaf `leaf`'s view.
     private func commandClick(_ editing: Editing, leaf: Int, at offset: Int) throws {
         let view = try #require(Self.view(editing, leaf: leaf))
-        let rect = editing.list.caretRect(in: view, at: offset)
+        let rect = editing.list.engine.caretRect(in: view, at: offset)
         try commandClick(editing, leaf: leaf, at: editing.list.canvas.convert(NSPoint(x: rect.minX + 2, y: rect.midY), to: nil))
     }
 
@@ -126,7 +126,7 @@ extension EditorWindowTests {
         try clickBacklink(editing, leaf: 1)
         let view = try #require(Self.view(editing, leaf: 0))
         let offset = try #require(editing.list.engine.selection?.focus.offset)
-        let marker = editing.list.caretRect(in: view, at: offset)
+        let marker = editing.list.engine.caretRect(in: view, at: offset)
         #expect(editing.list.contentView.bounds.intersects(marker))
 
         editing.list.isEditable = true

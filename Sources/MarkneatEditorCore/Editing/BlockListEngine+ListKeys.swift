@@ -1,40 +1,36 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// The list and quote keys: Return in an empty item or quote paragraph leaves it, Backspace at an item's or quote's
 /// start takes its marker away, and Tab and ⇧Tab (Format ▸ Indent and Outdent) move an item in and out a level; also the
 /// Markdown typed at a paragraph's start that turns it into another block, and task boxes clicked. Each is a model edit
 /// (`DocumentEdit+ListItems.swift`, `DocumentEdit+Shortcuts.swift`) and an undo step of its own.
-extension BlockListView {
+extension BlockListEngine {
     /// Handles a list key in `view`'s block, leaf `leafIndex`, with the view's selection and the caret's model offset.
     /// Returns whether it did; any other key, or one that changes nothing here, goes on to the block's own keys.
-    func performListKey(_ selector: Selector, leafIndex: Int, selection: NSRange, caret: Int) -> Bool {
-        guard let document = engine.document else {
+    package func performListKey(_ command: EditorCommand, leafIndex: Int, selection: NSRange, caret: Int) -> Bool {
+        guard let document = document else {
             return false
         }
         let kind = document.leaves[leafIndex].kind
         let inItem = document.itemDepth(at: leafIndex) != nil
-        switch selector {
-        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)),
-             #selector(NSResponder.insertParagraphSeparator(_:)):
+        switch command {
+        case .newline, .newlineIgnoringFieldEditor:
             guard BlockListEngine.isInline(kind), selection.length == 0 else {
                 return false
             }
             return restructure(at: leafIndex, from: leafIndex, caret: DocumentPosition(index: leafIndex, offset: 0)) {
                 $0.exitContainer(at: leafIndex)
             }
-        case #selector(NSResponder.deleteBackward(_:)):
+        case .deleteBackward:
             guard selection.length == 0, caret == 0 else {
                 return false
             }
             return restructure(at: leafIndex, from: leafIndex, caret: DocumentPosition(index: leafIndex, offset: 0)) {
                 $0.unwrapStart(at: leafIndex)
             }
-        case #selector(NSResponder.insertTab(_:)) where BlockListEngine.isInline(kind) && inItem,
-             #selector(NSResponder.insertBacktab(_:)) where BlockListEngine.isInline(kind) && inItem:
-            if !shiftItems(in: leafIndex..<(leafIndex + 1), outward: selector == #selector(NSResponder.insertBacktab(_:))) {
-                NSSound.beep()
+        case .tab where BlockListEngine.isInline(kind) && inItem, .backtab where BlockListEngine.isInline(kind) && inItem:
+            if !shiftItems(in: leafIndex..<(leafIndex + 1), outward: command == .backtab) {
+                host.beep()
             }
             return true
         default:
@@ -52,21 +48,21 @@ extension BlockListView {
         caret: DocumentPosition,
         _ edit: (inout MarkdownDocument) -> Bool
     ) -> Bool {
-        guard isEditable, var trial = engine.document else {
+        guard isEditable, var trial = document else {
             return false
         }
         // The offsets are the view's.
-        engine.reconcile([leafIndex], in: &trial)
+        reconcile([leafIndex], in: &trial)
         guard edit(&trial) else {
             return false
         }
         let place = listPlace(ofLeaf: leafIndex)
-        let committed = engine.commitStructural(touching: start, named: name) { document in
-            engine.reconcile([leafIndex], in: &document)
+        let committed = commitStructural(touching: start, named: name) { document in
+            reconcile([leafIndex], in: &document)
             _ = edit(&document)
         }
         if committed {
-            engine.placeCaret(at: caret)
+            placeCaret(at: caret)
             announceListChange(from: place, at: caret.index)
         }
         return true
@@ -78,8 +74,8 @@ extension BlockListView {
     /// it is in the set too (it moves with that one). Their first leaves, in document order. Items are nested or apart,
     /// and met in order, so an item around earlier ones (a leaf of its after them) replaces them at the end of the list,
     /// and the leaves inside an item are passed over at once.
-    func itemStarts(in range: Range<Int>) -> [Int] {
-        guard let document = engine.document else {
+    package func itemStarts(in range: Range<Int>) -> [Int] {
+        guard let document = document else {
             return []
         }
         var items: [Range<Int>] = []
@@ -102,11 +98,11 @@ extension BlockListView {
     /// Tab or ⇧Tab (Format ▸ Indent or Outdent) for the items `range`'s leaves are in, as one undo step, keeping the
     /// caret or selection where it is. Returns whether any item moved.
     @discardableResult
-    func shiftItems(in range: Range<Int>, outward: Bool) -> Bool {
+    package func shiftItems(in range: Range<Int>, outward: Bool) -> Bool {
         // A composition lands first, rather than with the view the edit pools.
-        commitMarkedText()
+        host.commitMarkedText()
         let starts = itemStarts(in: range)
-        guard isEditable, let document = engine.document, let first = starts.first else {
+        guard isEditable, let document = document, let first = starts.first else {
             return false
         }
         var trial = document
@@ -123,14 +119,14 @@ extension BlockListView {
         guard shift(&trial) else {
             return false
         }
-        let selected = engine.selectedRange()
-        let selection = engine.selection
-        let blocks = engine.blockSelection
+        let selected = selectedRange()
+        let selection = selection
+        let blocks = blockSelection
         // Items apart (a paragraph between them) change apart, each from its first leaf on: each is shown afresh.
         let changed = starts.count > 1 ? Self.changedLeaves(from: document, to: trial, startingAt: starts) : nil
         let name = outward ? "Outdent" : "Indent"
         let places = starts.map(listPlace(ofLeaf:))
-        let committed = engine.commitStructural(touching: first, named: name, selection: selection, blocks: blocks, changing: changed) { document in
+        let committed = commitStructural(touching: first, named: name, selection: selection, blocks: blocks, changing: changed) { document in
             _ = shift(&document)
         }
         guard committed else {
@@ -141,11 +137,11 @@ extension BlockListView {
             announceListChange(from: place, at: start)
         }
         if let blocks {
-            selectBlocks(blocks)
+            host.selectBlocks(blocks)
         } else if let selection {
-            select(anchor: selection.anchor, focus: selection.focus)
+            host.select(anchor: selection.anchor, focus: selection.focus)
         } else if let selected {
-            select(anchor: selected.start, focus: selected.end)
+            host.select(anchor: selected.start, focus: selected.end)
         }
         return true
     }
@@ -166,9 +162,9 @@ extension BlockListView {
     }
 
     /// Format ▸ Indent or Outdent: the items of the selected blocks, the list's selection, or the caret's block.
-    func shiftSelectedItems(outward: Bool) {
+    package func shiftSelectedItems(outward: Bool) {
         guard let range = selectedLeaves(), shiftItems(in: range, outward: outward) else {
-            NSSound.beep()
+            host.beep()
             return
         }
     }
@@ -176,19 +172,19 @@ extension BlockListView {
     /// The leaves selected whole, or that the list's selection or the caret is in: not a block the selection reaches
     /// only the start of, nor one it starts at the end of, of whose text nothing shows selected (but a divider, whose
     /// start is its end, is in it, as is an empty block it starts in).
-    func selectedLeaves() -> Range<Int>? {
-        if let blockSelection = engine.blockSelection {
+    package func selectedLeaves() -> Range<Int>? {
+        if let blockSelection = blockSelection {
             return blockSelection.range
         }
-        guard let range = engine.selectedRange() else {
+        guard let range = selectedRange() else {
             return nil
         }
         let (start, end) = (range.start, range.end)
-        let reachesOnlyStart = end.index > start.index && end.offset == 0 && (engine.holdsCaret(end.index) || engine.length(ofLeaf: end.index) > 0)
+        let reachesOnlyStart = end.index > start.index && end.offset == 0 && (holdsCaret(end.index) || length(ofLeaf: end.index) > 0)
         // As its view shows it, past spaces a save dropped, of which a start before the end selects some; read only for a
         // start at the model's end, as menus ask this as they open (`validateEditItem`), and the view can show no less.
-        let startsAtEnd = end.index > start.index && start.offset >= engine.length(ofLeaf: start.index) && {
-            let shown = engine.shownLength(ofLeaf: start.index)
+        let startsAtEnd = end.index > start.index && start.offset >= length(ofLeaf: start.index) && {
+            let shown = shownLength(ofLeaf: start.index)
             return shown > 0 && start.offset >= shown
         }()
         let leaves = (start.index + (startsAtEnd ? 1 : 0))..<(end.index + (reachesOnlyStart ? 0 : 1))
@@ -201,8 +197,8 @@ extension BlockListView {
     /// the selected blocks, `EditorLimits.validatedBlocks` at most, and back from them to their items' first leaves, as many again at
     /// most, never a whole item or list; past either, it says yes. It also says yes for an item nested in another the
     /// selection takes, which Indent leaves to the outer one. Either way the command beeps if no item takes it.
-    func canShiftSelectedItems(outward: Bool) -> Bool {
-        guard isEditable, let document = engine.document, let range = selectedLeaves() else {
+    package func canShiftSelectedItems(outward: Bool) -> Bool {
+        guard isEditable, let document = document, let range = selectedLeaves() else {
             return false
         }
         let selected = range.clamped(to: 0..<document.leaves.count)
@@ -249,13 +245,13 @@ extension BlockListView {
 
     /// A space typed in `view`: when the paragraph's text before the caret is a block's Markdown (`BlockShortcut`), the
     /// paragraph becomes that block, as an undo step after the typing's, which puts the text typed back.
-    func typedSpace(in view: TextBlockView) {
-        guard isEditable, !engine.isPastingText, engine.selection == nil, let document = engine.document, let item = engine.item(of: view) else {
+    package func typedSpace(in view: any BlockTextHosting) {
+        guard isEditable, !isPastingText, selection == nil, let document = document, let item = item(of: view) else {
             return
         }
-        let leafIndex = engine.index.leaf(ofItem: item)
-        let range = view.selectedRange()
-        guard range.length == 0, document.leaves[leafIndex].kind == .paragraph, engine.segmented[document.leaves[leafIndex].id] == nil,
+        let leafIndex = index.leaf(ofItem: item)
+        let range = view.textSelection
+        guard range.length == 0, document.leaves[leafIndex].kind == .paragraph, segmented[document.leaves[leafIndex].id] == nil,
               case .inline(let content) = document.content(at: leafIndex) else {
             return
         }
@@ -264,11 +260,11 @@ extension BlockListView {
         guard let shortcut = BlockShortcut.matching(typed), document.canApply(shortcut, length: caret, at: leafIndex) else {
             return
         }
-        let committed = engine.commitStructural(touching: leafIndex, named: Self.undoName(of: shortcut)) { document in
+        let committed = commitStructural(touching: leafIndex, named: Self.undoName(of: shortcut)) { document in
             document.apply(shortcut, length: caret, at: leafIndex)
         }
         if committed {
-            engine.placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
+            placeCaret(at: DocumentPosition(index: leafIndex, offset: 0))
         }
     }
 
@@ -290,20 +286,20 @@ extension BlockListView {
     /// A click on the task box of the item at `depth` in leaf `leafIndex`'s path: checked or unchecked, as an undo step of
     /// its own. The caret stays where it was, without scrolling to it. Returns whether the box changed.
     @discardableResult
-    func toggleTask(atLeaf leafIndex: Int, depth: Int) -> Bool {
-        guard isEditable, let document = engine.document, leafIndex < document.leaves.count, depth < document.leaves[leafIndex].containers.depth,
+    package func toggleTask(atLeaf leafIndex: Int, depth: Int) -> Bool {
+        guard isEditable, let document = document, leafIndex < document.leaves.count, depth < document.leaves[leafIndex].containers.depth,
               let checked = document.leaves[leafIndex].containers.frames[depth].listItem?.task else {
             return false
         }
-        commitMarkedText()
+        host.commitMarkedText()
         // AppKit gave the canvas the keyboard before the click reached it: the caret is the block's that had it.
-        let caret = engine.caretPosition() ?? engine.keyboardBlock.flatMap { engine.caretPosition(in: $0) }
+        let caret = caretPosition() ?? keyboardBlock.flatMap { caretPosition(in: $0) }
         let start = document.extent(ofFrameAt: depth, around: leafIndex).lowerBound
-        let committed = engine.commitStructural(touching: start, named: checked ? "Uncheck" : "Check") { document in
+        let committed = commitStructural(touching: start, named: checked ? "Uncheck" : "Check") { document in
             document.setTask(!checked, ofItemAt: depth, around: leafIndex)
         }
-        if committed, let caret, !(window?.firstResponder is TextBlockView) {
-            engine.restoreCaret(at: caret)
+        if committed, let caret, host.keyboardView == nil {
+            restoreCaret(at: caret)
         }
         return committed
     }

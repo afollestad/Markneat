@@ -30,7 +30,7 @@ extension BlockListView {
     /// ⌘K: the card for the link at the caret or the selection, or for a new one over the selection (or at the caret).
     func editLink() {
         commitMarkedText()
-        guard let leafIndex = linkableLeaf(), let range = commandRange(),
+        guard let leafIndex = linkableLeaf(), let range = engine.commandRange(),
               let text = shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) else {
             NSSound.beep()
             return
@@ -48,7 +48,7 @@ extension BlockListView {
     /// link can be in. Finding the cell reads the row, which a menu asks about as it opens: past `isTooLongToValidate`,
     /// it says a link can go there, and ⌘K beeps if it can't.
     func linkableLeaf() -> Int? {
-        guard isEditable, engine.blockSelection == nil, let document = engine.document, let range = commandRange(),
+        guard isEditable, engine.blockSelection == nil, let document = engine.document, let range = engine.commandRange(),
               range.start.index == range.end.index,
               engine.segmented[document.leaves[range.start.index].id] == nil else {
             return nil
@@ -57,7 +57,8 @@ extension BlockListView {
         let kind = document.leaves[leafIndex].kind
         guard BlockListEngine.isInline(kind)
             || (BlockListEngine.holdsCells(kind)
-                && (isTooLongToValidate(leafIndex) || shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
+                && (engine.isTooLongToValidate(leafIndex)
+                    || shownInlineText(of: leafIndex, covering: range.start.offset..<range.end.offset) != nil)) else {
             return nil
         }
         return leafIndex
@@ -250,14 +251,14 @@ extension BlockListView {
             return
         }
         let location = BlockListEngine.viewLocation(card.range.lowerBound, in: view)
-        let anchor = convert(caretRect(in: view, at: location), from: canvas)
+        let anchor = convert(engine.caretRect(in: view, at: location), from: canvas)
         // What shows is below the find bar, while it's over the top.
         var visible = contentView.frame
         visible.size.height -= contentView.contentInsets.top
         if isFlipped {
             visible.origin.y += contentView.contentInsets.top
         }
-        let end = convert(caretRect(in: view, at: BlockListEngine.viewLocation(card.range.upperBound, in: view)), from: canvas)
+        let end = convert(engine.caretRect(in: view, at: BlockListEngine.viewLocation(card.range.upperBound, in: view)), from: canvas)
         guard !isLinkCardPassive || anchor.union(end).intersects(visible) else {
             closeLinkCard()
             return

@@ -94,7 +94,7 @@ extension TextBlockView {
 
     /// A space typed (or landed alone as the app unmarks a composition, not pasted) can turn the paragraph into the block
     /// the Markdown before it spells, and a delimiter typed, or one an input method commits, can close Markdown written
-    /// inline, once it's in the text as typed (`BlockListView.typedSpace`, `typedClosingCharacter`,
+    /// inline, once it's in the text as typed (`BlockListEngine.typedSpace`, `typedClosingCharacter`,
     /// `typedClosingCharacters`).
     override func insertText(_ string: Any, replacementRange: NSRange) {
         guard let list else {
@@ -134,7 +134,7 @@ extension TextBlockView {
             return
         }
         if text == " " {
-            list?.typedSpace(in: self)
+            list?.engine.typedSpace(in: self)
             // A space typed after `_x_` closes it, unless it made the paragraph another block.
             list?.typedClosingCharacter(in: self)
         } else if text == "/" {

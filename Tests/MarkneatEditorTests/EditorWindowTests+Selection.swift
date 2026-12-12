@@ -75,13 +75,13 @@ extension EditorWindowTests {
         let editing = Editing("A first line of words.\n\nAnother line of words below it.\n")
         defer { editing.close() }
         editing.place(0, 8)
-        let fromX = try #require(editing.focused.map { editing.list.caretRect(in: $0).minX })
+        let fromX = try #require(editing.focused.map { editing.list.engine.caretRect(in: $0).minX })
         editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
         let focus = try #require(editing.list.engine.selection?.focus)
         #expect(focus.index == 1)
         let below = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
         // As near as the next line's characters allow: within half a character of where it was.
-        #expect(abs(editing.list.caretRect(in: below, at: focus.offset).minX - fromX) < 5)
+        #expect(abs(editing.list.engine.caretRect(in: below, at: focus.offset).minX - fromX) < 5)
     }
 
     /// ⌘A selects the whole document; typing replaces it, one undo step that brings the selection back.
@@ -204,7 +204,7 @@ extension EditorWindowTests.Editing {
     /// Where `offset` in leaf `leaf` is, in the window.
     func point(_ leaf: Int, _ offset: Int) throws -> NSPoint {
         let view = try #require(list.engine.mounted[list.engine.index.firstItem(ofLeaf: leaf)]?.view.textBlock)
-        let caret = list.caretRect(in: view, at: offset)
+        let caret = list.engine.caretRect(in: view, at: offset)
         return list.canvas.convert(NSPoint(x: caret.minX + 0.5, y: caret.midY), to: nil)
     }
 

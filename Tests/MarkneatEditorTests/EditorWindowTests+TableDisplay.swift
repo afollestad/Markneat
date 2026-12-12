@@ -206,7 +206,7 @@ extension EditorWindowTests {
         editing.press(#selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)))
         #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 3))
         let below = NSPoint(x: 100, y: editing.list.canvas.frame.height - 1)
-        #expect(editing.list.position(at: below) == DocumentPosition(index: 1, offset: 3))
+        #expect(editing.list.engine.position(at: below) == DocumentPosition(index: 1, offset: 3))
     }
 
     /// A cell far down a long table sizes its column like one near the top, rather than wrapping where the table has
@@ -248,19 +248,19 @@ extension EditorWindowTests {
         let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let wide = try column()
         editing.place(7, 0)
-        list.applyTableCommand(.addRowAbove)
+        list.engine.applyTableCommand(.addRowAbove)
         #expect(editing.text(last + 3) == "r\(last)\tthe widest cell of all")
         #expect(try column() == wide)
 
         editing.place(last + 3, 0)
-        list.applyTableCommand(.deleteRow)
+        list.engine.applyTableCommand(.deleteRow)
         #expect(editing.text(last + 3) == "r\(last + 1)\tv")
         let narrow = try column()
         #expect(narrow < wide)
 
         // A row added far down, typed wider than the rest.
         editing.place(200, 0)
-        list.applyTableCommand(.addRowBelow)
+        list.engine.applyTableCommand(.addRowBelow)
         #expect(editing.text(201) == "\t")
         editing.place(201, 1)
         editing.type("typed far down the table")
@@ -279,7 +279,7 @@ extension EditorWindowTests {
         let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let narrow = try column()
         editing.place(count + 1, 0)
-        list.applyTableCommand(.addRowBelow)
+        list.engine.applyTableCommand(.addRowBelow)
         editing.place(count + 2, 1)
         editing.type("typed past the sample")
         #expect(try column() >= list.engine.rowWidths(ofLeaf: count + 2, in: editing.document)[1])
@@ -298,7 +298,7 @@ extension EditorWindowTests {
         let column = { try #require(list.engine.tableLayout(ofLeaf: 0, width: list.engine.columnGeometry().width)).columns[1] }
         let wide = try column()
         editing.place(7, 0)
-        list.applyTableCommand(.addRowAbove)
+        list.engine.applyTableCommand(.addRowAbove)
         #expect(try column() == wide)
         list.undo()
         #expect(editing.text(last + 2) == "r\(last)\tthe widest cell of all")

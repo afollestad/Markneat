@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+import MarkneatEditorCore
 import MarkneatTestSupport
 
 /// Format and Insert in source mode, through the view's actions as the menus send them.

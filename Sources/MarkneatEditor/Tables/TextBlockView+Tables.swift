@@ -18,18 +18,6 @@ extension TextBlockView {
         }
     }
 
-    /// The cell holding `location`, which a cell's end (just before its break) belongs to; `nil` outside a table row.
-    func cell(at location: Int) -> (column: Int, range: NSRange)? {
-        guard tableLook != nil else {
-            return nil
-        }
-        let ranges = cellRanges
-        for (column, range) in ranges.enumerated() where location <= NSMaxRange(range) {
-            return (column, range)
-        }
-        return ranges.last.map { (ranges.count - 1, $0) }
-    }
-
     /// `range` kept short of the last cell's break, which ends the row's text: past it there's no cell.
     func cellSelection(_ range: NSRange) -> NSRange {
         guard let storage = textStorage, storage.length > 0 else {
@@ -194,27 +182,6 @@ extension TextBlockView {
             attributes[.paragraphStyle] = style
         }
         return attributes
-    }
-
-    /// The line fragments of cell `column` (in the view), first and last.
-    func cellLines(_ column: Int) -> (first: NSRect, last: NSRect)? {
-        let ranges = cellRanges
-        guard ranges.indices.contains(column), let layoutManager else {
-            return nil
-        }
-        let range = ranges[column]
-        // An empty cell's one line is its break's.
-        let firstGlyph = layoutManager.glyphIndexForCharacter(at: range.location)
-        let lastGlyph = layoutManager.glyphIndexForCharacter(at: NSMaxRange(range))
-        let origin = textContainerOrigin
-        let first = layoutManager.lineFragmentRect(forGlyphAt: firstGlyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
-        let last = layoutManager.lineFragmentRect(forGlyphAt: lastGlyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
-        return (first, last)
-    }
-
-    /// The column under `position`, a horizontal place in the view.
-    func column(atX position: CGFloat) -> Int {
-        tableLook?.layout.column(at: position - textContainerOrigin.x) ?? 0
     }
 
     /// The glyph under `point` (in the text container) in a table row, found on the line under it, where AppKit's own

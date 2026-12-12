@@ -211,11 +211,11 @@ extension EditorWindowTests {
         Self.readBackAsSaved(editing, leaf: 2)
         let view = try #require(editing.focused)
         view.setSelectedRange(NSRange(location: 2, length: 0))
-        #expect(editing.list.canApplyTableCommand(.alignCenter))
-        editing.list.applyTableCommand(.alignCenter)
+        #expect(editing.list.engine.canApplyTableCommand(.alignCenter))
+        editing.list.engine.applyTableCommand(.alignCenter)
         // The space the row showed goes with it, as with any command on the row.
         #expect(editing.markdown == "| a | b |\n| :-: | :-: |\n| x  | y |\n")
-        #expect(!editing.list.canApplyTableCommand(.alignCenter))
+        #expect(!editing.list.engine.canApplyTableCommand(.alignCenter))
     }
 
     /// A link chosen in a cell's slash menu goes in that cell though a save since the `/` trimmed a space the cell before

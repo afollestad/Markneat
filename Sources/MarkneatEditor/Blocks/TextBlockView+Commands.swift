@@ -4,11 +4,11 @@ import MarkneatKit
 /// Format menu actions, which the list answers for the caret's block.
 extension TextBlockView {
     func indentListItem(_ sender: Any?) {
-        list?.shiftSelectedItems(outward: false)
+        list?.engine.shiftSelectedItems(outward: false)
     }
 
     func outdentListItem(_ sender: Any?) {
-        list?.shiftSelectedItems(outward: true)
+        list?.engine.shiftSelectedItems(outward: true)
     }
 
     func moveBlockUp(_ sender: Any?) {
@@ -20,7 +20,7 @@ extension TextBlockView {
     }
 
     func exitCodeBlock(_ sender: Any?) {
-        list?.exitCodeBlock()
+        list?.engine.exitCodeBlock()
     }
 
     func formatInline(_ sender: Any?) {

@@ -8,7 +8,7 @@ extension BlockListView {
     /// The leaves the block commands act on: the blocks selected whole, or those of the list's selection, or the
     /// caret's block (`selectedLeaves()`).
     func commandLeaves() -> Range<Int>? {
-        guard let leaves = selectedLeaves(), let document = engine.document, leaves.upperBound <= document.leaves.count else {
+        guard let leaves = engine.selectedLeaves(), let document = engine.document, leaves.upperBound <= document.leaves.count else {
             return nil
         }
         return leaves
@@ -17,7 +17,7 @@ extension BlockListView {
     func applyBlockStyle(_ style: BlockStyle) {
         // A composition lands first, as it may change the blocks the style goes on.
         commitMarkedText()
-        guard isEditable, let leaves = commandLeaves(), let range = commandRange(), let document = engine.document,
+        guard isEditable, let leaves = commandLeaves(), let range = engine.commandRange(), let document = engine.document,
               document.canApply(style, to: leaves) else {
             NSSound.beep()
             return
@@ -64,25 +64,6 @@ extension BlockListView {
         }
         // The menu doesn't read thousands of blocks to say so (⌘A in a large file): the command beeps if none take it.
         return leaves.count > EditorLimits.validatedBlocks || document.canApply(style, to: leaves)
-    }
-
-    /// Whether reading leaf `index`'s content, a parse of its source for a block the file holds as written, costs more
-    /// than a menu should spend as it opens: it shows or is written past `EditorLimits.validatedLength` (a large file's one paragraph,
-    /// or an image embedded as data, which shows little but is all parsed). The menu then says the command would act,
-    /// and it beeps if it can't.
-    func isTooLongToValidate(_ index: Int) -> Bool {
-        guard let leaf = engine.document?.leaves[index] else {
-            return false
-        }
-        switch leaf.body {
-        case .source(let range), .moved(let range, prefixedFor: _):
-            if range.count > EditorLimits.validatedLength {
-                return true
-            }
-        case .edited:
-            break
-        }
-        return leaf.summary.displayLength > EditorLimits.validatedLength
     }
 
     /// Insert ▸ and the slash menu: the block `command` makes at the caret's block (an empty paragraph becomes it), the
@@ -136,7 +117,7 @@ extension BlockListView {
             return false
         }
         // A task list reads the block's content, to tell an empty task item it would only repeat.
-        if command == .taskList, isTooLongToValidate(leaves.upperBound - 1) {
+        if command == .taskList, engine.isTooLongToValidate(leaves.upperBound - 1) {
             return true
         }
         return document.canInsert(command, at: leaves.upperBound - 1)

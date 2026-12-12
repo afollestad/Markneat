@@ -330,7 +330,7 @@ extension EditorWindowTests {
             #expect(editing.caret == start)
         }
         editing.place(1, 4)
-        editing.list.moveToDocumentEdge(end: false)
+        editing.list.engine.moveToDocumentEdge(end: false)
         #expect(editing.caret == start)
         #expect(editing.markdown == Self.tagged)
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)

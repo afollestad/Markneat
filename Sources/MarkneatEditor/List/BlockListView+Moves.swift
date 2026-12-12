@@ -18,7 +18,7 @@ extension BlockListView {
 
     /// What a keyboard move takes: the selected blocks, or the blocks the list's selection or the caret is in.
     private func unitToMove() -> MoveUnit? {
-        guard let document = engine.document, let range = selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
+        guard let document = engine.document, let range = engine.selectedLeaves(), !range.isEmpty, range.upperBound <= document.leaves.count else {
             return nil
         }
         return document.moveUnit(covering: range)
@@ -30,7 +30,7 @@ extension BlockListView {
     /// matter, or with front matter in them (`isMovable`), which its edges tell; anywhere else they can, unless what
     /// moves reaches an edge itself (an item whose nested list ends the file), and the command beeps.
     func canMoveBlock(down: Bool) -> Bool {
-        guard isEditable, let document = engine.document, let range = selectedLeaves(), !range.isEmpty,
+        guard isEditable, let document = engine.document, let range = engine.selectedLeaves(), !range.isEmpty,
               range.upperBound <= document.leaves.count else {
             return false
         }
@@ -148,8 +148,8 @@ extension BlockListView {
         let edge = geometry.leading + engine.indent(of: ContainerPath(outer))
         let width = (theme.pointsPerEm * EditorMetrics.handleWidth).rounded()
         let height = (theme.pointsPerEm * 1.25).rounded()
-        let top = blockTop(ofLeaf: leaves.lowerBound, geometry)
-        let bottom = blockBottom(ofLeaf: leaves.upperBound, geometry)
+        let top = engine.blockTop(ofLeaf: leaves.lowerBound, geometry)
+        let bottom = engine.blockBottom(ofLeaf: leaves.upperBound, geometry)
         let middle = (top + bottom) / 2
         let shown = min(max(middle, engine.visibleTop + height / 2), contentView.bounds.maxY - height / 2)
         let placed = min(max(shown, min(top + height / 2, middle)), max(bottom - height / 2, middle))
@@ -302,19 +302,19 @@ extension BlockListView {
             return leafCount
         }
         let leaf = engine.index.leaf(ofItem: engine.index.item(at: offsetY))
-        return pointY < (blockTop(ofLeaf: leaf, geometry) + blockBottom(ofLeaf: leaf, geometry)) / 2 ? leaf : leaf + 1
+        return pointY < (engine.blockTop(ofLeaf: leaf, geometry) + engine.blockBottom(ofLeaf: leaf, geometry)) / 2 ? leaf : leaf + 1
     }
 
     /// The middle of the gap before leaf `slot`, where a drop there shows its line.
     private func slotY(_ slot: Int, _ geometry: ColumnGeometry, leafCount: Int) -> CGFloat {
         let gap = (theme.pointsPerEm * EditorMetrics.paragraphGap / 2).rounded()
         if slot >= leafCount {
-            return blockBottom(ofLeaf: leafCount - 1, geometry) + gap
+            return engine.blockBottom(ofLeaf: leafCount - 1, geometry) + gap
         }
         if slot == 0 {
-            return blockTop(ofLeaf: 0, geometry) - gap
+            return engine.blockTop(ofLeaf: 0, geometry) - gap
         }
-        return ((blockBottom(ofLeaf: slot - 1, geometry) + blockTop(ofLeaf: slot, geometry)) / 2).rounded()
+        return ((engine.blockBottom(ofLeaf: slot - 1, geometry) + engine.blockTop(ofLeaf: slot, geometry)) / 2).rounded()
     }
 }
 

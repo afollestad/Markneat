@@ -87,9 +87,10 @@ extension EditorWindowTests {
         var first = NSRange()
         layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: &first)
         let wrap = NSMaxRange(first)
-        let lineEnd = editing.list.caretRect(in: view, at: wrap - 1).maxX
-        try #require(editing.list.caretRect(in: above, at: above.string.utf16.count).minX > lineEnd + 4)
-        let pastEnd = editing.list.canvas.convert(NSPoint(x: view.frameInList.maxX - 4, y: editing.list.caretRect(in: view, at: 0).midY), to: nil)
+        let lineEnd = editing.list.engine.caretRect(in: view, at: wrap - 1).maxX
+        try #require(editing.list.engine.caretRect(in: above, at: above.string.utf16.count).minX > lineEnd + 4)
+        let caretY = editing.list.engine.caretRect(in: view, at: 0).midY
+        let pastEnd = editing.list.canvas.convert(NSPoint(x: view.frameInList.maxX - 4, y: caretY), to: nil)
         if clicked {
             // A press and release there, with no move between.
             try editing.drag(from: pastEnd, through: [])
@@ -276,7 +277,7 @@ extension EditorWindowTests {
         editing.place(0, 0)
         editing.list.undo()
         let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
-        let start = editing.list.caretRect(in: view, at: line.location)
+        let start = editing.list.engine.caretRect(in: view, at: line.location)
         #expect(editing.list.contentView.documentVisibleRect.contains(NSPoint(x: start.midX, y: start.midY)))
     }
 

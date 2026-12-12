@@ -29,7 +29,7 @@ extension EditorWindowTests {
         #expect(Self.view(editing, leaf: 1)?.string == "abc  def ghi")
         editing.list.selectAll()
         #expect(editing.list.engine.selection?.end == DocumentPosition(index: 1, offset: 12))
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(editing.document.leaves.count == 1 && editing.text(0).isEmpty)
 
         // Off screen, the last block is mounted for it, from its render from before the save, which shows the space.
@@ -62,14 +62,14 @@ extension EditorWindowTests {
         #expect(editing.list.engine.selection == DocumentSelection(anchor: DocumentPosition(index: 1, offset: 0), focus: end))
 
         let below = try #require(Self.view(editing, leaf: 0)).frameInList.maxY + 1
-        #expect(editing.list.position(at: NSPoint(x: 100, y: below)) == end)
+        #expect(editing.list.engine.position(at: NSPoint(x: 100, y: below)) == end)
 
         let last = Self.droppedSpace("Intro.\n\nabc\ndef ghi\n", leaf: 1)
         defer { last.close() }
         last.place(0, 0)
         last.press(#selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)))
         #expect(last.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 12))
-        #expect(last.list.position(at: NSPoint(x: 100, y: last.list.canvas.bounds.maxY - 1)) == DocumentPosition(index: 1, offset: 12))
+        #expect(last.list.engine.position(at: NSPoint(x: 100, y: last.list.canvas.bounds.maxY - 1)) == DocumentPosition(index: 1, offset: 12))
         // ⇧↓ on the last line of the last block, which stays the block's own selection.
         last.place(1, 9)
         last.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
@@ -96,8 +96,8 @@ extension EditorWindowTests {
         // Scrolled so that a page down from the last line on screen lands three quarters down the block, which is
         // further below the screen than what's mounted.
         let geometry = editing.list.engine.columnGeometry()
-        let top = editing.list.blockTop(ofLeaf: target, geometry)
-        let height = editing.list.blockBottom(ofLeaf: target, geometry) - top
+        let top = editing.list.engine.blockTop(ofLeaf: target, geometry)
+        let height = editing.list.engine.blockBottom(ofLeaf: target, geometry) - top
         let distance = editing.list.contentView.bounds.height - editing.list.theme.pointsPerEm * 1.5
         let visibleTop = top + height * 0.75 - distance - editing.list.contentView.bounds.height + 15
         editing.list.contentView.scroll(to: NSPoint(x: 0, y: visibleTop))
@@ -132,7 +132,7 @@ extension EditorWindowTests {
         editing.list.setTheme(EditorTheme(textSize: 16, accent: EditorWindowTests.accent))
         #expect(Self.view(editing, leaf: 0)?.string == "abc def ghi")
         #expect(editing.list.engine.selection?.anchor == DocumentPosition(index: 0, offset: 8))
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(editing.text(0) == "abc def xt.")
     }
 
@@ -399,11 +399,11 @@ extension EditorWindowTests {
         editing.list.setDocument(Self.measuredShort("Hello[^1] world\n\nNext.\n", by: 2))
         try #require(editing.document.leaves[0].summary.displayLength < editing.text(0).utf16.count)
         let below = try #require(Self.view(editing, leaf: 0)).frameInList.maxY + 1
-        #expect(editing.list.position(at: NSPoint(x: 100, y: below)) == DocumentPosition(index: 0, offset: 15))
+        #expect(editing.list.engine.position(at: NSPoint(x: 100, y: below)) == DocumentPosition(index: 0, offset: 15))
         editing.place(1, 0)
         editing.press(#selector(NSResponder.moveLeftAndModifySelection(_:)))
         #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 0, offset: 15))
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(editing.text(0) == "Hello[^1] worldNext.")
     }
 

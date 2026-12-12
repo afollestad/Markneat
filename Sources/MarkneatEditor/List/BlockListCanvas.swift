@@ -84,7 +84,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             return
         }
         if list.isEditable, let box = checkbox(at: point) {
-            list.toggleTask(atLeaf: box.leaf, depth: box.depth)
+            list.engine.toggleTask(atLeaf: box.leaf, depth: box.depth)
             return
         }
         if list.isEditable, point.y > list.engine.contentBottom, !event.modifierFlags.contains(.shift) {
@@ -192,11 +192,11 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     func indentListItem(_ sender: Any?) {
-        list?.shiftSelectedItems(outward: false)
+        list?.engine.shiftSelectedItems(outward: false)
     }
 
     func outdentListItem(_ sender: Any?) {
-        list?.shiftSelectedItems(outward: true)
+        list?.engine.shiftSelectedItems(outward: true)
     }
 
     func moveBlockUp(_ sender: Any?) {
@@ -208,7 +208,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
     }
 
     func exitCodeBlock(_ sender: Any?) {
-        list?.exitCodeBlock()
+        list?.engine.exitCodeBlock()
     }
 
     func formatInline(_ sender: Any?) {

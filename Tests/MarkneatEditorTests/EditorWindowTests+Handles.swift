@@ -50,8 +50,8 @@ extension EditorWindowTests {
         defer { editing.close() }
         let list = editing.list
         let geometry = list.engine.columnGeometry()
-        let middle = (list.blockTop(ofLeaf: first, geometry) + list.blockBottom(ofLeaf: last, geometry)) / 2
-        let rect = try #require(Self.handle(at: list.blockBottom(ofLeaf: last, geometry) - 2, editing)?.rect)
+        let middle = (list.engine.blockTop(ofLeaf: first, geometry) + list.engine.blockBottom(ofLeaf: last, geometry)) / 2
+        let rect = try #require(Self.handle(at: list.engine.blockBottom(ofLeaf: last, geometry) - 2, editing)?.rect)
         #expect(abs(rect.midY - middle) <= 1)
     }
 
@@ -73,8 +73,8 @@ extension EditorWindowTests {
         defer { editing.close() }
         let list = editing.list
         let geometry = list.engine.columnGeometry()
-        let top = list.blockTop(ofLeaf: 10, geometry)
-        let bottom = list.blockBottom(ofLeaf: 10, geometry)
+        let top = list.engine.blockTop(ofLeaf: 10, geometry)
+        let bottom = list.engine.blockBottom(ofLeaf: 10, geometry)
         #expect(bottom - top > 2 * list.theme.pointsPerEm)
         let inset = list.engine.visibleTop - list.contentView.bounds.minY
         Self.scroll(to: atTop ? bottom - 5 - inset : top + 5 - list.contentView.bounds.height, editing)

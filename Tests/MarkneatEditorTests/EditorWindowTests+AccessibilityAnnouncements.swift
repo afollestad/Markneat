@@ -36,7 +36,7 @@ extension EditorWindowTests {
         let several = Editing("- a\n- b\n- c\n")
         defer { several.close() }
         several.list.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 1))
-        #expect(await Self.announced(several) { several.list.shiftSelectedItems(outward: false) } == "Bullet, level 2")
+        #expect(await Self.announced(several) { several.list.engine.shiftSelectedItems(outward: false) } == "Bullet, level 2")
     }
 
     /// Backspace at an item's start tells what it became: a task's box gone, a bullet; another item's marker gone, more

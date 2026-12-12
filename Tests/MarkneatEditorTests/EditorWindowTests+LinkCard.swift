@@ -178,7 +178,7 @@ extension EditorWindowTests {
         try tall.key(53, "\u{1b}")
         let view = try #require(tall.focused)
         #expect(view.selectedRange() == NSRange(location: end - 4, length: 4))
-        let shown = tall.list.caretRect(in: view, at: end)
+        let shown = tall.list.engine.caretRect(in: view, at: end)
         #expect(shown.intersects(tall.list.contentView.bounds))
     }
 

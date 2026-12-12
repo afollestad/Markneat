@@ -162,9 +162,8 @@ extension BlockListView {
 
     /// ↓ or → from the keyboard at the header, while it shows: the caret goes into the block below it. Returns whether it
     /// did; scrolled away from, the keys scroll as they would anyway.
-    func moveCaretBelowFrontMatterHeader(for selector: Selector) -> Bool {
-        let onward = [#selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveRight(_:)), #selector(NSResponder.moveForward(_:))]
-        guard isEditable, onward.contains(selector), let host = frontMatterHeader?.host, !host.isHidden,
+    func moveCaretBelowFrontMatterHeader(for command: EditorCommand) -> Bool {
+        guard isEditable, [.moveDown, .moveRight, .moveForward].contains(command), let host = frontMatterHeader?.host, !host.isHidden,
               contentView.bounds.intersects(host.frame), let below = caretBelowFrontMatterHeader() else {
             return false
         }

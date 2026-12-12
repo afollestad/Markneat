@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// Format and Insert in source mode: each command is a `SourceCommands` edit of the Markdown, applied as one undo step.

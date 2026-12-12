@@ -108,7 +108,7 @@ extension EditorWindowTests {
         let id = editing.document.leaves[0].id
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("\u{FFFC} word"))
         editing.list.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: 13))
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(!editing.document.references.definesFootnote("1"))
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
         editing.list.undo()
@@ -127,7 +127,7 @@ extension EditorWindowTests {
         editing.press(#selector(NSResponder.insertNewline(_:)))
         #expect(editing.document.leaves[2].id == id)
         editing.list.select(anchor: DocumentPosition(index: 3, offset: 0), focus: DocumentPosition(index: 3, offset: 13))
-        editing.list.deleteSelection(named: "Delete")
+        editing.list.engine.deleteSelection(named: "Delete")
         #expect(!editing.document.references.definesFootnote("1"))
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
     }

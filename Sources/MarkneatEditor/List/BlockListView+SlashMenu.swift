@@ -57,25 +57,24 @@ extension BlockListView {
     /// A key while the menu shows: ↑ and ↓ move the choice, Return and Tab take it (in a table cell, Tab is the table's
     /// and closes it), Esc closes the menu. Returns whether the key was the menu's; any other key but Backspace (which
     /// narrows it again) closes it and goes on.
-    func performSlashMenuKey(_ selector: Selector) -> Bool {
+    package func performSlashMenuKey(_ command: EditorCommand) -> Bool {
         guard let menu = slashMenu else {
             return false
         }
-        switch selector {
-        case #selector(NSResponder.insertTab(_:)) where menu.column != nil:
+        switch command {
+        case .tab where menu.column != nil:
             // In a cell, Tab is the table's: on to the next cell, the `/` staying as typed.
             closeSlashMenu()
             return false
-        case #selector(NSResponder.moveUp(_:)):
+        case .moveUp:
             menu.model.move(by: -1)
-        case #selector(NSResponder.moveDown(_:)):
+        case .moveDown:
             menu.model.move(by: 1)
-        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)),
-             #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), #selector(NSResponder.insertParagraphSeparator(_:)):
+        case .newline, .tab, .newlineIgnoringFieldEditor:
             chooseSlashItem(menu.model.selected)
-        case #selector(NSResponder.cancelOperation(_:)):
+        case .cancel:
             closeSlashMenu()
-        case #selector(NSResponder.deleteBackward(_:)):
+        case .deleteBackward:
             return false
         default:
             closeSlashMenu()
@@ -119,7 +118,7 @@ extension BlockListView {
             return
         }
         let start = menu.column.flatMap { view.cellRanges.indices.contains($0) ? view.cellRanges[$0].location : nil } ?? 0
-        let anchor = convert(caretRect(in: view, at: start), from: canvas)
+        let anchor = convert(engine.caretRect(in: view, at: start), from: canvas)
         let size = SlashMenu.size(rows: menu.model.rows.count)
         let gap: CGFloat = 4
         var origin = NSPoint(x: anchor.minX, y: isFlipped ? anchor.maxY + gap : anchor.minY - gap - size.height)

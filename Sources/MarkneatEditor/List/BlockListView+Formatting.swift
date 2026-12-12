@@ -6,22 +6,10 @@ import MarkneatKit
 /// it closes (`InputRules`); and a URL pasted over selected text, which links it. Each is a model edit and an undo
 /// step of its own.
 extension BlockListView {
-    /// The text the formatting commands act on: the whole blocks selected, the list's selection, or the selection or
-    /// caret in the block with the keyboard. In what the blocks show, as a selection counts: blocks selected whole end
-    /// past all the last shows, which can be more than its model holds (`BlockListEngine.shownLength(ofLeaf:)`).
-    func commandRange() -> (start: DocumentPosition, end: DocumentPosition)? {
-        if let blockSelection = engine.blockSelection, let document = engine.document, blockSelection.range.upperBound <= document.leaves.count {
-            let last = blockSelection.range.upperBound - 1
-            let start = DocumentPosition(index: blockSelection.range.lowerBound, offset: 0)
-            return (start, DocumentPosition(index: last, offset: engine.shownLength(ofLeaf: last)))
-        }
-        return engine.selectedRange()
-    }
-
     /// Format ▸ Bold and the like: over a selection, put on, or taken off where all of it has it; at a caret, the text
     /// typed next takes it, or stops taking it.
     func formatInline(_ format: InlineFormat) {
-        guard isEditable, let range = commandRange() else {
+        guard isEditable, let range = engine.commandRange() else {
             NSSound.beep()
             return
         }
@@ -73,7 +61,7 @@ extension BlockListView {
     /// Whether Format ▸ `format` can act now: the document takes typing and something's selected or a block has the
     /// caret.
     func canFormat(_ format: InlineFormat) -> Bool {
-        guard isEditable, let range = commandRange() else {
+        guard isEditable, let range = engine.commandRange() else {
             return false
         }
         if range.start == range.end {
@@ -91,7 +79,7 @@ extension BlockListView {
         guard Self.holdsStyledText(document.leaves[range.start.index].kind) else {
             return false
         }
-        guard !isTooLongToValidate(range.start.index) else {
+        guard !engine.isTooLongToValidate(range.start.index) else {
             return true
         }
         switch document.content(at: range.start.index) {

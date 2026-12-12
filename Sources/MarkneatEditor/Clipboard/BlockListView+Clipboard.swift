@@ -81,9 +81,9 @@ extension BlockListView {
         }
         copySelection()
         if engine.blockSelection != nil {
-            deleteBlocks(named: "Cut")
+            engine.deleteBlocks(named: "Cut")
         } else if engine.selection != nil {
-            deleteSelection(named: "Cut")
+            engine.deleteSelection(named: "Cut")
         } else if let range = engine.selectedRange() {
             deleteRange(from: range.start, to: range.end, named: "Cut")
         }
@@ -92,9 +92,9 @@ extension BlockListView {
     /// Edit ▸ Delete: the selected blocks, or the list's selection. (A block's own selection its text view deletes.)
     func deleteSelected() {
         if engine.blockSelection != nil {
-            deleteBlocks(named: "Delete")
+            engine.deleteBlocks(named: "Delete")
         } else if engine.selection != nil {
-            deleteSelection(named: "Delete")
+            engine.deleteSelection(named: "Delete")
         }
     }
 
@@ -288,7 +288,7 @@ extension BlockListView {
             NSSound.beep()
             return
         }
-        if engine.selection != nil, replaceSelection() == nil {
+        if engine.selection != nil, engine.replaceSelection() == nil {
             return
         }
         guard let view = window?.firstResponder as? TextBlockView else {
@@ -342,11 +342,11 @@ extension BlockListView {
         case #selector(MarkdownEditorActions.duplicate(_:)):
             return isEditable && engine.blockSelection != nil
         case #selector(MarkdownEditorActions.indentListItem(_:)), #selector(MarkdownEditorActions.outdentListItem(_:)):
-            return canShiftSelectedItems(outward: item.action == #selector(MarkdownEditorActions.outdentListItem(_:)))
+            return engine.canShiftSelectedItems(outward: item.action == #selector(MarkdownEditorActions.outdentListItem(_:)))
         case #selector(MarkdownEditorActions.moveBlockUp(_:)), #selector(MarkdownEditorActions.moveBlockDown(_:)):
             return canMoveBlock(down: item.action == #selector(MarkdownEditorActions.moveBlockDown(_:)))
         case #selector(MarkdownEditorActions.exitCodeBlock(_:)):
-            return codeBlockWithCaret() != nil
+            return engine.codeBlockWithCaret() != nil
         case #selector(MarkdownEditorActions.formatInline(_:)):
             return EditorCommandTag.format(item.tag).map(canFormat) ?? false
         case #selector(MarkdownEditorActions.applyBlockStyle(_:)):
@@ -354,7 +354,7 @@ extension BlockListView {
         case #selector(MarkdownEditorActions.insertBlock(_:)):
             return EditorCommandTag.insert(item.tag).map(canInsertBlock) ?? false
         case #selector(MarkdownEditorActions.tableCommand(_:)):
-            return EditorCommandTag.table(item.tag).map(canApplyTableCommand) ?? false
+            return EditorCommandTag.table(item.tag).map(engine.canApplyTableCommand) ?? false
         case #selector(MarkdownEditorActions.editLink(_:)):
             return linkableLeaf() != nil
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):

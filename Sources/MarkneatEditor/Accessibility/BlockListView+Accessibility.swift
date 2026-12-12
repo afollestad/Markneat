@@ -192,7 +192,7 @@ extension BlockListView {
         engine.reconcile(shownEnds, in: &trial)
         guard trial.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets) != nil else {
             // Typing over it takes the selection whole; the text then goes in where it was.
-            if !keepingOffsets, engine.selection != nil, replaceSelection() != nil, engine.selection == nil {
+            if !keepingOffsets, engine.selection != nil, engine.replaceSelection() != nil, engine.selection == nil {
                 return insertOverSelection(lines: string, keepingOffsets: false)
             }
             NSSound.beep()
@@ -261,8 +261,8 @@ extension BlockListView {
     /// Where `local`, a range of leaf `leafIndex`'s text, shows in the canvas.
     private func canvasRect(ofLeaf leafIndex: Int, local: NSRange) -> NSRect {
         let geometry = engine.columnGeometry()
-        let top = blockTop(ofLeaf: leafIndex, geometry)
-        let whole = NSRect(x: geometry.leading, y: top, width: geometry.width, height: blockBottom(ofLeaf: leafIndex, geometry) - top)
+        let top = engine.blockTop(ofLeaf: leafIndex, geometry)
+        let whole = NSRect(x: geometry.leading, y: top, width: geometry.width, height: engine.blockBottom(ofLeaf: leafIndex, geometry) - top)
         guard engine.holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock,
               let layoutManager = view.layoutManager, let container = view.textContainer, layoutManager.numberOfGlyphs > 0 else {
             return whole
@@ -425,7 +425,7 @@ extension BlockListView {
         if let depth = leaf.containers.frames.lastIndex(where: { $0.listItem?.task != nil }),
            let checked = leaf.containers.frames[depth].listItem?.task {
             actions.append(NSAccessibilityCustomAction(name: checked ? "Uncheck" : "Check") { [weak self] in
-                guard let self, toggleTask(atLeaf: caret.index, depth: depth) else {
+                guard let self, engine.toggleTask(atLeaf: caret.index, depth: depth) else {
                     return false
                 }
                 // The box isn't in the text, so its change is told, not read: once the Actions menu has closed, as VoiceOver
@@ -437,9 +437,9 @@ extension BlockListView {
             })
         }
         if BlockListEngine.isTableRow(leaf.kind) {
-            for command in TableCommand.allCases where canApplyTableCommand(command) {
+            for command in TableCommand.allCases where engine.canApplyTableCommand(command) {
                 actions.append(NSAccessibilityCustomAction(name: command.title) { [weak self] in
-                    self?.applyTableCommand(command)
+                    self?.engine.applyTableCommand(command)
                     return true
                 })
             }

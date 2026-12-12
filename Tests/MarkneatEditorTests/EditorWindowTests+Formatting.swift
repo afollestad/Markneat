@@ -389,7 +389,7 @@ extension EditorWindowTests {
         var opened: [String] = []
         editing.controller.onOpenLink = { opened.append($0) }
         let view = try #require(editing.list.engine.mounted[0]?.view.textBlock)
-        let rect = editing.list.caretRect(in: view, at: 3)
+        let rect = editing.list.engine.caretRect(in: view, at: 3)
         let point = editing.list.canvas.convert(NSPoint(x: rect.midX + 2, y: rect.midY), to: nil)
         let event = try #require(NSEvent.mouseEvent(
             with: .leftMouseDown, location: point, modifierFlags: .command, timestamp: 0, windowNumber: editing.window.windowNumber,
