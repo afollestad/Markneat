@@ -6,6 +6,7 @@ import SwiftUI
 /// The workspace's folders and files, in the Mac sidebar's rows.
 struct WorkspaceSidebar: View {
     let model: WorkspaceWindowModel
+    @Environment(\.appAccent) private var accent
     @State private var showsRecentlyDeleted = false
     @State private var showsSettings = false
 
@@ -15,6 +16,8 @@ struct WorkspaceSidebar: View {
             FolderContents(folder: "", depth: 0, model: model)
         }
         .listStyle(.sidebar)
+        // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
+        .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
         .overlay { SidebarEmptyStates(model: model) }
         .navigationTitle(model.name)
         // Leading, beside the buttons: an iPad sidebar's title is otherwise inline, which iOS centers.
@@ -143,6 +146,7 @@ private struct FileRow: View, Equatable {
             RowName(node: node, model: model)
         }
         .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .modifier(OpenNoteText(isOpen: model.selectedNote == node.relativePath))
         .tag(node.relativePath)
         .selectionDisabled(node.kind != .markdown)
         .task(id: node) {
@@ -152,6 +156,22 @@ private struct FileRow: View, Equatable {
         }
         .modifier(FileMenu(node: node, summary: summary, tags: tags, model: model))
         .itemSwipeActions(node.relativePath, model: model)
+    }
+}
+
+/// The open note's text, which the system turns white for its selection: the label colors, as on the lighter fill
+/// (`WorkspaceSidebar`'s tint).
+private struct OpenNoteText: ViewModifier {
+    let isOpen: Bool
+
+    func body(content: Content) -> some View {
+        if isOpen {
+            content
+                .environment(\.backgroundProminence, .standard)
+                .foregroundStyle(Color(.label), Color(.secondaryLabel), Color(.tertiaryLabel))
+        } else {
+            content
+        }
     }
 }
 
@@ -202,6 +222,7 @@ private struct RenameField: View {
     @State private var draft: String
     @State private var hasEnded = false
     @FocusState private var isFocused: Bool
+    @Environment(\.appAccent) private var accent
 
     init(path: String, rename: RenameDraft, model: WorkspaceWindowModel) {
         self.path = path
@@ -225,6 +246,8 @@ private struct RenameField: View {
 
     private var field: some View {
         TextField("Name", text: $draft)
+            // The caret in the accent, not the list's lighter tint, which the open note's fill is.
+            .tint(Color(accent))
             .focused($isFocused)
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
@@ -293,6 +316,8 @@ extension View {
             } label: {
                 Label(MenuCommand.rename.title, systemImage: "pencil")
             }
+            // Not the list's lighter tint, under the white label.
+            .tint(.gray)
         }
     }
 }
