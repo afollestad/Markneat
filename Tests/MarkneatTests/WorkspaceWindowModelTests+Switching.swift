@@ -308,6 +308,7 @@ extension WorkspaceWindowModelTests {
 
         await window.reveal(".templates/Meeting.md").value
         #expect(window.openFile == ".templates/Meeting.md")
+        #expect(window.selectedNote == ".templates/Meeting.md")
         #expect(window.expandedFolders.isEmpty)
         await window.deactivate()
     }

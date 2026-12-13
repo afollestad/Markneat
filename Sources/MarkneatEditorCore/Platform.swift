@@ -75,6 +75,11 @@ extension View {
     func onEscape(perform action: @escaping () -> Void) -> some View {
         onExitCommand(perform: action)
     }
+
+    /// A field a web address is typed in: the Mac's keyboard has nothing to change for one.
+    func addressField() -> some View {
+        self
+    }
 }
 
 extension Color {
@@ -313,6 +318,10 @@ extension View {
             action()
             return .handled
         }
+    }
+
+    func addressField() -> some View {
+        keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
     }
 }
 

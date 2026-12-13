@@ -296,8 +296,17 @@ private final class HostedOverlay<Content: View>: UIView, ListOverlay {
     }
 
     var hasKeyboard: Bool {
-        false
+        textFields(in: self).contains(where: \.isFirstResponder)
     }
 
-    func focusField(last: Bool) {}
+    func focusField(last: Bool) {
+        layoutIfNeeded()
+        let fields = textFields(in: self).filter(\.isEnabled)
+        _ = (last ? fields.last : fields.first)?.becomeFirstResponder()
+    }
+}
+
+/// SwiftUI's text fields, which are `UITextField`s, in `view` and below it in order.
+private func textFields(in view: UIView) -> [UITextField] {
+    (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(textFields(in:))
 }

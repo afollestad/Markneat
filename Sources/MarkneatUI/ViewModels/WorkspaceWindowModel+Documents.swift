@@ -5,9 +5,10 @@ import MarkneatKit
 extension WorkspaceWindowModel {
     // MARK: - Selection
 
-    /// The selection when it's a Markdown file, the only kind that opens.
+    /// The selection when it's a Markdown file, the only kind that opens: the open note even before its folder lists it
+    /// afresh (just renamed), which the iPhone's list would otherwise take for no selection and go back to.
     package var selectedNote: String? {
-        guard let selectedPath, (node(at: selectedPath) ?? filteredFile(at: selectedPath))?.kind == .markdown else {
+        guard let selectedPath, selectedPath == openFile || (node(at: selectedPath) ?? filteredFile(at: selectedPath))?.kind == .markdown else {
             return nil
         }
         return selectedPath

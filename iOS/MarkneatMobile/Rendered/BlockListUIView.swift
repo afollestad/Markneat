@@ -162,6 +162,8 @@ final class BlockListCanvasUIView: UIView {
     }
     /// Whether the keyboard is in the canvas for the list's own selection, not a block's text.
     var holdsSelection = false
+    /// The forward Delete presses the canvas took as they began (`BlockListCanvasUIView+Keys.swift`).
+    var forwardDeletes: Set<UIPress> = []
     weak var inputDelegate: (any UITextInputDelegate)?
     lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?

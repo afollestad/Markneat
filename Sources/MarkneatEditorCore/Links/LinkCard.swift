@@ -72,6 +72,7 @@ package struct LinkCard: View {
                     .focused($focus, equals: .text)
             }
             TextField("Address", text: $destination, prompt: Text("https://"))
+                .addressField()
                 .focused($focus, equals: .destination)
             HStack {
                 if exists {
@@ -99,6 +100,18 @@ package struct LinkCard: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
         .onEscape(perform: onCancel)
+        // iOS's field takes Return ahead of the default button, ending its editing: with no address to apply, the
+        // keyboard goes to the address once that's done, the address's own field included. On the Mac the button's
+        // Return goes first, closing the card.
+        .onSubmit {
+            if canApply {
+                apply()
+            } else {
+                DispatchQueue.main.async {
+                    focus = .destination
+                }
+            }
+        }
         .onChange(of: focus) { _, field in
             if field != nil {
                 onFocus()

@@ -164,6 +164,36 @@ extension SnapshotTests {
         #expect(editor.view.engine.selection == DocumentSelection(anchor: start, focus: start))
         #expect(editor.view.engine.blockSelection == nil)
     }
+
+    @Test func editingALinkGivesItsCardTheKeyboardAndCancelGivesItBack() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("See [docs](https://example.com) here\n", caretAt: DocumentPosition(index: 0, offset: 5))
+
+        editor.view.engine.editLink()
+
+        #expect(editor.view.engine.linkCardHasKeyboard)
+        #expect(!editor.view.canvas.isFirstResponder)
+        editor.view.engine.closeLinkCard(returningCaret: true)
+        #expect(editor.view.canvas.isFirstResponder)
+        #expect(editor.view.canvas.editedBlock?.textSelection == NSRange(location: 5, length: 0))
+    }
+
+    @Test func aLinksCardTakingTheKeyboardKeepsTheNoteWhereItWas() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let filler = Array(repeating: "Filler paragraph.\n\n", count: 80).joined()
+        editor.show(filler + "See [docs](https://example.com) here\n", caretAt: DocumentPosition(index: 80, offset: 5))
+        let shown = editor.view.contentOffset.y
+        #expect(shown > 1000)
+
+        editor.view.engine.editLink()
+        // UIKit scrolls to a field taking the keyboard a moment later; a slow run only lets a regression pass.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+
+        #expect(editor.view.engine.linkCardHasKeyboard)
+        #expect(abs(editor.view.contentOffset.y - shown) < 200)
+    }
 }
 
 /// A rendered editor in a window of its own, editable, with its controller's commits applied to its document.

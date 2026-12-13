@@ -186,8 +186,11 @@ extension PlatformWindow {
         UIApplication.shared.requestSceneSessionDestruction(windowScene.session, options: nil)
     }
 
-    /// Follows text views' and fields' editing notices: UIKit posts none for the first responder itself changing, so a
-    /// view that takes the keyboard otherwise isn't followed.
+    /// Posted by a view that takes or leaves the keyboard without a text view's or field's editing notices.
+    package static let keyboardDidMoveNotification = Notification.Name("MarkneatKeyboardDidMove")
+
+    /// Follows text views' and fields' editing notices, and `keyboardDidMoveNotification`: UIKit posts none for the first
+    /// responder itself changing.
     func observeKeyboard(_ moved: @escaping @MainActor () -> Void) -> AnyObject {
         KeyboardObservation(moved)
     }
@@ -203,7 +206,8 @@ private final class KeyboardObservation {
     init(_ moved: @escaping @MainActor () -> Void) {
         let names: [Notification.Name] = [
             UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification,
-            UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification
+            UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification,
+            PlatformWindow.keyboardDidMoveNotification
         ]
         tokens = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in

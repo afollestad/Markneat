@@ -89,7 +89,8 @@ private struct SlashMenuRow: View {
         HStack(spacing: 8) {
             Image(systemName: row.symbol)
                 .frame(width: 18)
-                .foregroundStyle(isSelected ? .white : .secondary)
+                // Not `.secondary`, which iOS draws nothing with here, over the material.
+                .foregroundStyle(isSelected ? .white : Color.primary.opacity(0.6))
             Text(row.title)
                 .foregroundStyle(isSelected ? .white : .primary)
             Spacer(minLength: 0)

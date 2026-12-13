@@ -1,5 +1,6 @@
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 import UIKit
 
 /// The canvas's text input: the document's keyboard, over the text of the block the caret is in (`editedBlock`), so the
@@ -26,6 +27,7 @@ extension BlockListCanvasUIView: UITextInput {
         selectionDisplay.setNeedsSelectionUpdate()
         // A hardware keyboard's focus would stay where it was (the sidebar's list), which takes Return and Tab.
         UIFocusSystem.focusSystem(for: self)?.requestFocusUpdate(to: self)
+        NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
         return true
     }
 
@@ -42,6 +44,7 @@ extension BlockListCanvasUIView: UITextInput {
         }
         selectionDisplay.isActivated = false
         holdsSelection = false
+        NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
         return true
     }
 

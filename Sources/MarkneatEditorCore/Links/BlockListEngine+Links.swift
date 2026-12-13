@@ -176,6 +176,13 @@ extension BlockListEngine {
             textStart: shown.start,
             selected: selected
         )
+        // Placed before a field takes the keyboard, which iOS's scroller scrolls to show; as one that will, so a link
+        // out of view keeps it.
+        linkCard?.tookKeyboard = takingKeyboard
+        positionLinkCard()
+        guard linkCard?.overlay === overlay else {
+            return
+        }
         if takingKeyboard {
             // From here, not the card's own focus as it appears, which SwiftUI was seen not to give (the pointer resting
             // where a card just showed a tooltip): its field is the first, where it takes a new link's text, or else
@@ -187,7 +194,6 @@ extension BlockListEngine {
         } else {
             announceCard(overlay, destination: existing?.destination ?? "")
         }
-        positionLinkCard()
     }
 
     /// Tells VoiceOver of the card a click showed, `overlay`: its fields are VoiceOver's to find, but the keyboard stayed

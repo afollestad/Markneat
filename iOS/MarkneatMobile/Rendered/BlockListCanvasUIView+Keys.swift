@@ -22,6 +22,43 @@ extension BlockListCanvasUIView {
         perform(command)
     }
 
+    /// Forward Delete, by its key code: `UIKeyCommand.inputDelete` is Backspace, which `deleteBackward()` takes.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let taken = editedBlock?.hasMarkedText() == true ? [] : presses.filter { press in
+            press.key.map { $0.keyCode == .keyboardDeleteForward && $0.modifierFlags.isDisjoint(with: [.command, .control, .alternate]) } == true
+        }
+        forwardDeletes.formUnion(taken)
+        if !taken.isEmpty {
+            perform(.deleteForward)
+        }
+        let rest = presses.subtracting(taken)
+        if !rest.isEmpty {
+            super.pressesBegan(rest, with: event)
+        }
+    }
+
+    /// A press taken as it began ends here too, UIKit's own key handling never having seen it start.
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = untakingForwardDeletes(presses)
+        if !rest.isEmpty {
+            super.pressesEnded(rest, with: event)
+        }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = untakingForwardDeletes(presses)
+        if !rest.isEmpty {
+            super.pressesCancelled(rest, with: event)
+        }
+    }
+
+    /// `presses` without those `pressesBegan` took, which it forgets.
+    private func untakingForwardDeletes(_ presses: Set<UIPress>) -> Set<UIPress> {
+        let taken = forwardDeletes.intersection(presses)
+        forwardDeletes.subtract(taken)
+        return presses.subtracting(taken)
+    }
+
     /// Takes `command`: the engine first, then the block, as the Mac's `TextBlockView.doCommand(by:)` does.
     func perform(_ command: EditorCommand) {
         guard let list else {
@@ -161,7 +198,7 @@ extension BlockListCanvasUIView {
         return keys + [
             EditorKey("\r", .shift, .lineBreak), EditorKey("\r", .alternate, .newlineIgnoringFieldEditor),
             EditorKey("\t", none, .tab), EditorKey("\t", .shift, .backtab),
-            EditorKey(UIKeyCommand.inputEscape, none, .cancel), EditorKey(UIKeyCommand.inputDelete, none, .deleteForward),
+            EditorKey(UIKeyCommand.inputEscape, none, .cancel),
             EditorKey(UIKeyCommand.inputPageUp, none, .pageUp), EditorKey(UIKeyCommand.inputPageDown, none, .pageDown),
             EditorKey(UIKeyCommand.inputHome, none, .moveToDocumentStart), EditorKey(UIKeyCommand.inputEnd, none, .moveToDocumentEnd)
         ]
