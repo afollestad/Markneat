@@ -1,0 +1,195 @@
+import MarkneatEditorCore
+import MarkneatKit
+import UIKit
+
+/// Keys into `BlockListEngine`'s (`BlockListEngine+Keys.swift`), which takes those that cross a block's edges; the rest
+/// act in the block, as a text view's own keys do.
+extension BlockListCanvasUIView {
+    /// None while composing, so the input method keeps its own keys (candidates, segments, Esc to cancel).
+    override var keyCommands: [UIKeyCommand]? {
+        editedBlock?.hasMarkedText() == true ? nil : Self.editorKeys
+    }
+
+    @objc private func runEditorKey(_ sender: UIKeyCommand) {
+        guard let index = sender.propertyList as? Int, Self.commands.indices.contains(index) else {
+            return
+        }
+        var command = Self.commands[index]
+        // ⇧Return is a line break within a paragraph or heading, and Return anywhere else.
+        if command == .lineBreak, editedBlock?.isInline != true {
+            command = .newline
+        }
+        perform(command)
+    }
+
+    /// Takes `command`: the engine first, then the block, as the Mac's `TextBlockView.doCommand(by:)` does.
+    func perform(_ command: EditorCommand) {
+        guard let list else {
+            return
+        }
+        let engine = list.engine
+        if holdsSelection {
+            if engine.blockSelection == nil, engine.selection != nil, engine.moveCaretBelowFrontMatterHeader(for: command) {
+                return
+            }
+            _ = engine.performOnSelection(command)
+            return
+        }
+        guard let block = editedBlock else {
+            return
+        }
+        if command == .cancel, escape(in: block) {
+            return
+        }
+        if engine.perform(command, in: block) {
+            return
+        }
+        performInBlock(command, block)
+    }
+
+    /// Esc: a link's card a click showed goes, or front matter's source shows as its header again. Returns whether it
+    /// did either.
+    private func escape(in block: TextBlockUIView) -> Bool {
+        guard let engine = list?.engine else {
+            return false
+        }
+        if engine.linkCard != nil {
+            engine.closeLinkCard()
+            return true
+        }
+        return engine.item(of: block).map(engine.index.leaf(ofItem:)) == 0 && engine.concealFrontMatterSource()
+    }
+
+    /// `command` as a text view takes it in its own text.
+    private func performInBlock(_ command: EditorCommand, _ block: TextBlockUIView) {
+        let selection = block.textSelection
+        switch command {
+        case .newline, .newlineIgnoringFieldEditor:
+            block.insert("\n")
+        case .lineBreak:
+            block.insertLineBreak()
+        case .tab:
+            block.insert("\t")
+        case .deleteBackward:
+            block.deleteBackward()
+        case .deleteForward:
+            block.deleteForward()
+        case .moveLeft, .moveBackward:
+            placeCaret(selection.length > 0 ? selection.location : block.location(selection.location, movedBy: .character(forward: false)), in: block)
+        case .moveRight, .moveForward:
+            let end = NSMaxRange(selection)
+            placeCaret(selection.length > 0 ? end : block.location(end, movedBy: .character(forward: true)), in: block)
+        case .moveWordLeft:
+            placeCaret(block.location(selection.location, movedBy: .word(forward: false)), in: block)
+        case .moveWordRight:
+            placeCaret(block.location(NSMaxRange(selection), movedBy: .word(forward: true)), in: block)
+        case .moveToLineStart:
+            placeCaret(block.location(selection.location, movedBy: .lineEdge(forward: false)), in: block)
+        case .moveToParagraphStart:
+            placeCaret(block.location(selection.location, movedBy: .paragraph(forward: false)), in: block)
+        case .moveToLineEnd:
+            placeCaret(block.location(NSMaxRange(selection), movedBy: .lineEdge(forward: true)), in: block)
+        case .moveToParagraphEnd:
+            placeCaret(block.location(NSMaxRange(selection), movedBy: .paragraph(forward: true)), in: block)
+        case .moveUp, .moveDown:
+            let from = command == .moveUp ? selection.location : NSMaxRange(selection)
+            placeCaret(moved(from, lineUp: command == .moveUp, in: block) ?? from, in: block)
+        case .extend(let move):
+            extend(by: move, in: block)
+        default:
+            break
+        }
+    }
+
+    /// Moves the selection's moving end by `move`, its anchor staying: what the engine leaves in the block.
+    private func extend(by move: SelectionMove, in block: TextBlockUIView) {
+        let range = block.textSelection
+        let anchor = block.anchorLocation
+        let focus = anchor == range.location ? NSMaxRange(range) : range.location
+        let moved: Int = switch move {
+        case .line(let forward):
+            self.moved(focus, lineUp: !forward, in: block) ?? block.location(focus, movedBy: .document(forward: forward))
+        default:
+            block.location(focus, movedBy: move)
+        }
+        block.selectText(NSRange(location: min(anchor, moved), length: abs(moved - anchor)))
+        block.selectionAnchor = anchor
+        block.scrollListToShow(NSRange(location: moved, length: 0))
+    }
+
+    /// Where `location` goes a line up or down in `block`, at the column ↑ and ↓ keep, the engine's across blocks.
+    private func moved(_ location: Int, lineUp upward: Bool, in block: TextBlockUIView) -> Int? {
+        guard let engine = list?.engine else {
+            return nil
+        }
+        let column = engine.stickyX ?? engine.caretX(in: block, at: location)
+        engine.stickyX = column
+        return block.location(location, lineUp: upward, atX: block.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x)
+    }
+
+    private func placeCaret(_ location: Int, in block: TextBlockUIView) {
+        block.placeCaret(atLocation: location)
+        block.scrollListToShow(NSRange(location: location, length: 0))
+    }
+
+    /// Each key and the command it gives, ahead of UIKit's own handling of the arrows, Tab, and Esc.
+    private static let keys: [EditorKey] = {
+        let none: UIKeyModifierFlags = []
+        var keys: [EditorKey] = []
+        for forward in [false, true] {
+            let input = forward ? UIKeyCommand.inputRightArrow : UIKeyCommand.inputLeftArrow
+            keys += [
+                EditorKey(input, none, forward ? .moveRight : .moveLeft),
+                EditorKey(input, .alternate, forward ? .moveWordRight : .moveWordLeft),
+                EditorKey(input, .command, forward ? .moveToLineEnd : .moveToLineStart),
+                EditorKey(input, .shift, .extend(.character(forward: forward))),
+                EditorKey(input, [.shift, .alternate], .extend(.word(forward: forward))),
+                EditorKey(input, [.shift, .command], .extend(.lineEdge(forward: forward)))
+            ]
+        }
+        for forward in [false, true] {
+            let input = forward ? UIKeyCommand.inputDownArrow : UIKeyCommand.inputUpArrow
+            keys += [
+                EditorKey(input, none, forward ? .moveDown : .moveUp),
+                EditorKey(input, .alternate, forward ? .moveToParagraphEnd : .moveToParagraphStart),
+                EditorKey(input, .command, forward ? .moveToDocumentEnd : .moveToDocumentStart),
+                EditorKey(input, .shift, .extend(.line(forward: forward))),
+                EditorKey(input, [.shift, .alternate], .extend(.paragraph(forward: forward))),
+                EditorKey(input, [.shift, .command], .extend(.document(forward: forward)))
+            ]
+        }
+        return keys + [
+            EditorKey("\r", .shift, .lineBreak), EditorKey("\r", .alternate, .newlineIgnoringFieldEditor),
+            EditorKey("\t", none, .tab), EditorKey("\t", .shift, .backtab),
+            EditorKey(UIKeyCommand.inputEscape, none, .cancel), EditorKey(UIKeyCommand.inputDelete, none, .deleteForward),
+            EditorKey(UIKeyCommand.inputPageUp, none, .pageUp), EditorKey(UIKeyCommand.inputPageDown, none, .pageDown),
+            EditorKey(UIKeyCommand.inputHome, none, .moveToDocumentStart), EditorKey(UIKeyCommand.inputEnd, none, .moveToDocumentEnd)
+        ]
+    }()
+
+    private static let commands = keys.map(\.command)
+
+    private static let editorKeys: [UIKeyCommand] = keys.enumerated().map { index, key in
+        let command = UIKeyCommand(
+            title: "",
+            action: #selector(runEditorKey(_:)),
+            input: key.input,
+            modifierFlags: key.modifiers,
+            propertyList: index
+        )
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+}
+
+private struct EditorKey {
+    let input: String
+    let modifiers: UIKeyModifierFlags
+    let command: EditorCommand
+
+    init(_ input: String, _ modifiers: UIKeyModifierFlags, _ command: EditorCommand) {
+        self.input = input
+        self.modifiers = modifiers
+        self.command = command
+    }
+}

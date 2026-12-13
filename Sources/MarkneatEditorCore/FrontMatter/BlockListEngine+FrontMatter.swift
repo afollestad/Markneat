@@ -54,13 +54,14 @@ extension BlockListEngine {
             guard pending || fields != nil else {
                 return 0
             }
-            var content = fields.map { FrontMatterHeaderContent(fields: $0, isEditable: isEditable, theme: theme) }
+            let edits = isEditable && host.editsFrontMatterHeader
+            var content = fields.map { FrontMatterHeaderContent(fields: $0, isEditable: edits, theme: theme) }
                 ?? FrontMatterHeaderContent(pendingWithTheme: theme)
-            content.addsTag = isEditable && header.addsTag
+            content.addsTag = edits && header.addsTag
             if content.addsTag {
                 content.newTagWidth = theme.frontMatterNewTagWidth(for: header.newTag)
             }
-            content.addsField = isEditable && header.addsField
+            content.addsField = edits && header.addsField
             content.inputResizes = header.inputResizes
             if header.host.show(content) {
                 header.measured = nil

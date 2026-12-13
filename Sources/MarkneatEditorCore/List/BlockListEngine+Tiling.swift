@@ -183,6 +183,7 @@ extension BlockListEngine {
         guard let document, index.count > 0 else {
             return
         }
+        stickyX = nil
         let leafIndex = min(max(position.index, 0), index.leafCount - 1)
         revealSource(ofLeaf: leafIndex)
         let item = index.firstItem(ofLeaf: leafIndex)

@@ -9,7 +9,8 @@ extension BlockListEngine {
         guard isEditable, let first = document?.leaves.first else {
             return false
         }
-        return first.kind != .frontMatter || command == .frontMatter || rendersConcealed(first)
+        let opensInput = first.kind != .frontMatter || rendersConcealed(first)
+        return opensInput ? host.editsFrontMatterHeader : command == .frontMatter
     }
 
     package func beginFrontMatter(_ command: InsertCommand) {

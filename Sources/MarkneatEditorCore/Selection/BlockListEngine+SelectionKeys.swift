@@ -26,7 +26,7 @@ extension BlockListEngine {
         case .page, .document:
             true
         }
-        guard leaves else {
+        guard leaves, host.drawsListSelection else {
             return false
         }
         let leafIndex = index.leaf(ofItem: item)
@@ -41,6 +41,9 @@ extension BlockListEngine {
 
     /// Moves the list's selection's focus by `move`, keeping its anchor.
     package func moveFocus(of selection: DocumentSelection, by move: SelectionMove) {
+        guard host.drawsListSelection else {
+            return
+        }
         switch move {
         case .line, .page:
             break

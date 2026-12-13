@@ -8,6 +8,7 @@ final class BlockListUIView: UIScrollView {
     let engine: BlockListEngine
     let canvas = BlockListCanvasUIView()
     let pool = BlockViewPool<TextBlockUIView>()
+    private let tapFilter = TapFilter()
     var controller: EditorController? {
         engine.controller
     }
@@ -21,9 +22,16 @@ final class BlockListUIView: UIScrollView {
         backgroundColor = .systemBackground
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        tapFilter.list = self
+        tap.delegate = tapFilter
+        addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(applicationDidBecomeActive(_:)), name: UIApplication.didBecomeActiveNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardDidShow(_:)), name: UIResponder.keyboardDidShowNotification, object: nil
         )
     }
 
@@ -37,6 +45,8 @@ final class BlockListUIView: UIScrollView {
         super.layoutSubviews()
         canvas.follow(bounds)
         engine.tileBlocks()
+        // Tiling can move the caret's block (a new width, an image above it loading), which the caret doesn't follow.
+        canvas.selectionDisplay.setNeedsSelectionUpdate()
         for block in engine.mounted.values {
             block.view.textBlock.followViewport()
         }
@@ -51,6 +61,58 @@ final class BlockListUIView: UIScrollView {
         controller?.applyPendingCaret()
     }
 
+    /// A tap places the caret where it lands, as a click does on the Mac.
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        let point = tap.location(in: canvas)
+        guard engine.isEditable else {
+            return
+        }
+        if let box = checkbox(at: point) {
+            _ = engine.toggleTask(atLeaf: box.leaf, depth: box.depth)
+            return
+        }
+        if point.y > engine.contentBottom {
+            commitMarkedText()
+            engine.clickedBelowLastBlock()
+            return
+        }
+        guard let position = engine.position(at: point) else {
+            return
+        }
+        engine.caretMovedByHand()
+        // A composition lands first, which can move what's after it.
+        let place = engine.commitMarkedText(carrying: position).position
+        guard engine.takesCaret(place.index) else {
+            // Selecting a divider whole waits for touch selection; the gap below it goes to the block below, as on the Mac.
+            if point.y > engine.blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
+                engine.restoreCaret(at: DocumentPosition(index: place.index + 1, offset: 0))
+            }
+            return
+        }
+        engine.placeCaretOrTakeKeyboard(at: place)
+        // A tap on a link shows its card, the keyboard staying in the text.
+        if let block = canvas.editedBlock, let offset = block.characterIndex(at: block.viewPoint(fromCanvas: point)) {
+            engine.clickedLink(in: block, at: offset)
+        }
+    }
+
+    /// The task box under `point`, with a finger's slack around it.
+    private func checkbox(at point: CGPoint) -> (leaf: Int, depth: Int)? {
+        for item in canvas.chrome {
+            if case let .checkbox(rect, _, leaf, depth) = item, rect.insetBy(dx: -8, dy: -8).contains(point) {
+                return (leaf, depth)
+            }
+        }
+        return nil
+    }
+
+    /// The caret or the block's selection moved.
+    func selectionDidChange() {
+        engine.overlaysFollowSelection()
+        controller?.onSelectionChange?()
+        canvas.selectionDidChange()
+    }
+
     @objc private func imageDidLoad(_ notification: Notification) {
         if let key = notification.userInfo?[ImageStore.keyInfo] as? String {
             engine.imageDidLoad(key: key)
@@ -60,17 +122,60 @@ final class BlockListUIView: UIScrollView {
     @objc private func applicationDidBecomeActive(_ notification: Notification) {
         engine.checkImagesAfresh()
     }
+
+    /// Shortened by the keyboard, the caret stays in view: only this window's, as each scene and app nearby posts one.
+    @objc private func keyboardDidShow(_ notification: Notification) {
+        let isLocal = notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false
+        if isLocal, window?.isKeyWindow == true, let block = canvas.editedBlock {
+            block.scrollListToShow(block.textSelection)
+        }
+    }
+}
+
+/// Which touches the list's tap takes: a delegate of its own, as the scroller is its pan's, which this mustn't answer for.
+private final class TapFilter: NSObject, UIGestureRecognizerDelegate {
+    weak var list: BlockListUIView?
+
+    /// Taps on the blocks, not on a control over them (the front matter header's, a link's card).
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let list, let view = touch.view else {
+            return false
+        }
+        // A tap that stops a fling, the list's or a code block's sideways one, only stops it, as in a text view.
+        if sequence(first: view, next: \.superview).contains(where: { ($0 as? UIScrollView)?.isDecelerating == true }) {
+            return false
+        }
+        return view === list || view === list.canvas || view is TextBlockUIView || view is CodeBlockUIHost || view.superview is TextBlockUIView
+    }
 }
 
 /// The list's content: it holds the mounted block views, over their container chrome (quote bars and list markers), so
 /// a quote's bar runs unbroken through the gaps between its blocks. The canvas is as tall as the document, too tall for
 /// a bitmap of its own: the chrome is drawn by a view over only what shows and around it.
+///
+/// It takes the keyboard for the whole document, editing the block the caret is in (`BlockListCanvasUIView+TextInput.swift`).
 final class BlockListCanvasUIView: UIView {
     weak var list: BlockListUIView? {
         didSet {
             chromeView.list = list
         }
     }
+    /// Whether the keyboard is in the canvas for the list's own selection, not a block's text.
+    var holdsSelection = false
+    weak var inputDelegate: (any UITextInputDelegate)?
+    lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    var markedTextStyle: [NSAttributedString.Key: Any]?
+    /// Markdown's own quotes and dashes, as typed: a curly quote or an em dash would go into the file in their place.
+    var smartQuotesType = UITextSmartQuotesType.no
+    var smartDashesType = UITextSmartDashesType.no
+    var smartInsertDeleteType = UITextSmartInsertDeleteType.no
+    /// Predictions show as marked text, which would pass for a composition, as on the Mac (`TextBlockView`).
+    var inlinePredictionType = UITextInlinePredictionType.no
+    /// Non-nil while the input system calls in, whose own changes it isn't told of: whether something else changed
+    /// the text it reads meanwhile (Markdown converting, a block reshown in place), which it's told of after.
+    var changedUnderInput: Bool?
+    lazy var selectionDisplay = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
+    lazy var historyUndo = HistoryUndoManager(canvas: self)
     var chrome: [BlockChrome] {
         get { chromeView.chrome }
         set { chromeView.chrome = newValue }
@@ -80,6 +185,8 @@ final class BlockListCanvasUIView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(chromeView)
+        addInteraction(selectionDisplay)
+        focusEffect = nil
     }
 
     @available(*, unavailable)

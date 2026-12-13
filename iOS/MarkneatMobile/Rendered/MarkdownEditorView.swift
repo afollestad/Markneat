@@ -1,13 +1,11 @@
 import MarkneatEditorCore
 import SwiftUI
 
-/// The rendered document in SwiftUI: `BlockListUIView` showing its inputs (`RenderedEditorBinding`), read-only.
+/// The rendered document in SwiftUI: `BlockListUIView` showing its inputs (`RenderedEditorBinding`).
 struct MarkdownEditorView: UIViewRepresentable {
     let inputs: RenderedEditorInputs
 
     init(_ inputs: RenderedEditorInputs) {
-        var inputs = inputs
-        inputs.isEditable = false
         self.inputs = inputs
     }
 

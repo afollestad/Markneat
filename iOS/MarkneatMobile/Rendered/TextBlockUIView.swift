@@ -4,12 +4,13 @@ import UIKit
 
 /// One block's text, drawn from a TextKit 1 storage of its own, which `BlockListUIView` reuses from a pool as blocks
 /// scroll in and out. A plain view rather than a text view: the list's canvas takes the keyboard for every block, so it
-/// stays up as the caret crosses from one block into another. VoiceOver reads the canvas, not the blocks.
+/// stays up as the caret crosses from one block into another, and edits the block it's in (`TextBlockUIView+Editing.swift`).
+/// VoiceOver reads the canvas, not the blocks.
 final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
     private(set) var rendered: RenderedBlock?
     weak var list: BlockListUIView?
-    /// The sideways scroller a code block's or a wide table's row's text sits in, which this view lives in for good;
-    /// `nil` for any other block, a subview of the canvas.
+    /// The sideways scroller a code block's or a wide table's row's text sits in, which this view lives in for good
+    /// unless its host takes in another (`CodeBlockUIHost.adopt(_:)`); `nil` for any other block, a subview of the canvas.
     weak var host: CodeBlockUIHost?
     private(set) var contentWidth: CGFloat = 0
     var isInline = false
@@ -18,6 +19,20 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
     private(set) var textVersion = 0
     var selectionAnchor: Int?
     private(set) var textSelection = NSRange(location: 0, length: 0)
+    var typingAttributes: [NSAttributedString.Key: Any] = [:]
+    var typing = TypingState()
+    /// The input method's composition, which isn't the document's text until committed: underlined, as UIKit leaves a
+    /// text input of its own to draw.
+    var marked: NSRange? {
+        didSet {
+            if marked != oldValue {
+                drawing.setNeedsDisplay()
+            }
+        }
+    }
+    var isUnmarking = false
+    /// Set while an edit is under way, whose own selection changes keep the typing attributes it settled.
+    var isEditing = false
     var isLastTableRow = false {
         didSet {
             if isLastTableRow != oldValue {
@@ -25,9 +40,9 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
             }
         }
     }
-    private let storage = NSTextStorage()
-    private let layoutManager = NSLayoutManager()
-    private let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
+    let storage = NSTextStorage()
+    let layoutManager = NSLayoutManager()
+    let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
     private let drawing = DrawnPart()
 
     init() {
@@ -69,13 +84,19 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         rendered = block
         tableLook = block.table
         isEditable = editable
+        typing.pendingInsertion = nil
         let kept = list?.engine.keyboardBlock === self ? textSelection : nil
         storage.setAttributedString(block.text)
         let location = min(kept?.location ?? 0, block.text.length)
         textSelection = NSRange(location: location, length: min(kept?.length ?? 0, block.text.length - location))
+        takeTypingAttributes()
         isHidden = block.appearance == .frontMatterHeader
         drawing.setNeedsDisplay()
-        return layOut(width: width)
+        let size = layOut(width: width)
+        if kept != nil {
+            list?.canvas.textDidChangeUnderInput()
+        }
+        return size
     }
 
     func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
@@ -115,11 +136,27 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         layoutManager.drawBackground(forGlyphRange: glyphs, at: origin)
         layoutManager.drawGlyphs(forGlyphRange: glyphs, at: origin)
         BlockPainter.drawForeground(of: rendered, table: tableLook, isLastTableRow: isLastTableRow, in: bounds)
+        if let marked, marked.length > 0, NSMaxRange(marked) <= storage.length {
+            (storage.attribute(.foregroundColor, at: marked.location, effectiveRange: nil) as? UIColor ?? .label).setFill()
+            for part in lineParts(of: marked) {
+                UIRectFill(CGRect(x: part.rect.minX, y: part.baseline + 2, width: part.rect.width, height: 1))
+            }
+        }
     }
 
     /// Lets go of the text and the drawn layer's bitmap, as the view goes back to the pool: a block's backing store is
     /// its width times its height at the screen's scale, and a pool of them would outweigh the document.
     func clear() {
+        if hasMarkedText() || awaitsReadBack {
+            // The block is going, and its composition with it: nothing it commits is the document's.
+            let owner = list
+            list = nil
+            typing.emptiedCompositionEnd = nil
+            if hasMarkedText() {
+                owner?.canvas.dropComposition(in: self)
+            }
+            owner?.engine.compositionDidChange(in: self)
+        }
         rendered = nil
         contentWidth = 0
         isInline = false
@@ -128,13 +165,19 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         isEditable = false
         selectionAnchor = nil
         textSelection = NSRange(location: 0, length: 0)
+        typing = TypingState()
+        typingAttributes = [:]
         alpha = 1
         storage.setAttributedString(NSAttributedString())
         drawing.layer.contents = nil
     }
 }
 
-extension TextBlockUIView: BlockTextHosting {
+extension TextBlockUIView: TypingBlock {
+    var engine: BlockListEngine? {
+        list?.engine
+    }
+
     var isHosted: Bool {
         host != nil
     }
@@ -149,10 +192,6 @@ extension TextBlockUIView: BlockTextHosting {
         }
         let fragment = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
         return textOrigin.y + fragment.minY + layoutManager.location(forGlyphAt: 0).y
-    }
-
-    var awaitsReadBack: Bool {
-        false
     }
 
     var blockStorage: NSTextStorage? {
@@ -189,17 +228,19 @@ extension TextBlockUIView: BlockTextHosting {
     }
 
     func hasMarkedText() -> Bool {
-        false
+        marked != nil
     }
 
-    var isUnmarking: Bool {
-        false
+    func markedRange() -> NSRange {
+        marked ?? NSRange(location: NSNotFound, length: 0)
     }
 
+    /// In a code block or a wide table row, sideways in its host first, as the Mac's `TextBlockView.scrollToVisible`.
     func scrollListToShow(_ range: NSRange) {
         guard let list, let rect = rect(of: range) else {
             return
         }
+        host?.scrollRectToVisible(host.map { convert(rect, to: $0) } ?? rect, animated: false)
         list.scrollRectToVisible(canvasRect(fromView: rect), animated: false)
     }
 
@@ -210,12 +251,34 @@ extension TextBlockUIView: BlockTextHosting {
     func selectText(_ range: NSRange, upstream: Bool) {
         let length = storage.length
         let location = min(range.location, length)
-        textSelection = NSRange(location: location, length: min(range.length, length - location))
-        if textSelection.length == 0 {
-            selectionAnchor = location
+        var range = NSRange(location: location, length: min(range.length, length - location))
+        if tableLook != nil {
+            range = cellSelection(range)
         }
-        if list?.engine.keyboardBlock === self {
-            list?.shownSelectionDidChange()
+        textSelection = range
+        if range.length == 0 {
+            selectionAnchor = range.location
+        }
+        if !isEditing {
+            takeTypingAttributes()
+        }
+        guard let list, list.engine.keyboardBlock === self else {
+            return
+        }
+        if list.keyboardView === self {
+            list.selectionDidChange()
+        } else {
+            list.shownSelectionDidChange()
+        }
+    }
+
+    /// Typing attributes as a text view sets them when its selection moves: a selection's first character's, or the
+    /// text's just before a caret (`takeTypingAttributesFromText()`).
+    private func takeTypingAttributes() {
+        if textSelection.length > 0, textSelection.location < storage.length {
+            typingAttributes = storage.attributes(at: textSelection.location, effectiveRange: nil)
+        } else {
+            takeTypingAttributesFromText()
         }
     }
 
@@ -236,16 +299,41 @@ extension TextBlockUIView: BlockTextHosting {
         CGPoint(x: rendered?.sidePadding ?? 0, y: rendered?.topPadding ?? 0)
     }
 
-    func insertionIndex(at point: CGPoint) -> Int {
+    /// The character drawn under `point`, in the view: `nil` beside the text.
+    func characterIndex(at point: CGPoint) -> Int? {
         let origin = textOrigin
+        let inContainer = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+        let glyph = layoutManager.glyphIndex(for: inContainer, in: container, fractionOfDistanceThroughGlyph: nil)
+        guard glyph < layoutManager.numberOfGlyphs,
+              layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(inContainer) else {
+            return nil
+        }
+        return layoutManager.characterIndexForGlyph(at: glyph)
+    }
+
+    /// As `NSTextView.characterIndexForInsertion(at:)`: the nearer side of the character under `point`, never past a line
+    /// break, found on the line under the point in a table row (`cellGlyph(at:correcting:)`).
+    func insertionIndex(at point: CGPoint) -> Int {
+        guard storage.length > 0 else {
+            return 0
+        }
+        let origin = textOrigin
+        let inContainer = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+        // The empty line after a closing line break has no glyph to find.
+        if inContainer.y >= layoutManager.extraLineFragmentRect.minY, !layoutManager.extraLineFragmentRect.isEmpty {
+            return storage.length
+        }
         var fraction: CGFloat = 0
-        let glyph = layoutManager.glyphIndex(
-            for: CGPoint(x: point.x - origin.x, y: point.y - origin.y),
-            in: container,
-            fractionOfDistanceThroughGlyph: &fraction
-        )
-        let character = layoutManager.characterIndexForGlyph(at: glyph)
-        return min(fraction > 0.5 ? NSMaxRange(storage.mutableString.rangeOfComposedCharacterSequence(at: character)) : character, storage.length)
+        var glyph = layoutManager.glyphIndex(for: inContainer, in: container, fractionOfDistanceThroughGlyph: &fraction)
+        if let corrected = cellGlyph(at: inContainer, correcting: glyph) {
+            (glyph, fraction) = corrected
+        }
+        let character = min(layoutManager.characterIndexForGlyph(at: glyph), storage.length - 1)
+        let breaksLine = Unicode.Scalar(storage.mutableString.character(at: character)).map(TypedText.lineBreaks.contains) ?? false
+        guard fraction > 0.5, !breaksLine else {
+            return character
+        }
+        return NSMaxRange(storage.mutableString.rangeOfComposedCharacterSequence(at: character))
     }
 
     func canvasRect(fromView rect: CGRect) -> CGRect {
@@ -264,7 +352,7 @@ extension TextBlockUIView: BlockTextHosting {
     func followTextChecking(editable: Bool) {}
 
     /// The rect of `range`'s text in the view.
-    private func rect(of range: NSRange) -> CGRect? {
+    func rect(of range: NSRange) -> CGRect? {
         guard storage.length > 0 else {
             return nil
         }
@@ -323,24 +411,4 @@ private final class DrawnPart: UIView {
         context.translateBy(x: -frame.minX, y: -frame.minY)
         block.drawContent(in: rect.offsetBy(dx: frame.minX, dy: frame.minY))
     }
-}
-
-/// Keys, typing, and caret moves reach a block only through the canvas's text input, which the list takes once it's
-/// editable; the list shows every document read-only on iOS.
-extension TextBlockUIView {
-    func location(_ location: Int, movedBy move: SelectionMove) -> Int {
-        location
-    }
-
-    func performKey(_ command: EditorCommand) {}
-
-    func insertLineBreak() {}
-
-    func typeText(_ text: String) {}
-
-    func toggleTypingStyle(_ format: InlineFormat) {}
-
-    func stopTyping(_ style: InlineStyle) {}
-
-    func takeTypingAttributesFromText() {}
 }

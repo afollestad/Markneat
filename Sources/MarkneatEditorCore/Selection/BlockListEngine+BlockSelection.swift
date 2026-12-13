@@ -5,7 +5,7 @@ extension BlockListEngine {
     /// Esc with the list's selection: the blocks it shows selected in (`selectedLeaves()`) become the selection. Returns
     /// whether there was one.
     package func selectBlocksOfSelection() -> Bool {
-        guard selection != nil, let leaves = selectedLeaves() else {
+        guard host.drawsListSelection, selection != nil, let leaves = selectedLeaves() else {
             return false
         }
         selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))
@@ -81,7 +81,7 @@ extension BlockListEngine {
 
     /// Edit ▸ Select Block: the blocks the selection or caret is in (`selectedLeaves()`).
     package func selectBlock() {
-        guard blockSelection == nil, let leaves = selectedLeaves() else {
+        guard host.drawsListSelection, blockSelection == nil, let leaves = selectedLeaves() else {
             return
         }
         selectBlocks(BlockSelection(anchor: leaves.lowerBound, focus: leaves.upperBound - 1))

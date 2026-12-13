@@ -4,8 +4,8 @@ import MarkneatUI
 import SwiftUI
 import UIKit
 
-/// What `BlockListEngine` asks of the scroller, canvas, pool, and window it shows in. The list shows every document
-/// read-only on iOS, so it takes no keyboard, nothing composes in it, and nothing over its blocks is dragged.
+/// What `BlockListEngine` asks of the scroller, canvas, pool, and window it shows in. The canvas has the keyboard for
+/// every block (`BlockListCanvasUIView+TextInput.swift`); nothing over the blocks is dragged.
 extension BlockListUIView: BlockListHost {
     var viewport: CGRect {
         bounds
@@ -85,11 +85,11 @@ extension BlockListUIView: BlockListHost {
     }
 
     var keyboardView: (any BlockTextHosting)? {
-        nil
+        canvas.editedBlock
     }
 
     var listHasKeyboard: Bool {
-        false
+        canvas.isFirstResponder
     }
 
     var keyboardIsFree: Bool {
@@ -104,12 +104,26 @@ extension BlockListUIView: BlockListHost {
         window?.endEditing(true)
     }
 
-    func giveKeyboard(to view: any BlockTextHosting) {}
+    /// The keyboard goes to `view`'s text, which ends the list's own selection, as a click in a block does on the Mac.
+    func giveKeyboard(to view: any BlockTextHosting) {
+        guard keyboardView !== view else {
+            return
+        }
+        engine.closeOverlays()
+        engine.concealSource(keepingStill: view)
+        engine.selection = nil
+        engine.blockSelection = nil
+        engine.keyboardBlock = view
+        engine.frontMatterHeader?.returnTo = nil
+        canvas.take(view.textBlock)
+    }
 
-    func giveKeyboardToCanvas() {}
+    func giveKeyboardToCanvas() {
+        canvas.takeSelection()
+    }
 
     var keyboard: EditorKeyboard? {
-        nil
+        canvas.isFirstResponder ? .text : nil
     }
 
     func keyboardReturn(for view: PlatformView) -> PlatformView {
@@ -126,7 +140,16 @@ extension BlockListUIView: BlockListHost {
 
     func personWillEdit() {}
 
-    func commitMarkedText() {}
+    /// Lands any block's composition, and what one emptied left, before the document is read or shown afresh.
+    func commitMarkedText() {
+        for block in engine.mounted.values where block.view.hasMarkedText() {
+            block.view.textBlock.unmark(byApp: true)
+            canvas.textDidChangeUnderInput()
+        }
+        for block in engine.mounted.values where block.view.awaitsReadBack {
+            block.view.textBlock.readBackEmptiedComposition()
+        }
+    }
 
     func controllerDidChange() {}
 
@@ -134,19 +157,26 @@ extension BlockListUIView: BlockListHost {
 
     func documentDidChange() {}
 
-    func listSelectionDidChange() {}
+    func listSelectionDidChange() {
+        selectionDidChange()
+    }
 
     func updateSelectionOverlay() {}
 
     func shownSelectionDidChange() {
         controller?.onSelectionChange?()
+        canvas.selectionDisplay.setNeedsSelectionUpdate()
     }
 
     func blockSelectionPresenceDidChange(_ present: Bool) {
         controller?.onBlockSelectionChange?(present)
     }
 
-    func editabilityDidChange() {}
+    func editabilityDidChange() {
+        if !engine.isEditable, canvas.isFirstResponder {
+            _ = canvas.resignFirstResponder()
+        }
+    }
 
     func writingToolsEditabilityDidChange() {}
 
@@ -156,7 +186,14 @@ extension BlockListUIView: BlockListHost {
 
     func didPlaceBlocks(_ geometry: ColumnGeometry) {}
 
-    func moveIntoHost(_ view: any BlockTextHosting) {}
+    /// Pooled for a view in a host, as a row without the caret is, `view` would take the engine's caret with it.
+    func moveIntoHost(_ view: any BlockTextHosting) {
+        let host = pool.dequeueHost()
+        if host.superview !== canvas {
+            canvas.addSubview(host)
+        }
+        pool.enqueue(host.adopt(view.textBlock))
+    }
 
     func beep() {}
 
@@ -186,6 +223,15 @@ extension BlockListUIView: BlockListHost {
 
     func place(_ overlay: any ListOverlay, at frame: CGRect) {
         (overlay as? UIView)?.frame = convert(frame, from: canvas)
+    }
+
+    var drawsListSelection: Bool {
+        false
+    }
+
+    /// No: `FrontMatterHeaderUIHost` has no inputs for its fields.
+    var editsFrontMatterHeader: Bool {
+        false
     }
 
     func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting {
@@ -227,8 +273,7 @@ extension BlockTextHosting {
     }
 }
 
-/// A SwiftUI view floated over the list at its fitting size (the link card, the slash menu), whose fields the read-only
-/// list gives no keyboard.
+/// A SwiftUI view floated over the list at its fitting size (the link card, the slash menu).
 private final class HostedOverlay<Content: View>: UIView, ListOverlay {
     private let controller: UIHostingController<Content>
 

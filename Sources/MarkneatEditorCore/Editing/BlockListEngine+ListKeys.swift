@@ -298,7 +298,8 @@ extension BlockListEngine {
         let committed = commitStructural(touching: start, named: checked ? "Uncheck" : "Check") { document in
             document.setTask(!checked, ofItemAt: depth, around: leafIndex)
         }
-        if committed, let caret, host.keyboardView == nil {
+        // Only for a list that has the keyboard: on iOS, with the keyboard down, restoring it would bring it up.
+        if committed, let caret, host.listHasKeyboard, host.keyboardView == nil {
             restoreCaret(at: caret)
         }
         return committed

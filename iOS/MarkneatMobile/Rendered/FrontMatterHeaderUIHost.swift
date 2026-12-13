@@ -2,8 +2,7 @@ import MarkneatEditorCore
 import SwiftUI
 import UIKit
 
-/// The front matter header on the canvas, over its block's slot. The read-only list shows its fields' values, so it has
-/// no inputs to give the keyboard.
+/// The front matter header on the canvas, over its block's slot.
 final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
     private let controller: UIHostingController<FrontMatterHeader<EmptyView>>
     private let actions: FrontMatterHeaderActions
